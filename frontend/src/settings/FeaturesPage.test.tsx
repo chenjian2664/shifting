@@ -20,7 +20,7 @@ const agent = vi.hoisted(() => ({ loading: false, development: false }));
 vi.mock('../agents/availability', () => ({ useAgentAvailability: () => agent }));
 
 function card(on: boolean) {
-  return renderToStaticMarkup(<FeatureCard section="Today" title="Enable daily agenda" error={null} on={on} busy={false} onChange={() => {}}>
+  return renderToStaticMarkup(<FeatureCard section="Today" title="Enable daily agenda" on={on} onChange={() => {}}>
     <span>details</span>
   </FeatureCard>);
 }
@@ -84,7 +84,7 @@ describe('Voice card', () => {
     expect(html).not.toContain('<button');
   });
 
-  it('turns on only when every check passes, and always turns off', () => {
+  it('turns on only when every check passes and no download runs, and always turns off', () => {
     expect(voiceSwitchDisabled(false, 'ready', false)).toBe(false);
     expect(voiceSwitchDisabled(false, 'needs-model', false)).toBe(true);
     expect(voiceSwitchDisabled(false, undefined, false)).toBe(true);

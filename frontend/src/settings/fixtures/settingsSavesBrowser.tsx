@@ -12,15 +12,196 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
+import { FocusBreakProvider } from '../../focus/FocusBreakProvider';
+import { SettingsRow } from '../primitives';
 import SettingsWindow from '../SettingsWindow';
-import type { AgentSkillInput, AppPreferencesDto, DevelopmentAutomationDto } from '../../types';
+import type { AgentSkillInput, AppPreferencesDto, DevelopmentAutomationDto, ModelSettingsDto, QuietHoursDto, WorkspaceSettingsDto } from '../../types';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { workspaceFixture } from '../../workspaces/fixtures/workspace';
+import '../../index.css';
 
 const preferences: AppPreferencesDto = { theme: 'SYSTEM', taskRetentionDays: 7, recentRetentionDays: 14, prWarmCount: 30, autoMergeDelayMinutes: 60, focusWindowDays: 2 };
 
+const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
+const RUNTIME = 'Keep detailed task runtime', RECENT = 'Keep recent activity', QUIET = 'Pause background refresh during quiet hours';
+
+/** Settings → General, on saves that answer as the test says. */
+async function openGeneral() {
+  let saved = preferences, quiet: QuietHoursDto = { enabled: true, startMinute: 1380, endMinute: 420 };
+  const now = { answer: Promise.resolve() as Promise<unknown>, writes: [] as Partial<AppPreferencesDto & QuietHoursDto>[] };
+  Object.defineProperty(window, 'bridge', { configurable: true, value: {
+    getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => saved, getQuietHours: async () => quiet,
+    saveAppPreferences: async (next: AppPreferencesDto) => { now.writes.push(next); await now.answer; saved = next; return saved; },
+    saveQuietHours: async (next: QuietHoursDto) => { now.writes.push(next); await now.answer; quiet = next; return quiet; },
+    clearRecent: async () => { await now.answer; },
+  } });
+  const view = createFixtureRoot();
+  flushSync(() => view.root.render(<FocusBreakProvider><SettingsWindow section="general" workspace={null} onWorkspacesChanged={() => {}} /></FocusBreakProvider>));
+  await until(() => document.querySelector(`[aria-label="${RUNTIME}"]`) !== null && document.querySelector(`[aria-label="${QUIET}"]`) !== null, 'General is read');
+  const row = (title: string) => element(`[aria-label="${title}"]`).closest<HTMLElement>('.setw-row') ?? view.host;
+  return { now, row, dispose: view.dispose, shown: () => button(RUNTIME).textContent,
+    pick: async (title: string, option: string) => { button(title).click(); await settle(); button(option, row(title)).click(); await settle(); } };
+}
+
+const repository = workspaceFixture();
+const branch = (name: string): WorkspaceSettingsDto => ({ agents: [], reviewer: false, signIn: null, commitsTarget: { remote: 'origin', branch: name, overridden: name !== 'main' } });
+
 export async function run() {
   return runScenarios([
+    ['Try a page again from its own button, and leave no old reason on it', async () => {
+      const models: ModelSettingsDto = { agents: [], providers: [], apiKeys: [], keyProviders: [], checkedAt: null };
+      let answer: Promise<unknown> = Promise.resolve();
+      const read = <T,>(value: T) => async () => { await answer; return value; };
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getModelSettings: read(models), refreshModelSettings: read(models),
+        getWorkspaceSettings: read(branch('main')), listWorkspaces: async () => [repository], getWorkspaceRelationships: async () => ({ links: [], related: [], line: [] }),
+      } });
+      for (const [section, what, shows] of [['models', 'your models', 'Default models'], ['ws-repository', 'the target branch', 'Default target branch'], ['ws-agents', 'this workspace’s models', 'Workflow']] as const) {
+        const view = createFixtureRoot(), says = (words: string) => view.host.textContent?.includes(words) === true;
+        try {
+          answer = Promise.reject(new Error('The helper did not answer'));
+          flushSync(() => view.root.render(<SettingsWindow section={section} workspace={repository} onWorkspacesChanged={() => {}} />));
+          await until(() => says(`Couldn’t load ${what}`), `It says that it could not load ${what}`);
+          const again = Promise.withResolvers<void>();
+          answer = again.promise;
+          button('Try again', view.host).click(); await wait(250);
+          assert(says('The helper did not answer') && !says('Loading') && button('Try again', view.host).ariaBusy === 'true', `Meanwhile only the button waits: ${view.host.textContent}`);
+          again.resolve();
+          await until(() => says(shows), `Read, it shows ${shows}`);
+          assert(!says('The helper did not answer') && view.host.querySelector('[role="alert"]') === null, `and says no more why it once could not: ${view.host.textContent}`);
+        }
+        finally { view.dispose(); }
+      }
+      const view = createFixtureRoot();
+      try {
+        answer = Promise.reject(new Error('The helper did not answer'));
+        flushSync(() => view.root.render(<SettingsWindow section="ws-advanced" workspace={repository} onWorkspacesChanged={() => {}} />));
+        await wait(50);
+        assert(view.host.textContent?.includes('Unwatch workspace') === true && view.host.querySelector('[role="alert"]') === null, 'Advanced shows none of these settings, so it says nothing of them');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Keep what is typed while a change of the same field is being saved', async () => {
+      const saving = Promise.withResolvers<void>();
+      let saved = 'main';
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getWorkspaceSettings: async () => branch(saved),
+        listWorkspaces: async () => [repository], getWorkspaceRelationships: async () => ({ links: [], related: [], line: [] }),
+        setWorkspaceCommitsTarget: async (_: string, name: string) => { await saving.promise; saved = name; },
+      } });
+      const view = createFixtureRoot(), field = () => element<HTMLInputElement>('[aria-label="Default target branch"]', view.host);
+      try {
+        flushSync(() => view.root.render(<SettingsWindow section="ws-repository" workspace={repository} onWorkspacesChanged={() => {}} />));
+        await until(() => view.host.querySelector('[aria-label="Default target branch"]') !== null, 'The branch is read');
+        changeInput(field(), 'release'); await settle(); button('Save', view.host).click(); await settle();
+        changeInput(field(), 'release-2'); await wait(200);
+        saving.resolve();
+        await until(() => view.host.querySelector('[aria-label="Saved"]') !== null, 'The first name is saved');
+        assert(saved === 'release' && field().value === 'release-2' && !button('Save', view.host).disabled, `and the next one waits for its own: ${field().value}`);
+        button('Save', view.host).click();
+        await until(() => saved === 'release-2' && button('Save', view.host).disabled, 'which takes it');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Say on a row that its change is being saved and then that it was, and nothing for a quick one', async () => {
+      const { now, row, shown, pick, dispose } = await openGeneral();
+      try {
+        await pick(RUNTIME, '30 days'); await wait(250);
+        assert(shown() === '30 days' && document.querySelector('.setw-save') === null, 'A quick save shows only on its control');
+        const saving = Promise.withResolvers<void>(), before = row(RUNTIME).getBoundingClientRect();
+        const pale = () => [...document.querySelectorAll('button')].filter(each => each.disabled).length, palest = pale();
+        now.answer = saving.promise;
+        await pick(RUNTIME, '90 days');
+        assert(shown() === '90 days' && document.querySelector('.setw-save') === null, 'A slow one shows on its control at once and says nothing yet');
+        await until(() => document.querySelector('.setw-save') !== null, 'After a moment it says that it is being saved');
+        const mark = element('.setw-save', row(RUNTIME)).getBoundingClientRect(), after = row(RUNTIME).getBoundingClientRect();
+        assert(document.querySelectorAll('.setw-save[role="status"]').length === 1 && pale() === palest, 'on its own row, with nothing around it going pale');
+        assert(after.height === before.height && mark.right <= button(RUNTIME).getBoundingClientRect().left && mark.left >= element('.setw-row-main', row(RUNTIME)).getBoundingClientRect().right,
+          'between its words and its control, which stay where they are');
+        saving.resolve();
+        await until(() => row(RUNTIME).querySelector('.setw-save [aria-label="Saved"]') !== null, 'Then it says that it was');
+        await until(() => getComputedStyle(element('.setw-save', row(RUNTIME))).opacity === '0', 'and is quiet again after a while');
+      }
+      finally { dispose(); }
+    }],
+    ['Say on a row why its change was not saved, until another try over what holds by then', async () => {
+      const { now, row, shown, pick, dispose } = await openGeneral();
+      const alert = () => row(RUNTIME).querySelector('[role="alert"]');
+      try {
+        now.answer = Promise.reject(new Error('The disk is full'));
+        await pick(RUNTIME, '3 days');
+        await until(() => alert() !== null, 'The row says so');
+        assert(alert()?.querySelector('span')?.textContent === 'Not saved. The disk is full' && shown() === '7 days', 'with the reason, and its control shows what holds');
+        assert(document.querySelectorAll('[role="alert"]').length === 1 && document.querySelector('.setw-error') === null, 'and nothing else on the page does');
+        now.answer = Promise.resolve();
+        await pick(RECENT, '30 days');
+        await until(() => button(RECENT).textContent === '30 days', 'Another row is saved meanwhile');
+        assert(alert() !== null, 'which says nothing about the first');
+        const again = Promise.withResolvers<void>();
+        now.answer = again.promise;
+        const retry = button('Try again', row(RUNTIME)); retry.focus(); retry.click(); await settle();
+        assert(alert() !== null && retry.ariaBusy === 'true' && document.activeElement === retry && shown() === '3 days', 'Another try waits in its own button');
+        again.resolve();
+        await until(() => alert() === null, 'and takes the reason away once it was saved');
+        assert(shown() === '3 days' && now.writes.at(-1)?.taskRetentionDays === 3 && now.writes.at(-1)?.recentRetentionDays === 30, 'over what holds by then');
+        now.answer = Promise.reject(new Error('The disk is full'));
+        await pick(RUNTIME, '90 days');
+        await until(() => alert() !== null, 'It fails once more');
+        now.answer = Promise.resolve();
+        button(RUNTIME).click(); await settle();
+        element('[role="option"][aria-selected="true"]', row(RUNTIME)).click();
+        await until(() => alert() === null, 'To pick what holds takes the reason away as well');
+      }
+      finally { dispose(); }
+    }],
+    ['Say why the history was not cleared, and offer it anew once it was', async () => {
+      const { now, dispose } = await openGeneral();
+      const history = () => [...document.querySelectorAll('.setw-row')].find(each => each.textContent?.startsWith('Clear history'));
+      try {
+        now.answer = Promise.reject(new Error('The disk is full'));
+        button('Clear…').click(); await settle(); button('Clear recent history').click();
+        await until(() => history()?.querySelector('[role="alert"] > span')?.textContent === 'Not cleared. The disk is full', 'The row says why, with a word of its own');
+        now.answer = Promise.resolve();
+        button('Try again').click();
+        await until(() => history()?.textContent === 'Clear historyClear…', 'Cleared, it asks first again');
+      }
+      finally { dispose(); }
+    }],
+    ['Take one press of a row’s button at a time, and say nothing when nothing changed after all', async () => {
+      const chosen = Promise.withResolvers<string | null>();
+      let presses = 0;
+      const view = createFixtureRoot();
+      try {
+        flushSync(() => view.root.render(<SettingsRow title="Save files to">
+          {save => <button type="button" onClick={() => save(() => { presses++; return chosen.promise; })}>Change…</button>}
+        </SettingsRow>));
+        button('Change…').click(); await until(() => document.querySelector('.setw-save') !== null, 'It waits for the answer');
+        button('Change…').click(); await settle();
+        assert(presses === 1, 'and takes no second press meanwhile');
+        chosen.resolve(null);
+        await until(() => document.querySelector('.setw-save') === null, 'Nothing was chosen, so nothing was saved');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Save two quick presses in order, and only the last answer counts', async () => {
+      const { now, row, dispose } = await openGeneral();
+      const on = () => element(`[aria-label="${QUIET}"]`).ariaChecked;
+      try {
+        const first = Promise.withResolvers<void>();
+        now.answer = first.promise;
+        button(QUIET).click(); await settle();
+        assert(on() === 'false', 'The switch turns at once');
+        button(QUIET).click(); await settle();
+        assert(on() === 'true' && now.writes.length === 1, 'and back at once, while the first press is still being saved');
+        now.answer = Promise.resolve();
+        first.reject(new Error('The first one failed'));
+        await until(() => now.writes.length === 2, 'The second one follows');
+        await wait(50);
+        assert(on() === 'true' && row(QUIET).querySelector('[role="alert"]') === null, 'and what was asked for last holds');
+      }
+      finally { dispose(); }
+    }],
     ['Retain a failed instruction and retry the same text', async () => {
       const pending = Promise.withResolvers<never>();
       const writes: AgentSkillInput[] = [];

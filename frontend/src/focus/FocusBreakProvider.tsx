@@ -22,8 +22,8 @@ type FocusBreakState = {
   phase: FocusClock['phase'];
   remainingSeconds: number;
   paused: boolean;
-  error: string | null;
-  updatePreferences: (next: FocusBreakPreferences) => void;
+  /** Rejects when they could not be stored, and then last only until Shifting closes. */
+  updatePreferences: (next: FocusBreakPreferences) => Promise<void>;
   togglePause: () => void;
   startBreak: () => void;
 };
@@ -38,7 +38,6 @@ function readPreferences(): FocusBreakPreferences {
 export function FocusBreakProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState(readPreferences);
   const [clock, setClock] = useState(() => startClock('focus', preferences.workMinutes, Date.now()));
-  const [error, setError] = useState<string | null>(null);
   const [companionVisible, setCompanionVisible] = useState(false);
   const [background, setBackground] = useState<FocusBreakBackground[]>([]);
   const [captureRevision, setCaptureRevision] = useState(0);
@@ -105,21 +104,18 @@ export function FocusBreakProvider({ children }: { children: ReactNode }) {
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', visibility); };
   }, [preferences, companionVisible]);
 
-  const updatePreferences = (next: FocusBreakPreferences) => {
+  const updatePreferences = async (next: FocusBreakPreferences) => {
     const parsed = parseFocusPreferences(next);
-    try {
-      window.localStorage.setItem(FOCUS_PREFERENCES_KEY, JSON.stringify(parsed));
-      setError(null);
-    }
-    catch { setError('Could not save focus breaks. These settings will last until you close Shifting.'); }
     setPreferences(parsed);
     if (parsed.enabled !== preferences.enabled || parsed.workMinutes !== preferences.workMinutes || parsed.breakMinutes !== preferences.breakMinutes) {
       setClock(startClock('focus', parsed.workMinutes, Date.now()));
     }
+    try { window.localStorage.setItem(FOCUS_PREFERENCES_KEY, JSON.stringify(parsed)); }
+    catch { throw new Error('It lasts until you close Shifting.'); }
   };
   const dismiss = () => setClock(startClock('focus', preferences.workMinutes, Date.now()));
   const state: FocusBreakState = {
-    preferences, phase: clock.phase, paused: clock.paused, remainingSeconds: Math.ceil(clock.remainingMs / 1000), error,
+    preferences, phase: clock.phase, paused: clock.paused, remainingSeconds: Math.ceil(clock.remainingMs / 1000),
     updatePreferences,
     togglePause: () => setClock(current => ({ ...current, paused: !current.paused, updatedAt: Date.now() })),
     startBreak: () => { if (preferences.enabled) setClock(startClock('entering', preferences.breakMinutes, Date.now())); },

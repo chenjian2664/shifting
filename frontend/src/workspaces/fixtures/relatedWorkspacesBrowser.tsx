@@ -17,6 +17,7 @@ import { workspaceFixture } from './workspace';
 import { RelatedWorkspaceSettings } from '../RelatedWorkspaces';
 import App from '../../App';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
+import { settingsRoute } from '../../settings/routes';
 import { relatedWorkspaceRoute, workspaceRoute } from '../model';
 import type { Bridge, RelatedWorkspaceDto, RepoLineNodeDto, WorkspaceDto, WorkspaceRelationshipDto, WorkspaceRelationshipsDto } from '../../types';
 import { assert, changeInput, settle, until, element } from '../../fixtures/harness';
@@ -125,6 +126,7 @@ async function settingsScenario() {
 async function navigationScenario() {
   const reads: string[] = [];
   let links: WorkspaceRelationshipDto[] = [{ workspaceId: iceberg.id, kind: 'FORK', guidance: '', backportByDefault: false }];
+  let second: WorkspaceDto = { ...iceberg, upstreamRepositoryId: 9, upstreamOwner: 'upstream', upstreamRepo: 'iceberg' };
   const bridge = {
     ...createPreviewBridge(repository.id),
     listHostingAccounts: async () => [],
@@ -151,7 +153,11 @@ async function navigationScenario() {
     fetchPrs: async () => ({ pullRequests: [], page: 0, pageSize: 50, totalPullRequests: 0, openPullRequests: 0, hasMore: false }),
     fetchRecentChanges: async () => [],
     listWorkItems: async () => [],
-    listWorkspaces: async () => [repository, iceberg],
+    listWorkspaces: async () => [repository, second],
+    getAppVersion: async () => ({ version: 'test' }),
+    getAppPreferences: async () => ({ theme: 'SYSTEM', taskRetentionDays: 7, recentRetentionDays: 14, prWarmCount: 30, autoMergeDelayMinutes: 60, focusWindowDays: 2 }),
+    renameWorkspace: async (id: string, name: string) => { assert(id === iceberg.id, 'Its own name changes'); return second = { ...second, name }; },
+    unlinkWorkspaceUpstream: async (id: string) => { assert(id === iceberg.id, 'Its own upstream goes'); return second = { ...second, upstreamRepositoryId: null }; },
     listRetiredWorkspaces: async () => [],
     listCherryPickExecutions: async () => [],
     getWorkspace: async (id: string) => { reads.push(`workspace:${id}`); return id === repository.id ? repository : iceberg; },
@@ -222,7 +228,19 @@ async function navigationScenario() {
     window.location.hash = relatedWorkspaceRoute(repository.id, iceberg.id, 'context');
     await until(() => host.textContent?.includes('Related workspace unavailable') === true, 'Removed relationship cannot show stale related content');
     staysHere();
-    return [{ name: 'related views preserve workspace, content ownership and navigation history' }];
+
+    window.location.hash = settingsRoute('ws-repository', iceberg.id);
+    const name = () => host.querySelector<HTMLInputElement>('[aria-label="Workspace name"]');
+    const unlink = () => [...host.querySelectorAll('button')].find(item => item.textContent === 'Unlink');
+    await until(() => name()?.value === iceberg.name && unlink() !== undefined, 'The settings of the second workspace open');
+    changeInput(name() ?? document.createElement('input'), 'Iceberg');
+    name()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await until(() => second.name === 'Iceberg', 'It is given another name'); await settle(); await settle();
+    assert(name()?.value === 'Iceberg' && host.querySelector('.app-sidebar__picker')?.textContent?.includes(iceberg.selectedRepo) === true, `and they stay the settings of the same workspace: ${name()?.value}`);
+    unlink()?.click();
+    await until(() => unlink() === undefined, 'An upstream that is unlinked goes from the page');
+    assert(name()?.value === 'Iceberg', 'which still is about the same workspace');
+    return [{ name: 'related views preserve workspace, content ownership and navigation history' }, { name: 'settings stay with the workspace they change' }];
   } finally { flushSync(() => root.unmount()); host.remove(); }
 }
 

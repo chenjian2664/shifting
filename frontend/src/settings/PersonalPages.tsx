@@ -12,7 +12,6 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { OPEN_SETUP } from '../onboarding/setup';
 import { readPageOpening, savePageOpening, type PageOpening } from '../pageOpening';
@@ -28,9 +27,11 @@ import { LidClosedCard } from './LidClosedCard';
 import { PasswordsCard, PasswordsPage } from './PasswordsPages';
 import { ZOOM_STEPS, zoomLabel } from '../zoomSteps';
 import { SHORT_MEMORY_SLEEP_MINUTES, SLEEP_MINUTES, sleepLabel } from '../pageSleep';
-import { Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle } from './primitives';
+import { Segmented, SelectPill, SettingsCard, SettingsRow, TimePill, Toggle, useSetting } from './primitives';
 import { isClientWindow } from '../clientWindow';
 import { PartsCard, WorkPlaceCard } from './WorkPlaceCard';
+import { Unread } from './Unread';
+import type { SettingsGroup } from './saves';
 
 const RETENTION_DAYS = [3, 7, 14, 30, 90];
 const RECENT_DAYS = [7, 14, 30, 90];
@@ -39,7 +40,7 @@ function dayLabel(days: number): string {
   return days === 1 ? '1 day' : `${days} days`;
 }
 
-export function daysPill(value: number, choices: number[], ariaLabel: string, onSelect: (days: number) => void) {
+export function daysPill(value: number, choices: number[], ariaLabel: string, onSelect: (days: number) => unknown) {
   return (
     <SelectPill
       quiet
@@ -52,25 +53,30 @@ export function daysPill(value: number, choices: number[], ariaLabel: string, on
   );
 }
 
-export function GeneralPage({ preferences, quietHours, quietHoursBusy, version, clearing, error, onChange, onQuietHours, onClearRecent }: {
+/** One setting, so what is changed quickly one after the other is saved together. */
+function QuietHoursControls({ quiet, onChange }: { quiet: QuietHoursDto; onChange: (next: QuietHoursDto) => Promise<unknown> }) {
+  const [shown, change] = useSetting(quiet, onChange);
+  return <>
+    <TimePill ariaLabel="Quiet hours start" minute={shown.startMinute} disabled={!shown.enabled} onSelect={startMinute => change({ ...shown, startMinute })} />
+    <span className="setw-row-sub">to</span>
+    <TimePill ariaLabel="Quiet hours end" minute={shown.endMinute} disabled={!shown.enabled} onSelect={endMinute => change({ ...shown, endMinute })} />
+    <Toggle on={shown.enabled} label="Pause background refresh during quiet hours" onChange={enabled => change({ ...shown, enabled })} />
+  </>;
+}
+
+export function GeneralPage({ preferences, quietHours, version, onChange, onClearRecent }: {
   preferences: AppPreferencesDto;
-  quietHours: QuietHoursDto | null;
-  quietHoursBusy: boolean;
+  quietHours: SettingsGroup<QuietHoursDto>;
   version: string;
-  clearing: boolean;
-  error: string | null;
-  onChange: (next: AppPreferencesDto) => void;
-  onQuietHours: (next: QuietHoursDto) => void;
-  onClearRecent: () => void;
+  onChange: (part: Partial<AppPreferencesDto>) => Promise<unknown>;
+  onClearRecent: () => Promise<void>;
 }) {
   const [confirming, setConfirming] = useState(false);
-  const [lidError, setLidError] = useState<string | null>(null);
+  const quiet = quietHours.value;
 
   return (
     <div className="setw-page">
       <h1>General</h1>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
-      {lidError !== null && <div className="setw-error setw-note" role="alert"><TriangleAlert size={14} aria-hidden />{lidError}</div>}
       <WorkPlaceCard />
       <PartsCard />
       <SettingsCard>
@@ -83,14 +89,9 @@ export function GeneralPage({ preferences, quietHours, quietHoursBusy, version, 
 
       <div className="setw-section"><span className="setw-section-title">Background refresh</span></div>
       <SettingsCard>
-        {quietHours === null ? <div className="setw-row-empty">Loading quiet hours…</div> : <div className="setw-quiet-hours">
+        {quiet === null ? <Unread {...quietHours} what="quiet hours" line /> : <div className="setw-quiet-hours">
           <SettingsRow title="Quiet hours" subtitle="Code hosting and Jira · this Mac’s local time">
-            <TimePill ariaLabel="Quiet hours start" minute={quietHours.startMinute} disabled={!quietHours.enabled || quietHoursBusy}
-              onSelect={startMinute => onQuietHours({ ...quietHours, startMinute })} />
-            <span className="setw-row-sub">to</span>
-            <TimePill ariaLabel="Quiet hours end" minute={quietHours.endMinute} disabled={!quietHours.enabled || quietHoursBusy}
-              onSelect={endMinute => onQuietHours({ ...quietHours, endMinute })} />
-            <Toggle on={quietHours.enabled} label="Pause background refresh during quiet hours" disabled={quietHoursBusy} onChange={enabled => onQuietHours({ ...quietHours, enabled })} />
+            <QuietHoursControls quiet={quiet} onChange={quietHours.change} />
           </SettingsRow>
         </div>}
         <div className="setw-foot-row"><span>Manual refresh and notifications still work during quiet hours.</span></div>
@@ -103,12 +104,12 @@ export function GeneralPage({ preferences, quietHours, quietHoursBusy, version, 
             preferences.taskRetentionDays,
             RETENTION_DAYS,
             'Keep detailed task runtime',
-            days => onChange({ ...preferences, taskRetentionDays: days }),
+            taskRetentionDays => onChange({ taskRetentionDays }),
           )}
         </SettingsRow>
       </SettingsCard>
 
-      {!isClientWindow() && <LidClosedCard onError={setLidError} />}
+      {!isClientWindow() && <LidClosedCard />}
 
       <div className="setw-section">
         <span className="setw-section-title">Recent</span>
@@ -120,15 +121,13 @@ export function GeneralPage({ preferences, quietHours, quietHoursBusy, version, 
             preferences.recentRetentionDays,
             RECENT_DAYS,
             'Keep recent activity',
-            days => onChange({ ...preferences, recentRetentionDays: days }),
+            recentRetentionDays => onChange({ recentRetentionDays }),
           )}
         </SettingsRow>
         <SettingsRow title="Clear history">
-          {confirming ? (
+          {save => confirming ? (
             <>
-              <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={clearing} onClick={onClearRecent}>
-                {clearing ? 'Clearing…' : 'Clear recent history'}
-              </Button>
+              <Button variant="destructive" type="button" className="setw-btn is-danger" onClick={() => save(() => onClearRecent().then(() => setConfirming(false)), 'Not cleared.')}>Clear recent history</Button>
               <Button variant="outline" type="button" className="setw-btn" onClick={() => setConfirming(false)}>Cancel</Button>
             </>
           ) : (
@@ -142,15 +141,13 @@ export function GeneralPage({ preferences, quietHours, quietHoursBusy, version, 
   );
 }
 
-export function AppearancePage({ preferences, error, onChange }: {
+export function AppearancePage({ preferences, onChange }: {
   preferences: AppPreferencesDto;
-  error: string | null;
-  onChange: (next: AppPreferencesDto) => void;
+  onChange: (part: Partial<AppPreferencesDto>) => Promise<unknown>;
 }) {
   return (
     <div className="setw-page">
       <h1>Appearance</h1>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
       <SettingsCard>
         <SettingsRow title="Theme">
           <Segmented<AppThemeDto>
@@ -161,7 +158,7 @@ export function AppearancePage({ preferences, error, onChange }: {
               { value: 'LIGHT', label: 'Light' },
               { value: 'DARK', label: 'Dark' },
             ]}
-            onChange={theme => onChange({ ...preferences, theme })}
+            onChange={theme => onChange({ theme })}
           />
         </SettingsRow>
       </SettingsCard>
@@ -194,7 +191,6 @@ export function BrowserPage() {
   // undefined until loaded; null never sleeps.
   const [sleep, setSleep] = useState<number | null | undefined>(undefined);
   const [closeUnused, setCloseUnused] = useState<boolean | null>(null);
-  const [pageError, setPageError] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     void window.bridge.getDefaultPageZoom().then(level => { if (current) setZoom(level); }, () => {});
@@ -225,11 +221,7 @@ export function BrowserPage() {
         {zoom !== null && <SettingsRow title="Page zoom" subtitle="Sites with custom zoom keep their settings.">
           <SelectPill ariaLabel="Page zoom" value={String(zoom)} label={zoomLabel(zoom)}
             options={ZOOM_STEPS.map(level => ({ value: String(level), label: zoomLabel(level) }))}
-            onSelect={value => {
-              setPageError(null);
-              void window.bridge.setDefaultPageZoom(Number(value)).then(() => setZoom(Number(value)),
-                cause => setPageError(cause instanceof Error ? cause.message : 'Unable to save the zoom.'));
-            }} />
+            onSelect={value => window.bridge.setDefaultPageZoom(Number(value)).then(() => setZoom(Number(value)))} />
         </SettingsRow>}
         {sleep !== undefined && <SettingsRow title="Sleep unused pages"
           subtitle={`Sleeping pages free up memory and reload where you left off. When your Mac is short on memory, they sleep after ${SHORT_MEMORY_SLEEP_MINUTES} minutes.`}>
@@ -237,21 +229,14 @@ export function BrowserPage() {
             options={[...SLEEP_MINUTES, null].map(minutes => ({ value: String(minutes), label: sleepLabel(minutes) }))}
             onSelect={value => {
               const minutes = value === 'null' ? null : Number(value);
-              setPageError(null);
-              void window.bridge.setPageSleep(minutes).then(() => setSleep(minutes),
-                cause => setPageError(cause instanceof Error ? cause.message : 'Unable to save when pages sleep.'));
+              return window.bridge.setPageSleep(minutes).then(() => setSleep(minutes));
             }} />
         </SettingsRow>}
         {closeUnused !== null && <SettingsRow title="Close unused pages"
           subtitle="Close pages after two days without a visit. Pin a page to keep it open.">
-          <Toggle label="Close unused pages" on={closeUnused} onChange={enabled => {
-            setPageError(null);
-            void window.bridge.setCloseUnusedPages(enabled).then(() => setCloseUnused(enabled),
-              cause => setPageError(cause instanceof Error ? cause.message : 'Unable to save when pages close.'));
-          }} />
+          <Toggle label="Close unused pages" on={closeUnused} onChange={enabled => window.bridge.setCloseUnusedPages(enabled).then(() => setCloseUnused(enabled))} />
         </SettingsRow>}
       </SettingsCard>
-      {pageError !== null && <div className="setw-error" role="alert">{pageError}</div>}
       <div className="setw-footnote">Saved on this Mac.</div>
       <HistoryDataCard />
     </div>

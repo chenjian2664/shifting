@@ -222,10 +222,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(document.body.textContent?.includes('Manual refresh'), 'Quiet hours leave manual refresh available');
       let finish: ((value: QuietHoursDto) => void) | undefined; nextQuietSave = () => new Promise(resolve => { finish = resolve; });
       button('Quiet hours start').click(); await settled(); button('10:30 PM').click(); await settled();
-      assert(button('Quiet hours start').disabled && button('Pause background refresh during quiet hours').disabled, 'Shared settings wait for the save before allowing another edit');
-      assert(button('Quiet hours start').textContent?.includes('11:00 PM'), 'An unconfirmed save does not display a new persisted value');
+      assert(!button('Quiet hours start').disabled && !button('Pause background refresh during quiet hours').disabled, 'Nothing around it goes pale while it is saved');
+      assert(button('Quiet hours start').textContent?.includes('10:30 PM'), 'What was picked shows at once');
       assert(quietWrites.length === 1 && quietWrites[0].startMinute === 1350 && quietWrites[0].endMinute === 420, 'One shared API updates only the selected boundary');
+      button('Quiet hours end').click(); await settled(); button('7:30 AM').click(); await settled();
+      assert(quietWrites.length === 1 && button('Quiet hours end').textContent?.includes('7:30 AM'), 'Another change shows at once too, and waits its turn');
       finish?.(quietWrites[0]); await settled();
+      assert(Number(quietWrites.length) === 2 && quietWrites[1].startMinute === 1350 && quietWrites[1].endMinute === 450, 'It is saved over the first one, so both are kept');
+      finish?.(quietWrites[1]); await settled();
       button('GitHub').click(); await settled();
       assert(!document.querySelector('[aria-label="Quiet hours start"]') && !document.querySelector('[aria-label="Background refresh interval"]'), 'GitHub uses the shared quiet hours and fixed refresh cadences');
       const cadence = document.querySelector('.setw-footnote')?.textContent ?? '';
@@ -244,8 +248,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       nextQuietSave = async () => { throw new Error('Unable to save quiet hours'); };
       button('Pause background refresh during quiet hours').click(); await settled();
       assert(document.querySelector('[role="alert"]')?.textContent?.includes('Unable to save quiet hours'), 'A failed save remains visible');
-      assert(button('Pause background refresh during quiet hours').getAttribute('aria-checked') === 'true' && quietHours.enabled, 'The saved setting is not optimistically overwritten on failure');
-      assert(!button('Pause background refresh during quiet hours').disabled, 'The user can retry a failed save');
+      assert(button('Pause background refresh during quiet hours').getAttribute('aria-checked') === 'true' && quietHours.enabled, 'The switch goes back to what holds');
+      nextQuietSave = async value => value; button('Try again').click(); await settled();
+      assert(button('Pause background refresh during quiet hours').getAttribute('aria-checked') === 'false' && !quietHours.enabled && document.querySelector('[role="alert"]') === null,
+        'Try again asks for the same change once more');
     },
   }), () => { dispose(); });
   window.removeEventListener(JIRA_CHANGED, changed);

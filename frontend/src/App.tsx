@@ -180,7 +180,7 @@ function AppContent() {
   useScreenTimeFocus();
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState<string | null>(null);
-  const [settingsWorkspaces, setSettingsWorkspaces] = useState<WorkspaceDto[]>([]);
+  const [settingsWorkspaces, setSettingsWorkspaces] = useState<WorkspaceDto[] | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceDto | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('home');
   const [relatedWorkspaceId, setRelatedWorkspaceId] = useState<string | null>(null);
@@ -766,8 +766,8 @@ function AppContent() {
 
   // A bare `#/settings` reopens whichever page was last open.
   const settingsPage = page === 'settings' ? settingsSection ?? readLastSection() : null;
-  const settingsWorkspace = settingsWorkspaces.find(candidate => candidate.id === settingsWorkspaceId)
-    ?? settingsWorkspaces[0]
+  const settingsWorkspace = settingsWorkspaces?.find(candidate => candidate.id === settingsWorkspaceId)
+    ?? settingsWorkspaces?.[0]
     ?? null;
 
   useEffect(() => {
@@ -789,19 +789,17 @@ function AppContent() {
     else if (!chatsOnly) toggleWorkList();
   }, [besideShown, chatsOnly, listHidden, pageBesideWidth, inSettings, toggleWorkList]);
 
-  const loadSettingsWorkspaces = useCallback(() => {
-    void window.bridge.listWorkspaces().then(setSettingsWorkspaces).catch(() => {});
-  }, []);
+  const loadSettingsWorkspaces = useCallback(() => window.bridge.listWorkspaces().then(setSettingsWorkspaces).catch(() => setSettingsWorkspaces(now => now ?? [])), []);
 
   useEffect(() => {
     if (page !== 'settings') return;
-    loadSettingsWorkspaces();
+    void loadSettingsWorkspaces();
   }, [loadSettingsWorkspaces, page]);
 
   const goToSettings = useCallback((section: SettingsSection, workspaceId?: string | null) => {
     window.location.hash = settingsRoute(
       section,
-      isWorkspaceSection(section) ? (workspaceId ?? settingsWorkspaceId ?? settingsWorkspace?.id ?? null) : null,
+      isWorkspaceSection(section) ? (workspaceId ?? settingsWorkspace?.id ?? settingsWorkspaceId) : null,
     );
   }, [settingsWorkspace, settingsWorkspaceId]);
 
@@ -1128,7 +1126,7 @@ function AppContent() {
 
   // The server and capabilities a zoomed request's workspace selects.
   const workspacePresentation = (workspaceId: string) => {
-    const found = workspace?.id === workspaceId ? workspace : settingsWorkspaces.find(item => item.id === workspaceId);
+    const found = workspace?.id === workspaceId ? workspace : settingsWorkspaces?.find(item => item.id === workspaceId);
     return { server: found?.hostingServer, capabilities: found?.capabilities };
   };
 
@@ -1241,7 +1239,7 @@ function AppContent() {
           settings={settingsPage === null ? undefined : {
             section: settingsPage,
             github: githubConnected,
-            workspaces: settingsWorkspaces,
+            workspaces: settingsWorkspaces ?? [],
             workspaceId: settingsWorkspace?.id ?? null,
             onSection: goToSettings,
             onWorkspace: id => { setSettingsWorkspaceId(id); goToSettings(settingsPage, id); },
@@ -1318,7 +1316,7 @@ function AppContent() {
           <SettingsWindow
             section={settingsPage}
             workspace={settingsWorkspace} workspaces={settingsWorkspaces}
-            onWorkspacesChanged={() => { setSettingsWorkspaceId(null); loadSettingsWorkspaces(); }}
+            onWorkspacesChanged={loadSettingsWorkspaces}
           />
         )}
       </main>

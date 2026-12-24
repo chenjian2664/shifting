@@ -14,7 +14,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 /** How long a wait stays silent, and how long the mark of one stays once it shows, so neither ever blinks. */
-const QUIET_MS = 150, SEEN_MS = 300;
+export const QUIET_MS = 150;
+const SEEN_MS = 300;
 
 /** True once `waiting` has lasted long enough to be worth a sign, and then for long enough to be read. What has arrived never waits for it. */
 export function useWaiting(waiting: boolean, quiet = QUIET_MS): boolean {

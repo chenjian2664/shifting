@@ -114,7 +114,7 @@ describe('models page', () => {
       return renderToStaticMarkup(surface === 'global' ? <ModelsPage {...props} settings={blocked} /> : <WorkspaceAgentsPage {...props}
         workspace={{ id: 'ws-1', name: 'repository', hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com', apiBaseUrl: 'https://api.github.com' }, selectedOwner: 'alice', selectedRepo: 'repository', localRepositoryPath: '/repos/repository' } as WorkspaceDto}
         settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false }, agents: blocked.agents, reviewer: false, signIn: null }}
-        models={blocked} onUseGlobal={vi.fn()} />);
+        models={blocked} onRead={vi.fn()} onUseGlobal={vi.fn()} />);
     };
     const blockedMarkup = render(vi.fn());
     expect(blockedMarkup.match(/>Check all</g)).toHaveLength(1);
@@ -127,8 +127,8 @@ describe('models page', () => {
   });
 
   it('shows the repository Reviewer switch beside the models it uses', () => {
-    const render = (reviewer: boolean, onSetReviewer?: (on: boolean) => void) => renderToStaticMarkup(<WorkspaceAgentsPage checking={false} error={null}
-      onCheck={vi.fn()} onChoose={vi.fn()} onUseGlobal={vi.fn()} models={SETTINGS} onSetReviewer={onSetReviewer}
+    const render = (reviewer: boolean, onSetReviewer?: (on: boolean) => Promise<void>) => renderToStaticMarkup(<WorkspaceAgentsPage checking={false} error={null}
+      onRead={vi.fn()} onCheck={vi.fn()} onChoose={vi.fn()} onUseGlobal={vi.fn()} models={SETTINGS} onSetReviewer={onSetReviewer}
       workspace={{ id: 'ws-1', name: 'repository', hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com', apiBaseUrl: 'https://api.github.com' }, selectedOwner: 'alice', selectedRepo: 'repository', localRepositoryPath: '/repos/repository' } as WorkspaceDto}
       settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false }, agents: SETTINGS.agents, reviewer, signIn: null }} />);
     const on = render(true, vi.fn());
@@ -142,7 +142,7 @@ describe('models page', () => {
 
   it('shows the repository sign-in command with when it last signed in, and Run now once it is saved', () => {
     const render = (signIn: { command: string; hours: number; signedInAt: string | null } | null) => renderToStaticMarkup(<WorkspaceAgentsPage checking={false}
-      error={null} onCheck={vi.fn()} onChoose={vi.fn()} onUseGlobal={vi.fn()} models={SETTINGS} onSaveSignIn={vi.fn()} onRunSignIn={vi.fn()}
+      error={null} onRead={vi.fn()} onCheck={vi.fn()} onChoose={vi.fn()} onUseGlobal={vi.fn()} models={SETTINGS} onSaveSignIn={vi.fn()} onRunSignIn={vi.fn()}
       workspace={{ id: 'ws-1', name: 'repository', hostingServer: { provider: 'GITHUB', webBaseUrl: 'https://github.com', apiBaseUrl: 'https://api.github.com' }, selectedOwner: 'alice', selectedRepo: 'repository', localRepositoryPath: '/repos/repository' } as WorkspaceDto}
       settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false }, agents: SETTINGS.agents, reviewer: false, signIn }} />);
     const none = render(null);

@@ -12,30 +12,27 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { useState } from 'react';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, until } from '../../fixtures/harness';
+import { assert, settle, until } from '../../fixtures/harness';
 import type { Bridge, LidClosedMode, LidClosedStatus } from '../../types';
 import { LidClosedCard } from '../LidClosedCard';
 import '../../index.css';
 import '../../css/settings-window.css';
 
-function Page() {
-  const [error, setError] = useState<string | null>(null);
-  return <div className="setw-page">{error !== null && <div role="alert">{error}</div>}<LidClosedCard onError={setError} /></div>;
-}
-
 export async function run(): Promise<{ name: string }[]> {
   let status: LidClosedStatus = { mode: 'SLEEP', permitted: false, holding: false, stoppedBy: 'NONE', batteryPercent: null, runningTasks: 0 };
   let declines = true;
+  const password = Promise.withResolvers<void>();
   const asked: string[] = [];
   const saved: LidClosedMode[] = [];
+  let answer = Promise.resolve();
   const bridge: Partial<Bridge> = {
     getLidClosed: async () => status,
-    saveLidClosed: async mode => { saved.push(mode); status = { ...status, mode, holding: mode !== 'SLEEP' }; return status; },
+    saveLidClosed: async mode => { saved.push(mode); await answer; status = { ...status, mode, holding: mode !== 'SLEEP' }; return status; },
     allowLidClosed: async mode => {
       asked.push(`allow ${mode}`);
-      if (declines) throw new Error("Error invoking remote method 'lid-closed:allow': Error: macOS didn't change the sleep setting, so this Mac still sleeps when you close the lid.");
+      if (declines) throw new Error("macOS didn't change the sleep setting, so this Mac still sleeps when you close the lid.");
+      await password.promise;
       status = { ...status, mode, permitted: true, holding: true };
       return status;
     },
@@ -46,7 +43,7 @@ export async function run(): Promise<{ name: string }[]> {
   const button = (text: string) => Array.from(document.querySelectorAll('button')).find(candidate => candidate.textContent === text);
   const current = () => document.querySelector('[role="radio"][aria-checked="true"]')?.textContent;
   const dialog = () => document.querySelector('dialog[open]');
-  flushSync(() => root.render(<Page />));
+  flushSync(() => root.render(<div className="setw-page"><LidClosedCard /></div>));
   try {
     await until(() => current() === 'Sleep', 'The setting loads on Sleep');
     assert(button('Remove…') === undefined, 'No permission row before the permission exists');
@@ -61,14 +58,20 @@ export async function run(): Promise<{ name: string }[]> {
     button('Stay awake')?.click();
     await until(() => dialog() !== null, 'The dialog opens again');
     button('Continue')?.click();
-    await until(() => document.querySelector('[role="alert"]')?.textContent === "macOS didn't change the sleep setting, so this Mac still sleeps when you close the lid.",
-      'A declined password shows the reason without the IPC prefix');
+    const row = () => [...document.querySelectorAll('.setw-row')].find(each => each.textContent?.startsWith('When you close the lid'));
+    await until(() => row()?.querySelector('[role="alert"] > span')?.textContent === "Not saved. macOS didn't change the sleep setting, so this Mac still sleeps when you close the lid.",
+      'A declined password shows the reason on the row');
     assert(current() === 'Sleep' && Number(asked.length) === 1, 'A declined password keeps Sleep');
 
     declines = false;
     button('Finish tasks')?.click();
     await until(() => dialog() !== null, 'Each pick without the permission asks again');
     button('Continue')?.click();
+    await until(() => asked.length === 2, 'macOS asks for the password');
+    button('Stay awake')?.click();
+    await settle();
+    assert(dialog() === null && asked.join() === 'allow STAY_AWAKE,allow FINISH_TASKS', 'Another pick meanwhile asks for no second password');
+    password.resolve();
     await until(() => current() === 'Finish tasks' && button('Remove…') !== undefined, 'Allowing saves the pick and shows the permission');
     assert(document.querySelector('[role="alert"]') === null, 'Success clears the error');
     assert(document.body.textContent?.includes('No task running · sleeps when you close the lid') === true, 'Finish tasks with no task says so');
@@ -76,6 +79,16 @@ export async function run(): Promise<{ name: string }[]> {
     button('Stay awake')?.click();
     await until(() => current() === 'Stay awake', 'With the permission, a pick saves at once');
     assert(saved.join() === 'STAY_AWAKE' && Number(asked.length) === 2, 'No second password once allowed');
+
+    const first = Promise.withResolvers<void>();
+    answer = first.promise;
+    button('Sleep')?.click(); await settle();
+    button('Stay awake')?.click(); await settle();
+    assert(current() === 'Stay awake' && saved.join() === 'STAY_AWAKE,SLEEP', 'Back to what holds while another pick is being saved waits for that one');
+    first.resolve();
+    await until(() => saved.join() === 'STAY_AWAKE,SLEEP,STAY_AWAKE' && status.mode === 'STAY_AWAKE', 'and is what holds in the end');
+    await settle();
+    assert(current() === 'Stay awake', 'The control shows it all along');
 
     button('Remove…')?.click();
     await until(() => dialog()?.textContent?.includes('Remove sleep permission?') === true, 'Remove asks first');

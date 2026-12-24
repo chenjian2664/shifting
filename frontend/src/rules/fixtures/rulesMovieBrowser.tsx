@@ -15,8 +15,9 @@ import { flushSync } from 'react-dom';
 import { assert, button, changeInput, element, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { BriefRulesDto, BuiltInRuleDto } from '../../artifacts/contracts';
+import { kept } from '../../settings/fixtures/kept';
 import RulesPage from '../../settings/RulesPage';
-import type { AgentSkillDto, AssistantDecisionRecordDto, AssistantPermissionsDto, Bridge } from '../../types';
+import type { AgentRuleDto, AgentSkillDto, AssistantDecisionRecordDto, AssistantPermissionsDto, Bridge } from '../../types';
 import '../../index.css';
 
 // The website's sample repository; no real repository or person appears in the movie.
@@ -62,8 +63,8 @@ function mount(): HTMLElement {
   const { host, root } = createFixtureRoot('main');
   const nothing = async () => undefined;
   flushSync(() => root.render(<div className="setw-scroll" style={{ height: '100vh', boxSizing: 'border-box' }}>
-    <RulesPage rules={[]} skills={SKILLS} workspaces={WORKSPACES} busy={false} error={null} onRules={nothing} onSkillSave={nothing}
-      onSkillToggle={() => undefined} onSkillRemove={() => undefined} onAdded={() => undefined} />
+    <RulesPage rules={kept<AgentRuleDto[]>([])} skills={kept(SKILLS)} workspaces={WORKSPACES} error={null} onSkillSave={nothing}
+      onSkillToggle={nothing} onSkillRemove={() => undefined} />
   </div>));
   return host;
 }

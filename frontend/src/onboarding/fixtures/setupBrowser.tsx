@@ -247,11 +247,11 @@ export async function run() {
       assert(button(view.host, 'Continue').disabled, 'An unavailable CI lane must prevent CI automation');
       const slider = view.host.querySelector<HTMLInputElement>('.agt-auto-inline input[type="range"]');
       assert(slider !== null && !slider.disabled, 'CI automation can always be turned down');
-      assert(view.host.querySelector<HTMLSelectElement>('.agt-automation-ci select')?.value === 'removed-lane', 'The saved unavailable CI lane remains selectable');
+      assert(view.host.querySelector<HTMLSelectElement>('select.agt-automation-ci')?.value === 'removed-lane', 'The saved unavailable CI lane remains selectable');
       changeInput(slider, '0'); await settle();
       assert(!button(view.host, 'Continue').disabled, 'Auto-Draft PR does not need CI repair');
       changeInput(slider, '1'); await settle();
-      const selector = view.host.querySelector<HTMLSelectElement>('.agt-automation-ci select');
+      const selector = view.host.querySelector<HTMLSelectElement>('select.agt-automation-ci');
       assert(selector !== null, 'CI fix must show its repair agent');
       assert(view.host.querySelector('.setw-automation-labels .is-current')?.textContent === 'Fix CI', 'Changing the range highlights its selected label');
       assert(selector.labels?.[0]?.textContent === 'CI repair agent', 'The repair selector retains its accessible label');

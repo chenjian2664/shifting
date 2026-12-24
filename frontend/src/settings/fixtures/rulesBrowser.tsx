@@ -11,13 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { BriefRulesDto } from '../../artifacts/contracts';
 import { BUILT_IN, foundIn, ruleOf } from '../../rules/fixtures/builtInRules';
 import type { AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentSkillDto, AssistantDecisionRecordDto, AssistantPermissionsDto, Bridge } from '../../types';
 import RulesPage from '../RulesPage';
+import { useKept } from '../saves';
+import { kept } from './kept';
 import { assert, changeInput, element, settle } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 import '../../index.css';
@@ -76,17 +77,19 @@ const SHIPPED_RULES = [{ id: 'builtin-checks-pass', text: 'All CI checks pass' }
  * the Add a rule form writes, and the brief's list for every repository beside each repository's own.
  */
 const backend = { permissions: PERMISSIONS, saved: [] as AssistantPermissionsDto[], added: [] as string[], everywhere: '', repository: {} as Record<string, string>,
-  off: [] as string[], rules: [] as AgentRuleDto[], refuses: null as string | null };
+  off: [] as string[], rules: [] as AgentRuleDto[], refuses: null as string | null, answer: Promise.resolve() };
 
 /** What the backend does with one rule, answering with all of them. */
-const changeRule = (id: string, next: (rule: AgentRuleDto) => AgentRuleDto): AgentRuleDto[] => {
+const changeRule = async (id: string, next: (rule: AgentRuleDto) => AgentRuleDto): Promise<AgentRuleDto[]> => {
+  await backend.answer;
   if (backend.refuses !== null) throw new Error(backend.refuses);
   backend.rules = backend.rules.map(rule => rule.id === id ? next(rule) : rule);
   return backend.rules;
 };
 
-function installBridge(initial: AgentRuleDto[]) {
-  Object.assign(backend, { permissions: PERMISSIONS, saved: [], added: [], everywhere: 'At least one approval', repository: { 'ws-2': 'Under 500 changed lines' }, off: [], rules: initial, refuses: null });
+function installBridge(initial: AgentRuleDto[], refuses: string | null) {
+  Object.assign(backend, { permissions: PERMISSIONS, saved: [], added: [], everywhere: 'At least one approval', repository: { 'ws-2': 'Under 500 changed lines' }, off: [], rules: initial, refuses,
+    answer: Promise.resolve() });
   const rules = (id: string): BriefRulesDto => ({ everywhere: backend.everywhere, repository: backend.repository[id] ?? '',
     builtIn: SHIPPED_RULES.map(rule => ({ ...rule, on: !backend.off.includes(rule.id) })) });
   const bridge: Partial<Bridge> = {
@@ -94,7 +97,7 @@ function installBridge(initial: AgentRuleDto[]) {
     saveAssistantPermissions: async next => { backend.saved.push(next); backend.permissions = next; return next; },
     getAssistantDecisions: async () => DECISIONS,
     moveAssistantDecision: async () => DECISIONS,
-    getAgentRules: async () => backend.rules,
+    getAgentRules: async () => { if (backend.refuses !== null) throw new Error(backend.refuses); return backend.rules; },
     checkAgentRule: async text => read(text),
     addAgentRule: async text => {
       backend.rules = [...backend.rules, own(`rule-${backend.rules.length}`, (read(text), text))];
@@ -126,25 +129,12 @@ function installBridge(initial: AgentRuleDto[]) {
 
 /** The shell's own save wiring around the real page, with a backend that answers at once. */
 function Harness({ skills }: { skills: AgentSkillDto[] }) {
-  const [rules, setRules] = useState(backend.rules);
-  return (
-    <RulesPage
-      rules={rules}
-      skills={skills}
-      workspaces={WORKSPACES}
-      onSkillSave={async () => {}}
-      onSkillToggle={() => {}}
-      onSkillRemove={() => {}}
-      onAdded={kind => { if (kind === 'act') setRules(backend.rules); }}
-      busy={false}
-      error={null}
-      onRules={change => change().then(setRules)}
-    />
-  );
+  const rules = useKept(() => window.bridge.getAgentRules());
+  return <RulesPage rules={rules} skills={kept(skills)} workspaces={WORKSPACES} onSkillSave={async () => {}} onSkillToggle={async () => {}} onSkillRemove={() => {}} error={null} />;
 }
 
-function fixture(initial: AgentRuleDto[] = ALL, skills: AgentSkillDto[] = []) {
-  installBridge(initial);
+function fixture(initial: AgentRuleDto[] = ALL, skills: AgentSkillDto[] = [], refuses: string | null = null) {
+  installBridge(initial, refuses);
   const { host, root, dispose } = createFixtureRoot();
   flushSync(() => root.render(<div className="app-content"><div className="setw-scroll"><Harness skills={skills} /></div></div>));
   // While a dialog is open it owns the controls, so "Save rule" means its button.
@@ -286,7 +276,40 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(view.on().length === 0 && view.watching().includes('Answer your reviewers'), 'Off again, Shifting watches the user do it by hand');
     backend.refuses = 'The rule changed; look at what it does now before you turn it on';
     await view.turn('Rerun checks that failed by chance');
-    assert(view.alert() === backend.refuses && view.on().length === 0, `A refused change says why and changes nothing: ${view.alert()}`);
+    assert(view.alert() === `Not saved. ${backend.refuses}Try again` && view.on().length === 0 && view.isOn('Rerun checks that failed by chance') === false,
+      `A refused change says why on its row and changes nothing: ${view.alert()}`);
+    // While it fades in, the reason lies on a layer of its own.
+    await Promise.all(element('.setw-unsaved', view.host).getAnimations().map(fade => fade.finished));
+    const again = element('.setw-unsaved > button', view.host), box = again.getBoundingClientRect();
+    assert(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('button') === again, 'A press on Try again is not one on the row, which opens the rule');
+    backend.refuses = null;
+    await view.click('Try again');
+    assert(view.alert() === null && view.on().join() === 'Rerun checks that failed by chance', `Another try turns it on: ${view.on().join()}`);
+  });
+
+  await check('says why the rules could not be read, says nothing of them until they are, and reads them again', async () => {
+    const view = fixture(ALL, [], 'The backend is starting');
+    try {
+      await settle();
+      const on = () => element('section[aria-label="On"]', view.host).textContent ?? '';
+      assert(on().includes('Couldn’t load your rulesThe backend is starting') && !on().includes('Nothing yet') && view.host.querySelector('section[aria-label="Watching"], .setw-rule-own') === null,
+        `What could not be read is neither none nor a page without a word: ${view.host.textContent}`);
+      backend.refuses = null;
+      await view.click('Try again');
+      assert(on().includes('Nothing yet. Turn on one below') && view.watching().length === 3, `Read again, they are listed: ${view.watching().join(' | ')}`);
+    }
+    finally { view.dispose(); }
+  });
+
+  await check('goes by the last press of a switch while the one before it is being saved', async view => {
+    const first = Promise.withResolvers<void>();
+    backend.answer = first.promise;
+    await view.turn('Answer your reviewers');
+    assert(view.isOn('Answer your reviewers') === true && view.on().length === 0, 'The switch moves at once');
+    await view.turn('Answer your reviewers');
+    assert(view.isOn('Answer your reviewers') === false, 'and back at once');
+    first.resolve(); await settle();
+    assert(view.isOn('Answer your reviewers') === false && view.on().length === 0 && backend.rules.every(rule => rule.mode === 'OBSERVE'), `and stays off, for the last press counts: ${view.on().join()}`);
   });
 
   await check('says how often a rule that is on did its job this week', async view => {
@@ -347,7 +370,11 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(document.activeElement?.textContent === 'Undo', 'The way back has the focus the removed row had');
     await view.click('Undo');
     assert(view.on().join() === 'Answer your reviewers' && !backend.rules[0].removed, 'Undo has it go on as before');
+    backend.refuses = 'The rules could not be saved';
     await view.click('Remove Prepare reviews');
+    assert(view.alert() === 'Not removed. The rules could not be savedTry again' && view.watching().join() === 'Prepare reviews', `One that could not be removed stays and says why: ${view.alert()}`);
+    backend.refuses = null;
+    await view.click('Try again');
     assert(view.rows('Watching')[0].includes('Removed “Prepare reviews”'), 'So does one it only watched');
   }, [{ ...BUILT_IN.answer, mode: 'SUGGEST' }, BUILT_IN.review]);
 

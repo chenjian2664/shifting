@@ -18,28 +18,23 @@ import { SettingsCard, SettingsRow } from './primitives';
 /** Settings → Browser → Default web browser: links from other apps open in Shifting. */
 export function DefaultBrowserCard() {
   const [state, setState] = useState<{ isDefault: boolean; canSet: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const check = useCallback(() => { void window.bridge.getDefaultBrowser().then(setState, () => {}); }, []);
+  const check = useCallback(() => window.bridge.getDefaultBrowser().then(setState, () => {}), []);
   // macOS confirms the change in its own dialog; coming back to Shifting shows the answer.
   useEffect(() => {
-    check();
-    window.addEventListener('focus', check);
-    return () => window.removeEventListener('focus', check);
+    const read = () => { void check(); };
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
   }, [check]);
   if (state === null) return null;
-  return <>
-    <SettingsCard>
-      <SettingsRow title="Default web browser" subtitle={state.isDefault
-        ? 'Links from other apps, such as Slack, Mail and the terminal, open here.'
-        : state.canSet ? 'Open links from other apps, such as Slack, Mail and the terminal, in Shifting.' : 'Works in the installed Shifting app.'}>
-        {state.isDefault
-          ? <span className="setw-row-sub">Shifting is your default browser</span>
-          : <Button variant="outline" type="button" className="setw-btn" disabled={!state.canSet}
-            onClick={() => { setError(null); void window.bridge.makeDefaultBrowser().then(check, cause => setError(cause instanceof Error ? cause.message : 'Unable to change the default browser.')); }}>
-            Make Shifting the default
-          </Button>}
-      </SettingsRow>
-    </SettingsCard>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
-  </>;
+  return <SettingsCard>
+    <SettingsRow title="Default web browser" subtitle={state.isDefault
+      ? 'Links from other apps, such as Slack, Mail and the terminal, open here.'
+      : state.canSet ? 'Open links from other apps, such as Slack, Mail and the terminal, in Shifting.' : 'Works in the installed Shifting app.'}>
+      {save => state.isDefault
+        ? <span className="setw-row-sub">Shifting is your default browser</span>
+        : <Button variant="outline" type="button" className="setw-btn" disabled={!state.canSet}
+          onClick={() => save(() => window.bridge.makeDefaultBrowser().then(check), 'Not changed.')}>Make Shifting the default</Button>}
+    </SettingsRow>
+  </SettingsCard>;
 }

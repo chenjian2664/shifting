@@ -35,7 +35,7 @@ it('shows in General where work runs, with the switch to the other place, and no
 
 it('lists the parts on this Mac with their size or when they come, the engine staying and the others free to go', () => {
   const MB = 1024 * 1024;
-  const html = words(renderToStaticMarkup(<PartRows busy={false} onRemove={() => {}} parts={[
+  const html = words(renderToStaticMarkup(<PartRows onRemove={async () => {}} parts={[
     { name: 'engine', ready: true, installed: 174 * MB, progress: null },
     { name: 'editor', ready: false, installed: null, progress: null },
     { name: 'codex', ready: true, installed: 327 * MB, progress: null },
@@ -43,7 +43,7 @@ it('lists the parts on this Mac with their size or when they come, the engine st
   expect(html).toBe('Engine Java and the backend · 174 MB In use Codex 327 MB · for Codex and DeepSeek Remove '
     + 'Editor Not downloaded · comes the first time you open code '
     + 'Parts update with Shifting. Removing one frees its space; it downloads again when you use it.');
-  expect(words(renderToStaticMarkup(<PartRows busy={false} onRemove={() => {}} parts={[
+  expect(words(renderToStaticMarkup(<PartRows onRemove={async () => {}} parts={[
     { name: 'editor', ready: false, installed: null, progress: { name: 'editor', state: 'downloading', received: 94 * MB, total: 250 * MB } },
   ]} />))).toContain('Editor Downloading · 94 MB of 250 MB Parts update');
 });

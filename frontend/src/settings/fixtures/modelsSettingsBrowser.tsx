@@ -178,7 +178,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(view.host.textContent?.includes('Model save unavailable') === true, 'The failed latest save remains visible');
       assert(view.host.querySelector('[aria-label="Development model"]')?.textContent?.includes('Opus') === true, 'The control reflects the earlier persisted choice');
     },
-    async 'effort edits wait for the selected global or workspace model to finish saving'(view: View) {
+    async 'an effort picked while a global or workspace model is saving is that model’s, and saved after it'(view: View) {
       const catalog: ModelSettingsDto = { ...withAccount, providers: withAccount.providers.map(provider => ({ ...provider,
         models: provider.models.map(model => ({ ...model, efforts: ['low', 'high'] })),
       })) };
@@ -218,19 +218,34 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           const choice = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes('Opus') && button.textContent?.includes('Claude Code'));
           assert(choice !== undefined, 'The other model is available'); choice.click(); await settle();
           const effort = element<HTMLButtonElement>('[aria-label="Development effort"]', view.host);
-          assert(effort.disabled, 'Effort cannot submit the previous model while the selected model is saving');
-          effort.click(); await settle();
-          assert(writes.join() === 'claude' && view.host.querySelector('[role="listbox"]') === null, 'A pending save cannot open an effort edit');
-          pending.resolve(); await settle();
-          assert(!effort.disabled, 'Effort is available after the saved model reaches the controls');
-          assert(element('[aria-label="Development model"]', view.host).textContent?.includes('Opus'), 'The saved model stays visible even when its follow-up refresh fails');
+          assert(!effort.disabled && model.textContent?.includes('Opus') === true, 'The new model shows at once, and its effort can be picked');
           effort.click(); await settle();
           const low = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.trim() === 'low');
           assert(low !== undefined, 'The new model offers low effort'); low.click(); await settle();
+          assert(writes.join() === 'claude' && effort.textContent?.includes('low') === true, 'The effort shows at once and waits for the model');
+          pending.resolve(); await settle();
           assert(writes.join() === 'claude,claude', 'The effort edit keeps the newly selected model');
+          assert(model.textContent?.includes('Opus') === true, 'The saved model stays visible even when its follow-up refresh fails');
         }
         finally { window.bridge.setAgentModel = saveGlobal; window.bridge.setWorkspaceAgentModel = saveWorkspace; window.bridge.getWorkspaceSettings = readWorkspace; }
       }
+    },
+    async 'Use global pressed while a workspace model is being saved has the last word'(view: View) {
+      await settle(); view.finish(withAccount); await settle();
+      view.render('ws-agents', 'repo-a'); await settle(); view.finish(withAccount); await settle();
+      const saving = Promise.withResolvers<void>(), saves: string[] = [];
+      const { setWorkspaceAgentModel: choose, clearWorkspaceAgentModel: clear } = window.bridge;
+      window.bridge.setWorkspaceAgentModel = async (...args) => { saves.push('own'); await saving.promise; return choose(...args); };
+      window.bridge.clearWorkspaceAgentModel = async (...args) => { saves.push('global'); return clear(...args); };
+      const globalLink = () => [...view.host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Use global');
+      view.host.querySelector<HTMLButtonElement>('[aria-label="Development model"]')?.click(); await settle();
+      const option = [...view.host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(button => button.textContent?.includes('Opus') && button.textContent?.includes('Claude Code'));
+      assert(option !== undefined, 'Another model is available'); option.click(); await settle();
+      globalLink()?.click(); await settle();
+      assert(saves.join() === 'own' && globalLink() === undefined, 'The link goes at once, and what it asks for waits for its turn');
+      saving.resolve(); await settle(); await settle();
+      assert(saves.join() === 'own,global' && view.host.textContent?.includes('Global default') === true, `It is saved last: ${saves.join()}`);
+      assert(view.host.querySelector('[aria-label="Development model"]')?.textContent?.includes('GPT-6 Sol') === true, 'and the global model shows');
     },
     async 'global providers hide repository accounts and their models'(view: View) {
       await settle(); view.finish({ ...withAccount, providers: withAccount.providers.map(provider => provider.id === 'claude'

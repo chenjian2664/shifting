@@ -17,11 +17,10 @@ import { useFocusBreaks } from './FocusBreakProvider';
 import { BREAK_MINUTES, formatFocusTime, WORK_MINUTES } from './model';
 
 export function FocusBreakSettings() {
-  const { preferences, phase, remainingSeconds, paused, error, updatePreferences, togglePause, startBreak } = useFocusBreaks();
+  const { preferences, phase, remainingSeconds, paused, updatePreferences, togglePause, startBreak } = useFocusBreaks();
   return (
     <>
       <div className="setw-section"><span className="setw-section-title">Focus breaks</span></div>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
       <SettingsCard>
         <SettingsRow title="Break reminders" subtitle="Take a screen break when it’s time to rest.">
           <Toggle on={preferences.enabled} label="Break reminders" onChange={enabled => updatePreferences({ ...preferences, enabled })} />

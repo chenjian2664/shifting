@@ -63,10 +63,6 @@ export function BrowserSpacesCard() {
   const groups = state.spaces.filter(space => space.group);
   const { tabs } = state;
   const pagesIn = (space: BrowserSpace) => tabs.filter(tab => tab.spaceId === space.id && tab.url).length;
-  const act = (action: Promise<void>) => {
-    setError(null);
-    void action.catch(cause => setError(message(cause)));
-  };
   return <>
     <div className="setw-section">
       <span className="setw-section-title">Sign-in spaces</span>
@@ -86,7 +82,7 @@ export function BrowserSpacesCard() {
         <SelectPill ariaLabel="Links open in" value={state.linksSpace ?? LAST_USED}
           label={spaces.find(space => space.id === state.linksSpace)?.name ?? 'Last space used'}
           options={[{ value: LAST_USED, label: 'Last space used' }, ...spaces.map(space => ({ value: space.id, label: space.name }))]}
-          onSelect={value => act(window.bridge.setBrowserLinksSpace(value === LAST_USED ? null : value))} />
+          onSelect={value => window.bridge.setBrowserLinksSpace(value === LAST_USED ? null : value)} />
       </SettingsRow>
     </SettingsCard>
     <div className="setw-section">

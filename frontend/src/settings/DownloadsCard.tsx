@@ -18,30 +18,23 @@ import { SettingsCard, SettingsRow, Toggle } from './primitives';
 /** Settings → Browser → Downloads: where web pages save files. */
 export function DownloadsCard() {
   const [settings, setSettings] = useState<{ folder: string; ask: boolean } | null>(null);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let current = true;
     void window.bridge.getDownloadSettings().then(next => { if (current) setSettings(next); }, () => {});
     return () => { current = false; };
   }, []);
   if (settings === null) return null;
-  const fail = (cause: unknown) => setError(cause instanceof Error ? cause.message : 'Unable to save this setting.');
+  const change = (part: Partial<typeof settings>) => setSettings(now => now === null ? null : { ...now, ...part });
   return <>
     <div className="setw-section"><span className="setw-section-title">Downloads</span></div>
     <SettingsCard>
       <SettingsRow title="Save files to" subtitle={<span className="setw-mono">{settings.folder.replace(/^\/Users\/[^/]+/, '~')}</span>}>
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => {
-          setError(null);
-          void window.bridge.chooseDownloadsFolder().then(folder => { if (folder !== null) setSettings({ ...settings, folder }); }, fail);
-        }}>Change…</Button>
+        {save => <Button variant="outline" type="button" className="setw-btn"
+          onClick={() => save(() => window.bridge.chooseDownloadsFolder().then(folder => { if (folder !== null) change({ folder }); return folder; }))}>Change…</Button>}
       </SettingsRow>
       <SettingsRow title="Ask where to save each file">
-        <Toggle on={settings.ask} label="Ask where to save each file" onChange={ask => {
-          setError(null);
-          void window.bridge.setDownloadsAsk(ask).then(() => setSettings({ ...settings, ask }), fail);
-        }} />
+        <Toggle on={settings.ask} label="Ask where to save each file" onChange={ask => window.bridge.setDownloadsAsk(ask).then(() => change({ ask }))} />
       </SettingsRow>
     </SettingsCard>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
   </>;
 }

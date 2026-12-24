@@ -11,24 +11,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
-  DevelopmentAutomationDto,
   AgentModelSettingDto,
-  AgentModelType,
-  AgentRuleDto,
-  AgentSkillDto,
-  AppPreferencesDto,
   GitHubAccountDto,
   ModelSettingsDto,
-  QuietHoursDto,
   WorkspaceDto,
   WorkspaceSettingsDto,
 } from '../types';
 import DeleteWorkspaceDialog from '../workspaces/DeleteWorkspaceDialog';
 import UnwatchWorkspaceDialog from '../workspaces/UnwatchWorkspaceDialog';
-import ModelsPage, { type ModelChoice } from './ModelsPage';
+import ModelsPage from './ModelsPage';
 import ProviderSignInDialog from '../agents/ProviderSignInDialog';
 import McpServersPage from './McpServersPage';
 import SlackPage from './SlackPage';
@@ -51,6 +44,8 @@ import {
   WorkspaceRepositoryPage,
 } from './WorkspacePages';
 import { isWorkspaceSection, type SettingsSection } from './routes';
+import { Unread } from './Unread';
+import { useInOrder, useKept, useSettingsGroup } from './saves';
 import type { CliAccountActions } from './CliAccountsCard';
 import UsagePage from '../usage/UsagePage';
 import ProfilePage from './ProfilePage';
@@ -62,21 +57,19 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
   section: SettingsSection;
   /** Resolved by the shell, because its sidebar owns the workspace picker. */
   workspace: WorkspaceDto | null;
-  workspaces?: WorkspaceDto[];
-  /** Renaming, unwatching or deleting changes the list the picker shows. */
-  onWorkspacesChanged: () => void;
+  /** Null until they are read. */
+  workspaces?: WorkspaceDto[] | null;
+  /** Renaming, unwatching or deleting changes the list the picker shows; it settles once that is read again. */
+  onWorkspacesChanged: () => unknown;
 }) {
-  const [automation, setAutomation] = useState<DevelopmentAutomationDto | null>(null);
-  const automationSaves = useRef<Promise<unknown>>(Promise.resolve());
-  const automationRequest = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState<{ laneId: string; providerName: string } | null>(null);
 
-  const [preferences, setPreferences] = useState<AppPreferencesDto | null>(null);
-  const preferenceSaves = useRef<Promise<unknown>>(Promise.resolve());
-  const preferenceRequest = useRef(0);
+  const preferences = useSettingsGroup(() => window.bridge.getAppPreferences(), next => window.bridge.saveAppPreferences(next));
+  const automation = useSettingsGroup(() => window.bridge.getDevelopmentAutomation(), next => window.bridge.saveDevelopmentAutomation(next), section === 'workflow');
+  const quietHours = useSettingsGroup(() => window.bridge.getQuietHours(), next => window.bridge.saveQuietHours(next), section === 'general');
+  const inOrder = useInOrder();
   const [version, setVersion] = useState('');
-  const [clearing, setClearing] = useState(false);
   const modelWorkspaceId = section === 'ws-agents' ? workspace?.id : undefined;
   const modelScopeRef = useRef(modelWorkspaceId);
   modelScopeRef.current = modelWorkspaceId;
@@ -85,21 +78,15 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
   useEffect(() => { if (models !== null) window.dispatchEvent(new Event('shifting:models-changed')); }, [models]);
   const [checking, setChecking] = useState(false);
   const modelRequest = useRef(0);
-  const modelSaves = useRef<Promise<unknown>>(Promise.resolve());
-  const [modelSavesPending, setModelSavesPending] = useState(0);
-  const [skills, setSkills] = useState<AgentSkillDto[] | null>(null);
-  const [skillsBusy, setSkillsBusy] = useState(false);
-  const [rules, setRules] = useState<AgentRuleDto[] | null>(null);
-  const [rulesBusy, setRulesBusy] = useState(false);
+  const rules = useKept(() => window.bridge.getAgentRules(), section === 'rules');
+  const skills = useKept(() => window.bridge.getAgentSkills(), section === 'rules');
   const [account, setAccount] = useState<GitHubAccountDto | null>(null);
   const [login, setLogin] = useState<string | null>(null);
-  const [quietHours, setQuietHours] = useState<QuietHoursDto | null>(null);
-  const [quietHoursBusy, setQuietHoursBusy] = useState(false);
-  const quietHoursSaving = useRef(false);
-  const quietHoursRequest = useRef(0);
   const [copied, setCopied] = useState(false);
   const [wsSettings, setWsSettings] = useState<WorkspaceSettingsDto | null>(null);
   const workspaceRequest = useRef(0);
+  /** The reason given when they could not be read, so that their next answer takes that one away and no other. */
+  const wsUnread = useRef<string | null>(null);
   const [wsBusy, setWsBusy] = useState(false);
   const [unwatching, setUnwatching] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -114,8 +101,7 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
 
   useEffect(() => {
     void window.bridge.getAppVersion().then(value => setVersion(value.version)).catch(() => {});
-    void window.bridge.getAppPreferences().then(setPreferences).catch(report);
-  }, [report]);
+  }, []);
 
   const loadModels = useCallback((force = false) => {
     const request = ++modelRequest.current;
@@ -127,32 +113,17 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
     setError(null);
     setChecking(true);
     // Paint saved choices before waiting for CLI startup, authentication, or model discovery.
-    return modelSaves.current.then(() => window.bridge.getModelSettings(modelWorkspaceId))
+    return inOrder(() => window.bridge.getModelSettings(modelWorkspaceId))
       .then(receive)
       .catch(failure => { if (request === modelRequest.current) report(failure); })
       .then(() => window.bridge.refreshModelSettings(force, modelWorkspaceId))
       .then(receive)
       .catch(failure => { if (request === modelRequest.current) report(failure); })
       .finally(() => { if (request === modelRequest.current) setChecking(false); });
-  }, [report, modelWorkspaceId]);
+  }, [report, inOrder, modelWorkspaceId]);
 
-  useEffect(() => {
-    if (section !== 'rules') return;
-    void window.bridge.getAgentRules().then(setRules).catch(report);
-    void window.bridge.getAgentSkills().then(setSkills).catch(report);
-  }, [section, report]);
   // Stable while the list is, since the Rules page reads each repository's rules again for a new one.
-  const ruleWorkspaces = useMemo(() => workspaces.map(each => ({ id: each.id, repo: `${each.selectedOwner}/${each.selectedRepo}` })), [workspaces]);
-
-  useEffect(() => {
-    if (section !== 'workflow') return;
-    let active = true;
-    const request = automationRequest.current;
-    void automationSaves.current.then(() => window.bridge.getDevelopmentAutomation())
-      .then(value => { if (active && request === automationRequest.current) setAutomation(value); })
-      .catch(failure => { if (active && request === automationRequest.current) report(failure); });
-    return () => { active = false; };
-  }, [section, report]);
+  const ruleWorkspaces = useMemo(() => workspaces?.map(each => ({ id: each.id, repo: `${each.selectedOwner}/${each.selectedRepo}` })) ?? null, [workspaces]);
 
   const loadAccount = useCallback(() => {
     void window.bridge.getGitHubAccount()
@@ -171,13 +142,6 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
     loadAccount();
   }, [section, loadAccount]);
 
-  useEffect(() => {
-    if (section !== 'general' || quietHoursSaving.current) return;
-    const request = ++quietHoursRequest.current;
-    void window.bridge.getQuietHours().then(value => { if (request === quietHoursRequest.current) setQuietHours(value); }).catch(report);
-    return () => { quietHoursRequest.current += 1; };
-  }, [section, report]);
-
   const workspaceId_ = workspace?.id ?? null;
 
   /**
@@ -185,7 +149,7 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
    * section values on screen while the answer is in flight, because the page is
    * already showing this workspace.
    */
-  const refreshWorkspaceSettings = useCallback(() => {
+  const refreshWorkspaceSettings = useCallback(async () => {
     const id = workspaceRef.current;
     if (id === null) return;
     const request = ++workspaceRequest.current;
@@ -193,9 +157,14 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
       .then(value => {
         if (workspaceRef.current !== id || request !== workspaceRequest.current) return;
         setWsSettings(value);
+        setError(now => now === wsUnread.current ? null : now);
         window.dispatchEvent(new Event('shifting:models-changed'));
       })
-      .catch(failure => { if (workspaceRef.current === id && request === workspaceRequest.current) report(failure); });
+      .catch(failure => {
+        if (workspaceRef.current !== id || request !== workspaceRequest.current) return;
+        wsUnread.current = errorMessage(failure);
+        report(failure);
+      });
   }, [report]);
 
   useEffect(() => { workspaceRef.current = workspaceId_; }, [workspaceId_]);
@@ -203,101 +172,59 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
   useEffect(() => {
     if (section !== 'models' && section !== 'ws-agents' && section !== 'workflow') return;
     let active = true;
-    void loadModels().then(() => { if (active && section === 'ws-agents') refreshWorkspaceSettings(); });
+    void loadModels().then(() => { if (active && section === 'ws-agents') void refreshWorkspaceSettings(); });
     return () => { active = false; modelRequest.current += 1; };
   }, [section, loadModels, refreshWorkspaceSettings]);
 
   // Clearing and loading live in one effect keyed on the workspace: separating them is how
   // re-picking the workspace already open blanked the page with nothing left to refill it.
   useEffect(() => {
-    if (!isWorkspaceSection(section) || workspaceId_ === null) return;
+    if (section !== 'ws-repository' && section !== 'ws-agents' || workspaceId_ === null) return;
     setWsSettings(null);
-    refreshWorkspaceSettings();
+    void refreshWorkspaceSettings();
     return () => { workspaceRequest.current += 1; };
   }, [section, refreshWorkspaceSettings, workspaceId_]);
 
-  const saveModels = (save: () => Promise<ModelSettingsDto>) => {
+  /** Rejects when it was not saved, once the choices that hold show again. */
+  const saveModels = (save: () => Promise<ModelSettingsDto>): Promise<void> => {
+    // Writes stay in order, and a provider read started before this edit can't revert it.
     const request = ++modelRequest.current;
     const scope = modelWorkspaceId;
+    const receive = (value: ModelSettingsDto) => {
+      if (request !== modelRequest.current || modelScopeRef.current !== scope) return;
+      setModels(value);
+      setModelsScope(scope);
+    };
     setChecking(false);
-    setError(null);
-    setModelSavesPending(value => value + 1);
-    // Keep writes ordered and prevent a provider read started before this edit from reverting it.
-    modelSaves.current = modelSaves.current.then(save)
-      .then(value => {
-        if (request !== modelRequest.current || modelScopeRef.current !== scope) return;
-        setModels(value);
-        setModelsScope(scope);
-      })
-      .catch(async (failure: unknown) => {
-        if (modelScopeRef.current !== scope) return;
-        report(failure);
-        if (request !== modelRequest.current) return;
-        try {
-          const saved = await window.bridge.getModelSettings(scope);
-          if (request !== modelRequest.current || modelScopeRef.current !== scope) return;
-          setModels(saved);
-          setModelsScope(scope);
-        }
-        catch { /* Keep the last displayed choices beside the save error until the user retries. */ }
-      })
-      .finally(() => setModelSavesPending(value => value - 1));
+    return inOrder(async () => {
+      try { receive(await save()); }
+      catch (failure) {
+        if (request === modelRequest.current) await window.bridge.getModelSettings(scope).then(receive, () => {});
+        throw failure;
+      }
+    });
   };
 
-  const saveWorkspaceModel = (save: () => Promise<AgentModelSettingDto>) => {
+  const saveWorkspaceModel = async (save: (id: string) => Promise<AgentModelSettingDto>): Promise<void> => {
     if (workspace === null) return;
-    const scope = workspace.id;
+    const { id } = workspace;
     workspaceRequest.current += 1;
-    setError(null);
-    setModelSavesPending(value => value + 1);
-    modelSaves.current = modelSaves.current.then(save)
-      .then(saved => {
-        if (workspaceRef.current !== scope) return;
-        setWsSettings(current => current === null ? null : { ...current, agents: current.agents.map(agent => agent.type === saved.type ? saved : agent) });
-        return refreshWorkspaceSettings();
-      })
-      .catch(failure => { if (workspaceRef.current === scope) report(failure); })
-      .finally(() => setModelSavesPending(value => value - 1));
+    const saved = await inOrder(() => save(id));
+    if (workspaceRef.current !== id) return;
+    setWsSettings(current => current === null ? null : { ...current, agents: current.agents.map(agent => agent.type === saved.type ? saved : agent) });
+    void refreshWorkspaceSettings();
   };
 
-  const setReviewer = (on: boolean) => {
+  const saveWorkspace = async (save: (id: string) => Promise<WorkspaceSettingsDto>): Promise<void> => {
     if (workspace === null) return;
-    const scope = workspace.id;
-    // A refresh already in flight would bring back the old switch.
+    const { id } = workspace;
+    // A refresh already in flight would bring back what held before.
     const request = ++workspaceRequest.current;
-    setError(null);
-    setWsSettings(current => current === null ? null : { ...current, reviewer: on });
-    window.bridge.setWorkspaceReviewer(scope, on)
-      .then(saved => { if (workspaceRef.current === scope && request === workspaceRequest.current) setWsSettings(saved); })
-      .catch(failure => {
-        if (workspaceRef.current !== scope) return;
-        report(failure);
-        void refreshWorkspaceSettings();
-      });
-  };
-
-  const saveSignIn = (command: string, hours: number) => {
-    if (workspace === null) return;
-    const scope = workspace.id;
-    const request = ++workspaceRequest.current;
-    setError(null);
-    window.bridge.setWorkspaceSignIn(scope, command, hours)
-      .then(saved => { if (workspaceRef.current === scope && request === workspaceRequest.current) setWsSettings(saved); })
-      .catch(failure => { if (workspaceRef.current === scope) report(failure); });
-  };
-
-  const runSignIn = (): Promise<void> => {
-    if (workspace === null) return Promise.resolve();
-    const scope = workspace.id;
-    setError(null);
-    return window.bridge.runWorkspaceSignIn(scope)
-      .then(saved => { if (workspaceRef.current === scope) setWsSettings(saved); })
-      .catch(failure => { if (workspaceRef.current === scope) report(failure); });
-  };
-
-  const chooseWorkspaceModel = (type: AgentModelType, choice: ModelChoice) => {
-    if (workspace === null) return;
-    saveWorkspaceModel(() => window.bridge.setWorkspaceAgentModel(workspace.id, type, choice.configId, choice.model, choice.effort));
+    // One whose answer got lost may have been kept after all.
+    const saved = await save(id).catch(async (failure: unknown) => { await refreshWorkspaceSettings(); throw failure; });
+    if (workspaceRef.current !== id) return;
+    if (request === workspaceRequest.current) setWsSettings(saved);
+    else await refreshWorkspaceSettings();
   };
 
   const applyAccounts = (scope: string | undefined, updated: ModelSettingsDto) => {
@@ -359,29 +286,16 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
     applyAccounts(scope, updated);
   };
 
-  const savePreferences = (next: AppPreferencesDto) => {
-    const request = ++preferenceRequest.current;
-    setPreferences(next);
-    setError(null);
-    preferenceSaves.current = preferenceSaves.current.then(() => window.bridge.saveAppPreferences(next))
-      .then(saved => { if (request === preferenceRequest.current) setPreferences(saved); })
-      .catch(async (failure: unknown) => {
-        if (request !== preferenceRequest.current) return;
-        report(failure);
-        try {
-          const saved = await window.bridge.getAppPreferences();
-          if (request === preferenceRequest.current) setPreferences(saved);
-        }
-        catch { /* Keep the failed selection visible beside its error until the user retries. */ }
-      });
-  };
-
   const copyToken = (copy: Promise<unknown>) => {
     copy.then(() => {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     }).catch(report);
   };
+
+  /** A page that shows nothing of its own until its settings are read. */
+  const page = (title: string, what: string, unread: { error: string | null; read: () => Promise<unknown> }, content: ReactNode) => content
+    ?? <div className="setw-page"><h1>{title}</h1><Unread {...unread} what={what} /></div>;
 
   return (
     <>
@@ -401,58 +315,25 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
     {section === 'resources' ? <ResourcesPage /> : <div className="setw-scroll">
           {section === 'profile' && <ProfilePage />}
           {section === 'usage' && <UsagePage />}
-          {section === 'general' && preferences !== null && (
-            <GeneralPage
-              preferences={preferences}
-              quietHours={quietHours}
-              quietHoursBusy={quietHoursBusy}
-              version={version}
-              clearing={clearing}
-              error={error}
-              onChange={savePreferences}
-              onQuietHours={next => {
-                if (quietHoursSaving.current) return;
-                quietHoursSaving.current = true;
-                quietHoursRequest.current += 1;
-                setQuietHoursBusy(true);
-                setError(null);
-                window.bridge.saveQuietHours(next).then(setQuietHours).catch(report).finally(() => { quietHoursSaving.current = false; setQuietHoursBusy(false); });
-              }}
-              onClearRecent={() => {
-                setClearing(true);
-                window.bridge.clearRecent()
-                  .then(() => window.dispatchEvent(new Event('shifting:recent-cleared')))
-                  .catch(report)
-                  .finally(() => setClearing(false));
-              }}
-            />
-          )}
-          {section === 'appearance' && preferences !== null && (
-            <AppearancePage preferences={preferences} error={error} onChange={savePreferences} />
-          )}
+          {section === 'general' && page('General', 'your settings', preferences, preferences.value && (
+            <GeneralPage preferences={preferences.value} quietHours={quietHours} version={version} onChange={preferences.change}
+              onClearRecent={() => window.bridge.clearRecent().then(() => { window.dispatchEvent(new Event('shifting:recent-cleared')); })} />
+          ))}
+          {section === 'appearance' && page('Appearance', 'your settings', preferences, preferences.value && (
+            <AppearancePage preferences={preferences.value} onChange={preferences.change} />
+          ))}
           {section === 'browser' && <BrowserPage />}
           {section === 'remote-access' && <RemoteAccessPage />}
           {section === 'remote-server' && <RemoteServerPage />}
           {section === 'chat' && <ChatSettings />}
           {section === 'shortcuts' && <ShortcutsPage />}
-          {section === 'models' && (models === null || modelsScope !== modelWorkspaceId) && (
-            <div className="setw-page">
-              <h1>Models</h1>
-              {error === null ? <div className="setw-row-empty">Loading saved models…</div> : (
-                <div className="setw-error" role="alert">{error}
-                  <Button variant="outline" type="button" className="setw-btn" onClick={() => loadModels(true)}>Try again</Button>
-                </div>
-              )}
-            </div>
-          )}
-          {section === 'models' && models !== null && modelsScope === modelWorkspaceId && (
+          {section === 'models' && page('Models', 'your models', { error, read: () => loadModels(true) }, models !== null && modelsScope === modelWorkspaceId ? (
             <ModelsPage
               settings={models}
               accountActions={accountActions}
               onAddAntigravityAccount={addAntigravityAccount}
               onRemoveAntigravityAccount={removeAntigravityAccount}
               checking={checking}
-              saving={modelSavesPending > 0}
               error={error}
               onCheck={() => loadModels(true)}
               onSignIn={providerId => setSigningIn({
@@ -461,81 +342,43 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
               })}
               onChoose={(type, choice) => saveModels(() => window.bridge.setAgentModel(type, choice.configId, choice.model, choice.effort))}
               onInherit={type => saveModels(() => window.bridge.clearAgentModel(type))}
-              onAddKey={(provider, alias, key) => saveModels(() => window.bridge.addModelApiKey(provider, alias, key))}
+              onAddKey={(provider, alias, key) => { setError(null); saveModels(() => window.bridge.addModelApiKey(provider, alias, key)).catch(report); }}
               onRemoveKey={alias => saveModels(() => window.bridge.removeModelApiKey(alias))}
             />
-          )}
-          {section === 'features' && <FeaturesPage preferences={preferences} onPreferences={savePreferences} />}
-          {section === 'workflow' && <WorkflowPage value={automation} providers={modelsScope === modelWorkspaceId ? models?.providers ?? [] : []} error={error}
-            preferences={preferences} onPreferences={savePreferences}
-            onChange={next => {
-              const request = ++automationRequest.current;
-              setAutomation(next);
-              setError(null);
-              // Saves run in order, so a quick drag across the slider ends saved at the stop it ended on.
-              automationSaves.current = automationSaves.current.then(() => window.bridge.saveDevelopmentAutomation(next))
-                .then(saved => { if (request === automationRequest.current) setAutomation(saved); })
-                .catch(async (failure: unknown) => {
-                  if (request !== automationRequest.current) return;
-                  report(failure);
-                  try {
-                    const saved = await window.bridge.getDevelopmentAutomation();
-                    if (request === automationRequest.current) setAutomation(saved);
-                  }
-                  catch { /* Keep the failed selection visible beside its error until the user retries. */ }
-                });
-            }} />}
-          {section === 'mcp' && <McpServersPage workspaces={workspaces} currentWorkspaceId={workspace?.id} />}
+          ) : null)}
+          {section === 'features' && <FeaturesPage preferences={preferences} />}
+          {section === 'workflow' && <WorkflowPage automation={automation} preferences={preferences} providers={modelsScope === modelWorkspaceId ? models?.providers ?? [] : []} />}
+          {section === 'mcp' && <McpServersPage workspaces={workspaces ?? []} currentWorkspaceId={workspace?.id} />}
           {section === 'rules' && (
             <RulesPage
-              rules={rules ?? []}
-              skills={skills ?? []}
+              rules={rules}
+              skills={skills}
               workspaces={ruleWorkspaces}
-              busy={rulesBusy || skillsBusy}
               error={error}
-              onRules={change => {
-                setRulesBusy(true);
-                return change().then(setRules).finally(() => setRulesBusy(false));
-              }}
-              onSkillSave={(input, id) => {
-                setSkillsBusy(true);
-                return window.bridge.updateAgentSkill(id, input).then(setSkills).finally(() => setSkillsBusy(false));
-              }}
-              onSkillToggle={skill => {
-                setSkillsBusy(true);
-                window.bridge.updateAgentSkill(skill.id, { ...skill, enabled: !skill.enabled })
-                  .then(setSkills).catch(report).finally(() => setSkillsBusy(false));
-              }}
-              onSkillRemove={skill => {
-                setSkillsBusy(true);
-                window.bridge.removeAgentSkill(skill.id)
-                  .then(setSkills).catch(report).finally(() => setSkillsBusy(false));
-              }}
-              onAdded={kind => {
-                if (kind === 'act') void window.bridge.getAgentRules().then(setRules).catch(report);
-                if (kind === 'work') void window.bridge.getAgentSkills().then(setSkills).catch(report);
-              }}
+              onSkillSave={(input, id) => skills.keep(() => window.bridge.updateAgentSkill(id, input))}
+              onSkillToggle={(skill, enabled) => skills.keep(() => window.bridge.updateAgentSkill(skill.id, { ...skill, enabled }))}
+              onSkillRemove={skill => { skills.keep(() => window.bridge.removeAgentSkill(skill.id)).catch(report); }}
             />
           )}
           {section === 'gitlab' && <GitLabSettings />}
           {section === 'jira' && <JiraPage />}
           {section === 'google' && <GoogleSettings />}
           {section === 'slack' && <SlackPage />}
-          {section === 'github' && preferences !== null && (
+          {section === 'github' && page('GitHub', 'your settings', preferences, preferences.value && (
             <GitHubPage
               account={account}
               login={login}
-              preferences={preferences}
+              preferences={preferences.value}
               copied={copied}
               error={error}
               onSaveToken={token => { window.bridge.savePat(token).then(loadAccount).catch(report); }}
               onDisconnect={() => { window.bridge.deleteGitHubToken().then(loadAccount).catch(report); }}
               onCopy={() => copyToken(window.bridge.copyGitHubToken())}
-              onPreferences={savePreferences}
+              onPreferences={preferences.change}
             />
-          )}
+          ))}
 
-          {isWorkspaceSection(section) && workspace === null && (
+          {isWorkspaceSection(section) && workspace === null && workspaces !== null && (
             <div className="setw-page">
               <h1>Workspace</h1>
               <div className="setw-row-empty">Watch a repository to get workspace settings.</div>
@@ -548,18 +391,11 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
               workspace={workspace}
               settings={wsSettings}
               error={error}
-              onUnlinkUpstream={() => {
-                window.bridge.unlinkWorkspaceUpstream(workspace.id).then(refreshWorkspaceSettings).catch(report);
-              }}
-              onSaveTarget={branch => {
-                window.bridge.setWorkspaceCommitsTarget(workspace.id, branch).then(refreshWorkspaceSettings).catch(report);
-              }}
-              onResetTarget={() => {
-                window.bridge.clearWorkspaceCommitsTarget(workspace.id).then(refreshWorkspaceSettings).catch(report);
-              }}
-              onRename={name => {
-                window.bridge.renameWorkspace(workspace.id, name).then(onWorkspacesChanged).catch(report);
-              }}
+              onRead={refreshWorkspaceSettings}
+              onUnlinkUpstream={() => window.bridge.unlinkWorkspaceUpstream(workspace.id).then(() => Promise.all([refreshWorkspaceSettings(), onWorkspacesChanged()]))}
+              onSaveTarget={branch => window.bridge.setWorkspaceCommitsTarget(workspace.id, branch).then(refreshWorkspaceSettings)}
+              onResetTarget={() => window.bridge.clearWorkspaceCommitsTarget(workspace.id).then(refreshWorkspaceSettings)}
+              onRename={name => window.bridge.renameWorkspace(workspace.id, name).then(onWorkspacesChanged)}
             />
           )}
           {section === 'ws-agents' && workspace !== null && (
@@ -569,16 +405,14 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
               settings={wsSettings}
               models={modelsScope === modelWorkspaceId ? models : null}
               checking={checking}
-              saving={modelSavesPending > 0}
               error={error}
-              onChoose={chooseWorkspaceModel}
-              onSetReviewer={setReviewer}
-              onSaveSignIn={saveSignIn}
-              onRunSignIn={runSignIn}
-              onUseGlobal={type => {
-                saveWorkspaceModel(() => window.bridge.clearWorkspaceAgentModel(workspace.id, type));
-              }}
-              onCheck={() => { void loadModels(true).then(refreshWorkspaceSettings); }}
+              onRead={refreshWorkspaceSettings}
+              onChoose={(type, choice) => saveWorkspaceModel(id => window.bridge.setWorkspaceAgentModel(id, type, choice.configId, choice.model, choice.effort))}
+              onSetReviewer={on => saveWorkspace(id => inOrder(() => window.bridge.setWorkspaceReviewer(id, on)))}
+              onSaveSignIn={(command, hours) => saveWorkspace(id => window.bridge.setWorkspaceSignIn(id, command, hours))}
+              onRunSignIn={() => { setError(null); return saveWorkspace(id => window.bridge.runWorkspaceSignIn(id)).catch(report); }}
+              onUseGlobal={type => saveWorkspaceModel(id => window.bridge.clearWorkspaceAgentModel(id, type))}
+              onCheck={() => loadModels(true).then(refreshWorkspaceSettings)}
               onSignIn={providerId => setSigningIn({
                 laneId: providerId,
                 providerName: models?.providers.find(provider => provider.id === providerId)?.label ?? providerId,

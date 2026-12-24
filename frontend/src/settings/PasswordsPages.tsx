@@ -28,10 +28,10 @@ function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Unable to update saved passwords.';
 }
 
-function useSaved(): [Saved | null, () => void] {
+function useSaved(): [Saved | null, () => Promise<void>] {
   const [saved, setSaved] = useState<Saved | null>(null);
-  const load = useCallback(() => { void window.bridge.listPasswords().then(setSaved, () => setSaved({ logins: [], never: [], trusted: [], offers: true })); }, []);
-  useEffect(load, [load]);
+  const load = useCallback(() => window.bridge.listPasswords().then(setSaved, () => setSaved({ logins: [], never: [], trusted: [], offers: true })), []);
+  useEffect(() => { void load(); }, [load]);
   return [saved, load];
 }
 
@@ -61,7 +61,6 @@ export function PasswordsCard() {
   const [saved, load] = useSaved();
   const [checkUp] = useCheckUp();
   const [importing, setImporting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   if (saved === null) return null;
   const sites = new Set(saved.logins.map(login => login.origin)).size;
   return <>
@@ -73,14 +72,13 @@ export function PasswordsCard() {
         <Button variant="outline" type="button" className="setw-btn" onClick={() => { window.location.hash = PASSWORDS_ROUTE; }}>Manage</Button>
       </SettingsRow>
       <SettingsRow title="Offer to save passwords">
-        <Toggle on={saved.offers} label="Offer to save passwords" onChange={offers => { void window.bridge.setOfferPasswords(offers).then(load, cause => setError(message(cause))); }} />
+        <Toggle on={saved.offers} label="Offer to save passwords" onChange={offers => window.bridge.setOfferPasswords(offers).then(load)} />
       </SettingsRow>
       <SettingsRow title="Import passwords" subtitle="From Chrome, Edge, Brave, Arc, Vivaldi or Safari, or a CSV file from another app.">
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => { setError(null); setImporting(true); }}>Import from…</Button>
+        <Button variant="outline" type="button" className="setw-btn" onClick={() => setImporting(true)}>Import from…</Button>
       </SettingsRow>
       <SettingsRow title="Passkeys" subtitle="Touch ID passkeys are kept in Shifting. Each works only in the space that made it." />
     </SettingsCard>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
     {importing && <PasswordImport onClose={() => setImporting(false)} onImported={load} />}
   </>;
 }
@@ -133,7 +131,7 @@ export function PasswordsPage() {
   const showing = filter !== null && shownCounts.some(entry => entry.mark === filter) ? filter : null;
   const logins = (saved?.logins ?? []).filter(login => (!words || `${login.origin} ${login.username}`.toLowerCase().includes(words))
     && (showing === null || has(checkUp?.marks[login.id], showing)));
-  const reload = () => { load(); loadCheckUp(); };
+  const reload = () => { void load(); loadCheckUp(); };
   const checkLeaks = () => {
     setError(null);
     setChecking(true);
@@ -193,7 +191,7 @@ export function PasswordsPage() {
       <div className="setw-section"><span className="setw-section-title">Never saved</span><span className="setw-section-note">Shifting won't offer to save passwords on these sites.</span></div>
       <SettingsCard>
         {saved?.never.map(origin => <SettingsRow key={origin} title={site(origin)}>
-          <Button variant="outline" type="button" className="setw-btn" onClick={() => act(window.bridge.removeNeverSite(origin), load)}>Remove</Button>
+          {save => <Button variant="outline" type="button" className="setw-btn" onClick={() => save(() => window.bridge.removeNeverSite(origin).then(load), 'Not removed.')}>Remove</Button>}
         </SettingsRow>)}
       </SettingsCard>
     </>}
@@ -202,7 +200,7 @@ export function PasswordsPage() {
         <span className="setw-section-note">No warning when you send these sites a password saved for another one.</span></div>
       <SettingsCard>
         {saved?.trusted.map(origin => <SettingsRow key={origin} title={site(origin)}>
-          <Button variant="outline" type="button" className="setw-btn" onClick={() => act(window.bridge.removeTrustedSite(origin), load)}>Remove</Button>
+          {save => <Button variant="outline" type="button" className="setw-btn" onClick={() => save(() => window.bridge.removeTrustedSite(origin).then(load), 'Not removed.')}>Remove</Button>}
         </SettingsRow>)}
       </SettingsCard>
     </>}

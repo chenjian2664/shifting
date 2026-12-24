@@ -17,31 +17,38 @@ import '../css/development-automation.css';
 import { Chevron } from '../Chevron';
 import type { AutomationLevel, DevelopmentAutomationDto, ModelProviderDto } from '../types';
 import { providerAvailable } from '../settings/model';
+import { SettingsRow, useSetting } from '@shifting/ui/settings';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AUTOMATION_LEVELS } from './contracts';
 import { AUTOMATION_STEPS, automationNow, levelIndex, levelTitle, type StepStatus } from './developmentAutomation';
 
-export function CiProviderSelect({ value, providers, disabled, onChange }: {
+type CiProviderProps = {
   value: string | null;
   providers: ModelProviderDto[];
   disabled?: boolean;
-  onChange: (value: string | null) => void;
-}) {
+  onChange: (value: string | null) => unknown;
+};
+
+/** Which agent repairs CI, one row of the automation settings. */
+export function CiProviderRow({ providers, ...choice }: CiProviderProps) {
   const id = useId();
   const supported = providers.filter(provider => provider.capabilities.permissionPolicies.includes('CI_AUTOFIX'));
-  const selected = supported.find(provider => provider.id === value);
-  return <div className="agt-automation-ci">
-    <label htmlFor={id}>CI repair agent</label>
-    <select id={id} value={value ?? ''} disabled={disabled} onChange={event => onChange(event.target.value || null)}>
-      <option value="">Same agent as development</option>
-      {value !== null && selected === undefined && <option value={value}>{value} · Unavailable</option>}
-      {supported.map(provider => <option key={provider.id} value={provider.id}>
-        {provider.label}{providerAvailable(provider.readiness) ? '' : ' · Unavailable'}
-      </option>)}
-    </select>
-    {value !== null && selected === undefined && <small>This agent does not support CI Autofix.</small>}
-    {selected !== undefined && !providerAvailable(selected.readiness) && <small>{selected.diagnostic}</small>}
-  </div>;
+  const selected = supported.find(provider => provider.id === choice.value);
+  return <SettingsRow title={<label htmlFor={id}>CI repair agent</label>}
+    subtitle={selected === undefined ? choice.value === null ? undefined : 'This agent does not support CI Autofix.' : providerAvailable(selected.readiness) ? undefined : selected.diagnostic}>
+    <CiProviderSelect id={id} providers={supported} {...choice} />
+  </SettingsRow>;
+}
+
+function CiProviderSelect({ id, value, providers, disabled, onChange }: CiProviderProps & { id: string }) {
+  const [shown, change] = useSetting(value, onChange);
+  return <select id={id} className="agt-automation-ci" value={shown ?? ''} disabled={disabled} onChange={event => change(event.target.value || null)}>
+    <option value="">Same agent as development</option>
+    {shown !== null && !providers.some(provider => provider.id === shown) && <option value={shown}>{shown} · Unavailable</option>}
+    {providers.map(provider => <option key={provider.id} value={provider.id}>
+      {provider.label}{providerAvailable(provider.readiness) ? '' : ' · Unavailable'}
+    </option>)}
+  </select>;
 }
 
 const ICONS: Record<AutomationLevel, LucideIcon> = {

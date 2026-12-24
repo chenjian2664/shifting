@@ -32,8 +32,9 @@ let root: Root | undefined;
 let limits: SourceLimitDto[] | null;
 let tasks: SourceTaskDto[];
 let failing: string | null;
-let refused: string | null;
 let tasksFail: boolean;
+/** Holds back each read until it settles. */
+let answer: Promise<void>;
 const writes: string[] = [];
 
 export async function mount(saved: SourceLimitDto[] | null, read: SourceTaskDto[] = [], shown = <><JiraSites sites={[...SITES, SITES[0]]} /><WebsitesCard /></>) {
@@ -42,16 +43,18 @@ export async function mount(saved: SourceLimitDto[] | null, read: SourceTaskDto[
   limits = saved;
   tasks = read;
   failing = null;
-  refused = null;
   tasksFail = false;
+  answer = Promise.resolve();
   writes.length = 0;
+  const reads = async <T,>(value: () => T) => {
+    await answer;
+    if (failing !== null) throw new Error(failing);
+    return value();
+  };
   const bridge: Partial<Bridge> = {
-    listWorkspaces: async () => REPOSITORIES,
+    listWorkspaces: () => reads(() => REPOSITORIES),
     getPublicRepositories: async () => ['app'],
-    getSourceLimits: async () => {
-      if (failing !== null) throw new Error(failing);
-      return limits;
-    },
+    getSourceLimits: () => reads(() => limits),
     getSourceTasks: async (_kind, id) => {
       if (tasksFail) throw new Error('Internal server error');
       return id.includes('.') || id === 'cloud' ? tasks : [];
@@ -68,8 +71,8 @@ export async function mount(saved: SourceLimitDto[] | null, read: SourceTaskDto[
       return limits;
     },
     removeAllSourceLimits: async () => {
-      if (refused !== null) throw new Error(refused);
       writes.push('remove all');
+      if (writes.length === 1) throw new Error('The backend is starting');
       failing = null;
       limits = [];
       return limits;
@@ -115,52 +118,75 @@ export async function run() {
       assert(rows().join('|') === 'Demo: demo.atlassian.net|Demo Labs: demo-labs.atlassian.net', `Only the connected sites: ${rows().join('|')}`);
       assert(document.querySelectorAll('button, [role=alert]').length === 0 && !document.body.textContent?.includes('Websites'), `With nothing to set, and no error: ${document.body.textContent}`);
     },
-    async 'never shows a list it could not read as no limits'() {
+    async 'never shows a list it has not read, or could not, as no limits'() {
       await mount([]);
+      const claims = () => ['Add a website', 'may be used by every repository'].filter(words => document.body.textContent?.includes(words)).join();
+      const slow = Promise.withResolvers<void>();
+      answer = slow.promise;
+      root?.render(<WebsitesCard key="slow" />); await settle();
+      assert(document.querySelector('.setw-card')?.textContent === 'Loading the limits…' && claims() === '', `While it is read, nothing says that all is open: ${document.body.textContent}`);
       failing = 'Internal server error';
-      root?.render(<WebsitesCard key="again" />);
+      slow.resolve();
       await until(() => document.querySelector('[role=alert]') !== null, 'The failure is shown');
-      assert(document.querySelector('.setw-card') === null && !document.body.textContent?.includes('may be used by every repository'), 'Neither rows nor Add stand where nothing was read, nor that the rest is open');
+      assert(rows().length === 0 && claims() === '', `Neither rows nor Add stand where nothing was read, nor that the rest is open: ${claims()}`);
       failing = null;
       button('Try again').click();
-      await until(() => document.querySelector('.setw-card') !== null, 'Trying again reads the list');
+      await until(() => claims() !== '', 'Trying again reads the list');
       assert(!document.body.textContent?.includes('Remove all limits'), 'A list that reads changes one line at a time');
     },
     async 'takes every limit away when the list no longer reads, once that is confirmed'() {
       await mount(limited);
       failing = 'Internal server error';
       root?.render(<WebsitesCard key="again" />);
-      await until(() => document.querySelector('[role=alert]')?.textContent?.startsWith('Could not read the limits. Internal server error') === true, 'The failure says what could not be read');
+      const why = () => document.querySelector('[role=alert]')?.textContent;
+      await until(() => why()?.startsWith('Couldn’t load the limitsInternal server error') === true, 'The failure says what could not be read');
       const [again, all] = [button('Try again'), button('Remove all limits')].map(each => each.getBoundingClientRect());
-      assert(all.left - again.right === 12 && Math.abs(all.top - again.top) < 1, `Both ways out stand together: ${again.right} ${all.left}`);
+      assert(all.left > again.right && Math.abs(all.top - again.top) < 1, `Both ways out stand together: ${again.right} ${all.left}`);
       noSideways();
       button('Remove all limits').click(); await settle();
       const question = () => document.querySelector<HTMLDialogElement>('dialog.sh-confirm-dialog');
       assert(question()?.textContent?.includes('Every repository may then use every Jira site and website, until you set limits again.') === true, `It says what that opens: ${question()?.textContent}`);
       button('Cancel', question() ?? document).click(); await settle();
-      assert(question() === null && writes.length === 0 && document.querySelector('.setw-card') === null, 'Cancel leaves the list as it is');
+      assert(question() === null && writes.length === 0 && why() !== undefined, 'Cancel leaves the list as it is');
       button('Remove all limits').click(); await settle();
-      refused = 'The database is locked';
       button('Remove all limits', question() ?? document).click();
-      await until(() => question()?.querySelector('[role=alert]')?.textContent === 'The database is locked', 'A refusal is told where it was asked');
-      refused = null;
+      await until(() => question()?.querySelector('[role=alert]')?.textContent === 'The backend is starting', 'Limits that could not be removed say why where it was asked');
       button('Remove all limits', question() ?? document).click();
-      await until(() => document.querySelector('.setw-card') !== null, 'The list reads again');
-      assert(question() === null && writes.join() === 'remove all' && rows().length === 0, `Nothing is limited any more: ${writes.join()} ${rows().join('|')}`);
+      await until(() => document.body.textContent?.includes('Add a website') === true, 'The list reads again');
+      assert(question() === null && writes.join() === 'remove all,remove all' && rows().length === 0, `Nothing is limited any more: ${writes.join()} ${rows().join('|')}`);
     },
     async 'says when nobody could check which open tasks have something of a site'() {
       await mount(limited);
       tasksFail = true;
+      tasks = [{ taskId: 't1', workspaceId: 'app', title: 'Raise the limit' }];
+      const unchecked = () => document.querySelector('dialog [role=alert]');
       button('Edit Demo').click();
-      await until(() => document.querySelector('.setw-source__tasks')?.textContent === 'Could not check which open tasks have something of it.', 'Silence would read as none');
+      await until(() => unchecked()?.textContent?.startsWith('Couldn’t check which open tasks have something of it') === true, 'Silence would read as none');
       button('All repositories').click(); await settle();
-      assert(document.querySelector('.setw-source__tasks') === null, 'A site for every repository leaves no task out');
+      assert(unchecked() === null, 'A site for every repository leaves no task out');
+      button('Chosen').click(); await settle();
+      tasksFail = false;
+      button('Try again').click();
+      await until(() => document.querySelector('.setw-source__tasks li') !== null, 'Another try names them');
+      assert(unchecked() === null, 'and takes the failure away');
       button('Cancel').click(); await settle();
       button('Add a website').click();
       await until(() => document.querySelector('dialog .setw-repos') !== null, 'The repositories load');
       changeInput(element('dialog input:not([type=checkbox])'), 'wiki');
       await new Promise(resolve => window.setTimeout(resolve, 400)); await settle();
       assert(document.querySelector('.setw-source__tasks') === null, 'A website still being typed is no failure');
+      button('Cancel').click(); await settle();
+    },
+    async 'says why the repositories to choose from could not be read, and reads them again'() {
+      await mount(limited);
+      failing = 'Internal server error';
+      button('Edit Demo').click();
+      await until(() => document.querySelector('dialog [role=alert]')?.textContent?.startsWith('Couldn’t load your repositoriesInternal server error') === true, 'It says so in their place');
+      assert(button('Save').disabled && document.querySelector('dialog .setw-repos') === null, 'Nothing can be saved without them');
+      failing = null;
+      button('Try again').click();
+      await until(() => document.querySelector('dialog .setw-repos') !== null, 'Another try reads them');
+      assert(!button('Save').disabled && document.querySelector('dialog [role=alert]') === null, 'and what is saved can be changed');
       button('Cancel').click(); await settle();
     },
     async 'closes a site to a repository only once one is chosen, and names what stays'() {

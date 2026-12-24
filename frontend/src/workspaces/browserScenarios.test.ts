@@ -58,8 +58,8 @@ testBrowserScenarios([
     },
   },
   {
-    name: 'edits workspace relationships and opens related views within the current workspace',
-    expected: 2, timeout: 120_000,
+    name: 'edits workspace relationships, opens related views within the current workspace and stays with the workspace whose settings change',
+    expected: 3, timeout: 120_000,
     fixture: { prefix: 'shifting-related-',
       entry: 'src/workspaces/fixtures/relatedWorkspacesBrowser.tsx', global: 'RelatedWorkspacesTests', styles: true, charset: true,
       width: 1100, height: 850,

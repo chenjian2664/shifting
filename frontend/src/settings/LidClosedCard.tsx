@@ -13,10 +13,10 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { errorMessage, ipcFailure } from '../errorMessage';
+import { useEffect, useRef, useState } from 'react';
 import { lidClosedLine, type LidClosedMode, type LidClosedStatus } from './lidClosedModel';
-import { Dialog, Segmented, SettingsCard, SettingsRow } from './primitives';
+import { Dialog, Segmented, SettingsCard, SettingsRow, type Save } from './primitives';
+import { useInOrder } from './saves';
 
 const MODES = [
   { value: 'SLEEP' as const, label: 'Sleep' },
@@ -51,48 +51,45 @@ export function LidClosedLine({ status }: { status: LidClosedStatus }) {
   return <span className="setw-link-note"><span className={`setw-dot${line.tone === 'ok' ? ' is-ok' : ''}`} />{line.text}</span>;
 }
 
-/** The section as drawn; the card owns the reads, saves and dialogs. */
-export function LidClosedContents({ status, busy, pick, remove }: {
-  status: LidClosedStatus; busy: boolean; pick(mode: LidClosedMode): void; remove(): void;
-}) {
+type Changes = { status: LidClosedStatus; onStatus: (status: LidClosedStatus) => void };
+
+export function LidClosedContents({ status, onStatus }: Changes) {
   return <>
     <div className="setw-section"><span className="setw-section-title">Lid closed</span></div>
     <SettingsCard footer={status.mode === 'SLEEP' ? undefined : <div className="setw-foot-row">
       <span>Shifting lets this Mac sleep at 20% battery or when it gets too hot. A closed Mac in a bag still warms up.</span>
     </div>}>
       <SettingsRow title="When you close the lid" subtitle={<LidClosedLine status={status} />}>
-        <Segmented label="When you close the lid" value={status.mode} onChange={pick}
-          options={MODES.map(mode => ({ ...mode, disabled: busy && mode.value !== status.mode }))} />
+        {save => <LidModes status={status} save={save} onStatus={onStatus} />}
       </SettingsRow>
       {status.permitted && <SettingsRow title="Sleep permission" subtitle="Shifting can change this Mac’s sleep setting without asking for your password.">
-        <Button variant="outline" type="button" className="setw-btn" disabled={busy} onClick={remove}>Remove…</Button>
+        {save => <RemovePermission save={save} onStatus={onStatus} />}
       </SettingsRow>}
     </SettingsCard>
   </>;
 }
 
-export function LidClosedCard({ onError }: { onError: (message: string | null) => void }) {
-  const [status, setStatus] = useLidClosed();
-  const [busy, setBusy] = useState(false);
+/** Keeping the Mac awake needs a permission macOS asks a password for, so the first pick of it asks before anything is saved. */
+function LidModes({ status, save, onStatus }: Changes & { save: Save }) {
   const [asking, setAsking] = useState<LidClosedMode | null>(null);
-  const [removing, setRemoving] = useState(false);
-  if (status === null) return null;
-
-  const run = (request: () => Promise<LidClosedStatus>) => {
-    setBusy(true);
-    onError(null);
-    void request().then(setStatus).catch(failure => onError(errorMessage(ipcFailure(failure)))).finally(() => setBusy(false));
+  // One password sheet at a time.
+  const allowing = useRef(false);
+  const inOrder = useInOrder();
+  const pick = (mode: LidClosedMode, shown: LidClosedMode) => {
+    if (allowing.current || mode === shown) return undefined;
+    if (mode === 'SLEEP' || status.permitted) return inOrder(() => window.bridge.saveLidClosed(mode)).then(onStatus);
+    setAsking(mode);
+    return undefined;
   };
-  const pick = (mode: LidClosedMode) => {
-    if (busy || mode === status.mode) return;
-    if (mode !== 'SLEEP' && !status.permitted) setAsking(mode);
-    else run(() => window.bridge.saveLidClosed(mode));
+  const allow = async (mode: LidClosedMode) => {
+    allowing.current = true;
+    try { onStatus(await window.bridge.allowLidClosed(mode)); }
+    finally { allowing.current = false; }
   };
-
   return <>
-    <LidClosedContents status={status} busy={busy} pick={pick} remove={() => setRemoving(true)} />
+    <Segmented label="When you close the lid" value={status.mode} onChange={pick} options={MODES} />
     {asking !== null && <Dialog title="Keep this Mac awake with the lid closed?" confirmLabel="Continue" onCancel={() => setAsking(null)}
-      onConfirm={() => { const mode = asking; setAsking(null); run(() => window.bridge.allowLidClosed(mode)); }}>
+      onConfirm={() => { setAsking(null); save(() => allow(asking)); }}>
       <div className="setw-lid-dialog">
         <p>macOS asks for your password once. After that, Shifting can change this Mac’s sleep setting without asking.</p>
         <ul>
@@ -101,12 +98,24 @@ export function LidClosedCard({ onError }: { onError: (message: string | null) =
         </ul>
       </div>
     </Dialog>}
-    {removing && <Dialog title="Remove sleep permission?" confirmLabel="Remove permission" danger onCancel={() => setRemoving(false)}
-      onConfirm={() => { setRemoving(false); run(() => window.bridge.removeLidClosedPermission()); }}>
+  </>;
+}
+
+function RemovePermission({ save, onStatus }: Pick<Changes, 'onStatus'> & { save: Save }) {
+  const [asking, setAsking] = useState(false);
+  return <>
+    <Button variant="outline" type="button" className="setw-btn" onClick={() => setAsking(true)}>Remove…</Button>
+    {asking && <Dialog title="Remove sleep permission?" confirmLabel="Remove permission" danger onCancel={() => setAsking(false)}
+      onConfirm={() => { setAsking(false); save(() => window.bridge.removeLidClosedPermission().then(onStatus), 'Not removed.'); }}>
       <div className="setw-lid-dialog">
         <p>This Mac goes back to sleeping when you close the lid, and Shifting can’t change that again until you allow it.</p>
         <p className="is-muted">macOS asks for your password to remove it.</p>
       </div>
     </Dialog>}
   </>;
+}
+
+export function LidClosedCard() {
+  const [status, setStatus] = useLidClosed();
+  return status === null ? null : <LidClosedContents status={status} onStatus={setStatus} />;
 }

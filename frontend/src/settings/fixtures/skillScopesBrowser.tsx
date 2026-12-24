@@ -15,8 +15,9 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { parseAgentSkillInput } from '../../agents/contracts';
-import type { AgentSkillDto, AgentSkillInput, AgentSkillScope, Bridge } from '../../types';
+import type { AgentRuleDto, AgentSkillDto, AgentSkillInput, AgentSkillScope, Bridge } from '../../types';
 import RulesPage from '../RulesPage';
+import { kept } from './kept';
 import { assert, changeInput, settle, element } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
 
@@ -54,12 +55,10 @@ function Harness({ initial }: { initial: AgentSkillDto[] }) {
     setSkills(store.skills);
   };
   return (
-    <RulesPage rules={[]} skills={skills} workspaces={NO_WORKSPACES} busy={false} error={null}
-      onRules={async () => {}}
+    <RulesPage rules={kept<AgentRuleDto[]>([])} skills={{ ...kept(skills), read: () => window.bridge.getAgentSkills().then(setSkills) }} workspaces={NO_WORKSPACES} error={null}
       onSkillSave={save}
-      onSkillToggle={skill => void save({ ...skill, enabled: !skill.enabled }, skill.id)}
-      onSkillRemove={skill => { store.skills = store.skills.filter(existing => existing.id !== skill.id); setSkills(store.skills); }}
-      onAdded={() => { void window.bridge.getAgentSkills().then(setSkills); }} />
+      onSkillToggle={(skill, enabled) => save({ ...skill, enabled }, skill.id)}
+      onSkillRemove={skill => { store.skills = store.skills.filter(existing => existing.id !== skill.id); setSkills(store.skills); }} />
   );
 }
 

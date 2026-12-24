@@ -18,7 +18,7 @@ import { CloudMark } from '../CloudMark';
 import { errorMessage } from '../errorMessage';
 import { bytes } from '../resources/model';
 import type { PartInfo, PartName } from '../types';
-import { Dialog, SettingsCard } from './primitives';
+import { Dialog, SaveState, SettingsCard } from './primitives';
 
 type Place = 'mac' | 'host';
 
@@ -66,7 +66,7 @@ const PART_ROWS: ReadonlyArray<{ name: PartName; title: string; Icon: typeof Bot
 ];
 
 /** The parts on this Mac: each one's size, or when it comes, and a download in progress; the engine stays, the others can go. */
-export function PartRows({ parts, busy, onRemove }: { parts: PartInfo[]; busy: boolean; onRemove: (name: PartName) => void }) {
+export function PartRows({ parts, onRemove }: { parts: PartInfo[]; onRemove: (name: PartName) => Promise<void> }) {
   return <SettingsCard footer={<div className="setw-foot-row"><span>Parts update with Shifting. Removing one frees its space; it downloads again when you use it.</span></div>}>
     {PART_ROWS.flatMap(({ name, title, Icon, here, later }) => {
       const part = parts.find(each => each.name === name);
@@ -76,12 +76,12 @@ export function PartRows({ parts, busy, onRemove }: { parts: PartInfo[]; busy: b
         : progress?.state === 'checking' ? 'Checking…'
         : part.ready ? here(bytes(part.installed) || '—')
         : progress?.state === 'failed' ? progress.error ?? 'The download stopped.' : later;
-      return [<div key={name} className="setw-row">
+      return [<SaveState key={name}>{({ save, mark, failure }) => <div className="setw-row">
         <span className="setw-tile"><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
-        <div className="setw-row-main"><div className="setw-row-title">{title}</div><div className="setw-row-sub">{sub}</div></div>
-        {part.ready && <div className="setw-row-controls">{name === 'engine' ? <span className="setw-row-sub">In use</span>
-          : <Button variant="outline" type="button" className="setw-btn" disabled={busy} onClick={() => onRemove(name)}>Remove</Button>}</div>}
-      </div>];
+        <div className="setw-row-main"><div className="setw-row-title">{title}</div><div className="setw-row-sub">{sub}</div>{failure}</div>
+        {part.ready && <div className="setw-row-controls">{mark}{name === 'engine' ? <span className="setw-row-sub">In use</span>
+          : <Button variant="outline" type="button" className="setw-btn" onClick={() => save(() => onRemove(name), 'Not removed.')}>Remove</Button>}</div>}
+      </div>}</SaveState>];
     })}
   </SettingsCard>;
 }
@@ -90,8 +90,6 @@ export function PartRows({ parts, busy, onRemove }: { parts: PartInfo[]; busy: b
 export function PartsCard() {
   const mac = window.bridge.workRuns === 'mac';
   const [parts, setParts] = useState<PartInfo[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!mac) return;
     const load = () => { window.bridge.parts.list().then(setParts).catch(() => { /* none to list */ }); };
@@ -99,15 +97,8 @@ export function PartsCard() {
     return window.bridge.parts.onChanged(load);
   }, [mac]);
   if (!mac || parts.length === 0) return null;
-  const remove = (name: PartName) => {
-    setBusy(true);
-    setError(null);
-    window.bridge.parts.remove(name).then(() => window.bridge.parts.list()).then(setParts)
-      .catch(failure => setError(errorMessage(failure))).finally(() => setBusy(false));
-  };
   return <>
     <div className="setw-section"><span className="setw-section-title">On this Mac</span></div>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
-    <PartRows parts={parts} busy={busy} onRemove={remove} />
+    <PartRows parts={parts} onRemove={name => window.bridge.parts.remove(name).then(() => window.bridge.parts.list()).then(setParts)} />
   </>;
 }

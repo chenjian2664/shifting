@@ -13,15 +13,17 @@
  */
 import { Button, SegmentedControl } from '@shifting/ui/slate';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
-import { Fragment, type ReactNode, useId, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, type ReactNode, useId, useRef, useState } from 'react';
 import { useConfirm, useModalDialog } from '../useModalDialog';
+import { useSetting } from '@shifting/ui/settings';
 import { useMenu } from '@shifting/ui/useMenu';
 import { formatMinuteOfDay, MINUTE_OPTIONS } from './model';
 import '../css/confirm-dialog.css';
 
 const TIME_OPTIONS = MINUTE_OPTIONS.map(minute => ({ value: String(minute), label: formatMinuteOfDay(minute) }));
 
-export { SettingsCard, SettingsRow, Badge, StatusDot, dotTone, Toggle } from '@shifting/ui/settings';
+export { SaveState, SettingsCard, SettingsRow, Badge, StatusDot, dotTone, Toggle, useSetting } from '@shifting/ui/settings';
+export type { Save } from '@shifting/ui/settings';
 
 export type SegmentedOption<T extends string> = { value: T; label: string; disabled?: boolean };
 
@@ -30,9 +32,11 @@ export function Segmented<T extends string>({ value, options, label, size, onCha
   options: SegmentedOption<T>[];
   label: string;
   size?: 'sm';
-  onChange: (next: T) => void;
+  /** Hears what showed until then as well, as onSelect of a SelectPill does. */
+  onChange: (next: T, shown: T) => unknown;
 }) {
-  return <SegmentedControl aria-label={label} size={size} options={options} value={value} onValueChange={onChange} />;
+  const [shown, change] = useSetting(value, onChange);
+  return <SegmentedControl aria-label={label} size={size} options={options} value={shown} onValueChange={change} />;
 }
 
 export type PillOption = {
@@ -63,9 +67,12 @@ export function SelectPill({ value, label, icon, options, ariaLabel, quiet, disa
   wide?: boolean;
   align?: 'left';
   footer?: ReactNode;
-  onSelect: (value: string) => void;
+  onSelect: (value: string, shown: string) => unknown;
 }) {
   const [open, setOpen] = useState(false);
+  const [shown, change] = useSetting(value, onSelect);
+  // What was just picked goes by its option's words and icon until the caller's own follow.
+  const picked = shown === value ? { label, icon } : options.find(option => option.value === shown) ?? { label, icon };
   const listId = useId();
   const menu = useMenu(() => setOpen(false), true);
   // The list hangs from the button, so a button half out of view comes into it first.
@@ -89,8 +96,8 @@ export function SelectPill({ value, label, icon, options, ariaLabel, quiet, disa
         disabled={disabled}
         onClick={event => { if (open) setOpen(false); else show(event.currentTarget); }}
       >
-        {icon}
-        <span className="setw-pill-label">{label}</span>
+        {picked.icon}
+        <span className="setw-pill-label">{picked.label}</span>
         <ChevronDown size={12} color="var(--muted-foreground)" />
       </button>
       {open && (
@@ -108,17 +115,17 @@ export function SelectPill({ value, label, icon, options, ariaLabel, quiet, disa
                   type="button"
                   role="option"
                   tabIndex={-1}
-                  aria-selected={option.value === value}
+                  aria-selected={option.value === shown}
                   className="slate-menu__item"
                   disabled={option.disabled}
                   title={option.disabledReason}
-                  onClick={() => { onSelect(option.value); setOpen(false); }}
+                  onClick={() => { change(option.value); setOpen(false); }}
                 >
                   {option.icon}
                   <span className="slate-menu__label">{option.label}
                     {option.description !== undefined && <span className="setw-menu-desc">{option.description}</span>}</span>
                   {option.note !== undefined && <span className="slate-menu__note">{option.note}</span>}
-                  <span className="slate-menu__check">{option.value === value && <Check aria-hidden="true" />}</span>
+                  <span className="slate-menu__check">{option.value === shown && <Check aria-hidden="true" />}</span>
                 </button>
               </Fragment>
             );
@@ -137,10 +144,30 @@ export function TimePill({ minute, ariaLabel, disabled, onSelect }: {
   minute: number;
   ariaLabel: string;
   disabled?: boolean;
-  onSelect: (minute: number) => void;
+  onSelect: (minute: number) => unknown;
 }) {
   return <SelectPill quiet ariaLabel={ariaLabel} value={String(minute)} label={formatMinuteOfDay(minute)} disabled={disabled}
     options={TIME_OPTIONS} onSelect={value => onSelect(Number(value))} />;
+}
+
+/** A name to type over, saved on blur or Enter. An emptied one goes back to the saved one. */
+export function NameField({ name, onSave, className = 'setw-input', ...field }: {
+  'aria-label': string;
+  name: string;
+  onSave: (name: string) => unknown;
+  className?: string;
+  maxLength?: number;
+  style?: CSSProperties;
+}) {
+  const [shown, change] = useSetting(name, onSave);
+  const [typed, setTyped] = useState<string | null>(null);
+  const save = () => {
+    const next = typed?.trim();
+    setTyped(null);
+    if (next && next !== shown) change(next);
+  };
+  return <input {...field} className={className} value={typed ?? shown} onChange={event => setTyped(event.target.value)} onBlur={save}
+    onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) save(); }} />;
 }
 
 /** The card-footer add action shared by Models, Skills and Remotes. */

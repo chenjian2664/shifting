@@ -18,7 +18,7 @@ import { AppearancePage } from './PersonalPages';
 describe('Appearance', () => {
   it('offers the theme and how pages open, and leaves row density to the work list\'s View menu', () => {
     const html = renderToStaticMarkup(<AppearancePage preferences={{ taskRetentionDays: 30, recentRetentionDays: 14, prWarmCount: 10, autoMergeDelayMinutes: 5, focusWindowDays: 2, theme: 'SYSTEM' }}
-      error={null} onChange={() => {}} />);
+      onChange={async () => {}} />);
     expect(html).toContain('aria-label="Theme"');
     expect(html).toContain('aria-label="Open pages"');
     expect(html).not.toContain('Sidebar rows');

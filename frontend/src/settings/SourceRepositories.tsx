@@ -13,11 +13,10 @@
  */
 import { jiraSiteDomain, type JiraSite } from '@shifting/jira/contracts';
 import { plural } from '@shifting/ui/displayText';
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { Globe, ListChecks, Ticket } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
 import type { SourceLimitDto, SourceTaskDto, WorkspaceDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
@@ -26,6 +25,8 @@ import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { workspaceName } from '../workspaces/workspaceName';
 import { AddAction, Dialog, Segmented, SettingsCard } from './primitives';
 import { settingsRoute } from './routes';
+import { useKept } from './saves';
+import { Unread } from './Unread';
 
 type Source = { kind: SourceLimitDto['kind']; id: string; name: string; detail: string | null };
 
@@ -71,15 +72,10 @@ export function ClosedRepositories({ count }: { count: number }) {
  * empty one, since every source is closed then.
  */
 function useSourceLimits() {
-  const [lines, setLines] = useState<SourceLimitDto[] | null>();
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(() => {
-    setError(null);
-    void window.bridge.getSourceLimits().then(setLines, cause => setError(`Could not read the limits. ${errorMessage(cause)}`));
-  }, []);
-  useEffect(load, [load]);
-  const removeAll = () => window.bridge.removeAllSourceLimits().then(load);
-  return { lines, setLines, error, load, removeAll };
+  const { value, error, read, receive } = useKept(async () => ({ lines: await window.bridge.getSourceLimits() }));
+  const setLines = (lines: SourceLimitDto[]) => receive({ lines });
+  const removeAll = () => window.bridge.removeAllSourceLimits().then(setLines);
+  return { lines: value?.lines, setLines, error, load: read, removeAll };
 }
 
 /** Settings → Jira → Sites: which repositories may use each site's tickets. */
@@ -117,10 +113,10 @@ function Sources({ title, sources, limits, adds = false, foot }: {
     : line.workspaceIds.length === 0 ? 'No repository' : plural(line.workspaceIds.length, 'repository', 'repositories');
   return <>
     <div className="setw-section"><span className="setw-section-title">{title}</span></div>
-    {error !== null ? <div className="setw-error" role="alert">{error} <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button>
-      <Button variant="outline" type="button" className="setw-btn" onClick={() => { removal.setError(null); setRemoving(true); }}>Remove all limits</Button></div>
-      : lines !== undefined && <SettingsCard footer={adds ? <AddAction label="Add a website" onClick={() => setOpen('new')} /> : undefined}>
-        {sources.map(source => <div key={source.id} className="setw-row">
+    <SettingsCard footer={adds && lines !== undefined ? <AddAction label="Add a website" onClick={() => setOpen('new')} /> : undefined}>
+      {lines === undefined ? <Unread what="the limits" error={error} read={load} line>
+        <Button variant="ghost" size="sm" type="button" onClick={() => { removal.setError(null); setRemoving(true); }}>Remove all limits</Button></Unread>
+        : sources.map(source => <div key={source.id} className="setw-row">
           {source.kind === 'JIRA' ? <Ticket size={16} className="setw-source-icon" aria-hidden="true" /> : <Globe size={16} className="setw-source-icon" aria-hidden="true" />}
           <div className="setw-row-main">
             <div className="setw-row-title">{source.name}</div>
@@ -129,8 +125,8 @@ function Sources({ title, sources, limits, adds = false, foot }: {
           {lines !== null && <div className="setw-row-controls">
             <Button variant="outline" type="button" className="setw-btn" aria-label={`Edit ${source.name}`} onClick={() => setOpen(source)}>Edit</Button></div>}
         </div>)}
-      </SettingsCard>}
-    {foot !== undefined && error === null && <div className="setw-footnote">{foot}</div>}
+    </SettingsCard>
+    {foot !== undefined && lines !== undefined && <div className="setw-footnote">{foot}</div>}
     {open !== null && <SourceDialog source={open === 'new' ? null : open} saved={open === 'new' ? undefined : lineOf(open)} onClose={() => setOpen(null)}
       onSaved={next => { setLines(next); setOpen(null); }} />}
     {removing && <ConfirmDialog title="Remove all limits?" confirmLabel="Remove all limits" destructive pending={removal.busy} error={removal.error} onCancel={() => setRemoving(false)}
@@ -152,19 +148,14 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
   // A website is added to keep it out of something.
   const [all, setAll] = useState(saved?.allRepositories ?? source !== null);
   const [chosen, setChosen] = useState(saved?.workspaceIds ?? []);
-  const [repositories, setRepositories] = useState<{ workspaces: WorkspaceDto[]; publicIds: string[] } | null>(null);
-  const { busy, error, setError, run } = useAsyncAction();
-  const tasks = useOpenTasks(kind, id);
-  const load = useCallback(() => {
-    setError(null);
-    void Promise.all([window.bridge.listWorkspaces(), window.bridge.getPublicRepositories()])
-      .then(([workspaces, publicIds]) => setRepositories({ workspaces, publicIds }), cause => setError(errorMessage(cause)));
-  }, [setError]);
-  useEffect(load, [load]);
+  const { value: repositories, error: unread, read } = useKept(() => Promise.all([window.bridge.listWorkspaces(), window.bridge.getPublicRepositories()])
+    .then(([workspaces, publicIds]) => ({ workspaces, publicIds })));
+  const { busy, error, run } = useAsyncAction();
+  const { tasks, check } = useOpenTasks(kind, id);
   const save = () => run(async () => onSaved(await window.bridge.saveSourceLimit({ kind, id, allRepositories: all, workspaceIds: all ? [] : chosen })));
   const remove = () => run(async () => onSaved(await window.bridge.removeSourceLimit(kind, id)));
   return <Dialog title={source?.name ?? 'Add a website'} confirmLabel={source === null ? 'Add website' : 'Save'}
-    pending={busy} error={repositories === null ? null : error} confirmDisabled={repositories === null || id === '' || !all && chosen.length === 0}
+    pending={busy} error={error} confirmDisabled={repositories === null || id === '' || !all && chosen.length === 0}
     destructive={kind === 'WEB' && source !== null
       ? <Button variant="ghost" type="button" className="setw-btn is-quiet" title="Every repository may use it again" disabled={busy} onClick={() => void remove()}>Remove</Button> : undefined}
     onConfirm={() => void save()} onCancel={onClose}>
@@ -172,31 +163,33 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
       {source !== null ? source.detail !== null && <div className="setw-row-sub">{source.detail}</div>
         : <label className="setw-source__field"><span>Website</span>
           <input placeholder="wiki.demo.example" value={website} disabled={busy} autoFocus spellCheck={false} onChange={event => setWebsite(event.target.value)} /></label>}
-      {repositories === null && error !== null && <div className="setw-error" role="alert">{error} <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button></div>}
-      {repositories !== null && <fieldset disabled={busy}>
+      {repositories === null ? <Unread what="your repositories" error={unread} read={read} line /> : <fieldset disabled={busy}>
         <span className="setw-row-sub">Repositories that may use its {kind === 'JIRA' ? 'tickets' : 'pages'}</span>
         <RepositoryChoice label={`Repositories that may use ${source?.name ?? 'this website'}`} {...repositories} all={all} chosen={chosen}
           onChange={(everyone, some) => { setAll(everyone); setChosen(some); }} />
         {kind === 'WEB' && all && <span className="setw-row-sub">Its pages then count as public. Choose this only for pages that anyone may read.</span>}
       </fieldset>}
       {repositories !== null && !all && (tasks !== null ? <OpenTasks tasks={tasks.filter(task => !chosen.includes(task.workspaceId))} workspaces={repositories.workspaces} />
-        : source !== null && <div className="setw-source__tasks"><ListChecks size={16} aria-hidden="true" /><div>Could not check which open tasks have something of it.</div></div>)}
+        : source !== null && <Failure line title="Couldn’t check which open tasks have something of it" onRetry={check} />)}
     </div>
   </Dialog>;
 }
 
 /** The open tasks that have something of the source, once its name stands still; null when they could not be read, as for a name that is no website. */
-function useOpenTasks(kind: Source['kind'], id: string): SourceTaskDto[] | null {
+function useOpenTasks(kind: Source['kind'], id: string): { tasks: SourceTaskDto[] | null; check: () => Promise<void> } {
   const [found, setFound] = useState<{ id: string; tasks: SourceTaskDto[] | null }>({ id: '', tasks: [] });
+  const latest = useRef(id);
+  latest.current = id;
+  const check = useCallback(async () => {
+    const tasks = await window.bridge.getSourceTasks(kind, id).catch((): null => null);
+    if (latest.current === id) setFound({ id, tasks });
+  }, [kind, id]);
   useEffect(() => {
     if (id === '') return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      void window.bridge.getSourceTasks(kind, id).then(tasks => { if (live) setFound({ id, tasks }); }, () => { if (live) setFound({ id, tasks: null }); });
-    }, 300);
-    return () => { live = false; window.clearTimeout(timer); };
-  }, [kind, id]);
-  return found.id === id ? found.tasks : [];
+    const timer = window.setTimeout(() => void check(), 300);
+    return () => window.clearTimeout(timer);
+  }, [id, check]);
+  return { tasks: found.id === id ? found.tasks : [], check };
 }
 
 const FEW = 3;

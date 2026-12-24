@@ -11,18 +11,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { GoogleStatus } from '@shifting/google/contracts';
 import { useAgentAvailability } from '../agents/availability';
-import type { VoiceLanguages, VoiceSettings, VoiceState, VoiceSupport, VoiceToggle } from '../dictation/contracts';
+import type { VoiceLanguages, VoiceState, VoiceSupport } from '../dictation/contracts';
 import { AUTO_SEND_SECONDS, saveAutoSend, useAutoSend } from '../dictation/useDictation';
 import { SETUP_CHANGED } from '../onboarding/setup';
 import { errorMessage } from '../errorMessage';
 import { plural } from '@shifting/ui/displayText';
-import type { AgendaDay, AgendaScheduleDto, AppPreferencesDto, AssistantPermissionsDto, SetupPreferencesDto } from '../types';
-import { SelectPill, SettingsCard, SettingsRow, Toggle } from './primitives';
+import type { AgendaDay, AppPreferencesDto } from '../types';
+import { SelectPill, SettingsCard, SettingsRow, Toggle, useSetting } from './primitives';
 import { daysPill } from './PersonalPages';
 import { settingsRoute } from './routes';
+import { Unread } from './Unread';
+import { useSettingsGroup, type SettingsGroup } from './saves';
 
 const DAYS: { day: AgendaDay; name: string }[] = [
   { day: 'MONDAY', name: 'Monday' },
@@ -34,158 +36,111 @@ const DAYS: { day: AgendaDay; name: string }[] = [
   { day: 'SUNDAY', name: 'Sunday' },
 ];
 
-function useFeatureError() {
-  const [error, setError] = useState<string | null>(null);
-  const fail = useCallback((failure: unknown) => setError(errorMessage(failure)), []);
-  return { error, fail, clear: () => setError(null) };
-}
-
 /**
  * A feature that runs on the global Development agent: off until the user turns it on, its own settings only while on.
  * Without a usable Development agent it can still be turned off, never on.
  */
-export function FeatureCard({ section, title, subtitle, error, on, busy, footer, onChange, children }: {
+export function FeatureCard({ section, title, subtitle, unread, on, onChange, children }: {
   section: string;
   title: string;
   subtitle?: string;
-  error: string | null;
+  /** Stands in for the switch until it is known whether it is on. */
+  unread?: ReactNode;
   on: boolean;
-  busy: boolean;
-  footer?: ReactNode;
-  onChange: (on: boolean) => void;
+  onChange: (on: boolean) => unknown;
   children: ReactNode;
 }) {
   const agent = useAgentAvailability();
-  const note = !agent.loading && !agent.development
-    ? <>Choose an available global Development model in <a href={settingsRoute('models')}>Models</a>.</> : footer;
   return <>
     <div className="setw-section">
       <span className="setw-section-title">{section}</span>
       <span className="setw-section-note">runs on your Development agent</span>
     </div>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
-    <SettingsCard footer={note === undefined ? undefined : <div className="setw-foot-row"><span>{note}</span></div>}>
-      <SettingsRow title={title} subtitle={subtitle}>
-        <Toggle label={title} on={on} disabled={busy || !on && !agent.development} onChange={onChange} />
-      </SettingsRow>
+    <SettingsCard footer={agent.loading || agent.development ? undefined
+      : <div className="setw-foot-row"><span>Choose an available global Development model in <a href={settingsRoute('models')}>Models</a>.</span></div>}>
+      {unread ?? <SettingsRow title={title} subtitle={subtitle}>
+        <Toggle label={title} on={on} disabled={!on && !agent.development} onChange={onChange} />
+      </SettingsRow>}
       {on && children}
     </SettingsCard>
   </>;
 }
 
+function WorkingDays({ days, onChange }: { days: AgendaDay[]; onChange: (days: AgendaDay[]) => Promise<unknown> }) {
+  const [shown, change] = useSetting(days, onChange);
+  return <span className="setw-days" role="group" aria-label="Working days">
+    {DAYS.map(({ day, name }) => {
+      const on = shown.includes(day);
+      return <button key={day} type="button" className={`setw-day${on ? ' is-on' : ''}`} aria-pressed={on} aria-label={name} title={name}
+        onClick={() => change(on ? shown.filter(value => value !== day) : [...shown, day])}>{name.slice(0, 2)}</button>;
+    })}
+  </span>;
+}
+
 /** Today needs no switch or model: it keeps the working days, on which it picks from everything, and the calendar that sizes the list. */
 function TodayFeature() {
-  const [schedule, setSchedule] = useState<AgendaScheduleDto | null>(null);
+  const { value: schedule, change, ...unread } = useSettingsGroup(() => window.bridge.getAgendaSchedule(), next => window.bridge.saveAgendaSchedule(next));
   const [google, setGoogle] = useState<GoogleStatus | null>(null);
-  const [busy, setBusy] = useState(false);
-  const saving = useRef(false);
-  const { error, fail, clear } = useFeatureError();
 
   useEffect(() => {
     let current = true;
-    void window.bridge.getAgendaSchedule().then(value => { if (current) setSchedule(value); }).catch(fail);
     // Without a Google account the calendar row stays hidden; there is nothing to nudge toward here.
     void window.bridge.getGoogleStatus().then(value => { if (current) setGoogle(value); }).catch((): void => undefined);
     return () => { current = false; };
-  }, [fail]);
+  }, []);
   // The account already chosen, else the first one signed in.
   const account = google?.accounts.find(item => item.accountId === schedule?.calendarAccountId) ?? google?.accounts[0] ?? null;
 
-  const save = (next: AgendaScheduleDto) => {
-    if (saving.current) return;
-    saving.current = true;
-    setBusy(true);
-    clear();
-    window.bridge.saveAgendaSchedule(next).then(setSchedule).catch(fail).finally(() => { saving.current = false; setBusy(false); });
-  };
-
   return <>
     <div className="setw-section"><span className="setw-section-title">Today</span></div>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
-    {schedule !== null && (
-      <SettingsCard>
+    <SettingsCard>
+      {schedule === null ? <Unread {...unread} what="your working days" line /> : <>
         <SettingsRow title="Working days" subtitle="On days off, Today shows only requests from others.">
-          <span className="setw-days" role="group" aria-label="Working days">
-            {DAYS.map(({ day, name }) => {
-              const on = schedule.days.includes(day);
-              return (
-                <button key={day} type="button" className={`setw-day${on ? ' is-on' : ''}`} aria-pressed={on} aria-label={name} title={name} disabled={busy}
-                  onClick={() => save({ ...schedule, days: on ? schedule.days.filter(value => value !== day) : [...schedule.days, day] })}>
-                  {name.slice(0, 2)}
-                </button>
-              );
-            })}
-          </span>
+          <WorkingDays days={schedule.days} onChange={days => change({ days })} />
         </SettingsRow>
         {account !== null && (
           <SettingsRow title="Use my calendar's busy times" subtitle={account.email}>
-            <Toggle on={schedule.calendarAccountId === account.accountId} label="Use my calendar's busy times to size Today" disabled={busy}
-              onChange={on => save({ ...schedule, calendarAccountId: on ? account.accountId : null })} />
+            <Toggle on={schedule.calendarAccountId === account.accountId} label="Use my calendar's busy times to size Today"
+              onChange={on => change({ calendarAccountId: on ? account.accountId : null })} />
           </SettingsRow>
         )}
-      </SettingsCard>
-    )}
+      </>}
+    </SettingsCard>
   </>;
 }
 
 function AssistantFeature() {
-  const [setup, setSetup] = useState<SetupPreferencesDto | null>(null);
-  const [busy, setBusy] = useState(false);
-  const { error, fail, clear } = useFeatureError();
-
-  useEffect(() => {
-    let current = true;
-    void window.bridge.getSetupPreferences?.().then(value => { if (current) setSetup(value); }).catch(fail);
-    return () => { current = false; };
-  }, [fail]);
-
+  const { value: setup, change, ...unread } = useSettingsGroup(() => window.bridge.getSetupPreferences(), async next => {
+    const saved = await window.bridge.saveSetupPreferences(next);
+    window.dispatchEvent(new Event(SETUP_CHANGED));
+    return saved;
+  });
   return (
     <FeatureCard section="Assistant" title="Enable Assistant" subtitle="Turning this off keeps task notifications on."
-      error={error} on={setup?.assistantEnabled === true} busy={busy || setup === null}
-      onChange={assistantEnabled => {
-        if (setup === null) return;
-        setBusy(true);
-        clear();
-        window.bridge.saveSetupPreferences({ ...setup, assistantEnabled }).then(value => {
-          setSetup(value);
-          window.dispatchEvent(new Event(SETUP_CHANGED));
-        }).catch(fail).finally(() => setBusy(false));
-      }}>
-      <AssistantPermissionRows onError={fail} />
+      unread={setup === null ? <Unread {...unread} what="the Assistant’s settings" line /> : undefined}
+      on={setup?.assistantEnabled === true} onChange={assistantEnabled => change({ assistantEnabled })}>
+      <AssistantPermissionRows />
     </FeatureCard>
   );
 }
 
 /** What the Assistant panel may do from the user's words; Decide for me and the other built-in rules are on the Rules page. */
-function AssistantPermissionRows({ onError }: { onError: (failure: unknown) => void }) {
-  const [value, setValue] = useState<AssistantPermissionsDto | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let current = true;
-    void window.bridge.getAssistantPermissions().then(next => { if (current) setValue(next); }).catch(onError);
-    return () => { current = false; };
-  }, [onError]);
-
-  if (value === null) return <div className="setw-row-empty">Loading permissions…</div>;
-  const save = (next: AssistantPermissionsDto) => {
-    setBusy(true);
-    window.bridge.saveAssistantPermissions(next).then(setValue).catch(onError).finally(() => setBusy(false));
-  };
+function AssistantPermissionRows() {
+  const { value, change, ...unread } = useSettingsGroup(() => window.bridge.getAssistantPermissions(), next => window.bridge.saveAssistantPermissions(next));
+  if (value === null) return <Unread {...unread} what="the Assistant’s permissions" line />;
   return <>
     <SettingsRow title="Assistant can start tasks" subtitle={<>Uses your <a href={settingsRoute('workflow')}>Workflow</a> automation.</>}>
-      <Toggle label="Assistant can start tasks" on={value.startTasks} disabled={busy} onChange={startTasks => save({ ...value, startTasks })} />
+      <Toggle label="Assistant can start tasks" on={value.startTasks} onChange={startTasks => change({ startTasks })} />
     </SettingsRow>
     <SettingsRow title="Assistant can answer tasks"
       subtitle="Allow once or deny sandboxed commands, answer questions, and send your replies.">
-      <Toggle label="Assistant can answer tasks" on={value.answerTasks} disabled={busy} onChange={answerTasks => save({ ...value, answerTasks })} />
+      <Toggle label="Assistant can answer tasks" on={value.answerTasks} onChange={answerTasks => change({ answerTasks })} />
     </SettingsRow>
     <SettingsRow title="Assistant can change Epics and work items" subtitle="Nothing is pushed.">
-      <Toggle label="Assistant can change Epics and work items" on={value.changeWork} disabled={busy} onChange={changeWork => save({ ...value, changeWork })} />
+      <Toggle label="Assistant can change Epics and work items" on={value.changeWork} onChange={changeWork => change({ changeWork })} />
     </SettingsRow>
     <SettingsRow title="Assistant can change pull requests" subtitle="Can close, comment, label, approve and more on request. Assistant can’t merge.">
-      <Toggle label="Assistant can change pull requests" on={value.changePullRequests} disabled={busy}
-        onChange={changePullRequests => save({ ...value, changePullRequests })} />
+      <Toggle label="Assistant can change pull requests" on={value.changePullRequests} onChange={changePullRequests => change({ changePullRequests })} />
     </SettingsRow>
   </>;
 }
@@ -246,14 +201,18 @@ export function voiceSwitchDisabled(on: boolean, state: VoiceState | undefined, 
 }
 
 function VoiceFeature() {
-  const [settings, setSettings] = useState<VoiceSettings | null>(null);
   const [support, setSupport] = useState<VoiceSupport | null>(null);
+  const { value: settings, change, receive, ...unread } = useSettingsGroup(() => window.bridge.getVoiceSettings(), async ({ enabled, spoken, written }, part) => {
+    const { support: now, ...saved } = await ('enabled' in part ? window.bridge.setVoiceEnabled(enabled) : window.bridge.setVoiceLanguages({ spoken, written }));
+    setSupport(now);
+    return saved;
+  });
   const [fraction, setFraction] = useState<number | null>(null);
   const [languages, setLanguages] = useState<VoiceLanguages | null>(null);
   const [translating, setTranslating] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fail = useCallback((failure: unknown) => setError(errorMessage(failure)), []);
   const autoSend = useAutoSend();
-  const { error, fail, clear } = useFeatureError();
   const loaded = settings !== null;
   const spoken = settings?.spoken ?? null;
   const check = useCallback(() => {
@@ -261,20 +220,17 @@ function VoiceFeature() {
   }, [fail]);
 
   useEffect(() => {
-    let current = true;
-    void window.bridge.getVoiceSettings().then(value => { if (current) setSettings(value); }).catch(fail);
     check();
-    const offChanged = window.bridge.onVoiceChanged(setSettings);
+    const offChanged = window.bridge.onVoiceChanged(receive);
     const offProgress = window.bridge.onVoiceInstallProgress(progress => setFraction(current => downloadProgress(current, progress.fraction)));
     // Coming back from System Settings, where the microphone may just have been allowed.
     window.addEventListener('focus', check);
     return () => {
-      current = false;
       offChanged();
       offProgress();
       window.removeEventListener('focus', check);
     };
-  }, [check, fail]);
+  }, [check, receive]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -284,32 +240,18 @@ function VoiceFeature() {
   }, [loaded, spoken, fail]);
 
   const on = settings?.enabled === true;
-  const apply = (result: VoiceToggle) => {
-    setSettings({ enabled: result.enabled, spoken: result.spoken, written: result.written });
-    setSupport(result.support);
-  };
-  const choose = (next: { spoken: string | null; written: string | null }) => {
-    setBusy(true);
-    clear();
-    window.bridge.setVoiceLanguages(next).then(apply).catch(fail).finally(() => setBusy(false));
-  };
   const translate = () => {
     setTranslating(true);
-    clear();
+    setError(null);
     // Closing Apple's window is the user's answer, not a failure.
     window.bridge.downloadVoiceTranslation().catch(failure => { if (!errorMessage(failure).includes('cancelled')) fail(failure); }).finally(() => {
       setTranslating(false);
       check();
     });
   };
-  const toggle = (enabled: boolean) => {
-    setBusy(true);
-    clear();
-    window.bridge.setVoiceEnabled(enabled).then(apply).catch(fail).finally(() => setBusy(false));
-  };
   const download = () => {
     setFraction(0);
-    clear();
+    setError(null);
     window.bridge.installVoiceModel().catch(fail).finally(() => {
       setFraction(null);
       check();
@@ -331,10 +273,10 @@ function VoiceFeature() {
     </div>
     {error !== null && <div className="setw-error" role="alert">{error}</div>}
     <SettingsCard footer={footer ?? undefined}>
-      <SettingsRow title="Enable dictation" subtitle="Speech stays on this Mac.">
-        <Toggle label="Enable dictation" on={on}
-          disabled={voiceSwitchDisabled(on, fraction === null ? support?.state : 'downloading', busy || translating || settings === null)} onChange={toggle} />
-      </SettingsRow>
+      {settings === null ? <Unread {...unread} what="your dictation settings" line /> : <SettingsRow title="Enable dictation" subtitle="Speech stays on this Mac.">
+        <Toggle label="Enable dictation" on={on} disabled={voiceSwitchDisabled(on, fraction === null ? support?.state : 'downloading', translating)}
+          onChange={enabled => change({ enabled }).then(now => now.enabled === enabled ? now : null)} />
+      </SettingsRow>}
       {on && <SettingsRow title="Send when I stop talking">
         <Toggle label="Send when I stop talking" on={autoSend.on} onChange={value => saveAutoSend({ ...autoSend, on: value })} />
       </SettingsRow>}
@@ -345,14 +287,14 @@ function VoiceFeature() {
       </SettingsRow>}
       {choosing && <>
         <SettingsRow title="Spoken language">
-          <SelectPill quiet ariaLabel="Spoken language" value={spoken ?? ''} label={spokenName ?? 'This Mac’s language'} disabled={busy || translating}
+          <SelectPill quiet ariaLabel="Spoken language" value={spoken ?? ''} label={spokenName ?? 'This Mac’s language'} disabled={translating}
             options={[{ value: '', label: 'This Mac’s language' }, ...languages.spoken.map(language => ({ value: language.id, label: language.name }))]}
-            onSelect={value => choose({ spoken: value === '' ? null : value, written })} />
+            onSelect={value => change({ spoken: value === '' ? null : value })} />
         </SettingsRow>
         <SettingsRow title="Written language">
-          <SelectPill quiet ariaLabel="Written language" value={written ?? ''} label={writtenName ?? 'Same as spoken'} disabled={busy || translating}
+          <SelectPill quiet ariaLabel="Written language" value={written ?? ''} label={writtenName ?? 'Same as spoken'} disabled={translating}
             options={[{ value: '', label: 'Same as spoken' }, ...languages.written.map(language => ({ value: language.id, label: language.name }))]}
-            onSelect={value => choose({ spoken, written: value === '' ? null : value })} />
+            onSelect={value => change({ written: value === '' ? null : value })} />
         </SettingsRow>
       </>}
     </SettingsCard>
@@ -362,24 +304,21 @@ function VoiceFeature() {
 const FOCUS_DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 /** How long untouched work stays in the work list's Focus; it does not depend on the Assistant being on. */
-function FocusWindowCard({ preferences, onChange }: { preferences: AppPreferencesDto | null; onChange: (next: AppPreferencesDto) => void }) {
+function FocusWindowCard({ preferences: { value, change, ...unread } }: { preferences: SettingsGroup<AppPreferencesDto> }) {
   return <SettingsCard>
-    <SettingsRow title="Focus window" subtitle="Visits and updates reset the timer.">
-      {preferences === null ? null : daysPill(preferences.focusWindowDays, FOCUS_DAYS, 'Focus window', days => onChange({ ...preferences, focusWindowDays: days }))}
-    </SettingsRow>
+    {value === null ? <Unread {...unread} what="your Focus window" line /> : <SettingsRow title="Focus window" subtitle="Visits and updates reset the timer.">
+      {daysPill(value.focusWindowDays, FOCUS_DAYS, 'Focus window', focusWindowDays => change({ focusWindowDays }))}
+    </SettingsRow>}
   </SettingsCard>;
 }
 
 /** Today and Assistant need the user's opt-in and a usable Development agent; Voice needs the opt-in and a Mac that supports it. */
-export default function FeaturesPage({ preferences, onPreferences }: {
-  preferences: AppPreferencesDto | null;
-  onPreferences: (next: AppPreferencesDto) => void;
-}) {
+export default function FeaturesPage({ preferences }: { preferences: SettingsGroup<AppPreferencesDto> }) {
   return <div className="setw-page">
     <h1>Features</h1>
     <TodayFeature />
     <AssistantFeature />
-    <FocusWindowCard preferences={preferences} onChange={onPreferences} />
+    <FocusWindowCard preferences={preferences} />
     <VoiceFeature />
   </div>;
 }

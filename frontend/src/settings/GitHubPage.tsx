@@ -30,7 +30,7 @@ export default function GitHubPage({
   onSaveToken: (token: string) => void;
   onDisconnect: () => void;
   onCopy: () => void;
-  onPreferences: (next: AppPreferencesDto) => void;
+  onPreferences: (part: Partial<AppPreferencesDto>) => Promise<unknown>;
 }) {
   const [editing, setEditing] = useState(false);
   const [token, setToken] = useState('');
@@ -98,7 +98,7 @@ export default function GitHubPage({
         <SettingsRow title="PR details kept ready" subtitle="Per repository; other PRs load when opened">
           <SelectPill quiet ariaLabel="PR details kept ready" value={String(preferences.prWarmCount)} label={`${preferences.prWarmCount} PRs`}
             options={[10, 30].map(count => ({ value: String(count), label: `${count} PRs` }))}
-            onSelect={count => onPreferences({ ...preferences, prWarmCount: count === '10' ? 10 : 30 })} />
+            onSelect={count => onPreferences({ prWarmCount: count === '10' ? 10 : 30 })} />
         </SettingsRow>
       </SettingsCard>
       <div className="setw-footnote">Discovers PR updates across your repositories and keeps details ready for the selected number of recent PRs per repository. Changed details refresh every 10 minutes; other PRs load when opened. Notifications are checked every minute; recent PR and issue updates every 2 minutes. <a href={settingsRoute('general')}>Manage quiet hours in General</a>.</div>

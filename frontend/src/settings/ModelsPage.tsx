@@ -19,7 +19,7 @@ import type { AgentModelSettingDto, AgentModelType, ModelSettingsDto } from '../
 import ProviderRow, { ProvidersHeading } from './ProviderRow';
 import CliAccountsCard, { type CliAccountActions } from './CliAccountsCard';
 import { isAntigravityAccount, isClaudeAccount, isCodexAccount, isDeepSeekKeyLane, providerStatusLabel } from './model';
-import { AddAction, Dialog, Segmented, SelectPill, SettingsCard, SettingsRow, StatusDot, dotTone, type PillOption } from './primitives';
+import { AddAction, Dialog, Segmented, SelectPill, SettingsCard, SettingsRow, StatusDot, dotTone, useSetting, type PillOption } from './primitives';
 
 /** Chosen when Review should follow Development instead of naming its own model. */
 const INHERIT_VALUE = '__inherit__';
@@ -100,16 +100,19 @@ export function typeLabel(type: AgentModelType): string {
  * the workspace page can put them beside its own override controls without
  * repeating the type's name.
  */
-export function AgentModelControls({ agent, settings, saving = false, inheritLabel, onChoose, onInherit, onAddKey }: {
+export function AgentModelControls({ agent: saved, settings, inheritLabel, inheritLink, onChoose, onInherit, onAddKey }: {
   agent: AgentModelSettingDto;
   settings: ModelSettingsDto;
-  saving?: boolean;
   /** Offered as the first option when this type may follow another; absent for Development. */
   inheritLabel?: string;
-  onChoose: (choice: ModelChoice) => void;
-  onInherit?: () => void;
+  /** Offered beside an own choice instead, where the model it follows shows in the pills all the same. */
+  inheritLink?: string;
+  onChoose: (choice: ModelChoice) => unknown;
+  onInherit?: () => unknown;
   onAddKey?: () => void;
 }) {
+  // The model and its effort are one setting: a new model shows with an effort it has, and an effort picked next is that model's.
+  const [agent, change] = useSetting(saved, ({ explicit, configId, model, effort = null }) => explicit ? onChoose({ configId, model, effort }) : onInherit?.());
   const inheriting = inheritLabel !== undefined && !agent.explicit;
   const efforts = effortsFor(settings, agent.configId, agent.model);
   const options = modelOptions(settings);
@@ -131,24 +134,26 @@ export function AgentModelControls({ agent, settings, saving = false, inheritLab
         )}
         onSelect={value => {
           if (value === INHERIT_VALUE) {
-            onInherit?.();
+            change({ ...agent, explicit: false });
             return;
           }
           const { configId, model } = splitOption(value);
-          onChoose({ configId, model, effort: effortAfterModelChange(settings, configId, model, agent.effort ?? null) });
+          const option = options.find(each => each.value === value);
+          change({ ...agent, explicit: true, configId, model, modelLabel: option?.label ?? model, label: option?.note ?? agent.label,
+            effort: effortAfterModelChange(settings, configId, model, agent.effort ?? null) });
         }}
       />
       {!inheriting && efforts.length > 0 && (
         <SelectPill
           quiet
-          disabled={saving}
           ariaLabel={`${typeLabel(agent.type)} effort`}
           value={agent.effort ?? ''}
           label={agent.effort ?? 'default'}
           options={efforts.map(effort => ({ value: effort, label: effort }))}
-          onSelect={effort => { if (!saving) onChoose({ configId: agent.configId, model: agent.model, effort }); }}
+          onSelect={effort => change({ ...agent, explicit: true, effort })}
         />
       )}
+      {inheritLink !== undefined && agent.explicit && <button type="button" className="setw-link" onClick={() => change({ ...agent, explicit: false })}>{inheritLink}</button>}
     </>
   );
 }
@@ -157,11 +162,10 @@ export function AgentModelControls({ agent, settings, saving = false, inheritLab
 function AgentModelRow({ agent, subtitle, ...controls }: {
   agent: AgentModelSettingDto;
   settings: ModelSettingsDto;
-  saving?: boolean;
   subtitle?: string;
   inheritLabel?: string;
-  onChoose: (choice: ModelChoice) => void;
-  onInherit?: () => void;
+  onChoose: (choice: ModelChoice) => Promise<void>;
+  onInherit?: () => Promise<void>;
   onAddKey?: () => void;
 }) {
   return (
@@ -171,19 +175,18 @@ function AgentModelRow({ agent, subtitle, ...controls }: {
   );
 }
 
-export default function ModelsPage({ settings, checking, saving = false, error, onCheck, onSignIn, onChoose, onInherit, onAddKey, onRemoveKey, accountActions,
+export default function ModelsPage({ settings, checking, error, onCheck, onSignIn, onChoose, onInherit, onAddKey, onRemoveKey, accountActions,
   onAddAntigravityAccount, onRemoveAntigravityAccount }: {
   settings: ModelSettingsDto;
   checking: boolean;
-  saving?: boolean;
   error: string | null;
   onCheck: () => void;
   /** Opens that lane's sign-in terminal; absent where no terminal can be opened. */
   onSignIn?: (providerId: string) => void;
-  onChoose: (type: AgentModelType, choice: ModelChoice) => void;
-  onInherit: (type: AgentModelType) => void;
+  onChoose: (type: AgentModelType, choice: ModelChoice) => Promise<void>;
+  onInherit: (type: AgentModelType) => Promise<void>;
   onAddKey: (provider: string, alias: string, key: string) => void;
-  onRemoveKey: (alias: string) => void;
+  onRemoveKey: (alias: string) => Promise<void>;
   accountActions?: CliAccountActions;
   onAddAntigravityAccount?: (label: string) => Promise<void>;
   onRemoveAntigravityAccount?: (laneId: string) => Promise<void>;
@@ -206,7 +209,6 @@ export default function ModelsPage({ settings, checking, saving = false, error, 
           <AgentModelRow
             agent={development}
             settings={globalSettings}
-            saving={saving}
             subtitle="Task turns, the Assistant and CI Autofix"
             onChoose={choice => onChoose('DEVELOPMENT', choice)}
             onAddKey={() => setAddingKey(true)}
@@ -216,7 +218,6 @@ export default function ModelsPage({ settings, checking, saving = false, error, 
           <AgentModelRow
             agent={review}
             settings={globalSettings}
-            saving={saving}
             subtitle="Pull-request reviews and discussions"
             inheritLabel="Same as Development"
             onChoose={choice => onChoose('REVIEW', choice)}
@@ -228,7 +229,6 @@ export default function ModelsPage({ settings, checking, saving = false, error, 
           <AgentModelRow
             agent={browser}
             settings={globalSettings}
-            saving={saving}
             subtitle="Ask about this page, in the browser"
             inheritLabel="Same as Development"
             onChoose={choice => onChoose('BROWSER', choice)}
@@ -240,7 +240,6 @@ export default function ModelsPage({ settings, checking, saving = false, error, 
           <AgentModelRow
             agent={messages}
             settings={globalSettings}
-            saving={saving}
             subtitle="Slack cards and polishing replies"
             inheritLabel="Same as Development"
             onChoose={choice => onChoose('MESSAGES', choice)}
@@ -273,7 +272,7 @@ export default function ModelsPage({ settings, checking, saving = false, error, 
               </span>
             }
           >
-            <Button variant="ghost" type="button" className="setw-btn is-quiet" onClick={() => onRemoveKey(key.alias)}>Remove</Button>
+            {save => <Button variant="ghost" type="button" className="setw-btn is-quiet" onClick={() => save(() => onRemoveKey(key.alias), 'Not removed.')}>Remove</Button>}
           </SettingsRow>;
         })}
       </SettingsCard>

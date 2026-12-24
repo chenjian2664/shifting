@@ -15,9 +15,9 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([
   {
-    name: 'preserves a failed instruction and serializes settings saves',
-    expected: 3, timeout: 30_000,
-    fixture: { prefix: 'shifting-settings-saves-', entry: 'src/settings/fixtures/settingsSavesBrowser.tsx', global: 'SettingsSavesTests' },
+    name: 'says on each row whether its change was saved, preserves a failed instruction and serializes settings saves',
+    expected: 10, timeout: 30_000,
+    fixture: { prefix: 'shifting-settings-saves-', entry: 'src/settings/fixtures/settingsSavesBrowser.tsx', global: 'SettingsSavesTests', styles: true, width: 1000, height: 900 },
   },
   {
     name: 'adds and edits instructions, and shows and switches built-in ones, on the Rules page through the Settings controls in Chromium',
@@ -30,7 +30,7 @@ testBrowserScenarios([
   },
   {
     name: 'turns rules on and off, removes and brings them back, counts what it watches, adds, pastes, checks and edits rules, keeps pull request rules, and shows records, through the Settings controls in Chromium',
-    expected: 19, timeout: 30_000,
+    expected: 21, timeout: 30_000,
     fixture: { prefix: 'shifting-rules-', entry: 'src/settings/fixtures/rulesBrowser.tsx', global: 'RulesTests', styles: true, width: 1040, height: 1500,
       // With a folder, the page is also written there as the user finds it, in light and dark.
       body: `

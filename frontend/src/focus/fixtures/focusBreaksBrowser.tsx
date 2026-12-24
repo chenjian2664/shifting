@@ -16,7 +16,9 @@ import { flushSync } from 'react-dom';
 import InAppBrowser from '../../InAppBrowser';
 import { controlClock, createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { kept } from '../../settings/fixtures/kept';
 import { GeneralPage } from '../../settings/PersonalPages';
+import type { QuietHoursDto } from '../../types';
 import { FocusBreakProvider, useFocusBreaks } from '../FocusBreakProvider';
 import type { FocusBreakBackground } from '../contracts';
 import { BreakCompanion, CAT_ARRIVAL_SECONDS, CAT_LEAVE_SECONDS, CAT_REST_SECONDS, CAT_VIDEO_STALL_MS, COMPANION_LEAVE_MS } from '../BreakCompanion';
@@ -41,7 +43,7 @@ function mount(saved: FocusBreakPreferences | null = null, capture: () => Promis
     <textarea aria-label="Unfinished work" defaultValue="Keep this draft." />
     <button type="button" style={{ position: 'fixed', top: 8, left: 8 }} onClick={() => { workClicks++; }}>Keep working</button>
     <GeneralPage preferences={{ theme: 'SYSTEM', taskRetentionDays: 7, recentRetentionDays: 14, prWarmCount: 30, autoMergeDelayMinutes: 60, focusWindowDays: 2 }}
-      quietHours={null} quietHoursBusy={false} version="test" clearing={false} error={null} onChange={() => {}} onQuietHours={() => {}} onClearRecent={() => {}} />
+      quietHours={kept<QuietHoursDto>(null)} version="test" onChange={async () => {}} onClearRecent={async () => {}} />
   </FocusBreakProvider>));
   return { ...view, workClicks: () => workClicks };
 }

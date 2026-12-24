@@ -13,8 +13,10 @@
  */
 import type { AppPreferencesDto, AutomationLevel, DevelopmentAutomationDto, ModelProviderDto } from '../types';
 import { AUTOMATION_STEPS, includesLevel, levelIndex } from '../agents/developmentAutomation';
-import { AutomationSlider, CiProviderSelect } from '../agents/AutomationControl';
-import { SelectPill, SettingsCard, SettingsRow } from './primitives';
+import { AutomationSlider, CiProviderRow } from '../agents/AutomationControl';
+import { SelectPill, SettingsCard, SettingsRow, useSetting } from './primitives';
+import { Unread } from './Unread';
+import type { SettingsGroup } from './saves';
 
 const MERGE_DELAYS = [0, 10, 30, 60, 120, 1440];
 
@@ -26,41 +28,42 @@ const STOP_LABELS: Record<AutomationLevel, string> = {
   COMMIT: 'Commit', DRAFT_PR: 'Draft PR', CI_FIX: 'Fix CI', REVIEW_FIX: 'Fix reviews', MERGE: 'Merge',
 };
 
-export function AutomationLevelRow({ value, onChange }: { value: AutomationLevel; onChange?: (level: AutomationLevel) => void }) {
+type LevelProps = { value: AutomationLevel; onChange?: (level: AutomationLevel) => unknown };
+
+export function AutomationLevelRow({ value, onChange }: LevelProps) {
   const step = AUTOMATION_STEPS[levelIndex(value)];
-  const stops = value === 'COMMIT' ? AUTOMATION_STEPS : AUTOMATION_STEPS.slice(1);
-  return <SettingsRow title={step.title} subtitle={step.description}>
-    <div className="agt-auto-inline">
-      <AutomationSlider value={value} onChange={onChange} />
-      <div className="setw-automation-labels" aria-hidden="true">
-        {stops.map(({ level }) => <span key={level} className={level === value ? 'is-current' : undefined}>{STOP_LABELS[level]}</span>)}
-      </div>
-    </div>
-  </SettingsRow>;
+  return <SettingsRow title={step.title} subtitle={step.description}><LevelSlider value={value} onChange={onChange} /></SettingsRow>;
 }
 
-export default function WorkflowPage({ value, providers, preferences, error, onChange, onPreferences }: {
-  value: DevelopmentAutomationDto | null;
+function LevelSlider({ value, onChange }: LevelProps) {
+  const [shown, change] = useSetting(value, level => onChange?.(level));
+  const stops = shown === 'COMMIT' ? AUTOMATION_STEPS : AUTOMATION_STEPS.slice(1);
+  return <div className="agt-auto-inline">
+    <AutomationSlider value={shown} onChange={onChange && change} />
+    <div className="setw-automation-labels" aria-hidden="true">
+      {stops.map(({ level }) => <span key={level} className={level === shown ? 'is-current' : undefined}>{STOP_LABELS[level]}</span>)}
+    </div>
+  </div>;
+}
+
+export default function WorkflowPage({ automation, preferences, providers }: {
+  automation: SettingsGroup<DevelopmentAutomationDto>;
+  preferences: SettingsGroup<AppPreferencesDto>;
   providers: ModelProviderDto[];
-  preferences: AppPreferencesDto | null;
-  onPreferences: (value: AppPreferencesDto) => void;
-  error: string | null;
-  onChange: (value: DevelopmentAutomationDto) => void;
 }) {
+  const { value, change } = automation;
+  const mergeDelay = preferences.value?.autoMergeDelayMinutes;
   return <div className="setw-page">
     <h1>Workflow</h1>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
-    {value === null ? <div className="setw-row-empty">Loading automation settings…</div> : <>
+    {value === null ? <Unread {...automation} what="your automation" /> : <>
       <SettingsCard>
-        <AutomationLevelRow value={value.level} onChange={level => onChange({ ...value, level })} />
-        {includesLevel(value.level, 'CI_FIX') && <div className="setw-row">
-          <CiProviderSelect value={value.ciLaneId} providers={providers} onChange={ciLaneId => onChange({ ...value, ciLaneId })} />
-        </div>}
-        {includesLevel(value.level, 'MERGE') && preferences !== null && <SettingsRow title="Auto-merge delay"
+        <AutomationLevelRow value={value.level} onChange={level => change({ level })} />
+        {includesLevel(value.level, 'CI_FIX') && <CiProviderRow value={value.ciLaneId} providers={providers} onChange={ciLaneId => change({ ciLaneId })} />}
+        {includesLevel(value.level, 'MERGE') && mergeDelay !== undefined && <SettingsRow title="Auto-merge delay"
           subtitle="Time to stop an eligible merge. Also applies to merges already waiting.">
-          <SelectPill quiet ariaLabel="Auto-merge delay" value={String(preferences.autoMergeDelayMinutes)} label={delayLabel(preferences.autoMergeDelayMinutes)}
+          <SelectPill quiet ariaLabel="Auto-merge delay" value={String(mergeDelay)} label={delayLabel(mergeDelay)}
             options={MERGE_DELAYS.map(minutes => ({ value: String(minutes), label: delayLabel(minutes) }))}
-            onSelect={minutes => onPreferences({ ...preferences, autoMergeDelayMinutes: Number(minutes) })} />
+            onSelect={minutes => preferences.change({ autoMergeDelayMinutes: Number(minutes) })} />
         </SettingsRow>}
       </SettingsCard>
       <p className="setw-footnote">Each step includes the ones before it. You can override this default before a new task starts.</p>

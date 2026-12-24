@@ -16,13 +16,14 @@ import { useAsyncAction } from '../useAsyncAction';
 import { useId, useState, useEffect } from 'react';
 import { ArrowRight, Pencil, Trash2 } from 'lucide-react';
 import type { RelatedWorkspaceDto, RepoLineNodeDto, WorkspaceDto, WorkspaceRelationshipDto, WorkspaceRelationshipsDto } from '../types';
-import { Badge, Segmented, SelectPill, SettingsCard } from '../settings/primitives';
+import { Badge, SaveState, Segmented, SelectPill, SettingsCard } from '../settings/primitives';
 import RepoAvatar from '../RepoAvatar';
 import { relatedWorkspaceRoute, workspaceHasReadableCode } from './model';
 import { errorMessage } from '../errorMessage';
 import '../css/related-workspaces.css';
 
 const changed = 'shifting:relationships-changed';
+const tellChanged = () => { window.dispatchEvent(new Event(changed)); };
 
 export function useRelationships(workspaceId: string) {
   const [data, setData] = useState<WorkspaceRelationshipsDto & { workspaces: WorkspaceDto[] } | null>(null);
@@ -91,11 +92,6 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
   const [existing, setExisting] = useState(false);
   const { busy, error, setError, run } = useAsyncAction();
   const guidanceId = useId();
-  const apply = (operation: () => Promise<WorkspaceRelationshipDto[]>) => run(async () => {
-    await operation();
-    setEditing(null);
-    window.dispatchEvent(new Event(changed));
-  });
   const addButton = <Button variant="outline" type="button" className="setw-btn" disabled={data === null || busy}
     onClick={() => { setEditing({ workspaceId: '', kind: '', guidance: '', backportByDefault: false }); setExisting(false); setError(null); }}>+ Add related workspace</Button>;
   // Links other workspaces saved to this one; deeper downstream repos only show in the line.
@@ -117,7 +113,7 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
         const destination = data.workspaces.find(item => item.id === link.workspaceId);
         const unavailable = unavailableReason(link, destination);
         const name = destination?.name ?? link.workspaceId;
-        return <div className="related-row" key={link.workspaceId}>
+        return <SaveState key={link.workspaceId}>{({ save, mark, failure }) => <div className="related-row">
           {destination && <RepoAvatar owner={destination.monitoredOwner} repo={destination.monitoredRepo} size={28} />}
           <div className="related-row-main">
             <div className="related-row-title"><strong>{name}</strong><span className={`related-badge is-${link.kind.toLowerCase()}`}>{link.kind === 'FORK' ? 'Fork' : 'Dependency'}</span>
@@ -125,16 +121,17 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
             {link.backportByDefault && <div className="related-guidance">Upstream in {workspace.name}’s repo line</div>}
             {link.guidance && <div className="related-guidance">{link.guidance}</div>}
             {unavailable && <div className="related-unavailable">{unavailable}. New work there won’t start.</div>}
+            {failure}
           </div>
-          <div className="related-row-actions"><ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} />
+          <div className="related-row-actions">{mark}<ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} />
             <span className="related-edit-actions">
               <button type="button" aria-label={`Edit ${name}`} title="Edit" disabled={busy}
                 onClick={() => { setEditing(link); setExisting(true); setError(null); }}><Pencil size={14} /></button>
-              <button type="button" aria-label={`Remove ${name}`} title="Remove" disabled={busy}
-                onClick={() => void apply(() => window.bridge.removeWorkspaceRelationship(workspace.id, link.workspaceId))}><Trash2 size={14} /></button>
+              <button type="button" aria-label={`Remove ${name}`} title="Remove"
+                onClick={() => save(() => window.bridge.removeWorkspaceRelationship(workspace.id, link.workspaceId).then(tellChanged), 'Not removed.')}><Trash2 size={14} /></button>
             </span>
           </div>
-        </div>;
+        </div>}</SaveState>;
       })}
       {linkedHere.map(link => {
         const other = data?.workspaces.find(item => item.id === link.workspaceId);
@@ -152,8 +149,12 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
       })}
       {editing !== null && <form className="related-form" onSubmit={event => {
         event.preventDefault();
-        if (editing.workspaceId && editing.kind && !busy) void apply(() => window.bridge.saveWorkspaceRelationship(workspace.id,
-          { workspaceId: editing.workspaceId, kind: editing.kind as WorkspaceRelationshipDto['kind'], guidance: editing.guidance, backportByDefault: editing.backportByDefault }));
+        if (editing.workspaceId && editing.kind && !busy) void run(async () => {
+          await window.bridge.saveWorkspaceRelationship(workspace.id,
+            { workspaceId: editing.workspaceId, kind: editing.kind as WorkspaceRelationshipDto['kind'], guidance: editing.guidance, backportByDefault: editing.backportByDefault });
+          setEditing(null);
+          tellChanged();
+        });
       }}>
         <span className="related-field-label">Workspace</span>
         <SelectPill ariaLabel="Related workspace" value={editing.workspaceId} disabled={busy || existing} align="left" wide

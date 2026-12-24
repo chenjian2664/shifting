@@ -26,9 +26,8 @@ export function siteSummary(site: SiteSettings): string {
 /** Settings → Browser → Site permissions: the sites with their own answers or zoom. */
 export function SitePermissionsCard() {
   const [sites, setSites] = useState<SiteSettings[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = () => { void window.bridge.listSiteSettings().then(setSites, () => setSites([])); };
-  useEffect(load, []);
+  const load = () => window.bridge.listSiteSettings().then(setSites, () => setSites([]));
+  useEffect(() => { void load(); }, []);
   if (sites === null) return null;
   return <>
     <div className="setw-section">
@@ -38,12 +37,9 @@ export function SitePermissionsCard() {
     <SettingsCard>
       {sites.length === 0 && <SettingsRow title="No site has its own settings" subtitle="Sites you answer or zoom show here." />}
       {sites.map(site => <SettingsRow key={site.origin} title={site.origin.replace(/^https:\/\//, '')} subtitle={siteSummary(site)}>
-        <Button variant="outline" type="button" className="setw-btn" onClick={() => {
-          setError(null);
-          void window.bridge.resetSiteSettings(site.origin).then(load, cause => setError(cause instanceof Error ? cause.message : 'Unable to reset this site.'));
-        }}>Reset</Button>
+        {save => <Button variant="outline" type="button" className="setw-btn"
+          onClick={() => save(() => window.bridge.resetSiteSettings(site.origin).then(load), 'Not reset.')}>Reset</Button>}
       </SettingsRow>)}
     </SettingsCard>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
   </>;
 }

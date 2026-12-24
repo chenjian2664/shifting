@@ -17,7 +17,7 @@ import { LidClosedContents } from './LidClosedCard';
 import type { LidClosedStatus } from './lidClosedModel';
 
 const sleep: LidClosedStatus = { mode: 'SLEEP', permitted: false, holding: false, stoppedBy: 'NONE', batteryPercent: null, runningTasks: 0 };
-const render = (status: LidClosedStatus) => renderToStaticMarkup(<LidClosedContents status={status} busy={false} pick={() => {}} remove={() => {}} />);
+const render = (status: LidClosedStatus) => renderToStaticMarkup(<LidClosedContents status={status} onStatus={() => {}} />);
 
 it('starts on Sleep with no permission row and no footer', () => {
   const html = render(sleep);

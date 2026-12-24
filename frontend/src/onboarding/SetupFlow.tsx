@@ -17,7 +17,7 @@ import { Activity, ArrowLeft, ArrowRight, Check, MessageCircle, MessageCircleRep
 import HostingOnboarding from '../hosting/HostingOnboarding';
 import { agentAvailability, canUseAgent, usableAgentProviders } from '../agents/availability';
 import { includesLevel } from '../agents/developmentAutomation';
-import { CiProviderSelect } from '../agents/AutomationControl';
+import { CiProviderRow } from '../agents/AutomationControl';
 import { AgentModelControls, type ModelChoice } from '../settings/ModelsPage';
 import { modelEffort } from '../settings/model';
 import StarterRows from '../rules/StarterRows';
@@ -198,10 +198,8 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
       {step === 'AUTOMATION' && <>
         <SettingsCard>
           <AutomationLevelRow value={automation.level} onChange={busy || !ready.development ? undefined : level => setAutomation({ ...automation, level })} />
-          {includesLevel(automation.level, 'CI_FIX') && (automation.ciLaneId !== null || ciProviders.length > 1 || ciProviders.length > 0 && !canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX')) && <div className="setw-row">
-            <CiProviderSelect value={automation.ciLaneId} providers={ciProviders} disabled={busy}
-              onChange={ciLaneId => setAutomation({ ...automation, ciLaneId })} />
-          </div>}
+          {includesLevel(automation.level, 'CI_FIX') && (automation.ciLaneId !== null || ciProviders.length > 1 || ciProviders.length > 0 && !canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX')) && <CiProviderRow value={automation.ciLaneId}
+            providers={ciProviders} disabled={busy} onChange={ciLaneId => setAutomation({ ...automation, ciLaneId })} />}
         </SettingsCard>
         {includesLevel(automation.level, 'CI_FIX') && !ciSupported && <p role="status">This agent can’t repair CI. Choose a CI repair agent or an earlier step.</p>}
         <p className="setup-hint">Each step includes the ones before it. Every task publishes at least a draft PR.</p>

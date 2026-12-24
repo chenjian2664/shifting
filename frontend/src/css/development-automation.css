@@ -154,6 +154,5 @@ label.agt-auto-card__row:has(:focus-visible) { outline: 2px solid var(--ring); o
 /* Settings and onboarding show the slider inline beside the chosen step. */
 .agt-auto-inline { width: 230px; padding: var(--space-1) 0; }
 
-.agt-automation-ci { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5) var(--space-3); font-size: var(--font-size-sm); }
-.agt-automation-ci select { max-width: 210px; padding: var(--space-1) var(--space-2); border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--background); color: var(--foreground); font: inherit; }
-.agt-automation-ci small { flex-basis: 100%; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 1.4; margin-top: var(--space-1); }
+.agt-automation-ci { max-width: min(100%, 320px); height: var(--control-height); padding: var(--space-1) var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius);
+  background: var(--background); color: var(--foreground); font: var(--control-font); cursor: pointer; }
