@@ -19,7 +19,7 @@ import AddRepoModal from '../AddRepoModal';
 import '../index.css';
 import AgentReviewTab from '../pulls/agent-review/AgentReviewTab';
 import type { PullRequestDetailDto, RepositorySearchResultDto, WatchRepositoryCommand, WatchRepositoryPreviewDto, WatchRepositoryTopology, WorkspaceDto } from '../types';
-import { assert, settle, element as requiredElement } from './harness';
+import { assert, settle, until, element as requiredElement } from './harness';
 import { PREVIEW_CATALOG } from '../agents/fixtures/previewBridge';
 
 const repository = { owner: 'octocat', repo: 'project' };
@@ -91,12 +91,15 @@ export async function run(): Promise<string[]> {
     assert(host.querySelector('.modal-preview__confirm') !== null && commands.length === 0, 'Background clicks must preserve confirmation without starting Watch');
     const returnActions = Array.from(host.querySelectorAll('dialog button')).filter(button => /Back|Search/.test(button.textContent ?? ''));
     assert(returnActions.length === 1 && returnActions[0].textContent === 'Back', 'The preview must have a single route back to search');
+    requiredElement('.modal-preview__confirm', host).focus();
+    await click('.modal-preview__confirm');
     await click('.modal-preview__confirm');
     await click('dialog.modal');
     await click('.modal__close');
     await escape();
     assert(closes === 0 && Number(commands.length) === 1, 'An active Watch must stay open without duplicate commands');
-    assert(host.querySelector('[role="status"]')?.textContent?.includes('Saving your workspace…'), 'An active Watch must show its progress');
+    assert(requiredElement<HTMLButtonElement>('.modal-preview__confirm', host).ariaBusy === 'true' && document.activeElement === host.querySelector('.modal-preview__confirm'),
+      'An active Watch must show its progress on the button, which keeps the keyboard');
     pendingWatch.resolve(workspace);
     await settle();
     assert(added.length === 1 && added[0] === workspace && Number(closes) === 1, 'Success must publish the saved workspace and close once');
@@ -172,8 +175,28 @@ export async function run(): Promise<string[]> {
     await click('.modal-preview__confirm');
     assert(Number(watched) === 1 && host.textContent?.includes('Start review') && host.querySelector('.modal') === null,
       'Watching must refresh the review context and close confirmation');
+
+    let offline = true;
+    Object.defineProperty(window, 'bridge', { configurable: true, value: {
+      searchRepositories: async () => { if (offline) throw new Error('GitHub is offline'); return [result]; },
+      previewWatch: async () => { if (offline) throw new Error('GitHub is offline'); return preview; },
+    } satisfies Partial<Window['bridge']> });
+    render();
+    await until(() => host.querySelector('.slate-state') !== null, 'A failed search says so');
+    assert(host.querySelector('.slate-state')?.textContent === 'Couldn’t search your repositoriesGitHub is offlineTry again' && !host.textContent?.includes('No matching repositories'),
+      `A failed search never says there are none: ${host.querySelector('.modal__list')?.textContent}`);
+    offline = false;
+    await click('.slate-state button');
+    await until(() => host.querySelector('.modal-repo-row') !== null, 'Try again finds the repositories');
+    offline = true;
+    await click('.modal-repo-row');
+    assert(host.querySelector('.slate-state')?.textContent === 'Couldn’t check the repository routingGitHub is offlineTry again' && host.querySelector('.modal__loading') === null,
+      'Routing that could not be read says so');
+    offline = false;
+    await click('.slate-state button');
+    assert(host.querySelector('.modal-preview__confirm') !== null && host.querySelector('.slate-state') === null, 'Try again reads the routing');
     return ['background clicks preserve progress', 'explicit cancellation discards a late preview', 'preview caches belong to each repository and dialog',
-      'watch from review confirms and refreshes'];
+      'watch from review confirms and refreshes', 'a failed search or routing says why and tries again'];
   }
   finally { disposeRoot(); }
 }

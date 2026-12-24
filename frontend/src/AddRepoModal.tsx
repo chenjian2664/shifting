@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GitLabWorkspaceSetup from './hosting/GitLabWorkspaceSetup';
@@ -20,13 +20,14 @@ import RepoAvatar from './RepoAvatar';
 import { Clickable } from './cards/Card';
 import type {
   RepoRefDto,
-  RepositorySearchResultDto,
   WatchRepositoryCommand,
   WatchRepositoryPreviewDto,
   WatchRepositoryTopology,
   WorkspaceDto,
 } from './types';
+import { useAsyncAction } from './useAsyncAction';
 import { useModalDialog } from './useModalDialog';
+import { useSearch } from './useSearch';
 import { errorMessage } from './errorMessage';
 
 type Props = {
@@ -69,12 +70,14 @@ function summaryFor(preview: WatchRepositoryPreviewDto): string {
   return `Shifting will clone ${upstream} directly, follow its commits, issues and pull requests, and publish work branches to this repository.`;
 }
 
-export function WatchRepositoryConfirmation({ preview, topology, ready, adding, onTopologyChange, onBack, onWatch, onOpenWorkspace }: {
+export function WatchRepositoryConfirmation({ preview, topology, ready, adding, error, onTopologyChange, onBack, onWatch, onOpenWorkspace }: {
   preview: WatchRepositoryPreviewDto;
   topology: WatchRepositoryTopology;
   ready: boolean;
   onTopologyChange: (topology: WatchRepositoryTopology) => void;
   adding: boolean;
+  /** Why it could not be watched. */
+  error: string | null;
   onBack: () => void;
   onWatch: (command: WatchRepositoryCommand) => void;
   onOpenWorkspace: (workspaceId: string) => void;
@@ -131,19 +134,16 @@ export function WatchRepositoryConfirmation({ preview, topology, ready, adding, 
         <p className="modal-routing__summary">{summaryFor(preview)}</p>
       </div>}
 
+      {error !== null && <p className="dialog-error" role="alert">{error}</p>}
       <div className="modal-preview__actions">
-        {adding && (
-          <div className="modal__progress" role="status">
-            <Spinner size={16} />
-            <span>{preview.forkRequired ? `Creating ${fullName(preview.pushRepository)} and saving your workspace…` : 'Saving your workspace…'}</span>
-          </div>
-        )}
+        {adding && preview.forkRequired && <span className="modal-preview__creating" role="status">Creating {fullName(preview.pushRepository)}…</span>}
         <Button variant="ghost" size="sm" type="button" disabled={adding} onClick={onBack}>Back</Button>
         <Button
           size="sm"
           className="modal-preview__confirm"
           type="button"
-          disabled={adding || !ready}
+          pending={adding}
+          disabled={!ready}
           onClick={() => {
             if (preview.existingWorkspaceId !== null) {
               onOpenWorkspace(preview.existingWorkspaceId);
@@ -157,26 +157,28 @@ export function WatchRepositoryConfirmation({ preview, topology, ready, adding, 
             });
           }}
         >
-          {adding ? 'Watching…'
-            : preview.existingWorkspaceId !== null ? 'Open workspace'
-              : preview.forkRequired ? 'Create fork and watch' : 'Watch repository'}
+          {preview.existingWorkspaceId !== null ? 'Open workspace' : preview.forkRequired ? 'Create fork and watch' : 'Watch repository'}
         </Button>
       </div>
     </div>
   );
 }
 
+// Stable, so the same words are looked for once.
+const searchRepositories = (words: string) => window.bridge.searchRepositories(words.trim(), 30);
+
 export default function AddRepoModal({ defaultProvider = 'GITHUB', initialRepositoryId, initialWorkspace, onAdded, onOpenWorkspace, onClose }: Props) {
   const [provider, setProvider] = useState<'GITHUB' | 'GITLAB'>(initialWorkspace?.hostingServer.provider ?? defaultProvider);
-  const [repos, setRepos] = useState<RepositorySearchResultDto[]>([]);
-  const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
   const [selectedRepositoryId, setSelectedRepositoryId] = useState<number | null>(initialRepositoryId ?? null);
+  const search = useSearch(searchRepositories, provider === 'GITHUB' && selectedRepositoryId === null);
+  const { query } = search;
+  const repos = search.found ?? [];
   const [topology, setTopology] = useState<WatchRepositoryTopology>();
   const [preview, setPreview] = useState<WatchRepositoryPreviewDto | null>(null);
   const [previewLoading, setPreviewLoading] = useState(initialRepositoryId !== undefined);
-  const [adding, setAdding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  /** Why the routing could not be checked. */
+  const [unread, setUnread] = useState<string | null>(null);
+  const { busy: adding, error, setError, run } = useAsyncAction();
   const inputRef = useRef<HTMLInputElement>(null);
   const previewCache = useRef(new Map<string, Promise<WatchRepositoryPreviewDto>>());
   const selectedRepositoryName = repos.find(repo => repo.id === selectedRepositoryId)?.fullName;
@@ -199,72 +201,52 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
     return request;
   }, []);
 
-  useEffect(() => {
-    if (provider !== 'GITHUB' || selectedRepositoryId !== null) return;
-    const trimmed = query.trim();
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setLoading(true);
-      setError(null);
-      window.bridge.searchRepositories(trimmed, 30)
-        .then(results => { if (!cancelled) setRepos(results); })
-        .catch(e => { if (!cancelled) setError(errorMessage(e)); })
-        .finally(() => { if (!cancelled) setLoading(false); });
-    }, 250);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [provider, query, selectedRepositoryId]);
-
-  useEffect(() => {
+  // Each choice of a repository or a workflow asks anew; answers to an older one are dropped.
+  const newest = useRef(0);
+  const readPreview = useCallback(async () => {
     if (selectedRepositoryId === null) return;
-    let cancelled = false;
+    const mine = ++newest.current;
     setPreviewLoading(true);
-    loadPreview(selectedRepositoryId, topology)
-      .then(result => { if (!cancelled) setPreview(result); })
-      .catch(e => { if (!cancelled) setError(errorMessage(e)); })
-      .finally(() => { if (!cancelled) setPreviewLoading(false); });
-    return () => { cancelled = true; };
+    try {
+      const result = await loadPreview(selectedRepositoryId, topology);
+      if (mine === newest.current) { setPreview(result); setUnread(null); }
+    }
+    catch (failure) { if (mine === newest.current) setUnread(errorMessage(failure)); }
+    finally { if (mine === newest.current) setPreviewLoading(false); }
   }, [selectedRepositoryId, topology, loadPreview]);
+  useEffect(() => {
+    void readPreview();
+    return () => { newest.current += 1; };
+  }, [readPreview]);
 
   const dialog = useModalDialog();
 
-  const pick = (repo: RepositorySearchResultDto) => {
-    setSelectedRepositoryId(repo.id);
+  const choose = (repositoryId: number | null) => {
+    setSelectedRepositoryId(repositoryId);
     setTopology(undefined);
-    setPreviewLoading(true);
+    setPreviewLoading(repositoryId !== null);
     setPreview(null);
+    setUnread(null);
     setError(null);
   };
 
-  const add = async (command: WatchRepositoryCommand) => {
-    if (adding) return;
-    setAdding(true);
-    setError(null);
+  const add = (command: WatchRepositoryCommand) => run(async () => {
     try {
       const workspace = await window.bridge.watchRepository(command);
       onAdded(workspace);
       onClose();
     }
-    catch (e) {
-      setError(errorMessage(e));
+    catch (failure) {
+      setError(errorMessage(failure));
+      // It may have failed because the routing is another by now.
       previewCache.current.clear();
-      try {
-        setPreview(await loadPreview(command.selectedRepositoryId, command.topology));
-      }
-      catch { /* Keep the original confirmation error visible. */ }
+      try { setPreview(await loadPreview(command.selectedRepositoryId, command.topology)); }
+      catch { /* Why it could not be watched says more. */ }
     }
-    finally {
-      setAdding(false);
-    }
-  };
+  });
 
   const back = () => {
-    setSelectedRepositoryId(null);
-    setTopology(undefined);
-    setPreview(null);
-    setError(null);
+    choose(null);
     window.setTimeout(() => inputRef.current?.focus());
   };
 
@@ -290,13 +272,13 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
                 value={query}
                 aria-label="Search GitHub repositories"
                 placeholder="Search your GitHub repositories…"
-                onChange={event => setQuery(event.target.value)}
+                onChange={event => search.setQuery(event.target.value)}
               />
             </div>
-            {error && <div className="modal__empty">{error}</div>}
             <div className="modal__list">
-              {loading ? <Loading className="px-5 py-6 text-center">Searching…</Loading> : repos.map(repo => (
-                <Clickable className="modal-repo-row" key={repo.id} onOpen={() => pick(repo)}>
+              {search.error !== null ? <Failure title="Couldn’t search your repositories" why={search.error} onRetry={search.again} />
+                : search.searching ? <Loading className="px-5 py-6 text-center">Searching…</Loading> : repos.map(repo => (
+                <Clickable className="modal-repo-row" key={repo.id} onOpen={() => choose(repo.id)}>
                   <RepoAvatar owner={repo.repository.owner} repo={repo.repository.repo} size={28} radius={7} />
                   <div className="modal-repo-row__text">
                     <div className="modal-repo-row__head">
@@ -313,7 +295,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
                   <ChevronRight size={16} aria-hidden="true" />
                 </Clickable>
               ))}
-              {!loading && repos.length === 0 && (
+              {!search.searching && search.error === null && repos.length === 0 && (
                 <div className="modal__empty">
                   {query.trim() === ''
                     ? 'No matching repositories.'
@@ -326,7 +308,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
 
         {selectedRepositoryId !== null && (
           <>
-            {previewLoading && (
+            {unread !== null ? <Failure title="Couldn’t check the repository routing" why={unread} line={preview !== null} className="mx-2" onRetry={readPreview} /> : previewLoading && (
               <div className="modal__loading" role="status">
                 {selectedRepositoryName && <div className="modal__loading-repo">{selectedRepositoryName}</div>}
                 <div className="modal__progress">
@@ -335,7 +317,6 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
                 </div>
               </div>
             )}
-            {error && <div className="modal__empty" role="alert">{error}</div>}
             {preview && (
               <WatchRepositoryConfirmation
                 preview={preview}
@@ -344,9 +325,11 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
                 onTopologyChange={mode => {
                   setTopology(mode);
                   setPreviewLoading(true);
+                  setUnread(null);
                   setError(null);
                 }}
                 adding={adding}
+                error={error}
                 onBack={back}
                 onWatch={command => { void add(command); }}
                 onOpenWorkspace={workspaceId => {

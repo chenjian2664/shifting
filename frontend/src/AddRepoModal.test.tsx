@@ -42,14 +42,14 @@ const preview: WatchRepositoryPreviewDto = {
   existingWorkspaceId: null,
 };
 
-function confirmation(overrides: Partial<WatchRepositoryPreviewDto> = {}, adding = false) {
+function confirmation(overrides: Partial<WatchRepositoryPreviewDto> = {}, adding = false, error: string | null = null) {
   const onWatch = vi.fn();
   const onBack = vi.fn();
   const onOpenWorkspace = vi.fn();
   const value = { ...preview, ...overrides };
-  const view = WatchRepositoryConfirmation({ preview: value, topology: value.topology, ready: true, adding,
+  const view = WatchRepositoryConfirmation({ preview: value, topology: value.topology, ready: true, adding, error,
     onTopologyChange: vi.fn(), onWatch, onBack, onOpenWorkspace });
-  const actions = view.props.children[5] as ReactElement<{ children: ReactElement<ButtonHTMLAttributes<HTMLButtonElement>>[] }>;
+  const actions = view.props.children[6] as ReactElement<{ children: ReactElement<ButtonHTMLAttributes<HTMLButtonElement> & { pending: boolean }>[] }>;
   return {
     onWatch,
     onBack,
@@ -77,7 +77,7 @@ describe('watch repository fork consent', () => {
     const { html, onWatch, onBack, back, confirm } = confirmation();
 
     expect(html).toContain('Allow Shifting to create octocat/repository as your personal fork of owner/repository?');
-    expect(html).toContain('>Create fork and watch</button>');
+    expect(html).toContain('>Create fork and watch</span>');
     expect(html).toContain('<span>Followed for updates</span><b>owner/repository</b>');
     expect(html).toContain('<span>Work branches push to</span><b>octocat/repository</b>');
     expect(html).toContain('<span>New branches start from</span><b>upstream/master</b>');
@@ -110,7 +110,7 @@ describe('watch repository fork consent', () => {
     expect(html).toContain('aria-label="owner/repository"');
     expect(html).not.toContain('octocat.png');
     expect(html).toContain('follow owner/repository for commits, issues and pull requests');
-    expect(html).toContain('>Watch repository</button>');
+    expect(html).toContain('>Watch repository</span>');
     expect(html).not.toContain('Create fork and watch');
     expect(onWatch).not.toHaveBeenCalled();
 
@@ -154,19 +154,26 @@ describe('watch repository fork consent', () => {
       forkRequired: false,
     });
 
-    expect(html).toContain('>Open workspace</button>');
+    expect(html).toContain('>Open workspace</span>');
     confirm.props.onClick?.({} as MouseEvent<HTMLButtonElement>);
     expect(onOpenWorkspace).toHaveBeenCalledOnce();
     expect(onOpenWorkspace).toHaveBeenCalledWith('existing-workspace');
     expect(onWatch).not.toHaveBeenCalled();
   });
 
-  it('disables both actions while the confirmed watch is in progress', () => {
+  it('keeps the words of its button while the confirmed watch is in progress, and names the fork it creates', () => {
     const { html, back, confirm } = confirmation({}, true);
 
     expect(back.props.disabled).toBe(true);
-    expect(confirm.props.disabled).toBe(true);
-    expect(html).toContain('>Watching…</button>');
+    expect(confirm.props.pending).toBe(true);
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('Create fork and watch');
+    expect(html).toContain('role="status">Creating octocat/repository…</span>');
+    expect(confirmation({ forkRequired: false }, true).html).not.toContain('Creating');
+  });
+
+  it('says why it was not watched right above its buttons', () => {
+    expect(confirmation({}, false, 'Forking is disabled').html).toContain('<p class="dialog-error" role="alert">Forking is disabled</p><div class="modal-preview__actions">');
   });
 });
 
@@ -180,6 +187,6 @@ it('preserves watch progress on background clicks and keeps explicit cancellatio
     body: "const results = await window.webContents.executeJavaScript('(async () => [...await WatchRepositoryTests.run(), ...await WatchRepositoryTests.runStrategies()])()');",
   });
   expect(results).toEqual(['background clicks preserve progress', 'explicit cancellation discards a late preview', 'preview caches belong to each repository and dialog',
-    'watch from review confirms and refreshes',
+    'watch from review confirms and refreshes', 'a failed search or routing says why and tries again',
     'workflow switching reuses pending and completed previews', 'workflow switching ignores stale previews', 'workflow errors recover without changing consent']);
 }, deadline(30_000));

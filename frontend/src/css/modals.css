@@ -202,10 +202,11 @@
   padding: var(--space-4) 0 var(--space-5);
 }
 
-.modal-preview__actions > .modal__progress {
+.modal-preview__creating {
   min-width: 0;
   margin-right: auto;
-  justify-content: flex-start;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
 }
 
 .modal-strategy {
