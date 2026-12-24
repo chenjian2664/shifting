@@ -42,7 +42,7 @@ const REMINDER: ReminderDto = { id: 'r1', title: 'Call the bank', note: '', link
   doneAt: null };
 
 /** Today's Day with two events, a pick and a reminder on it. `hold` keeps Google's answers back until they are let go. */
-async function open() {
+async function open({ assistantOn = false } = {}) {
   const calls: string[] = [];
   let answer: Promise<void> = Promise.resolve();
   const send = async (call: string) => { calls.push(call); await answer; };
@@ -60,11 +60,14 @@ async function open() {
     answerGoogleInvite: (_profile, _calendar, id, reply) => send(`answer ${id} ${reply}`),
     deleteReminder: id => send(`delete ${id}`),
     saveReminder: async draft => { await send(`save ${draft.title}`); return { ...REMINDER, ...draft }; },
+    getAssistantConversation: async id => ({ id, model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0 }),
+    listAssistantConversations: async () => [], listCalendarConversations: async () => [],
+    sendAssistantMessage: async (conversation, text, _visible, _screen, key) => { await send([conversation, key, text].join('|')); return { itemId: 'u1' }; },
   } as Partial<Bridge> as Bridge;
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'display: grid; height: 760px; grid-template-columns: 80px minmax(0, 1fr)';
   /** The page beside something of the rest of the app, which may draw the Assistant above it. */
-  const draw = (covered: boolean) => flushSync(() => root.render(<><button type="button">Beside</button><LayerCovered.Provider value={covered}><CalendarPage /></LayerCovered.Provider></>));
+  const draw = (covered: boolean) => flushSync(() => root.render(<><button type="button">Beside</button><LayerCovered.Provider value={covered}><CalendarPage assistantOn={assistantOn} /></LayerCovered.Provider></>));
   draw(false);
   const on = (title: string) => [...host.querySelectorAll<HTMLElement>('.cal-day__plane button')].find(each => each.textContent?.includes(title)) as HTMLElement;
   await until(() => ['Planning', 'Retro', PICK.title, REMINDER.title].every(title => on(title) !== undefined), 'The day shows its events, its pick and its reminder');
@@ -81,7 +84,7 @@ async function open() {
     key: async (key: string, shift = false) => { await hands.key(key, shift); await settle(); },
     /** An hour with nothing on it. */
     beside: async () => { const box = element('.cal-day__plane', host).getBoundingClientRect(); await hands.press(box.left + 40, element('.cal-day__scroll', host).getBoundingClientRect().bottom - 30); await settle(); },
-    hold: () => { let go = () => {}; answer = new Promise(resolve => { go = resolve; }); return () => go(); },
+    hold: () => { let go = (_failure?: string) => {}; answer = new Promise((resolve, reject) => { go = failure => failure === undefined ? resolve() : reject(new Error(failure)); }); return go; },
     dispose: () => { dispose(); window.bridge = previous; },
   };
 }
@@ -319,7 +322,50 @@ async function keepsTheWordsOfAnEvent(): Promise<void> {
   finally { page.dispose(); }
 }
 
+async function givesTheWordsBack(): Promise<void> {
+  const page = await open({ assistantOn: true });
+  const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Ask the Assistant"]', page.host);
+  const reason = () => page.host.querySelector('.cal-ask [role="alert"]')?.textContent ?? null;
+  try {
+    let go = page.hold();
+    await page.press(box());
+    changeInput(box(), 'Move my 2 pm');
+    await page.key('Enter');
+    await until(() => page.calls.length === 1 && page.host.querySelector('section[aria-label="Assistant"]') !== null, 'Return begins a conversation');
+    assert(box().value === '' && document.activeElement === box(), 'Its words leave the box, which stays ready for more');
+    changeInput(box(), 'and tell Dana');
+    box().setSelectionRange(3, 3);
+    go('Shifting is not connected.');
+    await until(() => box().value === 'Move my 2 pm\nand tell Dana', `Not taken, the words come back before what was written meanwhile: ${box().value}`);
+    assert(box().selectionStart === box().value.length && document.activeElement === box(), 'The caret stands after them');
+    assert(reason() === 'Shifting is not connected.', `The reason stands above the box: ${reason()}`);
+
+    changeInput(box(), 'Move my 2 pm');
+    go = page.hold();
+    await page.key('Enter');
+    await until(() => page.calls.length === 2, 'Return sends them again');
+    assert(page.calls[0] === page.calls[1], `to the same conversation, as the same message: ${page.calls.join(' ')}`);
+    go();
+    await until(() => box().value === '' && reason() === null, 'Taken, they leave the box and the reason goes');
+
+    button('Back', page.host).click();
+    await settle();
+    go = page.hold();
+    const long = `${'What is next?\n'.repeat(40)}Tell me.`;
+    changeInput(box(), long);
+    await page.key('Enter');
+    await until(() => page.calls.length === 3, 'A new conversation begins');
+    button('Back', page.host).click();
+    await settle();
+    go('Shifting is not connected.');
+    await until(() => box().value === long && reason() === 'Shifting is not connected.', 'Back at the day, the words and the reason come there');
+    await until(() => box().scrollTop > 0 && box().scrollTop + box().clientHeight >= box().scrollHeight - 2, 'with their end in view, where the caret stands');
+  }
+  finally { page.dispose(); }
+}
+
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
-    ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent]]);
+    ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent],
+    ['gives back words the Assistant did not take', givesTheWordsBack]]);
 }

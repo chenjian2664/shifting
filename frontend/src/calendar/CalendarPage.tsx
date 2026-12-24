@@ -184,7 +184,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const [about, setAbout] = useState<About | null>(null);
   const [folded, setFolded] = useStoredFold();
   const [history, setHistory] = useState(false);
-  const [askError, setAskError] = useState<string | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   // The conversation the right column shows, and a message waiting for the column to switch to the conversation it begins.
   const [conversation, setConversation] = useState<string | null>(null);
@@ -325,7 +324,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // The conversation shown in the column takes the composer's words; anything else starts a new one there.
   const talking = column === 'assistant' && conversation !== null;
   const askAssistant = (text: string) => {
-    setAskError(null);
     if (talking) {
       setHistory(false);
       void assistant.send(text, [], screen, undefined, undefined, undefined, [], about?.words).then(taken => {
@@ -359,7 +357,18 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   useEffect(() => {
     if (outgoing === null || outgoing.conversation !== conversation) return;
     setOutgoing(null);
-    void send(outgoing.text, [], screen, undefined, undefined, undefined, [], outgoing.about?.words);
+    void send(outgoing.text, [], screen, undefined, undefined, undefined, [], outgoing.about?.words).then(taken => {
+      if (taken) return;
+      // Its words come back in front of whatever was written meanwhile.
+      setDraft(written => written === '' ? outgoing.text : `${outgoing.text}\n${written}`);
+      setAbout(chip => chip ?? outgoing.about);
+      window.setTimeout(() => {
+        const box = composer.current;
+        if (document.activeElement === document.body) box?.focus();
+        // Its caret stands at their end.
+        box?.scrollTo(0, box.scrollHeight);
+      });
+    });
   }, [outgoing, conversation, send, screen]);
   useEffect(() => () => setCalendarScreen(null), []);
   // An event the Assistant offered opens in the editor here, filled in.
@@ -390,7 +399,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
       {column === 'day' && <SummarizeChips onSummarize={summarize} />}
       {assistantOn && <CalendarComposer draft={draft} about={about} onLeaveOut={() => setAbout(null)} placeholder={PLACEHOLDERS[column]} suggestion={column === 'day' ? DAY_SUGGESTION : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
-        error={askError ?? (talking ? assistant.error : null)} inputRef={composer} onDraft={setDraft} onSend={askAssistant} />}
+        error={assistant.error} inputRef={composer} onDraft={setDraft} onSend={askAssistant} />}
     </div>,
   };
   // The event's form covers this page alone, so the page itself keeps what is under it out of reach.

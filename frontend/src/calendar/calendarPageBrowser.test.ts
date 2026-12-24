@@ -26,7 +26,7 @@ testBrowserScenarios([
   },
   {
     name: 'opens and closes its cards and forms under the user’s own hands in Chromium',
-    expected: 5, timeout: 40_000,
+    expected: 6, timeout: 45_000,
     fixture: {
       prefix: 'shifting-calendar-cards-', entry: 'src/calendar/fixtures/calendarCardsBrowser.tsx', global: 'CalendarCardsTests', styles: true, width: 1280, height: 820,
       preload: `const { contextBridge, ipcRenderer } = require('electron');
