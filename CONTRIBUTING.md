@@ -476,6 +476,14 @@ GitHub releases use Developer ID signing and Apple notarization. See the
 [macOS release runbook](scripts/macos-release.md) for certificate secrets,
 notarization access, and verification before publishing.
 
+Two minutes after a start on a new engine, the installed app makes a class cache
+that takes about half the time off later starts: `src/startCache.ts` unpacks the
+JAR and lets Java keep the classes of one start on an empty folder. It lies in
+`Start cache` in the app's data folder, takes about 230 MB, fits only that
+engine and its Java options, and adds about 130 MB to the backend's memory. A
+folder that holds `failed` means that engine starts without one. Source runs
+through `./dev.sh` have none.
+
 The IDE's Java language server uses a suitable installed JDK when available,
 otherwise the backend's Java runtime. The IDE bundle omits the Java extension's
 duplicate runtime. `node scripts/test-packaged-ide.mjs` verifies that the Java

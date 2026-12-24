@@ -21,10 +21,13 @@ import { sessionToken } from './backendSession';
 import { clientBackend, firstStart, isClient } from './clientMode';
 import { errorMessage } from './errorMessage';
 import { needsPart, partHome } from './parts';
+import { dropStartCache, launchArguments, makeStartCache, stopStartCache, type Engine } from './startCache';
 
 declare const __SHIFTING_JIRA_AUTH_URL__: string;
 
 const PORT_MESSAGE = 'SHIFTING_BACKEND_PORT=';
+/** Left to the app's own first reads and syncs before the next start's cache is made. */
+const CACHE_AFTER = 2 * 60_000;
 /** Where the backend logs, as its application.properties names it. */
 export const BACKEND_LOG = path.join(homedir(), 'Library', 'Logs', 'Shifting', 'backend.log');
 
@@ -34,6 +37,7 @@ let readinessFailure: string | null = null;
 let reported = false;
 // Until it first answers, the window's opening screen says why it can't.
 let answered = false;
+let cacheTimer: ReturnType<typeof setTimeout> | undefined;
 let stderrTail = '';
 let stopping = false;
 // A window onto a Cloud host calls the host's backend through the Mac app's forwarder, and a client through its own once that
@@ -101,6 +105,53 @@ export function mergedPath(shellPath: string | null, currentPath: string | undef
   return [...new Set(entries.filter((entry) => entry.length > 0))].join(':');
 }
 
+// App-wide RAM budget is ~8 GB; the backend gets ~2 GB of that ceiling.
+// ExitOnOutOfMemoryError flips an OOM into a clean exit so Electron
+// can surface "backend crashed" instead of getting a wedged sidecar
+// limping along after the heap gives up. Metaspace / code cache get
+// their own caps so a runaway classloader can't add another 500 MB
+// on top of -Xmx. Keep these in sync with dev.sh's MAVEN_OPTS so
+// dev mode behaves like the packaged build.
+const JVM_OPTIONS = [
+  // sqlite-jdbc loads a native library; without this JDK 24+ prints a
+  // restricted-method warning on every start (and will fail outright later).
+  '--enable-native-access=ALL-UNNAMED',
+  '-Xmx2000m',
+  // The JDK otherwise starts the heap at 1/64 of RAM, 2 GB on a 128 GB Mac, and startup fills it before G1 shrinks it.
+  '-Xms64m',
+  '-XX:MaxMetaspaceSize=256m',
+  '-XX:ReservedCodeCacheSize=128m',
+  '-XX:+ExitOnOutOfMemoryError',
+  // Startup's query parsing and a busy hour can grow the heap far past the ~100 MB the backend keeps live, and G1 left
+  // to itself never returns it while the app idles. A GC after 15 quiet seconds, tighter free-space bounds and a higher GC
+  // time allowance hand that memory back; a few GC threads suffice for a heap this small. The app's own timers cause a small
+  // GC about twice a minute, and each one restarts the wait, so a whole quiet minute never comes.
+  '-XX:G1PeriodicGCInterval=15000',
+  // A full periodic GC returns free regions; a concurrent cycle settles about 100 MB higher.
+  '-XX:-G1PeriodicGCInvokesConcurrent',
+  '-XX:MinHeapFreeRatio=10',
+  '-XX:MaxHeapFreeRatio=40',
+  '-XX:GCTimeRatio=4',
+  '-XX:ParallelGCThreads=4',
+  '-XX:ConcGCThreads=1',
+  // Java 25 shrinks the heap after every marking round until only MaxHeapFreeRatio of it is free, and marks again once the old space fills
+  // InitiatingHeapOccupancyPercent of that smaller heap. The trigger must therefore lie well above the share that stays in use, here 60%:
+  // at 30% free and the default 45%, one idle stretch leaves it passed for good, and marking then takes a third of the backend's processor
+  // time. Java 26 shrinks differently, so measure a change here on the Java the app ships, from an idle start. The cap keeps G1 from
+  // expecting a young space of 1200 MB, larger than this whole heap.
+  '-XX:MaxNewSize=256m',
+  '-XX:-G1UseAdaptiveIHOP',
+  '-XX:InitiatingHeapOccupancyPercent=75',
+  // The optimizing compiler waits for three times its usual number of calls. By default it works through thousands of methods that only the
+  // start keeps busy: about 9 s of processor time, and 50 to 120 MB it never gives back. What stays busy is still optimized.
+  '-XX:Tier4InvocationThreshold=15000',
+  '-XX:Tier4MinInvocationThreshold=1800',
+  '-XX:Tier4CompileThreshold=45000',
+  '-XX:Tier4BackEdgeThreshold=120000',
+];
+
+const backendEngine = (): Engine => ({ java: path.join(partHome('engine'), 'jre', 'bin', 'java'), jar: path.join(partHome('engine'), 'shifting-backend.jar'), options: JVM_OPTIONS });
+
 /**
  * Spawn the packaged Spring Boot JAR as a child process, with the Java runtime beside it in the engine: a part of its own, or in a
  * full build's Resources. In dev mode, we skip this — run Spring Boot manually from IntelliJ or via dev.sh.
@@ -115,55 +166,9 @@ export async function spawnBackend(): Promise<void> {
   process.env.PATH = mergedPath(await loginShellPath(), process.env.PATH);
   if (child || stopping) return;
 
-  const engine = partHome('engine');
-  const jar = path.join(engine, 'shifting-backend.jar');
-  const java = path.join(engine, 'jre', 'bin', 'java');
-  // App-wide RAM budget is ~8 GB; the backend gets ~2 GB of that ceiling.
-  // ExitOnOutOfMemoryError flips an OOM into a clean exit so Electron
-  // can surface "backend crashed" instead of getting a wedged sidecar
-  // limping along after the heap gives up. Metaspace / code cache get
-  // their own caps so a runaway classloader can't add another 500 MB
-  // on top of -Xmx. Keep these in sync with dev.sh's MAVEN_OPTS so
-  // dev mode behaves like the packaged build.
-  const jvmArgs = [
-    // sqlite-jdbc loads a native library; without this JDK 24+ prints a
-    // restricted-method warning on every start (and will fail outright later).
-    '--enable-native-access=ALL-UNNAMED',
-    '-Xmx2000m',
-    // The JDK otherwise starts the heap at 1/64 of RAM, 2 GB on a 128 GB Mac, and startup fills it before G1 shrinks it.
-    '-Xms64m',
-    '-XX:MaxMetaspaceSize=256m',
-    '-XX:ReservedCodeCacheSize=128m',
-    '-XX:+ExitOnOutOfMemoryError',
-    // Startup's query parsing and a busy hour can grow the heap far past the ~100 MB the backend keeps live, and G1 left
-    // to itself never returns it while the app idles. A GC after 15 quiet seconds, tighter free-space bounds and a higher GC
-    // time allowance hand that memory back; a few GC threads suffice for a heap this small. The app's own timers cause a small
-    // GC about twice a minute, and each one restarts the wait, so a whole quiet minute never comes.
-    '-XX:G1PeriodicGCInterval=15000',
-    // A full periodic GC returns free regions; a concurrent cycle settles about 100 MB higher.
-    '-XX:-G1PeriodicGCInvokesConcurrent',
-    '-XX:MinHeapFreeRatio=10',
-    '-XX:MaxHeapFreeRatio=40',
-    '-XX:GCTimeRatio=4',
-    '-XX:ParallelGCThreads=4',
-    '-XX:ConcGCThreads=1',
-    // Java 25 shrinks the heap after every marking round until only MaxHeapFreeRatio of it is free, and marks again once the old space fills
-    // InitiatingHeapOccupancyPercent of that smaller heap. The trigger must therefore lie well above the share that stays in use, here 60%:
-    // at 30% free and the default 45%, one idle stretch leaves it passed for good, and marking then takes a third of the backend's processor
-    // time. Java 26 shrinks differently, so measure a change here on the Java the app ships, from an idle start. The cap keeps G1 from
-    // expecting a young space of 1200 MB, larger than this whole heap.
-    '-XX:MaxNewSize=256m',
-    '-XX:-G1UseAdaptiveIHOP',
-    '-XX:InitiatingHeapOccupancyPercent=75',
-    // The optimizing compiler waits for three times its usual number of calls. By default it works through thousands of methods that only the
-    // start keeps busy: about 9 s of processor time, and 50 to 120 MB it never gives back. What stays busy is still optimized.
-    '-XX:Tier4InvocationThreshold=15000',
-    '-XX:Tier4MinInvocationThreshold=1800',
-    '-XX:Tier4CompileThreshold=45000',
-    '-XX:Tier4BackEdgeThreshold=120000',
-    `-Dshifting.launcher-pid=${process.pid}`,
-  ];
-  child = spawn(java, [...jvmArgs, '-jar', jar], {
+  const engine = backendEngine();
+  const { args, cached } = launchArguments(engine);
+  child = spawn(engine.java, [`-Dshifting.launcher-pid=${process.pid}`, ...args], {
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: false,
     env: {
@@ -206,19 +211,29 @@ export async function spawnBackend(): Promise<void> {
   child.on('exit', (code, signal) => {
     console.log(`[backend] exited with code ${code}`);
     backendUrl = null;
+    child = null;
+    if (!stopping && cached && !answered && !stderrTail.includes(ANOTHER_COPY)) {
+      // The cache may be why, so it starts once more without.
+      dropStartCache(engine);
+      stderrTail = '';
+      spawnBackend().catch(error => { failure = errorMessage(error); });
+      return;
+    }
     if (!stopping) {
       failure ??= `The Shifting backend exited with ${signal ? `signal ${signal}` : `code ${code}`}.\n\n${stderrTail.trim()}`;
       if (answered) reportBackendFailure();
       // Its own log starts only once Spring is up, so what came before that is added for Show the log.
       else appendFile(BACKEND_LOG, `${new Date().toISOString()} ${failure}\n`).catch(() => { /* the opening screen still says why */ });
     }
-    child = null;
   });
 }
 
+/** How the backend says that another one holds its data folder. */
+const ANOTHER_COPY = 'Another Shifting backend';
+
 /** Why the backend didn't start, in the opening screen's words; the log has the rest. */
 export function startFailure(): string {
-  if (stderrTail.includes('Another Shifting backend')) return 'Another copy of Shifting is still open and uses the same data. Quit it, then try again.';
+  if (stderrTail.includes(ANOTHER_COPY)) return 'Another copy of Shifting is still open and uses the same data. Quit it, then try again.';
   if (failure?.startsWith('Could not start')) return 'The Java it brings along can’t run. Install Shifting again, then open it.';
   return failure ? 'What runs your work stopped while it was starting. The log says why.' : 'What runs your work has not answered yet. The log says how far it got.';
 }
@@ -242,6 +257,8 @@ export function reportBackendFailure(): void {
 }
 
 export function killBackend(): void {
+  clearTimeout(cacheTimer);
+  stopStartCache();
   // Told to end while it starts, Java finishes its whole start first and keeps the data folder from the next one. Nothing runs before the
   // port is announced that needs an orderly end.
   const signal = backendUrl === null ? 'SIGKILL' : 'SIGTERM';
@@ -285,6 +302,9 @@ export async function waitForBackendReady(timeoutMs = 30_000): Promise<boolean> 
         if (res.ok && await res.text() === 'Shifting-backend ok' && !failure && backendUrl === address) {
           readinessFailure = null;
           reported = false;
+          if (!answered && child !== null) {
+            cacheTimer = setTimeout(() => { makeStartCache(backendEngine()).catch(error => console.warn('Unable to make the start cache', error)); }, CACHE_AFTER);
+          }
           answered = true;
           return true;
         }

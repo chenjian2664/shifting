@@ -17,12 +17,14 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 
 // An install whose work runs on this Mac: its data folder holds what a start left, which the mocked check finds.
 const mocks = vi.hoisted(() => ({ app: { isPackaged: true, getPath: () => '/test/userData' }, showErrorBox: vi.fn(), spawn: vi.fn(), execFile: vi.fn(), appendFile: vi.fn(async () => {}),
-  existsSync: vi.fn(), needsPart: vi.fn() }));
+  existsSync: vi.fn(), needsPart: vi.fn(), cached: false, makeStartCache: vi.fn(async () => {}), dropStartCache: vi.fn(), stopStartCache: vi.fn() }));
 vi.mock('electron', () => ({ app: mocks.app, dialog: { showErrorBox: mocks.showErrorBox } }));
 vi.mock('node:child_process', () => ({ spawn: mocks.spawn, execFile: mocks.execFile }));
 vi.mock('node:fs/promises', () => ({ appendFile: mocks.appendFile }));
 vi.mock('node:fs', () => ({ existsSync: mocks.existsSync, default: { existsSync: mocks.existsSync } }));
 // A full build's Resources carry the engine, the editor and Codex.
+vi.mock('./startCache', () => ({ makeStartCache: mocks.makeStartCache, dropStartCache: mocks.dropStartCache, stopStartCache: mocks.stopStartCache,
+  launchArguments: ({ jar, options }: { jar: string; options: string[] }) => ({ cached: mocks.cached, args: [...options, ...mocks.cached ? ['-XX:AOTCache=/cache'] : [], '-jar', jar] }) }));
 vi.mock('./parts', () => ({ needsPart: mocks.needsPart, partHome: () => '/test/resources' }));
 
 const resourcesPath = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
@@ -50,6 +52,8 @@ beforeEach(() => {
   // spawnBackend rewrites PATH; stubbing it restores the original after each test.
   vi.stubEnv('PATH', process.env.PATH ?? '');
   mocks.app.isPackaged = true;
+  mocks.cached = false;
+  mocks.dropStartCache.mockReset();
   mocks.existsSync.mockReturnValue(true);
   mocks.needsPart.mockReturnValue(false);
   child = Object.assign(new EventEmitter(), {
@@ -260,6 +264,50 @@ describe('backend port discovery', () => {
     await backend.spawnBackend();
     backend.killBackend();
     expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+
+  it('makes the next start’s cache once the app has settled, and stops that when it closes', async () => {
+    const backend = await import('./backendProcess');
+    await backend.spawnBackend();
+    child.stdout.write('SHIFTING_BACKEND_PORT=41234\n');
+    expect(await backend.waitForBackendReady()).toBe(true);
+    expect(await backend.waitForBackendReady()).toBe(true);
+    await vi.advanceTimersByTimeAsync(119_000);
+    expect(mocks.makeStartCache).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(mocks.makeStartCache).toHaveBeenCalledOnce();
+    expect(mocks.makeStartCache).toHaveBeenCalledWith({ java: '/test/resources/jre/bin/java', jar: '/test/resources/shifting-backend.jar', options: expect.arrayContaining(['-Xmx2000m']) });
+    backend.killBackend();
+    expect(mocks.stopStartCache).toHaveBeenCalled();
+  });
+
+  it('starts once more by itself, without the cache, after a start from it failed', async () => {
+    mocks.cached = true;
+    mocks.dropStartCache.mockImplementation(() => { mocks.cached = false; });
+    const backend = await import('./backendProcess');
+    await backend.spawnBackend();
+    const ready = backend.waitForBackendReady();
+    child.stderr.write('A fatal error has been detected by the Java Runtime Environment');
+    child.emit('exit', 134, null);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(mocks.dropStartCache).toHaveBeenCalledOnce();
+    expect(mocks.spawn).toHaveBeenCalledTimes(2);
+    expect(mocks.spawn.mock.calls.map(call => (call[1] as string[]).includes('-XX:AOTCache=/cache'))).toEqual([true, false]);
+    child.stdout.write('SHIFTING_BACKEND_PORT=41234\n');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await ready).toBe(true);
+    expect(mocks.appendFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the cache when another copy was why the start failed', async () => {
+    mocks.cached = true;
+    const backend = await import('./backendProcess');
+    await backend.spawnBackend();
+    child.stderr.write('Another Shifting backend (pid 12) is already using /data.');
+    child.emit('exit', 1, null);
+    expect(await backend.waitForBackendReady()).toBe(false);
+    expect(mocks.dropStartCache).not.toHaveBeenCalled();
+    expect(mocks.spawn).toHaveBeenCalledOnce();
   });
 
   it('starts nothing once the app quits while the login shell is still answering', async () => {
