@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.app.items.HeldSources.Source;
 import org.springframework.stereotype.Component;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
@@ -34,6 +35,8 @@ import static java.util.Objects.requireNonNull;
 @Component
 public class SentSources
 {
+    private static final Pattern SLACK = Pattern.compile("(?s)<slack-messages>.*?</slack-messages>\\n?");
+
     private final HeldSources held;
 
     public SentSources(HeldSources held)
@@ -66,7 +69,7 @@ public class SentSources
 
     private Set<Source> sources(SentWords message)
     {
-        // An app from before messages said what was typed sends a page in the same text.
+        // One without a typed part may hold a page in the same text, too.
         String beside = message.typed().isPresent() ? message.beside() : message.text();
         return Stream.concat(AttachedPage.addresses(beside).stream().map(address -> new Source(WEB, address)),
                 ComposerItems.picked(message.words()).stream().flatMap(ref -> held.sources(ref).stream())).collect(toImmutableSet());
@@ -80,6 +83,12 @@ public class SentSources
     public void checkWork(String workspaceId, String itemId)
     {
         held.refusal(workspaceId, AgendaRefs.work(itemId)).ifPresent(SentSources::refuse);
+    }
+
+    /** What the user wrote. A message from before messages said what was typed holds a page or Slack messages in the same text. */
+    public static String words(SentWords message)
+    {
+        return message.typed().isPresent() ? message.words() : AttachedPage.without(SLACK.matcher(message.words()).replaceAll(""));
     }
 
     private static void refuse(String reason)

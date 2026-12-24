@@ -1071,6 +1071,10 @@ class TestSqliteAgentStores
                     """).setParameter("id", id).setParameter("at", now).executeUpdate();
             entityManager.createQuery("insert into TalkShareEntity (id, taskId, talk, createdAt, payload) values (:id, :id, 'talk', :at, '{}')")
                     .setParameter("id", id).setParameter("at", now).executeUpdate();
+            entityManager.createNativeQuery("insert into assistant_assessment (id, state, conversation_id, task_id, notice_id, rule_receipt, value)"
+                    + " values (:id, 'READY', '', :id, 'question:1', 0, '{}')").setParameter("id", id).executeUpdate();
+            entityManager.createQuery("insert into HomeTaskStartEntity (taskId, prompt, createdAt) values (:id, 'Raise the limit', :at)")
+                    .setParameter("id", id).setParameter("at", now).executeUpdate();
         }
         DecisionEvent worked = new DecisionEvent("pr:workspace:owner/repo#7", Optional.of("workspace"), Optional.of(kept.id().toString()), Optional.empty(),
                 DecisionEvent.workedOn(kept.id().toString()), "Task", "Worked on", "codex", now);
@@ -1086,7 +1090,7 @@ class TestSqliteAgentStores
         assertThat(links.from(WorkLink.task(next.id().toString()))).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(WorkLink.Kind.CAME_FROM, left));
         assertThat(entityManager.createQuery("select e from DecisionEventEntity e", DecisionEventEntity.class).getResultList()).extracting(DecisionEventEntity::toDomain)
                 .containsExactly(worked);
-        for (String entity : ImmutableList.of("TaskDiscussionEntity", "TalkShareEntity")) {
+        for (String entity : ImmutableList.of("TaskDiscussionEntity", "TalkShareEntity", "AssistantAssessmentEntity", "HomeTaskStartEntity")) {
             assertThat(entityManager.createQuery("select count(*) from " + entity, Long.class).getSingleResult()).as(entity).isZero();
         }
     }

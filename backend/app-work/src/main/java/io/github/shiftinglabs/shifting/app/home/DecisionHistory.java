@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.QuestionToolInput;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
@@ -252,8 +253,8 @@ public class DecisionHistory
         // Without a word of what was asked, a start that nobody typed still says so. Otherwise the user's next message would pass for the start.
         messages.stream().limit(1).filter(message -> !message.request().typed())
                 .forEach(message -> entries.add(new Entry(message.row(), message.request().at(), SHIFTING_ASKED, "", Optional.of(id))));
-        messages.stream().filter(message -> message.request().typed())
-                .forEach(message -> entries.add(new Entry(message.row(), message.request().at(), YOU_ASKED, message.request().message().words().strip(), Optional.of(id))));
+        messages.stream().filter(message -> message.request().typed()).forEach(message -> entries.add(new Entry(message.row(), message.request().at(), YOU_ASKED,
+                SentSources.words(message.request().message()).strip(), Optional.of(id))));
         lastAnswer(task, messages).ifPresent(entries::add);
         return entries;
     }

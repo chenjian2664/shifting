@@ -270,6 +270,9 @@ public class SqliteAgentTaskStore
         entities.createQuery("DELETE FROM TaskDiscussionEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM TalkShareEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM TurnSnapshotEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
+        // The Assistant's summary of an answer retells it, and Home kept the words of a start.
+        entities.createQuery("DELETE FROM AssistantAssessmentEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
+        entities.createQuery("DELETE FROM HomeTaskStartEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         IssueTaskEntity issue = entities.find(IssueTaskEntity.class, id);
         JiraIssueTaskEntity ticket = entities.find(JiraIssueTaskEntity.class, id);
         entities.createQuery("DELETE FROM IssueTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();

@@ -84,6 +84,13 @@ record AttachedPage(String title, String address, Optional<String> text, Optiona
         return START.matcher(message).results().map(start -> blocks(message, start.end())).flatMap(Optional::stream).findFirst().orElse(ImmutableList.of());
     }
 
+    /** A message without the blocks that end it. */
+    static String without(String message)
+    {
+        return START.matcher(message).results().filter(start -> blocks(message, start.end()).isPresent()).findFirst()
+                .map(start -> message.substring(0, start.start())).orElse(message);
+    }
+
     /** What the blocks from here on hold, when there is nothing else up to the end. */
     private static Optional<List<AttachedPage>> blocks(String message, int start)
     {

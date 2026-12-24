@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.ApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalId;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
@@ -240,6 +241,25 @@ class TestDecisionHistory
                 new Entry("request:" + second + ":1", NOW.plusSeconds(11), "You asked the dev agent", "Limit to three.", dev),
                 new Entry("request:" + last + ":1", NOW.plusSeconds(21), "You asked the dev agent", "Thanks. Add a test.", dev),
                 new Entry("finished:" + second, NOW.plusSeconds(20), "Dev agent", "Retries three times.", dev));
+    }
+
+    @Test
+    void ofAMessageThatDoesNotSayWhatWasTypedNoPageAndNoSlackMessageStays()
+    {
+        TurnId turn = TurnId.random();
+        List<AgentTurn> all = ImmutableList.of(ended(turn, 10));
+        when(turns.list(task.id())).thenReturn(all);
+        when(requests.read(task.id())).thenReturn(ImmutableList.of(
+                before("Raise the limit\n\nText of “Limits” from https://wiki.demo.example/limits:\n```\nAt most 10 MB\n```", turn, 0),
+                before("Why do uploads fail?\n<slack-messages>\nana: they fail\n</slack-messages>\nChange no code.", turn, 1)));
+
+        assertThat(history.kept(task, WorkLink.pullRequest(8, 42))).filteredOn(entry -> entry.id().startsWith("request:")).extracting(Entry::text)
+                .containsExactly("Raise the limit", "Why do uploads fail?\nChange no code.");
+    }
+
+    private static TaskRequests.Request before(String text, TurnId turn, int seconds)
+    {
+        return new TaskRequests.Request(turn.toString(), NOW.plusSeconds(seconds), new SentWords(text, Optional.empty()), Optional.empty());
     }
 
     @Test
