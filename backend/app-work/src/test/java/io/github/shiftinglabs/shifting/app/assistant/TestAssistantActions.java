@@ -997,6 +997,22 @@ class TestAssistantActions
     }
 
     @Test
+    void aHomeCardThatWasOnScreenCountsAsRead()
+    {
+        // An earlier message of the same conversation told the Assistant what the card says.
+        store.add(message("what is this about?", ImmutableList.of("pick:jira:cloud:10042", "approval:1")));
+        AssistantItem message = message("start one in repository: add a metadata table for snapshot ids", ImmutableList.of());
+        when(held.refusal(eq("ws1"), any(), any())).thenAnswer(call -> call.<Set<String>>getArgument(1).contains("jira:cloud:10042")
+                ? Optional.of("demo.atlassian.net is not allowed in owner/repository") : Optional.empty());
+
+        act(message, ImmutableMap.of("ws:ws1", SERVED), """
+                {"op":"start_task","workspace":"ws:ws1","words":"add a metadata table for snapshot ids","notes":"The ticket wants it by Friday."}
+                """);
+
+        assertThat(started().message()).isEqualTo(SentWords.typed("add a metadata table for snapshot ids"));
+    }
+
+    @Test
     void startsADraftedTaskOnTheWordsAndNotesTheUserLeftInIt()
     {
         AssistantTaskDraft draft = new AssistantTaskDraft("ws1", "owner/repository", "Snapshots are read in IcebergMetadata.", UUID.randomUUID().toString());

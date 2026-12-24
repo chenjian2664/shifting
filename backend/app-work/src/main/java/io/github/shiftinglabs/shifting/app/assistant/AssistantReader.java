@@ -192,7 +192,7 @@ class AssistantReader
     /**
      * One kind's page and the refs it names.
      *
-     * @param refs each ref with where it opens; empty for a repository
+     * @param refs each ref with where it opens; empty for a repository, and for an item that the page only tells of
      */
     record Page(Object body, Map<String, Optional<AgendaTarget>> refs)
     {
@@ -517,7 +517,7 @@ class AssistantReader
                 .map(area -> new AreaEntry(area.folder().orElse(""), area.name(), area.repository(), (int) Math.round(area.share() * 100), lower(area.trend()),
                         area.counts().entrySet().stream().collect(toImmutableMap(entry -> lower(entry.getKey()), Map.Entry::getValue)), area.titles()))
                 .collect(toImmutableList());
-        return new Page(new Areas("areas", profile.summary(), entries), ImmutableMap.of());
+        return new Page(new Areas("areas", profile.summary(), entries), told(ledger.since(clock.instant().minus(AreaProfiles.WINDOW)).stream().map(Activity::subject)));
     }
 
     record Areas(String kind, Optional<String> summary, List<AreaEntry> entries) {}
@@ -528,7 +528,7 @@ class AssistantReader
         List<GainEntry> entries = gains.recent(GAINS_WINDOW).stream()
                 .map(gain -> new GainEntry(lower(gain.kind()), gain.subject(), gain.title(), gain.effort(), gain.facts(), gain.at()))
                 .collect(toImmutableList());
-        return new Page(new Entries("gains", entries), ImmutableMap.of());
+        return new Page(new Entries("gains", entries), told(entries.stream().map(GainEntry::item)));
     }
 
     record GainEntry(String kind, String item, String title, int effort, Optional<Gain.Facts> facts, Instant at) {}
@@ -561,7 +561,14 @@ class AssistantReader
                 .map(activity -> new ActivityEntry(lower(activity.verb()), activity.subject(), activity.title(), activity.repository(),
                         Optional.ofNullable(placed.get(activity.subject())), activity.at()))
                 .collect(toImmutableList());
-        return new Page(new Activities("activity", ref, page, entries, to < matching.size() ? Optional.of(page + 1) : Optional.empty()), ImmutableMap.of());
+        return new Page(new Activities("activity", ref, page, entries, to < matching.size() ? Optional.of(page + 1) : Optional.empty()),
+                told(entries.stream().map(ActivityEntry::item)));
+    }
+
+    /** The tickets, tasks and work items among the subjects of the user's actions, whose titles the page tells. */
+    private static Map<String, Optional<AgendaTarget>> told(Stream<String> subjects)
+    {
+        return subjects.distinct().filter(subject -> AgendaRefs.kind(subject) != AgendaRefs.Kind.OTHER).collect(toImmutableMap(subject -> subject, _ -> Optional.empty()));
     }
 
     record Activities(String kind, String ref, int page, List<ActivityEntry> entries, Optional<Integer> nextPage) {}

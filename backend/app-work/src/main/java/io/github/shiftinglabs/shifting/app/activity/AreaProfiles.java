@@ -61,7 +61,7 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class AreaProfiles
 {
-    static final Duration WINDOW = Duration.ofDays(14);
+    public static final Duration WINDOW = Duration.ofDays(14);
     static final Duration HALF_LIFE = Duration.ofDays(5);
     static final int SHOWN = 6;
 

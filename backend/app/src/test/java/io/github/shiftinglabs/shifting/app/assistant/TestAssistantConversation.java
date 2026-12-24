@@ -222,7 +222,7 @@ class TestAssistantConversation
         when(actions.tool(any(), any(), any())).thenReturn(ReviewTool.of("assistant_act", "Act", ImmutableMap.of("type", "object"), arguments -> "{}"));
         when(show.tool(any(), any(), any())).thenReturn(ReviewTool.of("assistant_show", "Show", ImmutableMap.of("type", "object"), arguments -> "{}"));
         when(ruleOffers.tool(any(), any())).thenReturn(ReviewTool.of("assistant_rules", "Rules", ImmutableMap.of("type", "object"), arguments -> "{}"));
-        when(handoff.tool(any(), any())).thenReturn(ReviewTool.of("assistant_handoff", "Hand off", ImmutableMap.of("type", "object"), arguments -> "{}"));
+        when(handoff.tool(any(), any(), any())).thenReturn(ReviewTool.of("assistant_handoff", "Hand off", ImmutableMap.of("type", "object"), arguments -> "{}"));
         when(handoff.liveTask(any())).thenReturn(Optional.empty());
         agent.beforeOpen(attempt -> {
             if (threadLost.get() && attempt.resumed().isPresent()) {

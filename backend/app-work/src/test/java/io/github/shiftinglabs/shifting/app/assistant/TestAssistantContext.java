@@ -640,6 +640,36 @@ class TestAssistantContext
     }
 
     @Test
+    void whatAPageTellsOfTheUsersOwnWorkCountsAsRead()
+            throws Exception
+    {
+        AssistantContext context = context(Optional.empty(), ImmutableMap.of());
+        when(areas.current()).thenReturn(new AreaProfile(Optional.empty(), ImmutableList.of(), ImmutableMap.of()));
+        when(ledger.since(any())).thenReturn(ImmutableList.of(picked("jira:cloud:10042", "DEMO-7 Uploads fail"), picked("owner/gateway#5", "Route reads"),
+                picked("memory:m1", "Limits")));
+        read(context.tool(), "activity");
+        assertThat(context.served()).containsOnlyKeys("jira:cloud:10042");
+
+        when(ledger.since(any())).thenReturn(ImmutableList.of(picked("task:" + FINISHED.id(), "Raise the limit")));
+        read(context.tool(), "areas");
+        when(gains.recent(any())).thenReturn(ImmutableList.of(new Gain(Gain.Kind.SHIPPED, NOW, "work:w1", "Upload limits by plan", Optional.empty(), 7, Optional.empty(),
+                Optional.empty())));
+        read(context.tool(), "gains");
+        assertThat(context.served()).containsOnlyKeys("jira:cloud:10042", "task:" + FINISHED.id(), "work:w1");
+
+        // Another page says where it opens.
+        ServedRef opens = new ServedRef("search", Optional.of(AgendaTarget.of(AgendaTarget.Kind.WORK, "ws1", "w1")));
+        context.serve("work:w1", opens);
+        context.serve("work:w1", new ServedRef("lookup", Optional.empty()));
+        assertThat(context.served()).containsEntry("work:w1", opens);
+    }
+
+    private static Activity picked(String subject, String title)
+    {
+        return new Activity("PICK_FINISHED:" + subject + "@1", NOW, Activity.Verb.PICK_FINISHED, Optional.of("owner/repository"), subject, title);
+    }
+
+    @Test
     void gainsSayWhatFinishedWorkGaveAndItsEffort()
             throws Exception
     {

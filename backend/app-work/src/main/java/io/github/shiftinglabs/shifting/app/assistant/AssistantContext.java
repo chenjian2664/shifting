@@ -139,7 +139,8 @@ final class AssistantContext
     /** A ref an action handed out, such as the task it started, so a later message may name it. */
     synchronized void serve(String ref, ServedRef value)
     {
-        served.putIfAbsent(ref, value);
+        // One that a page only told of opens once another page says where.
+        served.merge(ref, value, (before, now) -> before.target().isPresent() ? before : now);
     }
 
     private static String step(String kind, String ref, String query)
@@ -196,7 +197,7 @@ final class AssistantContext
                 case "activity" -> reader.activity(ref, page.asInt(0));
                 default -> throw new IllegalArgumentException("Unknown kind " + kind);
             };
-            read.refs().forEach((handedOut, target) -> served.putIfAbsent(handedOut, new ServedRef(kind, target)));
+            read.refs().forEach((handedOut, target) -> serve(handedOut, new ServedRef(kind, target)));
             recordStep(step(kind, ref, request.path("query").asText("")));
             return mapper.writeValueAsString(read.body());
         }
@@ -219,7 +220,7 @@ final class AssistantContext
         AgendaSnapshot snapshot = reader.agenda(day);
         AgendaPages pages = new AgendaPages(snapshot, mapper);
         String text = pages.call(request);
-        pages.served().forEach((ref, kind) -> served.putIfAbsent(ref, new ServedRef(kind, Optional.of(snapshot.refs().get(ref).target()))));
+        pages.served().forEach((ref, kind) -> serve(ref, new ServedRef(kind, Optional.of(snapshot.refs().get(ref).target()))));
         return text;
     }
 

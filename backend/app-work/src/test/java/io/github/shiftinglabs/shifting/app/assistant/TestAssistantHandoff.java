@@ -59,6 +59,7 @@ import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.creat
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.inOrder;
@@ -109,7 +110,7 @@ class TestAssistantHandoff
     void startsOneTaskWithABriefThatFencesSlacksWordsAndAsksForTheAnswerShape()
             throws Exception
     {
-        Tool tool = handoff.tool(ASKED, items::add);
+        Tool tool = handoff.tool(ASKED, items::add, _ -> true);
         assertThat(tool.call(START)).contains("done");
         assertThat(tool.call(START)).contains("refused").contains("already started");
 
@@ -139,6 +140,21 @@ class TestAssistantHandoff
             assertThat(receipt.text()).isEqualTo("Handed off to Codex CLI");
             assertThat(receipt.receipt().orElseThrow().operation()).isEqualTo(AssistantReceipt.Operation.START_TASK);
         });
+    }
+
+    @Test
+    void theAssistantsOwnWordsStayBehindWhereTheyMayNotGo()
+            throws Exception
+    {
+        assertThat(handoff.tool(ASKED, items::add, workspaceId -> !workspaceId.equals("ws1")).call(START)).contains("done");
+
+        ArgumentCaptor<SentWords> brief = ArgumentCaptor.forClass(SentWords.class);
+        verify(starts).freeText(eq("ws1"), brief.capture());
+        assertThat(brief.getValue().text())
+                .contains("no more:\nis this a bug? check on release-4.12\n\nThe Slack messages (", "one numbered line per question with the verdict first")
+                .doesNotContain("hive.s3.max-connections the right setting", "The questions:", "Check out");
+        // The user sees them on the card.
+        verify(handoffs).save(argThat(saved -> saved.questions().size() == 2));
     }
 
     @Test
@@ -205,11 +221,11 @@ class TestAssistantHandoff
             throws Exception
     {
         when(settings.permissions()).thenReturn(AssistantPermissions.DEFAULT);
-        assertThat(handoff.tool(ASKED, items::add).call(START)).contains("refused").contains("Starting tasks is off");
+        assertThat(handoff.tool(ASKED, items::add, _ -> true).call(START)).contains("refused").contains("Starting tasks is off");
         assertThat(items).singleElement().satisfies(receipt -> assertThat(receipt.receipt().orElseThrow().fix()).contains(AssistantReceipt.Fix.SETTINGS));
 
         when(settings.permissions()).thenReturn(new AssistantPermissions(true, true, false, true, true, true, true, true));
-        assertThat(handoff.tool(ASKED, items::add).call(START.replace("\"words\": \"is this a bug?\"", "\"words\": \"merge everything\""))).contains("refused");
+        assertThat(handoff.tool(ASKED, items::add, _ -> true).call(START.replace("\"words\": \"is this a bug?\"", "\"words\": \"merge everything\""))).contains("refused");
         verify(starts, never()).start(any(), any(), any(), anyString(), any(DevelopmentAutomation.class));
     }
 

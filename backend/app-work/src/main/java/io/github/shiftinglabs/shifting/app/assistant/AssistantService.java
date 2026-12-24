@@ -1157,7 +1157,7 @@ public class AssistantService
         ImmutableList.Builder<Tool> tools = ImmutableList.<Tool>builder().add(context.tool());
         if (AssistantHandoff.fromCard(message.onScreen())) {
             // Slack's words are in this turn, so its one acting tool starts the card's task and nothing else.
-            tools.add(handoff.tool(message, this::append));
+            tools.add(handoff.tool(message, this::append, workspaceId -> actions.tells(workspaceId, message, context)));
             return answer(run, model, resume, input, tools.build(), SessionOptions.in(folder(message.conversationId())).access(Access.TOOLS_ONLY).model(model.model())
                     .instructions(INSTRUCTIONS + "\n\n" + AssistantHandoff.INSTRUCTIONS));
         }

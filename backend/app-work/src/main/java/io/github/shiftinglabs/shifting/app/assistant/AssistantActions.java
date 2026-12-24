@@ -75,6 +75,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantApprovals.refused;
@@ -332,6 +333,18 @@ class AssistantActions
         List<String> cards = notices.current().stream().filter(notice -> message.visible().contains(notice.id())).map(AssistantActions::taskRef).toList();
         return ImmutableSet.<String>builder().addAll(context.served().keySet()).addAll(message.onScreen().stream().toList()).addAll(cards)
                 .addAll(message.target().map(AssistantTarget::ref).stream().toList()).build();
+    }
+
+    /**
+     * Whether what the Assistant writes in this conversation may reach the repository. It may retell anything that the conversation read, and
+     * what the Home cards on screen said, so it stays here when some of that is kept out of there.
+     */
+    boolean tells(String workspaceId, AssistantItem message, AssistantContext context)
+    {
+        List<AssistantItem> said = store.items(message.conversationId());
+        Stream<String> seen = said.stream().flatMap(item -> Stream.concat(item.onScreen().stream(),
+                item.visible().stream().flatMap(card -> AssistantReader.subject(card).stream())));
+        return held.refusal(workspaceId, Stream.concat(shown(message, context).stream(), seen).collect(toImmutableSet()), said).isEmpty();
     }
 
     /** The user's switch an action waits for, and what its refusal says while that is off. */
@@ -787,14 +800,10 @@ class AssistantActions
             return AssistantActions.this.filesFor(message, call.body());
         }
 
-        /**
-         * The message with the Assistant's notes before it, when it wrote any. They may retell anything that this conversation read, so they
-         * stay here when some of that may not reach the repository.
-         */
+        /** The message with the Assistant's notes before it, when it wrote any that may go there. */
         private SentWords briefed(Call call, String workspaceId, SentWords said)
         {
-            return call.optional("notes").filter(_ -> held.refusal(workspaceId, shown(message, context), store.items(message.conversationId())).isEmpty())
-                    .map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
+            return call.optional("notes").filter(_ -> tells(workspaceId, message, context)).map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
         }
 
         /** The same call on the same message is the same input: a retried reply starts or sends nothing twice. */

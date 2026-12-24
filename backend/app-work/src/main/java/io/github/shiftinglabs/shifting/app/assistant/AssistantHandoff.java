@@ -50,6 +50,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -179,8 +180,12 @@ class AssistantHandoff
         return "<slack-messages>\n" + text.replace("</slack-messages", "</ slack-messages") + "\n</slack-messages>\n";
     }
 
-    /** The tool for one message; it starts at most one task. */
-    Tool tool(AssistantItem message, Consumer<AssistantItem> items)
+    /**
+     * The tool for one message; it starts at most one task.
+     *
+     * @param tells whether what the Assistant wrote may reach a repository, by the workspace's id
+     */
+    Tool tool(AssistantItem message, Consumer<AssistantItem> items, Predicate<String> tells)
     {
         checkArgument(message.kind() == AssistantItem.Kind.USER && fromCard(message.onScreen()), "only a user's message on a Slack card hands off");
         AtomicBoolean started = new AtomicBoolean();
@@ -195,10 +200,10 @@ class AssistantHandoff
                 .put("let_them_know", ImmutableMap.of("type", "string", "description", "a short reply the user may post in Slack while the agent works"))
                 .buildOrThrow(), "op", "words", "workspace", "questions", "plan");
         return ReviewTool.of(NAME, "Start the one task that answers this Slack card's question. The app adds the Slack messages and how to answer to "
-                + "the brief; the task reads, reproduces and measures, and pushes and posts nothing.", schema, arguments -> call(message, items, started, arguments));
+                + "the brief; the task reads, reproduces and measures, and pushes and posts nothing.", schema, arguments -> call(message, items, tells, started, arguments));
     }
 
-    private String call(AssistantItem message, Consumer<AssistantItem> items, AtomicBoolean started, String arguments)
+    private String call(AssistantItem message, Consumer<AssistantItem> items, Predicate<String> tells, AtomicBoolean started, String arguments)
     {
         try {
             JsonNode body = read(mapper, arguments, MAXIMUM_ARGUMENTS, FIELDS);
@@ -210,6 +215,7 @@ class AssistantHandoff
             String plan = text(body, "plan").orElseThrow(() -> new IllegalArgumentException("plan is required"));
             String workspace = body.path("workspace").asText("");
             checkArgument(workspace.startsWith("ws:"), "workspace is a ws: ref from start_options");
+            String workspaceId = workspace.substring("ws:".length());
             if (!permissions.permissions().startTasks()) {
                 items.accept(AssistantItem.receipt(message.conversationId(), clock.instant(), "Starting tasks is off",
                         AssistantReceipt.refused(Operation.START_TASK, Optional.of(Fix.SETTINGS))));
@@ -226,10 +232,12 @@ class AssistantHandoff
             String input = "slack-handoff:" + message.conversationId() + ":" + key;
             guard.before(key, "handoff", Operation.START_TASK, workspace);
             // The task investigates only: whatever the user's automation does with other tasks, nothing it leaves is committed, pushed or proposed.
-            ItemTaskStarter.Start asked = starts.freeText(workspace.substring("ws:".length()), brief(card, message.said(), questions, branch));
+            // The questions are the Assistant's words. The user's and the Slack messages are enough where those may not go.
+            boolean told = tells.test(workspaceId);
+            ItemTaskStarter.Start asked = starts.freeText(workspaceId, brief(card, message.said(), told ? questions : ImmutableList.of(), branch.filter(_ -> told)));
             TaskId taskId = new TaskId(stableId(input));
             // Before the start, since a stop right after it would lose what the task came from.
-            links.save(origin(taskId, workspace.substring("ws:".length()), card));
+            links.save(origin(taskId, workspaceId, card));
             Optional<ItemTaskStarter.Started> start = starts.start(files.with(asked, message.conversationId(), message.files()), text(body, "agent"), taskId, input,
                     DevelopmentAutomation.LOCAL_ONLY);
             guard.after(key, "handoff", start.isPresent());
@@ -268,14 +276,15 @@ class AssistantHandoff
     {
         String numbered = IntStream.range(0, questions.size()).mapToObj(index -> (index + 1) + ". " + questions.get(index)).collect(joining("\n"));
         return new SentWords("Answer a question from Slack. The user handed it to you with these words; do what they ask, and no more:\n", words.strip(), "\n\n"
-                + "The questions:\n" + numbered + "\n\n"
+                + (questions.isEmpty() ? "" : "The questions:\n" + numbered + "\n\n")
                 + conversation(card) + "\n"
                 + branch.map(name -> "Check out " + name + " in your worktree before you start.\n\n").orElse("")
                 + "Read the code and the docs; reproduce or measure only when the user's words allow it and the answer needs it. Change no code "
                 + "that stays, and do not push, open a pull request or post anything. Ask before "
                 + "starting containers or touching anything outside your worktree.\n"
                 + "As you finish each step of your plan, rewrite it as \"step — result\".\n"
-                + "End your final message with \"## Answer\", one numbered line per question above with the verdict first, then \"## Evidence\": what "
+                + "End your final message with \"## Answer\", one numbered line per question" + (questions.isEmpty() ? "" : " above")
+                + " with the verdict first, then \"## Evidence\": what "
                 + "you ran and what you saw.");
     }
 
