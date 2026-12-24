@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.memory.GrowthNotes;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.InMemoryRuleRunStore;
@@ -228,6 +229,70 @@ class TestRuleObserver
         tick(Duration.ofMinutes(1));
 
         assertThat(subjects(id)).containsExactly("acme/warehouse#7");
+        verify(work, times(1)).start(any(), any());
+    }
+
+    @Test
+    void aMergeRuleTakesYourPullRequestsWhereverYouMayMergeWatchedOrNot()
+    {
+        String any = rule("""
+                when: pull-request-ready
+                does: merge
+                agrees-when: merged
+                """);
+        String mine = rule("""
+                when: pull-request-ready
+                authors: [@me]
+                does: merge
+                agrees-when: merged
+                """);
+        when(workspaces.findAll()).thenReturn(ImmutableList.of());
+        candidates(own(7, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, SAVED), own(8, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, SAVED),
+                foundAsYours(9, "helper"));
+        ready(7, true);
+        ready(8, false);
+        ready(9, true);
+
+        tick(Duration.ofMinutes(1));
+
+        assertThat(subjects(any)).containsExactly("acme/warehouse#7");
+        assertThat(subjects(mine)).containsExactly("acme/warehouse#7");
+    }
+
+    @Test
+    void anActivatedMergeRuleReadsPathsWhereNobodyWatchesButNotWhoseLinesTheyAre()
+    {
+        String paths = rule("""
+                when: pull-request-ready
+                paths: [src/storage/**]
+                does: merge
+                agrees-when: merged
+                """);
+        String ownLines = rule("""
+                when: pull-request-ready
+                owned-lines: true
+                does: merge
+                agrees-when: merged
+                """);
+        for (String id : ImmutableList.of(paths, ownLines)) {
+            rules.activate(id, rules.list().stream().filter(rule -> rule.id().equals(id)).findFirst().orElseThrow().version());
+        }
+        when(workspaces.findAll()).thenReturn(ImmutableList.of());
+        PullRequest own = own(7, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, SAVED);
+        candidates(own);
+        when(pullRequests.findById(7)).thenReturn(Optional.of(own));
+        ready(7, true);
+        PullRequestRead route = mock(PullRequestRead.class, withSettings().mockMaker(MockMakers.INLINE));
+        PullRequestDetail fresh = mock(PullRequestDetail.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(fresh.headSha()).thenReturn("head-1");
+        when(reads.attentionRead(own)).thenReturn(route);
+        when(reads.refreshForAction(route)).thenReturn(fresh);
+        when(reads.getValidatedPullRequestDiffFiles(route, "head-1")).thenReturn(ImmutableList.of(new DiffFile("src/storage/Pages.java", "modified", 1, 1, "")));
+
+        tick(Duration.ofMinutes(1));
+
+        assertThat(subjects(paths)).containsExactly("acme/warehouse#7");
+        assertThat(subjects(ownLines)).isEmpty();
         verify(work, times(1)).start(any(), any());
     }
 
@@ -904,6 +969,24 @@ class TestRuleObserver
     {
         return new RepositoryIssue(id, number, "Issue " + number, "", "octocat", "", "https://github.com/acme/warehouse/issues/" + number, ImmutableList.of(),
                 ImmutableList.of(assignee), 0, SAVED, SAVED.plusSeconds(60), Optional.empty());
+    }
+
+    /** GitHub's search finds it among the user's, but somebody else opened it. */
+    private static PullRequest foundAsYours(long id, String author)
+    {
+        return new PullRequest(id, "acme/warehouse", (int) id, "Change " + id, author, "https://github.com/acme/warehouse/pull/" + id, SAVED, SAVED,
+                PullRequest.Origin.AUTHORED, ImmutableList.of(), ImmutableMap.of(), false, null, null, null, ImmutableList.of(), PullRequestDetail.CiStatus.PASSING,
+                1, 0, 0, "open", null, null, true, "clean", SAVED, "feature", null, null, null, null);
+    }
+
+    /** Stores its detail as approved on its head, with whether the user may write there. */
+    private void ready(long id, boolean writes)
+    {
+        PrRawDetail raw = mock(PrRawDetail.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(raw.headSha()).thenReturn("head-1");
+        when(details.find(id)).thenReturn(Optional.of(new StoredPrDetail(raw,
+                ImmutableList.of(new PrReviewState(1L, "reviewer", null, false, "APPROVED", SAVED, "", "", "head-1")),
+                ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), writes)));
     }
 
     private static Workspace workspace()

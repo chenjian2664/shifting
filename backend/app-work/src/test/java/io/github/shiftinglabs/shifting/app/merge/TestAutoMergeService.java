@@ -226,6 +226,17 @@ class TestAutoMergeService
     }
 
     @Test
+    void aRuleEndsOnAPullRequestSomebodyElseOpened()
+    {
+        PullRequestRead route = ruleReady(HEAD);
+        when(route.login()).thenReturn("helper");
+
+        assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).outcome()).contains(AutoMerge.Outcome.CANCELLED);
+
+        verify(pullRequests, never()).mergePullRequest(eq(route), anyLong(), anyString(), anyString());
+    }
+
+    @Test
     void aRuleDoesNotClaimAMergeAlreadyCompletedBySomeoneElse()
     {
         PullRequestRead route = ruleReady(HEAD);

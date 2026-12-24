@@ -212,6 +212,19 @@ describe('The whole queue', () => {
     expect(keys(sourcesOf(queue[0]))).toEqual(['wait:pr:owner/repo#34', 'wait:task:dev', 'first']);
   });
 
+  it('joins a rule’s result to its pull request outside every workspace, and opens it without one', () => {
+    const request = ask(34, 'work', 'merge', null);
+    const outside = { ...request, item: { ...request.item, workspaceId: null, target: { ...request.item.target, workspaceId: null, id: '77' } } };
+    const run: AgentRuleRunDto = { subject: 'owner/repo#34', title: 'Change 34', occurredAt: '2026-11-24T08:00:00Z', verdict: 'PENDING', suggestion: false, skipped: null,
+      authorization: { ruleId: 'merge', ruleName: 'Merge when ready', ruleVersion: 3 }, outcome: 'FAILED' };
+    const failed = result('failed', 1, 'next', { kind: 'FAILURE', taskId: 'rule:merge', workspaceId: 'account-0-77', pullRequest: 'Owner/Repo#34', ruleRun: run });
+    const queue = upFrontQueue([failed], [outside]);
+    expect(queue).toHaveLength(1);
+    expect(keys(sourcesOf(queue[0]))).toEqual(expect.arrayContaining(['wait:pr:owner/repo#34', 'failed']));
+    expect(workKey(queue[0])).toBe('pr:account-0-77:owner/repo#34');
+    expect(sourcesOf(queue[0]).map(source => source.event?.workspaceId)).toEqual([null, null]);
+  });
+
   it('shows a single agent reply when the thread has the same turn, without dropping a repeat later', () => {
     const turn = { id: 'finished:one', at: '2026-11-24T10:00:00Z', label: 'Dev agent', text: 'Fixed.' };
     const copy = { ...turn, id: 'talk:one', label: 'Dev agent · Private reply' };

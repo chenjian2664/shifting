@@ -433,6 +433,29 @@ class TestCompanionHomeReader
     }
 
     @Test
+    void aRulesMergeWhereNobodyWatchesLinksToItsPage()
+    {
+        AppNotice merged = new AppNotice("rule-action:merge:pr:58:ready:head:MERGED", AppNotice.Kind.TURN_FINISHED, "rule:merge", "account-0-58", Optional.empty(),
+                Optional.empty(), "Fix recovery", Optional.of("owner/repo#58"), Optional.of("Fix recovery"), Optional.empty(), Optional.empty(), "Pull request merged",
+                "owner/repo", "Rules", Optional.empty(), NOW.minusSeconds(60), Optional.empty());
+        when(notices.alerts()).thenReturn(ImmutableList.of(merged));
+        PullRequest row = stored(58, false, "clean");
+        when(pullRequests.findIdByRepoAndNumber("owner/repo", 58)).thenReturn(Optional.of(row.id()));
+        when(pullRequests.findById(row.id())).thenReturn(Optional.of(row));
+        host(1, HostingProvider.GITHUB, "https://github.com");
+        row(row.id(), 70, 58, 1, "owner/repo");
+
+        assertThat(reader.home().cards()).singleElement().satisfies(card -> {
+            assertThat(card.verdict()).isEqualTo("Pull request merged");
+            assertThat(card.links()).singleElement().satisfies(link -> {
+                assertThat(link.ref()).isEqualTo("owner/repo#58");
+                assertThat(link.workspaceId()).isEmpty();
+                assertThat(link.url()).contains("https://github.com/owner/repo/pull/58");
+            });
+        });
+    }
+
+    @Test
     void aNoticeHeldOnTheMacStaysOffThePhone()
     {
         when(notices.alerts()).thenReturn(ImmutableList.of(finished(FIRST, FIRST, NOW.minusSeconds(120)), finished(SECOND, SECOND, NOW.minusSeconds(60))));

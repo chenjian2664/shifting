@@ -230,6 +230,19 @@ class TestPullDecisions
     }
 
     @Test
+    void aRulesResultJoinsItsPullRequestsRowOutsideEveryWorkspace()
+    {
+        AppNotice failed = new AppNotice("rule-action:merge:pr:41:ready:head:FAILED", AppNotice.Kind.FAILURE, "rule:merge", "account-0-41", Optional.empty(), Optional.empty(),
+                "Route reads", Optional.of("owner/repo#41"), Optional.empty(), Optional.empty(), Optional.empty(), "The automatic action could not finish", "owner/repo", "Rules",
+                Optional.empty(), NOW, Optional.empty());
+
+        PullDecision decision = decide(view(own(Optional.empty(), "merge", NOW.minusSeconds(60))), ImmutableList.of(failed), ImmutableList.of());
+
+        assertThat(decision.lead()).contains(failed.id());
+        assertThat(decision.covered()).containsExactly(OWN);
+    }
+
+    @Test
     void oneDismissClearsWhatTheCardStoodFor()
     {
         AppNotice stopped = notice("failed:turn", AppNotice.Kind.FAILURE, DEV, NOW.minusSeconds(60));
@@ -351,8 +364,13 @@ class TestPullDecisions
     /** The user's own pull request #41, where riley left a review. */
     private static AgendaView.Waiting own(String action, Instant at, String... also)
     {
-        AgendaView.Item item = new AgendaView.Item(REF, "asked", action, "Route reads", "riley left review feedback", Optional.of(at), Optional.of("ws1"),
-                AgendaTarget.pull(41, "owner/repo", 41, Optional.of("ws1")), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), "open", false,
+        return own(Optional.of("ws1"), action, at, also);
+    }
+
+    private static AgendaView.Waiting own(Optional<String> workspaceId, String action, Instant at, String... also)
+    {
+        AgendaView.Item item = new AgendaView.Item(REF, "asked", action, "Route reads", "riley left review feedback", Optional.of(at), workspaceId,
+                AgendaTarget.pull(41, "owner/repo", 41, workspaceId), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), "open", false,
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of("riley"));
         return new AgendaView.Waiting("work", item, Optional.empty(), true, false, ImmutableList.copyOf(also), false);
     }

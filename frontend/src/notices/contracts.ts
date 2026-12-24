@@ -38,6 +38,8 @@ export type AppNotice = {
   /** What a turn's question was asked on: the read an answer names, and whether it is being checked again since its pull request moved. */
   check?: { read: string; running: boolean } | null;
 };
+/** The workspace a card's pull request opens through; outside every workspace its `workspaceId` is the scope the queue knows it by, `account-0-<row>`. */
+export const noticeWorkspace = ({ workspaceId }: Pick<AppNotice, 'workspaceId'>): string | null => workspaceId.startsWith('account-') ? null : workspaceId;
 /** Latest review run counts; `update` marks a run that covers only changes since the prior review. */
 export type NoticeChanges = { update: boolean; commits: number; files: number; additions: number; deletions: number };
 export type NoticeSnapshot = { notices: AppNotice[]; popupIds: string[]; viewedIds: string[]; active: boolean; maxHeight: number };

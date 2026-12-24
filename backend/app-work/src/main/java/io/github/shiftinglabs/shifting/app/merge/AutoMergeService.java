@@ -358,7 +358,10 @@ public class AutoMergeService
             store.save(observed);
             return observed;
         }
-        if (!fresh.author().equalsIgnoreCase(route.login()) || !"open".equalsIgnoreCase(fresh.state()) || fresh.draft()
+        if (!fresh.author().equalsIgnoreCase(route.login())) {
+            return pending.ended(AutoMerge.Outcome.CANCELLED, "The pull request is somebody else's");
+        }
+        if (!"open".equalsIgnoreCase(fresh.state()) || fresh.draft()
                 || fresh.ciStatus() != PullRequestDetail.CiStatus.PASSING || !fresh.viewerCanWrite() || !approvedHead(detail.orElseThrow(), expectedHead)) {
             return pending;
         }

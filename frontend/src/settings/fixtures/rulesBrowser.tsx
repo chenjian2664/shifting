@@ -362,8 +362,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const scope = view.dialog()?.querySelector('[aria-label="Authorization scope"]')?.textContent ?? '';
     assert(scope.includes('Notes (not enforced)Only on Fridays.') && scope.includes('Conditions written in notes are not enforced.'),
       'Activation says the prose timing condition is not executable policy');
+    assert(scope.includes('Works where you have write access, also in repositories you do not watch.'), `Activating a merge says where it acts: ${scope}`);
     await view.click('Cancel');
-  }, [{ ...saved('rule-5', RULE), rule: { ...read(RULE), event: 'PULL_REQUEST_READY', action: 'MERGE', agreement: 'MERGED', body: 'Only on Fridays.' } }]);
+    await view.pick('Merge my own lines level', 'Act');
+    assert(!(view.dialog()?.textContent ?? '').includes('repositories you do not watch'), 'A rule on your own lines needs a watched repository, so it promises nothing else');
+    await view.click('Cancel');
+  }, [{ ...saved('rule-5', RULE), rule: { ...read(RULE), event: 'PULL_REQUEST_READY', action: 'MERGE', agreement: 'MERGED', body: 'Only on Fridays.' } },
+    { ...saved('rule-6', RULE), rule: { ...read(RULE), name: 'Merge my own lines', event: 'PULL_REQUEST_READY', action: 'MERGE', agreement: 'MERGED', ownedLines: true } }]);
 
   await check('lists the built-in rules first, each with a drop-down that turns it off and on again', async view => {
     const rows = view.builtIns();
@@ -398,8 +403,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.click('Cancel');
     await view.pick('Rerun failed checks level', 'Act');
     const reruns = view.dialog()?.querySelector('[aria-label="Authorization scope"]')?.textContent ?? '';
-    assert(reruns.includes('Authorizes: Reruns the failed checks, once for each push') && reruns.includes('leaves a failure your change caused to you'),
-      `Activating the rerun says how often, and what still comes to you: ${reruns}`);
+    assert(reruns.includes('Authorizes: Reruns the failed checks, once for each push') && reruns.includes('leaves a failure your change caused to you')
+      && reruns.includes('also in repositories you do not watch'), `Activating the rerun says how often, what still comes to you, and where: ${reruns}`);
     await view.click('Cancel');
     await view.pick('Check finished tasks level', 'Act');
     const checks = view.dialog()?.querySelector('[aria-label="Authorization scope"]')?.textContent ?? '';

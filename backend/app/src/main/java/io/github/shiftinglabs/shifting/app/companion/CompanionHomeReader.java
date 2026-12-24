@@ -392,7 +392,7 @@ public class CompanionHomeReader
             Optional<PullDecisions.PullDecision> leads = pulls.stream().filter(decision -> decision.lead().filter(notice.id()::equals).isPresent()).findFirst();
             card(notice, leads.flatMap(PullDecisions.PullDecision::also)).filter(card -> !hidden.contains(card.id())).ifPresent(card -> {
                 keys.put(card.id(), notice.id());
-                cards.add(linked(card, links(Optional.of(notice.taskId()), notice.pullRequest(), notice.workItemId(), Optional.of(notice.workspaceId()), card.subject())));
+                cards.add(linked(card, links(Optional.of(notice.taskId()), notice.pullRequest(), notice.workItemId(), notice.workspace(), card.subject())));
                 if (card.kind().equals("stuck")) {
                     stuckShown.add(notice.taskId());
                 }
@@ -1744,7 +1744,8 @@ public class CompanionHomeReader
         List<Subject> links = new ArrayList<>();
         Optional<String> task = taskId.flatMap(CompanionHomeReader::taskId).map(TaskId::toString);
         task.flatMap(id -> tasks.find(TaskId.valueOf(id))).ifPresent(found -> links.add(taskSubject(found, found.state().name().equals("FAILED") ? "failed" : "running")));
-        pullRequest.flatMap(CompanionHomeReader::numbered).ifPresent(ref -> links.add(pull(ref.repo(), ref.number(), workspaceId)));
+        pullRequest.flatMap(CompanionHomeReader::numbered).ifPresent(ref -> links.add(pull(ref.repo(), ref.number(), workspaceId,
+                workspaceId.isPresent() ? Optional.empty() : stored(ref.repo(), ref.number()).map(PullRequest::id))));
         task.flatMap(issueTasks::findByTaskId).ifPresent(link -> links.add(issue("open", link.source().repo(), link.source().number(), title(link.source().title()),
                 Optional.empty(), Optional.of(link.workspaceId()))));
         task.flatMap(jiraTasks::findByTaskId).ifPresent(link -> links.add(new Subject("jira", "open", text(link.source().key(), 512), title(link.source().title()),

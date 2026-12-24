@@ -85,6 +85,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
@@ -294,9 +295,8 @@ class TestAppNoticeService
     {
         Workspace workspace = mock(Workspace.class, withSettings().mockMaker(INLINE));
         when(workspace.id()).thenReturn("workspace");
-        when(workspace.server()).thenReturn(HostingServer.GITHUB_COM);
-        when(workspace.monitoredRepository()).thenReturn(RepoRef.of("owner", "repo"));
-        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
+        when(pullRequests.findHostingIdentity(58L)).thenReturn(Optional.of(new HostingPullRequest(58, 70, 58)));
+        when(workspaces.findByHostingRepositoryId(70)).thenReturn(Optional.of(workspace));
         when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "open")));
         RuleRun run = RuleRun.automatic(new RuleAuthorization("rule-merge", "Merge approved green PRs", 4), "pr:58:ready:head", "owner/repo#58", "Fix recovery", NOW)
                 .finished(outcome);
@@ -317,13 +317,24 @@ class TestAppNoticeService
     }
 
     @Test
+    void aMergeInARepositoryNobodyWatchesIsToldWithItsPullRequestAndNoWorkspace()
+    {
+        when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "merged")));
+        ruleRuns.save(RuleRun.automatic(new RuleAuthorization("rule-merge", "Merge approved green PRs", 4), "pr:58:ready:head", "owner/repo#58", "Fix recovery", NOW)
+                .finished(RuleRun.Outcome.MERGED));
+
+        assertThat(service.alerts()).singleElement().satisfies(notice -> {
+            assertThat(notice.message()).isEqualTo("Pull request merged");
+            assertThat(notice.pullRequest()).contains("owner/repo#58");
+            assertThat(notice.workspace()).isEmpty();
+            // The scope the queue and its history know the pull request by.
+            assertThat(notice.workspaceId()).isEqualTo("account-0-58");
+        });
+    }
+
+    @Test
     void anUnknownPrivateReviewWithoutATaskStillLeavesAnActionableReceipt()
     {
-        Workspace workspace = mock(Workspace.class, withSettings().mockMaker(INLINE));
-        when(workspace.id()).thenReturn("workspace");
-        when(workspace.server()).thenReturn(HostingServer.GITHUB_COM);
-        when(workspace.monitoredRepository()).thenReturn(RepoRef.of("owner", "repo"));
-        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
         when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "open")));
         RuleRun run = RuleRun.automatic(new RuleAuthorization("rule-review", "Review changes to my lines", 2), "pr:58:head:abc", "owner/repo#58", "Fix recovery", NOW)
                 .skip("Stopped before the review could be linked; inspect existing work before retrying").finished(RuleRun.Outcome.UNKNOWN);
@@ -341,11 +352,6 @@ class TestAppNoticeService
     @Test
     void anOldPendingRuleFailureStillAlertsWhenItHasLeftTheRecentHistoryWindow()
     {
-        Workspace workspace = mock(Workspace.class, withSettings().mockMaker(INLINE));
-        when(workspace.id()).thenReturn("workspace");
-        when(workspace.server()).thenReturn(HostingServer.GITHUB_COM);
-        when(workspace.monitoredRepository()).thenReturn(RepoRef.of("owner", "repo"));
-        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
         when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "open")));
         RuleRun pending = RuleRun.automatic(new RuleAuthorization("rule-review", "Review changes to my lines", 2), "pr:58:head:old", "owner/repo#58", "Fix recovery",
                 NOW.minus(Duration.ofDays(90))).skip("Inspect the interrupted review before retrying").finished(RuleRun.Outcome.UNKNOWN);

@@ -19,7 +19,7 @@ import { renderMarkdown } from '../agents/markdown';
 import { AnswerField, Delivered, FailedChecks, MergeFacts, RepoName, type DecisionAsk } from '../home/HomeCard';
 import { ItemFacts } from '../home/RefChips';
 import { requestTaskFix } from '../agents/taskFix';
-import { RULE_RESULT_NOTICE, noticeLabel, toldFinish, type AppNotice } from '../notices/contracts';
+import { RULE_RESULT_NOTICE, noticeLabel, noticeWorkspace, toldFinish, type AppNotice } from '../notices/contracts';
 import { PullRequestWorkspaceProvider, routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
 import { ReviewDialog } from '../pulls/PullsScreen';
 import { PendingReviewCards } from '../pulls/PullChanges';
@@ -87,7 +87,7 @@ const sentence = (text: string): string => /[.!?…]$/.test(text) ? text : `${te
 
 const pullTarget = (notice: AppNotice): AgendaTargetDto | null => {
   const pull = pullOf(notice);
-  return pull === null ? null : { kind: 'PULL', repo: pull.repo, number: pull.number, workspaceId: notice.workspaceId, id: null, connectionId: null, cloudId: null };
+  return pull === null ? null : { kind: 'PULL', repo: pull.repo, number: pull.number, workspaceId: noticeWorkspace(notice), id: null, connectionId: null, cloudId: null };
 };
 
 /** A pull request's name as a card's source and receipts say it. */

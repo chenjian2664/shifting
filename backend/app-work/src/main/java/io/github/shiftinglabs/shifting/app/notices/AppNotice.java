@@ -25,6 +25,7 @@ import java.util.Optional;
 /**
  * A short projection of task facts. The source owns resolution; notices own no durable lifecycle.
  *
+ * @param workspaceId the workspace it belongs to, or the {@link #outside} of a pull request in none
  * @param branch the reviewed pull request's head, or the development task's own branch
  * @param workItemId the Epic work a {@link Kind#NEXT_WORK} notice suggests starting next
  * @param expiresAt when the agent stops waiting for a pending approval or question card
@@ -54,6 +55,8 @@ public record AppNotice(
         Optional<AssistantReport> report,
         Optional<Check> check)
 {
+    private static final String OUTSIDE = "account-0-";
+
     public AppNotice(String id, Kind kind, String taskId, String workspaceId, Optional<String> turnId, Optional<String> reviewId, String title,
             Optional<String> pullRequest, Optional<String> pullRequestTitle, Optional<String> branch, Optional<Changes> changes, String message,
             String repository, String laneId, Optional<String> workItemId, Instant occurredAt, Optional<Instant> expiresAt, Optional<RuleRun> ruleRun)
@@ -68,6 +71,18 @@ public record AppNotice(
     {
         this(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, message, repository, laneId, workItemId,
                 occurredAt, expiresAt, Optional.empty());
+    }
+
+    /** The workspace its pull request opens through; empty for one outside every workspace, which {@link #outside} names instead. */
+    public Optional<String> workspace()
+    {
+        return Optional.of(workspaceId).filter(id -> !id.startsWith(OUTSIDE));
+    }
+
+    /** What a card about a pull request outside every workspace names as its workspace: the scope the queue and its history know it by. */
+    static String outside(long prId)
+    {
+        return OUTSIDE + prId;
     }
 
     public String summaryLine()

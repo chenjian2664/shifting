@@ -353,9 +353,9 @@ public class RuleObserver
             case PULL_REQUEST_MERGED -> candidates.get().stream().filter(pr -> pr.mergedAt() != null && pr.mine(viewer))
                     .map(pr -> pullRequest(pr, "merged", pr.mergedAt())).collect(toImmutableList());
             case ISSUE_ASSIGNED -> started(event, viewer, () -> Stream.concat(assignedIssues(viewer.orElseThrow(), now), assignedTickets(now)));
-            // Ready as the merge reads it: green, and approved on its current head with no change asked for.
-            case PULL_REQUEST_READY -> open.get().filter(pr -> !pr.draft() && pr.ciStatus() == PullRequestDetail.CiStatus.PASSING && pr.mine(viewers.apply(pr)))
-                    .flatMap(pr -> details.find(pr.id()).stream().filter(detail -> detail.raw().headSha() != null)
+            // Ready as the merge reads it: yours wherever you may merge, watched or not, green, and approved on its current head with no change asked for.
+            case PULL_REQUEST_READY -> open.get().filter(pr -> !pr.draft() && pr.ciStatus() == PullRequestDetail.CiStatus.PASSING && pr.mine(viewers.apply(pr).or(() -> viewer)))
+                    .flatMap(pr -> details.find(pr.id()).stream().filter(detail -> detail.viewerCanWrite() && detail.raw().headSha() != null)
                             .filter(detail -> AutoMergeService.approvedHead(detail, detail.raw().headSha()))
                             .map(detail -> pullRequest(pr, "ready:" + detail.raw().headSha(), now))).collect(toImmutableList());
             // Yours in a watched repository, whose task can take the fix; known by the head and the chore, so a push that fails again is another.
@@ -491,9 +491,8 @@ public class RuleObserver
 
     private Optional<String> viewer(Happened event, Function<PullRequest, Optional<String>> viewers)
     {
-        return event.pullRequestId().isPresent()
-                ? pullRequests.findById(event.pullRequestId().getAsLong()).flatMap(viewers)
-                : credentials.cachedLogin();
+        return (event.pullRequestId().isPresent() ? pullRequests.findById(event.pullRequestId().getAsLong()).flatMap(viewers) : Optional.<String>empty())
+                .or(credentials::cachedLogin);
     }
 
     /** Who the user is on a pull request, by the workspace that watches it. One check asks for every open one, so it reads each workspace once. */
@@ -542,10 +541,10 @@ public class RuleObserver
         try {
             PullRequest pr = pullRequests.findById(event.pullRequestId().orElseThrow()).orElseThrow();
             Optional<Workspace> workspace = workspaces.findAll().stream().filter(each -> RuleWork.watchedWorkspace(pr, each)).findFirst();
-            if (workspace.isEmpty()) {
+            if (workspace.isEmpty() && !RuleWork.anywhere(rule.rule())) {
                 return false;
             }
-            var route = reads.prepareRead(workspace.orElseThrow().id(), pr.repo(), pr.number());
+            var route = reads.attentionRead(pr);
             PullRequestDetail detail = reads.refreshForAction(route);
             List<DiffFile> files = reads.getValidatedPullRequestDiffFiles(route, detail.headSha());
             List<PathMatcher> globs = rule.rule().paths().stream().map(glob -> FileSystems.getDefault().getPathMatcher("glob:" + glob)).collect(toImmutableList());

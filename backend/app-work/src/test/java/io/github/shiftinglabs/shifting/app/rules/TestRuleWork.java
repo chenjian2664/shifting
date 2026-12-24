@@ -408,7 +408,7 @@ class TestRuleWork
         prepareRepository();
         PullRequestRead route = mock(PullRequestRead.class, withSettings().mockMaker(MockMakers.INLINE));
         when(route.login()).thenReturn("viewer");
-        when(reads.prepareRead("ws1", "acme/warehouse", 21)).thenReturn(route);
+        when(reads.attentionRead(pullRequest())).thenReturn(route);
         PullRequestDetail fresh = mock(PullRequestDetail.class, withSettings().mockMaker(MockMakers.INLINE));
         when(fresh.repo()).thenReturn("acme/warehouse");
         when(fresh.author()).thenReturn("viewer");
@@ -424,6 +424,9 @@ class TestRuleWork
             assertThat(matches.test(fresh)).isFalse();
             when(lineOwnership.touches(workspace(), route, "head-1", "main", ImmutableList.of(storage))).thenReturn(true);
             assertThat(matches.test(fresh)).isTrue();
+            // Whose lines they are cannot be told once the repository is not watched.
+            when(workspaces.findAll()).thenReturn(ImmutableList.of());
+            assertThat(matches.test(fresh)).isFalse();
             when(fresh.labels()).thenReturn(ImmutableList.of());
             assertThat(matches.test(fresh)).isFalse();
             assertThat(invocation.<BooleanSupplier>getArgument(5).getAsBoolean()).isTrue();
@@ -433,7 +436,7 @@ class TestRuleWork
         work.start(merge, automatic);
 
         assertThat(runs.findByRule("rule-1")).containsExactly(automatic.started("pr:21").finished(RuleRun.Outcome.WAITING));
-        verify(reads, times(3)).getValidatedPullRequestDiffFiles(route, "head-1");
+        verify(reads, times(4)).getValidatedPullRequestDiffFiles(route, "head-1");
     }
 
     @Test
@@ -459,9 +462,10 @@ class TestRuleWork
     }
 
     @Test
-    void aMergeOrChoreOutsideEveryWatchedRepositoryCannotStart()
+    void aChoreNeedsAWatchedRepositoryAndAMergeOnlyToTellWhoseLinesItChanges()
     {
         AgentRuleView merge = view("rule-1", MERGE_RULE);
+        AgentRuleView ownLines = view("rule-1", MERGE_RULE.replace("does: merge", "owned-lines: true\ndoes: merge"));
         AgentRuleView fix = view("rule-1", FIX_RULE);
         RuleRun ready = automatic("pr:21:rule:1:ready:head-1");
         RuleRun chore = automatic("pr:21:rule:1:chore:failing:0");
@@ -469,27 +473,43 @@ class TestRuleWork
 
         prepareRepository();
         assertThat(work.cannotStart(merge, ready)).isEmpty();
+        assertThat(work.cannotStart(ownLines, ready)).isEmpty();
         assertThat(work.cannotStart(fix, chore)).isEmpty();
 
         when(workspaces.findAll()).thenReturn(ImmutableList.of());
-        assertThat(work.cannotStart(merge, ready)).contains("Not in a watched repository");
+        assertThat(work.cannotStart(merge, ready)).isEmpty();
+        assertThat(work.cannotStart(ownLines, ready)).contains("Not in a watched repository");
         assertThat(work.cannotStart(fix, chore)).contains("Not in a watched repository");
     }
 
     @Test
-    void aSavedMergeThatWasNeverSentEndsWhenItsRepositoryIsNotWatched()
+    void aMergeInARepositoryNobodyWatchesGoesTheWayTheQueueOpensIt()
     {
-        RuleRun unknown = automatic("pr:21:rule:1:ready:head-1").started("pr:21").finished(RuleRun.Outcome.UNKNOWN);
+        RuleRun automatic = automatic("pr:21:rule:1:ready:head-1");
         prepareRepository();
         when(workspaces.findAll()).thenReturn(ImmutableList.of());
+        PullRequestRead route = mock(PullRequestRead.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(reads.attentionRead(pullRequest())).thenReturn(route);
+        when(merges.mergeAuthorized(eq(route), eq(pullRequest()), eq("head-1"), eq("rule-1:" + automatic.key()), any(), any()))
+                .thenReturn(AutoMerge.waiting("pr:21", "head-1", "Checking").ended(AutoMerge.Outcome.MERGED, "Merged"));
+
+        work.start(view("rule-1", MERGE_RULE), automatic);
+
+        assertThat(runs.findByRule("rule-1")).containsExactly(automatic.started("pr:21").finished(RuleRun.Outcome.MERGED));
+    }
+
+    @Test
+    void aSavedMergeWhosePullRequestIsGoneEndsUnlessItWasSent()
+    {
+        RuleRun unknown = automatic("pr:21:rule:1:ready:head-1").started("pr:21").finished(RuleRun.Outcome.UNKNOWN);
 
         work.reconcileMerge(unknown);
 
-        assertThat(runs.findByRule("rule-1")).containsExactly(unknown.skip("Not in a watched repository").finished(RuleRun.Outcome.CANCELLED));
+        assertThat(runs.findByRule("rule-1")).containsExactly(unknown.skip("The pull request is gone").finished(RuleRun.Outcome.CANCELLED));
         assertThat(runs.pendingAutomatic()).isEmpty();
         verify(merges, never()).mergeAuthorized(any(), any(), any(), any(), any(), any());
 
-        // One that was sent while the repository was watched still owes its result.
+        // One that was sent still owes its result.
         when(merges.sent(21, "rule-1:" + unknown.key())).thenReturn(true);
         work.reconcileMerge(unknown);
         assertThat(runs.pendingAutomatic()).containsExactly(unknown);

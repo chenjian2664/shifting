@@ -39,7 +39,7 @@ import { ThinComposer } from '../Composer';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { plainLine, renderMarkdown } from '../agents/markdown';
 import { pollVisible } from '../ide/pollVisible';
-import { APPROVAL_NOTICE, ARTIFACT_NOTICE, DECIDE_NOTICE, NOTICE_ACTIONS, REPLIES_NOTICE, RULE_NOTICE, noticeLabel, type AppNotice } from '../notices/contracts';
+import { APPROVAL_NOTICE, ARTIFACT_NOTICE, DECIDE_NOTICE, NOTICE_ACTIONS, REPLIES_NOTICE, RULE_NOTICE, noticeLabel, noticeWorkspace, type AppNotice } from '../notices/contracts';
 import { errorMessage } from '../errorMessage';
 import { StoredPullRequestIcon } from '../pulls/PullRequestStateIcon';
 import { effortLabel, laneLabel } from '../settings/model';
@@ -110,7 +110,7 @@ export function SubjectIcon({ subject }: { subject: Subject }) {
 export function NoticeSubject({ notice }: { notice: AppNotice }) {
   const pull = pullOf(notice);
   return <SubjectIcon subject={pull === null ? { kind: notice.reviewId === null ? 'TASK' : 'REVIEW', workspaceId: notice.workspaceId, repo: null, number: null }
-    : { kind: 'PULL', workspaceId: notice.workspaceId, ...pull }} />;
+    : { kind: 'PULL', workspaceId: noticeWorkspace(notice), ...pull }} />;
 }
 
 /** The agent a task's card names: the reviewer of a review, else the dev agent. */

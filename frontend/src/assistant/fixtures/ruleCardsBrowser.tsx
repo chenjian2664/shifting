@@ -106,7 +106,11 @@ function render(notice: AppNotice, result = false) {
   let reviewed = 0;
   let cleared = 0;
   const links = {
-    show: (target: { kind: string; number: number | null }) => { assert(target.kind === 'PULL' && target.number === 4530, 'Open resolves the pull request rather than a synthetic task'); opened++; },
+    show: (target: { kind: string; number: number | null; workspaceId: string | null }) => {
+      assert(target.kind === 'PULL' && target.number === 4530, 'Open resolves the pull request rather than a synthetic task');
+      assert(!notice.workspaceId.startsWith('account-') || target.workspaceId === null, 'A pull request outside every workspace opens without one');
+      opened++;
+    },
     openNotice: () => { reviewed++; },
     openUrl: () => {},
   };
@@ -510,6 +514,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(card.opened() === 1, 'Open uses the pull request');
       }
       finally { card.dispose(); }
+      const outside = render({ ...notice, workspaceId: 'account-0-77' }, true);
+      try {
+        button('Open PR', outside.host).click();
+        await settle();
+        assert(outside.opened() === 1, 'A result in a repository nobody watches opens its pull request too');
+      }
+      finally { outside.dispose(); }
       const run = notice.ruleRun;
       if (run == null) throw new Error('The result needs its rule run');
       const uncertain = render({ ...notice, kind: 'FAILURE', ruleRun: { ...run, outcome: 'UNKNOWN' } }, true);

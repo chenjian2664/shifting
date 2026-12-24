@@ -743,6 +743,12 @@ public class PullRequestService
         }));
     }
 
+    /** One row the way {@link #attentionRoutes} opens it, so its repository need not be watched. */
+    public PullRequestRead attentionRead(PullRequest row)
+    {
+        return prepareRead(attentionRoutes(ImmutableList.of(row)).get(row.id()), row.repo(), row.number());
+    }
+
     /** A separate slow pass warms the newest configured number of PRs in each repository. */
     public void warmRecentDetails(int limit)
     {

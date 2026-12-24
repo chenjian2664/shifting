@@ -110,6 +110,7 @@ public class RuleWork
     // Times one rule sends a task back before what still fails is left to the user, so a rule the work cannot meet does not loop.
     static final int CHECK_ROUNDS = 2;
     private static final String NOT_WATCHED = "Not in a watched repository";
+    private static final String GONE = "The pull request is gone";
 
     private final AgentReviewService reviewer;
     private final AgentReviewStore reviews;
@@ -293,7 +294,8 @@ public class RuleWork
 
     /**
      * Why the run's work cannot start, as far as stored data tells before trying, so a run that cannot start never takes one of the day's
-     * suggestions: a review, a merge and a chore need a pull request in a watched repository, and a review one that has no review open yet.
+     * suggestions: a review and a chore need a pull request in a watched repository, and a review one that has no review open yet. A merge
+     * only needs one to tell whose lines it changes.
      */
     public Optional<String> cannotStart(AgentRuleView rule, RuleRun run)
     {
@@ -302,16 +304,22 @@ public class RuleWork
             return Optional.empty();
         }
         Optional<PullRequest> pr = pullRequests.findById(pullRequestId(run));
-        if (action == RuleDefinition.Action.REVIEW && pr.isPresent()) {
+        if (pr.isEmpty()) {
+            return Optional.of(GONE);
+        }
+        if (action == RuleDefinition.Action.REVIEW) {
             return reviewBlocked(rule, run, reviewTarget(pr.orElseThrow()));
         }
-        return pr.flatMap(this::watched).isPresent() ? Optional.empty() : Optional.of(outOfReach(pr));
+        return anywhere(rule.rule()) || watched(pr.orElseThrow()).isPresent() ? Optional.empty() : Optional.of(NOT_WATCHED);
     }
 
-    /** Why a pull request with no watched workspace cannot be worked on. */
-    private static String outOfReach(Optional<PullRequest> pr)
+    /**
+     * Whether the rule works in repositories nobody watches too: a merge and a rerun only ask the host. Whose lines a change touches is
+     * read from the watched repository's clone, so a rule that asks for it does not.
+     */
+    static boolean anywhere(RuleDefinition rule)
     {
-        return pr.isEmpty() ? "The pull request is gone" : NOT_WATCHED;
+        return (rule.action() == RuleDefinition.Action.MERGE || rule.action() == RuleDefinition.Action.RERUN) && !rule.ownedLines();
     }
 
     private Optional<String> reviewBlocked(AgentRuleView rule, RuleRun run, Optional<ReviewTarget> target)
@@ -338,18 +346,16 @@ public class RuleWork
     private RuleRun merge(RuleRun run, Optional<RuleDefinition> definition, BooleanSupplier authorized)
     {
         checkState(run.authorization().isPresent(), "Activate the merge rule first");
+        String action = run.ruleId() + ":" + run.key();
         Optional<PullRequest> request = pullRequests.findById(pullRequestId(run));
-        Optional<Workspace> watching = request.flatMap(this::watched);
-        if (watching.isEmpty()) {
-            // Nothing can be sent without a workspace. A merge sent while the repository was watched stays open until it is watched again.
-            return merges.sent(pullRequestId(run), run.ruleId() + ":" + run.key()) ? run : run.skip(outOfReach(request)).finished(CANCELLED);
+        if (request.isEmpty()) {
+            return merges.sent(pullRequestId(run), action) ? run : run.skip(GONE).finished(CANCELLED);
         }
         PullRequest pr = request.orElseThrow();
-        Workspace workspace = watching.orElseThrow();
-        var route = reads.prepareRead(workspace.id(), pr.repo(), pr.number());
+        PullRequestRead route = reads.attentionRead(pr);
         String head = run.key().substring(run.key().lastIndexOf(':') + 1);
-        AutoMerge result = merges.mergeAuthorized(route, pr, head, run.ruleId() + ":" + run.key(),
-                fresh -> definition.filter(rule -> matches(rule, fresh, route.login()) && touches(rule, workspace, route, fresh)).isPresent(), authorized);
+        AutoMerge result = merges.mergeAuthorized(route, pr, head, action,
+                fresh -> definition.filter(rule -> matches(rule, fresh, route.login()) && touches(rule, pr, route, fresh)).isPresent(), authorized);
         return run.started("pr:" + pr.id()).finished(result.outcome().map(merge -> RuleRun.Outcome.valueOf(merge.name())).orElse(WAITING));
     }
 
@@ -361,7 +367,7 @@ public class RuleWork
                         .anyMatch(author -> fresh.author() != null && fresh.author().equalsIgnoreCase(author.equals("@me") ? viewer : author)));
     }
 
-    private boolean touches(RuleDefinition rule, Workspace workspace, PullRequestRead route, PullRequestDetail fresh)
+    private boolean touches(RuleDefinition rule, PullRequest pr, PullRequestRead route, PullRequestDetail fresh)
     {
         if (rule.paths().isEmpty() && !rule.ownedLines()) {
             return true;
@@ -369,7 +375,8 @@ public class RuleWork
         List<PathMatcher> globs = rule.paths().stream().map(glob -> FileSystems.getDefault().getPathMatcher("glob:" + glob)).collect(toImmutableList());
         List<DiffFile> matching = reads.getValidatedPullRequestDiffFiles(route, fresh.headSha()).stream()
                 .filter(file -> globs.isEmpty() || globs.stream().anyMatch(glob -> glob.matches(Path.of(file.filename())))).collect(toImmutableList());
-        return !matching.isEmpty() && (!rule.ownedLines() || lineOwnership.touches(workspace, route, fresh.headSha(), fresh.baseRef(), matching));
+        return !matching.isEmpty() && (!rule.ownedLines()
+                || watched(pr).filter(workspace -> lineOwnership.touches(workspace, route, fresh.headSha(), fresh.baseRef(), matching)).isPresent());
     }
 
     /** The run as the user's handling of its work leaves it: decided, set aside with a reason, or unchanged while it waits. */
@@ -451,7 +458,7 @@ public class RuleWork
         return workspaces.findAll().stream().filter(each -> watchedWorkspace(pr, each)).findFirst();
     }
 
-    public static boolean watchedWorkspace(PullRequest pr, Workspace workspace)
+    static boolean watchedWorkspace(PullRequest pr, Workspace workspace)
     {
         if (!workspace.monitoredRepository().fullName().equalsIgnoreCase(pr.repo()) || pr.htmlUrl() == null) {
             return false;

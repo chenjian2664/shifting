@@ -468,8 +468,9 @@ function ActivateRule({ rule, onActivate, onCancel }: { rule: AgentRuleDto; onAc
       {rule.rule.action === 'FIX' && <div>Rechecks the chore before sending it. The task still asks before it pushes, unless Decide for me allows pushes.</div>}
       {rule.rule.action === 'CHECK' && <div>Writes the task’s brief by your pull request rules and sends back the rules it breaks, twice at most for each task.
         The task still asks before it pushes, unless Decide for me allows pushes.</div>}
-      {rule.rule.action === 'RERUN' && <div>Reads the failed logs first, and leaves a failure your change caused to you. It works where you have write access,
-        also in repositories you do not watch.</div>}
+      {rule.rule.action === 'RERUN' && <div>Reads the failed logs first, and leaves a failure your change caused to you.</div>}
+      {(rule.rule.action === 'MERGE' || rule.rule.action === 'RERUN') && !rule.rule.ownedLines
+        && <div>Works where you have write access, also in repositories you do not watch.</div>}
     </div>
     <div className="setw-dialog-hint">Matching actions run without another approval card. Their results include this rule’s name. Set it to Off at any time.</div>
   </Dialog>;

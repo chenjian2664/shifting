@@ -355,7 +355,7 @@ public class PullDecisions
         if (notice.kind() == AppNotice.Kind.NEXT_WORK) {
             return Optional.empty();
         }
-        Optional<String> workspaceId = Optional.of(notice.workspaceId());
+        Optional<String> workspaceId = notice.workspace();
         return notice.pullRequest().flatMap(PullRequestRef::parse).map(ref -> new Pull(workspaceId, ref.repoFullName(), ref.number()))
                 .or(() -> taskId(notice).flatMap(tasks::find).flatMap(ownership::linkedPullRequest).map(pull -> new Pull(workspaceId, pull.repo(), pull.number())));
     }

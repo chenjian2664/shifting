@@ -1879,6 +1879,8 @@ class TestPullRequestService
         when(connections.connections()).thenReturn(ImmutableList.of(connection(new HostingAccount(11, 2, "200", "me"), gitlab, true)));
         when(store.findIdByRepoAndNumber("group/project", 4)).thenReturn(Optional.of(5L));
         PullRequest row = rowWithId(5);
+        when(row.repo()).thenReturn("group/project");
+        when(row.number()).thenReturn(4);
         when(store.findById(5L)).thenReturn(Optional.of(row));
         when(requests.readingAccounts(ImmutableSet.of(5L))).thenReturn(ImmutableMap.of(5L, ImmutableSet.of(11L)));
         when(connections.readSession(11)).thenReturn(gitlabSession);
@@ -1889,6 +1891,7 @@ class TestPullRequestService
 
         assertThat(route.target()).isEqualTo(new HostingTarget(gitlabSession.access(), project));
         assertThat(route.login()).isEqualTo("me");
+        assertThat(service.attentionRead(row)).isEqualTo(route);
         verify(credentialService, never()).captureHostingRead();
     }
 

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { ARTIFACT_NOTICE, DECIDE_NOTICE, RULE_NOTICE, noticeLabel, type AppNotice } from '../notices/contracts';
+import { ARTIFACT_NOTICE, DECIDE_NOTICE, RULE_NOTICE, noticeLabel, noticeWorkspace, type AppNotice } from '../notices/contracts';
 import { standsForPullRequest, type RunningTask } from '../agents/runningTaskModel';
 import type { AgendaTargetDto, DecisionEventDto, EventReadDto, WaitingDto } from '../types';
 import type { WaitingCard } from '../assistant/model';
@@ -51,15 +51,15 @@ function taskNotice(notice: AppNotice): boolean {
 }
 
 export function noticeEvent(notice: AppNotice, links: ReadonlyMap<string, string>): DecisionEventDto | undefined {
-  const { workspaceId, reviewId } = notice;
+  const { workspaceId: scope, reviewId } = notice;
   const taskId = taskNotice(notice) ? notice.taskId : null;
-  const pull = notice.pullRequest ?? (taskId && links.get(taskKey(workspaceId, taskId)));
+  const pull = notice.pullRequest ?? (taskId && links.get(taskKey(scope, taskId)));
   if (!taskId && !(pull && notice.ruleRun != null)) return undefined;
-  const work = pull ? `pr:${workspaceId}:${pull.toLowerCase()}` : `task:${taskId}`;
+  const work = pull ? `pr:${scope}:${pull.toLowerCase()}` : `task:${taskId}`;
   const label = notice.kind === 'QUESTION' ? 'Question' : notice.kind === 'APPROVAL' ? 'Approval requested' : noticeLabel(notice);
   const options = notice.kind === 'QUESTION' ? notice.report?.options ?? [] : [];
   const text = [notice.report?.assessment || notice.message, ...options.map((option, index) => `${index + 1}. ${option}`)].join('\n');
-  return { work, workspaceId, taskId, reviewId, id: notice.id, at: notice.occurredAt, label, title: notice.pullRequestTitle ?? notice.title,
+  return { work, workspaceId: noticeWorkspace(notice), taskId, reviewId, id: notice.id, at: notice.occurredAt, label, title: notice.pullRequestTitle ?? notice.title,
     text: text.slice(0, 65536) };
 }
 

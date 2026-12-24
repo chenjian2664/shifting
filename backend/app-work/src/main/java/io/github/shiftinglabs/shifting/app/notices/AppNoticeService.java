@@ -60,6 +60,7 @@ import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
+import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
@@ -454,18 +455,18 @@ public class AppNoticeService
                 continue;
             }
             long prId = Long.parseLong(run.key().split(":", 3)[1]);
-            pullRequests.findById(prId).ifPresent(pr -> workspaces.findAll().stream()
-                    .filter(workspace -> RuleWork.watchedWorkspace(pr, workspace)).findFirst().ifPresent(workspace -> {
-                        result.add(new AppNotice("rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome,
-                                failed ? AppNotice.Kind.FAILURE : AppNotice.Kind.TURN_FINISHED, "rule:" + run.ruleId(), workspace.id(), Optional.empty(), Optional.empty(),
-                                pr.title(), Optional.of(run.subject()), Optional.of(pr.title()), Optional.empty(), Optional.empty(),
-                                switch (outcome) {
-                                    case MERGED -> "Pull request merged";
-                                    case QUEUED -> "Waiting in the merge queue";
-                                    case UNKNOWN -> run.skipped().orElse("Action outcome unknown; inspect the pull request before retrying");
-                                    default -> run.skipped().orElse("The automatic action could not finish");
-                                }, pr.repo(), "Rules", Optional.empty(), run.occurredAt(), Optional.empty(), Optional.of(run)));
-                    }));
+            // The workspace the queue opens it through, if any: a rule also acts in repositories nobody watches.
+            String workspaceId = pullRequests.findHostingIdentity(prId).flatMap(identity -> workspaces.findByHostingRepositoryId(identity.repositoryId()))
+                    .map(Workspace::id).orElseGet(() -> AppNotice.outside(prId));
+            pullRequests.findById(prId).ifPresent(pr -> result.add(new AppNotice("rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome,
+                    failed ? AppNotice.Kind.FAILURE : AppNotice.Kind.TURN_FINISHED, "rule:" + run.ruleId(), workspaceId, Optional.empty(), Optional.empty(),
+                    pr.title(), Optional.of(run.subject()), Optional.of(pr.title()), Optional.empty(), Optional.empty(),
+                    switch (outcome) {
+                        case MERGED -> "Pull request merged";
+                        case QUEUED -> "Waiting in the merge queue";
+                        case UNKNOWN -> run.skipped().orElse("Action outcome unknown; inspect the pull request before retrying");
+                        default -> run.skipped().orElse("The automatic action could not finish");
+                    }, pr.repo(), "Rules", Optional.empty(), run.occurredAt(), Optional.empty(), Optional.of(run))));
         }
         return result.build();
     }
