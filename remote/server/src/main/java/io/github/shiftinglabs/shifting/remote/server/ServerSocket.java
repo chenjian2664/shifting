@@ -713,7 +713,7 @@ public class ServerSocket
                         chat(connection, sender, chat.frame(), verdict == Limits.Verdict.FINE && limits.mayChat(sender.accountId(), chat.frame(), text.length()));
                     }
                     finally {
-                        limits.workedInChat(sender.accountId(), Duration.ofNanos(THREADS.getCurrentThreadCpuTime() - before));
+                        limits.workedInChat(Limits.share(sender.accountId(), chat.frame()), Duration.ofNanos(THREADS.getCurrentThreadCpuTime() - before));
                     }
                 }
             }
@@ -833,7 +833,7 @@ public class ServerSocket
             synchronized (chatLock) {
                 handled = chats.meet(accountId);
             }
-            told(sender, 0, handled);
+            told(sender, frame, 0, handled);
             Map<UUID, Long> seen = asked.seen().stream().collect(toImmutableMap(ChatFrame.CatchUp.Seen::conversation, ChatFrame.CatchUp.Seen::change, Math::max));
             chats.toCatchUp(accountId).ifPresent(ids -> {
                 CatchingUp all = new CatchingUp(accountId, ids.iterator(), seen, true);
@@ -847,7 +847,7 @@ public class ServerSocket
         }
         if (frame instanceof ChatFrame.Pass) {
             if (properties.megabytesPerPerson() > 0) {
-                send(connection, new Chat(new ChatFrame.Passed(passes.give(sender.id()))));
+                send(connection, new Chat(new ChatFrame.Passed(passes.give(sender.id(), accountId))));
             }
             return;
         }
@@ -863,14 +863,14 @@ public class ServerSocket
             send(connection, text);
             answered += text.length();
         }
-        told(sender, answered, handled);
+        told(sender, frame, answered, handled);
     }
 
     /** Everyone a person's chat concerns hears it, on their phones too; it counts as theirs, with the characters that went to their own device. */
-    private void told(Admitted sender, long answered, Chats.Handled handled)
+    private void told(Admitted sender, ChatFrame frame, long answered, Chats.Handled handled)
     {
         String accountId = sender.accountId();
-        limits.toldInChat(accountId, answered + tell(accountId, handled));
+        limits.toldInChat(Limits.share(accountId, frame), answered + tell(accountId, handled));
         handled.alerts().stream().filter(alert -> limits.mayRing(accountId, alert.accountId())).forEach(alert -> chatPush(sender, alert));
     }
 

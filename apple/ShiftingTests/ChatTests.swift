@@ -557,8 +557,8 @@ struct ChatSharedFilesTests {
     var with = message(61)
     with.files = [file(1)]
     let one = started.after(page([with]))
-    #expect(started.changesOfFiles(talk) == 0 && one.changesOfFiles(talk) == 61 && one.after(page([message(62)])).changesOfFiles(talk) == 61)
-    #expect(one.after(page([message(61, change: 63, text: "", deleted: true)])).changesOfFiles(talk) == 64)
+    #expect(started.filesHeld(in: talk) == [] && one.filesHeld(in: talk) == [file(1).id] && one.after(page([message(62)])).filesHeld(in: talk) == [file(1).id])
+    #expect(one.after(page([message(61, change: 63, text: "", deleted: true)])).filesHeld(in: talk) == [])
   }
 
   @Test func goesToTheMessageAFileIsIn() {

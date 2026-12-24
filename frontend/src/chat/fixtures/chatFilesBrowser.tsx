@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, element, settle, textButton, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, settle, textButton, until } from '../../fixtures/harness';
 import { applyChat, chatFileAddress, NO_CHAT, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatMessage, type ChatPeople, type ChatSharedFile, type ChatState, type ChatUpdate } from '@shifting/remote/contracts';
 import type { WebDownload } from '../../types';
 import ChatsPage from '../ChatsPage';
@@ -117,7 +117,21 @@ export async function run(): Promise<{ passed: true }> {
   same(texts('.slate-convo-preview'), ['Send the log too, please. I want to see the waits.', 'kenji-mori: ci-retry.log'], 'What the list says');
 
   // All of a group's, whatever topic they're in.
-  same(did.filter(action => action.kind === 'listFiles'), (['pictures', 'others'] as const).map(which => ({ kind: 'listFiles', which, in: GROUP, page: 0 })), 'Asked for once');
+  const asks = () => did.filter(action => action.kind === 'listFiles');
+  const both = (['pictures', 'others'] as const).map(which => ({ kind: 'listFiles', which, in: GROUP, page: 0 }));
+  await until(() => asks().length > 0, 'What files there are');
+  same(asks(), both, 'Asked for once');
+  // Not again for a reaction, and for what comes and goes only once in a while.
+  const rests = controlTimers(10_000);
+  const heard = (message: ChatMessage) => tell({ kind: 'messages', conversation: GENERAL, gap: false, messages: [message] });
+  await heard({ ...TOLD[4], change: 6, reactions: [{ emoji: '👍', people: [MIRA] }] });
+  same([asks().length, rests.tick()], [2, 0], 'Nothing came or went');
+  await heard({ ...TOLD[1], change: 7, files: [] });
+  await heard({ ...TOLD[1], change: 8 });
+  same([asks().length, rests.tick()], [2, 1], 'Asked for again only once in a while');
+  await settle();
+  same(asks(), [...both, ...both], 'Asked for again');
+  rests.restore();
   await tell({ kind: 'listedFiles', which: 'pictures', in: GROUP, page: 0, count: 14, files: PICTURES },
     { kind: 'listedFiles', which: 'others', in: GROUP, page: 0, count: 3, files: [shared(TOLD[4], LOG), shared(TOLD[2], PROFILE), shared(TOLD[0], file('checklist-1.8.md', 2_100))] });
   same([document.querySelectorAll('.chat-links__pictures > button').length, texts('.chat-links__group > button'), texts('.chat-links__file .chat-two')],

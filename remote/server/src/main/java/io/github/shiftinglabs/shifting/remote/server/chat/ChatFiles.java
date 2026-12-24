@@ -311,12 +311,18 @@ public class ChatFiles
         return new ListedFiles(asked.which(), asked.in(), asked.page(), found.stream()
                 .map(each -> {
                     ChatMessageEntity message = each.message();
-                    return new ListedFiles.Sent(each.file().file(), UUID.fromString(message.getConversationId()), UUID.fromString(message.getId()), message.getNumber(),
+                    return new ListedFiles.Sent(listed(each.file().file()), UUID.fromString(message.getConversationId()), UUID.fromString(message.getId()), message.getNumber(),
                             message.getThread().map(UUID::fromString), message.getThread().map(firsts::get),
                             accounts.findById(message.getFromId()).flatMap(AccountEntity::getGitHub).orElse(ChatMessages.GHOST), message.getSentAt(),
                             mine ? name(message.getConversationId(), accountId) : Optional.empty());
                 })
                 .collect(toImmutableList()), mine ? files.countByAccountIdAndMessageIdNotNull(accountId) : files.countSeen(conversationIds, accountId, pictures));
+    }
+
+    /** A file without its first words, which a list has no place for, though whoever opens it there has to know that it's words. */
+    private static File listed(File file)
+    {
+        return new File(file.id(), file.name(), file.size(), file.picture(), file.words().map(words -> new File.Words("…", words.lines())));
     }
 
     /** What a person calls a conversation they're in: its group's name, or the other's username. */

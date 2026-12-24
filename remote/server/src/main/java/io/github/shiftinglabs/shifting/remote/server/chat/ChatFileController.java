@@ -14,8 +14,8 @@
 package io.github.shiftinglabs.shifting.remote.server.chat;
 
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
-import io.github.shiftinglabs.shifting.remote.server.Devices.Admitted;
 import io.github.shiftinglabs.shifting.remote.server.FilePasses;
+import io.github.shiftinglabs.shifting.remote.server.FilePasses.Pass;
 import io.github.shiftinglabs.shifting.remote.server.Limits;
 import io.github.shiftinglabs.shifting.remote.server.chat.ChatFiles.Refused;
 import jakarta.servlet.http.HttpServletResponse;
@@ -33,7 +33,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -49,6 +52,8 @@ import static java.util.Objects.requireNonNull;
 @RequestMapping("/v1/files/{id}")
 public class ChatFileController
 {
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
+
     private final FilePasses passes;
     private final ChatFiles files;
     private final Limits limits;
@@ -144,20 +149,21 @@ public class ChatFileController
         });
     }
 
-    /** Who asks is settled before anything they send is read. */
-    private <T> ResponseEntity<T> step(String pass, Step<T> step)
+    /** Who asks is settled before anything they send is read, and whether they ask too much before the database is asked for anything. */
+    private <T> ResponseEntity<T> step(String authorization, Step<T> step)
     {
-        Optional<Admitted> device = passes.device(pass);
-        if (device.isEmpty()) {
+        Optional<Pass> pass = passes.shown(authorization);
+        if (pass.isEmpty()) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
-        String accountId = device.get().accountId();
+        String accountId = pass.get().accountId();
         if (!limits.mayStartPiece(accountId)) {
             // Soon it may, unlike once it's too much for a day.
             return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, "1").build();
         }
+        long before = THREADS.getCurrentThreadCpuTime();
         try {
-            return step.take(accountId);
+            return passes.holds(pass.get()) ? step.take(accountId) : ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         catch (Refused refused) {
             return ResponseEntity.status(switch (refused.why()) {
@@ -171,7 +177,7 @@ public class ChatFileController
             return ResponseEntity.badRequest().build();
         }
         finally {
-            limits.pieceDone(accountId);
+            limits.pieceDone(accountId, Duration.ofNanos(THREADS.getCurrentThreadCpuTime() - before));
         }
     }
 }

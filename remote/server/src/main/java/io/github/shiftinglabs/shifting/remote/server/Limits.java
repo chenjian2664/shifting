@@ -65,7 +65,7 @@ public class Limits
     static final int CATCH_UPS_A_MINUTE = 30;
     /** The chats that come to devices because of a person: with ten of their own back at once, three hundred on each. The rest wait. */
     static final int CHATS_CAUGHT_UP_A_MINUTE = 3_000;
-    /** What a person's chat may take of a processor a minute, a tenth of one: on a small machine two dozen of the slowest searches. */
+    /** What a person's chat may take of a processor a minute, and their files again, a tenth of one: on a small machine two dozen of the slowest searches. */
     static final Duration CHAT_WORK_A_MINUTE = Duration.ofSeconds(6);
     static final long CHAT_BYTES_A_DAY = 5L * 1024 * 1024;
     /** What the server may send because of it, to them and to everyone in their chats: one long message goes to a whole group. */
@@ -202,6 +202,20 @@ public class Limits
         return changes.add(device.id().toString(), 1) <= CHANGES_A_MINUTE;
     }
 
+    /**
+     * What something a person does in chat counts against. Their files have a share of their own beside the rest: apps ask what files there
+     * are because of what others send, who could use up with that what the person may write.
+     */
+    static String share(String accountId, ChatFrame frame)
+    {
+        return frame instanceof ChatFrame.ListFiles ? files(accountId) : accountId;
+    }
+
+    private static String files(String accountId)
+    {
+        return accountId + " files";
+    }
+
     /** Counts what a person does in chat, in a frame of this size; false when it's too much. How often they mark messages read isn't: how many there are is up to others. */
     public boolean mayChat(String accountId, ChatFrame frame, int size)
     {
@@ -212,32 +226,32 @@ public class Limits
             case ChatFrame.Older ignored -> mayLookUp(accountId);
             case ChatFrame.Find ignored -> mayLookUp(accountId);
             case ChatFrame.Look ignored -> mayLookUp(accountId);
-            case ChatFrame.ListFiles ignored -> mayLookUp(accountId);
+            case ChatFrame.ListFiles ignored -> mayLookUp(share(accountId, frame));
             case ChatFrame.Pass ignored -> mayLookUp(accountId);
             default -> mayBeTold(accountId) && within(chatWrites, accountId, 1, CHAT_WRITES_A_MINUTE, "writes in chat too often") &&
                     within(chatBytes, accountId, size, CHAT_BYTES_A_DAY, "wrote too much in chat today");
         };
     }
 
-    private boolean mayLookUp(String accountId)
+    private boolean mayLookUp(String share)
     {
-        return mayBeTold(accountId) && within(chatLookups, accountId, 1, CHAT_LOOKUPS_A_MINUTE, "looks up too much in chat");
+        return mayBeTold(share) && within(chatLookups, share, 1, CHAT_LOOKUPS_A_MINUTE, "looks up too much in chat");
     }
 
-    private boolean mayBeTold(String accountId)
+    private boolean mayBeTold(String share)
     {
-        return mayWork(accountId) && told.add(accountId, 0) < CHAT_TOLD_A_MINUTE && toldToday.add(accountId, 0) < CHAT_TOLD_A_DAY;
+        return mayWork(share) && told.add(share, 0) < CHAT_TOLD_A_MINUTE && toldToday.add(share, 0) < CHAT_TOLD_A_DAY;
     }
 
-    private boolean mayWork(String accountId)
+    private boolean mayWork(String share)
     {
-        return worked.add(accountId, 0) < CHAT_WORK_A_MINUTE.toNanos();
+        return worked.add(share, 0) < CHAT_WORK_A_MINUTE.toNanos();
     }
 
-    /** Counts the processor time that what a person did in chat took. */
-    public void workedInChat(String accountId, Duration time)
+    /** Counts the processor time that what a person did in chat took, against their {@link #share}. */
+    public void workedInChat(String share, Duration time)
     {
-        within(worked, accountId, time.toNanos(), CHAT_WORK_A_MINUTE.toNanos(), "kept the server busy in chat");
+        within(worked, share, time.toNanos(), CHAT_WORK_A_MINUTE.toNanos(), "kept the server busy in chat");
     }
 
     /** Counts a chat that comes to a device because of a person; false when it has to wait for their next minute. */
@@ -246,11 +260,11 @@ public class Limits
         return chatsCaughtUp.add(accountId, 1) <= CHATS_CAUGHT_UP_A_MINUTE;
     }
 
-    /** Counts the characters that went out because of what a person did in chat. */
-    public void toldInChat(String accountId, long characters)
+    /** Counts the characters that went out because of what a person did in chat, against their {@link #share}. */
+    public void toldInChat(String share, long characters)
     {
-        within(told, accountId, characters, CHAT_TOLD_A_MINUTE, "had too much sent in chat");
-        within(toldToday, accountId, characters, CHAT_TOLD_A_DAY, "had too much sent in chat today");
+        within(told, share, characters, CHAT_TOLD_A_MINUTE, "had too much sent in chat");
+        within(toldToday, share, characters, CHAT_TOLD_A_DAY, "had too much sent in chat today");
     }
 
     /** Adds to a tally; false past the most, which the log says once each time, so a limit that's too low for someone shows there. */
@@ -269,20 +283,25 @@ public class Limits
         return rings.add(fromAccountId + " " + toAccountId, 1) <= RINGS_AN_HOUR;
     }
 
-    /** A person's device starts sending or getting a piece of a file; false when too many are on their way. Each that starts {@link #pieceDone ends}. */
+    /**
+     * A person's device starts sending or getting a piece of a file; false when too many are on their way, or theirs kept the server busy
+     * for long enough this minute. Each that starts {@link #pieceDone ends}.
+     */
     public boolean mayStartPiece(String accountId)
     {
         int theirs = pieces.add(accountId, 1);
-        if (theirs < PIECES_AT_ONCE && pieces.size() <= (theirs == 0 ? MOST_PIECES_AT_ONCE : EVERYONES_PIECES_AT_ONCE)) {
+        if (mayWork(files(accountId)) && theirs < PIECES_AT_ONCE && pieces.size() <= (theirs == 0 ? MOST_PIECES_AT_ONCE : EVERYONES_PIECES_AT_ONCE)) {
             return true;
         }
-        pieceDone(accountId);
+        pieces.remove(accountId);
         return false;
     }
 
-    public void pieceDone(String accountId)
+    /** One that started is over, however it went, and took so much of the processor. */
+    public void pieceDone(String accountId, Duration time)
     {
         pieces.remove(accountId);
+        workedInChat(files(accountId), time);
     }
 
     /** Counts a piece of a file a person sent; false when it's too much for a day. */

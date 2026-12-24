@@ -277,11 +277,11 @@ class TestChatFiles
         // A pass ends after an hour, and with its device or its person's account.
         clock.advance(FilePasses.LIFETIME);
         assertThat(sam.get(file.id(), "").statusCode()).isEqualTo(401);
-        String pass = passes.give(sam.device.id);
+        String pass = passes.give(sam.device.id, sam.id);
         assertThat(ask(pass, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(200);
         devices.suspend("sam-example@example.com");
         assertThat(ask(pass, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(401);
-        String janes = passes.give(jane.device.id);
+        String janes = passes.give(jane.device.id, jane.id);
         assertThat(ask(janes, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(200);
         devices.remove(jane.device.id);
         assertThat(ask(janes, "GET", file.id() + "", new byte[0]).statusCode()).isEqualTo(401);
@@ -368,8 +368,36 @@ class TestChatFiles
         assertThat(limits.mayStartPiece(busy.getFirst())).isFalse();
         assertThat(limits.mayStartPiece(jane)).isTrue();
         assertThat(limits.mayStartPiece(jane)).isFalse();
-        limits.pieceDone(jane);
-        busy.forEach(id -> IntStream.range(0, 12).forEach(piece -> limits.pieceDone(id)));
+        limits.pieceDone(jane, Duration.ZERO);
+        busy.forEach(id -> IntStream.range(0, 12).forEach(piece -> limits.pieceDone(id, Duration.ZERO)));
+    }
+
+    @Test
+    void whoeverKeepsTheServerBusyWithFilesWaitsAndStillWrites()
+            throws Exception
+    {
+        clock.advance(Duration.ofMillis(60_000 - clock.millis() % 60_000));
+        Person jane = new Person("jane-example", 1002, false);
+        Person sam = new Person("sam-example", 1003, false);
+        UUID talk = talk(jane, sam);
+        File file = jane.sends("notes.zip", random(900));
+        jane.says(talk, "", file);
+        ListFiles list = new ListFiles(Which.OTHERS, Optional.of(talk), 0);
+        // What asks for something that isn't there takes as long as anything else.
+        assertThat(jane.get(UUID.randomUUID(), "").statusCode()).isEqualTo(404);
+        limits.workedInChat(Limits.share(jane.id, list), Limits.CHAT_WORK_A_MINUTE.minusNanos(1));
+        HttpResponse<byte[]> busy = jane.get(file.id(), "");
+        assertThat(busy.statusCode()).isEqualTo(429);
+        assertThat(busy.headers().firstValue("Retry-After")).contains("1");
+        assertThat(limits.mayChat(jane.id, list, 100)).isFalse();
+        assertThat(limits.mayChat(jane.id, send(talk, "Hello"), 100)).isTrue();
+        assertThat(sam.get(file.id(), "").statusCode()).isEqualTo(200);
+        clock.advance(Duration.ofMinutes(1));
+        assertThat(jane.get(file.id(), "").statusCode()).isEqualTo(200);
+        // Nor does what their apps hear about files, which is up to others, take from what they may write.
+        limits.toldInChat(Limits.share(jane.id, list), Limits.CHAT_TOLD_A_DAY);
+        assertThat(limits.mayChat(jane.id, list, 100)).isFalse();
+        assertThat(limits.mayChat(jane.id, send(talk, "Hello"), 100)).isTrue();
     }
 
     @Test
@@ -549,12 +577,16 @@ class TestChatFiles
         File other = kim.sends("d.png", PNG);
         kim.says(topic, "", other);
         jane.says(talk, "", jane.sends("heap.zip", random(5_000)));
+        File log = sam.sends("ci.log", random(700));
+        sam.says(topic, "", new File(log.id(), log.name(), log.size(), Optional.empty(), Optional.of(new File.Words("Step 1 of 9", 9))));
 
         // In all of a group's topics, or one; the newest first, and those of one message from its last.
         assertThat(sam.lists(Which.PICTURES, Optional.of(group))).extracting(sent -> sent.file().name()).containsExactly("d.png", "c.png", "b.png", "a.png");
         assertThat(sam.lists(Which.PICTURES, Optional.of(general))).extracting(Sent::thread, Sent::under)
                 .containsExactly(tuple(Optional.of(start.id()), Optional.of(1L)), tuple(Optional.empty(), Optional.empty()), tuple(Optional.empty(), Optional.empty()));
-        assertThat(sam.lists(Which.OTHERS, Optional.of(group))).extracting(sent -> sent.file().name()).containsExactly("notes.zip");
+        // That a file is words is there, and not the words.
+        assertThat(sam.lists(Which.OTHERS, Optional.of(group))).extracting(sent -> sent.file().name(), sent -> sent.file().words())
+                .containsExactly(tuple("ci.log", Optional.of(new File.Words("…", 9))), tuple("notes.zip", Optional.empty()));
         assertThat(kim.lists(Which.OTHERS, Optional.of(talk))).isEmpty();
         chats.handle(sam.id, new ChatFrame.Block(kim.github.id()));
         assertThat(sam.lists(Which.PICTURES, Optional.of(group))).extracting(sent -> sent.file().name()).containsExactly("c.png", "b.png", "a.png");

@@ -20,6 +20,7 @@ struct ChatFilesPage: View {
   let id: UUID
   @State private var which = ChatFileList.Which.pictures
   @State private var looking: ChatSharedFile?
+  @State private var asked: ContinuousClock.Instant?
 
   var body: some View {
     let state = chats.state
@@ -62,17 +63,22 @@ struct ChatFilesPage: View {
     .background(Slate.background)
     .toolbar(.hidden, for: .navigationBar)
     .showsChatFile($looking)
-    .onChange(of: Asked(ready: state.link == .connected && !state.catching, changes: state.changesOfFiles(id)), initial: true) { _, now in
-      if now.ready {
-        chats.list(.init(which: .pictures, place: id))
-        chats.list(.init(which: .others, place: id))
+    .task(id: Known(ready: state.link == .connected && !state.catching, files: state.filesHeld(in: id))) {
+      guard state.link == .connected, !state.catching else { return }
+      // At most this often, however much comes and goes: each time costs everyone in the chat, and only one of them is behind it.
+      if let asked {
+        try? await Task.sleep(until: asked + .seconds(10))
       }
+      guard !Task.isCancelled else { return }
+      asked = .now
+      chats.list(.init(which: .pictures, place: id))
+      chats.list(.init(which: .others, place: id))
     }
   }
 
-  private struct Asked: Equatable {
+  private struct Known: Equatable {
     let ready: Bool
-    let changes: Int
+    let files: Set<UUID>
   }
 }
 

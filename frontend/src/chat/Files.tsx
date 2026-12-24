@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Download, FileArchive, FileCode, FilePlay, FileText, Folder, ImageOff, X, type LucideIcon } from 'lucide-react';
 import { chatFileAddress, filesKey, pictureType, type ChatConversation, type ChatFile, type ChatFileList, type ChatMessage, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { Button } from '@shifting/ui/slate';
@@ -209,17 +209,26 @@ export const sharedFile = ({ id: conversation }: ChatConversation, { id: message
 /** Where a chat's files are listed: a direct chat, or all of a group's topics. */
 export const placeOfFiles = ({ id, topic }: Pick<ChatConversation, 'id' | 'topic'>): string => topic?.group ?? id;
 
+/** At most this often, however much comes and goes: each time costs everyone in the chat, and only one of them is behind it. */
+const LISTED_MS = 10_000;
+
 /** The pictures and the other files of a chat, asked for as it opens and again as some come or go. */
 export function useSharedFiles(conversation: ChatConversation): { pictures?: ChatFileList; others?: ChatFileList } {
   const place = placeOfFiles(conversation);
   const pictures = useChat(state => state.files[filesKey({ which: 'pictures', in: place })]);
   const others = useChat(state => state.files[filesKey({ which: 'others', in: place })]);
   const ready = useChat(state => state.people?.room !== undefined && state.link === 'connected' && !state.catching);
-  // The last changes of the messages here that have files or are gone.
-  const changes = useChat(state => Object.values(state.conversations).filter(held => placeOfFiles(held) === place)
-    .reduce((sum, { messages }) => sum + (messages.findLast(message => message.deleted || message.files !== undefined)?.change ?? 0) + messages.filter(message => message.deleted).length, 0));
+  // The files of the messages here; another reaction to one changes nothing in the lists.
+  const here = useChat(state => Object.values(state.conversations).filter(held => placeOfFiles(held) === place)
+    .flatMap(({ messages }) => messages.flatMap(({ files = [] }) => files.map(file => file.id))).join());
+  const asked = useRef({ place: '', at: 0 });
   useEffect(() => {
-    if (ready) for (const which of ['pictures', 'others'] as const) void window.bridge.chat({ kind: 'listFiles', which, in: place, page: 0 }).catch(() => undefined);
-  }, [ready, place, changes]);
+    if (!ready) return;
+    const timer = setTimeout(() => {
+      asked.current = { place, at: Date.now() };
+      for (const which of ['pictures', 'others'] as const) void window.bridge.chat({ kind: 'listFiles', which, in: place, page: 0 }).catch(() => undefined);
+    }, asked.current.place === place ? Math.min(LISTED_MS, asked.current.at + LISTED_MS - Date.now()) : 0);
+    return () => clearTimeout(timer);
+  }, [ready, place, here]);
   return { pictures, others };
 }

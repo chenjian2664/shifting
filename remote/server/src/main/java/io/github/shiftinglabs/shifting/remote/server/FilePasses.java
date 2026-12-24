@@ -48,22 +48,28 @@ public class FilePasses
         this.clock = requireNonNull(clock, "clock is null");
     }
 
-    private record Pass(UUID deviceId, long until) {}
+    /** Whose device it was given to. */
+    public record Pass(UUID deviceId, String accountId, long until) {}
 
-    String give(UUID deviceId)
+    String give(UUID deviceId, String accountId)
     {
         byte[] token = new byte[32];
         random.nextBytes(token);
         String text = Base64.getUrlEncoder().withoutPadding().encodeToString(token);
-        passes.put(text, new Pass(deviceId, clock.millis() + LIFETIME.toMillis()));
+        passes.put(text, new Pass(deviceId, accountId, clock.millis() + LIFETIME.toMillis()));
         return text;
     }
 
-    /** The device that shows its pass in a request's {@code Authorization}. */
-    public Optional<Admitted> device(String authorization)
+    /** The pass a request shows in its {@code Authorization}. It's found without the database, so a flood of requests with one costs little. */
+    public Optional<Pass> shown(String authorization)
     {
         return authorization.startsWith(BEARER) ? Optional.ofNullable(passes.getIfPresent(authorization.substring(BEARER.length())))
-                .filter(pass -> pass.until() > clock.millis())
-                .flatMap(pass -> devices.admitted(pass.deviceId())) : Optional.empty();
+                .filter(pass -> pass.until() > clock.millis()) : Optional.empty();
+    }
+
+    /** Whether the device it was given to is still let in, and still that person's. */
+    public boolean holds(Pass pass)
+    {
+        return devices.admitted(pass.deviceId()).map(Admitted::accountId).filter(pass.accountId()::equals).isPresent();
     }
 }

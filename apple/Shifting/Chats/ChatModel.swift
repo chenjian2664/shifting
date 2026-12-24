@@ -238,11 +238,9 @@ extension ChatState {
     conversations[conversation]?.topic?.group ?? conversation
   }
 
-  /// Turns with each message there that has files or is deleted, after which its files are asked for again.
-  func changesOfFiles(_ place: UUID) -> Int {
-    conversations.values.filter { placeOfFiles($0.id) == place }.reduce(0) { sum, held in
-      sum + (held.messages.last { $0.deleted || $0.files != nil }?.change ?? 0) + held.messages.count(where: \.deleted)
-    }
+  /// The files of the messages held there, after whose coming or going its lists are asked for again. Another reaction to one changes nothing in them.
+  func filesHeld(in place: UUID) -> Set<UUID> {
+    Set(conversations.values.filter { placeOfFiles($0.id) == place }.flatMap(\.messages).flatMap { $0.files ?? [] }.map(\.id))
   }
 
   /// A message by its ID, in a thread or not.
