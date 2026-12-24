@@ -452,6 +452,7 @@ public class RelatedWorkspaceWork
                 started = takeOver(workspaceId, link, message, authorized);
             }
             else {
+                tell(link, target);
                 creator.createRelated(target, request.workspaceId(), message, link.laneId(), link.defaults(), key, request.commit());
                 authorized.run();
                 requireDestination(workspaceId, link);
@@ -467,6 +468,14 @@ public class RelatedWorkspaceWork
             save(workspaceId, current.withFailure(Optional.of(Optional.ofNullable(failure.getMessage()).orElse("Could not start related work"))));
         }
         return view(workspaceId, find(workspaceId, link.sourceTaskId(), request.operationKey()).orElseThrow());
+    }
+
+    /** The request may retell what the task that wrote it had, unless the user read it on its card and sent it as their own. */
+    private void tell(Link link, TaskId target)
+    {
+        if (link.kind().isEmpty() || link.suggestedAt().isEmpty()) {
+            tasks.find(TaskId.valueOf(link.sourceTaskId())).ifPresent(source -> held.getObject().tell(target, link.request().workspaceId(), held.getObject().sources(source)));
+        }
     }
 
     /**
@@ -492,6 +501,7 @@ public class RelatedWorkspaceWork
         }
         String key = "related-work:" + current.targetTaskId();
         if (turns.findByIdempotencyKey(task.id(), key).isEmpty()) {
+            tell(current, task.id());
             authorized.run();
             // A pull request's task the user already opened takes the request as its next message; a new one starts with it.
             StartAgentTurnCommand start = task.version() == 0 && turns.list(task.id()).isEmpty()

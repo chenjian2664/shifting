@@ -24,6 +24,12 @@ public interface MemoryAccess
     /** Why the task may not read the workspace's memory now; empty when it may. */
     Optional<String> refusal(AgentTask task, String workspaceId);
 
-    /** Whether agents of the workspace may read the memory. Its writer may have read something that the user keeps out of there. */
-    boolean open(String workspaceId, Memory memory);
+    /**
+     * The memory as agents of the workspace may read it; empty when they may not. The task that wrote it may have had something that the user
+     * keeps out of there, and so may one that reported it wrong, whose words are left out then.
+     */
+    Optional<Memory> seen(String workspaceId, Memory memory);
+
+    /** The task's agent read the memory, which may retell what the task that wrote it had. */
+    void told(AgentTask task, Memory memory);
 }

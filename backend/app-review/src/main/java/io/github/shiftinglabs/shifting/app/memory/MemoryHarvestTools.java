@@ -234,8 +234,8 @@ public class MemoryHarvestTools
         ObjectNode result = mapper.createObjectNode().put("page", page).put("pages", pages);
         if (page == 1) {
             ArrayNode saved = result.putArray("memories");
-            List<Memory> known = memories.list(build.workspaceId()).stream()
-                    .filter(memory -> memory.kind() != Memory.Kind.RECIPE && access.getObject().open(build.workspaceId(), memory)).collect(toImmutableList());
+            List<Memory> known = memories.list(build.workspaceId()).stream().filter(memory -> memory.kind() != Memory.Kind.RECIPE)
+                    .flatMap(memory -> access.getObject().seen(build.workspaceId(), memory).stream()).collect(toImmutableList());
             for (Memory memory : known) {
                 ObjectNode item = saved.addObject().put("id", memory.id()).put("title", memory.title()).put("text", memory.text()).put("yours", !MemoryService.learned(memory));
                 memory.scope().forEach(item.putArray("scope")::add);

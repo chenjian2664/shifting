@@ -37,6 +37,7 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
     private static final String TASK = "TASK:";
     private static final String PULL_REQUEST = "PULL:";
     private static final String PAGE = "PAGE:";
+    private static final String SITE = "SITE:";
     private static final int KEY_LIMIT = 1024;
 
     public enum Kind
@@ -51,6 +52,11 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         NAMED,
         /** Neither Shifting nor the task's agent could open the other thing. Its key is only its name, and the title says why. It opens nothing. */
         NOT_READ,
+        /**
+         * The task was told something of the other thing, a whole Jira site or website, in the words of another task, a memory or the Assistant. Only
+         * the user's limits ask for it, and no screen shows it.
+         */
+        TOLD,
     }
 
     public WorkLink
@@ -103,6 +109,18 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
     public static String jira(String cloudId, String issueId)
     {
         return WorkItemLink.jiraIdentity(cloudId, issueId);
+    }
+
+    /** A whole Jira site. */
+    public static String site(String cloudId)
+    {
+        return SITE + cloudId;
+    }
+
+    /** The Jira site a key names, when it names a whole one. */
+    public static Optional<String> siteId(String key)
+    {
+        return key.startsWith(SITE) ? Optional.of(key.substring(SITE.length())) : Optional.empty();
     }
 
     public static String work(String itemId)

@@ -206,8 +206,13 @@ public record Memory(
     /** The memory with only the reports written before the instant, as a replay with that cutoff could have known it. */
     public Memory reportedBefore(Instant cutoff)
     {
-        List<MemoryReport> known = reports.stream().filter(report -> report.at().isBefore(cutoff)).collect(ImmutableList.toImmutableList());
-        return edit(updatedAt, memory -> memory.reports = known);
+        return withReports(reports.stream().filter(report -> report.at().isBefore(cutoff)).collect(ImmutableList.toImmutableList()));
+    }
+
+    /** The memory with its reports as a reader may see them. */
+    public Memory withReports(List<MemoryReport> seen)
+    {
+        return edit(updatedAt, memory -> memory.reports = seen);
     }
 
     /** A new version with this title, text and scope, the current ones kept as the previous version. */

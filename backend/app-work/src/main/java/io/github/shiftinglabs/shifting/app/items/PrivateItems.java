@@ -48,6 +48,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
+import io.github.shiftinglabs.shifting.core.memory.MemoryReport;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
@@ -75,6 +76,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position.DOWNSTREAM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
@@ -235,9 +237,26 @@ public class PrivateItems
 
     /** One of the user's own is theirs to keep there. */
     @Override
-    public boolean open(String workspaceId, Memory memory)
+    public Optional<Memory> seen(String workspaceId, Memory memory)
     {
-        return memory.origin().user() || held.refusal(workspaceId, memory).isEmpty();
+        if (!access.limited(workspaceId)) {
+            return Optional.of(memory);
+        }
+        return held.refusal(workspaceId, memory).isPresent() ? Optional.empty()
+                : Optional.of(memory.withReports(memory.reports().stream().map(report -> seen(workspaceId, report)).collect(toImmutableList())));
+    }
+
+    /** That somebody reported the memory wrong is told in any case. Of a task that was deleted since, nobody knows any more what it had. */
+    private MemoryReport seen(String workspaceId, MemoryReport report)
+    {
+        boolean open = tasks.find(TaskId.valueOf(report.taskId())).filter(reporter -> held.refusal(workspaceId, reporter).isEmpty()).isPresent();
+        return open ? report : new MemoryReport("the reason is " + NOT_ALLOWED, "", report.taskId(), report.at());
+    }
+
+    @Override
+    public void told(AgentTask task, Memory memory)
+    {
+        held.tell(task, held.sources(memory));
     }
 
     /** Whether an issue, named as owner/repo#12, is not for everyone to read: its repository is not public, or its host shows it to members only. */

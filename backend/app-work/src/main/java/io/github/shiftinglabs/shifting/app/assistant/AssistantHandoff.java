@@ -49,8 +49,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -183,9 +183,9 @@ class AssistantHandoff
     /**
      * The tool for one message; it starts at most one task.
      *
-     * @param tells whether what the Assistant wrote may reach a repository, by the workspace's id
+     * @param tells whether what the Assistant wrote may go to a task, by the task's id and the workspace's
      */
-    Tool tool(AssistantItem message, Consumer<AssistantItem> items, Predicate<String> tells)
+    Tool tool(AssistantItem message, Consumer<AssistantItem> items, BiPredicate<TaskId, String> tells)
     {
         checkArgument(message.kind() == AssistantItem.Kind.USER && fromCard(message.onScreen()), "only a user's message on a Slack card hands off");
         AtomicBoolean started = new AtomicBoolean();
@@ -203,7 +203,7 @@ class AssistantHandoff
                 + "the brief; the task reads, reproduces and measures, and pushes and posts nothing.", schema, arguments -> call(message, items, tells, started, arguments));
     }
 
-    private String call(AssistantItem message, Consumer<AssistantItem> items, Predicate<String> tells, AtomicBoolean started, String arguments)
+    private String call(AssistantItem message, Consumer<AssistantItem> items, BiPredicate<TaskId, String> tells, AtomicBoolean started, String arguments)
     {
         try {
             JsonNode body = read(mapper, arguments, MAXIMUM_ARGUMENTS, FIELDS);
@@ -233,9 +233,9 @@ class AssistantHandoff
             guard.before(key, "handoff", Operation.START_TASK, workspace);
             // The task investigates only: whatever the user's automation does with other tasks, nothing it leaves is committed, pushed or proposed.
             // The questions are the Assistant's words. The user's and the Slack messages are enough where those may not go.
-            boolean told = tells.test(workspaceId);
-            ItemTaskStarter.Start asked = starts.freeText(workspaceId, brief(card, message.said(), told ? questions : ImmutableList.of(), branch.filter(_ -> told)));
             TaskId taskId = new TaskId(stableId(input));
+            boolean told = tells.test(taskId, workspaceId);
+            ItemTaskStarter.Start asked = starts.freeText(workspaceId, brief(card, message.said(), told ? questions : ImmutableList.of(), branch.filter(_ -> told)));
             // Before the start, since a stop right after it would lose what the task came from.
             links.save(origin(taskId, workspaceId, card));
             Optional<ItemTaskStarter.Started> start = starts.start(files.with(asked, message.conversationId(), message.files()), text(body, "agent"), taskId, input,

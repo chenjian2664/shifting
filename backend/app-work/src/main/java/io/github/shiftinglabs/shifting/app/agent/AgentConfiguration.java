@@ -358,7 +358,7 @@ public class AgentConfiguration
                     @Override
                     public void checkMessage(AgentTask task, SentWords message)
                     {
-                        task.workspaceId().ifPresent(workspaceId -> sources.getObject().check(workspaceId, message));
+                        sources.getObject().accept(task, message);
                     }
 
                     @Override

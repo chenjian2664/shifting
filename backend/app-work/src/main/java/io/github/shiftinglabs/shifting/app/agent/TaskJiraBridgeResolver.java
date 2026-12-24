@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
@@ -67,11 +68,12 @@ public class TaskJiraBridgeResolver
     private final SourceAccess access;
     private final TaskTurnWords words;
     private final ObjectProvider<PrivateItems> privateItems;
+    private final ObjectProvider<HeldSources> held;
     private final ObjectMapper mapper;
 
     public TaskJiraBridgeResolver(ObjectProvider<TaskPublicationService> publications, AgentTurnStore turns, JiraIssueTaskStore sources,
             JiraClient jira, JiraConnections connections, SourceAccess access, TaskTurnWords words,
-            ObjectProvider<PrivateItems> privateItems, ObjectMapper mapper)
+            ObjectProvider<PrivateItems> privateItems, ObjectProvider<HeldSources> held, ObjectMapper mapper)
     {
         this.publications = requireNonNull(publications, "publications is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -81,6 +83,7 @@ public class TaskJiraBridgeResolver
         this.access = requireNonNull(access, "access is null");
         this.words = requireNonNull(words, "words is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
+        this.held = requireNonNull(held, "held is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
     }
 
@@ -114,11 +117,11 @@ public class TaskJiraBridgeResolver
             JiraTicketReference named = JiraTicketReference.resolve(connections, reference);
             requireAllowed(workspace, named.cloudId());
             JiraIssue issue = named.refresh(jira);
-            privateItems.getObject().refusal(selected, issue.key(),
-                            ImmutableList.of(issue.key(), AgendaRefs.jira(issue.cloudId(), issue.id()), WorkLink.jira(issue.cloudId(), issue.id())))
-                    .ifPresent(reason -> {
-                        throw new IllegalStateException(reason);
-                    });
+            String ref = AgendaRefs.jira(issue.cloudId(), issue.id());
+            privateItems.getObject().refusal(selected, issue.key(), ImmutableList.of(issue.key(), ref, WorkLink.jira(issue.cloudId(), issue.id()))).ifPresent(reason -> {
+                throw new IllegalStateException(reason);
+            });
+            held.getObject().tell(selected, held.getObject().sources(ref));
             Ticket ticket = new Ticket(task, turn, issue.connectionId(), issue.cloudId(), issue.id(), false, requireCurrent);
             return new TaskJiraBridge.Operations(ticket::workflow, ticket::transition, body -> prepareComment(task, turn, issue, body, requireCurrent));
         }));

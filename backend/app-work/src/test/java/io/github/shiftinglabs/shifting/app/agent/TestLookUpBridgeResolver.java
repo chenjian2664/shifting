@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge.Part;
 import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge.Query;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantRows;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.LookUp;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.items.Viewer;
@@ -103,8 +104,9 @@ class TestLookUpBridgeResolver
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final LookUp items = mock(LookUp.class);
     private final AssistantRows saved = mock(AssistantRows.class);
-    private final LookUpBridgeResolver resolver = new LookUpBridgeResolver(tasks, turns, workspaces, integrations, provider(privateItems), provider(items), provider(saved), mapper,
-            Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+    private final HeldSources held = mock(HeldSources.class);
+    private final LookUpBridgeResolver resolver = new LookUpBridgeResolver(tasks, turns, workspaces, integrations, provider(privateItems), provider(items), provider(saved),
+            provider(held), mapper, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     private final WorkspaceHostingRead route = HostingTestFixture.route("owner/repo", "secret-credential");
     private final WorkspaceHostingBinding binding = new WorkspaceHostingBinding("workspace", route.session().accountId(), route.repository().id(), Optional.empty());
     private final Workspace workspace = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -324,6 +326,18 @@ class TestLookUpBridgeResolver
         assertThat(viewer.getValue().attended()).isTrue();
         assertThat(viewer.getValue().guarded()).isTrue();
         verifyNoInteractions(reader, contents);
+    }
+
+    @Test
+    void aTicketsSiteSaysWhetherItIsAllowedAlsoWhenItsAccountIsGone()
+    {
+        when(held.refusal("workspace", "jira:cloud:7")).thenReturn(Optional.of("demo.atlassian.net is not allowed in this repository"));
+        assertThat(resolver.limit(id, "JIRA:5:cloud:7")).contains("not allowed in this repository");
+        assertThat(resolver.limit(id, "w1")).isEmpty();
+        when(held.refusal("workspace", "work:w1")).thenReturn(Optional.of("demo.atlassian.net is not allowed in this repository"));
+        assertThat(resolver.limit(id, "w1")).contains("not allowed in this repository");
+        assertThat(resolver.limit(id, "LOCAL:w1")).contains("not allowed in this repository");
+        verifyNoInteractions(items);
     }
 
     @Test

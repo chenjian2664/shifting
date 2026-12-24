@@ -68,6 +68,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -85,7 +86,6 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
-import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -98,10 +98,8 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -151,8 +149,6 @@ class TestRelatedWorkspaceWork
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class, withSettings().mockMaker(INLINE));
     private final HeldSources held = mock(HeldSources.class);
-    private final WorkLinkStore links = mock(WorkLinkStore.class);
-    private final Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
     private final Map<String, AgentTurn> dispatched = new ConcurrentHashMap<>();
     private final Map<TaskId, AgentTask> taskData = new ConcurrentHashMap<>();
     private AgentTask source;
@@ -377,10 +373,7 @@ class TestRelatedWorkspaceWork
     {
         var service = service();
         var view = service.start(source.id().toString(), sourceTurn.id(), request("result", oldCommit));
-        String key = "related-work:" + view.targetTaskId();
-        AgentTurn requested = dispatched.get(key).markDeliveryStarted(Instant.EPOCH).running(new ProviderTurnRef("provider-turn"), Optional.empty())
-                .finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), Instant.EPOCH);
-        dispatched.put(key, requested);
+        AgentTurn requested = finish(view);
         var finalAnswer = event(requested, AgentEventSource.root(), MessagePhase.FINAL, "Revision " + oldCommit + ": upstream issue not reproduced; no fix needed");
         var child = new AgentEventSource(Optional.of("child"), Optional.of("root"), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
         when(logs.readMarked(eq(requested.taskId()), any())).thenAnswer(marked(ImmutableList.of(finalAnswer, event(requested, child, MessagePhase.FINAL, "Child answer"),
@@ -406,7 +399,7 @@ class TestRelatedWorkspaceWork
         var chainService = mock(BackportChainService.class);
         when(chainProvider.getObject()).thenReturn(chainService);
         when(chainService.discover(source.id().toString(), sourceTurn.id())).thenReturn(new BackportChainService.BackportDiscovery("repository", ImmutableList.of()));
-        var resolver = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, nothingClosed(), links, clock);
+        var resolver = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, nothingClosed(), provider(held));
         var bridge = resolver.resolve(source.id().toString()).orElseThrow();
         assertThat(bridge.call().apply("""
                 {"action":"START","operationKey":"bridge","workspaceId":"warehouse","purpose":"INVESTIGATE",
@@ -521,7 +514,7 @@ class TestRelatedWorkspaceWork
         when(gate.tellable(source)).thenReturn(workspace -> workspace.equals("warehouse"));
         when(gate.refusal(source, "warehouse")).thenReturn(Optional.of("other/project is private"));
         when(gate.refusal(source, "owner/service")).thenReturn(Optional.of("owner/service is private"));
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, provider(gate), links, clock)
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, provider(gate), provider(held))
                 .resolve(source.id().toString()).orElseThrow();
 
         assertThat(bridge.call().apply("{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"routes\"}")).contains("other/project", "Private projects")
@@ -551,8 +544,8 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(), links,
-                clock)
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
+                provider(held))
                 .resolve(source.id().toString()).orElseThrow();
 
         assertThat(bridge.call().apply("""
@@ -590,8 +583,8 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(), links,
-                clock)
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
+                provider(held))
                 .resolve(source.id().toString()).orElseThrow();
         String start = """
                 {"action":"START","operationKey":"pr-102","purpose":"FIX","question":"Rebase onto main and get CI green","pullRequest":102}
@@ -605,8 +598,8 @@ class TestRelatedWorkspaceWork
         // The other task was given something private, which its title and its answer may tell.
         PrivateItems gate = mock(PrivateItems.class);
         when(gate.refusal(source, pullRequestTask)).thenReturn(Optional.of("It is private"));
-        var closed = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate), links,
-                clock)
+        var closed = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate),
+                provider(held))
                 .resolve(source.id().toString()).orElseThrow();
         assertThat(closed.call().apply(start)).contains("RUNNING", pullRequestTask.id().toString(), "It is private").doesNotContain(pullRequestTask.title());
         assertThatThrownBy(() -> closed.call().apply("{\"action\":\"READ\",\"operationKey\":\"pr-102\"}")).hasMessage("It is private");
@@ -617,6 +610,7 @@ class TestRelatedWorkspaceWork
         assertThat(service.requester(pullRequestTask)).contains(source);
         assertThat(service.started(source)).containsExactly(pullRequestTask);
         assertThat(service.list("warehouse")).singleElement().extracting(RelatedWorkspaceWork.View::targetTaskId).isEqualTo(pullRequestTask.id().toString());
+        verify(held).tell(eq(pullRequestTask.id()), eq("warehouse"), any());
         verify(taskService, never()).createInteractive(any());
         verify(pullRequestTasks, times(1)).assign(eq("warehouse"), eq("other/project"), eq(102), eq(false), any());
         var turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
@@ -656,6 +650,32 @@ class TestRelatedWorkspaceWork
         assertThat(started.state()).isEqualTo("RUNNING");
         assertThat(started.limitation()).isEmpty();
         assertThat(started.question()).isEqualTo("Check how the API reads the limit");
+        // The user read it, so it is their own text now.
+        verify(held, never()).tell(any(TaskId.class), any(), any());
+    }
+
+    @Test
+    void theOtherTaskHasWhatTheOneThatAskedItHadAndTheAnswerBringsItBack()
+    {
+        var had = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.JIRA, "cloud"));
+        when(held.sources(source)).thenReturn(had);
+        var service = service();
+        var started = service.start(source.id().toString(), sourceTurn.id(), request("open", oldCommit));
+        assertThat(started.state()).isEqualTo("RUNNING");
+        verify(held).tell(TaskId.valueOf(started.targetTaskId()), "warehouse", had);
+
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider(service), tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(), nothingClosed(),
+                provider(held))
+                .resolve(source.id().toString()).orElseThrow();
+        bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"open\"}");
+        verify(held, never()).tell(eq(source), any());
+        AgentTurn answered = finish(started);
+        when(logs.readMarked(eq(answered.taskId()), any())).thenAnswer(marked(ImmutableList.of(event(answered, AgentEventSource.root(), MessagePhase.FINAL,
+                "It reads the limit from the settings"))));
+        var read = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.WEB, "https://wiki.demo.example/a"));
+        when(held.sources("task:" + started.targetTaskId())).thenReturn(read);
+        assertThat(bridge.call().apply("{\"action\":\"READ\",\"operationKey\":\"open\"}")).contains("It reads the limit from the settings");
+        verify(held).tell(source, read);
     }
 
     @Test
@@ -705,8 +725,8 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(), links,
-                clock)
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(),
+                provider(held))
                 .resolve(source.id().toString()).orElseThrow();
 
         assertThat(bridge.call().apply("""
@@ -914,6 +934,12 @@ class TestRelatedWorkspaceWork
                         .map(category -> new PullRequestDetail.CheckRun(1L, "ci / " + category, "completed", null, null, "actions", category, Instant.EPOCH, Instant.EPOCH))
                         .collect(ImmutableList.toImmutableList()),
                 ImmutableList.of(), true);
+    }
+
+    private AgentTurn finish(RelatedWorkspaceWork.View view)
+    {
+        return dispatched.compute("related-work:" + view.targetTaskId(), (_, turn) -> turn.markDeliveryStarted(Instant.EPOCH)
+                .running(new ProviderTurnRef("provider-turn"), Optional.empty()).finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), Instant.EPOCH));
     }
 
     private RelatedWorkspaceWork.Request request(String key, String commit)

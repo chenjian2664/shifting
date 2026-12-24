@@ -39,7 +39,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.function.Predicate;
+import java.util.function.Function;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -121,10 +121,14 @@ public class MemoryBridgeResolverImpl
             });
             checkArgument(memories.switches(selectedWorkspace).development(), "Related workspace memory is disabled");
         }
-        Predicate<Memory> open = memory -> access.getObject().open(workspaceId, memory);
+        Function<Memory, Optional<Memory>> seen = memory -> access.getObject().seen(workspaceId, memory);
         ObjectNode result = switch (arguments.path("action").asText("")) {
-            case "SEARCH" -> search(selectedWorkspace, replay, arguments, open);
-            case "READ" -> read(selectedWorkspace, replay, id(arguments), open);
+            case "SEARCH" -> search(selectedWorkspace, replay, arguments, seen);
+            case "READ" -> {
+                Memory memory = seen(MemoryService.seenBy(replay, memories.get(selectedWorkspace, id(arguments))).flatMap(seen), id(arguments));
+                access.getObject().told(task, memory);
+                yield read(memory);
+            }
             case "REPORT" -> {
                 checkArgument(replay.isEmpty(), "A replay reviews past code and cannot report memories");
                 yield report(workspaceId, task.id().toString(), arguments);
@@ -143,11 +147,11 @@ public class MemoryBridgeResolverImpl
         return result.toString();
     }
 
-    private ObjectNode search(String workspaceId, Optional<AgentReview.Replay> replay, JsonNode arguments, Predicate<Memory> open)
+    private ObjectNode search(String workspaceId, Optional<AgentReview.Replay> replay, JsonNode arguments, Function<Memory, Optional<Memory>> seen)
     {
         Optional<String> query = text(arguments, "query");
         Optional<String> path = text(arguments, "path");
-        MemoryService.Page page = memories.search(workspaceId, query, path, arguments.path("page").asInt(1), replay, open);
+        MemoryService.Page page = memories.search(workspaceId, query, path, arguments.path("page").asInt(1), replay, seen);
         ObjectNode result = mapper.createObjectNode();
         ArrayNode list = result.putArray("memories");
         for (Memory memory : page.memories()) {
@@ -169,11 +173,14 @@ public class MemoryBridgeResolverImpl
         return result;
     }
 
-    private ObjectNode read(String workspaceId, Optional<AgentReview.Replay> replay, String memoryId, Predicate<Memory> open)
+    /** A hidden memory reads as missing, so the id alone tells nothing. */
+    private static Memory seen(Optional<Memory> memory, String id)
     {
-        // A hidden memory reads as missing, so the id alone tells nothing.
-        Memory memory = MemoryService.seenBy(replay, memories.get(workspaceId, memoryId)).filter(open)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Memory " + memoryId + " is not in this workspace"));
+        return memory.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Memory " + id + " is not in this workspace"));
+    }
+
+    private ObjectNode read(Memory memory)
+    {
         ObjectNode result = mapper.createObjectNode();
         result.put("id", memory.id());
         result.put("version", memory.version());
@@ -242,7 +249,9 @@ public class MemoryBridgeResolverImpl
         Optional<String> id = text(arguments, "id");
         Memory saved;
         if (id.isPresent()) {
-            Memory existing = memories.get(workspaceId, id.orElseThrow());
+            Memory existing = seen(access.getObject().seen(workspaceId, memories.get(workspaceId, id.orElseThrow())), id.orElseThrow());
+            // The new words may keep some of the old ones.
+            access.getObject().told(task, existing);
             checkArgument(existing.kind() == kind, "Memory %s is a %s; remember a %s as a new memory", existing.id(), existing.kind(), kind);
             saved = memories.replace(workspaceId, existing.id(), title, text, scope, ImmutableList.of(source), task.id().toString());
         }

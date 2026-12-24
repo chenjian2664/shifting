@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
 import io.github.shiftinglabs.shifting.agent.core.AgentApprovalService;
@@ -76,6 +77,7 @@ import io.github.shiftinglabs.shifting.app.discussion.TalkShares;
 import io.github.shiftinglabs.shifting.app.home.PullDecisions;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
+import io.github.shiftinglabs.shifting.app.notices.AppNotice;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewProjection;
 import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
@@ -86,6 +88,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -97,6 +100,7 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantDraft;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Operation;
+import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.AssistantTarget;
 import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
@@ -190,6 +194,7 @@ class TestAssistantActions
     private static final String QUESTION_INPUT = "{\"questions\":[{\"question\":\"Where should the snapshot id appear?\",\"header\":\"Place\",\"multiSelect\":false,"
             + "\"options\":[{\"label\":\"Metadata table\"},{\"label\":\"Hidden column\"},{\"label\":\"Both\"}]}]}";
     private static final ServedRef SERVED = new ServedRef("start_options", Optional.empty());
+    private static final Set<HeldSources.Source> HAD = ImmutableSet.of(new HeldSources.Source(SourceLimit.Kind.JIRA, "cloud"));
 
     private final MemoryAssistantStore store = new MemoryAssistantStore();
     private final AssistantSettings permissions = mock(AssistantSettings.class);
@@ -986,8 +991,7 @@ class TestAssistantActions
     void theNotesStayBehindWhenTheConversationReadSomethingThatTheRepositoryMayNotHave()
     {
         AssistantItem message = message("start one in repository: add a metadata table for snapshot ids", ImmutableList.of());
-        when(held.refusal(eq("ws1"), any(), any())).thenAnswer(call -> call.<Set<String>>getArgument(1).contains("jira:cloud:10042")
-                ? Optional.of("demo.atlassian.net is not allowed in owner/repository") : Optional.empty());
+        closed("jira:cloud:10042");
 
         act(message, ImmutableMap.of("ws:ws1", SERVED, "jira:cloud:10042", SERVED), """
                 {"op":"start_task","workspace":"ws:ws1","words":"add a metadata table for snapshot ids","notes":"The ticket wants it by Friday."}
@@ -996,14 +1000,59 @@ class TestAssistantActions
         assertThat(started().message()).isEqualTo(SentWords.typed("add a metadata table for snapshot ids"));
     }
 
+    /** What this ref tells may not go to ws1. */
+    private void closed(String ref)
+    {
+        when(held.sources(any(), any())).thenAnswer(call -> call.<Set<String>>getArgument(0).contains(ref) ? HAD : ImmutableSet.of());
+        when(held.refusal("ws1", HAD)).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repository"));
+    }
+
+    @Test
+    void aTaskThatGetsTheNotesHasWhatTheConversationRead()
+    {
+        when(held.sources(any(), any())).thenReturn(HAD);
+        String start = "{\"op\":\"start_task\",\"workspace\":\"ws:ws1\",\"words\":\"add a metadata table for snapshot ids\"%s}";
+        act(message("start one in repository: add a metadata table for snapshot ids", ImmutableList.of()), ImmutableMap.of("ws:ws1", SERVED), start.formatted(""));
+        verify(held, never()).tell(any(TaskId.class), any(), any());
+
+        act(message("start one in repository: add a metadata table for snapshot ids", ImmutableList.of()), ImmutableMap.of("ws:ws1", SERVED),
+                start.formatted(",\"notes\":\"The ticket wants it by Friday.\""));
+        verify(held).tell(any(TaskId.class), eq("ws1"), eq(HAD));
+    }
+
+    @Test
+    void whatACardSaidCountsAlsoOnceTheCardIsGone()
+    {
+        AppNotice question = new AppNotice("question:1", AppNotice.Kind.QUESTION, TaskId.random().toString(), "ws1", Optional.empty(), Optional.empty(), "Raise the limit",
+                Optional.of("owner/repository#12"), Optional.empty(), Optional.empty(), Optional.empty(), "The ticket names two limits. Which one?", "owner/repository", "codex",
+                Optional.empty(), Instant.EPOCH, Optional.empty(), Optional.empty(), AssistantReport.Delivery.PASSIVE, "", Optional.empty(), Optional.empty());
+        when(notices.current()).thenReturn(ImmutableList.of(question));
+        AssistantItem asked = message("what does it want?", ImmutableList.of("question:1"));
+        AssistantContext context = context(asked, ImmutableMap.of(), mock(AssistantReader.class));
+        actions.tellCards(asked, context);
+        String ref = Iterables.getOnlyElement(context.served().keySet());
+
+        // It is answered, and a later message goes on.
+        when(notices.current()).thenReturn(ImmutableList.of());
+        AssistantItem later = message("start one in repository: add a metadata table for snapshot ids", ImmutableList.of());
+        closed(ref);
+        AssistantContext goesOn = context(later, context.served(), mock(AssistantReader.class));
+        assertThat(actions.tells(TaskId.random(), "ws1", later, goesOn)).isFalse();
+        assertThat(actions.shown(later, goesOn)).as("the message still may not name it").doesNotContain(ref);
+        // What the user pointed at stays theirs to name.
+        AssistantContext pointed = context(asked, ImmutableMap.of(ref, SERVED), mock(AssistantReader.class));
+        when(notices.current()).thenReturn(ImmutableList.of(question));
+        actions.tellCards(asked, pointed);
+        assertThat(pointed.served()).containsEntry(ref, SERVED);
+    }
+
     @Test
     void aHomeCardThatWasOnScreenCountsAsRead()
     {
         // An earlier message of the same conversation told the Assistant what the card says.
         store.add(message("what is this about?", ImmutableList.of("pick:jira:cloud:10042", "approval:1")));
         AssistantItem message = message("start one in repository: add a metadata table for snapshot ids", ImmutableList.of());
-        when(held.refusal(eq("ws1"), any(), any())).thenAnswer(call -> call.<Set<String>>getArgument(1).contains("jira:cloud:10042")
-                ? Optional.of("demo.atlassian.net is not allowed in owner/repository") : Optional.empty());
+        closed("jira:cloud:10042");
 
         act(message, ImmutableMap.of("ws:ws1", SERVED), """
                 {"op":"start_task","workspace":"ws:ws1","words":"add a metadata table for snapshot ids","notes":"The ticket wants it by Friday."}
@@ -1773,11 +1822,15 @@ class TestAssistantActions
         return act(message, ImmutableMap.of(), reader, arguments);
     }
 
+    private AssistantContext context(AssistantItem message, Map<String, ServedRef> served, AssistantReader reader)
+    {
+        return new AssistantContext(reader, DAY, message.visible(), message.onScreen(), served, mapper, _ -> {});
+    }
+
     private String act(AssistantItem message, Map<String, ServedRef> served, AssistantReader reader, String arguments)
     {
-        AssistantContext context = new AssistantContext(reader, DAY, message.visible(), message.onScreen(), served, mapper, _ -> {});
         try {
-            return actions.tool(message, context, receipts::add).call(arguments);
+            return actions.tool(message, context(message, served, reader), receipts::add).call(arguments);
         }
         catch (RuntimeException failure) {
             throw failure;

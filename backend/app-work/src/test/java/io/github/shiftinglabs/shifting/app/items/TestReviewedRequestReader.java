@@ -150,7 +150,7 @@ class TestReviewedRequestReader
     private final WorkOrigins origins = new WorkOrigins(links, tasks, issues, tickets, workItems, ownership, splits);
     private final SourceAccess access = mock(SourceAccess.class);
     private final ReviewedRequestReader reader = new ReviewedRequestReader(tasks, requests, origins, ownership, pullRequests, issues, tickets, workItems, splits, gate, access,
-            new HeldSources(origins, links, tasks, workItems, mock(AgentReviewStore.class), ownership, access));
+            new HeldSources(origins, links, tasks, workItems, mock(AgentReviewStore.class), ownership, access, Clock.systemUTC()));
     private final AgentTask reviewer = task("ws1", 30, false, Optional.empty());
 
     @BeforeEach

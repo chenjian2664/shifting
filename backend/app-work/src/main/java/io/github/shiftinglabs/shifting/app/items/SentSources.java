@@ -13,14 +13,18 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
-import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.items.HeldSources.Source;
 import org.springframework.stereotype.Component;
 
+import java.util.Set;
 import java.util.stream.Stream;
 
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.WEB;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -30,12 +34,10 @@ import static java.util.Objects.requireNonNull;
 @Component
 public class SentSources
 {
-    private final SourceAccess access;
     private final HeldSources held;
 
-    public SentSources(SourceAccess access, HeldSources held)
+    public SentSources(HeldSources held)
     {
-        this.access = requireNonNull(access, "access is null");
         this.held = requireNonNull(held, "held is null");
     }
 
@@ -46,11 +48,28 @@ public class SentSources
      */
     public void check(String workspaceId, SentWords message)
     {
+        held.refusal(workspaceId, () -> sources(message)).ifPresent(SentSources::refuse);
+    }
+
+    /**
+     * The same for a message to a task, which from now on has something of all that the message brings along.
+     *
+     * @throws IllegalArgumentException with the reason
+     */
+    public void accept(AgentTask task, SentWords message)
+    {
+        task.workspaceId().ifPresent(workspaceId -> {
+            check(workspaceId, message);
+            held.tell(task, sources(message));
+        });
+    }
+
+    private Set<Source> sources(SentWords message)
+    {
         // An app from before messages said what was typed sends a page in the same text.
         String beside = message.typed().isPresent() ? message.beside() : message.text();
-        Stream.concat(AttachedPage.addresses(beside).stream().flatMap(address -> access.pageRefusal(workspaceId, address).stream()),
-                        ComposerItems.picked(message.words()).stream().flatMap(ref -> held.refusal(workspaceId, ref).stream()))
-                .findFirst().ifPresent(SentSources::refuse);
+        return Stream.concat(AttachedPage.addresses(beside).stream().map(address -> new Source(WEB, address)),
+                ComposerItems.picked(message.words()).stream().flatMap(ref -> held.sources(ref).stream())).collect(toImmutableSet());
     }
 
     /**

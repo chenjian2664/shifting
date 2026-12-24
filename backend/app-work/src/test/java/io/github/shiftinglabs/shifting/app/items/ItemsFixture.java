@@ -212,10 +212,10 @@ class ItemsFixture
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         HostedItems hosted = new HostedItems(workspaces, hosting, connections, integrations, identities, pullRequests, details, issues, issueDetails, issueStarts, ownership, lanes,
                 clock);
-        held = new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits);
+        held = new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, clock);
         OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
         lookUp = new LookUp(ImmutableList.of(hosted, own, new Pages(links, tasks, requests, limits),
-                new Tickets(sites, jira, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, clock);
+                new Tickets(sites, jira, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, held, clock);
         doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
         when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));
         when(links.to(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.to().equals(call.getArgument(0))).collect(toImmutableList()));
@@ -224,12 +224,18 @@ class ItemsFixture
                 .collect(toImmutableList()));
         LookUpBridgeResolver viewers = mock(LookUpBridgeResolver.class);
         when(viewers.viewer(any())).thenAnswer(call -> viewer(tasks.find(call.<TaskId>getArgument(0)).orElseThrow()));
-        startList = new StartList(lookUp, own, origins, gate, requests, tasks, turns, ownership, linked, links, viewers, read -> Thread.ofVirtual().start(read), clock);
+        startList = new StartList(lookUp, own, origins, gate, requests, tasks, turns, ownership, linked, links, viewers, held, read -> Thread.ofVirtual().start(read), clock);
     }
 
     private static boolean sameFact(WorkLink link, WorkLink other)
     {
         return link.from().equals(other.from()) && link.kind() == other.kind() && link.to().equals(other.to());
+    }
+
+    /** What was saved that a screen can show. */
+    List<WorkLink> shown()
+    {
+        return kept.stream().filter(link -> link.kind() != WorkLink.Kind.TOLD).collect(toImmutableList());
     }
 
     StartList list()

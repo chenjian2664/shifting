@@ -75,6 +75,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
@@ -104,6 +105,8 @@ class AssistantActions
     private static final int REASON = 200;
     /** The most the notes a started task reads before the user's words may hold. */
     static final int NOTES = 4000;
+    /** How a ref is served whose card the prompt told. */
+    private static final String ON_CARD = "card";
     private static final String NOTE = "\n\nNote from the user, in their words to the assistant: “";
     private static final String CARD = "\n\nAsked in a Home card that said: “%s”";
     private static final Set<Kind> START_FROM = ImmutableSet.of(Kind.WORK, Kind.ISSUE, Kind.JIRA, Kind.PR);
@@ -330,21 +333,37 @@ class AssistantActions
      */
     Set<String> shown(AssistantItem message, AssistantContext context)
     {
-        List<String> cards = notices.current().stream().filter(notice -> message.visible().contains(notice.id())).map(AssistantActions::taskRef).toList();
-        return ImmutableSet.<String>builder().addAll(context.served().keySet()).addAll(message.onScreen().stream().toList()).addAll(cards)
-                .addAll(message.target().map(AssistantTarget::ref).stream().toList()).build();
+        return ImmutableSet.<String>builder().addAll(Maps.filterValues(context.served(), served -> !served.kind().equals(ON_CARD)).keySet())
+                .addAll(message.onScreen().stream().toList()).addAll(cards(message)).addAll(message.target().map(AssistantTarget::ref).stream().toList()).build();
+    }
+
+    /** The tasks and reviews of the cards that a message showed and that still show. */
+    private List<String> cards(AssistantItem message)
+    {
+        return notices.current().stream().filter(notice -> message.visible().contains(notice.id())).map(AssistantActions::taskRef).collect(toImmutableList());
+    }
+
+    /** Remembers whose cards the prompt tells. A later message may not name them for that, but what the Assistant writes then may still retell them. */
+    void tellCards(AssistantItem message, AssistantContext context)
+    {
+        cards(message).stream().filter(ref -> !context.served().containsKey(ref)).forEach(ref -> context.serve(ref, new ServedRef(ON_CARD, Optional.empty())));
     }
 
     /**
-     * Whether what the Assistant writes in this conversation may reach the repository. It may retell anything that the conversation read, and
-     * what the Home cards on screen said, so it stays here when some of that is kept out of there.
+     * Whether what the Assistant writes in this conversation may go to a task in the repository. It may retell anything that the conversation
+     * read, and what the Home cards on screen said, so it stays here when some of that is kept out of there. Else the task has all that, too.
      */
-    boolean tells(String workspaceId, AssistantItem message, AssistantContext context)
+    boolean tells(TaskId task, String workspaceId, AssistantItem message, AssistantContext context)
     {
         List<AssistantItem> said = store.items(message.conversationId());
         Stream<String> seen = said.stream().flatMap(item -> Stream.concat(item.onScreen().stream(),
                 item.visible().stream().flatMap(card -> AssistantReader.subject(card).stream())));
-        return held.refusal(workspaceId, Stream.concat(shown(message, context).stream(), seen).collect(toImmutableSet()), said).isEmpty();
+        Set<HeldSources.Source> sources = held.sources(Streams.concat(context.served().keySet().stream(), shown(message, context).stream(), seen).collect(toImmutableSet()), said);
+        boolean open = held.refusal(workspaceId, sources).isEmpty();
+        if (open) {
+            held.tell(task, workspaceId, sources);
+        }
+        return open;
     }
 
     /** The user's switch an action waits for, and what its refusal says while that is off. */
@@ -752,8 +771,8 @@ class AssistantActions
             String words = call.optional("command").map(command -> COMMANDS.get(command) + " " + call.words()).orElse(call.words());
             ItemTaskStarter.Start asked = from.map(ref -> starts.item(ref, named)).map(item -> item.saying(item.message().adding(NOTE, call.words(), "”")))
                     .orElseGet(() -> starts.freeText(named.orElseThrow(), typed(words)));
-            ItemTaskStarter.Start start = asked.saying(briefed(call, asked.workspaceId(), asked.message()));
             TaskId taskId = new TaskId(stableId(identity(call)));
+            ItemTaskStarter.Start start = asked.saying(briefed(call, taskId, asked.workspaceId(), asked.message()));
             String key = key(call);
             Optional<ItemTaskStarter.Started> started = starts.start(files.with(start, message.conversationId(), filesFor(call)), call.optional("agent"), taskId, key);
             if (started.isEmpty()) {
@@ -785,7 +804,7 @@ class AssistantActions
             String key = key(call);
             // Words said inside a card, such as "fix it", mean what the card asks, so the task reads the card beside them.
             SentWords said = typed(call.words()).followedBy(context.card(AgendaRefs.pull(pr.repo(), pr.number())).map(CARD::formatted).orElse(""));
-            SentWords words = briefed(call, workspace.id(), said);
+            SentWords words = briefed(call, task.id(), workspace.id(), said);
             List<AssistantFile> added = filesFor(call);
             TaskInput.Accepted accepted = commands.send(task, key, () -> files.into(task, words, message.conversationId(), added));
             Optional<AgendaTarget> target = commands.target(task.id());
@@ -801,9 +820,9 @@ class AssistantActions
         }
 
         /** The message with the Assistant's notes before it, when it wrote any that may go there. */
-        private SentWords briefed(Call call, String workspaceId, SentWords said)
+        private SentWords briefed(Call call, TaskId task, String workspaceId, SentWords said)
         {
-            return call.optional("notes").filter(_ -> tells(workspaceId, message, context)).map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
+            return call.optional("notes").filter(_ -> tells(task, workspaceId, message, context)).map(notes -> said.briefed(message.conversationId(), notes)).orElse(said);
         }
 
         /** The same call on the same message is the same input: a retried reply starts or sends nothing twice. */

@@ -148,6 +148,8 @@ class ReviewedRequestReader
             // Before the text goes out. A round that reads only new lines starts no turn, so nothing else would save it.
             tasks.markPrivate(reviewer.id());
         }
+        // The tasks may be deleted before the review ends.
+        held.tell(reviewer, held.sources(reviewer));
         return Optional.of(ABOUT + list(parts) + LEFT_OUT + (hidden ? "\n" + PRIVATE_READER : ""));
     }
 
@@ -212,7 +214,9 @@ class ReviewedRequestReader
                 continue;
             }
             open.add(link.to());
-            if (seen.add(link.to()) && held.refusal(link.workspaceId(), link).isEmpty()) {
+            // Of a task only what start() lets out is told, and of a pull request only the title that its host shows.
+            boolean told = before.isPresent() || WorkLink.repositoryId(link.to()).isPresent() || held.refusal(link.workspaceId(), link).isEmpty();
+            if (seen.add(link.to()) && told) {
                 parts.addAll(other.map(found -> start(found, seen)).orElseGet(() -> ImmutableList.of(part(link))));
             }
         }

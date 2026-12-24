@@ -168,7 +168,7 @@ public class MemoryDelivery
 
     private List<Memory> open(String workspaceId, Optional<AgentReview.Replay> replay)
     {
-        return memories.visible(workspaceId, replay).stream().filter(memory -> access.getObject().open(workspaceId, memory)).collect(toImmutableList());
+        return memories.visible(workspaceId, replay).stream().flatMap(memory -> access.getObject().seen(workspaceId, memory).stream()).collect(toImmutableList());
     }
 
     /** Counts a delivery once the provider acknowledged the input; it never affects the running turn. A replay's deliveries do not count. */

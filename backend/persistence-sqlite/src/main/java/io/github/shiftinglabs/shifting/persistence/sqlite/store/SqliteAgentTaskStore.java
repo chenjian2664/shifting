@@ -253,9 +253,9 @@ public class SqliteAgentTaskStore
                 .setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestReplacementEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
-        // What stays in the history of its pull request was saved before this. Then what the task came from and worked on stays, too, but not what
-        // its agent read. Otherwise nothing stays, not even what Home saved. A memory that it saved goes no further than what it had, which only
-        // its links tell.
+        // What stays in the history of its pull request was saved before this. Then what the task came from and worked on stays, too, and which
+        // sites it had something of, but not what its agent read. The sites also stay for a memory that it saved, which goes no further than they
+        // may. Otherwise nothing stays, not even what Home saved.
         boolean kept = entities.createQuery("SELECT COUNT(row) FROM DecisionEventEntity row WHERE row.eventId = :worked", Long.class)
                 .setParameter("worked", DecisionEvent.workedOn(id)).getSingleResult() > 0;
         if (!kept) {
@@ -263,8 +263,8 @@ public class SqliteAgentTaskStore
         }
         boolean remembered = entities.createQuery("SELECT COUNT(row) FROM MemoryEntity row WHERE row.originTaskId = :taskId", Long.class)
                 .setParameter("taskId", id).getSingleResult() > 0;
-        String stay = (kept ? " AND row.kind NOT IN ('CAME_FROM', 'WORKS_ON')" : "") + (remembered ? " AND row.kind NOT IN ('CAME_FROM', 'NAMED', 'READ')" : "");
-        entities.createQuery("DELETE FROM WorkLinkEntity row WHERE (row.fromItem = :task OR row.toItem = :task)" + stay)
+        entities.createQuery("DELETE FROM WorkLinkEntity row WHERE (row.fromItem = :task OR row.toItem = :task)"
+                        + (kept || remembered ? " AND row.kind NOT IN ('CAME_FROM', 'WORKS_ON', 'TOLD')" : ""))
                 .setParameter("task", WorkLink.task(id)).executeUpdate();
         // A private talk about one of its answers begins with the conversation up to there.
         entities.createQuery("DELETE FROM TaskDiscussionEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();

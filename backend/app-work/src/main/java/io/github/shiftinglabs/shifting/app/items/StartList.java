@@ -106,12 +106,13 @@ public class StartList
     private final TaskPullRequestLinkStore linked;
     private final WorkLinkStore links;
     private final LookUpBridgeResolver viewers;
+    private final HeldSources held;
     private final Executor reads;
     private final Clock clock;
 
     StartList(LookUp items, OwnItems own, WorkOrigins origins, PrivateItems gate, TaskRequests requests, AgentTaskStore tasks, AgentTurnStore turns,
-            TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, LookUpBridgeResolver viewers, @Qualifier(IO_EXECUTOR) Executor reads,
-            Clock clock)
+            TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, LookUpBridgeResolver viewers, HeldSources held,
+            @Qualifier(IO_EXECUTOR) Executor reads, Clock clock)
     {
         this.items = requireNonNull(items, "items is null");
         this.own = requireNonNull(own, "own is null");
@@ -124,6 +125,7 @@ public class StartList
         this.linked = requireNonNull(linked, "linked is null");
         this.links = requireNonNull(links, "links is null");
         this.viewers = requireNonNull(viewers, "viewers is null");
+        this.held = requireNonNull(held, "held is null");
         this.reads = requireNonNull(reads, "reads is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -236,6 +238,8 @@ public class StartList
         told.stream().filter(entry -> !first || !beside(viewer, entry, pages, message)).flatMap(entry -> entry.item().stream()).forEach(text::text);
         // An answer may retell what that task read, so what this one writes from now on goes no further than that.
         earlier.stream().filter(task -> task.answer().isPresent()).flatMap(task -> task.item().stream()).forEach(item -> items.save(asking, READ, item));
+        // So may what the tasks before this one left, and they may be deleted.
+        held.tell(asking.task(), held.sources(asking.task()));
         return Optional.of(new Reference(Optional.of(start), text.toString()));
     }
 

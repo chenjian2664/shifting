@@ -1081,7 +1081,7 @@ class TestSqliteAgentStores
         entityManager.clear();
 
         String left = WorkLink.task(kept.id().toString());
-        assertThat(links.from(left)).extracting(WorkLink::kind).containsExactly(WorkLink.Kind.CAME_FROM, WorkLink.Kind.WORKS_ON);
+        assertThat(links.from(left)).extracting(WorkLink::kind).containsExactly(WorkLink.Kind.CAME_FROM, WorkLink.Kind.TOLD, WorkLink.Kind.WORKS_ON);
         assertThat(links.from(WorkLink.task(other.id().toString()))).isEmpty();
         assertThat(links.from(WorkLink.task(next.id().toString()))).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(WorkLink.Kind.CAME_FROM, left));
         assertThat(entityManager.createQuery("select e from DecisionEventEntity e", DecisionEventEntity.class).getResultList()).extracting(DecisionEventEntity::toDomain)
@@ -1110,7 +1110,8 @@ class TestSqliteAgentStores
         taskStore.delete(task.id());
         entityManager.clear();
 
-        assertThat(links.from(WorkLink.task(id))).extracting(WorkLink::kind).containsExactlyInAnyOrder(WorkLink.Kind.CAME_FROM, WorkLink.Kind.NAMED, WorkLink.Kind.READ);
+        assertThat(links.from(WorkLink.task(id))).extracting(WorkLink::kind)
+                .containsExactlyInAnyOrder(WorkLink.Kind.CAME_FROM, WorkLink.Kind.WORKS_ON, WorkLink.Kind.TOLD);
     }
 
     private void insertLocalRun(String id, String taskId)

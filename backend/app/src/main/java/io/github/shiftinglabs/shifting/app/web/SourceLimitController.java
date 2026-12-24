@@ -135,7 +135,8 @@ public class SourceLimitController
     public List<OpenTask> tasks(@RequestParam SourceLimit.Kind kind, @RequestParam String id)
     {
         String source = kind == WEB ? domain(id) : id;
-        return held.openTasks(new SourceLimit(kind, source, source, true, ImmutableList.of())).stream()
+        String host = kind == WEB ? source : sites().filter(site -> site.id().equals(id)).findFirst().flatMap(site -> SourceAccess.host(site.url())).orElse(id);
+        return held.openTasks(new SourceLimit(kind, source, host, true, ImmutableList.of())).stream()
                 .map(task -> new OpenTask(task.id().toString(), task.workspaceId().orElseThrow(), task.title())).collect(toImmutableList());
     }
 

@@ -61,6 +61,8 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TestMemoryBridgeResolverImpl
@@ -81,7 +83,7 @@ class TestMemoryBridgeResolverImpl
     void setUp()
     {
         when(access.getObject()).thenReturn(allowed);
-        when(allowed.open(anyString(), any())).thenReturn(true);
+        when(allowed.seen(anyString(), any())).thenAnswer(call -> Optional.of(call.getArgument(1)));
     }
 
     @Test
@@ -246,6 +248,8 @@ class TestMemoryBridgeResolverImpl
         assertThat(store.find(ruleId).orElseThrow().previous()).map(Memory.Previous::title).contains("Refactor commits");
         assertThat(store.find(ruleId).orElseThrow().origin().taskId()).contains(task.id().toString());
         assertThat(store.find(ruleId).orElseThrow().previous()).map(Memory.Previous::text).contains("Keep refactors in their own commits.");
+        // The new words may keep some of the old ones.
+        verify(allowed).told(task, saved);
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"id\":\"" + ruleId + "\",\"kind\":\"RECIPE\",\"title\":\"x\",\"text\":\"x\","
                 + "\"command\":\"./mvnw -pl core test\"}")).hasMessage("Memory " + ruleId + " is a RULE; remember a RECIPE as a new memory");
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"id\":\"m9\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\","
@@ -286,13 +290,20 @@ class TestMemoryBridgeResolverImpl
     {
         store.save(rule("m1", "workspace", "Uploads stop at 10 MB", ImmutableList.of()));
         store.save(rule("m2", "workspace", "Uploads go through the proxy", ImmutableList.of()));
-        when(allowed.open(eq("workspace"), argThat(memory -> memory.id().equals("m1")))).thenReturn(false);
-        MemoryBridge bridge = resolver.resolve(task(true, "workspace").id().toString()).orElseThrow();
+        when(allowed.seen(eq("workspace"), argThat(memory -> memory.id().equals("m1")))).thenReturn(Optional.empty());
+        AgentTask task = task(true, "workspace");
+        when(assignments.capture(task.id().toString())).thenReturn(Optional.of(TurnId.random()));
+        MemoryBridge bridge = resolver.resolve(task.id().toString()).orElseThrow();
 
         JsonNode found = call(bridge, "{\"action\":\"SEARCH\",\"query\":\"uploads\"}");
         assertThat(found.path("total").asInt()).isEqualTo(1);
         assertThat(found.path("memories").get(0).path("id").asText()).isEqualTo("m2");
         assertThatThrownBy(() -> call(bridge, "{\"action\":\"READ\",\"id\":\"m1\"}")).hasMessageContaining("Memory m1 is not in this workspace");
+        assertThatThrownBy(() -> call(bridge, "{\"action\":\"REMEMBER\",\"id\":\"m1\",\"kind\":\"RULE\",\"title\":\"x\",\"text\":\"x\",\"quote\":\"Keep refactors\"}"))
+                .hasMessageContaining("Memory m1 is not in this workspace");
+        verify(allowed, never()).told(any(), any());
+        call(bridge, "{\"action\":\"READ\",\"id\":\"m2\"}");
+        verify(allowed).told(any(), argThat(memory -> memory.id().equals("m2")));
     }
 
     @Test

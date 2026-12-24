@@ -1071,6 +1071,7 @@ public class AssistantService
                 ref -> following.request(id, ref, message.said(), this::append));
         // What the user pointed at stays theirs to act on for the rest of the conversation, as a ref the read tool handed out does.
         message.target().ifPresent(pointed -> context.serve(pointed.ref(), new ServedRef("pointed", Optional.empty())));
+        actions.tellCards(message, context);
         run.reading(pageStep(message), context);
         // What the user picked from the composer's lists they named themselves, so a reply may act on it.
         reader.picked(message.said()).forEach((ref, target) -> context.serve(ref, new ServedRef("picked", Optional.of(target))));
@@ -1157,7 +1158,7 @@ public class AssistantService
         ImmutableList.Builder<Tool> tools = ImmutableList.<Tool>builder().add(context.tool());
         if (AssistantHandoff.fromCard(message.onScreen())) {
             // Slack's words are in this turn, so its one acting tool starts the card's task and nothing else.
-            tools.add(handoff.tool(message, this::append, workspaceId -> actions.tells(workspaceId, message, context)));
+            tools.add(handoff.tool(message, this::append, (task, workspaceId) -> actions.tells(task, workspaceId, message, context)));
             return answer(run, model, resume, input, tools.build(), SessionOptions.in(folder(message.conversationId())).access(Access.TOOLS_ONLY).model(model.model())
                     .instructions(INSTRUCTIONS + "\n\n" + AssistantHandoff.INSTRUCTIONS));
         }

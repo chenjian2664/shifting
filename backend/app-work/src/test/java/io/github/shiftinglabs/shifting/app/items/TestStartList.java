@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
@@ -59,6 +60,7 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FRO
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.TOLD;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PRIVATE;
@@ -140,7 +142,7 @@ class TestStartList
         // The start holds the ticket, and has just read it.
         verify(items.jira, never()).detail(anyString(), anyString(), anyString(), eq(true));
         // It was told what the earlier task answered, which may retell what that one read.
-        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, ticket.key()), tuple(READ, WorkLink.task(earlier.id().toString())));
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, ticket.key()), tuple(READ, WorkLink.task(earlier.id().toString())));
     }
 
     @Test
@@ -188,7 +190,7 @@ class TestStartList
                 + "- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress · read now\n", "The user's message follows.").doesNotContain("DEMO-9", "Started from");
         verify(items.jira).detail(anyString(), anyString(), eq("7"), eq(true));
         assertThat(steps).containsExactly("jira:DEMO-7 STARTED Searching Jira DEMO-7", "jira:DEMO-7 COMPLETED Read Jira DEMO-7");
-        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::title).containsExactly(tuple(NAMED, "owner/repo#12 Stream uploads to disk"),
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::title).containsExactly(tuple(NAMED, "owner/repo#12 Stream uploads to disk"),
                 tuple(NAMED, "DEMO-7 Uploads fail over 10 MB"));
     }
 
@@ -206,7 +208,7 @@ class TestStartList
                 "Links to\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n- owner/repo#31 “Blank · error” · issue\n- 1 other link with part=links\n")
                 // It stands in the message.
                 .doesNotContain("The largest upload");
-        assertThat(items.kept).containsExactly(new WorkLink(WorkLink.task(task.id().toString()), CAME_FROM, WorkLink.page(WIKI), "workspace", NOW, "Upload limits",
+        assertThat(items.shown()).containsExactly(new WorkLink(WorkLink.task(task.id().toString()), CAME_FROM, WorkLink.page(WIKI), "workspace", NOW, "Upload limits",
                 Optional.of(WIKI)));
         assertThat(items.open(WIKI)).startsWith(WIKI + " “Upload limits” · web page, 84 links · read ").contains("Only its first 3 links are here", "The largest upload is 10 MB.",
                 "Its links: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress; owner/repo#31 “Blank · error” · issue; https://other.example/a");
@@ -417,12 +419,19 @@ class TestStartList
         AgentTask maker = items.saved(task("workspace", "Stream uploads"));
         items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
         items.kept.add(link(WorkLink.task(maker.id().toString()), CAME_FROM, ticket.key(), "DEMO-7 Uploads fail over 10 MB"));
+        items.kept.add(link(WorkLink.task(maker.id().toString()), READ, WorkLink.page(WIKI), "Upload limits", WIKI));
+        when(items.ownership.key("workspace", 12)).thenReturn(Optional.of(WorkLink.pullRequest(8, 12)));
+        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(maker.id().toString()));
         cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
 
         Reference start = sent(SentWords.typed("Now limit it by plan"));
 
         assertThat(read(start)).contains("Started from\n- owner/repo#12 “Stream uploads to disk” · pull request, open · read now\n",
                 "Links to\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n", "Earlier work on it\n- task:" + maker.id() + " “Stream uploads” · task, open");
+        // What its maker had is known also once that one is deleted, though it is not in any list.
+        String key = WorkLink.task(items.task.id().toString());
+        assertThat(items.kept).filteredOn(link -> link.kind() == TOLD).extracting(WorkLink::from, WorkLink::to)
+                .containsExactlyInAnyOrder(tuple(key, WorkLink.site(CLOUD)), tuple(key, WorkLink.page("https://wiki.demo.example")));
         // Where the task began from the ticket itself, nothing stands there twice.
         cameFrom(ticket.key(), "DEMO-7 Uploads fail over 10 MB");
         assertThat(sent(SentWords.typed("Now limit it by plan")).start().orElseThrow()).satisfies(both -> {
@@ -521,7 +530,7 @@ class TestStartList
         // The task is from before there were lists.
         assertThat(read(sent(SentWords.typed("Also look at [Blank error](jira:cloud:9)")))).contains("Started from\n- DEMO-7 ",
                 "The user named\n- DEMO-9 “Blank error” · ticket, In progress · saved 3 hours ago\n");
-        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, WorkLink.jira(CLOUD, "7")), tuple(NAMED, WorkLink.jira(CLOUD, "9")));
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, WorkLink.jira(CLOUD, "7")), tuple(NAMED, WorkLink.jira(CLOUD, "9")));
     }
 
     @Test
@@ -587,7 +596,7 @@ class TestStartList
         assertThat(sent(SentWords.typed("As " + itself + " says. See DEMO-7")).before()).contains("- named in this message: DEMO-7 “Uploads fail over 10 MB”");
         answered(Reference.NONE, true);
         assertThat(read(sent(SentWords.typed("Go on")))).contains("- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress · saved 3 hours ago\n");
-        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(NAMED, WorkLink.jira(CLOUD, "7")));
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(NAMED, WorkLink.jira(CLOUD, "7")));
     }
 
     @Test

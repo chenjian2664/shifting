@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
@@ -106,8 +107,9 @@ class TestTaskJiraBridgeResolver
     private final TaskTurnWords words = new TaskTurnWords(turns, logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
     private final PrivateItems privateItems = mock(PrivateItems.class);
     private final SourceAccess access = mock(SourceAccess.class);
+    private final HeldSources held = mock(HeldSources.class);
     private final TaskJiraBridgeResolver resolver = new TaskJiraBridgeResolver(provider, turns, sources, jira, connections, access, words, provider(privateItems),
-            mapper);
+            provider(held), mapper);
 
     @BeforeEach
     void setUp()
@@ -248,6 +250,9 @@ class TestTaskJiraBridgeResolver
         assertThat(result.path("status").path("name").asText()).isEqualTo("In Progress");
         assertThat(result.at("/transitions/0/transitionId").asText()).isEqualTo("31");
         assertThat(answer).doesNotContain("Current description", "comments", "private@example.com");
+        // It tells the title, so what the task writes from now on goes no further than the ticket.
+        verify(held).sources("jira:cloud:1001");
+        verify(held).tell(eq(task), any());
     }
 
     @Test

@@ -108,7 +108,7 @@ class TestMemoryDelivery
             throws IOException
     {
         when(access.getObject()).thenReturn(allowed);
-        when(allowed.open(anyString(), any())).thenReturn(true);
+        when(allowed.seen(anyString(), any())).thenAnswer(call -> Optional.of(call.getArgument(1)));
         // A task's worktree directory is named after the task.
         repository = Files.createDirectories(root.resolve(taskId.toString()));
         when(workspaces.requireLocalRepository("workspace")).thenReturn(new WorkspaceRepositoryContext("workspace", repository, 1, RepoRef.of("owner", "repository"),
@@ -139,7 +139,7 @@ class TestMemoryDelivery
         assertThat(later.memories()).extracting(TurnMemory::id).containsExactly("m3", "m4", "m2", "m1");
 
         assertThat(delivery.reference(task, turn(false))).isEqualTo(Reference.NONE);
-        when(allowed.open(eq("workspace"), argThat(memory -> memory.id().equals("m3")))).thenReturn(false);
+        when(allowed.seen(eq("workspace"), argThat(memory -> memory.id().equals("m3")))).thenReturn(Optional.empty());
         assertThat(delivery.reference(task, turn(true)).memories()).as("what m3 came from is closed here").extracting(TurnMemory::id).containsExactly("m4", "m2", "m1");
         memories.saveSwitches("workspace", new MemorySwitches(true, false));
         assertThat(delivery.reference(task, turn(true))).isEqualTo(Reference.NONE);

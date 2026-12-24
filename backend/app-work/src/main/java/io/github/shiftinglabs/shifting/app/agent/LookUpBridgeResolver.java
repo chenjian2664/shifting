@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantRows;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.LookUp;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.items.Viewer;
@@ -52,6 +53,7 @@ import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceAccess.NOT_ALLOWED;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.putPage;
 import static java.util.Objects.requireNonNull;
 
@@ -69,11 +71,13 @@ public class LookUpBridgeResolver
     private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectProvider<LookUp> items;
     private final ObjectProvider<AssistantRows> saved;
+    private final ObjectProvider<HeldSources> held;
     private final ObjectMapper mapper;
     private final Clock clock;
 
     public LookUpBridgeResolver(AgentTaskStore tasks, AgentTurnStore turns, WorkspaceStore workspaces, HostingIntegrations integrations,
-            ObjectProvider<PrivateItems> privateItems, ObjectProvider<LookUp> items, ObjectProvider<AssistantRows> saved, ObjectMapper mapper, Clock clock)
+            ObjectProvider<PrivateItems> privateItems, ObjectProvider<LookUp> items, ObjectProvider<AssistantRows> saved, ObjectProvider<HeldSources> held,
+            ObjectMapper mapper, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -82,6 +86,7 @@ public class LookUpBridgeResolver
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.items = requireNonNull(items, "items is null");
         this.saved = requireNonNull(saved, "saved is null");
+        this.held = requireNonNull(held, "held is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -118,8 +123,9 @@ public class LookUpBridgeResolver
     /** Why the user keeps a work item, by its id, or a ticket, by its key, out of the task's repository; empty when they do not. */
     public Optional<String> limit(TaskId taskId, String id)
     {
-        return items.getObject().limit(viewer(taskId), EpicSources.ticket(id).map(ticket -> AgendaRefs.jira(ticket.cloudId(), ticket.issueId()))
-                .orElseGet(() -> AgendaRefs.work(EpicSources.localId(id).orElse(id))));
+        // The key says which site a ticket is on, also when no account of it is left.
+        return held.getObject().refusal(tasks.find(taskId).flatMap(AgentTask::workspaceId).orElseThrow(), EpicSources.ticket(id)
+                .map(ticket -> AgendaRefs.jira(ticket.cloudId(), ticket.issueId())).orElseGet(() -> AgendaRefs.work(EpicSources.localId(id).orElse(id)))).map(_ -> NOT_ALLOWED);
     }
 
     /** The task as it asks in its running turn. */

@@ -109,6 +109,7 @@ import java.util.function.Supplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doThrow;
@@ -230,7 +231,7 @@ class TestAgentHttpErrors
     void anAnswerFromTheBrowserIsNeverLeftOutSilently()
             throws Exception
     {
-        when(held.refusal(eq("ws1"), any(), any())).thenReturn(Optional.of("wiki.demo.example is not allowed in this repository"));
+        when(held.refusal(eq("ws1"), anyCollection())).thenReturn(Optional.of("wiki.demo.example is not allowed in this repository"));
         mvc.perform(post("/agent/tasks").contentType(MediaType.APPLICATION_JSON).content("""
                 {"taskId":"%s","workspaceId":"ws1","message":"Implement DEMO-7","laneId":"codex","idempotencyKey":"start",
                  "defaults":{"model":"model","effort":null,"permissionPolicy":"AUTO"},

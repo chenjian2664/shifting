@@ -330,12 +330,14 @@ public class AgentController
     {
         TaskId taskId = TaskId.valueOf(request.taskId());
         // The user asked to send this answer along, so it is never left out silently.
-        request.browserNotes().flatMap(notes -> held.refusal(request.workspaceId(),
-                        assistant.find(notes.conversationId()).map(conversation -> conversation.served().keySet()).orElse(ImmutableSet.of()),
-                        assistant.items(notes.conversationId())))
-                .ifPresent(reason -> {
-                    throw new IllegalArgumentException(reason + ". Start without the answer from the browser.");
-                });
+        request.browserNotes().ifPresent(notes -> {
+            Set<HeldSources.Source> sources = held.sources(assistant.find(notes.conversationId()).map(conversation -> conversation.served().keySet()).orElse(ImmutableSet.of()),
+                    assistant.items(notes.conversationId()));
+            held.refusal(request.workspaceId(), sources).ifPresent(reason -> {
+                throw new IllegalArgumentException(reason + ". Start without the answer from the browser.");
+            });
+            held.tell(taskId, request.workspaceId(), sources);
+        });
         sendTiming.debug("send-timing phase=task.request.begin epochMs={} taskId={} turnId=-", System.currentTimeMillis(), taskId);
         InteractiveTaskStart start = new InteractiveTaskStart(
                 taskId,

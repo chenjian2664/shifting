@@ -58,6 +58,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
+import io.github.shiftinglabs.shifting.core.memory.MemoryReport;
 import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
@@ -78,6 +79,7 @@ import org.mockito.MockMakers;
 
 import java.net.URI;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -93,6 +95,7 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.TOLD;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PRIVATE;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
@@ -101,6 +104,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -163,7 +167,7 @@ class TestPrivateItems
     private PrivateItems items()
     {
         return new PrivateItems(tasks, reviews, approvals, requests, origins, workItems, splits, ownership, linked, links, workspaces, relationships, hosting, identities,
-                issues, connections, jira, limits, new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits));
+                issues, connections, jira, limits, new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, Clock.systemUTC()));
     }
 
     private void jira(String state)
@@ -815,10 +819,33 @@ class TestPrivateItems
         when(limits.limited("private")).thenReturn(true);
         when(limits.refusal("private", "cloud")).thenReturn(Optional.of("demo.atlassian.net is not allowed in this repository"));
 
-        assertThat(items.open("public", memory(new Memory.Origin(false, "Remembered in a task", Optional.of(writer))))).isTrue();
-        assertThat(items.open("private", memory(new Memory.Origin(false, "Remembered in a task", Optional.of(writer))))).isFalse();
-        assertThat(items.open("private", memory(new Memory.Origin(false, "Learn from my PRs", Optional.of(TaskId.random().toString()))))).isTrue();
-        assertThat(items.open("private", memory(Memory.Origin.USER_EDIT))).isTrue();
+        Memory remembered = memory(new Memory.Origin(false, "Remembered in a task", Optional.of(writer)));
+        assertThat(items.seen("public", remembered)).contains(remembered);
+        assertThat(items.seen("private", remembered)).isEmpty();
+        assertThat(items.seen("private", memory(new Memory.Origin(false, "Learn from my PRs", Optional.of(TaskId.random().toString()))))).isPresent();
+        assertThat(items.seen("private", memory(Memory.Origin.USER_EDIT))).isPresent();
+        // Whoever reads it has what its writer had.
+        items.told(task, remembered);
+        verify(links).save(argThat(link -> link.kind() == TOLD && link.from().equals(WorkLink.task(task.id().toString())) && link.to().equals(WorkLink.site("cloud"))));
+    }
+
+    @Test
+    void whyAMemoryIsWrongGoesNoFurtherThanWhatItsReporterHad()
+    {
+        AgentTask reporter = task("public");
+        String key = WorkLink.task(reporter.id().toString());
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, WorkLink.jira("cloud", "7"), "public", NOW, "DEMO-7 Uploads fail", Optional.empty())));
+        when(limits.limited("private")).thenReturn(true);
+        when(limits.refusal("private", "cloud")).thenReturn(Optional.of("closed"));
+        MemoryReport told = new MemoryReport("The ticket raises it to 20 MB", "20 MB from Friday on", reporter.id().toString(), NOW);
+        MemoryReport gone = new MemoryReport("It is 20 MB now", "", TaskId.random().toString(), NOW);
+        Memory memory = memory(Memory.Origin.USER_EDIT).withReports(ImmutableList.of(told, gone));
+
+        assertThat(items.seen("public", memory).orElseThrow().reports()).containsExactly(told, gone);
+        assertThat(items.seen("private", memory).orElseThrow().reports()).allSatisfy(report -> {
+            assertThat(report.reason()).isEqualTo("the reason is not allowed in this repository");
+            assertThat(report.quote()).isEmpty();
+        }).extracting(MemoryReport::taskId).containsExactly(told.taskId(), gone.taskId());
     }
 
     private static Memory memory(Memory.Origin origin)

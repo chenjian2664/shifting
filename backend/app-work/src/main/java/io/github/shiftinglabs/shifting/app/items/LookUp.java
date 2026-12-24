@@ -94,6 +94,7 @@ public class LookUp
     private final WorkOrigins origins;
     private final WorkLinkStore links;
     private final HostingIdentityStore identities;
+    private final HeldSources held;
     private final Clock clock;
     // The next part of a long text goes on with the same text.
     private final Cache<Key, Item> recent = CacheBuilder.newBuilder().maximumSize(50).expireAfterWrite(Duration.ofMinutes(2)).build();
@@ -119,7 +120,7 @@ public class LookUp
      */
     record Opened(Item item, List<Item.Link> links) {}
 
-    LookUp(List<ItemReader> readers, HostedItems hosted, WorkOrigins origins, WorkLinkStore links, HostingIdentityStore identities, Clock clock)
+    LookUp(List<ItemReader> readers, HostedItems hosted, WorkOrigins origins, WorkLinkStore links, HostingIdentityStore identities, HeldSources held, Clock clock)
     {
         // A page that is an issue or a ticket opens as that.
         this.readers = ImmutableList.sortedCopyOf(Comparator.comparing(Pages.class::isInstance), readers);
@@ -127,6 +128,7 @@ public class LookUp
         this.origins = requireNonNull(origins, "origins is null");
         this.links = requireNonNull(links, "links is null");
         this.identities = requireNonNull(identities, "identities is null");
+        this.held = requireNonNull(held, "held is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -204,7 +206,9 @@ public class LookUp
     {
         String task = WorkLink.task(viewer.task().id().toString());
         if (!item.key().equals(task)) {
-            links.save(new WorkLink(task, kind, item.key(), viewer.workspaceId(), clock.instant(), clip(item.name() + " " + item.ref().title(), 200), item.ref().address()));
+            WorkLink link = new WorkLink(task, kind, item.key(), viewer.workspaceId(), clock.instant(), clip(item.name() + " " + item.ref().title(), 200), item.ref().address());
+            links.save(link);
+            held.tell(viewer.task(), held.sources(link));
         }
     }
 
@@ -389,7 +393,7 @@ public class LookUp
     }
 
     /** Why the user keeps it out of the task's repository; empty when they do not. */
-    public Optional<String> limit(Viewer viewer, String asked)
+    private Optional<String> limit(Viewer viewer, String asked)
     {
         return found(viewer, asked).flatMap(found -> found.reader().limit(viewer, found.name()));
     }

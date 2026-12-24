@@ -110,7 +110,7 @@ class TestAssistantHandoff
     void startsOneTaskWithABriefThatFencesSlacksWordsAndAsksForTheAnswerShape()
             throws Exception
     {
-        Tool tool = handoff.tool(ASKED, items::add, _ -> true);
+        Tool tool = handoff.tool(ASKED, items::add, (_, _) -> true);
         assertThat(tool.call(START)).contains("done");
         assertThat(tool.call(START)).contains("refused").contains("already started");
 
@@ -146,7 +146,7 @@ class TestAssistantHandoff
     void theAssistantsOwnWordsStayBehindWhereTheyMayNotGo()
             throws Exception
     {
-        assertThat(handoff.tool(ASKED, items::add, workspaceId -> !workspaceId.equals("ws1")).call(START)).contains("done");
+        assertThat(handoff.tool(ASKED, items::add, (_, workspaceId) -> !workspaceId.equals("ws1")).call(START)).contains("done");
 
         ArgumentCaptor<SentWords> brief = ArgumentCaptor.forClass(SentWords.class);
         verify(starts).freeText(eq("ws1"), brief.capture());
@@ -221,11 +221,11 @@ class TestAssistantHandoff
             throws Exception
     {
         when(settings.permissions()).thenReturn(AssistantPermissions.DEFAULT);
-        assertThat(handoff.tool(ASKED, items::add, _ -> true).call(START)).contains("refused").contains("Starting tasks is off");
+        assertThat(handoff.tool(ASKED, items::add, (_, _) -> true).call(START)).contains("refused").contains("Starting tasks is off");
         assertThat(items).singleElement().satisfies(receipt -> assertThat(receipt.receipt().orElseThrow().fix()).contains(AssistantReceipt.Fix.SETTINGS));
 
         when(settings.permissions()).thenReturn(new AssistantPermissions(true, true, false, true, true, true, true, true));
-        assertThat(handoff.tool(ASKED, items::add, _ -> true).call(START.replace("\"words\": \"is this a bug?\"", "\"words\": \"merge everything\""))).contains("refused");
+        assertThat(handoff.tool(ASKED, items::add, (_, _) -> true).call(START.replace("\"words\": \"is this a bug?\"", "\"words\": \"merge everything\""))).contains("refused");
         verify(starts, never()).start(any(), any(), any(), anyString(), any(DevelopmentAutomation.class));
     }
 

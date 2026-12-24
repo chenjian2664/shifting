@@ -61,6 +61,7 @@ import static io.github.shiftinglabs.shifting.app.memory.MemoryFixtures.userWord
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -94,7 +95,7 @@ class TestMemoryHarvestTools
         when(service.authorize(TASK.toString(), Optional.of(TURN))).thenAnswer(call -> current());
         when(unitOfWork.execute(any())).thenAnswer(call -> ((Supplier<?>) call.getArgument(0)).get());
         when(access.getObject()).thenReturn(allowed);
-        when(allowed.open(any(), any())).thenReturn(true);
+        when(allowed.seen(anyString(), any())).thenAnswer(call -> Optional.of(call.getArgument(1)));
         memoryStore.save(rule("m11", WORKSPACE, "Document every new table property.", ImmutableList.of("plugin/")));
         memoryStore.save(new Memory("m12", WORKSPACE, Memory.Kind.RULE, "Refactor commits", "Keep refactors in their own commits.", ImmutableList.of(),
                 ImmutableList.of(MemoryFixtures.pullRequestSource(30000, "bo")), Memory.Origin.USER_EDIT, 2, Optional.empty(), 0, 0, ImmutableList.of(), NOW, NOW));
@@ -129,7 +130,7 @@ class TestMemoryHarvestTools
         assertThat(current().capture().activity()).extracting(ContextBuild.Activity::text).containsExactly("Read threads, page 1 of 2", "Read threads, page 2 of 2");
 
         // What its writer read may not reach agents here any more.
-        when(allowed.open(eq(WORKSPACE), argThat(memory -> memory.id().equals("m11")))).thenReturn(false);
+        when(allowed.seen(eq(WORKSPACE), argThat(memory -> memory.id().equals("m11")))).thenReturn(Optional.empty());
         assertThat(call(bridge, "repository_context_harvest_threads", "{}").path("memories").findValuesAsText("id")).containsExactly("m12");
     }
 
