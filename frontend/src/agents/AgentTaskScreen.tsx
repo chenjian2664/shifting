@@ -638,8 +638,9 @@ export default function AgentTaskScreen({
   const pullRequestDetail = {
     ...detailSource,
     refresh: async () => {
-      await Promise.all([detailSource.refresh(), pendingReview.refresh()]);
-      if (currentReviewKey.current === reviewKey) pullRequestChanges.refresh();
+      const [unread] = await Promise.all([detailSource.refresh(), pendingReview.refresh()]);
+      const unreadChanges = currentReviewKey.current === reviewKey ? await pullRequestChanges.refresh() : null;
+      return unread ?? unreadChanges;
     },
   };
   const reviewKey = taskPr === null ? null : `${taskPr.repo.toLowerCase()}#${taskPr.number}`;

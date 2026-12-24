@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { ArrowLeft, Check, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Link, MessageSquareShare, MessagesSquare, Pencil, Pin, PinOff, RefreshCw, Users } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Link, MessageSquareShare, MessagesSquare, Pencil, Pin, PinOff, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { pullRef } from '../assistant/pointTargets';
 import { errorMessage } from '../errorMessage';
@@ -65,13 +65,11 @@ export type PullHeaderHost = Pick<ComponentProps<typeof WorkHeader>, 'beside' | 
   taskChoices?: (MoreChoice & { title?: string })[];
 };
 
-type Props = PullHeaderHost & {
+type Props = PullHeaderHost & Pick<ComponentProps<typeof WorkHeader>, 'refreshing' | 'onRefresh'> & {
   pr: PullRequestDto;
   detail: PullRequestDetailDto | null;
   workspaceId?: string;
   threads?: PrivateThreadsChoice | null;
-  refreshing: boolean;
-  onRefresh: () => Promise<void>;
   onDetailUpdate: PullDetailUpdater;
 };
 
@@ -102,7 +100,7 @@ function LoadedHeader({ detail, ...props }: Props & { detail: PullRequestDetailD
     status={<StatusMenu current={STATUSES[state]} choices={canChange && state !== 'Merged' ? SETTABLE : []} busy={status.busy} onPick={status.set} />} /></>;
 }
 
-function PullHeader({ pr, detail, workspaceId, threads, refreshing, onRefresh, title, status, changes, choices, taskChoices, ...host }: Omit<Props, 'onDetailUpdate'> & {
+function PullHeader({ pr, detail, workspaceId, threads, title, status, changes, choices, taskChoices, ...host }: Omit<Props, 'onDetailUpdate'> & {
   title: ReactNode;
   status: ReactNode;
   changes: MoreChoice[];
@@ -132,7 +130,6 @@ function PullHeader({ pr, detail, workspaceId, threads, refreshing, onRefresh, t
     ...threads == null ? [] : [{ id: 'threads', label: threads.show ? 'Hide private threads' : 'Show private threads', icon: <MessagesSquare aria-hidden="true" />,
       hint: !threads.show && threads.hidden > 0 ? `${threads.hidden} hidden` : '', run: threads.toggle }],
     ...choices ?? [],
-    { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: refreshing ? 'Refreshing…' : '', disabled: refreshing, run: () => { void onRefresh(); } },
   ].map(choice => ({ ...choice, section: 'Pull request' as const }));
   // Put away, the details leave their two counts in this line.
   const folded = host.details?.shown !== true;
@@ -197,7 +194,7 @@ export function overviewActions(displayState: string, contributors: boolean): Ov
 }
 
 /** Makes the pull request a draft, open or closed on its host. A closed one opens again as it was, then takes the state asked for. */
-export function usePullStatus(detail: PullRequestDetailDto, onDetailUpdate: PullDetailUpdater, onRefresh: () => Promise<void>): { set: (choice: Pick<StatusChoice, 'id'>) => void; busy: boolean } {
+export function usePullStatus(detail: PullRequestDetailDto, onDetailUpdate: PullDetailUpdater, onRefresh: () => Promise<unknown>): { set: (choice: Pick<StatusChoice, 'id'>) => void; busy: boolean } {
   const bridge = usePullRequestBridge();
   const [busy, setBusy] = useState(false);
   const { repo, number } = detail;

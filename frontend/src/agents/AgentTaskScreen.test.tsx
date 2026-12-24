@@ -749,7 +749,7 @@ describe('agent task side panel', () => {
         detail: reviewedDetail(),
         loading: false,
         error: null,
-        refresh: async () => {},
+        refresh: async () => null,
         update: () => {},
         replace: () => {},
       },

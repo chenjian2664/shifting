@@ -27,7 +27,7 @@ const detail = (overrides: Parameters<typeof prDetail>[0] = {}) => prDetail({ re
   author: 'riley', baseRef: 'main', headRef: 'fix/keep-draft', viewerCanWrite: true, ...overrides });
 function markup(props: Partial<ComponentProps<typeof PullRequestHeader>> = {}): string {
   const value = props.detail === undefined ? detail() : props.detail;
-  return renderToStaticMarkup(<PullRequestHeader pr={value === null ? pull({ repo: 'owner/repo', number: 42, title: 'Stored title' }) : remotePullRequest(value)} beside compact={false} refreshing={false} onRefresh={async () => {}} onDetailUpdate={() => {}} {...props} detail={value} />);
+  return renderToStaticMarkup(<PullRequestHeader pr={value === null ? pull({ repo: 'owner/repo', number: 42, title: 'Stored title' }) : remotePullRequest(value)} beside compact={false} refreshing={false} onRefresh={async () => null} onDetailUpdate={() => {}} {...props} detail={value} />);
 }
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -70,7 +70,7 @@ describe('the header of a pull request', () => {
     const value = detail();
     const header = (repository: string) => renderToStaticMarkup(<PullRequestWorkspaceProvider workspaceId="workspace" repository={repository}>
       <PullRequestHeader pr={remotePullRequest(value)} detail={value} beside compact={false} refreshing={false}
-        onRefresh={async () => {}} onDetailUpdate={() => {}} /></PullRequestWorkspaceProvider>);
+        onRefresh={async () => null} onDetailUpdate={() => {}} /></PullRequestWorkspaceProvider>);
     const link = 'title="Open the owner/repo workspace"';
     expect(header('OWNER/REPO')).toContain(link);
     expect(header('other/repo')).not.toContain(link);

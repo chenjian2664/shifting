@@ -20,11 +20,15 @@ import { ChoiceMenu } from './AttentionList';
 export type MoreChoice = { id: string; label: string; icon: ReactNode; hint: string; run: (anchor?: DOMRect) => void; disabled?: boolean };
 
 /** What else a card can do, behind its "…", such as a queue card's Not interested, which keeps it out for a year. */
-export function MoreMenu({ options }: { options: MoreChoice[] }) {
+export function MoreMenu({ options, sign }: {
+  options: MoreChoice[];
+  /** How something picked here is going, over the button's dots. */
+  sign?: ReactNode;
+}) {
   const [menu, setMenu] = useState<DOMRect | null>(null);
   return <>
     <Button variant="ghost" size="icon-sm" type="button" className="upfront-button is-icon" aria-label="More" title="More" aria-haspopup="menu" aria-expanded={menu !== null}
-      onClick={event => setMenu(menu === null ? event.currentTarget.getBoundingClientRect() : null)}><Ellipsis size={16} aria-hidden="true" /></Button>
+      onClick={event => setMenu(menu === null ? event.currentTarget.getBoundingClientRect() : null)}>{sign}<Ellipsis size={16} aria-hidden="true" /></Button>
     {menu !== null && <ChoiceMenu anchor={menu} label="More" options={options} hint={option => option.hint}
       onPick={option => { setMenu(null); option.run(menu); }} onClose={() => setMenu(null)} />}
   </>;

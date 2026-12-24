@@ -236,6 +236,35 @@ async function commentsUsePostResponse(): Promise<void> {
   finally { wordsOf({ id: 'workspace-1/issues', number: 7 }).write('outgoing', undefined); flushSync(() => root.unmount()); host.remove(); }
 }
 
+async function refreshSaysHowItGoes(): Promise<void> {
+  const issue: Issue = { id: 7007, epicId: 'ISSUE:github.com:7007', number: 7, title: 'Issue 7', body: 'Details', author: 'alice', authorAvatarUrl: '',
+    htmlUrl: 'https://github.com/upstream/app/issues/7', labels: [], assignees: [], commentCount: 0, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-02T00:00:00Z' };
+  let answer = Promise.withResolvers<WorkspaceIssueDetailDto>();
+  const reads = issueReads(() => [issue]);
+  window.bridge = { ...reads, refreshWorkspaceIssueDetail: () => answer.promise } as unknown as Bridge;
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  const sign = () => host.querySelector('.work-head__sign');
+  const toast = () => document.querySelector<HTMLElement>('.sh-toast:not([data-leaving])');
+  try {
+    flushSync(() => root.render(<WorkspaceIssuesScreen workspaceId="workspace-1" repository="upstream/app" initialIssueNumber={7} onClose={() => {}} />));
+    await until(() => host.querySelector('.issues-detail h1') !== null, 'The issue opens');
+    await settle();
+    const refresh = async () => { (await headerChoice('Refresh', host)).click(); await settle(); };
+    const top = () => Math.round(element('.issue-overview', host).getBoundingClientRect().top), before = top();
+    await refresh();
+    assert(sign()?.classList.contains('is-turns') === true, 'A refresh turns in the place of the menu\'s dots');
+    answer.reject(new Error('GitHub did not answer in time'));
+    await until(() => toast() !== null, 'One that failed says so');
+    assert(toast()?.querySelector('.sh-toast__text')?.textContent === 'Couldn’t refresh. GitHub did not answer in time' && host.querySelector('.pull-detail__error') === null && top() === before,
+      'once, and without moving the issue');
+    answer = Promise.withResolvers<WorkspaceIssueDetailDto>();
+    button('Try again', document).click(); answer.resolve(await reads.fetchWorkspaceIssueDetail('workspace-1', 7));
+    await until(() => sign()?.querySelector('.lucide-check') !== null, 'and one that works ends in a check');
+  }
+  finally { flushSync(() => root.unmount()); host.remove(); }
+}
+
 async function commandOnlyCommentReloadsDetail(): Promise<void> {
   const issue: Issue = {
     id: 7007, epicId: 'ISSUE:github.com:7007', number: 7, title: 'Issue 7', body: 'Details', author: 'alice', authorAvatarUrl: '',
@@ -480,6 +509,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['Closing an issue keeps it in view and acknowledges the visit once the reader leaves', closeKeepsIssue],
     ['Issue comments finish on acknowledgement and survive overlapping reads and navigation', commentsUsePostResponse],
     ['A command-only issue comment reloads its resulting state', commandOnlyCommentReloadsDetail],
+    ['A refresh says in the header how it goes', refreshSaysHowItGoes],
     ['An issue reference zooms that issue over the page it came from', zoomsOneIssue],
     ['A zoomed issue reads only itself and survives a reread', zoomReadsOnlyItsIssue],
     ['An issue takes the status its server offers, and its details fold to one line', changesStatus],

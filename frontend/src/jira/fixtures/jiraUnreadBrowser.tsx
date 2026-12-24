@@ -16,9 +16,10 @@ import { useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { JiraList, JiraListBar, JiraListTools, JiraTicketPanel, useJiraTickets } from '@shifting/jira/renderer';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
-import { arrived, assert, button, changeInput, closeMenu, element, press, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { arrived, assert, button, changeInput, closeMenu, element, headerChoice, press, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { controlClock, createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, ItemStartOptions, WorkspaceDto } from '../../types';
+import { KeptPage } from '../../Zoom';
 import { slowAnswers } from '../../workspaces/fixtures/slowAnswers';
 import type { JiraIssue, JiraIssueDetail } from '../contracts';
 import { JiraIntegration, JiraWorkspaceDialog } from '../JiraHost';
@@ -179,6 +180,22 @@ export async function run() {
         assert(edits().length === 1 && edits()[0].disabled, 'While one comment is saved no other takes the place of its words');
         asked[0].answer.reject(new Error(REFUSED)); await until(() => !edits()[0].disabled, 'It was not saved');
         assert(element<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]').value === 'One, better', 'and its words are there');
+      }
+      finally { view.dispose(); }
+    }],
+    ['Refresh from the header what was never read', async () => {
+      const offline = new Set(['ticket']);
+      const kept = (shown: boolean) => <KeptPage shown={shown}>{ticket}</KeptPage>;
+      const view = show(kept(true), offline, { getJiraIssue: async (_at, refresh) => !refresh ? listed : offline.has('ticket') ? refused() : jiraDetail(assigned) });
+      try {
+        await says(said('Couldn’t load the ticket’s details'), 'The page says that it is not whole');
+        (await headerChoice('Refresh')).click(); await until(() => document.querySelector('.sh-toast:not([data-leaving])') !== null, 'The header says that it could not be read again');
+        assert(failures().join() === said('Couldn’t load the ticket’s details'), `and the page goes on saying what it lacks: ${failures().join()}`);
+        offline.clear(); press(button('Try again', element('.ticket-page'))); await until(() => failures().length === 0, 'until it is read');
+        offline.add('ticket'); (await headerChoice('Refresh')).click(); await until(() => document.querySelector('.sh-toast:not([data-leaving]) .sh-toast__text')?.textContent === `Couldn’t refresh. ${REFUSED}`, 'After that the header alone says');
+        assert(failures().length === 0, `that a refresh failed: ${failures().join()}`);
+        flushSync(() => view.root.render(kept(false))); await settle(); flushSync(() => view.root.render(kept(true)));
+        await says(said('Couldn’t refresh this ticket'), 'Opened again, the page says itself that it may be old');
       }
       finally { view.dispose(); }
     }],

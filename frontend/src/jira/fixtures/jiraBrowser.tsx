@@ -757,6 +757,10 @@ export async function run(richDescription: string): Promise<{ name: string; erro
     async 'keeps a cached ticket visible offline'() {
       await mountPreview(true); await until(() => document.body.textContent?.includes('Jira is offline') ?? false);
       assert(title() === jiraIssue.title, 'Cached detail remains available offline');
+      await more('Refresh');
+      const toast = () => document.querySelector('.sh-toast:not([data-leaving]) .sh-toast__text')?.textContent;
+      await until(() => toast() === 'Couldn’t refresh. Jira is offline', 'A refresh that failed says so from the header');
+      assert(page().querySelector('.work-head__sign') !== null && page().querySelector('.pull-detail__error') === null, 'and the page does not say it again');
     },
     async 'shows a retryable failure and clears it on retry'() {
       await mountPreview(false, false);

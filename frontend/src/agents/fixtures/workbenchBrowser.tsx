@@ -333,7 +333,7 @@ export async function relatedPullRequestRoutes(): Promise<string> {
     flushSync(() => root.render(<PullRequestWorkspaceProvider workspaceId="source" repository="owner/project">
       <AgentTaskBody {...TASK_BODY_NOOPS} models={[]} state={{ ...initialAgentTaskState(), task, connection: 'open' }}
         panelOpen panelTab="pr" repository="owner/project" pullRequests={[own]}
-        pullRequestDetail={{ ...NO_PULL_REQUEST_DETAIL, refresh: async () => { ownRefreshes++; } }} />
+        pullRequestDetail={{ ...NO_PULL_REQUEST_DETAIL, refresh: async () => { ownRefreshes++; return null; } }} />
     </PullRequestWorkspaceProvider>));
     for (const [item, workspaceId] of [[items[0], 'destination'], [items[1], undefined], [items[2], 'source']] as const) {
       await settle();

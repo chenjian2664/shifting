@@ -59,7 +59,7 @@ function Harness({ bridge, both = false }: { bridge: DiscussionBridgePort; both?
   const [threads, setThreads] = useState<PrivateThreadsChoice | null>(null);
   return (<>
     <PullRequestHeader pr={pr} detail={detail} beside compact={false} threads={threads} refreshing={false}
-      onRefresh={async () => {}} onDetailUpdate={() => {}} />
+      onRefresh={async () => null} onDetailUpdate={() => {}} />
     <div className="pull-detail__body" style={{ height: 880 }}>
       <TaskPullRequestView pr={pr} workspaceId="workspace-1" detail={detail} loading={false} error={null}
         onRefresh={async () => {}} onDetailUpdate={() => {}} onDetailChange={() => {}} onPrivateThreads={setThreads}

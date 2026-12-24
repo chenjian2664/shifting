@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading, RefreshMark } from '@shifting/ui/slate';
 import { PullRequestWorkspaceProvider, readPullRequestViewer, useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
 import type { LucideIcon } from 'lucide-react';
@@ -33,6 +33,7 @@ import type { MoreChoice } from '../home/MoreMenu';
 import type { NavigationMode } from '../navigationHistory';
 import { useRecentTouch } from '../recent/useRecentTouch';
 import { say } from '../said';
+import Toast from '../Toast';
 import type { AgentTaskDto, Bridge, HostingCapabilitiesDto, HostingServerDto, InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto, PullRequestTaskLink, PullRequestViewer } from '../types';
 import { useMenu } from '@shifting/ui/useMenu';
 import UserAvatar from '../UserAvatar';
@@ -467,7 +468,8 @@ function PullsContent({
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
+  /** Undefined when another one ran already, so nobody can tell how this one went. */
+  const [syncError, setSyncError] = useState<string | null | undefined>(null);
   const [monitorError, setMonitorError] = useState<string | null>(null);
   const [monitoringIds, setMonitoringIds] = useState<number[]>([]);
   const [searchClears, setSearchClears] = useState(0);
@@ -604,7 +606,7 @@ function PullsContent({
         && (request === null || request === listRequest.current)) {
         const notice = pullRequestSyncNotice(e);
         if (notice !== null) say(notice);
-        else setSyncError(errorMessage(e));
+        setSyncError(notice === null ? errorMessage(e) : undefined);
       }
     }
     finally {
@@ -999,31 +1001,26 @@ function PullsContent({
 
   const refreshChanges = changes.refresh;
   const refreshPendingReview = pendingReview.refresh;
-  const refresh = useCallback(async () => {
-    if (!selectedPr || detailLoading) return;
+  /** Reads the open pull request again, and answers null or why it or its files could not be read. */
+  const refresh = useCallback(async (): Promise<string | null> => {
+    if (!selectedPr || detailLoading) return null;
     const selectedKey = `${selectedPr.repo.toLowerCase()}#${selectedPr.number}`;
-    if (selectedPullRequest.current?.key !== selectedKey) return;
+    if (selectedPullRequest.current?.key !== selectedKey) return null;
     const request = ++manualDetailRefreshRequest.current;
-    let listVersion = listRequest.current;
+    const current = () => request === manualDetailRefreshRequest.current && selectedPullRequest.current?.key === selectedKey;
+    const listVersion = listRequest.current;
     const requestMutationVersion = detailMutationVersion.current;
-    await Promise.all([refreshDetail(), refreshPendingReview()]);
-    if (request !== manualDetailRefreshRequest.current
-        || selectedPullRequest.current?.key !== selectedKey) return;
-    refreshChanges();
-    if (singlePullRequest || listVersion !== listRequest.current) return;
-    try {
-      listVersion = ++listRequest.current;
-      const result = await readList();
-      if (request === manualDetailRefreshRequest.current
-          && selectedPullRequest.current?.key === selectedKey
-          && listVersion === listRequest.current
-          && requestMutationVersion === detailMutationVersion.current) applyPage(result);
+    const [unread] = await Promise.all([refreshDetail(), refreshPendingReview()]);
+    if (!current()) return null;
+    const unreadChanges = await refreshChanges();
+    // The page is fresh now. Its row in the list follows by itself, and one that could not be read waits for the next sync.
+    if (current() && !singlePullRequest && listVersion === listRequest.current) {
+      const version = ++listRequest.current;
+      void readList().then(result => {
+        if (current() && version === listRequest.current && requestMutationVersion === detailMutationVersion.current) applyPage(result);
+      }, () => {});
     }
-    catch (failure) {
-      if (request === manualDetailRefreshRequest.current
-          && selectedPullRequest.current?.key === selectedKey
-          && listVersion === listRequest.current) setError(errorMessage(failure));
-    }
+    return unread ?? unreadChanges;
   }, [applyPage, readList, detailLoading, singlePullRequest, refreshChanges, refreshDetail, refreshPendingReview, selectedPr]);
 
   const applyWrittenDetail = (value: PullRequestDetailDto,
@@ -1120,15 +1117,16 @@ function PullsContent({
               flex: none, so the row can never scroll sideways. */}
           <div className="pulls-toolbar__spacer" />
           <Button variant="ghost" size="icon-sm"
-            className={`pulls-toolbar-button${syncing ? ' is-syncing' : ''}`}
+            className="pulls-toolbar-button"
             type="button"
-            title={syncing ? 'Syncing pull requests…' : 'Sync pull requests'}
+            title="Sync pull requests"
             aria-label="Sync pull requests"
             aria-busy={syncing}
-            disabled={loading || syncing}
-            onClick={() => { void refreshList(); }}
+            aria-disabled={syncing || undefined}
+            disabled={loading}
+            onClick={() => { if (!syncing) void refreshList(); }}
           >
-            <span className={`sh-spinner${syncing ? ' is-spinning' : ''}`}><RefreshIcon /></span>
+            <RefreshMark reading={syncing} failed={syncError} rests />
           </Button>
           <Button variant="ghost" size="icon-sm"
             className="pulls-toolbar-button"
@@ -1144,9 +1142,7 @@ function PullsContent({
         <PullListSearch inputRef={searchInput} compact={compact} clears={searchClears} onQuery={setQuery} />
         <div className="pulls-list__rows" id={rowsId} role="tabpanel" aria-labelledby={`${rowsId}-${tab}`}>
           {loading && <Loading>Loading…</Loading>}
-          {!loading && syncError && (
-            <ErrorDetails className="pulls-sync-error" message={`Could not sync pull requests${repositoryScope ? ` for ${repositoryScope.repository}` : ''}. ${syncError}`} />
-          )}
+          {!loading && syncError && rows.length === 0 && <Failure title="Couldn’t sync pull requests" why={syncError} onRetry={refreshList} />}
           {monitorError && <div className="pulls-sync-error" role="alert">{monitorError}</div>}
           {!loading && currentNumberLookup?.loading && <Loading>Looking up #{exactNumber}…</Loading>}
           {!loading && currentNumberLookup?.error && (
@@ -1368,6 +1364,7 @@ function PullsContent({
       aria-label={overlay ? `Pull request ${initialPr?.repo} #${initialPr?.number}` : undefined}
       tabIndex={overlay ? -1 : undefined}>
       {sides}
+      {syncError && rows.length > 0 && <Toast text={`Couldn’t refresh the list. ${syncError}`} actionLabel="Try again" onUndo={() => { void refreshList(); }} onDismiss={() => setSyncError(null)} />}
 
       {reviewSheet && reviewable && <ReviewDialog {...reviewProps} pr={selectedPr} detail={detail} onClose={() => setReviewSheet(false)} />}
       {discardDrafts !== null && (
@@ -1956,7 +1953,7 @@ function DetailBody({
   contributorsWorkspaceId?: string;
   /** The workspace watching this pull request's repository, wherever the page opens. */
   workspaceId?: string;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
   onDiscussionPosted: (detail: PullRequestDetailDto) => void;
   onReviewPosted: (detail: PullRequestDetailDto) => void;

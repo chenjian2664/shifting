@@ -116,7 +116,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
   onHeading?: (heading: HTMLElement | null) => void;
   /** Over the description, such as what a run of reviews has to check here. */
   lead?: ReactNode;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onDetailUpdate?: PullDetailUpdater;
   onDetailChange?: (detail: PullRequestDetailDto) => void;
 }) {

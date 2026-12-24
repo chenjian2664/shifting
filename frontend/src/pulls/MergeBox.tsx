@@ -120,7 +120,7 @@ const CHECK_ORDER = ['failing', 'cancelled', 'pending', 'successful', 'skipped',
 export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, conflictFix, mergeVerdict }: {
   pr: PullRequestDto;
   detail: PullRequestDetailDto;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
   /** Where a request to fix the conflicts goes; without it none is offered. */
   conflictFix?: ConflictFixTarget;
@@ -344,7 +344,7 @@ const CHECKS_SHOWN = 5;
 export function PullChecks({ pr, detail, onRefresh, brief = false, tools, children }: {
   pr: PullRequestDto;
   detail: PullRequestDetailDto;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   /** Lists only the checks that failed, stopped or still run, with the others counted in one line that opens them. */
   brief?: boolean;
   /** What else can be done about them, after the way to run them again. */

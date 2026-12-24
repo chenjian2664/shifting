@@ -14,7 +14,7 @@
 
 import { Button, Failure, Loading, Prose } from '@shifting/ui/slate';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { CodeXml, ExternalLink, FileText, Flag, FolderGit2, Link, Pencil, Pin, PinOff, RefreshCw, Unlink } from 'lucide-react';
+import { CodeXml, ExternalLink, FileText, Flag, FolderGit2, Link, Pencil, Pin, PinOff, Unlink } from 'lucide-react';
 import { ago } from '@shifting/ui/relativeTime';
 import { JiraActivity, JiraAvatar, JiraFields, JiraLinks, JiraPart, JiraStatusButton, JiraSubtasks, JiraTypeIcon, JiraUnread, useJiraStore, useJiraTicket } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
@@ -66,6 +66,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const [assigning, setAssigning] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  /** What the header said of the refresh asked for there, which a page with its details does not say again. */
+  const [said, setSaid] = useState<string | null>(null);
   const [showWork, setShowWork] = useState(openOnWork);
   const [heading, setHeading] = useHeading();
   const handled = useTicketActivity(issue, at, covered);
@@ -84,7 +86,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const epic = useEpic(issue, 'Ticket', showWork, setShowWork);
   const workShown = epic.available && showWork;
 
-  useEffect(() => { void store.look(at); }, [at, store]);
+  useEffect(() => { setSaid(null); void store.look(at); }, [at, store]);
   useKeyboardIn(root);
   useUsedName(issue === null ? null : `jira:${at.cloudId}:${at.issueId}`, { type: 'JIRA', title: issue?.title ?? '', subtitle: issue?.key ?? null });
   // Left with its start dialog open, the ticket comes back without it: drawn again, the dialog would start its task again.
@@ -114,6 +116,11 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const link = task === null ? null : { workspaceId: task.workspaceId, taskId: task.id };
   const openTask = () => { if (link !== null) openInPlace({ kind: 'task', ...link }, asPage); };
   const canStart = availability.any && canDevelop(issue);
+  const refresh = async () => {
+    await store.read(at, 'again');
+    setSaid(store.state(at).error);
+    return store.state(at).error;
+  };
   const saveTitle = () => {
     const title = renaming?.trim() ?? '';
     setRenaming(null);
@@ -127,13 +134,12 @@ export default function TicketPage({ location, start = false, draft, replaces, s
     ...issue.status.category === 'done' && !issue.isEpic ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', run: () => { void epicMark.mark(); } }],
     ...task === null ? [{ id: 'workspace', label: issue.workspace === null ? 'Choose a workspace' : 'Change the workspace', icon: <FolderGit2 aria-hidden="true" />, hint: '', run: () => setAssigning(true) }]
       : [{ id: 'unlink', label: 'Unlink the task', icon: <Unlink aria-hidden="true" />, hint: 'Keeps the task and its pull request', run: () => { void act(() => window.bridge.unlinkJiraTask(at, task.id)).catch(onFailed); } }],
-    { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: '', disabled: loading, run: () => { void store.read(at, 'again'); } },
   ].map(choice => ({ ...choice, section: 'Ticket' as const }));
   const mark = <JiraTypeIcon type={issue.type} size={16} />;
   const titleError = refused.summary;
   return frame(<>
     <section className={card}>
-      <WorkHeader beside={false} compact={false} heading={workShown ? null : heading} mark={mark} menu={menu}
+      <WorkHeader beside={false} compact={false} heading={workShown ? null : heading} mark={mark} menu={menu} onRefresh={refresh} refreshing={loading}
         title={renaming === null ? <h1 className="work-head__title"><span title={issue.title}>{issue.title}</span><span className="work-head__number">{` ${issue.key}`}</span></h1>
           : <input className="work-head__rename ticket-page__rename" aria-label="Title" autoFocus maxLength={255} value={renaming} onChange={event => setRenaming(event.target.value)} onBlur={saveTitle} onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.key !== 'Enter' && event.key !== 'Escape') return;
@@ -156,7 +162,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
           {!asPage && <ZoomActions {...zoom} label="ticket" className="work-head__action" />}
         </>} />
       {notice !== null && <div className="pull-detail__error" role="alert">{notice}</div>}
-      <JiraUnread ticket={ticket} />
+      {(detail === null || error !== said) && <JiraUnread ticket={ticket} />}
       {titleError !== undefined && <div className="pull-detail__error" role="alert">Jira kept the old title. {titleError}</div>}
       {workShown && <div className="pull-detail__body">{epic.content}</div>}
       <PullColumns details={details} hidden={workShown} aside={<TicketDetails issue={issue} detail={detail} at={at} lookedAt={lookedAt} over={details.over} onWorkspace={() => setAssigning(true)} />}>

@@ -118,7 +118,7 @@ function Task({ detail }: { detail: PullRequestDetailDto }) {
   const changes = usePullRequestChanges(pull, { active: tab === 'files' });
   return <AgentTaskBody {...TASK_BODY_NOOPS} models={[]} state={{ ...initialAgentTaskState(), task: { ...previewTask('workspace-1', 'task-1'), checkoutRemovedAt: null }, connection: 'open' }}
     panelOpen panelTab={tab} onSelectPanelTab={setTab} repository="owner/repo" pullRequests={[pull]}
-    pullRequestDetail={{ detail, loading: false, error: null, refresh: async () => {}, update: () => {}, replace: () => {} }}
+    pullRequestDetail={{ detail, loading: false, error: null, refresh: async () => null, update: () => {}, replace: () => {} }}
     pullRequestChanges={changes} pullRequestCommitRange={range} onPullRequestCommitRangeChange={setRange} />;
 }
 

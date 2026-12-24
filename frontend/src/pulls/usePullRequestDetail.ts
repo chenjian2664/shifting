@@ -85,9 +85,10 @@ export interface PullRequestDetailSource {
   /** The detail for the requested pull request, or null while it is unread. */
   detail: PullRequestDetailDto | null;
   loading: boolean;
+  /** Why there is nothing to show. A refresh answers for itself. */
   error: string | null;
-  /** Rebuilds the whole snapshot from the provider — what a refresh control calls. */
-  refresh: () => Promise<void>;
+  /** Rebuilds the whole snapshot from the provider — what a refresh control calls. Answers null, or why it could not be read. */
+  refresh: () => Promise<string | null>;
   update: PullDetailUpdater;
   replace: (detail: PullRequestDetailDto) => void;
 }
@@ -224,7 +225,7 @@ export function usePullRequestDetail(
         refreshOnOpen ||= opened;
         retryAt = Date.now() + pullRequestDetailRefreshDelay(failure);
         // Nobody asked for this poll and the next one retries, so a failure is only worth showing
-        // when there is no detail on screen. A refresh the reader asks for still reports it.
+        // when there is no detail on screen. A refresh the reader asks for still answers with it.
         if (!cancelled && applied.current === null) setError(errorMessage(failure));
       }
       finally {
@@ -311,12 +312,12 @@ export function usePullRequestDetail(
     };
   }, [active, apply, bridge, covered, key, number, repo]);
 
-  const refresh = useCallback(async () => {
-    if (repo === null || number === null || key !== currentKey.current) return;
+  const refresh = useCallback(async (): Promise<string | null> => {
+    if (repo === null || number === null || key !== currentKey.current) return null;
     while (refreshInFlight.current !== null) {
       await refreshInFlight.current.then((): undefined => undefined, (): undefined => undefined);
     }
-    if (key !== currentKey.current) return;
+    if (key !== currentKey.current) return null;
     setLoading(true);
     const requestMutationVersion = mutationVersion.current;
     const request = bridge.refreshAllPullRequestDetailByRef(repo, number);
@@ -324,9 +325,12 @@ export function usePullRequestDetail(
     try {
       apply(repo, await request, requestMutationVersion);
       if (key === currentKey.current) setError(null);
+      return null;
     }
     catch (failure) {
-      if (key === currentKey.current) setError(errorMessage(failure));
+      const why = errorMessage(failure);
+      if (key === currentKey.current && applied.current === null) setError(why);
+      return why;
     }
     finally {
       if (refreshInFlight.current === request) refreshInFlight.current = null;

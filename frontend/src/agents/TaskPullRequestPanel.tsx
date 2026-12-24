@@ -63,7 +63,7 @@ export const NO_PULL_REQUEST_DETAIL: TaskPullRequestDetail = {
   detail: null,
   loading: false,
   error: null,
-  refresh: async () => {},
+  refresh: async () => null,
   update: () => {},
   replace: () => {},
 };
@@ -104,7 +104,7 @@ export function TaskPullRequestView({
   detail: PullRequestDetailDto | null;
   loading: boolean;
   error: string | null;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
   onDetailChange: (detail: PullRequestDetailDto) => void;
 }): React.JSX.Element {
@@ -161,7 +161,7 @@ export function TaskChangesView({
   onAskAgentDisabled?: string | null;
   onCommitRangeChange: (range: CommitRange) => void;
   onPendingCommentsChange: PendingReviewCommentChange;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
   onDetailChange: (detail: PullRequestDetailDto) => void;
 }): React.JSX.Element {

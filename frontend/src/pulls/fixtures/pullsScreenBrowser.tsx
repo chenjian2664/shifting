@@ -2207,7 +2207,7 @@ export async function runTitleEdit(): Promise<string> {
     },
   };
   const render = () => flushSync(() => root.render(<PullRequestHeader key={detail.number} pr={remotePullRequest(detail, 'viewer')} beside compact={false} refreshing={false}
-    detail={detail} onRefresh={async () => {}} onDetailUpdate={(repo, number, update) => {
+    detail={detail} onRefresh={async () => null} onDetailUpdate={(repo, number, update) => {
       if (repo === detail.repo && number === detail.number) { detail = update(detail); render(); }
     }} />));
   const edit = async () => { (await headerChoice('Edit title', host)).click(); await settle(); };
@@ -2297,7 +2297,7 @@ export async function runTitleEdit(): Promise<string> {
 function PageBesideTask({ detail, length }: { detail: PullRequestDetailDto; length: number }) {
   const { scrolled, onScrollCapture } = useScrolled('overview');
   return <div className="pull-detail" style={{ height: 500 }} onScrollCapture={onScrollCapture}>
-    <PullRequestHeader pr={remotePullRequest(detail, 'viewer')} beside compact={scrolled} refreshing={false} detail={detail} onRefresh={async () => {}} onDetailUpdate={() => {}} />
+    <PullRequestHeader pr={remotePullRequest(detail, 'viewer')} beside compact={scrolled} refreshing={false} detail={detail} onRefresh={async () => null} onDetailUpdate={() => {}} />
     <div className="pull-detail__body"><div style={{ height: length }} /></div>
   </div>;
 }

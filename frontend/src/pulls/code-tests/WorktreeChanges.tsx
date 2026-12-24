@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown, RotateCw } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import { RefreshMark } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { DiffViewer } from '../PullChanges';
 import { errorMessage } from '../../errorMessage';
@@ -39,6 +40,7 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
   const [reload, setReload] = useState({ times: 0, asked: false });
   const again = (asked: boolean) => setReload(({ times }) => ({ times: times + 1, asked }));
   const [loading, setLoading] = useState(false);
+  const asking = loading && reload.asked;
   const retried = useRef<() => void>(undefined);
   const currentHost = useRef(host);
   currentHost.current = host;
@@ -75,10 +77,10 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
     return () => { live = false; };
   }, [active, key, reload]);
   useEffect(() => {
-    if (!active || request.scope === 'COMMIT' || request.head !== undefined) return;
+    if (!active || asking || request.scope === 'COMMIT' || request.head !== undefined) return;
     const timer = window.setInterval(() => { if (!document.hidden) again(false); }, 5000);
     return () => window.clearInterval(timer);
-  }, [active, request.head, request.scope]);
+  }, [active, asking, request.head, request.scope]);
   const data = result?.key === key ? result.value : null;
   // What was read before stays without a word when a later read fails, unless the reader asked for one. Then they see why until one works.
   const error = failed?.key === key && (data === null || failed.asked) ? failed.why : null;
@@ -128,8 +130,8 @@ export default function WorktreeChanges({ host, active = true, reviewNavigation,
         </div>}
       </div>
     </div>}
-    <button type="button" className="ct-icon-button" aria-label="Refresh changes" title="Refresh changes" disabled={loading}
-      onClick={() => again(true)}><RotateCw size={14} aria-hidden="true" /></button>
+    <button type="button" className="ct-icon-button" aria-label="Refresh changes" title="Refresh changes" aria-busy={asking} aria-disabled={asking || undefined}
+      onClick={() => { if (!asking) again(true); }}><RefreshMark reading={asking} failed={error} rests size={14} /></button>
   </>;
   return <div className="wb-changes">
     {data?.truncated && <div className="ct-banner" role="status">This comparison reached the display limit. Some changes are omitted.</div>}

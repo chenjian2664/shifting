@@ -26,6 +26,11 @@
 :root .work-head__tools [data-slot="button"][data-variant="ghost"]:is(:hover, [aria-pressed="true"], [aria-expanded="true"]):not(dialog *) { color: var(--foreground); }
 :root .work-head__tools .star-button.is-starred { color: var(--warning); }
 :root .work-head__tools [data-slot="button"][data-size="sm"] { height: 28px; }
+/* How a refresh from the menu goes, in the place of its dots, so nothing in the header moves. */
+.work-head__tools .upfront-button { position: relative; }
+.work-head__sign { position: absolute; inset: 0; place-content: center; color: var(--foreground); }
+.work-head__tools .lucide-ellipsis { transition: opacity var(--fade-in); }
+.work-head__sign ~ .lucide-ellipsis { opacity: 0; transition: none; }
 .work-head__details { position: relative; display: flex; }
 :root .work-head__status { position: absolute; pointer-events: none; top: 0; right: 0; width: auto; height: auto; border-radius: var(--radius-full); background: var(--background); }
 .work-head__status svg { width: 10px; height: 10px; }

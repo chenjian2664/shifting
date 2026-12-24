@@ -11,13 +11,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, WorkStatus, type WorkStatusValue } from '@shifting/ui/slate';
-import { PanelRight } from 'lucide-react';
+import { Button, RefreshMark, WorkStatus, type WorkStatusValue } from '@shifting/ui/slate';
+import { PanelRight, RefreshCw } from 'lucide-react';
 import { useCallback, useRef, useState, type ReactNode, type UIEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { usePointTarget, type PointTarget } from './assistant/pointTargets';
+import { errorMessage } from './errorMessage';
 import { MoreMenu, type MoreChoice } from './home/MoreMenu';
 import StarButton from './starred/StarButton';
+import Toast from './Toast';
 import type { StarCard } from './types';
 import './css/work-head.css';
 
@@ -35,8 +37,11 @@ export type WorkChoice = MoreChoice & { section: 'Pull request' | 'Issue' | 'Tic
 /**
  * The header over a pull request or an issue, which stays put while the page scrolls. On a page of its own it names the work, and the title
  * heads the page itself. Beside a task it holds the title too, and `compact` folds it to that one line once the page is scrolled.
+ *
+ * Refresh is the last choice about the work in its menu. The menu's dots turn into the sign of how one asked for there goes; what the page reads
+ * by itself shows none.
  */
-export default function WorkHeader({ beside, compact, mark, lead, title, facts, act, star, menu, details, actions, views, heading, point = null }: {
+export default function WorkHeader({ beside, compact, mark, lead, title, facts, act, star, menu, onRefresh, refreshing, details, actions, views, heading, point = null }: {
   beside: boolean;
   compact: boolean;
   /** What the work is at, which stays beside its name in one line. */
@@ -49,6 +54,10 @@ export default function WorkHeader({ beside, compact, mark, lead, title, facts, 
   act?: ReactNode;
   star?: StarCard | null;
   menu: WorkChoice[];
+  /** Reads the work again, and answers null or why it could not be read. */
+  onRefresh: () => Promise<string | null>;
+  /** It is being read already. */
+  refreshing: boolean;
   /** On its own page the header has their button; beside a task the tabs above it do. */
   details?: DetailsToggle;
   /** A card's own controls, such as Close. */
@@ -63,13 +72,22 @@ export default function WorkHeader({ beside, compact, mark, lead, title, facts, 
   usePointTarget(head, point);
   const small = beside && compact;
   const named = <>{title}<div className="work-head__facts">{facts}</div></>;
+  const [asked, setAsked] = useState<{ reading: boolean; failed: string | null }>({ reading: false, failed: null });
+  const refresh = async () => {
+    setAsked({ reading: true, failed: null });
+    setAsked({ reading: false, failed: await onRefresh().catch(errorMessage) });
+  };
+  const reading = refreshing || asked.reading;
+  const aboutWork = menu.filter(choice => choice.section !== 'Task').length;
+  const choices = menu.toSpliced(aboutWork, 0, { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: reading ? 'Refreshing…' : '', disabled: reading,
+    section: menu[0].section, run: () => { void refresh(); } });
   return <header ref={head} className={`work-head ${beside ? 'is-beside' : 'is-page'}${small ? ' is-compact' : ''}`}>
     <div className="work-head__row">
       {small ? <>{mark}{title}</> : lead}
       <div className="work-head__tools">
         {act}
         {star != null && <StarButton card={star} />}
-        {menu.length > 0 && <MoreMenu options={menu} />}
+        <MoreMenu options={choices} sign={<RefreshMark className="work-head__sign" reading={asked.reading} failed={asked.failed} />} />
         {!beside && details !== undefined && <DetailsButton {...details} />}
         {actions}
       </div>
@@ -77,6 +95,7 @@ export default function WorkHeader({ beside, compact, mark, lead, title, facts, 
     {beside && !small && named}
     {views}
     {!beside && heading != null && createPortal(named, heading)}
+    {asked.failed !== null && <Toast text={`Couldn’t refresh. ${asked.failed}`} actionLabel="Try again" onUndo={() => { void refresh(); }} onDismiss={() => setAsked({ reading: false, failed: null })} />}
   </header>;
 }
 

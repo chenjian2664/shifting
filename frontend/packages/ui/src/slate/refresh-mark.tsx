@@ -22,12 +22,12 @@ import './refresh-mark.css';
  * moment. One that failed shows so until the next. With `rests` the icon is there in between too, as on a button; else the mark is there only while it
  * has something to say. A page's own background reads stay silent, so `reading` is about none of those.
  */
-export function RefreshMark({ reading, asked = true, failed = null, rests = false, size = 16, className }: {
+export function RefreshMark({ reading, asked = true, failed, rests = false, size = 16, className }: {
   reading: boolean;
   /** False while it reads for something other than a refresh, such as another month, and then comes to rest without a check. */
   asked?: boolean;
-  /** Why the last one failed, null when it did not. It is the mark's tip. */
-  failed?: string | null;
+  /** Why the last one failed, null when it did not. It is the mark's tip. Undefined where nobody can tell, so it ends without a check. */
+  failed: string | null | undefined;
   rests?: boolean;
   size?: number;
   className?: string;
@@ -36,10 +36,10 @@ export function RefreshMark({ reading, asked = true, failed = null, rests = fals
   const [checks, setChecks] = useState(asked);
   if (reading && phase !== 'turns') setPhase('turns');
   if (reading && checks !== asked) setChecks(asked);
-  if (phase === 'failed' && failed === null) setPhase('rest');
+  if (phase === 'failed' && failed == null) setPhase('rest');
   if (phase === 'rest' && !rests) return null;
   return <span className={cn('slate-refresh', `is-${phase}`, className)} title={phase === 'failed' ? failed || undefined : undefined} aria-hidden="true"
-    onAnimationIteration={() => { if (phase === 'turns' && !reading) setPhase(failed !== null ? 'failed' : checks ? 'done' : 'rest'); }}
+    onAnimationIteration={() => { if (phase === 'turns' && !reading) setPhase(failed === undefined ? 'rest' : failed !== null ? 'failed' : checks ? 'done' : 'rest'); }}
     onAnimationEnd={event => { if (event.animationName === 'leave') setPhase('rest'); }}>
     {phase === 'done' && <Check size={size} />}
     {phase === 'failed' ? <CircleAlert size={size} /> : (phase === 'turns' || rests) && <RefreshCw size={size} />}

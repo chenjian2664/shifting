@@ -144,7 +144,7 @@ export type ReviewThreads = {
   pr: PullRequestDto;
   workspaceId?: string;
   unavailable: boolean;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
 };
 

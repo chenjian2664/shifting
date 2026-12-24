@@ -13,7 +13,7 @@
  */
 import { Button, Failure, Loading, Prose, Spinner } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
-import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
+import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageInTab, useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { StartItemDialog } from '../agents/StartItemDialog';
@@ -63,7 +63,7 @@ import IssueDetails, { IssueChips, openLinkedIssue, type IssuePerson } from './I
 import { EpicBadge, type Issue } from './IssueRow';
 import { CLOSED_STATUS, IssueMark, IssueStatus, statusCloses, storedStatus } from './IssueStatus';
 import { useUnmarkEpic } from './useUnmarkEpic';
-import { copied, say } from '../said';
+import { copied } from '../said';
 
 const PAGE_SIZE = 50;
 
@@ -468,13 +468,11 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       // Start took its button, and the details that list it are put away.
       ...link !== null && canStart && !details.shown && !inTab ? [{ id: 'task', label: 'Open the last task', icon: <ListChecks aria-hidden="true" />, hint: '', run: showTask }] : [],
       ...readOnly ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', disabled: changingEpic !== null, run: () => { void toggleEpic(issue); } }],
-      { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: detailLoading ? 'Refreshing…' : '', disabled: detailLoading,
-        run: () => { void refreshSelected().then(why => { if (why !== null) say(`Couldn’t refresh. ${why}`); }); } },
     ].map(choice => ({ ...choice, section: 'Issue' as const }));
     const mark = <IssueMark status={status} />;
     const parent = standing?.parent ?? null;
-    return <WorkHeader beside={beside} compact={scrolled || workShown} heading={workShown ? null : heading} mark={mark}
-      star={issueCard(repository, issue, workspaceId)} menu={menu}
+    return <WorkHeader key={issue.number} beside={beside} compact={scrolled || workShown} heading={workShown ? null : heading} mark={mark}
+      star={issueCard(repository, issue, workspaceId)} menu={menu} onRefresh={refreshSelected} refreshing={detailLoading}
       title={<h1 className="work-head__title"><span title={issue.title}>{linkIssueNumbers(issue.title, repository, true)}</span><span className="work-head__number">{` #${issue.number}`}</span></h1>}
       lead={beside ? <span className="work-head__lead">
         <UserAvatar login={issue.author} avatarUrl={issue.authorAvatarUrl} size={20} />

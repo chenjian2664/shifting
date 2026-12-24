@@ -122,7 +122,7 @@ export default function PullDetails({ pr, detail, work, over, contributorsWorksp
   contributorsWorkspaceId?: string;
   /** The workspace watching the pull request's repository, whose work may name it. */
   workspaceId?: string;
-  onRefresh: () => Promise<void>;
+  onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
 }): React.JSX.Element {
   const people = usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate });
