@@ -19,4 +19,9 @@ testBrowserScenarios([
     expected: 5, timeout: 30_000,
     fixture: { prefix: 'shifting-calendar-page-', entry: 'src/calendar/fixtures/calendarPageBrowser.tsx', global: 'CalendarPageTests', styles: true, width: 1280, height: 820 },
   },
+  {
+    name: 'keeps the days it has read and the hour looked at, and reads again without a word in Chromium',
+    expected: 5, timeout: 30_000,
+    fixture: { prefix: 'shifting-calendar-reads-', entry: 'src/calendar/fixtures/calendarReadsBrowser.tsx', global: 'CalendarReadsTests', styles: true, width: 1280, height: 820 },
+  },
 ]);

@@ -59,6 +59,7 @@ const PULL = pick(`pr:${REPO}#${NUMBER}`, 'Handle empty exports', 'review', {
 const CALENDAR: Partial<Bridge> = {
   getCalendarSources: async () => ({ work: true, reminders: true, accounts: [] }),
   getCalendarMeetings: async () => ({ meetings: [], problems: [] }),
+  getReminders: async () => [],
   getGoogleStatus: async () => ({ connector: { state: 'READY', step: 0, failure: null }, accounts: [], signIn: null }),
 };
 
@@ -112,15 +113,15 @@ async function startsFromDay(): Promise<void> {
   try {
     flushSync(() => root.render(<CalendarPage />));
     assert(button('Day', host).getAttribute('aria-selected') === 'true', 'Calendar opens on today');
-    assert(host.querySelector('.cal-main > .slate-loading')?.getAttribute('role') === 'status', 'The calendar announces the first read');
+    assert(host.querySelector('.cal-day__grid') !== null && !host.textContent?.includes('Nothing finished'), 'Its hours are there before the first read, which alone can say that nothing is on them');
     await until(() => onGrid(WORK.title) !== null && onGrid(PULL.title) !== null, 'Today’s picks take their place in the free time');
     offline = true;
     button('Refresh', host).click();
-    await until(() => host.querySelector('.cal-load-error')?.textContent?.includes('Offline') === true, 'Refresh errors remain visible with cached data');
+    await until(() => host.querySelector('.slate-state.is-line')?.textContent?.includes('Offline') === true, 'Refresh errors remain visible with cached data');
     assert(onGrid(WORK.title) !== null, 'A refresh failure keeps the previous calendar visible');
     offline = false;
-    button('Retry', host).click();
-    await until(() => host.querySelector('.cal-load-error') === null && !button('Refresh', host).disabled, 'Retry clears the error');
+    button('Try again', host).click();
+    await until(() => host.querySelector('.slate-state.is-line') === null && button('Refresh', host).ariaBusy !== 'true', 'Try again clears the error');
     onGrid(WORK.title)?.click();
     await until(() => buttons().includes('Start'), 'A pick opens with its Start action');
 

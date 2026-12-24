@@ -49,6 +49,7 @@ export function MonthGrid({ month, onMonth, day }: { month: string; onMonth: (st
 export default function Sources({ cursor, today, days, sources, onPick, onMonth, onShow }: {
   cursor: string;
   today: string;
+  /** Null until the month was read. */
   days: Map<string, CalendarDayDto> | null;
   sources: CalendarSourcesDto | null;
   onPick: (day: string) => void;
@@ -63,7 +64,7 @@ export default function Sources({ cursor, today, days, sources, onPick, onMonth,
           const count = daysAfter(day, today) > 0 ? 0 : days?.get(day)?.finished.length ?? 0;
           const level = work ? shade(count) : 0;
           return (
-            <button key={day} type="button" aria-label={weekdayDate(day)} aria-current={day === cursor ? 'date' : undefined} title={`${weekdayDate(day)} · ${count} finished`}
+            <button key={day} type="button" aria-label={weekdayDate(day)} aria-current={day === cursor ? 'date' : undefined} title={`${weekdayDate(day)}${days === null ? '' : ` · ${count} finished`}`}
               className={`cal-mini__day is-h${level}${day === today ? ' is-today' : ''}${day === cursor ? ' is-cursor' : ''}${sameMonth(day, cursor) ? '' : ' is-outside'}`}
               onClick={() => onPick(day)}>
               {Number(day.slice(8))}

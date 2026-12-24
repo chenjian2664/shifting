@@ -15,9 +15,9 @@
 import StarButton from '../starred/StarButton';
 import { GoogleHostProvider, useEventLayer, useGoogle } from '@shifting/google/renderer';
 import type { GoogleCalendar } from '@shifting/google/contracts';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, RefreshMark, useWaiting } from '@shifting/ui/slate';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { AlarmClock, Calendar1, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, Plus, RefreshCw, type LucideIcon } from 'lucide-react';
+import { AlarmClock, Calendar1, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, Plus, type LucideIcon } from 'lucide-react';
 import { openArtifact } from '../artifacts/ArtifactsPage';
 import { errorMessage } from '../errorMessage';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
@@ -29,6 +29,7 @@ import { isoDay } from '../recent/model';
 import { moveTab } from '../tabNavigation';
 import type { CalendarMeetingDto, CalendarMeetingsDto, CalendarRangeDto, CalendarSourcesDto, ReminderDto, ReportSpan, WeeklyReportDto } from '../types';
 import type { About } from '../ContextChip';
+import { clock24 } from './day';
 import { DayView, usePickPopover, type DayViewProps } from './DayView';
 import { datedDays, reportSpan, spanLabel, stepCursor, storySubjects, viewSpan, viewTitle, type CalendarData, type CalendarView } from './model';
 import { ReminderForm, ReminderPopover, reminderKey } from './Reminders';
@@ -40,6 +41,7 @@ import { setCalendarScreen, setEventEditor } from './offers';
 import Sources from './Sources';
 import { SummarizeChips, SummaryPanel } from './Summary';
 import { medalDays } from './timeline';
+import { Part, useKept, type Reader } from './useKept';
 import { WeekView } from './WeekView';
 import '../css/calendar.css';
 import '../css/top-bar.css';
@@ -50,43 +52,28 @@ const VIEWS: { view: CalendarView; label: string; icon: LucideIcon }[] = [
   { view: 'month', label: 'Month', icon: CalendarDays },
 ];
 
-/** The month's days, read again on focus and on Refresh. */
-function useCalendarRange(from: string, to: string, reread: number) {
-  const key = `${from}:${to}`;
-  const [range, setRange] = useState<{ key: string; value: CalendarRangeDto } | null>(null);
-  const [error, setError] = useState<{ key: string; message: string } | null>(null);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let live = true;
-    let latest = 0;
-    const read = () => {
-      const request = ++latest;
-      setLoading(true);
-      setError(null);
-      void Promise.resolve().then(() => window.bridge.getCalendarDays(from, to)).then(
-        value => { if (live && request === latest) setRange({ key, value }); },
-        (failure: unknown) => { if (live && request === latest) setError({ key, message: errorMessage(failure) }); })
-        .finally(() => { if (live && request === latest) setLoading(false); });
-    };
-    read();
-    window.addEventListener('focus', read);
-    return () => {
-      live = false;
-      window.removeEventListener('focus', read);
-    };
-  }, [from, to, key, reread]);
-  return { range: range?.key === key ? range.value : null, error: error?.key === key ? error.message : null, loading };
+const readDays: Reader<CalendarRangeDto> = (from, to) => window.bridge.getCalendarDays(from, to);
+const readReminders: Reader<ReminderDto[]> = (from, to) => window.bridge.getReminders(from, to);
+const readReport: Reader<WeeklyReportDto | null> = (span, start) => window.bridge.getReport(span as ReportSpan, start);
+/**
+ * The shown calendars' meetings, with the calendars that could not be read. One of `accounts` that worked before and fails a quiet read keeps
+ * the meetings it had, beside what the others say now.
+ */
+async function readMeetings(accounts: CalendarSourcesDto['accounts'], from: string, to: string, fresh: boolean, shows: CalendarMeetingsDto | undefined): Promise<CalendarMeetingsDto> {
+  const found = await window.bridge.getCalendarMeetings(from, to, fresh);
+  const lost = found.problems.filter(problem => !shows?.problems.some(each => each.email === problem.email && each.calendar === problem.calendar));
+  if (shows === undefined || lost.length === 0) return found;
+  const keys = accounts.flatMap(({ email, calendars }) => calendars.filter(({ name }) => lost.some(each => each.email === email && (each.calendar ?? name) === name)).map(({ key }) => key));
+  throw new Part(lost[0].message, { meetings: [...found.meetings, ...shows.meetings.filter(each => keys.includes(each.calendarKey))], problems: found.problems.filter(each => !lost.includes(each)) });
 }
 
-/** Which calendars show; a change shows at once and is kept when the backend saved it. */
-function useSources() {
+/** Which calendars show; a change shows at once and is kept when the backend saved it. `onCalendar` runs once a calendar is shown or hidden. */
+function useSources(onCalendar: () => void) {
   const [sources, setSources] = useState<CalendarSourcesDto | null>(null);
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    let live = true;
-    void Promise.resolve().then(() => window.bridge.getCalendarSources()).then(value => { if (live) setSources(value); }, () => undefined);
-    return () => { live = false; };
-  }, []);
+  const [error, setError] = useState<string | null>(null);
+  const read = useCallback(() => Promise.resolve().then(() => window.bridge.getCalendarSources())
+    .then(value => { setSources(value); setError(null); }, (failure: unknown) => setError(errorMessage(failure))), []);
+  useEffect(() => { void read(); }, [read]);
   const show = (key: string, shown: boolean) => {
     setSources(current => current === null ? current : {
       ...current,
@@ -94,73 +81,28 @@ function useSources() {
       reminders: key === 'reminders' ? shown : current.reminders,
       accounts: current.accounts.map(account => ({ ...account, calendars: account.calendars.map(calendar => calendar.key === key ? { ...calendar, shown } : calendar) })),
     });
-    void Promise.resolve().then(() => window.bridge.showCalendarSource(key, shown)).then(value => { setSources(value); setVersion(count => count + 1); }, () => undefined);
+    void Promise.resolve().then(() => window.bridge.showCalendarSource(key, shown)).then(value => {
+      setSources(value);
+      if (key !== 'work' && key !== 'reminders') onCalendar();
+    }, () => undefined);
   };
-  return { sources, show, version };
-}
-
-/** A span's meetings from the shown calendars, read again on focus, when a calendar is shown or hidden, and fresh on Refresh. */
-function useMeetings(from: string | null, to: string, version: number) {
-  const [read, setRead] = useState<{ key: string; value: CalendarMeetingsDto } | null>(null);
-  const [fresh, setFresh] = useState(0);
-  const span = `${from}:${to}`;
-  const key = `${span}:${version}`;
-  useEffect(() => {
-    if (from === null) return;
-    let live = true;
-    const load = (again: boolean) => void Promise.resolve().then(() => window.bridge.getCalendarMeetings(from, to, again))
-      .then(value => { if (live) setRead({ key, value }); }, () => undefined);
-    load(fresh > 0);
-    const onFocus = () => load(false);
-    window.addEventListener('focus', onFocus);
-    return () => {
-      live = false;
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [from, to, key, fresh]);
-  // A calendar shown or hidden keeps the last read on screen until the new one is back.
-  const shown = read !== null && read.key.startsWith(`${span}:`) ? read.value : null;
-  return { meetings: shown?.meetings ?? null, problems: shown?.problems ?? [], refresh: useCallback(() => setFresh(count => count + 1), []) };
-}
-
-/** A span's reminders, read again on focus and after a change here. */
-function useReminders(from: string, to: string) {
-  const key = `${from}:${to}`;
-  const [read, setRead] = useState<{ key: string; value: ReminderDto[] } | null>(null);
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    let live = true;
-    const load = () => void Promise.resolve().then(() => window.bridge.getReminders(from, to)).then(value => { if (live) setRead({ key, value }); }, () => undefined);
-    load();
-    window.addEventListener('focus', load);
-    return () => {
-      live = false;
-      window.removeEventListener('focus', load);
-    };
-  }, [from, to, key, version]);
-  return { reminders: read?.key === key ? read.value : [], changed: useCallback(() => setVersion(count => count + 1), []) };
+  return { sources, error, read, show };
 }
 
 /** The span's report while the Summary is open: undefined until read, null when it has none; read again every 2 s while the Assistant writes it. */
 function useReport(span: ReportSpan, start: string, open: boolean) {
-  const key = `${span}:${start}`;
-  const [read, setRead] = useState<{ key: string; value: WeeklyReportDto | null } | null>(null);
-  const current = open && read?.key === key ? read.value : undefined;
-  const drafting = current?.drafting ?? false;
+  const { value: report, again, keep: keepRead } = useKept(readReport, open ? span : null, start);
+  const drafting = report?.drafting ?? false;
   useEffect(() => {
-    if (!open) return;
-    let live = true;
-    const load = () => void Promise.resolve().then(() => window.bridge.getReport(span, start)).then(value => { if (live) setRead({ key, value }); }, () => undefined);
-    load();
-    const timer = drafting ? window.setInterval(load, 2000) : undefined;
-    return () => {
-      live = false;
-      window.clearInterval(timer);
-    };
-  }, [open, span, start, key, drafting]);
-  const keep = useCallback((value: WeeklyReportDto) => setRead({ key: `${value.span}:${value.start}`, value }), []);
+    if (!drafting) return undefined;
+    const look = () => { void again('quiet'); };
+    look();
+    const timer = window.setInterval(look, 2000);
+    return () => window.clearInterval(timer);
+  }, [drafting, again]);
+  const keep = useCallback((value: WeeklyReportDto) => keepRead(value.span, value.start, value), [keepRead]);
   const write = (which: ReportSpan, first: string) => window.bridge.writeReport(which, first).then(written => { keep(written); return written; });
-  return { report: current, keep, write };
+  return { report, keep, write };
 }
 
 function useViewer(): string | null {
@@ -255,13 +197,14 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const [reportError, setReportError] = useState<string | null>(null);
   const [storyError, setStoryError] = useState<string | null>(null);
   const [closedHere, setClosedHere] = useState<ReadonlySet<string>>(new Set());
-  const [reread, setReread] = useState(0);
   const { from, to } = viewSpan(view, cursor);
   const month = viewSpan('month', cursor);
-  const { range, error, loading } = useCalendarRange(month.from, month.to, reread);
-  const sources = useSources();
-  const meetings = useMeetings(from, to, sources.version);
-  const { reminders, changed: remindersChanged } = useReminders(from, to);
+  const work = useKept(readDays, month.from, month.to);
+  const meetings = useKept<CalendarMeetingsDto>((...args) => readMeetings(sources.sources?.accounts ?? [], ...args), from, to);
+  const reminders = useKept(readReminders, from, to);
+  const reads = [work, meetings, reminders];
+  // What the backend still remembers of a calendar just shown will do, so nothing is read from Google again.
+  const sources = useSources(() => { void meetings.again('changed', false); });
   const { status } = useGoogle(window.bridge);
   const { agenda, mark, start } = useTodayAgenda();
   const handled = useHandled();
@@ -270,7 +213,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const earned = useMemo(() => medalDays(medals), [medals]);
   const now = useNow();
   const grid = useRef<HTMLElement>(null);
-  const today = range?.today ?? isoDay(now);
+  const today = work.value?.today ?? isoDay(now);
   useEffect(() => {
     takeCalendarAsk();
     return onCalendarAsk(() => {
@@ -286,14 +229,31 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   }, [setFolded]);
   const span = reportSpan(view, cursor);
   const reports = useReport(view, span.from, summary);
-  const data = useMemo<CalendarData | null>(() => range === null ? null : {
-    today: range.today,
-    days: new Map(range.days.map(day => [day.day, day])),
-    dated: datedDays(handled, agenda, range.today),
+  const failure = [...reads, sources].map(each => each.error).find(each => each !== null) ?? null;
+  const data = useMemo<CalendarData>(() => ({
+    known: work.value !== undefined,
+    failed: failure !== null,
+    today,
+    days: new Map((work.value?.days ?? []).map(day => [day.day, day])),
+    dated: datedDays(handled, agenda, today),
     agenda,
     viewer,
     closedHere,
-  }, [range, handled, agenda, viewer, closedHere]);
+  }), [work.value, failure, today, handled, agenda, viewer, closedHere]);
+  // What these days still wait for when they come up fades in as it comes; what was known stands there at once.
+  const place = `${view}:${cursor}`;
+  const unread = `${data.known ? '' : 'work '}${meetings.value === undefined ? 'meetings' : ''}`;
+  const [late, setLate] = useState({ place, unread });
+  if (late.place !== place) setLate({ place, unread });
+  const waiting = reads.some(each => each.waiting);
+  const turning = useWaiting(waiting, 300);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => {
+    setRefreshing(true);
+    await Promise.all([...reads.map(each => each.again('asked')), sources.sources === null && sources.read()]);
+    setRefreshing(false);
+  };
+  const since = reads.flatMap(each => each.since ?? []);
   const accounts = useMemo(() => status?.accounts ?? [], [status]);
   // The event dialog lists calendars by the account's sign-in, which the backend's sources name by account id.
   const calendars = useMemo(() => Object.fromEntries(accounts.map(account => [account.profile,
@@ -301,14 +261,14 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
       .map((calendar): GoogleCalendar => ({ id: calendar.id, name: calendar.name, primary: calendar.primary }))])), [accounts, sources.sources]);
   const names = useMemo(() => new Map((sources.sources?.accounts ?? []).flatMap(account => account.calendars.map(calendar => [calendar.key, `${calendar.name} · ${account.email}`]))),
     [sources.sources]);
-  const layer = useEventLayer({ accounts, calendars, body: grid, day: cursor, onChanged: meetings.refresh });
+  const layer = useEventLayer({ accounts, calendars, body: grid, day: cursor, onChanged: () => { void meetings.again('changed'); } });
   const pickMeeting = (meeting: CalendarMeetingDto, click: MouseEvent<HTMLElement>) => layer.pick({
     profile: meeting.profile, color: `var(--label-${meeting.color})`, calendar: names.get(meeting.calendarKey) ?? '',
     event: { id: meeting.id, calendarId: meeting.calendarId, title: meeting.title, start: meeting.start, end: meeting.end, allDay: meeting.allDay,
       myReply: meeting.declined ? 'DECLINED' : meeting.invited ? 'NEEDS_ACTION' : null, mine: meeting.mine },
   }, click);
   const reminderPop = usePickPopover(grid, `${view}:${from}`);
-  const shownReminders = sources.sources?.reminders === false ? [] : reminders;
+  const shownReminders = sources.sources?.reminders === false ? [] : reminders.value ?? [];
   const openReminder = reminderPop.pick === null ? null : shownReminders.find(reminder => reminderKey(reminder) === reminderPop.pick?.ref) ?? null;
   const markPick = (ref: string, value: PickMark | null) => {
     if (value !== null) setClosedHere(current => new Set(current).add(ref));
@@ -328,7 +288,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   };
   const openDay = (day: string) => move({ view: 'day', cursor: day });
   const closeForm = useCallback(() => setForm(null), []);
-  const spanDays = data === null ? [] : [...data.days.values()].filter(day => day.day >= span.from && day.day <= span.to);
+  const spanDays = [...data.days.values()].filter(day => day.day >= span.from && day.day <= span.to);
   const write = (which: ReportSpan, first: string) => {
     setReportError(null);
     reports.write(which, first).catch((failure: unknown) => setReportError(errorMessage(failure)));
@@ -351,10 +311,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     setStoryError(null);
     window.bridge.makeStory(subjects).then(story => openArtifact(story.workspaceId, story.artifactId), (failure: unknown) => setStoryError(errorMessage(failure)))
       .finally(() => setMaking(false));
-  };
-  const refresh = () => {
-    setReread(count => count + 1);
-    meetings.refresh();
   };
   const step = view === 'day' ? 'day' : view;
   const sheetView = shownReport !== null && (
@@ -412,21 +368,21 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     return () => setEventEditor(null);
   }, []);
   const side = column === 'assistant' ? <AssistantColumn conversation={conversation} chat={assistant.view} sending={assistant.sending} history={history} onHistory={setHistory}
-    onOpen={setConversation} onBack={() => { setColumn('day'); setHistory(false); }} onRetry={assistant.retry} onRefresh={assistant.refresh} /> : summary && data !== null ? (
-    <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} days={spanDays}
-      meetings={meetings.meetings ?? []} reminders={shownReminders} subjects={subjects} making={making} onBack={() => { setColumn('day'); setSheet(false); }}
+    onOpen={setConversation} onBack={() => { setColumn('day'); setHistory(false); }} onRetry={assistant.retry} onRefresh={assistant.refresh} /> : summary ? (
+    <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} known={data.known} days={spanDays}
+      meetings={meetings.value?.meetings ?? []} reminders={shownReminders} subjects={subjects} making={making} onBack={() => { setColumn('day'); setSheet(false); }}
       spanTab={spanTab} onSpan={which => { focusSpan.current = which !== view; move({ view: which }); }}
       onWrite={() => write(view, span.from)} onOpenReport={() => setSheet(true)} onMakeStory={makeStory} />
   ) : undefined;
-  const gridProps: DayViewProps | null = data === null ? null : {
-    day: cursor, data, now, meetings: meetings.meetings, problems: meetings.problems, showWork: sources.sources?.work ?? true, openMeeting: layer.open?.event.id ?? null,
+  const gridProps: DayViewProps = {
+    day: cursor, data, now, meetings: meetings.value?.meetings ?? null, problems: meetings.value?.problems ?? [], showWork: sources.sources?.work ?? true, openMeeting: layer.open?.event.id ?? null,
     onPickMeeting: pickMeeting, gridRef: grid, onMark: markPick, onStart: start, reminders: shownReminders, openReminder: openReminder === null ? null : reminderKey(openReminder),
     onPickReminder: (reminder, click) => reminderPop.open(reminderKey(reminder), click), medals: earned,
     popover: <>
       {layer.popover}
       {openReminder !== null && reminderPop.pick !== null && (
         <ReminderPopover key={reminderKey(openReminder)} reminder={openReminder} place={reminderPop.pick} now={now} onClose={reminderPop.close}
-          onEdit={() => { setForm({ reminder: openReminder }); reminderPop.close(); }} onChanged={remindersChanged} />
+          onEdit={() => { setForm({ reminder: openReminder }); reminderPop.close(); }} onChanged={() => { void reminders.again('changed'); }} />
       )}
     </>,
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
@@ -460,9 +416,9 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         <Button variant="outline" size="sm" type="button" onClick={() => move({ cursor: today })}>Today</Button>
         <div className="cal-top__actions">
           <h2 className="cal-title">{viewTitle(view, cursor)}</h2>
-          <Button variant="ghost" size="icon-sm" type="button" className="cal-quiet" aria-label="Refresh" title="Refresh calendar"
-            aria-busy={loading} disabled={loading} onClick={refresh}>
-            <RefreshCw aria-hidden="true" />
+          <Button variant="ghost" size="icon-sm" type="button" className="cal-quiet" aria-label="Refresh" title={since.length > 0 ? `Last updated ${clock24(Math.min(...since))}` : 'Refresh calendar'}
+            aria-busy={waiting} onClick={() => { if (!waiting) void refresh(); }}>
+            <RefreshMark reading={refreshing || turning} asked={refreshing} failed={failure} rests />
           </Button>
           <Button size="sm" variant="outline" type="button" aria-label="Reminder" title="Reminder" onClick={() => setForm({ reminder: null })}><AlarmClock aria-hidden="true" /><span className="cal-label">Reminder</span></Button>
           {accounts.length > 0 && <Button size="sm" type="button" aria-label="Event" title="Event" onClick={layer.create}><Plus aria-hidden="true" /><span className="cal-label">Event</span></Button>}
@@ -473,16 +429,11 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         </div>
       </header>
       {(storyError ?? reportError) !== null && <div className="cal-note" role="alert">{storyError ?? reportError}</div>}
-      {error !== null && <div className="cal-note cal-load-error" role="alert">
-        <span>{data === null ? 'Couldn’t load the calendar.' : 'Couldn’t refresh. Showing the last loaded calendar.'} {error}</span>
-        <Button variant="outline" size="sm" type="button" onClick={refresh}>Retry</Button>
-      </div>}
-      <div className="cal-body" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view}`}>
-        <Sources cursor={cursor} today={today} days={data?.days ?? null} sources={sources.sources} onShow={sources.show} onPick={pickDay}
+      {failure !== null && <Failure line title={`Couldn’t ${sources.sources === null || reads.some(each => each.value === undefined) ? 'load' : 'refresh'} the calendar`} why={failure} onRetry={refresh} />}
+      <div className="cal-body" data-late={late.unread} id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${view}`}>
+        <Sources cursor={cursor} today={today} days={data.known ? data.days : null} sources={sources.sources} onShow={sources.show} onPick={pickDay}
           onMonth={steps => move({ cursor: stepCursor('month', cursor, steps) })} />
-        {gridProps === null ? <main className="cal-main">
-          {error === null && <Loading className="m-auto">Loading calendar…</Loading>}
-        </main> : view === 'day' ? (
+        {view === 'day' ? (
           <DayView {...gridProps} />
         ) : view === 'week' ? (
           <WeekView {...gridProps} from={from} onSelect={setCursor} onOpenDay={openDay} />
@@ -492,7 +443,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         )}
       </div>
       {layer.dialog}
-      {form !== null && <ReminderForm reminder={form.reminder} day={cursor} now={now} onClose={closeForm} onSaved={remindersChanged} />}
+      {form !== null && <ReminderForm reminder={form.reminder} day={cursor} now={now} onClose={closeForm} onSaved={() => { void reminders.again('changed'); }} />}
     </div>
   );
 }

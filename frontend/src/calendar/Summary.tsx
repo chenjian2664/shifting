@@ -56,6 +56,8 @@ export type SummaryProps = {
   days: CalendarDayDto[];
   meetings: CalendarMeetingDto[];
   reminders: ReminderDto[];
+  /** Whether the span's work was read. */
+  known: boolean;
   /** What a story of the span is told from; none leaves Make a story off. */
   subjects: string[];
   making: boolean;
@@ -133,7 +135,7 @@ export function SummaryPanel(props: SummaryProps) {
               </Fold>
             )}
           </div>
-          <Actions report={report} subjects={subjects} making={making} onOpenReport={props.onOpenReport} onMakeStory={props.onMakeStory} />
+          <Actions report={report} known={props.known} subjects={subjects} making={making} onOpenReport={props.onOpenReport} onMakeStory={props.onMakeStory} />
         </div>
       </div>
     </section>
@@ -160,15 +162,15 @@ function Bullets({ span, started, report, onWrite }: { span: ReportSpan; started
   return <ul className="cal-sum__bullets">{summaryLines(report.text).map((line, index) => <li key={index}>{line}</li>)}</ul>;
 }
 
-function Actions({ report, subjects, making, onOpenReport, onMakeStory }: Pick<SummaryProps, 'report' | 'subjects' | 'making' | 'onOpenReport' | 'onMakeStory'>) {
+function Actions({ report, known, subjects, making, onOpenReport, onMakeStory }: Pick<SummaryProps, 'report' | 'known' | 'subjects' | 'making' | 'onOpenReport' | 'onMakeStory'>) {
   const ready = report !== null && report !== undefined && !report.drafting;
   return (
     <div className="cal-sum__actions">
       {ready && <Button size="sm" type="button" title="Read the report, change it, or write it again" onClick={onOpenReport}><FileText aria-hidden="true" />Open report</Button>}
       {ready && <ReportCopyButton text={report.text} quiet />}
       <Button size="sm" variant="ghost" type="button" className="cal-quiet" disabled={making || subjects.length === 0}
-        title={subjects.length === 0 ? 'Nothing finished here to tell yet'
-          : 'Draft a story page in Artifacts from this work: its timeline, what you asked and decided, and what you learned'} onClick={onMakeStory}>
+        title={subjects.length > 0 ? 'Draft a story page in Artifacts from this work: its timeline, what you asked and decided, and what you learned'
+          : known ? 'Nothing finished here to tell yet' : undefined} onClick={onMakeStory}>
         <BookOpen aria-hidden="true" />{making ? 'Writing the story…' : 'Make a story'}
       </Button>
     </div>

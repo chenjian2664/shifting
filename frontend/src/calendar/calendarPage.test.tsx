@@ -61,6 +61,8 @@ function data(extra: Partial<CalendarData> = {}): CalendarData {
   const dated: Dated[] = [{ kind: 'snooze', title: 'Add quota headers to storage responses', subject: 'owner/repo#2215', repository: 'owner/repo', author: 'riley',
     at: new Date(2026, 10, 20, 9, 0).getTime(), target: null }];
   return {
+    known: true,
+    failed: false,
     today: TODAY,
     days: new Map(days().map(day => [day.day, day])),
     dated: new Map([['2026-11-20', dated]]),
@@ -199,6 +201,11 @@ describe('the Calendar page', () => {
     expect(planPick(start)).toContain('Less like this');
     expect(planPick(pick(409, 'reply', null, 'done'))).toContain('Undo');
     expect(planPick({ ...review, workspaceId: null, target: { ...review.target, workspaceId: null } })).toContain('>Open PR</button>');
+  });
+
+  it('calls a coming day empty only once the plan was read', () => {
+    expect(day('2026-11-21', data())).toContain('Nothing dated');
+    expect(day('2026-11-21', data({ agenda: null }))).not.toContain('Nothing dated');
   });
 
   it('shows what comes back on a coming day', () => {

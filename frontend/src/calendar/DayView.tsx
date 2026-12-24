@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner } from '@shifting/ui/slate';
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, RotateCcw, Target, ThumbsDown, ThumbsUp, Undo2, Video, X, type LucideIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject, useLayoutEffect } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import Avatar from '../Avatar';
@@ -289,8 +289,8 @@ export function Problems({ problems }: { problems: CalendarMeetingsDto['problems
 function DayGrid({ day, data, now, meetings, problems, showWork, openMeeting, onPickMeeting, reminders, openReminder, onPickReminder, gridRef, popover, onMark, onStart }: DayViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pick = usePickPopover(gridRef, day);
-  // The working day starts in view; earlier and later hours are a scroll away.
-  useEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, [day]);
+  // The working day starts in view; earlier and later hours are a scroll away. From then on the hour looked at stays, also on the next day.
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, []);
   const after = daysAfter(day, data.today);
   const allDay = (meetings ?? []).filter(meeting => coversDay(meeting, day));
   const markers = showWork && after <= 0 ? workMarkers(data.days.get(day)?.finished ?? []) : [];
@@ -380,6 +380,11 @@ const nearName = (day: string, today: string): string => {
 
 const FINISHED_SHOWN = 6;
 
+/** Says that there is nothing once that is known; until then, that it is being read. What failed is said over the page's days. */
+export function Nothing({ known, failed, children }: { known: boolean; failed: boolean; children: string }) {
+  return known ? <p className="cal-side__empty">{children}</p> : failed ? null : <Loading className="cal-side__empty">Loading…</Loading>;
+}
+
 /** Beside the grid: the day's next meeting, its work as counts, and what it finished or brings back; the week view adds its medals and Open day. */
 export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
   day: string; data: CalendarData; now: Date; meetings: CalendarMeetingDto[] | null; medals?: DayMedal[]; onOpenDay?: () => void;
@@ -442,7 +447,7 @@ export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
       {coming ? (
         <section aria-label="Coming back">
           <h3 className="cal-side__title">Coming back{dated.length > 0 ? ` · ${dated.length}` : ''}</h3>
-          {dated.length === 0 ? <p className="cal-side__empty">Nothing dated</p> : dated.map(each => (
+          {dated.length === 0 ? data.agenda !== null && <p className="cal-side__empty">Nothing dated</p> : dated.map(each => (
             <Row key={`${each.kind}:${each.subject ?? each.title}`} icon={KINDS[each.kind].icon} tone={KINDS[each.kind].tone} title={each.title}
               where={refShort(each.subject) || (each.repository ?? '')} time={datedVerb(each)} onOpen={() => { const target = datedTarget(each); if (target !== null) openTarget(target); }} />
           ))}
@@ -450,7 +455,7 @@ export function DayPanel({ day, data, now, meetings, medals, onOpenDay }: {
       ) : (
         <section aria-label="Finished">
           <h3 className="cal-side__title">Finished{finished.length > 0 ? ` · ${finished.length}` : ''}</h3>
-          {finished.length === 0 ? <p className="cal-side__empty">Nothing finished</p> : (all ? finished : finished.slice(0, FINISHED_SHOWN)).map((row, index) => {
+          {finished.length === 0 ? <Nothing known={data.known} failed={data.failed}>Nothing finished</Nothing> : (all ? finished : finished.slice(0, FINISHED_SHOWN)).map((row, index) => {
             const target = finishedTarget(row);
             return <Row key={`${row.kind}:${row.subject ?? row.title}:${index}`} icon={KINDS[row.kind].icon} tone={KINDS[row.kind].tone} title={row.title}
               where={row.kind === 'finished' ? '' : refShort(row.subject) || (row.repository ?? '')} time={row.at === null ? '' : clock24(row.at)}

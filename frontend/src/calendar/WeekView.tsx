@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { shiftDay } from '../recent/model';
 import type { CalendarDayDto, CalendarMeetingDto } from '../types';
 import { HOUR, coversDay } from './day';
@@ -59,7 +59,7 @@ function WeekGrid({ from, day: selected, data, now, meetings, problems, showWork
   onStart, medals, onSelect }: WeekViewProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const pick = usePickPopover(gridRef, from);
-  useEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, [from]);
+  useLayoutEffect(() => { if (scroller.current) scroller.current.scrollTop = 8 * HOUR - 8; }, []);
   const days = Array.from({ length: 7 }, (_, index) => shiftDay(from, index));
   const allDay = allDayRows(meetings ?? [], days);
   const meetingRows = allDay.reduce((rows, chip) => Math.max(rows, chip.row + 1), 0);

@@ -39,7 +39,7 @@ export function MonthView(props: MonthViewProps) {
     <main className="cal-main"><MonthGrid {...props} near={near} onNear={setNear} />{props.sheet}</main>
     {!props.folded && (
       <div className="cal-col">
-        {props.side ?? <MonthTimeline day={day} data={data} now={now} meetings={meetings ?? []} reminders={reminders} showWork={showWork} medals={medals} opened={opened}
+        {props.side ?? <MonthTimeline day={day} data={data} known={data.known && meetings !== null} now={now} meetings={meetings ?? []} reminders={reminders} showWork={showWork} medals={medals} opened={opened}
           near={near} onNear={setNear} onPick={onSelect} onOpenDay={onOpenDay} />}
         {props.foot}
       </div>

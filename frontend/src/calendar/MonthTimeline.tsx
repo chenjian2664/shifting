@@ -18,7 +18,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode,
 import { openTarget } from '../home/TodayList';
 import type { CalendarFinishedDto, CalendarMeetingDto, ReminderDto } from '../types';
 import { MedalLines } from './DayMedals';
-import { finishedTarget, tint } from './DayView';
+import { finishedTarget, Nothing, tint } from './DayView';
 import { clock24, coversDay, meetingOnDay, spanCounts } from './day';
 import { KINDS, daysAfter, refShort, sameMonth, shade, viewTitle, weekdayDate, weekdayName, type CalendarData } from './model';
 import { reminderKey, remindersOn } from './Reminders';
@@ -29,6 +29,8 @@ type MonthTimelineProps = {
   /** The picked day, which the column brings into view. */
   day: string;
   data: CalendarData;
+  /** All that the month's days hold was read, so one without anything is empty. */
+  known: boolean;
   now: Date;
   meetings: CalendarMeetingDto[];
   reminders: ReminderDto[];
@@ -45,12 +47,12 @@ type MonthTimelineProps = {
 
 /** The month so far in counts over its days as a timeline: what each finished, then from now on what comes. */
 export function MonthTimeline(props: MonthTimelineProps) {
-  const { day, data, now, meetings, reminders, showWork, medals, opened } = props;
+  const { day, data, known, now, meetings, reminders, showWork, medals, opened } = props;
   const days = useRef<HTMLDivElement>(null);
-  useStopInView(days, { day, opened, today: data.today, held: dayRows(data.today, props).length + (medals.get(data.today)?.length ?? 0) });
+  const stops = monthStops({ cursor: day, data, meetings, reminders, showWork, medals, opened });
+  useStopInView(days, { day, opened, today: data.today, held: stops.length + dayRows(data.today, props).length + (medals.get(data.today)?.length ?? 0) });
   const past = [...data.days.values()].filter(each => sameMonth(each.day, day) && daysAfter(each.day, data.today) <= 0);
   const counts = showWork ? spanCounts(past, meetings.filter(meeting => sameMonth(meeting.start.slice(0, 10), day)), now) : [];
-  const stops = monthStops({ cursor: day, data, meetings, reminders, showWork, medals, opened });
   const month = viewTitle('month', day).split(' ')[0];
   return (
     <aside className="cal-side cal-tl" aria-label={`${month}, day by day`}>
@@ -73,7 +75,7 @@ export function MonthTimeline(props: MonthTimelineProps) {
         </div>
       )}
       <div ref={days} className="cal-tl__days">
-        {stops.length === 0 ? <p className="cal-side__empty">Nothing in this month</p> : (
+        {stops.length === 0 ? <Nothing known={known} failed={data.failed}>Nothing in this month</Nothing> : (
           <Timeline aria-label={`${month}, oldest first`}>
             {stops.map(stop => (
               <Fragment key={stop.day}>
@@ -90,7 +92,7 @@ export function MonthTimeline(props: MonthTimelineProps) {
 
 /**
  * Keeps the picked day's stop in sight: today with the days before it over it, any other day near the top. A month opens without a move, and
- * while its meetings and reminders come in, `held` counts what today holds and the stop finds its place again, unless the user has scrolled.
+ * while what it holds comes in, `held` counts its days and what today holds, and the stop finds its place again, unless the user has scrolled.
  */
 function useStopInView(box: RefObject<HTMLDivElement | null>, { day, opened, today, held }: { day: string; opened: string | null; today: string; held: number }): void {
   const last = useRef<{ day: string; opened: string | null; touched: boolean }>({ day: '', opened: null, touched: false });
@@ -151,7 +153,7 @@ const ROWS = 12;
 
 /** A day on the line: its counts, the change it is told by and its medals; opened, all of it in time order. Today also holds what is left. */
 function DayStop({ stop, ...props }: MonthTimelineProps & { stop: Stop }) {
-  const { data, now, opened, near, day: picked, onNear, onPick, onOpenDay } = props;
+  const { data, known, now, opened, near, day: picked, onNear, onPick, onOpenDay } = props;
   const { day, finished, medals, meetings } = stop;
   const [all, setAll] = useState(false);
   const after = daysAfter(day, data.today);
@@ -183,7 +185,7 @@ function DayStop({ stop, ...props }: MonthTimelineProps & { stop: Stop }) {
       <MedalLines medals={medals} />
       {today && <div className="cal-side__now" aria-label={`Now, ${clock24(now)}`}><span>{clock24(now)}</span></div>}
       {next.map(row => <TimeRow key={row.key} row={row} />)}
-      {open && rows.length === 0 && <p className="cal-side__empty">Nothing on this day</p>}
+      {open && rows.length === 0 && <Nothing known={known} failed={data.failed}>Nothing on this day</Nothing>}
       {open && <button type="button" className="cal-side__open" onClick={() => onOpenDay(day)}>Open day<ArrowRight size={14} aria-hidden="true" /></button>}
     </TimelineItem>
   );

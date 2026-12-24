@@ -18,8 +18,12 @@ import { areaFolder } from '../home/today';
 import { isoDay, parseDay, shiftDay } from '../recent/model';
 import type { AgendaAction, AgendaDto, AgendaItemDto, AgendaTargetDto, CalendarDayDto, CalendarEventDto, CalendarFinishedDto } from '../types';
 
-/** What the page draws from, read for the cursor's month; null until that read is back. */
+/** What the page draws from. Its days are there at once; what fills them is read for the cursor's month. */
 export type CalendarData = {
+  /** The month's work was read. Until then, what is missing is not nothing. */
+  known: boolean;
+  /** Something could not be read, which the page says over its days. */
+  failed: boolean;
   today: string;
   days: Map<string, CalendarDayDto>;
   dated: Map<string, Dated[]>;
