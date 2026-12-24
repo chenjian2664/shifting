@@ -105,10 +105,8 @@ record ReviewNewLinesReport(ReviewRun run, List<ReviewFinding> drafts)
         Optional<ReviewValidation> earlier = reviewed.currentStep().flatMap(ReviewStep::validation);
         Optional<ReviewInvestigation> known = reviewed.latestSealedInvestigation().flatMap(ReviewStep::investigation);
         for (ReviewCandidateValidation point : earlier.map(ReviewValidation::candidates).orElse(ImmutableList.of())) {
-            // A point the user made a comment or dropped is a finding by now.
-            Optional<ReviewAside> aside = point.aside().filter(value -> findings.stream().noneMatch(finding -> ReviewFindingService.madeFrom(finding, reviewed, value)));
-            Optional<ReviewAnchor> anchor = aside.flatMap(ReviewAside::anchor).flatMap(anchors::remap);
-            if (aside.isEmpty() || anchor.isPresent() != aside.orElseThrow().anchor().isPresent()) {
+            Optional<ReviewAside> aside = ReviewFindingService.stillSetAside(point, reviewed, findings, anchors);
+            if (aside.isEmpty()) {
                 continue;
             }
             int number = candidates.size() + 1;
@@ -116,8 +114,7 @@ record ReviewNewLinesReport(ReviewRun run, List<ReviewFinding> drafts)
             candidates.add(new ReviewCandidate(number, candidate.perspective(), candidate.responsibility(), candidate.hypothesis(), ImmutableList.of(), candidate.nextCheck(),
                     Optional.empty(), 1, ORIGIN, candidate.attributedSource()));
             conclusions.add(new ReviewCandidateValidation(number, point.outcome(), point.conclusion(), ImmutableList.of(), point.counterevidence(), Optional.empty(),
-                    Optional.empty(), Optional.empty(), point.reason(), Optional.empty(),
-                    Optional.of(new ReviewAside(anchor, aside.orElseThrow().comment(), aside.orElseThrow().why()))));
+                    Optional.empty(), Optional.empty(), point.reason(), Optional.empty(), aside));
         }
 
         // Together with the review before it, the run has read them all: a file is either as it was then, or among the new lines.

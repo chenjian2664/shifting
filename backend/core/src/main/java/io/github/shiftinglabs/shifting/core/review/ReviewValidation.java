@@ -61,6 +61,11 @@ public record ReviewValidation(
                 "complete coverage cannot contain candidates awaiting evidence");
     }
 
+    public ReviewValidation withCandidates(List<ReviewCandidateValidation> candidates)
+    {
+        return new ReviewValidation(investigationStep, candidates, coverage, newCandidates, selectedFindingIds, selectionExplanation, threadVerdicts, readiness);
+    }
+
     public boolean needsEvidence()
     {
         return candidates.stream().anyMatch(candidate -> candidate.outcome() == NEEDS_EVIDENCE);

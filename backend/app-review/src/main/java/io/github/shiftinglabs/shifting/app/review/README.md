@@ -236,8 +236,9 @@ diff, or when a run that read only the new lines left it outdated. The working
 copy moves to the new head as for any update. Shifting stores a run for the new
 head that is already accepted and holds the reviewed run's report, coverage and
 evidence, and it moves each open finding to the new head and its mapped lines
-without changing its revision. The run's outcome names the head whose review it
-carries, and no second reader starts for it.
+without changing its revision. The points set aside move with their lines too,
+except one the user already made a comment or dropped. The run's outcome names the
+head whose review it carries, and no second reader starts for it.
 
 Anything else starts a new read, of the new lines or of the whole change: a
 different change, an open finding revised or added in a discussion since

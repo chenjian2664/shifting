@@ -67,6 +67,11 @@ public record ReviewCandidateValidation(
         this(candidate, outcome, conclusion, evidenceRefs, counterevidence, findingId, findingRevision, request, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
+    public ReviewCandidateValidation withAside(Optional<ReviewAside> aside)
+    {
+        return new ReviewCandidateValidation(candidate, outcome, conclusion, evidenceRefs, counterevidence, findingId, findingRevision, request, reason, sameAs, aside);
+    }
+
     public enum Outcome
     {
         SUPPORTED,

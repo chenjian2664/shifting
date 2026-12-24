@@ -324,8 +324,20 @@ public class ReviewFindingService
         });
     }
 
+    /**
+     * What {@code run} set aside as {@code point}, at its lines in a newer diff. Empty when it set nothing aside, when the point is a finding by now because
+     * the user made it a comment or dropped it, and when its lines changed.
+     */
+    static Optional<ReviewAside> stillSetAside(ReviewCandidateValidation point, ReviewRun run, List<ReviewFinding> findings, ReviewDiffAnchors anchors)
+    {
+        return point.aside().filter(aside -> findings.stream().noneMatch(finding -> madeFrom(finding, run, aside))).flatMap(aside -> {
+            Optional<ReviewAnchor> anchor = aside.anchor().flatMap(anchors::remap);
+            return anchor.isPresent() == aside.anchor().isPresent() ? Optional.of(new ReviewAside(anchor, aside.comment(), aside.why())) : Optional.empty();
+        });
+    }
+
     // ponytail: a point is matched to the finding made from it by round, lines and words; the app hides the row by the same rule.
-    static boolean madeFrom(ReviewFinding finding, ReviewRun run, ReviewAside aside)
+    private static boolean madeFrom(ReviewFinding finding, ReviewRun run, ReviewAside aside)
     {
         return finding.runId().equals(run.id()) && finding.body().equals(aside.comment())
                 && finding.anchor().map(ReviewAnchor::path).equals(aside.anchor().map(ReviewAnchor::path))

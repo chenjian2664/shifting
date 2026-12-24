@@ -1385,17 +1385,23 @@ public class AgentReviewService
 
     /**
      * Records the accepted review at a head with the same change, without a turn: a run that is already accepted and holds
-     * the reviewed run's report, coverage and evidence, and the open findings where they now sit.
+     * the reviewed run's report, coverage and evidence, and the open findings and the points still set aside where they now sit.
      */
     private void carry(AgentReview review, Snapshot snapshot, int ordinal, ReviewRun reviewed, List<ReviewFinding> findings)
     {
         Instant now = Instant.now(clock);
+        ReviewDiffAnchors anchors = ReviewDiffAnchors.of(snapshot.diff());
+        List<ReviewFinding> known = store.listFindings(review.id());
+        List<ReviewStep> steps = reviewed.steps().stream().map(step -> new ReviewStep(step.number(), step.kind(), step.repair(), step.investigation(),
+                step.validation().map(validation -> validation.withCandidates(validation.candidates().stream()
+                        .map(point -> point.withAside(ReviewFindingService.stillSetAside(point, reviewed, known, anchors))).collect(toImmutableList())))))
+                .collect(toImmutableList());
         ReviewRun run = new ReviewRun(
                 UUID.randomUUID().toString(), review.id(), ordinal, reviewed.newLinesOnly() ? ReviewRun.Scope.INCREMENTAL : ReviewRun.Scope.FULL,
                 snapshot.baseRef(), snapshot.baseSha(), snapshot.mergeBaseSha(),
                 snapshot.headSha(), snapshot.worktreeTreeSha(),
                 Optional.of(reviewed.headSha()), snapshot.commits(), snapshot.diff(), ImmutableList.of(), ReviewRun.State.RUNNING, reviewed.coverage(),
-                reviewed.investigation(), reviewed.steps(), false, ImmutableMap.of(), reviewed.evidence(), ImmutableList.of(), Optional.empty(), 0, now, now, Optional.empty());
+                reviewed.investigation(), steps, false, ImmutableMap.of(), reviewed.evidence(), ImmutableList.of(), Optional.empty(), 0, now, now, Optional.empty());
         // One transaction: a run left RUNNING with the copied, already sealed steps would start a turn for nothing.
         store.carryRun(review.withLatestCompletedRun(run.id(), now), run.ended(ReviewRun.State.ACCEPTED, Optional.of("The change and its commit messages are identical to "
                 + "the reviewed head `" + abbreviate(reviewed.headSha()) + "`, so that review was carried to this head without another pass."), now), findings);

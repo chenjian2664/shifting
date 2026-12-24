@@ -3760,6 +3760,35 @@ class TestAgentReviewService
     }
 
     @Test
+    void aRebaseBringsAlongOnlyThePointsSetAsideThatStillWait()
+    {
+        ReviewRun validating = beginCandidateValidation(fixture, ImmutableList.of("The list is copied twice", "The name says little"));
+        String reviewId = validating.reviewId();
+        ReviewAside dropped = new ReviewAside(Optional.of(new ReviewAnchor("src/App.java", "RIGHT", 2, 2, ImmutableList.of("added"), ImmutableList.of(2))),
+                "Copy it once.", "It costs little");
+        ReviewAside waiting = new ReviewAside(dropped.anchor(), "Name it by what it holds.", "It costs little");
+        List<ReviewCandidateValidation> points = Stream.of(dropped, waiting).map(aside -> new ReviewCandidateValidation(aside.equals(dropped) ? 1 : 2,
+                ReviewCandidateValidation.Outcome.REJECTED, "It holds", ImmutableList.of("E1"), "", Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(ReviewCandidateValidation.Reason.SMALL_COST), Optional.empty(), Optional.of(aside))).collect(toImmutableList());
+        ReviewValidation report = new ReviewValidation(1, points, coverage(), ImmutableList.of(), ImmutableList.of(), "Nothing to select", ImmutableList.of(), Optional.empty());
+        fixture.store.updateRun(validating.replaceCurrentStep(validating.currentStep().orElseThrow().withValidation(report), NOW));
+        settleCurrentTurn(fixture, validating);
+        fixture.service.reconcile(reviewId);
+        fixture.findings.takeAside(reviewId, validating.id(), 1, false);
+        pushRebasedHead(fixture, "+added");
+
+        fixture.service.update(reviewId);
+
+        ReviewRun carried = fixture.store.listRuns(reviewId).getLast();
+        assertThat(carried.id()).isNotEqualTo(validating.id());
+        assertThat(carried.state()).isEqualTo(ReviewRun.State.ACCEPTED);
+        ReviewAnchor moved = new ReviewAnchor("src/App.java", "RIGHT", 12, 12, ImmutableList.of("added"), ImmutableList.of(12));
+        assertThat(carried.currentStep().flatMap(ReviewStep::validation).orElseThrow().candidates()).extracting(ReviewCandidateValidation::aside)
+                .containsExactly(Optional.empty(), Optional.of(new ReviewAside(Optional.of(moved), waiting.comment(), waiting.why())));
+        assertThat(fixture.findings.takeAside(reviewId, carried.id(), 2, true).anchor()).contains(moved);
+    }
+
+    @Test
     void aDifferentChangeOrAFindingRevisedSinceAcceptanceStartsAnotherReview()
     {
         Fixture changed = new Fixture();
