@@ -66,9 +66,11 @@ import io.github.shiftinglabs.shifting.core.ci.CiDeliveryChecks;
 import io.github.shiftinglabs.shifting.core.ci.RerunFailedJobsCommand;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.UserProfile;
 import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
+import io.github.shiftinglabs.shifting.core.hosting.HostingCacheTarget;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingIntegration;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
@@ -78,7 +80,9 @@ import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import io.github.shiftinglabs.shifting.persistence.sqlite.entity.PullRequestEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingRepositoryJpaRepository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PullRequestJpaRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -232,6 +236,9 @@ class TestCiAutofixEndToEnd
 
     @Autowired
     private Clock clock;
+
+    @Autowired
+    private PullRequestTaskStore assignments;
 
     private CiAutofixE2eHarness harness;
 
@@ -396,6 +403,53 @@ class TestCiAutofixEndToEnd
         finally {
             turns.stopRuntime(source.id(), turns.stopImpact(source.id()).generation());
         }
+    }
+
+    @Test
+    void aPullRequestTaskDeliversInARepositoryWithCapitalLetters()
+            throws Exception
+    {
+        CiAutofixE2eHarness.Fixture fixture = harness.createFixture("Capital-Letters");
+        E2eGitRepository repository = fixture.repository();
+        PullRequestRef pr = repository.pullRequest();
+        TaskId task = pullRequestTask(fixture);
+        agent.bind(pr);
+        agent.enqueueCompleted(pr, "Pushed the change.", worktree -> {
+            E2eGitRepository.commitFile(worktree, "change.txt");
+            E2eGitRepository.routedGit(worktree, "push", "origin", "HEAD:refs/heads/" + E2eGitRepository.HEAD_REF);
+            harness.scriptGreenCi(fixture, repository.remoteHead());
+        });
+
+        turns.start(new StartAgentTurnCommand(task, typed("Make the change."), ImmutableList.of(), "capital-letters"));
+
+        CiAutofixRun started = awaitSettled(task);
+        assertThat(started.scope().pullRequest()).isEqualTo(pr);
+        assertThat(started.expectedRemoteHead()).isEqualTo(repository.remoteHead()).isNotEqualTo(repository.initialHeadSha());
+        CiAutofixRun finished = harness.driveUntil(started.id(), run -> run.status() == CiAutofixRun.Status.FINISHED, 10);
+        assertThat(finished.finishReason()).contains(CiAutofixRun.FinishReason.GREEN);
+        turns.stopRuntime(task, turns.stopImpact(task).generation());
+    }
+
+    /** An open task that was started from the fixture's pull request. */
+    private TaskId pullRequestTask(CiAutofixE2eHarness.Fixture fixture)
+    {
+        TaskId id = TaskId.random();
+        PullRequestRef pr = fixture.repository().pullRequest();
+        harness.scriptGreenCi(fixture, fixture.repository().initialHeadSha());
+        PullRequestEntity row = pullRequests.findById(fixture.prId()).orElseThrow();
+        row.setState("open");
+        row.setHtmlUrl("https://github.com/" + pr.repoFullName() + "/pull/" + pr.number());
+        row.setCreatedAt(clock.instant());
+        row.setUpdatedAt(clock.instant());
+        pullRequests.saveAndFlush(row);
+        HostingCacheTarget target = hosting.cacheTarget(fixture.workspaceId()).orElseThrow();
+        details.setCredentialScope(fixture.prId(), target.accountId() + ":" + target.credentialScope() + ":" + target.repositoryId());
+        DevelopmentAutomation automation = new DevelopmentAutomation(true, AutomationLevel.CI_FIX, Optional.of(ScriptedAgent.LANE));
+        tasks.createInteractive(new CreateInteractiveAgentTaskCommand(id, fixture.workspaceId(), ScriptedAgent.LANE, RepositoryIdentity.valueOf(pr.repoFullName()),
+                fixture.repository().initialHeadSha(), "shifting/task/" + id, "Pull request task",
+                AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO).withDevelopmentAutomation(automation), "pull-request-task-" + id, Optional.empty(), false));
+        assignments.insert(new PullRequestTask(id.toString(), fixture.workspaceId(), pr.repoFullName(), pr.number(), "The pull request as the task began"));
+        return id;
     }
 
     /** Waits until the task's turn and automation finished, and returns its latest CI run. */

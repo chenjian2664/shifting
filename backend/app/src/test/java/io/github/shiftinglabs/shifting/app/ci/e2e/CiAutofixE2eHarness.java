@@ -353,7 +353,7 @@ final class CiAutofixE2eHarness
         long prId = pullRequests.saveAndFlush(entity).getId();
         StoredPrDetail detail = new StoredPrDetail(
                 new PrRawDetail(null, null, null, null, null, null, null, null, "body", ImmutableList.of(), null, ImmutableList.of(), null, false, true, "clean", 1, 1, 1, 0,
-                        ImmutableList.of(), repository.initialHeadSha(), E2eGitRepository.HEAD_REF, null),
+                        ImmutableList.of(), repository.initialHeadSha(), E2eGitRepository.HEAD_REF, E2eGitRepository.BASE_REF),
                 ImmutableList.of(),
                 ImmutableList.of(),
                 ImmutableList.of(),

@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
+import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -51,7 +52,6 @@ import java.util.function.Consumer;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.util.concurrent.Uninterruptibles.sleepUninterruptibly;
-import static io.github.shiftinglabs.shifting.app.utils.PullRequestRefUtil.parseRef;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkSha;
 import static java.util.Objects.requireNonNull;
 
@@ -435,9 +435,11 @@ public class DevelopmentGitInspector
     private Optional<PullRequestRef> assignedPullRequest(TaskWorktree worktree)
     {
         return assignments.findByTaskId(worktree.taskId().toString()).map(assignment -> {
-            checkState(assignment.workspaceId().equals(worktree.workspaceId())
-                    && assignment.repo().equalsIgnoreCase(workspace(worktree).monitoredRepository().fullName()), "Assigned pull request workspace changed");
-            return parseRef(assignment.repo(), assignment.number());
+            RepoRef repository = workspace(worktree).monitoredRepository();
+            checkState(assignment.workspaceId().equals(worktree.workspaceId()) && assignment.repo().equalsIgnoreCase(repository.fullName()),
+                    "Assigned pull request workspace changed");
+            // The assignment saves the name in lower case. The workspace spells it as the host does, and the host's answers are compared exactly.
+            return PullRequestRef.of(repository.owner(), repository.repo(), assignment.number());
         });
     }
 

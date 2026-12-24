@@ -93,9 +93,10 @@ class TestDevelopmentGitInspector
 {
     private static final String WORKSPACE_ID = "development-test";
     private static final String ORIGIN = "https://github.com/alice/project.git";
-    private static final String UPSTREAM = "https://github.com/acme/project.git";
+    private static final String UPSTREAM = "https://github.com/Acme/Project.git";
     private static final RepoRef REPOSITORY = RepoRef.of("alice", "project");
-    private static final RepoRef BASE_REPOSITORY = RepoRef.of("acme", "project");
+    // Capital letters, because a task saves its pull request's repository in lower case.
+    private static final RepoRef BASE_REPOSITORY = RepoRef.of("Acme", "Project");
     private static final Instant NOW = Instant.parse("2026-09-01T00:00:00Z");
 
     @TempDir
@@ -613,7 +614,7 @@ class TestDevelopmentGitInspector
         run(repository, "update-ref", "refs/remotes/upstream/main", baseSha);
         DevelopmentPublicationRoute route = inspector.capture(task).route();
         PullRequestIdentity wrongBase = new PullRequestIdentity(
-                PullRequestRef.of("acme", "project", 12), "https://github.com/acme/project/pull/12", REPOSITORY,
+                PullRequestRef.of("Acme", "Project", 12), "https://github.com/Acme/Project/pull/12", REPOSITORY,
                 worktree.generatedBranch(), baseSha, BASE_REPOSITORY, "release", baseSha, PullRequestIdentity.State.OPEN, true, "alice");
         when(pullRequests.identitiesByHead(any(),
                     eq(REPOSITORY), eq(worktree.generatedBranch())))

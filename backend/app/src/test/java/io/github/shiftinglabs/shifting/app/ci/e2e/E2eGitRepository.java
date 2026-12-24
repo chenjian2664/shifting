@@ -32,6 +32,7 @@ import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.lang.Math.toIntExact;
 import static java.util.Objects.requireNonNull;
+import static org.awaitility.Awaitility.await;
 
 final class E2eGitRepository
 {
@@ -168,6 +169,16 @@ final class E2eGitRepository
         baseSha = commit;
         git(worktree, "checkout", HEAD_REF);
         return commit;
+    }
+
+    /** Shifting reads a checkout beside a turn that has just begun, which can hold Git's index lock for a moment. */
+    static void commitFile(Path targetWorktree, String relativePath)
+    {
+        write(targetWorktree.resolve(relativePath), relativePath + "\n");
+        await().ignoreException(IllegalStateException.class).untilAsserted(() -> {
+            git(targetWorktree, "add", relativePath);
+            git(targetWorktree, "commit", "-m", "Add " + relativePath);
+        });
     }
 
     void createPositionedFixup(Path targetWorktree, String relativePath, String content)
