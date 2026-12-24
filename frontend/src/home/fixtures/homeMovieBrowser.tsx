@@ -186,7 +186,7 @@ const until = async (done: () => boolean, what: string) => {
   }
 };
 const shown = () => host.querySelector('.upfront__body')?.textContent ?? '';
-const upNext = () => host.querySelector('.upfront-next__title')?.textContent ?? null;
+const upNext = () => host.querySelector('.upfront-next__slot:not([inert]) .upfront-next__title')?.textContent ?? null;
 /** Whether an action waits, with these seconds left: beside the tabs, or in a pick's own card on Today. */
 const waits = (seconds: number) => [...host.querySelectorAll('.hold-sign__back:not([inert]) .slate-wait-seconds')].some(each => each.textContent === `${seconds}s`);
 const barNote = () => host.querySelector('.upfront__note .hold-sign__words')?.textContent ?? null;
@@ -233,6 +233,7 @@ async function* home(): AsyncGenerator<number> {
     clock.tick(2000);
     assert(holds.tick() > 0, `${label} scheduled its action`);
     await until(() => sent.length === before + 1 && after(), what);
+    await until(() => host.querySelector('.upfront__stack[data-stage]') === null, 'The next card takes presses');
   }
   try {
     yield* scenes(act);

@@ -1696,6 +1696,10 @@ const buttonsOff = (card: ParentNode) => {
   // A disabled fieldset turns them off without their own disabled attribute.
   return buttons.length > 0 && buttons.every(button => button.matches(':disabled'));
 };
+/** The row that names the next decision, while there is one. */
+const upNext = (host: HTMLElement) => host.querySelector<HTMLElement>('.upfront-next__slot:not([inert]) > .upfront-next');
+/** Waits until a card took the place of the one before it and takes presses. */
+const handedOver = (host: HTMLElement, shows: () => boolean, message: string) => until(() => shows() && host.querySelector('.upfront__stack[data-stage]') === null, message);
 const barUndo = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.upfront__note .hold-undo');
 
 /** When the user wrote the message a unified question follows. */
@@ -1737,7 +1741,7 @@ async function unifiesDecisionRequests(): Promise<void> {
     await settle();
     await settle();
     const count = element<HTMLElement>('.upfront__tab.is-decide .upfront__tab-count', view.host, 'Decide counts the work').textContent;
-    assert(count === '1' && view.host.querySelector('.upfront-next') === null, 'An agent question and a mention on the same pull request share one position');
+    assert(count === '1' && upNext(view.host) === null, 'An agent question and a mention on the same pull request share one position');
     const timeline = () => element<HTMLElement>('.decision-timeline', view.host, 'History stays on the card').textContent ?? '';
     // The question opens on its activity, which ends in its choices: the latest events show; earlier ones and a step's commands open on request.
     element<HTMLElement>('.is-decision .decision-activity', view.host, 'The question opens on its activity');
@@ -1901,7 +1905,7 @@ async function mergedOnHome() {
   assert(tick() > 0, 'The merge runs after its hold');
   await until(() => barNote(view.host) === 'Merge requested', `The merge went out: ${barNote(view.host)}`);
   view.queue([QUEUE_CHANGES]);
-  await until(() => decision() === QUEUE_CHANGES.item.title, `The next card leads: ${decision()}`);
+  await handedOver(view.host, () => decision() === QUEUE_CHANGES.item.title, 'The next card leads');
   return { view, decision, tick, turned: () => turned.join(), stop: () => { timers.restore(); Date.now = clock; } };
 }
 
@@ -1925,7 +1929,7 @@ async function asksWhereTheUserJustDidIt(): Promise<void> {
     assert(card.querySelector('header p')?.textContent === `Merged ${QUEUE_MERGE.item.title} repository #4021` && buttonIn(card, 'Open #4021') !== undefined,
       `It says what the user did: ${card.querySelector('header')?.textContent}`);
     assert(card.textContent?.includes('Merge your approved pull requests for you from now on?') === true && card.textContent.includes('You merged the last 5 yourself'), `Then it asks: ${card.textContent}`);
-    assert(decision() === QUEUE_CHANGES.item.title && count() === '1' && view.host.querySelector('.upfront-next') === null, `The card the user went on to stays the one decision: ${decision()}, ${count()}`);
+    assert(decision() === QUEUE_CHANGES.item.title && count() === '1' && upNext(view.host) === null, `The card the user went on to stays the one decision: ${decision()}, ${count()}`);
     buttonIn(card, 'Yes, from now on')?.click();
     await settle();
     assert(acting(card) === 'Turning it on5sUndo' && turned() === '', `The yes can still be undone: ${acting(card)}`);
@@ -2159,10 +2163,10 @@ async function holdsAgentCardsInDecide(): Promise<void> {
       await until(() => failure() === null && review.host.querySelector<HTMLElement>('.upfront-pick')?.getAttribute('aria-label') === QUEUE_MERGE.item.title,
         'The held review makes way for the next decision');
       assert(JSON.stringify(review.held) === JSON.stringify([[`notice:${failed.id}`, 'push', null, 'pr:ws1:Owner/Repository#31377']])
-        && review.host.querySelector('.upfront-next') === null, 'Next push holds the exact review with its scoped PR, without a duplicate queue item');
+        && upNext(review.host) === null, 'Next push holds the exact review with its scoped PR, without a duplicate queue item');
 
       review.queue([QUEUE_MERGE]);
-      await until(() => review.host.querySelector('.upfront-next')?.textContent?.includes(failed.pullRequestTitle) === true, 'The review returns to the queue after a push');
+      await until(() => upNext(review.host)?.textContent?.includes(failed.pullRequestTitle) === true, 'The review returns to the queue after a push');
     }
     finally { review.dispose(); }
 
@@ -2733,6 +2737,86 @@ async function keepsEachCardsWords(): Promise<void> {
   finally { view.dispose(); }
 }
 
+/**
+ * A card whose action ran says so before the next one takes its place, with nothing in it changed by what was read meanwhile. A press right after
+ * still means the old card, so the new one takes none for a moment. What the user steps to is there at once.
+ */
+async function handsOneDecisionOver(): Promise<void> {
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  let view = upFrontFixture({ question: false, waiting: [QUEUE_MENTION, QUEUE_MERGE] });
+  const cleared: string[] = [];
+  window.bridge = { ...window.bridge, gotItPick: async (ref: string) => { cleared.push(ref); return AGENDA; } } as unknown as Bridge;
+  const card = () => element<HTMLElement>('.upfront-pick', view.host, 'Decide has a card');
+  const shown = () => card().getAttribute('aria-label');
+  const stage = () => view.host.querySelector<HTMLElement>('.upfront__stack')?.dataset.stage;
+  const [first, second] = [QUEUE_MENTION.item.title, QUEUE_MERGE.item.title];
+  try {
+    await until(() => view.host.querySelector('.upfront-pick') !== null && upNext(view.host) !== null, 'Two decisions wait');
+    assert(shown() === first && stage() === undefined, `The first one is there at once: ${shown()} ${stage()}`);
+    const old = card(), words = old.querySelector('.decision-answer textarea')?.textContent;
+    buttonIn(old, 'Dismiss')?.click();
+    await settle();
+    now += HOLD_MS;
+    assert(timers.tick() === 1, 'It runs after its hold');
+    await until(() => acting(old)?.startsWith('Dismissed') === true, 'The card says what was done');
+    assert(shown() === first && old.querySelector('.card-acting .lucide-check') !== null && buttonsOff(old) && upNext(view.host)?.textContent?.includes(second) === true,
+      `With a check, its buttons still off, and the same card next: ${old.textContent}`);
+    view.queue([QUEUE_MERGE]);
+    await settle();
+    assert(old.isConnected && old.querySelector('.decision-answer textarea')?.textContent === words, 'A read that no longer lists it changes nothing in it');
+    await until(() => shown() === second, 'Then the next one takes its place');
+    assert(!old.isConnected && stage() === 'arriving' && upNext(view.host) === null, `The row that named it closes: ${stage()}`);
+    buttonIn(card(), 'Done')?.click();
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, cancelable: true }));
+    await settle();
+    assert(acting(card()) === null && barNote(view.host) === 'Dismissed', `A late press does nothing: ${acting(card())} ${barNote(view.host)}`);
+    await until(() => stage() === undefined, 'After a moment it takes presses');
+    buttonIn(card(), 'Done')?.click();
+    await settle();
+    assert(acting(card()) === 'Marking done5sUndo' && cleared.join() === QUEUE_MENTION.item.ref, `Then a press is meant for it: ${acting(card())} ${cleared.join()}`);
+    await takeBack(barUndo(view.host));
+
+    // One that went by itself has nothing to say, and leaves as softly. Next card is there at once.
+    view.queue([QUEUE_MENTION, QUEUE_MERGE, QUEUE_CHANGES]);
+    await until(() => upNext(view.host) !== null, 'More wait');
+    const before = shown();
+    element<HTMLButtonElement>('[aria-label="Next card"]', view.host, 'The window has a next card').click();
+    await settle();
+    assert(shown() !== before && stage() === undefined, `The next card is there at once and takes presses: ${shown()} ${stage()}`);
+    const gone = shown();
+    view.queue([QUEUE_MENTION, QUEUE_MERGE, QUEUE_CHANGES].filter(each => each.item.title !== gone));
+    await handedOver(view.host, () => shown() !== gone, 'One answered somewhere else makes way');
+    assert(barNote(view.host) === null || barNote(view.host) === 'Dismissed', `And says nothing: ${barNote(view.host)}`);
+    view.dispose();
+
+    // An agent's question goes with its notice, and the facts of the others are read again right then. It hands over as softly.
+    view = upFrontFixture({ id: 'question:handed-over', waiting: [QUEUE_MENTION, QUEUE_MERGE] });
+    const question = () => view.host.querySelector<HTMLElement>('.is-decision');
+    await until(() => view.host.querySelector('.upfront-pick') !== null && upNext(view.host) !== null, 'A person leads');
+    const send = (repeat: boolean) => dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, repeat, cancelable: true }));
+    send(false);
+    view.queue([QUEUE_MERGE]);
+    await handedOver(view.host, () => buttonIn(question(), 'Send answer') !== undefined, 'Then a question');
+    send(true);
+    await settle();
+    assert(barNote(view.host) === null, `A key that is down since the card before answers nothing: ${barNote(view.host)}`);
+    buttonIn(question(), 'Send answer')?.click();
+    await settle();
+    now += HOLD_MS;
+    assert(timers.tick() === 1, 'The answer goes after its hold');
+    await until(() => view.words.length === 1, 'The task has it');
+    view.notify([]);
+    await settle();
+    assert(question() !== null && question()?.textContent?.includes('has your answer') === true, `The question says so before it goes: ${question()?.textContent ?? shown()}`);
+    await until(() => question() === null, 'Then the next one takes its place');
+    assert(stage() === 'arriving', `And takes no press for a moment: ${stage()}`);
+  }
+  finally { view.dispose(); timers.restore(); Date.now = clock; }
+}
+
 /** Home left for another page, such as by Back from a pull request a card opened, comes back on the card it showed. */
 async function comesBackOnTheCardItShowed(): Promise<void> {
   const first = { ...QUEUE_REVIEW, item: { ...QUEUE_REVIEW.item, ref: 'pr:owner/repository#5301', title: 'Waits first', target: target('PULL', { repo: 'owner/repository', number: 5301 }) } };
@@ -2765,18 +2849,19 @@ async function neverMovesWordsToAnotherCard(): Promise<void> {
     askInput(view.host).focus();
     const before = askInput(view.host);
     view.queue([second]);
+    await until(() => askAbout(view.host) === 'Ask about #5202', 'The next card comes');
     await settle();
-    assert(askAbout(view.host) === 'Ask about #5202' && askInput(view.host) !== before && document.activeElement === askInput(view.host),
-      `With nothing typed the caret goes on to the next card's own box: ${askAbout(view.host)}`);
+    assert(askInput(view.host) !== before && document.activeElement === askInput(view.host), 'With nothing typed the caret goes on to its own box');
     view.queue([first, second]);
     await settle();
     changeInput(askInput(view.host), 'About the merge');
     view.queue([first]);
+    await until(() => askAbout(view.host) === 'Ask about #5201', 'The other one comes back');
     await settle();
-    assert(askAbout(view.host) === 'Ask about #5201' && askInput(view.host).value === '' && document.activeElement !== askInput(view.host) && sent.length === 0,
-      `The next card has an empty box without the caret: ${askAbout(view.host)} "${askInput(view.host).value}"`);
+    assert(askInput(view.host).value === '' && document.activeElement !== askInput(view.host) && sent.length === 0,
+      `The next card has an empty box without the caret: "${askInput(view.host).value}"`);
     view.queue([second]);
-    await settle();
+    await until(() => askAbout(view.host) === 'Ask about #5202', 'And goes again');
     assert(askInput(view.host).value === 'About the merge', `The words wait for their own card: "${askInput(view.host).value}"`);
     changeInput(askInput(view.host), '');
 
@@ -3099,7 +3184,7 @@ async function showsACommentsCode(): Promise<void> {
     // A submitted review asks in several threads at once: each is a change of its own.
     threads[5702] = [...threads[5702], commentedThread(90, 'Another comment of the same review', at)];
     view.queue([{ ...changes, item: { ...changes.item, target: { ...changes.item.target, workspaceId: 'again' } } }]);
-    await until(() => more()?.textContent === '1 more thread', 'The second change waits behind a pill');
+    await handedOver(view.host, () => more()?.textContent === '1 more thread', 'The second change waits behind a pill');
     more()?.click();
     await until(() => threadCards().length === 2, 'Both changes show');
     assert(reads.every(args => args[0] === 'owner/repository') && reads.length >= 2, `The threads come from what is stored: ${JSON.stringify(reads)}`);
@@ -4275,12 +4360,12 @@ async function keepsTheCardFrameInPlace(): Promise<void> {
     assert(box() === first, `Wide again, the frame is back where it was: ${box()}, was ${first}`);
 
     view.queue([QUEUE_REVIEW]);
-    await settle();
     const alone = JSON.stringify([preview.top, bounds.left, bounds.width].map(Math.round));
-    assert(box() === alone && view.host.querySelector('.upfront-next') === null && view.host.querySelector('[aria-label="Next card"]') === null,
+    await handedOver(view.host, () => upNext(view.host) === null, 'The next card takes the place of the one that went');
+    assert(box() === alone && upNext(view.host) === null && view.host.querySelector('[aria-label="Next card"]') === null,
       `With one card the preview goes away and the frame takes its place: ${box()}, expected ${alone}`);
     view.queue([]);
-    await settle();
+    await handedOver(view.host, () => view.host.querySelector('.upfront__body .is-request') === null, 'The last one goes');
     assert(box() === alone, `With nothing to decide the frame stays: ${box()}, was ${alone}`);
   }
   finally { view.dispose(); forgetCached('seed:lately'); }
@@ -4641,7 +4726,8 @@ async function takesActionsBackNewestFirst(): Promise<void> {
     skipped = 2 * HOLD_MS;
     assert(timers.tick() > 0, 'The second try runs after its own five seconds');
     await until(() => sent.length === 1 && barNote(view.host) === 'Reply sent', 'The second try sends the edited words');
-    assert(sent[0] === WORDS && shown() === null, `It sends what the user wrote: ${sent.join(' | ')}`);
+    assert(sent[0] === WORDS, `It sends what the user wrote: ${sent.join(' | ')}`);
+    await handedOver(view.host, () => shown() === null, 'Then the question takes its place');
 
     const question = element<HTMLElement>(`.upfront .assistant-card[data-card="${view.asked.id}"]`, view.host, 'Decide shows the question last');
     element<HTMLButtonElement>('.slate-choice', question, 'The question has its answers').click();
@@ -4654,8 +4740,7 @@ async function takesActionsBackNewestFirst(): Promise<void> {
     skipped = 3 * HOLD_MS;
     assert(timers.tick() > 0, 'The answer waits out its hold, then goes');
     await until(() => barNote(view.host) === 'Sent: Keep it for one more release', 'The bar says the answer was sent');
-    assert(view.host.querySelector('.upfront__body .upfront-note')?.textContent === 'All decided. Today is next.',
-      `Once it went, Decide says it is done: ${view.host.querySelector('.upfront__body')?.textContent}`);
+    await until(() => view.host.querySelector('.upfront__body .upfront-note')?.textContent === 'All decided. Today is next.', 'Once it went, Decide says it is done');
     skipped = 3 * HOLD_MS + LINGER_MS + 1;
     view.redraw();
     await until(() => barNote(view.host) === null, 'The bar lets go of what it said after a while');
@@ -5529,7 +5614,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['keeps a private talk private', keepsAPrivateTalkPrivate], ['submits the review with its note', submitsTheReviewWithItsNote],
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
-    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
+    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['hands one decision over to the next', handsOneDecisionOver], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
     ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['asks where the user just did it', asksWhereTheUserJustDidIt],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],

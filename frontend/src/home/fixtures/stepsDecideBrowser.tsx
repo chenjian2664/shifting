@@ -88,6 +88,9 @@ async function showHome(rows: { waiting: WaitingSteps[] }, answer: Answer = asyn
     note: () => fixture.host.querySelector('.upfront__note .hold-sign__words')?.textContent,
     tab: () => fixture.host.querySelector('.upfront__tab[aria-selected="true"]')?.textContent,
     title: () => fixture.host.querySelector('.steps-decide .decision-card__name')?.textContent,
+    count: () => fixture.host.querySelector('.is-decide .upfront__tab-count')?.textContent,
+    /** What the card itself says of an answer. */
+    says: () => fixture.host.querySelector('.steps-decide .card-acting .hold-sign__words')?.textContent,
     /** Another page, and Home again. */
     comeBack: () => { fixture.dispose(); fixture = mount(); },
     dispose: () => {
@@ -156,9 +159,39 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await settle();
         assert(home.calls.join(', ') === 'tell 2 send' && home.host.querySelector('.card-acting') === null, `One message went out: ${home.calls.join(', ')}`);
       }, async () => [OTHER])],
+      ['counts no more once its last step is answered, and says what that did before the next card comes', onHome({ waiting: [waitingSteps(LATE), OTHER] }, async home => {
+        await home.say('Send');
+        assert(home.count() === '1', `Only the other card still waits for the user: ${home.count()}`);
+        await home.pass();
+        await until(() => home.says() !== 'Sending message', 'It ran');
+        assert(home.title() !== OTHER.title && home.says() === 'Message sent' && button('Send', home.host).matches(':disabled'), `The card says what it did: ${home.title()}, ${home.says()}`);
+        await until(() => home.title() === OTHER.title && home.host.querySelector('.upfront__stack[data-stage]') === null, 'Then the next one is there, and takes presses');
+        await home.say('Leave out');
+        assert(home.count() === undefined && home.tab()?.startsWith('Decide') === true, `Nothing waits any more, and Decide stays on it: ${home.count()}, ${home.tab()}`);
+        await home.pass();
+        await until(() => home.says() !== 'Leaving it out', 'It ran, too');
+        assert(home.says() === 'Left out' && home.tab()?.startsWith('Decide') === true, `The last one says it as well: ${home.says()}, ${home.tab()}`);
+        await until(() => home.shown() === 0, 'And goes');
+        assert(home.host.textContent?.includes('All decided') === true, `Nothing waits: ${home.tab()}`);
+      }, async id => id === 'tell' ? [OTHER] : [])],
+      ['keeps a card whose steps are all answered until the last of them has ended', onHome({ waiting: [waitingSteps(LATE, FAILED)] }, async home => {
+        await home.say('Send', LATE.question);
+        assert(home.count() === '1', 'One of its steps still waits for the user');
+        await home.pass();
+        await home.say('Try again', FAILED.question);
+        assert(home.count() === undefined, `Both are answered: ${home.count()}`);
+        await home.pass();
+        // What is under way waits for nobody, so the first answer already comes without the second step.
+        first?.([]);
+        await until(() => step(LATE.question, home.host).textContent?.includes('Message sent') === true, 'The first says what it did');
+        await new Promise(resolve => setTimeout(resolve, 500));
+        assert(step(FAILED.question, home.host).textContent?.includes('Sending email') === true, 'The second is still under way');
+        slow?.([]);
+        await until(() => step(FAILED.question, home.host).textContent?.includes('Email sent') === true, 'Now it has ended, too');
+        await until(() => home.shown() === 0, 'Then the card goes');
+      }, id => new Promise<WaitingSteps[]>(resolve => { if (id === 'tell') first = resolve; else slow = resolve; }))],
       ['has a card for each pull request, one at a time, and names the next', onHome({ waiting: [waitingSteps(LATE, unsure()), OTHER] }, async home => {
-        const count = home.host.querySelector('.is-decide .upfront__tab-count')?.textContent;
-        assert(home.host.querySelectorAll('.steps-decide').length === 1 && count === '2', `Two pull requests wait: ${count}`);
+        assert(home.host.querySelectorAll('.steps-decide').length === 1 && home.count() === '2', `Two pull requests wait: ${home.count()}`);
         const next = element('.upfront-next', home.host).textContent;
         assert(next?.startsWith('Up nextPlanned stepEmail cleo@demo.example that it merged?') === true, `The next is named: ${next}`);
       })],
@@ -282,7 +315,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => home.title() === 'Read the upload limit from the settings', 'The answered card is gone');
         late?.(old);
         await settle();
-        assert(home.host.querySelector('.upfront-next') === null && home.host.querySelector('.is-decide .upfront__tab-count')?.textContent === '1', 'It stays gone');
+        assert(home.host.querySelector('.upfront-next__slot:not([inert])') === null && home.count() === '1', 'It stays gone');
       }, async () => (back.waiting = [waitingSteps(LATE)]))],
       ['cuts a long message after ten lines, says how many are left, and opens all of it',
         onHome({ waiting: [waitingSteps({ ...LATE, words: Array.from({ length: 30 }, (_, line) => `Line ${line + 1}`).join('\n') })] }, async ({ host }) => {

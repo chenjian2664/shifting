@@ -739,7 +739,9 @@ export function ReceiptRow({ receipt, extra, children }: { receipt: Receipt; ext
 export function Settled({ notice, children }: { notice: AppNotice; children: ReactNode }) {
   useSettled();
   const receipt = receiptOf(notice.id);
-  if (receipt !== undefined) return <ReceiptRow receipt={receipt} />;
+  // On Home the card's own line says what was done, and then the next card takes its place.
+  const acting = useHoldScope()?.acting;
+  if (receipt !== undefined && acting === undefined) return <ReceiptRow receipt={receipt} />;
   const cleared = clearingTitle(notice.id);
   if (cleared !== undefined) {
     return <div className="assistant-receipt is-muted" data-card={notice.id}>

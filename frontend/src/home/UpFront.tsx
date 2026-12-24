@@ -59,6 +59,7 @@ import { ruleCase, ruleJob, ruleWords, starterQuestion } from '../rules/ruleWord
 import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
+import { useHandOver } from './handOver';
 import { HoldSign, spaced } from './HoldSign';
 import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useHomeShows, useKept, usePageHolds, useShowsHold, type Acting, type Held,
   type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
@@ -105,10 +106,10 @@ let decideAsked = false;
  * The card on screen, kept first while Decide shows; whatever arrives queues behind it. It outlives the window, so a page opened from a
  * card and left another way than Home, such as Back, still finds that card first when Home shows again.
  */
-const onScreen: { current: string | null; work: string | null } = { current: null, work: null };
+const onScreen: { current: string | null; work: string | null; /** The work Up next names, which comes once that card is answered. */ next: string | null } = { current: null, work: null, next: null };
 
 /** Starts Decide on its queue's own first card, as a test fixture does between mounts. */
-export const forgetDecideCard = (): void => { onScreen.current = null; onScreen.work = null; };
+export const forgetDecideCard = (): void => { onScreen.current = null; onScreen.work = null; onScreen.next = null; };
 
 /** Brings Home's Up front window to Decide, as a line elsewhere that counts what waits there does; an alert's card comes first. */
 export const showDecide = (card?: string): void => {
@@ -186,6 +187,10 @@ export const isFyi = (card: QueueCard): boolean => sourcesOf(card).every(sourceF
 /** Every live request on the card's work, those it stands for included. */
 const requestsOf = (card: QueueCard): Source[] => [...sourcesOf(card), ...card.behind ?? []];
 const eventsOf = (card: QueueCard) => requestsOf(card).flatMap(source => source.event ?? []);
+/** Tells a card from the next, which may be another request on the same work. */
+const cardId = (card: QueueCard) => `${workKey(card)}:${card.key}`;
+/** What the actions of a card wait under: the card's own key, or one for each of its planned steps, which are answered one by one. */
+const holdKeysOf = (card: QueueCard): string[] => isStepsCard(card) ? card.planned.steps.map(({ id }) => `${card.key}:${id}`) : [card.key];
 const contains = (card: QueueCard, key: string) => workKey(card) === key || requestsOf(card).some(source => source.key === key);
 
 /** The requests that stay out of Decide: another on the same pull request speaks for them, or an agent is at work on it. A lead this window does not list speaks for none. */
@@ -588,11 +593,12 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   covers.current = new Map(natural.map(card => [card.key,
     (card.behind ?? []).flatMap(source => card.merged?.covered.includes(source.key) === true && source.event !== undefined ? [source.event.id] : [])]));
   // A work counts once while any of its requests is still unanswered.
-  const counted = (card: QueueCard | undefined) => card !== undefined && sourcesOf(card).some(source => !isFyi(source) && busyOf(source.key) === null);
+  const answered = (source: Source) => holdKeysOf(source).every(key => busyOf(key) !== null);
+  const counted = (card: QueueCard | undefined) => card !== undefined && sourcesOf(card).some(source => !isFyi(source) && !answered(source));
   const count = natural.filter(counted).length;
   const fyi = natural.filter(card => isFyi(card) && sourcesOf(card).some(source => busyOf(source.key) === null)).length;
   // The last decision waits or runs, clicked here, on its task's own card or before Home was left: Decide stays open on it.
-  const deciding = count === 0 && natural.some(card => sourcesOf(card).some(source => !isFyi(source) && busyOf(source.key) !== null));
+  const deciding = count === 0 && natural.some(card => sourcesOf(card).some(source => !isFyi(source) && answered(source)));
   const tab = shownTab(deciding ? { ...state, settling: true } : state, count);
   // Next steps past the card on screen: it waits behind the others until they have had their turn.
   const [passed, setPassed] = useState<readonly string[]>([]);
@@ -613,15 +619,33 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   }
   useEffect(() => { failureSeen.current = failureId; }, [failureId]);
   useShowsHold(tab === 'updates' && failedUpdate !== undefined && failure !== undefined ? failure.key : null);
+  // Unknown until the first reads answer: what waits then is not news. People's asks and the user's own pull requests come with the
+  // agenda, which answers after the notices, so the window waits for it too or the app's first open counts them down from Today.
+  const loaded = ready && today.agenda !== null && decided && stepsRead;
+  /** How many decisions waited as of the last look; null until those reads answered once. */
+  const previous = useRef<number | null>(null);
+  /** Those reads have put the cards in their order. */
+  const placed = loaded || previous.current !== null;
   // An alert's card takes the place of the one on screen once it is in the queue, and is let go once shown or once the reads say it waits no more.
-  const pinned = onScreen.current;
-  const current = pinned !== null && ordered.some(card => contains(card, pinned)) ? pinned : onScreen.work;
-  const queue = deadlineNext(tab === 'decide' ? pinnedHead(ordered, asked ?? current) : ordered, passed);
+  const current = [onScreen.current, onScreen.work, onScreen.next].find(key => key !== null && ordered.some(card => contains(card, key))) ?? null;
+  const { queue, staying, stage, stack, stepped } = useHandOver({
+    // An agent's card that goes has the facts of the others read again, so what counts is that they were read once.
+    queue: deadlineNext(tab === 'decide' ? pinnedHead(ordered, asked ?? current) : ordered, passed), on: tab === 'decide' && placed, idOf: cardId,
+    waits: card => natural.some(each => contains(each, card.key)),
+    phaseOf: card => {
+      const own = holds.filter(({ key }) => holdKeysOf(card).includes(key)), held = own.find(isActing) ?? own.find(({ phase }) => phase === 'done');
+      return held && actingOf(held)?.phase;
+    },
+  });
+  // What the card that is about to go was drawn from: a read that came since says nothing of it any more.
+  const reads = useRef({ today, attention, reviews: reviews.asked });
+  if (!staying) reads.current = { today, attention, reviews: reviews.asked };
   // A thread open in the card keeps ⌘↵ for its own words.
   const desk = tab === 'decide' && askId?.includes(OPEN_THREAD) === true;
   const stepNext = () => {
     const [first, second] = queue;
     if (first === undefined || second === undefined) return;
+    stepped();
     const next = passedAfter(natural, passed, workKey(first));
     // Past the last card the queue's own first card leads again.
     onScreen.current = workKey(next.length === 0 ? natural[0] : second);
@@ -632,6 +656,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const stepBack = () => {
     const back = passedBefore(queue, passed);
     if (back === null) return;
+    stepped();
     onScreen.current = workKey(queue.find(card => contains(card, back.head)) ?? { key: back.head });
     setPassed(back.passed);
     setOpenedHandoff(null);
@@ -661,22 +686,19 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const note = noted && actingOf(noted);
   const decisionInProgress = decisionHolds.some(each => each.phase === 'held') || recent !== undefined;
   const acting = (key: string): Acting | undefined => {
-    const held = busyOf(key);
-    return held === null ? undefined : actingOf(held);
+    const held = busyOf(key) ?? (staying ? holds.find(each => each.key === key) : undefined);
+    return held && actingOf(held);
   };
   const failedOf = (key: string) => {
     const held = holds.find(each => (each.key === key || each.key.startsWith(`${key}:`)) && each.phase === 'failed');
     return held === undefined ? undefined : held.stopped === true && held.error !== null ? held.error : `Couldn’t finish “${held.pending.replace(/…$/, '')}”${held.error === null ? '.' : `: ${held.error}`}`;
   };
-  // Unknown until the first reads answer: what waits then is not news. People's asks and the user's own pull requests come with the
-  // agenda, which answers after the notices, so the window waits for it too or the app's first open counts them down from Today.
-  const previous = useRef<number | null>(null);
-  const loaded = ready && today.agenda !== null && decided && stepsRead;
   useEffect(() => {
     // Pin the work by default. Only an explicit choice or an alert pins a particular request within it.
     const head = tab === 'decide' ? queue[0] : undefined;
     const selected = asked ?? onScreen.current;
     onScreen.work = head === undefined ? null : workKey(head);
+    onScreen.next = !placed || head === undefined || queue[1] === undefined ? null : workKey(queue[1]);
     onScreen.current = head?.key === selected ? selected : onScreen.work;
     const requested = asked;
     if (requested === null) return;
@@ -734,11 +756,11 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       ...held?.phase === 'failed' ? { failed: held.error ?? undefined, failedAt: held.doneAt ?? undefined } : {},
     };
   };
-  // ⌘↵ sends the open decision's primary, or a question's picked answer, outside any text field.
+  // ⌘↵ sends the open decision's primary, or a question's picked answer, outside any text field. Held down, it was meant for the card before.
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const send = (event: KeyboardEvent) => {
-      if (!event.metaKey || event.key !== 'Enter' || event.defaultPrevented || tab !== 'decide' || desk) return;
+      if (!event.metaKey || event.key !== 'Enter' || event.repeat || event.defaultPrevented || tab !== 'decide' || desk) return;
       if (event.target instanceof HTMLElement && event.target.closest('textarea, input, [contenteditable="true"]') !== null) return;
       const primary = head.current?.querySelector<HTMLButtonElement>('.assistant-button.is-primary:not(:disabled)')
         ?? head.current?.querySelector<HTMLButtonElement>('.assistant-choice.is-picked:not(:disabled)');
@@ -763,6 +785,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const [leftPick] = shownHolds(holds.filter(each => each.key.startsWith('pick:')), now).sort((left, right) => (right.doneAt ?? right.at) - (left.doneAt ?? left.at));
   const date = agenda === null ? dayText(new Date().toISOString().slice(0, 10)) : dayText(agenda.day);
   const pick = (next: UpFrontTab) => {
+    stepped();
     setState(current => ({ ...current, tab: next, back: null, settling: false }));
     // A tab picked again starts at its top, so Week leaves Growth for the week.
     setGrowth(null);
@@ -771,13 +794,14 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   useEffect(() => {
     const decide = () => {
       decideAsked = false;
+      stepped();
       setState(current => ({ ...current, tab: 'decide', back: null, settling: false }));
       leaveAsk();
     };
     if (asked !== null || decideAsked) decide();
     window.addEventListener(DECIDE_EVENT, decide);
     return () => window.removeEventListener(DECIDE_EVENT, decide);
-  }, [leaveAsk]);
+  }, [leaveAsk, stepped]);
   // Growth opens inside Week, on the medal a pop-up named.
   const [growth, setGrowth] = useState<{ medal: MedalKind | null } | null>(null);
   useEffect(() => {
@@ -864,14 +888,18 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       {tabsHost === null ? bar : createPortal(bar, tabsHost)}
       <WorkLine work={work} />
       <ReviewsLine reviews={lined} viewer={login} now={clock} />
-      <div className="upfront__stack">
-      {justDone !== undefined && (tab === 'decide' || tab === 'today') && <JustDone card={justDone.card} done={justDone.done} onHold={holdCard} failed={failedOf(justDone.card.key)}
+      <div className="upfront__stack" ref={stack} data-stage={stage}>
+      {justDone !== undefined && !staying && (tab === 'decide' || tab === 'today') && <JustDone card={justDone.card} done={justDone.done} onHold={holdCard} failed={failedOf(justDone.card.key)}
         acting={acting(justDone.card.key)} />}
-      {next !== undefined && <UpNext card={next} position={counted(next) ? `${Math.min(before + (counted(queue[0]) ? 2 : 1), count)} of ${count}` : null} onClick={stepNext} />}
-      <div className={`upfront__body is-${tab}`} ref={head}>
+      {tab === 'decide' && <NextSlot>{next !== undefined
+        && <UpNext card={next} position={counted(next) ? `${Math.min(before + (!staying && counted(queue[0]) ? 2 : 1), count)} of ${count}` : null} onClick={stepNext} />}</NextSlot>}
+      <div className={`upfront__body is-${tab}`} ref={head} onClickCapture={stage !== 'arriving' ? undefined : event => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}>
         {tab === 'decide' && saveFailed && <div className="home-fold__note" role="status">Couldn’t save some timeline entries.</div>}
         {tab === 'decide' && <Decide queue={queue} now={now} settling={state.settling || decisionInProgress} failedOf={failedOf} acting={acting} onHold={holdCard} onPart={holdPart} onHoldItem={hold}
-          onStep={answerStep} today={today} attention={attention} reviews={reviews.asked} openPicks={picks.length - handled} onTab={pick} />}
+          onStep={answerStep} {...reads.current} openPicks={picks.length - handled} onTab={pick} />}
         {tab === 'today' && <>
           {state.back !== null && queue[0] !== undefined && (
             <BackBanner back={state.back} verdict={cardVerdict(queue[0])} now={now}
@@ -1010,7 +1038,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   if (isStepsCard(first)) {
     const { repository, number, title } = first.planned;
     const part = onPart(first.key, { verdict: title, itemKey: repository === null ? '' : `${repository}#${number}`, by: title });
-    return <StepsDecideCard key={first.key} work={first.planned} answering={({ id }) => ({ held: part(id), onAnswer: onStep })} />;
+    return <StepsDecideCard key={first.key} work={first.planned} answering={({ id }) => ({ held: { ...part(id), acting: acting(`${first.key}:${id}`) }, onAnswer: onStep })} />;
   }
   if (isAgendaCard(first)) {
     return <QueueItemCard key={`${workKey(first)}:${first.key}`} card={first} today={today} now={now} hold={onHoldItem} onPart={onPart} failed={failedOf(first.key)} acting={acting(first.key)}
@@ -1031,6 +1059,13 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
 
 /** Anything the queue can show next: all but a running task. */
 type NextCard = NoticeItem | AgendaCard | SlackQueueCard | CloseQueueCard | StepsQueueCard;
+
+/** The room of the row that names the next decision. With none left it closes over the row it held last, and the card comes up with it. */
+function NextSlot({ children }: { children: ReactNode }) {
+  const last = useRef(children);
+  if (children !== false) last.current = children;
+  return last.current === false ? null : <div className="upfront-next__slot" inert={children === false}>{last.current}</div>;
+}
 
 /** The next decision, one bordered row above the card: what it is, its title, where it stands, and a click steps to it. */
 function UpNext({ card, position, onClick }: { card: NextCard; position: string | null; onClick: () => void }) {
@@ -1331,7 +1366,11 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   const replyTo = replyIn ?? (answering === null ? null : threadStart(answering));
   // The words are kept for what they answer, so they can never be sent anywhere else.
   const replyKey = `reply:${card.key}:${replyTo ?? 'pull'}`;
-  const words = useCommentWords(replyKey, draft === null ? { by: YOU, text: '' } : { by: AI_DRAFT, text: draft }, null, true);
+  const kept = useCommentWords(replyKey, draft === null ? { by: YOU, text: '' } : { by: AI_DRAFT, text: draft }, null, true);
+  // What was sent stays in its box until the card goes, though its words are let go once they are posted.
+  const sent = useRef(kept);
+  if (acting === undefined || acting.phase === 'held') sent.current = kept;
+  const words = sent.current;
   const { text: reply } = words.versions[words.at];
   // A thread opens in the card with its desk at its end: the reply to write, or the private talk about it.
   const deskPrefix = `${card.key}${OPEN_THREAD}`;

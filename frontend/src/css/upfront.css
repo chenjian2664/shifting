@@ -56,7 +56,7 @@
  * A Decide card is as tall as what it says, with no scroll of its own: past the window, Home scrolls as one page, and the
  * card's actions stay at the window's bottom edge until its end comes into view. Clip, unlike hidden, lets them stick to Home's scroll.
  */
-.upfront__body.is-decide { overflow: clip; padding: var(--card-pad-y) var(--space-6); }
+.upfront__body.is-decide { overflow: clip; padding: var(--card-pad-y) var(--space-6); interpolate-size: allow-keywords; }
 .upfront__body.is-decide > .is-sheet { min-height: 0; flex: 1 1 auto; gap: var(--space-3); }
 .upfront__body.is-decide > .is-sheet > * { flex: none; }
 /* The 3px on each side keep a focus ring in the middle from being cut off. */
@@ -241,7 +241,20 @@
 /* Under a card Decide for me answered: Wrong, or that the user marked it so. */
 .upfront-detail__wrong { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3) var(--card-pad-y) var(--space-9); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
+/*
+ * One card hands over to the next: the old one's content goes, then the new one's comes in its place, with the row that names the one after.
+ * The new one's buttons are dim for as long as a press may still be meant for the old one.
+ */
+.upfront__stack[data-stage='leaving'] :is(.upfront__body, .upfront-next) > * { animation: leave var(--fade-out) both; }
+.upfront__stack[data-stage='arriving'] :is(.upfront__body, .upfront-next) > * { animation: appear var(--fade-in); }
+.upfront__body :is(.assistant-actions, .upfront-pick__foot) { transition: opacity var(--motion-fast); }
+.upfront__stack[data-stage='arriving'] :is(.assistant-actions, .upfront-pick__foot) { opacity: 0.5; }
+
 /* The next decision, one bordered row above the frame: what it is, its title, where it stands; a click steps to it. With no next one, the frame starts here. */
+.upfront-next__slot { display: flow-root; height: auto; overflow: clip; overflow-clip-margin: var(--space-1); interpolate-size: allow-keywords; transition: height var(--motion-base), opacity var(--fade-out); }
+.upfront-next__slot[inert] { height: 0; opacity: 0; }
+/* Its words went with the old card. */
+.upfront-next__slot[inert] > .upfront-next > * { opacity: 0; }
 .upfront-next {
   display: flex;
   width: 100%;
