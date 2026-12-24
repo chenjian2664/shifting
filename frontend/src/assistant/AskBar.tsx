@@ -37,6 +37,7 @@ import { Opening } from './Replying';
 import Transcript, { Digests } from './Transcript';
 import { useDigests } from './useDigests';
 import { useAssistant } from './useAssistant';
+import { useReading } from './useReading';
 import '../css/assistant.css';
 
 const FOCUS_EVENT = 'shifting:ask-bar-focus';
@@ -339,11 +340,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     return live.size === current.size ? current : live;
   }), [notices]);
 
-  // The answer reads from its end, where the reply is written.
-  useLayoutEffect(() => {
-    const node = scroller.current;
-    if (node !== null) node.scrollTop = node.scrollHeight;
-  }, [open, conversation, items.length, running]);
+  const news = useReading(scroller, conversation, chat, open);
 
   const active = focused || open;
   // Before anything paints, so a modal under the bar gives way in the same task.
@@ -546,6 +543,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
                     onOpenNotice={id => act(window.bridge.openAppNotice(id), 'Unable to open this task.')}
                     onClearNotice={id => act(window.bridge.removeAppNotice(id), 'Unable to clear this notice.')} onFailure={setFailure} /></Digests.Provider>}
               </div>
+              {news}
             </div>
             {notes.map((note, index) => <div key={index} className="assistant-waiting-line">{note}</div>)}
             {(replyAdded.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{replyAdded.error ?? error ?? failure}</p>}

@@ -204,7 +204,7 @@ function Entry({ item, fresh, waiting, rows, drafts, offersAnswered, model, retr
   if (item.kind === 'USER') {
     return <>
       <div className="assistant-time">{clockTime(item.at)}</div>
-      <div className={`agt-user${waiting ? ' is-waiting' : ''}`}><div className="agt-user__bubble" title={`Sent at ${clockTime(item.at)}`}>
+      <div className={`agt-user${waiting ? ' is-waiting' : ''}`} data-question><div className="agt-user__bubble" title={`Sent at ${clockTime(item.at)}`}>
         <FileChips files={sentFiles(item.files)} /><PickedText text={item.text} /></div>
         {onItsWay(item) && !waiting && <span className={`assistant-sending${item.target != null ? ' is-lower' : ''}`} role="status"><Clock size={12} aria-hidden="true" />Sending</span>}</div>
       {item.target != null && <div className="assistant-waiting-note is-pointed" title="What the message was about"><Crosshair size={12} aria-hidden="true" />{item.target.label}</div>}

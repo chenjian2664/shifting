@@ -1051,6 +1051,10 @@
 /* What they are about already stands there. */
 .assistant-sending.is-lower { top: calc(100% + var(--space-8)); }
 
+/* The way to an answer that came while the reader was further up: over the last lines in view, without taking room. */
+.assistant-news { position: sticky; z-index: 1; bottom: var(--space-2); display: flex; height: 0; justify-content: center; }
+.assistant-news > button { position: absolute; bottom: 0; box-shadow: var(--shadow-md); animation: appear var(--fade-in); }
+
 /* A message sent while a reply is written: dashed until its turn comes. */
 .assistant-talk .agt-user.is-waiting .agt-user__bubble {
   outline: 1px dashed var(--border);

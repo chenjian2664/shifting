@@ -27,6 +27,7 @@ import type { AskedPage } from './agents/preparedInput';
 import { comeBack, linkRefs, openAssistant, refFromHref } from './assistant/model';
 import Replying, { Opening } from './assistant/Replying';
 import { onItsWay, useAssistant } from './assistant/useAssistant';
+import { useReading } from './assistant/useReading';
 import { openTarget } from './home/TodayList';
 import { settingsRoute } from './settings/routes';
 import { host } from './webAddress';
@@ -150,6 +151,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   });
   const model = useBrowserModel();
   const input = useRef<HTMLTextAreaElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
 
   // Each page's selection as last read: text taken off or already sent stays off until the selection changes.
   const seen = useRef(new Map<string, string>());
@@ -298,6 +300,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const title = history ? 'Earlier conversations' : summary?.title ?? 'Ask about this page';
   const note = front === null ? undefined : NOTES[readOf(front, thisPage)];
   const blocked = !assistantOn ? 'off' : model?.usable === false ? 'provider' : null;
+  const news = useReading(scroller, conversation, chat, blocked === null && !history);
   const settings = (section: 'features' | 'models') => onLeave(() => { window.location.hash = settingsRoute(section); });
 
   return (
@@ -319,7 +322,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
       {blocked !== null ? <Blocked kind={blocked} onSettings={() => settings(blocked === 'off' ? 'features' : 'models')} />
         : history ? <Earlier conversations={conversations} read={chat !== null} unread={unread} current={conversation} onRetry={refresh} onChoose={choose} />
           : <>
-            <div className="ask-body">
+            <div ref={scroller} className="ask-body">
               <div className="ask-in">
                 {intro && <Intro onDone={() => {
                   setIntro(false);
@@ -332,6 +335,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                 <Talk items={items} running={running} waiting={chat?.waiting ?? []} steps={chat?.steps ?? []} log={chat?.log ?? []} conversation={conversation} tabs={[tab, ...tabs]} onLeave={onLeave}
                   starting={starting} onStartTask={startTask} onRetry={retry} onSettings={() => settings('models')} />
               </div>
+              {news}
             </div>
             <div className="ask-foot">
               {picker !== null && <div className="ask-picker" role="dialog" aria-label="Add pages">
@@ -550,7 +554,7 @@ function Log({ lines }: { lines: AssistantLogLineDto[] }) {
 function Question({ item, tabs }: { item: AssistantItemDto; tabs: InAppBrowserTab[] }) {
   const pages = item.ask?.pages ?? [];
   const key = item.ask?.jira?.key;
-  return <div className="ask-question">
+  return <div className="ask-question" data-question>
     {pages.length > 0 && <div className="ask-qchips">
       {pages.map(page => <SentPage key={page.url} page={page} tabs={tabs} />)}
       {key && <span className="ask-mini" title="The connected Jira ticket was available to Ask"><JiraIcon size={12} />{key}</span>}

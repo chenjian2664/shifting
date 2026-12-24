@@ -19,7 +19,7 @@ import type { AgendaTargetDto, AssistantItemDto, AssistantReceiptDto, AssistantS
 import { uploadLine } from '../../agents/pageBlocks';
 import { assert, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { answering, item } from './answering';
+import { answering, item, long } from './answering';
 import '../../index.css';
 
 const now = () => new Date().toISOString();
@@ -163,12 +163,27 @@ async function startsANewConversation() {
   finally { view.dispose(); }
 }
 
+const scroller = () => element('.assistant-page__scroll');
 const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Reply to the Assistant"]');
 const say = (text: string) => {
   changeInput(box(), text);
   box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
 };
 const bubbles = () => [...document.querySelectorAll('.agt-user__bubble')].map(each => each.textContent);
+/** Where the newest question stands, from the top edge of what is in view. */
+const newestAt = () => {
+  const questions = document.querySelectorAll('[data-question]');
+  return Math.round(questions[questions.length - 1].getBoundingClientRect().top - scroller().getBoundingClientRect().top);
+};
+const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
+/** As the wheel does, which also ends whatever still moves. */
+const scrollTo = async (top: number) => {
+  scroller().dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+  scroller().scrollTop = top;
+  await wait(60);
+};
+const atEnd = () => scroller().scrollHeight - scroller().clientHeight - scroller().scrollTop < 2;
+
 /** The page of a conversation whose Assistant does what the scenario says. */
 function talkWith(items: AssistantItemDto[] = []) {
   const talk = answering(items);
@@ -202,6 +217,54 @@ async function saysWhatItReads() {
     talk.reply('Both fail for one reason.');
     await until(() => pageText().includes('Both fail for one reason.'), 'The answer comes');
     assert(document.querySelector('.assistant-replying') === null && !pageText().includes('Read #12'), 'And its steps are gone');
+  }
+  finally { talk.dispose(); }
+}
+
+async function keepsThePlaceOfTheReader() {
+  const talk = talkWith([item('USER', 'What changed?'), item('REPLY', long('First'))]);
+  try {
+    await until(() => pageText().includes('First, line 40.'), 'An old conversation');
+    assert(newestAt() === 12, `It opens at its last question, with the answer from its first line: ${newestAt()}`);
+    await talk.ask('And since Friday?');
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null && talk.now.running, 'A follow-up');
+    await until(atEnd, 'The user’s own words come into view');
+    talk.reply(long('Second'));
+    await until(() => pageText().includes('Second, line 40.') && newestAt() === 12, `The answer starts at its first line: ${newestAt()}`);
+    assert(document.querySelector('.assistant-news') === null, 'With nothing to offer');
+
+    await talk.ask('One more.');
+    talk.take();
+    await until(atEnd, 'Another');
+    await scrollTo(300);
+    talk.reply(long('Third'));
+    await until(() => document.querySelector('.assistant-news') !== null, 'An answer that comes meanwhile is offered');
+    assert(scroller().scrollTop === 300 && element('.assistant-news').textContent === 'New answer', `And the reader stays where they are: ${scroller().scrollTop}`);
+    assert(!element('.assistant-news button').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })), 'A press on the button leaves the caret where it is');
+    element<HTMLButtonElement>('.assistant-news button').click();
+    await until(() => newestAt() === 12 && document.querySelector('.assistant-news') === null, `The button leads to its first line: ${newestAt()}`);
+
+    // At the end of a long answer, what comes after it shows without a way back up.
+    await scrollTo(scroller().scrollHeight);
+    const before = scroller().scrollTop;
+    talk.now.items = [...talk.now.items, started(task('t3'), 'Started “Pin the client”')];
+    talk.read();
+    await until(() => pageText().includes('Pin the client'), 'A receipt after it');
+    await until(atEnd, 'Comes into view');
+    assert(scroller().scrollTop > before, 'Downward');
+
+    // A hand on the page ends a glide where it is.
+    await scrollTo(0);
+    talk.now.items = [...talk.now.items, item('REPLY', long('Fourth'))];
+    talk.read();
+    await until(() => document.querySelector('.assistant-news') !== null, 'One more answer');
+    element<HTMLButtonElement>('.assistant-news button').click();
+    await wait(60);
+    scroller().dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+    const stopped = scroller().scrollTop;
+    await wait(260);
+    assert(stopped > 0 && scroller().scrollTop === stopped && stopped < scroller().scrollHeight - scroller().clientHeight - 100, `It stops: ${stopped} and ${scroller().scrollTop}`);
   }
   finally { talk.dispose(); }
 }
@@ -288,6 +351,7 @@ export const run = () => runScenarios([
   ['The list groups conversations by day, searches titles and opens one', listsConversationsByDay],
   ['⌘N starts a new conversation', startsANewConversation],
   ['A question stands there at once, and says what is read for its answer', saysWhatItReads],
+  ['An answer starts at its first line, and is offered to whoever reads further up', keepsThePlaceOfTheReader],
   ['A question that could not go comes back to its box, once', givesBackWhatDidNotGo],
   ['A question on its way stands there when you come back', standsWhileYouAreAway],
   ['A conversation that could not be read says so', saysWhenItCannotBeRead],

@@ -16,7 +16,7 @@ import { deadline, runBrowserFixture, type ScenarioResult } from '../fixtures/br
 
 const SCREENSHOTS = process.env.SHIFTING_ASSISTANT_PAGE_SCREENSHOTS !== undefined;
 
-it('reads a conversation as a page, replies there, lists conversations by day and starts a new one', async () => {
+it('reads a conversation as a page, replies there, lists conversations by day, starts a new one, and keeps the reader’s place', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({
     prefix: 'shifting-assistant-page-',
     entry: 'src/assistant/fixtures/assistantPageBrowser.tsx',
@@ -42,5 +42,5 @@ it('reads a conversation as a page, replies there, lists conversations by day an
     `,
   });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(8);
+  expect(results).toHaveLength(9);
 }, deadline(SCREENSHOTS ? 90_000 : 45_000));

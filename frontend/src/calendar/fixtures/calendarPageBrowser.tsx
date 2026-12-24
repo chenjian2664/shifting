@@ -307,6 +307,10 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
       'The composer goes on with the conversation');
     const talk = element('section[aria-label="Assistant"] .home-chat', host);
     const [asked] = talks[sent[0].conversation];
+    talks[sent[0].conversation] = [asked, { ...asked, id: 'r1', kind: 'REPLY', text: Array.from({ length: 60 }, (_, line) => `Line ${line}.`).join('\n\n') }];
+    window.dispatchEvent(new Event('focus'));
+    await until(() => talk.textContent?.includes('Line 59.') === true, 'A long answer comes');
+    assert(talk.scrollHeight > talk.clientHeight + 200 && talk.scrollTop < 40, `It starts at its first line, under the question: ${talk.scrollTop} of ${talk.scrollHeight}`);
     await moveToTab(() => host, 'Chat', 'ArrowLeft', 'History');
     await until(() => host.querySelector('.cal-history')?.textContent?.includes('Move my 2 pm') === true, 'History lists the week’s conversations');
     down = true;

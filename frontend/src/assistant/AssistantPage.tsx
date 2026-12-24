@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { CircleCheck, Globe, History, MessageCircleQuestion, Search, SquarePen, TriangleAlert } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -33,6 +33,7 @@ import { openReceipt } from './openReceipt';
 import { Opening } from './Replying';
 import Transcript from './Transcript';
 import { useAssistant } from './useAssistant';
+import { useReading } from './useReading';
 import '../css/assistant.css';
 
 const startNew = () => { window.location.hash = conversationRoute(crypto.randomUUID()); };
@@ -83,11 +84,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
     const live = new Set([...current].filter(each => notices.some(notice => notice.id === each)));
     return live.size === current.size ? current : live;
   }), [notices]);
-  // The page reads from the end, where the newest words are.
-  useLayoutEffect(() => {
-    const node = scroller.current;
-    if (node !== null) node.scrollTop = node.scrollHeight;
-  }, [items.length, running]);
+  const news = useReading(scroller, id, chat);
 
   const act = (action: Promise<void>, message: string) => {
     setFailure(null);
@@ -128,6 +125,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
                   onClearNotice={noticeId => act(window.bridge.removeAppNotice(noticeId), 'Unable to clear this notice.')}
                   onFailure={setFailure} />}
             </div>
+            {news}
           </div>
           <div className="assistant-page__foot">
             {chatEnabled ? (

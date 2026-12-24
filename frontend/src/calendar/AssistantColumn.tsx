@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject, useCallback } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject, useCallback } from 'react';
 import { Failure, Spinner } from '@shifting/ui/slate';
 import { ChevronLeft, MessageSquare, Sparkle, SquarePen } from 'lucide-react';
 import RoleModel from '../agents/RoleModel';
@@ -23,6 +23,7 @@ import { openReceipt } from '../assistant/openReceipt';
 import { Opening } from '../assistant/Replying';
 import { errorMessage } from '../errorMessage';
 import Transcript from '../assistant/Transcript';
+import { useReading } from '../assistant/useReading';
 import { openTarget } from '../home/TodayList';
 import { settingsRoute } from '../settings/routes';
 import { moveTab } from '../tabNavigation';
@@ -64,11 +65,7 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
   const scroller = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const items = chat?.items ?? [];
-  // The conversation reads from its end, where the reply is written.
-  useLayoutEffect(() => {
-    const node = scroller.current;
-    if (node !== null) node.scrollTop = node.scrollHeight;
-  }, [conversation, items.length, chat?.running]);
+  const news = useReading(scroller, conversation ?? '', chat);
   const open = (id: string) => {
     onOpen(id);
     onHistory(false);
@@ -105,6 +102,7 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
           )}
           {conversation !== null && chat === null && <Opening unread={unread} line onRetry={onRefresh} />}
           {failure !== null && <p className="assistant-error" role="alert">{failure}</p>}
+          {news}
         </div>
       </div>
       {history && (

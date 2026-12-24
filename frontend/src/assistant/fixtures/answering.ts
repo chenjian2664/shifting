@@ -18,6 +18,9 @@ export function item(kind: AssistantItemDto['kind'], text: string, extra: Partia
   return { id: crypto.randomUUID(), conversationId: 'c1', at: new Date().toISOString(), kind, text, targets: {}, notReady: false, receipt: null, list: null, draft: null, report: null, ...extra };
 }
 
+/** An answer longer than any window here. */
+export const long = (name: string): string => Array.from({ length: 40 }, (_, line) => `${name}, line ${line + 1}.`).join('\n\n');
+
 /**
  * An Assistant that does what a scenario says, when it says so. `now` is what the backend holds of the conversation, which the window reads
  * as the app comes back into view (`read`). A message waits until it is taken or refused.
