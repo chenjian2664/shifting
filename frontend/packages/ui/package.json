@@ -13,6 +13,7 @@
     "./usePopoverDismiss": "./dist/usePopoverDismiss.js",
     "./useMenu": "./dist/useMenu.js",
     "./soft": "./dist/soft.js",
+    "./lists": "./dist/lists.js",
     "./cards": "./dist/cards.js",
     "./cards.css": "./dist/cards.css",
     "./slate": "./dist/slate/index.js"
@@ -48,6 +49,9 @@
       ],
       "soft": [
         "dist/soft.d.ts"
+      ],
+      "lists": [
+        "dist/lists.d.ts"
       ]
     }
   },
