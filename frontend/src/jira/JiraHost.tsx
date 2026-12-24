@@ -26,6 +26,7 @@ import { StartItemDialog } from '../agents/StartItemDialog';
 import type { AgentTaskDto, BrowserNotes, ItemStartChoice, WorkspaceDto } from '../types';
 import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { laneLabel } from '../settings/model';
+import { ClosedRepositories, JiraSites } from '../settings/SourceRepositories';
 import { settingsRoute } from '../settings/routes';
 import Toast from '../Toast';
 import { LayerCovered } from '../Zoom';
@@ -113,6 +114,7 @@ function JiraTaskLine({ task }: { task: AgentTaskDto | undefined }) {
 
 export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: JiraIssue; onClose: () => void; onAssigned: (detail: JiraIssueDetail) => void }) {
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
+  const [closed, setClosed] = useState<string[]>([]);
   const [workspaceId, setWorkspaceId] = useState(issue.workspace?.id ?? '');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,15 +123,19 @@ export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: Jir
   const dialog = useJiraDialog(covered);
   useEffect(() => {
     let active = true;
-    void window.bridge.listWorkspaces().then(value => { if (active) setWorkspaces(value); })
+    void Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)])
+      .then(([value, options]) => { if (active) { setWorkspaces(value); setClosed(options.closedWorkspaceIds); } })
       .catch(cause => { if (active) setError(errorMessage(cause)); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [issue.cloudId, issue.id]);
+  const open = workspaces.filter(value => !closed.includes(value.id));
+  // The ticket's own can be closed to its site since, and is no choice then.
+  const chosen = open.some(value => value.id === workspaceId) ? workspaceId : '';
   const assign = async () => {
-    if (busy || loading || !workspaceId || workspaceId === issue.workspace?.id) return;
+    if (busy || !chosen || chosen === issue.workspace?.id) return;
     setBusy(true); setError(null);
     try {
-      const value = await window.bridge.assignJiraWorkspace(jiraIssueLocation(issue), workspaceId);
+      const value = await window.bridge.assignJiraWorkspace(jiraIssueLocation(issue), chosen);
       recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, 'update', 1, jiraAttentionItem(value.issue));
       onAssigned(value);
     }
@@ -139,10 +145,11 @@ export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: Jir
     <header><h2>Assign a workspace</h2><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close workspace assignment" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
     <p>Choose the Shifting workspace for <strong>{issue.key}</strong>. This choice is saved for this ticket.</p>
     <form onSubmit={event => { event.preventDefault(); void assign(); }}>
-      <label>Workspace<select required disabled={busy || loading} value={workspaceId} onChange={event => setWorkspaceId(event.target.value)}><option value="" disabled>{loading ? 'Loading workspaces…' : 'Choose the repository for this ticket'}</option>{workspaces.map(value => <option value={value.id} key={value.id}>{value.name} · {value.monitoredOwner}/{value.monitoredRepo}</option>)}</select></label>
+      <label>Workspace<select required disabled={busy || loading} value={chosen} onChange={event => setWorkspaceId(event.target.value)}><option value="" disabled>{loading ? 'Loading workspaces…' : 'Choose the repository for this ticket'}</option>{open.map(value => <option value={value.id} key={value.id}>{value.name} · {value.monitoredOwner}/{value.monitoredRepo}</option>)}</select></label>
       {!loading && !error && workspaces.length === 0 && <p className="jira-muted">Watch a repository from Workspaces to create a Shifting workspace, then try again.</p>}
+      {workspaces.length > 0 && <ClosedRepositories count={workspaces.length - open.length} />}
       {error && <div className="ws-error" role="alert">{error}</div>}
-      <footer className="jira-actions"><Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={onClose}>Cancel</Button><Button size="sm" type="submit" className="sh-button sh-button--primary" disabled={busy || loading || !workspaceId || workspaceId === issue.workspace?.id}>{busy ? 'Assigning…' : 'Assign workspace'}</Button></footer>
+      <footer className="jira-actions"><Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={onClose}>Cancel</Button><Button size="sm" type="submit" className="sh-button sh-button--primary" disabled={busy || !chosen || chosen === issue.workspace?.id}>{busy ? 'Assigning…' : 'Assign workspace'}</Button></footer>
     </form>
   </dialog>;
 }
@@ -250,6 +257,7 @@ const jiraHost: JiraHost = {
   acted: (action, issue) => recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, action, 1, jiraAttentionItem(issue)),
   IssueActions: JiraIssueActions,
   Launch: JiraLaunch,
+  Sites: JiraSites,
   Markdown: MarkdownBody,
   BetterWords: BetterWordsButton,
 };

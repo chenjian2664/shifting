@@ -82,7 +82,8 @@ export default function JiraPage() {
     <div className="setw-section jira-settings__toolbar"><span className="setw-section-title">Accounts</span>{configured && <Button variant="outline" type="button" className="setw-btn" disabled={busy !== null || tokenForm !== null} onClick={() => { void signIn(); }}>{busy === 'add' ? 'Opening sign-in…' : 'Sign in with browser'}</Button>}<Button type="button" className="setw-btn-primary" disabled={busy !== null || tokenForm !== null} onClick={() => { setError(null); setTokenForm('new'); }}><Plus size={14} />Add account</Button></div>
     {tokenForm !== null && <JiraTokenForm key={tokenForm === 'new' ? 'new' : tokenForm.id} connection={tokenForm === 'new' ? null : tokenForm} busy={busy !== null} onSave={saveToken} onCancel={() => setTokenForm(null)} />}
     {connections === null ? error === null && <div className="setw-row-empty">Loading accounts…</div> : connections.length === 0 ? tokenForm === null && <SettingsCard><div className="setw-row-empty">No Jira accounts connected. Add your Jira site and personal API token to get started.</div></SettingsCard>
-      : connections.map(connection => <JiraAccountCard key={connection.id} connection={connection} busy={busy !== null || tokenForm !== null} onChanged={changed} onReconnect={() => { if (connection.authType === 'api_token') { setError(null); setTokenForm(connection); } else void signIn(connection.id); }} onRemove={() => { void remove(connection.id); }} />)}
+      : connections.map(connection => <JiraAccountCard key={connection.id} connection={connection} sites={connections.length > 1} busy={busy !== null || tokenForm !== null} onChanged={changed} onReconnect={() => { if (connection.authType === 'api_token') { setError(null); setTokenForm(connection); } else void signIn(connection.id); }} onRemove={() => { void remove(connection.id); }} />)}
+    {connections !== null && <host.Sites sites={connections.flatMap(connection => connection.sites)} />}
     <p className="setw-footnote">Removing an account keeps its development task history.</p>
     <p className="setw-footnote">Jira sprint and backlog lists refresh every 10 minutes. <a href={host.generalSettingsUrl}>Manage quiet hours in General</a>.</p>
   </div>;
@@ -122,7 +123,15 @@ function JiraTokenForm({ connection, busy, onSave, onCancel }: { connection: Jir
   </form></SettingsCard>;
 }
 
-function JiraAccountCard({ connection, busy, onChanged, onReconnect, onRemove }: { connection: JiraConnection; busy: boolean; onChanged: (value: JiraConnection) => void; onReconnect: () => void; onRemove: () => void }) {
+function JiraAccountCard({ connection, sites, busy, onChanged, onReconnect, onRemove }: {
+  connection: JiraConnection;
+  /** Whether to say which sites are its own. With one account, all of those on the page are. */
+  sites: boolean;
+  busy: boolean;
+  onChanged: (value: JiraConnection) => void;
+  onReconnect: () => void;
+  onRemove: () => void;
+}) {
   const host = useJiraHost();
   const [confirmRemove, setConfirmRemove] = useState(false);
   const { error: pollError, setError: setPollError, paused, checking, check } = useJiraSignIn(connection, onChanged);
@@ -136,7 +145,7 @@ function JiraAccountCard({ connection, busy, onChanged, onReconnect, onRemove }:
         <Button variant="outline" type="button" className="setw-btn" disabled={busy || checking} onClick={onReconnect}>{connection.authType === 'api_token' ? 'Replace token' : 'Reconnect'}</Button>
         <Button variant="ghost" type="button" className="setw-btn is-quiet" disabled={busy || checking} onClick={() => setConfirmRemove(value => !value)}>Remove</Button>
       </SettingsRow>
-      {connection.sites.length > 0 && <div className="jira-account__sites" aria-label={`Sites for ${jiraAccountLabel(connection)}`}>{connection.sites.map(site => <div key={site.id}><strong>{site.name}</strong><span>{jiraSiteDomain(site)}</span></div>)}</div>}
+      {sites && connection.sites.length > 0 && <div className="jira-account__sites" aria-label={`Sites for ${jiraAccountLabel(connection)}`}>{connection.sites.map(site => <div key={site.id}><strong>{site.name}</strong><span>{jiraSiteDomain(site)}</span></div>)}</div>}
       {pending && <div className="jira-account__pending">
         <p><LoaderCircle size={14} aria-hidden="true" />{paused ? 'Automatic checking paused. Finish sign-in in your browser, then check its status.' : 'Finish sign-in in your browser. This account will update automatically.'}</p>
         {connection.pairingCode && <div className="jira-account__pairing"><span>Enter this code on the sign-in page</span><strong>{connection.pairingCode}</strong><CopyLinkButton value={connection.pairingCode} label="pairing code" /></div>}

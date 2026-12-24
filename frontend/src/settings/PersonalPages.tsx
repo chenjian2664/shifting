@@ -22,6 +22,7 @@ import { BrowserSpacesCard } from './BrowserSpacesCard';
 import { DefaultBrowserCard } from './DefaultBrowserCard';
 import { DownloadsCard } from './DownloadsCard';
 import { SitePermissionsCard } from './SitePermissionsCard';
+import { WebsitesCard } from './SourceRepositories';
 import { HistoryDataCard } from './HistoryDataCard';
 import { LidClosedCard } from './LidClosedCard';
 import { PasswordsCard, PasswordsPage } from './PasswordsPages';
@@ -219,6 +220,7 @@ export function BrowserPage() {
       <BrowserSpacesCard />
       <PasswordsCard />
       <SitePermissionsCard />
+      <WebsitesCard />
       <DownloadsCard />
       <div className="setw-section"><span className="setw-section-title">Pages</span></div>
       <SettingsCard>

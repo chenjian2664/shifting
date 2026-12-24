@@ -14,13 +14,15 @@
 import { flag, list, object, oneOf, text } from '../pulls/wireParse';
 import type { SourceLimitDto, SourceTaskDto } from '../types';
 
-const ids = (value: unknown): string[] => list(value, 'repositories').map(item => text(item, 'repository'));
+export function parseRepositoryIds(value: unknown): string[] {
+  return list(value, 'repositories').map(item => text(item, 'repository'));
+}
 
 export function parseSourceLimits(value: unknown): SourceLimitDto[] {
   return list(value, 'repository limits').map(entry => {
     const row = object(entry, 'repository limit');
     return { kind: oneOf(row.kind, ['JIRA', 'WEB'] as const, 'source'), id: text(row.id, 'source'), host: text(row.host, 'source address'),
-      allRepositories: flag(row.allRepositories, 'all repositories'), workspaceIds: ids(row.workspaceIds) };
+      allRepositories: flag(row.allRepositories, 'all repositories'), workspaceIds: parseRepositoryIds(row.workspaceIds) };
   });
 }
 
@@ -30,5 +32,3 @@ export function parseSourceTasks(value: unknown): SourceTaskDto[] {
     return { taskId: text(row.taskId, 'task'), workspaceId: text(row.workspaceId, 'repository'), title: text(row.title, 'title') };
   });
 }
-
-export const parseClosedRepositories = ids;

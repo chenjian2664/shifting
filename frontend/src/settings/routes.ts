@@ -87,7 +87,7 @@ const ALL_SETTINGS_ENTRIES: SettingsEntry[] = [
     'Waiting for you', 'Your devices', 'People', 'Invite someone', 'Invite codes'] },
   { section: 'chat', group: 'App', label: 'Chat', slug: 'chat', rows: ['Turn on chat', 'Rules', 'Email the admins', 'Who can message you', 'Who can send you friend requests',
     'Let people find you by GitHub username', 'Show when you’ve read a message', 'Cover offensive messages from people who aren’t friends', 'Blocked', 'Direct messages', 'Show message text in notifications'] },
-  { section: 'browser', group: 'App', label: 'Browser', slug: 'browser', rows: ['Default web browser', 'Sign-in spaces', 'Links open in', 'Saved passwords', 'Offer to save passwords', 'Import passwords', 'Passkeys', 'Site permissions', 'Save files to', 'Ask where to save each file', 'History', 'Clear browsing data', 'Full screen behavior', 'Page zoom', 'Sleep unused pages'] },
+  { section: 'browser', group: 'App', label: 'Browser', slug: 'browser', rows: ['Default web browser', 'Sign-in spaces', 'Links open in', 'Saved passwords', 'Offer to save passwords', 'Import passwords', 'Passkeys', 'Site permissions', 'Websites', 'Repositories', 'Save files to', 'Ask where to save each file', 'History', 'Clear browsing data', 'Full screen behavior', 'Page zoom', 'Sleep unused pages'] },
   { section: 'shortcuts', group: 'App', label: 'Keyboard shortcuts', slug: 'shortcuts', rows: ['Navigation', 'Home', 'Workspaces', 'Circles', 'Recent', 'Pull requests', 'Assistant', 'Find', 'Task overview', 'Editor', 'Jira', 'Mail'] },
   {
     section: 'models',
@@ -109,7 +109,7 @@ const ALL_SETTINGS_ENTRIES: SettingsEntry[] = [
   },
   { section: 'gitlab', group: 'Integrations', label: 'GitLab', slug: 'gitlab', rows: ['Accounts', 'GitLab server', 'Personal access token'] },
   { section: 'google', group: 'Integrations', label: 'Google Workspace', slug: 'google', rows: ['Gmail', 'Calendar', 'Connector', 'Install', 'Repair', 'Accounts', 'Add account', 'Sign in', 'Reconnect', 'Remove'] },
-  { section: 'jira', group: 'Integrations', label: 'Jira', slug: 'jira', rows: ['Accounts', 'Add account', 'Reconnect', 'Sites'] },
+  { section: 'jira', group: 'Integrations', label: 'Jira', slug: 'jira', rows: ['Accounts', 'Add account', 'Reconnect', 'Sites', 'Repositories'] },
   { section: 'slack', group: 'Integrations', label: 'Slack', slug: 'slack', rows: ['Slack pages', 'Workspaces', 'Check now', 'DMs', 'Channels', 'Account', 'Sign in', 'Reconnect', 'Sign out', 'Groups that mean me'] },
   {
     section: 'ws-repository',

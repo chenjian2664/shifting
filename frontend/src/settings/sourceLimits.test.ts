@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { expect, it } from 'vitest';
-import { parseClosedRepositories, parseSourceLimits, parseSourceTasks } from './sourceLimits';
+import { parseRepositoryIds, parseSourceLimits, parseSourceTasks } from './sourceLimits';
 
 it('reads who may use a source, and never takes a broken answer for no limits', () => {
   const limit = { kind: 'JIRA', id: 'cloud', host: 'demo.atlassian.net', allRepositories: false, workspaceIds: ['ws1'] };
@@ -21,6 +21,6 @@ it('reads who may use a source, and never takes a broken answer for no limits', 
     expect(() => parseSourceLimits(broken)).toThrow();
   }
   expect(parseSourceTasks([{ taskId: 't1', workspaceId: 'ws1', title: 'Raise the limit' }])).toHaveLength(1);
-  expect(parseClosedRepositories(['ws1'])).toEqual(['ws1']);
-  expect(() => parseClosedRepositories(undefined)).toThrow();
+  expect(parseRepositoryIds(['ws1'])).toEqual(['ws1']);
+  expect(() => parseRepositoryIds(undefined)).toThrow();
 });

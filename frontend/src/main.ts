@@ -41,7 +41,7 @@ import { repositoryAvatar, siteLogo } from './repositoryAvatars';
 import { ARTIFACT_NOTICE, REMINDER_NOTICE, reminderNotice } from './notices/contracts';
 import { NoticeHost } from './notices/host';
 import { mcpAuthorizationUrl, mcpLaneId, mcpServerId, parseMcpLanes, parseMcpServers } from './settings/mcpContracts';
-import { parseClosedRepositories, parseSourceLimits, parseSourceTasks } from './settings/sourceLimits';
+import { parseRepositoryIds, parseSourceLimits, parseSourceTasks } from './settings/sourceLimits';
 import {
   parseSlackCards, parseSlackGroupChannels, parseSlackGroupSettings, slackGroupChange, parseSlackPolished, parseSlackTicketCreated, parseSlackTicketDraft,
   parseSlackView, slackAgentChoice, slackCard, slackFaces, slackId, slackReply, slackSend, slackTeam, slackTicketRequest, slackTs,
@@ -1996,7 +1996,8 @@ function registerIpc(): void {
   ipcMain.handle('source-limits:remove', (event, kind: string, id: string) =>
     backendJson(sourceLimitsUrl(event, '', { kind, id }), { method: 'DELETE' }).then(parseSourceLimits));
   ipcMain.handle('source-limits:tasks', (event, kind: string, id: string) => backendJson(sourceLimitsUrl(event, '/tasks', { kind, id })).then(parseSourceTasks));
-  ipcMain.handle('source-limits:closed', (event, address: string) => backendJson(sourceLimitsUrl(event, '/closed', { address })).then(parseClosedRepositories));
+  ipcMain.handle('source-limits:public', event => backendJson(sourceLimitsUrl(event, '/public')).then(parseRepositoryIds));
+  ipcMain.handle('source-limits:closed', (event, address: string) => backendJson(sourceLimitsUrl(event, '/closed', { address })).then(parseRepositoryIds));
   const mcpLaneUrl = (event: Electron.IpcMainInvokeEvent, serverId: string, laneId: string, action: string) =>
     `${mcpServersUrl(event)}/${mcpServerId(serverId)}/lanes/${mcpLaneId(laneId)}/${action}`;
   ipcMain.handle('mcp:sign-in', async (event, serverId: string, laneId: string) => {

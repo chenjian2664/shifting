@@ -19,6 +19,9 @@ import { itemStartDefaults } from './taskStartPreferences';
 import { itemStartProviders, LaunchFields, launchReady, useLaunchChoice } from './StartDevelopmentDialog';
 import { AUTOMATION_STEPS } from './developmentAutomation';
 import { errorMessage } from '../errorMessage';
+import { ClosedRepositories } from '../settings/SourceRepositories';
+import { settingsRoute } from '../settings/routes';
+import { workspaceName } from '../workspaces/workspaceName';
 import type { BrowserNotes, ItemStartChoice, ItemStartOptions, DevelopmentAutomationDto, WorkspaceDto } from '../types';
 import '../css/start-item.css';
 
@@ -29,13 +32,6 @@ type Props = {
   browserNotes?: BrowserNotes;
   onCancel: () => void;
   onStart: (choice: ItemStartChoice, send: boolean, workspace: WorkspaceDto) => void;
-};
-
-const workspaceName = (space: WorkspaceDto, spaces: WorkspaceDto[]) => {
-  const repo = `${space.monitoredOwner}/${space.monitoredRepo}`;
-  const name = space.name === repo ? repo : `${space.name} · ${repo}`;
-  const ambiguous = spaces.some(other => other.id !== space.id && other.monitoredOwner === space.monitoredOwner && other.monitoredRepo === space.monitoredRepo);
-  return ambiguous ? `${name} · ${new URL(space.hostingServer.webBaseUrl).host}` : name;
 };
 
 /** The card stays untouched until the user confirms the workspace, agent and source writes together. */
@@ -72,7 +68,10 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
   const providers = choice.providers && itemStartProviders(choice.providers, workspaceId);
   const rule = draft?.rule ?? null;
   const selected = spaces.find(space => space.id === workspaceId);
-  const ready = selected !== undefined && launchReady(providers, choice.laneId, choice.model);
+  const closed = options?.closedWorkspaceIds ?? [];
+  // The ticket has belonged to this repository since before its site was closed to it.
+  const shut = closed.includes(workspaceId);
+  const ready = selected !== undefined && !shut && launchReady(providers, choice.laneId, choice.model);
   const jira = options?.kind === 'JIRA';
   const local = options?.kind === 'WORK';
   const confirm = (send: boolean) => {
@@ -102,10 +101,11 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
               setDraft(itemStartDefaults(id, options, defaultAutomation));
             }}>
               <option value="" disabled>Choose a workspace</option>
-              {spaces.map(space => <option key={space.id} value={space.id}>{workspaceName(space, spaces)}</option>)}
+              {spaces.filter(space => !closed.includes(space.id)).map(space => <option key={space.id} value={space.id}>{workspaceName(space, spaces)}</option>)}
             </select>
           </label> : <div className="start-item__workspace"><span>Workspace</span><strong>{selected && workspaceName(selected, spaces)}</strong></div>}
-          {workspaceId !== '' && <>
+          {options.workspaceId === null ? <ClosedRepositories count={closed.length} /> : shut && <div role="alert">This repository may not use tickets from this Jira site. <a href={settingsRoute('jira')}>Change it in the Jira settings</a></div>}
+          {workspaceId !== '' && !shut && <>
             <div className="start-item__fields">
               <LaunchFields {...choice} providers={providers} fieldClassName={field} />
               {providers !== null && !ready && providers.length > 0 && <span role="alert">Choose an available agent and model in this workspace.</span>}

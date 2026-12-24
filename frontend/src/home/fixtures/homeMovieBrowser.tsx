@@ -266,7 +266,7 @@ async function undoTicketStart() {
   window.bridge.listWorkspaces = async () => [WORKSPACE, { ...WORKSPACE, id: 'ws2', name: 'Other workspace' }];
   window.bridge.itemStartOptions = async ref => {
     assert(ref === ticket.ref, 'Decide requests settings for the right ticket');
-    return { kind: 'JIRA', sourceId: 'JIRA:5:cloud:7', label: 'DEMO-7', workspaceId: null, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null };
+    return { kind: 'JIRA', sourceId: 'JIRA:5:cloud:7', label: 'DEMO-7', workspaceId: null, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [] };
   };
   window.dispatchEvent(new Event(AGENDA_CHANGED));
   await until(() => host.querySelector('.upfront__tab.is-decide')?.textContent?.includes('1') === true, 'The assigned ticket is in Decide');

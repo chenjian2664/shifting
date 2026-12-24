@@ -261,7 +261,7 @@ function mountSource(jira: boolean, choices: ItemStartChoice[]) {
   const item = sourcePick(jira);
   const view = mount('global', { ...AGENDA, items: [item] }, async (_ref, choice) => { choices.push(choice); });
   window.bridge.itemStartOptions = async () => ({ kind: jira ? 'JIRA' : 'ISSUE', sourceId: item.ref, label: jira ? 'DEMO-7' : 'owner/repo#7',
-    workspaceId: item.workspaceId, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null });
+    workspaceId: item.workspaceId, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [] });
   window.bridge.listWorkspaces = async () => [workspaceFixture({ id: 'ws1' }), workspaceFixture({ id: 'ws2', name: 'Web', monitoredRepo: 'web' })];
   window.bridge.getModelSettings = async workspaceId => ({ ...PREVIEW_CATALOG, providers: [...PREVIEW_CATALOG.providers,
     { ...PREVIEW_CATALOG.providers[0], id: 'claude', label: 'Claude', workspaceId, selectedEffort: 'medium' }] });

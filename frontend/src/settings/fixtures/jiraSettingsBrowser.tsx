@@ -85,6 +85,7 @@ export async function mountPreview(values: JiraConnection[] = [connected, { ...c
     getGoogleStatus: async () => ({ connector: { state: 'MISSING' as const, step: 0, failure: null }, accounts: [], signIn: null }),
     getGitHubAccount: async () => ({ configured: false, source: 'PERSONAL_ACCESS_TOKEN' as const }),
     getJiraConfig: async () => ({ configured }),
+    getSourceLimits: async () => [],
     listJiraConnections: async () => { reads += 1; return accounts.map(value => ({ ...value })); },
     connectJira: async () => { accounts.push({ ...pending }); return { ...pending }; },
     connectJiraToken: (request: JiraTokenRequest) => saveToken(request),
@@ -121,7 +122,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(row('new').textContent?.includes('ABCD1234'), 'Pairing code remains visible');
       button('Reopen sign-in', row('new')).click(); await settled(); assert(opened.length === 2, 'Closed browser can reopen the same sign-in');
       const before = reads; await advancePoll();
-      assert(row('new').textContent?.includes('alex@example.org') && row('new').textContent?.includes('company.atlassian.net'), 'Verified account and site appear automatically');
+      assert(row('new').textContent?.includes('alex@example.org') && document.body.textContent?.includes('company.atlassian.net · All repositories'), 'Verified account and site appear automatically');
       assert(Number(jobs.size) === 0 && refreshIds.length === 1, 'Connected is terminal for polling');
       assert(reads > before && changedEvents > 0, 'Terminal sign-in updates all connection rows and application listeners');
     },

@@ -21,6 +21,8 @@ import { Dialog, Segmented } from './primitives';
 import { mcpArguments, mcpEnvironment } from './mcpContracts';
 import { plural } from '@shifting/ui/displayText';
 import { settingsRoute } from './routes';
+import { RepositoryChoice } from './SourceRepositories';
+import { workspaceName } from '../workspaces/workspaceName';
 import { AgentMark, LaneIcon, type LaneKind, type LaneRow, laneName, laneRow, useMcpLanes } from './mcpLanes';
 
 function names(rows: { lane: McpLaneDto }[]) {
@@ -44,7 +46,7 @@ function chips(rows: { lane: McpLaneDto; row: LaneRow }[]) {
 
 function repositories(server: McpServerDto, workspaces: WorkspaceDto[]) {
   if (server.allRepositories) return { short: 'All repositories', full: '' };
-  const chosen = workspaces.filter(w => server.workspaceIds.includes(w.id)).map(w => `${w.selectedOwner}/${w.selectedRepo}`);
+  const chosen = workspaces.filter(w => server.workspaceIds.includes(w.id)).map(w => workspaceName(w, workspaces));
   return { short: plural(server.workspaceIds.length, 'repository', 'repositories'), full: chosen.join(', ') };
 }
 
@@ -260,13 +262,8 @@ function ServerEditor({ server, workspaces, currentWorkspaceId, onSave, onCancel
           placeholder={server?.hasEnvironment ? 'Saved. Entering any replaces them all.' : ''} onChange={e => setEnvironment(e.target.value)} />
           <span className="mcp-hint">One NAME=value per line.</span></label>
       </>}
-      <div className="mcp-field"><span className="mcp-label">Repositories</span><Segmented label="Repositories" value={all ? 'all' : 'chosen'}
-        options={[{ value: 'all', label: 'All repositories' }, { value: 'chosen', label: 'Chosen' }]} onChange={v => setAll(v === 'all')} />
-        {!all && <div className="mcp-repos">
-          {workspaces.map(w => <label key={w.id} className="mcp-opt"><input type="checkbox" checked={selected.includes(w.id)}
-            onChange={e => setSelected(e.target.checked ? [...selected, w.id] : selected.filter(id => id !== w.id))} /><span className="mcp-cut">{w.selectedOwner}/{w.selectedRepo}</span></label>)}
-        </div>}
-      </div>
+      <div className="mcp-field"><span className="mcp-label">Repositories</span>
+        <RepositoryChoice label="Repositories" workspaces={workspaces} all={all} chosen={selected} onChange={(everyone, some) => { setAll(everyone); setSelected(some); }} /></div>
     </fieldset>
   </Dialog>;
 }

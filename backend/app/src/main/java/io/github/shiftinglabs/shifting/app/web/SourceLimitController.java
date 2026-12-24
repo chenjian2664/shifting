@@ -18,6 +18,7 @@ import com.google.common.net.InternetDomainName;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -38,6 +39,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.JIRA;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.WEB;
+import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
 import static java.util.Objects.requireNonNull;
 
 /** The repositories that may use a Jira site or a web domain, as the Jira and Browser settings show and change them. */
@@ -50,14 +52,17 @@ public class SourceLimitController
     private final WorkspaceStore workspaces;
     private final HostingIdentityStore identities;
     private final JiraConnections jira;
+    private final WorkspaceHostingService hosting;
 
-    public SourceLimitController(SourceAccess access, HeldSources held, WorkspaceStore workspaces, HostingIdentityStore identities, JiraConnections jira)
+    public SourceLimitController(SourceAccess access, HeldSources held, WorkspaceStore workspaces, HostingIdentityStore identities, JiraConnections jira,
+            WorkspaceHostingService hosting)
     {
         this.access = requireNonNull(access, "access is null");
         this.held = requireNonNull(held, "held is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.identities = requireNonNull(identities, "identities is null");
         this.jira = requireNonNull(jira, "jira is null");
+        this.hosting = requireNonNull(hosting, "hosting is null");
     }
 
     @GetMapping
@@ -115,12 +120,24 @@ public class SourceLimitController
         return access.remove(kind, id);
     }
 
-    /** The open tasks that have something of the source already. */
+    /**
+     * The open tasks that have something of the source already.
+     *
+     * @param id a Jira site's cloud id, or a website as the user typed it
+     */
     @GetMapping("/tasks")
     public List<OpenTask> tasks(@RequestParam SourceLimit.Kind kind, @RequestParam String id)
     {
-        return held.openTasks(new SourceLimit(kind, id, id, true, ImmutableList.of())).stream()
+        String source = kind == WEB ? domain(id) : id;
+        return held.openTasks(new SourceLimit(kind, source, source, true, ImmutableList.of())).stream()
                 .map(task -> new OpenTask(task.id().toString(), task.workspaceId().orElseThrow(), task.title())).collect(toImmutableList());
+    }
+
+    /** The watched repositories that anyone can read. */
+    @GetMapping("/public")
+    public List<String> publicRepositories()
+    {
+        return workspaces.findAll().stream().map(Workspace::id).filter(id -> hosting.visibility(id) == PUBLIC).collect(toImmutableList());
     }
 
     /** The watched repositories to which a page may not be attached, by the address it has after every redirect. */

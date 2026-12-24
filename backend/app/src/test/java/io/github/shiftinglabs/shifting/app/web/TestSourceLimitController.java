@@ -15,12 +15,19 @@ package io.github.shiftinglabs.shifting.app.web;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -37,12 +44,16 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.net.URI;
+import java.nio.file.Path;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.JIRA;
+import static io.github.shiftinglabs.shifting.app.service.settings.SourceLimit.Kind.WEB;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -63,7 +74,9 @@ class TestSourceLimitController
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final HostingIdentityStore identities = mock(HostingIdentityStore.class);
     private final JiraConnections jira = mock(JiraConnections.class);
-    private final MockMvc mvc = standaloneSetup(new SourceLimitController(access, mock(HeldSources.class), workspaces, identities, jira))
+    private final HeldSources held = mock(HeldSources.class);
+    private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
+    private final MockMvc mvc = standaloneSetup(new SourceLimitController(access, held, workspaces, identities, jira, hosting))
             .setMessageConverters(new MappingJackson2HttpMessageConverter(new ObjectMapper().findAndRegisterModules())).setControllerAdvice(new GlobalExceptionHandler()).build();
 
     @BeforeEach
@@ -94,6 +107,21 @@ class TestSourceLimitController
         save("JIRA", "cloud", true, "").andExpect(status().isOk());
         assertThat(access.list()).filteredOn(limit -> limit.kind() == JIRA).containsExactly(new SourceLimit(JIRA, "cloud", "demo.atlassian.net", true, ImmutableList.of()));
         mvc.perform(delete(PATH).param("kind", "WEB").param("id", "wiki.demo.example")).andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void saysWhichRepositoriesArePublicAndWhichTasksHaveSomethingAlready()
+            throws Exception
+    {
+        when(hosting.visibility("ws1")).thenReturn(RepositoryVisibility.PRIVATE);
+        mvc.perform(get(PATH + "/public")).andExpect(jsonPath("$.length()").value(0));
+        when(hosting.visibility("ws1")).thenReturn(RepositoryVisibility.PUBLIC);
+        mvc.perform(get(PATH + "/public")).andExpect(jsonPath("$[0]").value("ws1"));
+
+        AgentTask task = created(TaskId.random(), Optional.of("ws1"), true, "Raise the limit", AgentLaneId.CLAUDE_CLI, RepositoryIdentity.valueOf("owner/repo"),
+                Path.of("/tmp/limits"), AgentPermissionPolicy.AUTO, Instant.EPOCH);
+        when(held.openTasks(new SourceLimit(WEB, "wiki.demo.example", "wiki.demo.example", true, ImmutableList.of()))).thenReturn(ImmutableList.of(task));
+        mvc.perform(get(PATH + "/tasks").param("kind", "WEB").param("id", "https://Wiki.demo.example/a")).andExpect(jsonPath("$[0].title").value("Raise the limit"));
     }
 
     @ParameterizedTest

@@ -18,7 +18,7 @@ import { itemStartDefaults, taskStartKey, rememberTaskStart } from './taskStartP
 const automation = { level: 'DRAFT_PR' as const, ciLaneId: 'current-ci' };
 const ticket: ItemStartOptions = {
   kind: 'JIRA', sourceId: 'another-ticket', label: 'DEMO-8', workspaceId: null, revision: null,
-  completionRule: 'MERGED_DELIVERY', closeRule: null,
+  completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [],
 };
 const start: ItemStartChoice = {
   kind: 'JIRA', workspaceId: 'ws1', laneId: 'claude', model: 'model-b', effort: 'medium',

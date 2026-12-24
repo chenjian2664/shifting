@@ -162,7 +162,7 @@ export async function mountPreview(offline = false, openIssue = true, body = jir
     linkJiraIssue: async (_location, typeId, outward, key) => { record('link', typeId, outward, key); detail = { ...detail, links: [...detail.links, { id: 'l3', relation: outward ? 'blocks' : 'is blocked by', issue: { id: '1013', key, title: 'Upgrade the metastore client', type: 'Task', status: { id: 'todo', name: 'To do', category: 'new' }, priority: null, assignee: null } }] }; return { ...detail, issue }; },
     listWorkspaces: async () => workspaces,
     itemStartOptions: async () => ({ kind: 'JIRA', sourceId: ticketEpicId(issue), label: issue.key,
-      workspaceId: issue.workspace?.id ?? null, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null }),
+      workspaceId: issue.workspace?.id ?? null, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [] }),
     getAgentTask: async (taskId, workspaceId) => ({ ...previewTask(workspaceId, taskId), pullRequest: { number: 42, title: 'Improve schema discovery', state: 'open', draft: false } }),
     createAgentTask: async request => { taskRequest = request; return previewTask('workspace', request.taskId); },
     openInAppBrowser: async url => { record('browser', url); },

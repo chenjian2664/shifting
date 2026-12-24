@@ -195,7 +195,7 @@ export function LinkedWorkCard({ work, source = false }: { work: LinkedWorkspace
   </button>;
   const sourceLine = source && <div className="linked-work-source">Requested in <a href={workspaceAgentTaskRoute(work.sourceWorkspaceId, work.sourceTaskId)}>“{work.sourceTitle}”</a> in {work.sourceRepository}</div>;
   const label = `${work.purpose === 'INVESTIGATE' ? 'Investigation' : 'Fix'} in ${work.repository}: ${work.targetTitle}`;
-  if (work.state === 'SUGGESTED' || work.state === 'DECLINED') return <div className="linked-work-entry">{sourceLine}<SuggestedSplit work={work} /></div>;
+  if (work.state === 'SUGGESTED' || work.state === 'DECLINED') return <div className="linked-work-entry">{sourceLine}<SuggestedSplit work={work} head={head} /></div>;
   const waitLine = work.waiting ? <p className="linked-card__wait"><Hourglass aria-hidden="true" />This task waits for it to merge</p>
     : work.waitEnd !== null && work.waitEnd !== 'MERGED' ? <p className="linked-card__wait">{WAIT_ENDS[work.waitEnd]}</p> : null;
   if (pr !== null && pr.state.toLowerCase() === 'merged') return <div className="linked-work-entry">{sourceLine}
@@ -253,10 +253,11 @@ export function LinkedWorkCard({ work, source = false }: { work: LinkedWorkspace
 }
 
 /**
- * An agent's suggestion to split work off: the request, which agent takes it and whether this task waits for it, then Not now or Start
- * task. Nothing runs before the click. Not now folds it to one line that can still start it.
+ * An agent's suggestion to split work off, or its work for a repository that may not use what this task read: the request, which agent takes
+ * it and whether this task waits for it, then Not now or Start task. Nothing runs before the click. Not now folds it to one line that can
+ * still start it.
  */
-function SuggestedSplit({ work }: { work: LinkedWorkspaceWorkDto }) {
+function SuggestedSplit({ work, head }: { work: LinkedWorkspaceWorkDto; head: ReactNode }) {
   const [reopened, setReopened] = useState(false);
   const { busy, error, run } = useAsyncAction();
   const decline = () => run(async () => { await window.bridge.declineLinkedWork(work.sourceWorkspaceId, work.linkId); linkedWorkChanged(); });
@@ -265,15 +266,17 @@ function SuggestedSplit({ work }: { work: LinkedWorkspaceWorkDto }) {
     <span className="linked-declined__text" title={work.question}>Suggested task not started: {firstLine(work.question)}</span>
     <button type="button" className="sh-quiet" onClick={() => setReopened(true)}>Start task</button>
   </div>;
+  const here = work.kind === 'SAME';
+  const note = work.limitation !== null && <p className="linked-card__note">{work.limitation}</p>;
   // Not the shared Card: that is one button, and this one holds a form.
   return <div className="card is-compact linked-card is-offer" role="group" aria-label={`Suggested task: ${firstLine(work.question)}`}>
     <div className="linked-card__head">
-      <span className="linked-dir">Same repo</span>
-      <span className="linked-card__repo" title={work.repository}>{work.repository}</span>
+      {head}
       <span className="linked-card__state"><GitBranchPlus aria-hidden="true" />Suggested task</span>
     </div>
+    {!here && note}
     <SplitChoice work={work} busy={busy} run={run} onDecline={work.state === 'SUGGESTED' ? () => void decline() : undefined} />
-    {work.limitation !== null && <p className="linked-card__note">{work.limitation}</p>}
+    {here && note}
     {error && <div role="alert" className="linked-card__note">{error}</div>}
   </div>;
 }
@@ -296,14 +299,14 @@ function SplitChoice({ work, busy, run, onDecline }: {
     {editing ? <textarea className="linked-card__edit" aria-label="Request" rows={5} value={question} onChange={event => setQuestion(event.target.value)} />
       : <FoldText className="linked-card__ask">{question}</FoldText>}
     <div className="linked-card__choices">
-      <span>From the default branch</span>
+      <span>{work.commit === null ? 'From the default branch' : `At ${work.revision === 'default branch' ? work.commit.slice(0, 10) : work.revision}`}</span>
       <LaunchFields {...choice} fieldClassName="linked-card__field" />
-      <label className="linked-card__field"><span>This task</span>
+      {work.kind === 'SAME' && <label className="linked-card__field"><span>This task</span>
         <select value={waits ? 'wait' : 'go'} onChange={event => setWaits(event.target.value === 'wait')}>
           <option value="wait">Waits for it to merge</option>
           <option value="go">Doesn’t wait</option>
         </select>
-      </label>
+      </label>}
     </div>
     <div className="linked-card__actions">
       <button type="button" className="sh-quiet" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? 'Done editing' : 'Edit request'}</button>

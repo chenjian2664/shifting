@@ -73,8 +73,8 @@ function fixture() {
     ...preview,
     listWorkspaces: async () => [WORKSPACE],
     itemStartOptions: async ref => ref.startsWith('work:')
-      ? { kind: 'WORK', sourceId: ref.slice(5), label: 'Local work item', workspaceId, revision: 0, completionRule: 'MERGED_DELIVERY', closeRule: null }
-      : { kind: 'ISSUE', sourceId: issue.epicId, label: 'upstream/app#7', workspaceId, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null },
+      ? { kind: 'WORK', sourceId: ref.slice(5), label: 'Local work item', workspaceId, revision: 0, completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [] }
+      : { kind: 'ISSUE', sourceId: issue.epicId, label: 'upstream/app#7', workspaceId, revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [] },
     // No Epic here holds work, so unmarking needs no confirmation.
     listWorkItems: async () => [],
     listAgentTasks: async () => [],

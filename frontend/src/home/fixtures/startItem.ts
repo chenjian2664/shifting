@@ -18,7 +18,7 @@ import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 
 export function startItemFixture(workspaceId: string): Partial<Bridge> {
   return {
-    itemStartOptions: async ref => ({ kind: 'WORK', sourceId: ref.slice(5), label: 'Local work item', workspaceId, revision: 2, completionRule: 'MERGED_DELIVERY', closeRule: null }),
+    itemStartOptions: async ref => ({ kind: 'WORK', sourceId: ref.slice(5), label: 'Local work item', workspaceId, revision: 2, completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [] }),
     listWorkspaces: async () => [workspaceFixture({ id: workspaceId })],
     getModelSettings: async () => PREVIEW_CATALOG,
     getDevelopmentAutomation: async () => ({ level: 'DRAFT_PR', ciLaneId: null }),

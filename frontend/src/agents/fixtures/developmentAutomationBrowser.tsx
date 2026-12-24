@@ -124,7 +124,7 @@ async function createLocalTask(): Promise<{ name: string; error?: string }[]> {
     const automation = () => host.querySelector('.agt-auto-chip')?.getAttribute('aria-label');
     assert(automation() === 'Automation: Auto-Draft PR', 'The retained composer keeps the accepted step');
     const defaults = itemStartDefaults(workspaceId, { kind: 'ISSUE', workspaceId, sourceId: 'issue-2', label: '#2',
-      revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null }, await bridge.getDevelopmentAutomation());
+      revision: null, completionRule: 'MERGED_DELIVERY', closeRule: null, closedWorkspaceIds: [] }, await bridge.getDevelopmentAutomation());
     assert(defaults.agent?.laneId === 'codex' && defaults.automation.level === 'DRAFT_PR' && defaults.publish,
       'Home sees the new workspace choice and still remembers issue updates');
     await show('another-workspace');

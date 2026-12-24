@@ -48,6 +48,9 @@ const suggested: LinkedWorkspaceWorkDto = { ...base, purpose: 'FIX', commit: nul
   targetTaskId: null, targetTitle: 'Not started', targetWorkspaceId: 'repository', repository: 'owner/repository', kind: 'SAME', direction: null,
   question: 'Fix time-zone parsing for pre-1970 dates on main, with a test.', linkId: 'suggested', createdAt: '7', waits: true };
 const declined: LinkedWorkspaceWorkDto = { ...suggested, state: 'DECLINED', question: 'Cache the warmup list on start.', linkId: 'declined', createdAt: '8', waits: false };
+const READ_FIRST = 'This conversation read something that the other repository may not use. Read the request before you start it.';
+const elsewhere: LinkedWorkspaceWorkDto = { ...fix, state: 'SUGGESTED', turnId: null, targetTaskId: null, targetTitle: 'Not started', question: 'Say the limit in the upload API.',
+  limitation: READ_FIRST, linkId: 'elsewhere', createdAt: '10' };
 const waitingFix: LinkedWorkspaceWorkDto = { ...base, purpose: 'FIX', commit: null, revision: 'default branch', result: null, state: 'FINISHED',
   targetTaskId: 'waiting-fix', targetTitle: 'Fix time-zone parsing', targetWorkspaceId: 'repository', repository: 'owner/repository', kind: 'SAME', direction: null,
   linkId: 'waiting-fix', createdAt: '9', waits: true, waiting: true,
@@ -73,6 +76,7 @@ export function mount() {
     suggested,
     declined,
     waitingFix,
+    elsewhere,
   ];
   Object.defineProperty(window, 'bridge', { configurable: true, value: {
     getLinkedWorkspaceWork: async () => links,
@@ -128,8 +132,8 @@ export async function run() {
     await settle();
     assert(view.host.textContent?.includes('Linked work'), 'Existing Tasks sub-tab');
     assert(![...view.host.querySelectorAll('button')].some(button => button.textContent?.includes('New task')), 'No task creation button for linked work');
-    assert(view.host.querySelectorAll('.linked-card').length === 9, 'Every saved link shown');
-    assert([...view.host.querySelectorAll('.linked-work-list h3')].map(heading => heading.textContent?.trim()).join(',') === 'Needs you 2,Suggested 2,Running 1,Finished 4,Stopped 1', 'Prototype groups and counts');
+    assert(view.host.querySelectorAll('.linked-card').length === 10, 'Every saved link shown');
+    assert([...view.host.querySelectorAll('.linked-work-list h3')].map(heading => heading.textContent?.trim()).join(',') === 'Needs you 2,Suggested 3,Running 1,Finished 4,Stopped 1', 'Prototype groups and counts');
 
     const offer = card(view.host, suggested.question);
     assert(offer.getAttribute('role') === 'group', 'A suggestion holding a form is not itself a button');
@@ -158,6 +162,10 @@ export async function run() {
     notNow.querySelector<HTMLButtonElement>('button')?.click(); await settle();
     const reopened = card(view.host, declined.question);
     assert([...reopened.querySelectorAll('button')].map(button => button.textContent).join('|') === 'Edit request|Start task', 'A declined suggestion reopens without Not now');
+
+    const other = card(view.host, elsewhere.question);
+    assert(other.querySelector('.linked-dir')?.textContent === 'Upstream' && other.querySelectorAll('select').length === 3, 'Work for another repository names it, and nothing here waits for it');
+    assert(other.textContent?.includes(`${READ_FIRST}${elsewhere.question}`) === true, 'Why it waits stands before the request');
 
     const waiting = card(view.host, '#915');
     assert(waiting.querySelector('.linked-card__wait')?.textContent === 'This task waits for it to merge', 'The split this task waits on says so');

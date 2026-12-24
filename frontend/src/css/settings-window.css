@@ -634,7 +634,8 @@
 .setw-dialog-body { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-5) var(--space-2); }
 .setw-field-label { display: block; }
 
-.setw-dialog-body input,
+/* A tick box keeps its own size and corners; :where leaves the rule as weak as it was. */
+.setw-dialog-body input:where(:not([type='checkbox'], [type='radio'])),
 .setw-dialog-body textarea {
   width: 100%;
   box-sizing: border-box;
@@ -649,6 +650,30 @@
 .setw-dialog-body textarea { line-height: 1.5; resize: vertical; padding: var(--space-2) var(--space-2-5); }
 .setw-dialog-body input:focus, .setw-dialog-body textarea:focus { border-color: var(--ring); }
 .setw-dialog-body > * + .setw-field-label { margin-top: var(--space-4); }
+
+/* Which repositories may use something, in a dialog. */
+.setw-repos { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); }
+.setw-repos ul { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.setw-repos label { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; cursor: pointer; }
+.setw-repos input { flex: none; }
+.setw-repos__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setw-repos__tail { margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+
+/* A Jira site or a website: its row, and the dialog that chooses its repositories. */
+.setw-source-icon { flex: none; color: var(--muted-foreground); }
+.setw-source { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.setw-source > .setw-row-sub { margin: calc(-1 * var(--space-2)) 0 0; }
+.setw-source .setw-row-sub { color: var(--muted-foreground); }
+.setw-source fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.setw-source__field { display: grid; gap: var(--space-1); }
+.setw-source__tasks { display: flex; gap: var(--space-2-5); padding-top: var(--space-3); border-top: 1px solid var(--border); color: var(--muted-foreground); }
+.setw-source__tasks > svg { flex: none; margin-top: 2px; }
+.setw-source__tasks > div { flex: 1; min-width: 0; }
+.setw-source__tasks ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.setw-source__tasks .setw-link { margin-left: calc(-1 * var(--space-1)); }
+.setw-source__tasks li { display: flex; align-items: baseline; gap: var(--space-2); }
+.setw-source__tasks li > a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setw-source__tasks li > span { flex: none; max-width: 45%; overflow: hidden; font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
 
 .setw-dialog-hint {
   font-size: var(--font-size-sm);

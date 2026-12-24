@@ -545,6 +545,7 @@ const bridge: Bridge = {
   saveSourceLimit: invoke('source-limits:save'),
   removeSourceLimit: invoke('source-limits:remove'),
   getSourceTasks: invoke('source-limits:tasks'),
+  getPublicRepositories: invoke('source-limits:public'),
   getClosedRepositories: invoke('source-limits:closed'),
   getMcpLanes: invoke('mcp:lanes'),
   signInMcpServer: invoke('mcp:sign-in'),

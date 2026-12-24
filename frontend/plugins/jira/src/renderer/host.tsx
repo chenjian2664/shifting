@@ -13,7 +13,7 @@
  */
 
 import { createContext, useContext, type ComponentType, type ReactNode, type RefObject } from 'react';
-import type { JiraBridge, JiraIssue, JiraIssueDetail, JiraLocation } from '../contracts';
+import type { JiraBridge, JiraIssue, JiraIssueDetail, JiraLocation, JiraSite } from '../contracts';
 
 export type JiraIssueActionsProps = {
   issue: JiraIssue; busy?: boolean; onEpic: () => void; onStart: () => void;
@@ -38,6 +38,8 @@ export type JiraHost = {
   acted: (action: 'comment' | 'update', issue: JiraIssue) => void;
   IssueActions: ComponentType<JiraIssueActionsProps>;
   Launch: ComponentType<JiraLaunchProps>;
+  /** Which repositories may use each site's tickets. */
+  Sites: ComponentType<{ sites: JiraSite[] }>;
   Markdown: ComponentType<{ body: string }>;
   BetterWords: ComponentType<{
     text: string; textareaRef: RefObject<HTMLTextAreaElement | null>; workspaceId?: string;
