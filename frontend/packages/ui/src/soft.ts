@@ -45,8 +45,9 @@ export function watchSoft(): () => void {
     node.ariaHidden = 'true';
     for (const each of [node, moving(node)]) { each.ariaModal = null; each.role = null; }
     parent.insertBefore(node, before?.parentNode === parent ? before : null);
-    // The top layer keeps a dialog over what it covered, wherever in the page it is drawn. One taken away while open is closed first.
-    if (node instanceof HTMLDialogElement) { node.close(); node.popover = 'manual'; node.showPopover(); }
+    // The top layer keeps a dialog, or a menu that was there, over what it covered, wherever in the page it is drawn. One taken away while open is closed first.
+    if (node instanceof HTMLDialogElement) { node.close(); node.popover = 'manual'; }
+    if (node.popover !== null) node.showPopover();
     for (const [each, [left, top]] of places) { each.scrollLeft = left; each.scrollTop = top; }
     const way = [...new Set([node, moving(node)])].flatMap(each => each.getAnimations()).filter(each => each.effect?.getComputedTiming().iterations !== Infinity);
     void Promise.allSettled(way.map(each => each.finished)).then(() => node.remove());

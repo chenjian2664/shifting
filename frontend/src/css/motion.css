@@ -34,8 +34,8 @@
 :is([data-soft='menu'], [data-soft='popover'])[data-from='top right'] { transform-origin: top right; }
 :is([data-soft='menu'], [data-soft='popover'])[data-from^='bottom'] { transform-origin: bottom left; animation-name: arrive-up; }
 :is([data-soft='menu'], [data-soft='popover'])[data-from='bottom right'] { transform-origin: bottom right; }
-/* A menu a key opened stands there at once. */
-:root[data-by='keys'] [data-soft='menu'] { animation: none; }
+/* A menu a key opened stands there at once. No time rather than no animation, which a press in the open menu would start. */
+:root[data-by='keys'] [data-soft='menu']:not([data-leaving]) { animation-duration: 0s; }
 [data-soft='toast'] { animation: arrive-up var(--motion-base); }
 /* A dialog's box, and one scrim for all of them: the browser's backdrop, or the overlay of a dialog that covers only the page it is drawn in. */
 dialog[data-soft='dialog'], div[data-soft='dialog'] > * { animation: arrive-up var(--motion-base); }
@@ -56,6 +56,8 @@ div[data-soft='dialog'][data-leaving] { animation: scrim-out 100ms ease-out both
 [data-soft='sheet'][data-leaving] { animation: scrim-out 160ms ease-out both; }
 [data-soft='sheet'][data-leaving] > * { animation: to-right 160ms cubic-bezier(0.36, 0.2, 0.7, 1) both; }
 [data-soft='sheet'][data-from='bottom'][data-leaving] > * { animation-name: to-below; }
+/* One that stays on the page while it is closed, such as the merge box, goes by itself. */
+[data-soft][hidden] { opacity: 0; transition: opacity var(--fade-out), display var(--fade-out) allow-discrete; pointer-events: none; }
 /* Opened again on the way out, or the next step of the same dialog: soft.ts goes on from what was there. */
 [data-soft][data-turned], :is(div[data-soft='dialog'], [data-soft='sheet'])[data-turned] > * { animation: none; }
 /* A dialog's picture is closed as far as the browser knows: its own layout shows it, or this, with the room an open one has. A sheet keeps all of its. */
@@ -65,5 +67,4 @@ div[data-soft='dialog'][data-leaving] { animation: scrim-out 100ms ease-out both
   [data-soft]:not([data-turned], [data-leaving]) { animation: appear var(--fade-in); }
   [data-soft][data-leaving] { animation: leave var(--fade-out) both; }
   :is(div[data-soft='dialog'], [data-soft='sheet']) > *, :is(div[data-soft='dialog'], [data-soft='sheet'])[data-leaving] > * { animation: none; }
-  :root[data-by='keys'] [data-soft='menu']:not([data-leaving]) { animation: none; }
 }

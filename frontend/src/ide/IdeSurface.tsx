@@ -225,7 +225,7 @@ export default function IdeSurface(props: IdeSurfaceProps) {
     const target = element.current;
     if (!id || idRef.current !== id || !target) return;
     const present = (allowFocusRestore = true) => {
-      const obscured = [...document.querySelectorAll('dialog:modal, [role="dialog"], [data-focus-break-entrance]')].some(dialog => !dialog.contains(target) && dialog.getClientRects().length > 0);
+      const obscured = [...document.querySelectorAll('dialog:modal, [role="dialog"]:not([hidden]), [data-focus-break-entrance]')].some(dialog => !dialog.contains(target) && dialog.getClientRects().length > 0);
       const bounds = target.getBoundingClientRect();
       const active = current.current.active && !error && bounds.width > 0 && bounds.height > 0;
       const visible = active && !obscured;

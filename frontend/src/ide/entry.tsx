@@ -14,6 +14,7 @@
 import { pendingCommentScope } from '../pulls/pendingReviewComment';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { watchHands, watchSoft } from '@shifting/ui/soft';
 import LogoLoading from '../LogoLoading';
 import { attachPart, Parts } from '@codingame/monaco-vscode-views-service-override';
 import type { TextEditor } from 'vscode';
@@ -46,6 +47,7 @@ import { idleState } from './idleState';
 import { reloadOpenFiles } from './semanticQueries';
 import { workingCopyBehindNotice } from '../pulls/agent-review/model';
 import '../css/base.css';
+import '../css/motion.css';
 import '../scrollbarFade';
 import '../css/markdown-editor.css';
 import '../css/pulls.css';
@@ -396,6 +398,8 @@ function DraftWorkbench(props: Parameters<typeof Workbench>[0]) {
 }
 
 function App() {
+  useEffect(watchHands, []);
+  useEffect(watchSoft, []);
   const [context, setContext] = useState<IdeContext | null>(null);
   const [ready, setReady] = useState<{ runtime: IdeRuntime; connection: IdeConnection } | null>(null);
   const [error, setError] = useState<string | null>(null);

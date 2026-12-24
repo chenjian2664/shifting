@@ -103,7 +103,7 @@ export async function run(): Promise<ScenarioResult[]> {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
   assert(document.documentElement.dataset.by === 'keys', 'The page knows that a key was pressed last');
   press('Menu'); await until(() => all('.test-menu').length === 1, 'A menu a key opened');
-  assert(getComputedStyle(element('.test-menu')).animationName === 'none', 'stands there at once');
+  assert(getComputedStyle(element('.test-menu')).animationDuration === '0s', 'stands there at once');
   passed.push({ name: 'opened with a key' });
   stops.forEach(stop => stop());
   return passed;

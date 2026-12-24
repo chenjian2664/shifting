@@ -88,7 +88,8 @@ export function useAppOverPage(active: boolean, slot: RefObject<HTMLElement | nu
       const browser = page?.closest('.inapp-browser-overlay');
       if (!page || !browser) return setOver(false);
       const area = page.getBoundingClientRect();
-      setOver([...document.querySelectorAll('[role="menu"], [role="listbox"], [role="dialog"]:not([aria-modal="true"])')]
+      // A box that is only hidden while it is closed still fades, and nothing says when it has.
+      setOver([...document.querySelectorAll(':is([role="menu"], [role="listbox"], [role="dialog"]:not([aria-modal="true"])):not([hidden])')]
         .some(element => !browser.contains(element) && element.checkVisibility() && overlaps(element.getBoundingClientRect(), area)));
     };
     check();

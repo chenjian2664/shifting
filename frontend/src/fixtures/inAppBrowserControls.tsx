@@ -852,6 +852,13 @@ async function besideTheApp() {
     await until(() => !browser.mounted() && document.querySelector('.inapp-browser__frozen') !== null, 'An app menu over the page pictures it');
     menu.remove();
     await until(() => browser.mounted(), 'The live page comes back when the menu goes');
+    menu.setAttribute('role', 'dialog');
+    document.body.append(menu);
+    await until(() => !browser.mounted(), 'So does a box of the app');
+    menu.style.display = 'block';
+    menu.hidden = true;
+    await until(() => browser.mounted() && menu.checkVisibility(), 'Closed, it holds the page no longer, though it still fades');
+    menu.remove();
     button('Page menu').click();
     await until(() => document.querySelector('.page-menu') !== null, 'The page menu opens');
     button('Show over the app').click();
