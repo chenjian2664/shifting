@@ -82,6 +82,7 @@ public class SourceLimitController
             case JIRA -> new SourceLimit(JIRA, request.id(), site(request.id(), saved), request.allRepositories(), request.workspaceIds());
             case WEB -> {
                 String domain = domain(request.id());
+                checkUseful(domain);
                 yield new SourceLimit(WEB, domain, domain, request.allRepositories(), request.workspaceIds());
             }
         });
@@ -100,18 +101,23 @@ public class SourceLimitController
         return jira.list().stream().flatMap(connection -> connection.sites().stream());
     }
 
-    private String domain(String name)
+    private static String domain(String name)
     {
         String entered = name.strip();
-        String domain = SourceAccess.host(entered.contains("://") ? entered : "https://" + entered).filter(InternetDomainName::isValid)
+        return SourceAccess.host(entered.contains("://") ? entered : "https://" + entered).filter(InternetDomainName::isValid)
                 .filter(host -> !InternetDomainName.from(host).isRegistrySuffix())
                 .orElseThrow(() -> new IllegalArgumentException("Enter a website such as docs.demo.example"));
-        // A line that does nothing would look like one that protects something.
-        checkArgument(sites().noneMatch(site -> SourceAccess.host(site.url()).filter(domain::equals).isPresent()),
-                "%s is a Jira site. Choose its repositories in the Jira settings", domain);
+    }
+
+    /** A line that does nothing would look like one that protects something. */
+    private void checkUseful(String domain)
+    {
+        sites().flatMap(site -> SourceAccess.host(site.url()).stream()).filter(new SourceLimit(WEB, domain, domain, true, ImmutableList.of())::covers).findFirst()
+                .ifPresent(site -> {
+                    throw new IllegalArgumentException(site + " is a Jira site. Choose its repositories in the Jira settings");
+                });
         checkArgument(identities.listInstances().stream().noneMatch(host -> domain.equals(host.webBaseUrl().getHost())),
                 "Shifting opens %s through your account there, so it can't be limited here", domain);
-        return domain;
     }
 
     @DeleteMapping

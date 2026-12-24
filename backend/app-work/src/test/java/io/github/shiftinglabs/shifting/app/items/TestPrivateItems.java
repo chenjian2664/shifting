@@ -732,6 +732,11 @@ class TestPrivateItems
         assertThat(attached("Text of “Upload limits” from https://wiki.demo.example/limits. " + note + "\n```\nThe largest upload is 10 MB.\n```")).isTrue();
         assertThat(attached("Picture of “Limits” from https://wiki.demo.example/limits, attached as page-1.png. " + note)).isTrue();
         assertThat(attached("Text of “A crash” from https://github.com/owner/repo/issues/31. " + note + "\n```\nIt crashes.\n```")).isFalse();
+        when(limits.openToAll(anyString())).thenAnswer(call -> !call.<String>getArgument(0).contains("wiki.demo.example"));
+        assertThat(attached("Text of “Limits” from https://docs.demo.example/limits. " + note + "\n```\n10 MB\n```")).isFalse();
+        // The website above the Jira site is open to all, and what is on the site is private all the same.
+        assertThat(attached("Text of “Limits” from https://demo.atlassian.net/wiki/spaces/DOC/pages/12. " + note + "\n```\n10 MB\n```")).isTrue();
+        when(limits.openToAll(anyString())).thenReturn(false);
         assertThat(attached("Text of “A leak” from https://github.com/owner/repo/security/advisories/GHSA-1. " + note + "\n```\nDetails\n```")).isTrue();
         assertThat(attached("Text of “A crash” from https://github.com/owner/service/issues/31. " + note + "\n```\nIt crashes.\n```")).isTrue();
         // A title cannot pass for a public address.

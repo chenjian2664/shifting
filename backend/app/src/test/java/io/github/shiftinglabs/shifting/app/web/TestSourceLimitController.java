@@ -126,10 +126,17 @@ class TestSourceLimitController
                 Path.of("/tmp/limits"), AgentPermissionPolicy.AUTO, Instant.EPOCH);
         when(held.openTasks(new SourceLimit(WEB, "wiki.demo.example", "wiki.demo.example", true, ImmutableList.of()))).thenReturn(ImmutableList.of(task));
         mvc.perform(get(PATH + "/tasks").param("kind", "WEB").param("id", "https://Wiki.demo.example/a")).andExpect(jsonPath("$[0].title").value("Raise the limit"));
+        // A page on the Jira site itself counts for the site.
+        when(held.openTasks(new SourceLimit(JIRA, "cloud", "demo.atlassian.net", true, ImmutableList.of()))).thenReturn(ImmutableList.of(task));
+        mvc.perform(get(PATH + "/tasks").param("kind", "JIRA").param("id", "cloud")).andExpect(jsonPath("$[0].title").value("Raise the limit"));
+        // One that was saved before the Jira site above which it stands was connected.
+        when(held.openTasks(new SourceLimit(WEB, "atlassian.net", "atlassian.net", true, ImmutableList.of()))).thenReturn(ImmutableList.of(task));
+        mvc.perform(get(PATH + "/tasks").param("kind", "WEB").param("id", "atlassian.net")).andExpect(status().isOk());
     }
 
     @ParameterizedTest
-    @CsvSource({"JIRA,unknown", "WEB,com", "WEB,not a domain", "WEB,github.com", "WEB,https://demo.atlassian.net/browse/DEMO-7", "WEB,stra\u00dfe.example"})
+    @CsvSource({"JIRA,unknown", "WEB,com", "WEB,not a domain", "WEB,github.com", "WEB,https://demo.atlassian.net/browse/DEMO-7", "WEB,atlassian.net",
+            "WEB,stra\u00dfe.example"})
     void whatWouldProtectNothingIsRefused(String kind, String id)
             throws Exception
     {

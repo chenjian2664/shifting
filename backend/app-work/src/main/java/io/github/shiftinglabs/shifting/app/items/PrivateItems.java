@@ -527,7 +527,8 @@ public class PrivateItems
     /** Whether the page is one of a repository that anyone can read, such as an issue there, or of a domain that the user opened to every repository. */
     boolean publicPage(String address)
     {
-        if (access.openToAll(address)) {
+        // What is on a Jira site stays private, also when the website above it is open to all.
+        if (access.openToAll(address) && !onJira(address)) {
             return true;
         }
         for (HostingInstance instance : identities.listInstances()) {
@@ -539,6 +540,12 @@ public class PrivateItems
             }
         }
         return false;
+    }
+
+    private boolean onJira(String address)
+    {
+        Optional<String> host = SourceAccess.host(address);
+        return connections.list().stream().flatMap(connection -> connection.sites().stream()).anyMatch(site -> SourceAccess.host(site.url()).equals(host));
     }
 
     /** A picked item and a linked ticket put their title and text beside the words, whatever the sentence says of them. */
