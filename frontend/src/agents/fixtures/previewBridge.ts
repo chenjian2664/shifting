@@ -309,6 +309,10 @@ export function createPreviewBridge(
     deleteAgentTask: async (taskId, id) => {
       record('deleteAgentTask', taskId, id);
     },
+    tasksKeptIn: async (id, taskIds) => {
+      record('tasksKeptIn', id, taskIds);
+      return [];
+    },
     readAgentHistory: async (taskId, before, after) => {
       record('readAgentHistory', taskId, before, after);
       const all = FIXTURE_EVENTS.filter((event) => event.sequence <= replayThrough);

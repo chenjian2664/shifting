@@ -11,51 +11,95 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { plural } from '@shifting/ui/displayText';
+import { CloudUpload, GitBranch, GitMerge, GitPullRequest, History, Image, MessagesSquare } from 'lucide-react';
+import { keptOn } from '../clientWindow';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
 import { setPinned } from '../home/pinned';
-import type { AgentTaskDto } from '../types';
+import type { AgentTaskDto, WorkRefDto } from '../types';
 import '../css/agents.css';
 
-/** Asks before tasks are deleted, naming what goes with them and what stays on the host. */
+/** Asks before tasks are deleted: what goes for good, and what stays on the host and in the history of their pull requests. */
 export function DeleteTasksDialog({ tasks, busy, onConfirm, onCancel }: {
   tasks: AgentTaskDto[];
   busy: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const pulls = useKeptIn(tasks);
   return (
     <ConfirmDialog
       title={tasks.length === 1 ? 'Delete this task?' : `Delete ${tasks.length} tasks?`}
       confirmLabel={busy ? 'Deleting…' : tasks.length === 1 ? 'Delete task' : `Delete ${tasks.length} tasks`}
       busy={busy}
+      // Nobody agrees to what they were not told yet.
+      confirmDisabled={pulls === null}
       destructive
       onConfirm={onConfirm}
       onCancel={onCancel}
     >
-      <p>
-        This permanently removes everything Shifting stored for {tasks.length === 1 ? `“${tasks[0].title}”` : 'these tasks'}.
-        Remote branches and pull requests are not touched.
-      </p>
-      <ul className="agt-del-list">
-        <li>Transcript, events, approvals and queued inputs</li>
-        <li>Image attachments and runtime logs</li>
-        {tasks.map(task => task.generatedBranch === null ? null : (
-          <li key={task.id}>Generated branch <code>{task.generatedBranch}</code> and its worktree</li>
-        ))}
-      </ul>
-      {tasks.some(task => task.developmentCi != null) && <>
-        <p>Linked CI tasks and their local worktrees are also removed after their agents stop. These remote results are kept:</p>
-        <ul className="agt-del-list">
-          {tasks.map(task => task.developmentCi == null ? null : <li key={task.id}>
-            <a href={task.developmentCi.pullRequestUrl}>PR #{task.developmentCi.pullRequestNumber}</a>{' · '}
-            branch <code>{task.developmentCi.headRef}</code>
-          </li>)}
-        </ul>
-      </>}
+      <GoesAndStays tasks={tasks} pulls={pulls} />
     </ConfirmDialog>
   );
+}
+
+/** The pull requests in whose history something of these tasks stays: null until that is known, undefined when it could not be read. */
+function useKeptIn(tasks: AgentTaskDto[]): WorkRefDto[] | null | undefined {
+  const [pulls, setPulls] = useState<WorkRefDto[] | null | undefined>(null);
+  const { workspaceId } = tasks[0];
+  const ids = tasks.map(task => task.id).join(' ');
+  useEffect(() => {
+    let live = true;
+    window.bridge.tasksKeptIn(workspaceId, ids.split(' ')).then(found => { if (live) setPulls(found); }, () => { if (live) setPulls(undefined); });
+    return () => { live = false; };
+  }, [workspaceId, ids]);
+  return pulls;
+}
+
+export function GoesAndStays({ tasks, pulls }: { tasks: AgentTaskDto[]; pulls: WorkRefDto[] | null | undefined }) {
+  const one = tasks.length === 1;
+  const names = tasks.map(task => task.title).join(', ');
+  const branches = tasks.flatMap(task => task.generatedBranch === null ? [] : [task.generatedBranch]);
+  const Pull = pulls?.every(pull => pull.state === 'merged') === true ? GitMerge : GitPullRequest;
+  return (
+    <div className="agt-del">
+      <p className="agt-del__names" title={names}>{names}</p>
+      <section>
+        <h3>Goes for good</h3>
+        <ul>
+          <li><MessagesSquare size={16} aria-hidden="true" /><span>{one ? 'The conversation, its approvals and waiting messages' : 'The conversations, their approvals and waiting messages'}</span></li>
+          <li><Image size={16} aria-hidden="true" /><span>Pictures and logs</span></li>
+          {branches.length > 0 && <li><GitBranch size={16} aria-hidden="true" /><span>
+            {branches.length === 1 ? <><code>{branches[0]}</code> and its folder on {keptOn()}</> : `${branches.length} branches and their folders on ${keptOn()}`}
+          </span></li>}
+        </ul>
+      </section>
+      {pulls !== null && <section>
+        <h3>Stays</h3>
+        <ul>
+          {pulls === undefined || pulls.length === 0
+            ? <li><CloudUpload size={16} aria-hidden="true" /><span>{one ? 'Anything it pushed' : 'Anything they pushed'}</span></li>
+            : <li><Pull size={16} aria-hidden="true" />
+              <span><PullNames pulls={pulls} /> and {pulls.length === 1 ? 'its branch' : 'their branches'} on {pulls[0].name.includes('!') ? 'GitLab' : 'GitHub'}</span></li>}
+          {pulls === undefined && <li><History size={16} aria-hidden="true" />
+            <span>If {one ? 'it' : 'one of them'} worked on a pull request: what you asked and the last answer, in that pull request’s history. You can’t remove them later.</span></li>}
+          {pulls !== undefined && pulls.length > 0 && <li><History size={16} aria-hidden="true" />
+            <span>What you asked and the last {one ? 'answer' : 'answers'}, in the history of <PullNames pulls={pulls} last=" and " />. You can’t remove them later.</span></li>}
+        </ul>
+      </section>}
+    </div>
+  );
+}
+
+/** The pull requests by their numbers, or only how many there are when they would fill the line. */
+function PullNames({ pulls, last = ', ' }: { pulls: WorkRefDto[]; last?: string }) {
+  if (pulls.length > 3) return plural(pulls.length, 'pull request');
+  return pulls.map((pull, index) => <span key={pull.name}>
+    {index === 0 ? '' : index === pulls.length - 1 ? last : ', '}
+    <a href={pull.address ?? undefined} title={pull.title === '' ? pull.name : `${pull.name} ${pull.title}`}>{/[#!]\d+$/.exec(pull.name)?.[0] ?? pull.name}</a>
+  </span>);
 }
 
 /**

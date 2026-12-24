@@ -1203,6 +1203,8 @@ function registerIpc(): void {
   ipcMain.handle('agent:tasks:changes', (_event, workspaceId: string, taskIds: string[]) =>
     backendJson(`${backendBase()}/agent/tasks/changes?${new URLSearchParams({ workspaceId, taskIds: taskIds.join(',') })}`)
       .then(parseAgentTaskChanges));
+  ipcMain.handle('agent:tasks:kept-in', (_event, workspaceId: string, taskIds: string[]) =>
+    backendJson(`${backendBase()}/agent/tasks/kept-in?${new URLSearchParams({ workspaceId, taskIds: taskIds.join(',') })}`));
   ipcMain.handle('agent:tasks:activity', (_event, workspaceId: string) =>
     backendJson(`${backendBase()}/agent/tasks/activity?${new URLSearchParams({ workspaceId })}`)
       .then(parseAgentTaskActivity));

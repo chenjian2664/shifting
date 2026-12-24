@@ -745,6 +745,7 @@ const bridge: Bridge = {
   updateAgentTaskDefaults: invoke('agent:task:defaults'),
   listAgentTaskPullRequests: invoke('agent:task:pull-requests'),
   listAgentTaskChanges: invoke('agent:tasks:changes'),
+  tasksKeptIn: invoke('agent:tasks:kept-in'),
   listAgentTaskActivity: invoke('agent:tasks:activity'),
   getCiAutofixRun: invoke('ci-autofix:get'),
   cancelCiAutofixRun: invoke('ci-autofix:cancel'),

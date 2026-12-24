@@ -14,7 +14,7 @@
 
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { flushSync } from 'react-dom';
-import type { AgentPendingApprovalDto, AgentStreamMessage, AgentTaskDto, AgentTurnDto, CiAutofixRunDto } from '../../types';
+import type { AgentPendingApprovalDto, AgentStreamMessage, AgentTaskDto, AgentTurnDto, CiAutofixRunDto, WorkRefDto } from '../../types';
 import { AgentTaskList } from '../AgentTasksView';
 import AgentTaskScreen from '../AgentTaskScreen';
 import { CI_PROJECTION, CI_RUN } from './ciAutofix';
@@ -365,6 +365,9 @@ async function deleteReferences(): Promise<{ name: string; error?: string }> {
   const event = bridge.events[0];
   const task: AgentTaskDto = { ...await bridge.getAgentTask(event.taskId, 'workspace-1'), title: 'CI delivery task', mutationClaim: null,
     developmentContinuationUnfinished: false, developmentCi: { ...CI_PROJECTION, status: 'FINISHED', finishReason: 'ERROR', canMessage: false } };
+  const windowBridge = Object.getOwnPropertyDescriptor(window, 'bridge');
+  Object.defineProperty(window, 'bridge', { configurable: true, value: { ...bridge, tasksKeptIn: async (): Promise<WorkRefDto[]> =>
+    [{ kind: 'pull', name: 'acme/demo#17', title: 'CI delivery', facts: '', state: 'open', address: CI_PROJECTION.pullRequestUrl, workspaceId: null }] } });
   const { host, root, dispose } = createFixtureRoot();
   let deleted = false;
   flushSync(() => root.render(<AgentTaskList tasks={[task]} loading={false} error={null} laneId="codex" providers={[]} models={[]}
@@ -377,12 +380,14 @@ async function deleteReferences(): Promise<{ name: string; error?: string }> {
     const dialog = document.querySelector('dialog');
     assert(task.generatedBranch !== null && dialog?.textContent?.includes(task.generatedBranch) === true, 'Delete must name the persisted generated branch');
     assert(dialog?.textContent?.includes(`shifting/task/${task.id}`) === false, 'Delete must not reconstruct the generated branch from the task ID');
-    assert(dialog?.textContent?.includes('Linked CI tasks and their local worktrees are also removed after their agents stop.') === true, 'Delete must disclose linked local cleanup');
-    assert(dialog?.textContent?.includes('These remote results are kept:') === true, 'Delete must preserve remote results explicitly');
+    assert(dialog?.textContent?.includes('#17 and its branch on GitHub') === true, 'Delete must say that the pull request and its branch stay');
     assert(dialog?.querySelector('a[href="https://github.com/acme/demo/pull/17"]') !== null, 'Delete must show the retained PR reference');
-    assert(dialog?.textContent?.includes('codex/change') === true, 'Delete must show the retained remote branch');
     assert(!deleted, 'Showing references must not delete before confirmation');
-    return { name: 'Delete confirmation names linked local cleanup and preserved remote references' };
+    return { name: 'Delete confirmation names the generated branch and the pull request that stays' };
   } catch (error) { return { name: 'CI delete references', error: errorMessage(error) }; }
-  finally { dispose(); }
+  finally {
+    dispose();
+    if (windowBridge === undefined) delete (window as { bridge?: unknown }).bridge;
+    else Object.defineProperty(window, 'bridge', windowBridge);
+  }
 }

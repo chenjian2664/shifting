@@ -91,6 +91,7 @@ export type AgentBridgePort = Pick<Bridge,
   | 'renameAgentTask'
   | 'archiveAgentTask'
   | 'deleteAgentTask'
+  | 'tasksKeptIn'
   | 'listAgentTaskPullRequests'
   | 'listAgentTaskChanges'
   | 'listAgentTaskActivity'

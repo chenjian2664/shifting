@@ -237,7 +237,9 @@ export async function run() {
   window.localStorage.setItem('shifting.attention.pinned.v1', JSON.stringify([{ key: 'task:solo', title: solo.title, target: { kind: 'task', workspaceId: 'ws-2', taskId: 'solo' } }]));
   Object.assign(window, { bridge: {
     listRunningTasks: () => Promise.resolve(snapshot),
-    getAgentTask: (id: string) => Promise.resolve({ id, version: 3, archivedAt: null, title: solo.title, generatedBranch: 'shifting/export-csv', developmentCi: null }),
+    getAgentTask: (id: string, workspaceId: string) => Promise.resolve({ id, workspaceId, version: 3, archivedAt: null, title: solo.title, generatedBranch: 'shifting/export-csv', developmentCi: null }),
+    tasksKeptIn: (workspaceId: string, ids: string[]) => Promise.resolve(workspaceId === 'ws-2' && ids.join() === 'solo'
+      ? [{ kind: 'pull', name: 'owner/repo#40', title: 'Export history', facts: '', state: 'open', address: 'https://github.com/owner/repo/pull/40', workspaceId: null }] : []),
     deleteAgentTask: (id: string, workspaceId: string) => { deleted.push(`${id}@${workspaceId}`); snapshot = []; return Promise.resolve(); },
   } });
   const deleting = createRoot(host);
@@ -248,7 +250,8 @@ export async function run() {
   assert(names() === 'Unpin|Rename|Mark complete|Archive|Delete task…', `A pinned task's menu unpins it (${names()})`);
   textButton('Delete task…', menu() ?? host).click(); await settle(); await settle();
   const dialog = element('[role="dialog"], dialog', document, 'Delete asks first');
-  assert(dialog.textContent?.includes('Delete this task?') === true && dialog.textContent.includes('shifting/export-csv'), `The dialog names what goes (${dialog.textContent})`);
+  assert(dialog.textContent?.includes('Delete this task?') === true && dialog.textContent.includes('shifting/export-csv')
+    && dialog.textContent.includes('What you asked and the last answer, in the history of #40.'), `The dialog names what goes and what stays (${dialog.textContent})`);
   [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(each => each.textContent === 'Delete task')?.click(); await settle(); await settle();
   assert(deleted.join() === 'solo@ws-2', `Confirming deletes the task (${deleted.join()})`);
   assert(window.localStorage.getItem('shifting.attention.pinned.v1') === '[]', 'A deleted task loses its pin');

@@ -3778,8 +3778,13 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   /** A person's name for the task; final, and version-checked like every other task write. */
   renameAgentTask: (taskId: string, workspaceId: string, expectedVersion: number, title: string) => Promise<AgentTaskDto>;
   archiveAgentTask: (taskId: string, workspaceId: string, expectedVersion: number, archived: boolean) => Promise<AgentTaskDto>;
-  /** Removes the task, its runtime files, its checkout and its generated branch; a no-op once it is gone. */
+  /**
+   * Removes the task, its runtime files, its checkout and its generated branch; a no-op once it is gone. What the user asked in it and its last
+   * answer stay in the history of its pull request.
+   */
   deleteAgentTask: (taskId: string, workspaceId: string) => Promise<void>;
+  /** The pull requests in whose history something of these tasks stays when they are deleted. */
+  tasksKeptIn: (workspaceId: string, taskIds: string[]) => Promise<WorkRefDto[]>;
   /** Reads cached PRs on the task's generated/current branch, or refreshes those branches directly from the provider. */
   listAgentTaskPullRequests: (taskId: string, workspaceId: string, refresh?: boolean) => Promise<PullRequestDto[]>;
   /** Reads every listed task's live checkout at once, by task id; a checkout that cannot be read is absent. */

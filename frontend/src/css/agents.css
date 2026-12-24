@@ -3237,37 +3237,59 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
   bottom: 170px;
 }
 
-/* What deletion takes with it, listed inside the confirmation. */
-.agt-del-list {
-  margin: var(--space-3) 0 0;
-  padding: 0;
-  list-style: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  font-size: var(--ui-font-size);
-  color: var(--foreground);
+/* What deletion takes and what stays, listed inside the confirmation. */
+.agt-del {
+  display: grid;
+  gap: var(--space-3);
+  line-height: 20px;
 }
 
-.agt-del-list li {
-  position: relative;
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-9);
-  overflow-wrap: anywhere;
+.agt-del .agt-del__names {
+  display: -webkit-box;
+  margin: calc(-1 * var(--space-2)) 0 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.agt-del section + section {
+  padding-top: var(--space-3);
   border-top: 1px solid var(--border);
 }
 
-.agt-del-list li:first-child {
-  border-top: 0;
+.agt-del h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: 16px;
 }
 
-.agt-del-list li::before {
-  content: '—';
-  position: absolute;
-  left: var(--space-3);
+.agt-del ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agt-del li {
+  display: flex;
+  gap: var(--space-2-5);
+}
+
+.agt-del li > svg {
+  flex: none;
+  margin-top: 2px;
   color: var(--muted-foreground);
 }
 
-.agt-del-list code {
+.agt-del li > span {
+  min-width: 0;
+}
+
+.agt-del code {
   padding: 1px var(--space-1);
   border-radius: var(--radius-sm);
   background: var(--muted);
