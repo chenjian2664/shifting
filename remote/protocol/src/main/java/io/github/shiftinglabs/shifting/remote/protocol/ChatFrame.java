@@ -667,8 +667,8 @@ public sealed interface ChatFrame
     }
 
     /**
-     * Device to server, once connected: the latest change it holds of each conversation. It hears each conversation on its person's
-     * list, what changed since, or the newest messages of one it doesn't hold, then {@link CaughtUp}.
+     * Device to server, once connected: the latest change it holds of each conversation, however many. It hears each conversation on its
+     * person's list, what changed since, or the newest messages of one it doesn't hold, then {@link CaughtUp}.
      */
     record CatchUp(List<Seen> seen)
             implements ChatFrame
@@ -676,7 +676,6 @@ public sealed interface ChatFrame
         public CatchUp
         {
             seen = ImmutableList.copyOf(seen);
-            checkArgument(seen.size() <= MAX_LISTED, "Too many conversations");
         }
 
         public record Seen(UUID conversation, long change)

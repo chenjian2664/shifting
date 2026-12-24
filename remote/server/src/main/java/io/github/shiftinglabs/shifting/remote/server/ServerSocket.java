@@ -87,6 +87,8 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.management.ManagementFactory;
+import java.lang.management.ThreadMXBean;
 import java.nio.ByteBuffer;
 import java.security.SecureRandom;
 import java.security.interfaces.ECPublicKey;
@@ -120,6 +122,8 @@ import static io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PROTOC
 import static io.github.shiftinglabs.shifting.support.DeviceSignatures.pairingKey;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.CompletableFuture.completedFuture;
+import static java.util.concurrent.CompletableFuture.delayedExecutor;
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static java.util.function.Function.identity;
 
 /**
@@ -157,6 +161,7 @@ public class ServerSocket
     /** How often what's over is deleted, and what was deleted leaves the disk. */
     private static final Duration TIDY = Duration.ofMinutes(1);
     private static final Executor SENDERS = Executors.newVirtualThreadPerTaskExecutor();
+    private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
     private static final Logger log = LoggerFactory.getLogger(ServerSocket.class);
     private static final ObjectMapper MAPPER = JsonContracts.mapper();
     /** In ASCII: Linux's Foundation hands a device a frame in pieces, and stops the device's process on a piece that splits a character. */
@@ -206,6 +211,11 @@ public class ServerSocket
      * every person's chat; per-conversation locks if a server gets busy.
      */
     private final Object chatLock = new Object();
+    /**
+     * One per account, held while one of its devices does something in chat: together they're one in everyone's line, and none gets past
+     * a limit beside the others. ponytail: never dropped, a few bytes a person.
+     */
+    private final Map<String, Object> turns = Maps.newConcurrentMap();
 
     public ServerSocket(RemoteServerProperties properties, Devices devices, Chats chats, Presences presences, Mailboxes mailboxes, Pushes pushes, DailyCounts counts,
             Limits limits, Clock clock)
@@ -291,8 +301,8 @@ public class ServerSocket
         }
     }
 
-    /** The chats a device still has to hear as they stand, and the change it holds of each; {@code asked} when it waits to hear that those were all. */
-    private record CatchingUp(Iterator<UUID> left, Map<UUID, Long> seen, boolean asked) {}
+    /** The chats a device still has to hear as they stand because of this person, and the change it holds of each; {@code asked} when it waits to hear that those were all. */
+    private record CatchingUp(String accountId, Iterator<UUID> left, Map<UUID, Long> seen, boolean asked) {}
 
     /** Whether a connection from this address may open. Asked before it does: an open one costs memory until its other side has answered the close. */
     boolean mayOpen(Optional<String> address)
@@ -689,8 +699,17 @@ public class ServerSocket
             case Decide decide -> decide(sender, decide);
             case Manage manage when sender.admin() -> manage(connection, sender, manage);
             case InviteCodes codes when sender.admin() -> inviteCodes(sender, codes);
-            case Chat chat when connection.chat && !(chat.frame() instanceof ChatFrame.FromServer) ->
-                    chat(connection, sender, chat.frame(), verdict == Limits.Verdict.FINE && limits.mayChat(sender.accountId(), chat.frame(), text.length()));
+            case Chat chat when connection.chat && !(chat.frame() instanceof ChatFrame.FromServer) -> {
+                synchronized (turns.computeIfAbsent(sender.accountId(), ignored -> new Object())) {
+                    long before = THREADS.getCurrentThreadCpuTime();
+                    try {
+                        chat(connection, sender, chat.frame(), verdict == Limits.Verdict.FINE && limits.mayChat(sender.accountId(), chat.frame(), text.length()));
+                    }
+                    finally {
+                        limits.workedInChat(sender.accountId(), Duration.ofNanos(THREADS.getCurrentThreadCpuTime() - before));
+                    }
+                }
+            }
             case Exchange exchange -> exchange(sender, exchange);
             case ConnectGitHub connect when sender.role() == Role.MAC -> connectGitHub(connection, sender, connect);
             case Leave ignored when sender.role() == Role.MAC -> leave(connection, sender);
@@ -810,7 +829,7 @@ public class ServerSocket
             told(sender, 0, handled);
             Map<UUID, Long> seen = asked.seen().stream().collect(toImmutableMap(ChatFrame.CatchUp.Seen::conversation, ChatFrame.CatchUp.Seen::change, Math::max));
             chats.toCatchUp(accountId).ifPresent(ids -> {
-                CatchingUp all = new CatchingUp(ids.iterator(), seen, true);
+                CatchingUp all = new CatchingUp(accountId, ids.iterator(), seen, true);
                 connection.catchingUp = all;
                 connection.outgoing.execute(() -> catchUp(connection, all));
             });
@@ -838,12 +857,12 @@ public class ServerSocket
     private void told(Admitted sender, long answered, Chats.Handled handled)
     {
         String accountId = sender.accountId();
-        limits.toldInChat(accountId, answered + tell(handled));
+        limits.toldInChat(accountId, answered + tell(accountId, handled));
         handled.alerts().stream().filter(alert -> limits.mayRing(accountId, alert.accountId())).forEach(alert -> chatPush(sender, alert));
     }
 
-    /** Every connected chat device of the people concerned hears it; returns how many characters that sends. */
-    private long tell(Chats.Handled handled)
+    /** Every connected chat device of the people concerned hears what this person did; returns how many characters that sends, but for the chats it brings them. */
+    private long tell(String accountId, Chats.Handled handled)
     {
         changed.addAll(handled.changed());
         if (handled.tells().isEmpty() && handled.brings().isEmpty()) {
@@ -862,8 +881,8 @@ public class ServerSocket
                 told += text.length();
             }
         }
-        handled.brings().asMap().forEach((accountId, ids) ->
-                chatting.get(accountId).forEach(to -> to.outgoing.execute(() -> catchUp(to, new CatchingUp(ids.iterator(), ImmutableMap.of(), false)))));
+        handled.brings().asMap().forEach((toId, ids) ->
+                chatting.get(toId).forEach(to -> to.outgoing.execute(() -> catchUp(to, new CatchingUp(accountId, ids.iterator(), ImmutableMap.of(), false)))));
         return told;
     }
 
@@ -882,10 +901,19 @@ public class ServerSocket
             }
             return;
         }
+        if (!limits.mayCatchUp(chats.accountId())) {
+            delayedExecutor(1, SECONDS, connection.outgoing).execute(() -> catchUp(connection, chats));
+            return;
+        }
         orClose(connection, () -> {
             UUID id = chats.left().next();
-            this.chats.catchUp(connection.device.accountId(), id, Optional.ofNullable(chats.seen().get(id)))
-                    .forEach(frame -> write(connection, text(new Chat(frame))));
+            long told = 0;
+            for (ChatFrame frame : this.chats.catchUp(connection.device.accountId(), id, Optional.ofNullable(chats.seen().get(id)))) {
+                String text = text(new Chat(frame));
+                write(connection, text);
+                told += text.length();
+            }
+            limits.toldInChat(chats.accountId(), told);
             connection.outgoing.execute(() -> catchUp(connection, chats));
         });
     }
@@ -895,7 +923,7 @@ public class ServerSocket
     {
         synchronized (chatLock) {
             Optional<Chats.Handled> heard = devices.removePerson(email);
-            heard.ifPresent(this::tell);
+            heard.ifPresent(handled -> tell(email, handled));
             return heard.isPresent();
         }
     }

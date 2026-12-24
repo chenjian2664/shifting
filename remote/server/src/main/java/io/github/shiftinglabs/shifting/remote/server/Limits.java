@@ -62,6 +62,10 @@ public class Limits
     static final int CHAT_LOOKUPS_A_MINUTE = 300;
     static final int CHAT_SEARCHES_A_MINUTE = 60;
     static final int CATCH_UPS_A_MINUTE = 30;
+    /** The chats that come to devices because of a person: with ten of their own back at once, three hundred on each. The rest wait. */
+    static final int CHATS_CAUGHT_UP_A_MINUTE = 3_000;
+    /** What a person's chat may take of a processor a minute, a tenth of one: on a small machine two dozen of the slowest searches. */
+    static final Duration CHAT_WORK_A_MINUTE = Duration.ofSeconds(6);
     static final long CHAT_BYTES_A_DAY = 5L * 1024 * 1024;
     /** What the server may send because of it, to them and to everyone in their chats: one long message goes to a whole group. */
     static final long CHAT_TOLD_A_MINUTE = 50L * 1024 * 1024;
@@ -86,6 +90,8 @@ public class Limits
     private final Tally chatLookups = new Tally(Duration.ofMinutes(1));
     private final Tally chatSearches = new Tally(Duration.ofMinutes(1));
     private final Tally catchUps = new Tally(Duration.ofMinutes(1));
+    private final Tally chatsCaughtUp = new Tally(Duration.ofMinutes(1));
+    private final Tally worked = new Tally(Duration.ofMinutes(1));
     private final Tally chatBytes = new Tally(Duration.ofDays(1));
     private final Tally told = new Tally(Duration.ofMinutes(1));
     private final Tally toldToday = new Tally(Duration.ofDays(1));
@@ -180,11 +186,11 @@ public class Limits
         return changes.add(device.id().toString(), 1) <= CHANGES_A_MINUTE;
     }
 
-    /** Counts what a person does in chat, in a frame of this size; false when it's too much. Marking messages read isn't counted: how many there are is up to others. */
+    /** Counts what a person does in chat, in a frame of this size; false when it's too much. How often they mark messages read isn't: how many there are is up to others. */
     public boolean mayChat(String accountId, ChatFrame frame, int size)
     {
         return switch (frame) {
-            case ChatFrame.Read ignored -> true;
+            case ChatFrame.Read ignored -> mayWork(accountId);
             case ChatFrame.CatchUp ignored -> within(catchUps, accountId, 1, CATCH_UPS_A_MINUTE, "catches up on chat too often");
             case ChatFrame.Search ignored -> mayBeTold(accountId) && within(chatSearches, accountId, 1, CHAT_SEARCHES_A_MINUTE, "searches chat too often");
             case ChatFrame.Older ignored -> mayLookUp(accountId);
@@ -202,7 +208,24 @@ public class Limits
 
     private boolean mayBeTold(String accountId)
     {
-        return told.add(accountId, 0) < CHAT_TOLD_A_MINUTE && toldToday.add(accountId, 0) < CHAT_TOLD_A_DAY;
+        return mayWork(accountId) && told.add(accountId, 0) < CHAT_TOLD_A_MINUTE && toldToday.add(accountId, 0) < CHAT_TOLD_A_DAY;
+    }
+
+    private boolean mayWork(String accountId)
+    {
+        return worked.add(accountId, 0) < CHAT_WORK_A_MINUTE.toNanos();
+    }
+
+    /** Counts the processor time that what a person did in chat took. */
+    public void workedInChat(String accountId, Duration time)
+    {
+        within(worked, accountId, time.toNanos(), CHAT_WORK_A_MINUTE.toNanos(), "kept the server busy in chat");
+    }
+
+    /** Counts a chat that comes to a device because of a person; false when it has to wait for their next minute. */
+    public boolean mayCatchUp(String accountId)
+    {
+        return chatsCaughtUp.add(accountId, 1) <= CHATS_CAUGHT_UP_A_MINUTE;
     }
 
     /** Counts the characters that went out because of what a person did in chat. */

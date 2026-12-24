@@ -18,10 +18,13 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Privacy;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Report.Reason;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.DeleteAccount;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Manage;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushToken;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Revoke;
@@ -381,6 +384,59 @@ class TestHostileDevices
             jane.send(new Revoke(UUID.randomUUID()));
         }
         assertThat(jane.closeCode()).isEqualTo(1013);
+    }
+
+    @Test
+    void aPersonsDevicesTakeTurnsInChatAndShareItsTime()
+            throws Exception
+    {
+        clock.advance(Duration.ofMillis(3_600_000 - clock.millis() % 3_600_000));
+        TestDevice jane = chatter(JANE, "jane-example", 1002);
+        String janes = account(1002);
+        ImmutableList.Builder<TestDevice> all = ImmutableList.<TestDevice>builder().add(jane);
+        for (int index = 1; index < 10; index++) {
+            TestDevice another = new TestDevice().speaksChat();
+            macs.save(new MacEntity(another.id, another.keys.getPublic().getEncoded(), "Studio Mac", Account.Device.Kind.MAC, janes, clock.millis()));
+            another.connect(port).greet(TestServerSocket.HOST);
+            all.add(another);
+        }
+
+        // All but a moment of what they may take a minute is gone: the first search ends it for the rest, however many come at once.
+        limits.workedInChat(janes, Limits.CHAT_WORK_A_MINUTE.minusNanos(1));
+        for (TestDevice device : all.build()) {
+            device.send(new Chat(new ChatFrame.Search("harbor", Optional.empty(), 0)));
+            device.send(new ConnectGitHub("K7QF-2M9D-XW4H-PT6R", "s".repeat(43)));
+        }
+        int answered = 0;
+        for (TestDevice device : all.build()) {
+            // That its code is over comes after what it found, if it was let to search.
+            ServerFrame heard = device.next();
+            if (heard instanceof Chat) {
+                answered++;
+                heard = device.next();
+            }
+            assertThat(heard).isInstanceOf(GitHubConnected.class);
+        }
+        assertThat(answered).isEqualTo(1);
+    }
+
+    @Test
+    void howeverManyChatsSomeoneIsInTheirDeviceHearsThem()
+            throws Exception
+    {
+        clock.advance(Duration.ofMillis(3_600_000 - clock.millis() % 3_600_000));
+        TestDevice jane = chatter(JANE, "jane-example", 1002);
+        TestDevice sam = chatter(SAM, "sam-example", 1003);
+        talk(account(1002), account(1003));
+        jane.send(new Chat(new ChatFrame.CatchUp(IntStream.range(0, 5_000).mapToObj(index -> new ChatFrame.CatchUp.Seen(UUID.randomUUID(), 1)).toList())));
+        assertThat(jane.talk(ChatFrame.CaughtUp.class, any -> true)).isNotNull();
+
+        // More of them than a person's devices may hear in a minute wait until it's over.
+        IntStream.range(0, Limits.CHATS_CAUGHT_UP_A_MINUTE).forEach(ignored -> limits.mayCatchUp(account(1002)));
+        jane.send(new Chat(new ChatFrame.CatchUp(ImmutableList.of())));
+        assertThat(jane.pollTalk(300)).isNull();
+        aMinutePasses(jane, sam);
+        assertThat(jane.talk(ChatFrame.CaughtUp.class, any -> true)).isNotNull();
     }
 
     @Test
