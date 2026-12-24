@@ -49,6 +49,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingAccess;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.HostingPullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -313,12 +314,12 @@ abstract class AbstractTestAgentHttpApi
         String path = workspace.monitoredRepository().fullName();
         var hosted = hostingIdentities.upsertRepository(instance.id(), new RemoteHostingRepository(Long.toString(workspace.monitoredRepositoryId()), path,
                 URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(),
-                Optional.of(workspace.upstreamDefaultBranch().orElse(workspace.defaultBranch()))));
+                Optional.of(workspace.upstreamDefaultBranch().orElse(workspace.defaultBranch())), RepositoryVisibility.PUBLIC));
         // A fork binds its selected repository too; the monitored one is its upstream.
         String selectedPath = workspace.selectedRepository().fullName();
         long selected = workspace.upstreamRepositoryId().isEmpty() ? hosted.id() : hostingIdentities.upsertRepository(instance.id(), new RemoteHostingRepository(
                 Long.toString(workspace.selectedRepositoryId()), selectedPath, URI.create("https://github.com/" + selectedPath), URI.create(workspace.originCloneUrl()),
-                Optional.empty(), Optional.of(workspace.defaultBranch()))).id();
+                Optional.empty(), Optional.of(workspace.defaultBranch()), RepositoryVisibility.PUBLIC)).id();
         workspaces.createHosted(workspace, account.id(), selected, workspace.upstreamRepositoryId().map(ignored -> hosted.id()));
         when(workspaceHosting.captureRead(workspaceId)).thenReturn(new WorkspaceHostingRead(session, hosted, login));
         when(workspaceHosting.storedRead(workspaceId)).thenReturn(new WorkspaceHostingRead(session, hosted, login));
@@ -334,7 +335,7 @@ abstract class AbstractTestAgentHttpApi
         long repositoryId = workspaces.findById(workspaceId).filter(workspace -> workspace.monitoredRepository().fullName().equalsIgnoreCase(path))
                 .flatMap(workspace -> workspaces.findHostingRepositoryId(workspaceId))
                 .orElseGet(() -> hostingIdentities.upsertRepository(instance.id(), new RemoteHostingRepository(path, path, URI.create("https://github.com/" + path),
-                        URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main"))).id());
+                        URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC)).id());
         hostedPullRequests.savePage(account.id(), repositoryId, "test-listing", pullRequests);
     }
 

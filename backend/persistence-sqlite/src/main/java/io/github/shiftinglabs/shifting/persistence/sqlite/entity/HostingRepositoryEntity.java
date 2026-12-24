@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.persistence.sqlite.entity;
 
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
@@ -63,6 +64,9 @@ public class HostingRepositoryEntity
     @Column(name = "default_branch")
     private String defaultBranch;
 
+    @Column(name = "visibility")
+    private String visibility;
+
     protected HostingRepositoryEntity() {}
 
     public HostingRepositoryEntity(HostingInstanceEntity instance, String remoteId)
@@ -71,13 +75,20 @@ public class HostingRepositoryEntity
         this.remoteId = checkText(remoteId, "remoteId");
     }
 
-    public void update(String fullPath, URI webUrl, URI httpCloneUrl, Optional<String> sshCloneUrl, Optional<String> defaultBranch)
+    public void update(String fullPath, URI webUrl, URI httpCloneUrl, Optional<String> sshCloneUrl, Optional<String> defaultBranch,
+            RepositoryVisibility visibility)
     {
         this.fullPath = checkText(fullPath, "fullPath");
         this.webUrl = requireNonNull(webUrl, "webUrl is null").toASCIIString();
         this.httpCloneUrl = requireNonNull(httpCloneUrl, "httpCloneUrl is null").toASCIIString();
         this.sshCloneUrl = requireNonNull(sshCloneUrl, "sshCloneUrl is null").orElse(null);
         this.defaultBranch = requireNonNull(defaultBranch, "defaultBranch is null").orElse(null);
+        this.visibility = visibility.name();
+    }
+
+    public RepositoryVisibility visibility()
+    {
+        return visibility == null ? RepositoryVisibility.UNKNOWN : RepositoryVisibility.valueOf(visibility);
     }
 
     public HostingRepository toDomain()

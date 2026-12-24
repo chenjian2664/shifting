@@ -246,7 +246,8 @@ public class TaskPublicationService
         checkState(selected.session().access().server().equals(route.server()) && selected.repository().fullPath().equals(route.baseRepository().fullName()),
                 "The publication repository changed");
         HostingTarget target = selected.target();
-        CreatedPullRequest created = integrations.of(target).writer().create(target, route.headRepository(), route.headBranch(), route.baseBranch(), title, body, true);
+        CreatedPullRequest created = integrations.of(target).writer().create(target, route.headRepository(), route.headBranch(), route.baseBranch(), title,
+                route.server().provider().withoutCommands(body), true);
         ownership.opened(task, created.number());
         return pushed + "Created draft pull request " + created.url() + ".";
     }
@@ -263,12 +264,14 @@ public class TaskPublicationService
     }
 
     /** Replaces only the linked PR's description, after checking the complete body the agent read. */
-    public Prepared updateDescription(TaskId id, TurnId turnId, Edit edit)
+    public Prepared updateDescription(TaskId id, TurnId turnId, Edit asked)
     {
         AgentTask task = requireTask(id, turnId);
         PullRequest linked = ownership.linkedPullRequest(task).orElseThrow(() -> new IllegalStateException("This task has no linked pull request to update"));
         String workspaceId = task.workspaceId().orElseThrow();
         WorkspaceHostingRead selected = descriptionRead(workspaceId);
+        // The same text is shown, sent and looked for afterwards.
+        Edit edit = new Edit(asked.expectedBody(), selected.session().access().server().provider().withoutCommands(asked.body()));
         PullRequestIdentity original = editableIdentity(selected, linked.number());
         String current = description(selected, linked.number());
         if (current.equals(edit.body())) {
@@ -385,7 +388,7 @@ public class TaskPublicationService
         return new Prepared(preview, () -> withLock(operations.get(id), () -> {
             Linked current = again(id, turnId, pr, false);
             try {
-                pullRequests.commentOnPullRequest(current.route(), body);
+                pullRequests.commentOnPullRequest(current.route(), plain(current.route(), body));
             }
             catch (RuntimeException failure) {
                 // A lost response may still have posted, so a blind retry could post the comment twice.
@@ -419,12 +422,13 @@ public class TaskPublicationService
         HostingTarget target = current.destination().target();
         try {
             if (current.item().isEmpty()) {
-                return "Created " + integrations.of(target).issues().create(target, current.title(), current.body()).url() + ".";
+                return "Created " + integrations.of(target).issues()
+                        .create(target, current.title(), target.access().server().provider().withoutCommands(current.body())).url() + ".";
             }
             WorkItem item = current.item().orElseThrow();
             // The new issue has no URL here until the issue cache reads it.
             String label = workItems.publish(current.workspaceId(), item.id(), new Publication(UnifiedWorkItem.Source.ISSUE, item.revision(),
-                            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty())).links().stream()
+                            Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()), target.access().server().provider()::withoutCommands).links().stream()
                     .filter(link -> link.kind() == GoalItemKind.ISSUE).map(GoalItemView::label).findFirst().orElse("an issue");
             return "Published the work item as " + label + " in " + target.repository().webUrl() + ".";
         }
@@ -605,6 +609,11 @@ public class TaskPublicationService
                 read.pr().open() && read.pr().own() ? OWN_PULL_REQUEST : threadAuthorization(id, turnId, said, answers));
     }
 
+    private static String plain(PullRequestRead route, String body)
+    {
+        return route.session().access().server().provider().withoutCommands(body);
+    }
+
     private String answerNow(TaskId id, TurnId turnId, PullRequestRead route, List<ThreadAnswer> answers)
     {
         requireTask(id, turnId);
@@ -612,7 +621,7 @@ public class TaskPublicationService
         for (ThreadAnswer answer : answers) {
             try {
                 if (answer.body().isPresent()) {
-                    pullRequests.replyToReviewComment(route, answer.commentId(), answer.body().orElseThrow());
+                    pullRequests.replyToReviewComment(route, answer.commentId(), plain(route, answer.body().orElseThrow()));
                     done.add("Replied on thread " + answer.commentId() + ".");
                 }
                 if (answer.resolve()) {
@@ -700,7 +709,8 @@ public class TaskPublicationService
         checkState(body.equals(edit.expectedBody()), "The PR description changed; read its complete current body before preparing another update");
         requireTask(id, turnId);
         try {
-            pullRequests.updateDescription(new PullRequestRead(selected.session(), selected.repository(), number, selected.login()), edit.body());
+            PullRequestRead route = new PullRequestRead(selected.session(), selected.repository(), number, selected.login());
+            pullRequests.updateDescription(route, edit.body());
         }
         catch (RuntimeException failure) {
             throw new IllegalStateException("Description update outcome unknown; read the current description before trying again", failure);

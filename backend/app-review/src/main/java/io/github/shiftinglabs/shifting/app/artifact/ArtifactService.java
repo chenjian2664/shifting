@@ -42,6 +42,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
+import io.github.shiftinglabs.shifting.app.agent.runtime.ClosedFiles;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.agent.runtime.StoppableTurn;
 import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
@@ -174,6 +175,7 @@ public class ArtifactService
     private final ArtifactStore store;
     private final ModelSettingsService models;
     private final LaneAgents agents;
+    private final ClosedFiles closedFiles;
     private final ArtifactCheckouts checkouts;
     private final ObjectMapper mapper;
     private final Clock clock;
@@ -181,12 +183,13 @@ public class ArtifactService
     // ponytail: one turn per workspace, held in memory; startup records any turn a restart cut short as failed.
     private final Map<String, Run> running = new ConcurrentHashMap<>();
 
-    ArtifactService(ArtifactStore store, ModelSettingsService models, LaneAgents agents, ArtifactCheckouts checkouts, ObjectMapper mapper, Clock clock,
-            @Qualifier(IO_EXECUTOR) ExecutorService executor)
+    ArtifactService(ArtifactStore store, ModelSettingsService models, LaneAgents agents, ClosedFiles closedFiles, ArtifactCheckouts checkouts, ObjectMapper mapper,
+            Clock clock, @Qualifier(IO_EXECUTOR) ExecutorService executor)
     {
         this.store = requireNonNull(store, "store is null");
         this.models = requireNonNull(models, "models is null");
         this.agents = requireNonNull(agents, "agents is null");
+        this.closedFiles = requireNonNull(closedFiles, "closedFiles is null");
         this.checkouts = requireNonNull(checkouts, "checkouts is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
@@ -557,7 +560,7 @@ public class ArtifactService
     private LaneAgents.Answer converse(Run run, Artifact artifact, AgentModelSetting model, Checkout checkout, Optional<DiscussionSession> resume, String prompt)
     {
         AgentLaneId lane = new AgentLaneId(model.configId());
-        SessionOptions.Builder options = SessionOptions.in(checkout.folder())
+        SessionOptions.Builder options = closedFiles.in(checkout.folder())
                 .model(model.model())
                 .instructions(INSTRUCTIONS)
                 .tool(ArtifactTools.offer(offer -> offer(run, artifact, offer)))

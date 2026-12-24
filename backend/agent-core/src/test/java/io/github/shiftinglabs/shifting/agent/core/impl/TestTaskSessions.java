@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -29,15 +30,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 final class TestTaskSessions
 {
     @Test
-    void noSessionMayReadTheKeyThatOpensEverySavedCredential()
+    void noSessionMayReadTheSavedCredentialsOrTheDatabase()
     {
+        List<Path> closed = ImmutableList.of(Path.of("/data/credentials.key"), Path.of("/data/shifting.db"));
         for (SessionAccess access : SessionAccess.values()) {
             AgentSessionContext context = new AgentSessionContext(Path.of("/work/task-1"), new AgentPermissionScope(AgentPermissionPolicy.AUTO, access, false),
                     (request, timeout) -> new CompletableFuture<>(), Optional.empty(), Optional.empty(), Optional.empty(), "", ImmutableList.of(), false, ImmutableList.of());
 
-            TaskSessions.SessionPlan plan = TaskSessions.plan(context, ImmutableMap.of(), Path.of("/data/credentials.key"));
+            TaskSessions.SessionPlan plan = TaskSessions.plan(context, ImmutableMap.of(), closed);
 
-            assertThat(plan.options().deniedReads()).as(access.name()).contains(Path.of("/data/credentials.key"));
+            assertThat(plan.options().deniedReads()).as(access.name()).containsAll(closed);
         }
     }
 }

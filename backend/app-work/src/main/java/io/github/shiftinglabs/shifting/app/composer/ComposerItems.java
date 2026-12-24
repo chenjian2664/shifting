@@ -18,7 +18,6 @@ import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.ActivityState;
-import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
@@ -178,13 +177,13 @@ public class ComposerItems
     /**
      * The message with what Shifting has stored for each item it picked, and each Jira ticket it links by address: title, link and
      * description. The agent cannot read Jira tickets or work items itself, and the user's message keeps only their labels. A message that
-     * names none, or only items no longer stored, is returned as it is. {@code reading} hears each linked ticket read from Jira now, by its
-     * step's item id, as a {@link #JIRA_READ} step that starts and then ends.
+     * names none, or only items no longer stored, is returned as it is.
+     *
+     * @param words the part of the message that may name items
+     * @param reading hears each linked ticket read from Jira now, by its step's item id, as a {@link #JIRA_READ} step that starts and then ends
      */
-    public String describe(String message, BiConsumer<String, AgentEventPayload.ToolActivity> reading)
+    public String describe(String message, String words, BiConsumer<String, AgentEventPayload.ToolActivity> reading)
     {
-        // Browser evidence and assistant notes cannot select another ticket or trigger a remote read.
-        String words = SentWords.shown(message);
         Set<String> refs = new LinkedHashSet<>(picked(words));
         refs.addAll(linkedTickets(words, reading));
         List<String> described = refs.stream().map(this::described).flatMap(Optional::stream).collect(toImmutableList());

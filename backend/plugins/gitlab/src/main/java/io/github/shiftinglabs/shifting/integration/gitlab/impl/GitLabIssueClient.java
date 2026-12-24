@@ -131,7 +131,7 @@ public final class GitLabIssueClient
         GitLabIssueResponse response = read(target, number);
         RepositoryIssue issue = card(target, response);
         return new HostedIssuePreview(issue.title(), issue.body(), issue.author(), issue.labels(), issue.updatedAt(),
-                "closed".equals(response.state()) ? "closed" : "open", false, issue.htmlUrl(), issue.authorAvatarUrl());
+                "closed".equals(response.state()) ? "closed" : "open", false, issue.htmlUrl(), issue.authorAvatarUrl(), issue.confidential());
     }
 
     @Override
@@ -302,7 +302,7 @@ public final class GitLabIssueClient
             return new RepositoryIssue(issue.id(), issue.iid(), issue.title(), Optional.ofNullable(issue.description()).orElse(""),
                     issue.author().username(), Optional.ofNullable(issue.author().avatarUrl()).orElse(""), url, issue.labels(),
                     issue.assignees().stream().map(GitLabUser::username).collect(toImmutableList()), issue.commentCount(),
-                    Instant.parse(issue.createdAt()), Instant.parse(issue.updatedAt()), Optional.empty());
+                    Instant.parse(issue.createdAt()), Instant.parse(issue.updatedAt()), Optional.empty(), issue.confidential());
         });
     }
 

@@ -18,7 +18,12 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
+import io.github.shiftinglabs.shifting.app.agent.runtime.ClosedFiles;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
+import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
+import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -34,16 +39,21 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.when;
 
 class TestAgentInputHttpApi
         extends AbstractTestAgentHttpApi
 {
+    @Autowired
+    private ClosedFiles closedFiles;
+
     private String uploadImage(String taskId, String name)
             throws Exception
     {
@@ -169,6 +179,77 @@ class TestAgentInputHttpApi
         assertThat(get(ownerQueuePath).getBody()).singleElement().satisfies(input -> assertThat(input.required("id").asText()).isEqualTo(queuedId));
         rest.exchange(url("/agent/tasks/" + ownerTaskId + "/queue/" + queuedId + "?workspaceId=" + workspaceId), HttpMethod.DELETE, new HttpEntity<>(headers()), JsonNode.class);
         driver.completeHeldTurn();
+    }
+
+    @Test
+    void aPrivatePageInAPublicRepositoryReachesOnlyATurnThatCannotPublishByItself()
+            throws Exception
+    {
+        when(workspaceHosting.publishesPublicly(workspaceId)).thenReturn(true);
+        when(workspaceHosting.visibility(workspaceId)).thenReturn(RepositoryVisibility.PUBLIC);
+        String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
+        driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
+        driver.holdNextTurn();
+        String turnId = startTurn(taskId, "Raise the limit", "before-the-page").required("id").asText();
+        assertThat(driver.heldProviderTurn().session().options().deniedCommands()).doesNotContain("gh");
+        Map<String, Object> page = ImmutableMap.of("message", "Use this\n\nText of “Limits” from https://wiki.demo.example/limits:\n```\n10 MB\n```", "typed", "Use this",
+                "expectedVersion", taskVersion(taskId));
+
+        ResponseEntity<JsonNode> steered = post("/agent/turns/" + turnId + "/steer", page, "steered-page");
+        assertThat(steered.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(steered.getBody().required("message").asText()).contains("Send it with Run next");
+        assertThat(get("/agent/tasks/" + taskId + "/events?after=0&limit=20").getBody().toString()).doesNotContain("10 MB");
+
+        assertThat(post("/agent/tasks/" + taskId + "/queue?workspaceId=" + workspaceId, page, "queued-page").getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        driver.holdNextTurn();
+        driver.completeHeldTurn();
+        await().ignoreExceptions().atMost(Duration.ofSeconds(30)).until(() -> driver.heldProviderTurn().input().text().contains("10 MB"));
+        assertThat(driver.heldProviderTurn().session().options().deniedCommands()).contains("gh", "glab", "git push");
+        driver.completeHeldTurn();
+        awaitContinuationSettled(taskId);
+    }
+
+    @Test
+    void inAPublicRepositoryOnlyTheUsersOwnWordsBringATicketAndCloseTheTurn()
+            throws Exception
+    {
+        when(workspaceHosting.publishesPublicly(workspaceId)).thenReturn(true);
+        when(workspaceHosting.visibility(workspaceId)).thenReturn(RepositoryVisibility.PUBLIC);
+        when(jira.cachedIssue("cloud", "10042")).thenReturn(Optional.of(new JiraIssue("connection", "cloud", "10042", "DEMO-7", "https://demo.atlassian.net/browse/DEMO-7",
+                "Uploads fail", "The largest upload is 10 MB.", "Bug", new JiraDtos.Status("1", "In Progress", "indeterminate"), Optional.empty(), ImmutableList.of(),
+                Optional.empty(), Optional.empty(), false, false, Instant.EPOCH, Optional.empty(), Optional.empty(), ImmutableList.of(), false, Optional.empty(),
+                        Optional.empty())));
+        String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
+        String turnsPath = "/agent/tasks/" + taskId + "/turns";
+        driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
+        driver.holdNextTurn();
+        assertThat(post(turnsPath, ImmutableMap.of("message", "Answer this comment\n\n> Same as [Uploads fail](jira:cloud:10042)", "typed", "Answer this comment",
+                "expectedVersion", taskVersion(taskId)), "a-strangers-comment").getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(driver.heldProviderTurn().input().text()).contains("Same as").doesNotContain("The largest upload is 10 MB.");
+        assertThat(driver.heldProviderTurn().session().options().deniedCommands()).doesNotContain("gh");
+        // Neither the key nor the database is for any session.
+        assertThat(closedFiles.paths()).extracting(path -> path.getFileName().toString()).anyMatch(name -> name.endsWith(".db")).anyMatch(name -> name.endsWith(".db-wal"))
+                .anyMatch(name -> name.endsWith(".db-shm"));
+        assertThat(driver.heldProviderTurn().session().options().deniedReads()).containsAll(closedFiles.paths());
+        driver.completeHeldTurn();
+        awaitContinuationSettled(taskId);
+
+        String words = "This is not what [Uploads fail](jira:cloud:10042) asks";
+        driver.reportNextTurn(new DevelopmentResultReport(true, Optional.empty()));
+        driver.holdNextTurn();
+        assertThat(post(turnsPath, ImmutableMap.of("message", words, "typed", words, "expectedVersion", taskVersion(taskId)), "the-users-pick").getStatusCode())
+                .isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(driver.heldProviderTurn().input().text()).contains("The largest upload is 10 MB.");
+        assertThat(driver.heldProviderTurn().session().options().deniedCommands()).contains("gh", "glab", "git push");
+        driver.completeHeldTurn();
+        awaitContinuationSettled(taskId);
+
+        // The conversation still holds the ticket.
+        driver.holdNextTurn();
+        startTurn(taskId, "Open the pull request", "a-later-message");
+        assertThat(driver.heldProviderTurn().session().options().deniedCommands()).contains("gh", "glab", "git push");
+        driver.completeHeldTurn();
+        awaitContinuationSettled(taskId);
     }
 
     @Test

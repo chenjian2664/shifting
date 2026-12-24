@@ -239,7 +239,7 @@ public class WorkspaceRelationships
         return requireReadable(workspaceId, destinationId);
     }
 
-    /** Agent conversations may read any other watched project; a link only adds guidance and the right to start work there. */
+    /** The other watched project itself. A link only adds guidance and the right to start work there; who may hear of a private one is asked elsewhere. */
     public Workspace requireReadable(String workspaceId, String destinationId)
     {
         Workspace destination = requireFeature(workspaces, integrations, destinationId, HostingCapabilities::forkWorkflows);

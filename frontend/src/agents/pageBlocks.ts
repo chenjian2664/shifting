@@ -148,6 +148,7 @@ export function pageDetail(page: PageBlock): string {
   if (page.kind === 'picture') return 'Picture';
   if (page.kind === 'upload') return page.size;
   if (page.kind === 'file') return `Page text · ${page.size} · in the task's folder`;
-  if (page.kind === 'note') return /^https?:\/\/\S+$/.test(page.text) ? host(page.text) : `${page.text.length.toLocaleString('en-US')} characters`;
+  // An address, or one word such as a ticket's key, says itself what the note is.
+  if (page.kind === 'note') return /^https?:\/\/\S+$/.test(page.text) ? host(page.text) : /^\S{1,40}$/.test(page.text) ? page.text : `${page.text.length.toLocaleString('en-US')} characters`;
   return `Page text · ${page.text.length.toLocaleString('en-US')} characters`;
 }

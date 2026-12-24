@@ -104,6 +104,10 @@ class TestSentWords
                 .endsWith("\n\nHome reads its cards one after another.\nLook at useMyWork first.\n\nUser comment:\nmake Home load faster");
         assertThat(briefed.words()).isEqualTo("make Home load faster");
         assertThat(SentWords.shown(briefed.text())).isEqualTo("make Home load faster");
+        assertThat(briefed.hasNotes()).isTrue();
+        // An edited message keeps them in a block after the words.
+        assertThat(typed("make it fast").followedBy("\n\nAdded here: “What Shifting added”.\n```\n" + briefed.text() + "\n```").hasNotes()).isTrue();
+        assertThat(typed("make Home load faster").hasNotes()).isFalse();
     }
 
     @Test

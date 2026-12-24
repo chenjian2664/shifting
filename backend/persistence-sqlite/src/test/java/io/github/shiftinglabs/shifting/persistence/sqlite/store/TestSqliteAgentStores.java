@@ -359,6 +359,22 @@ class TestSqliteAgentStores
     }
 
     @Test
+    void aTaskThatWasGivenSomethingPrivateKeepsThatMark()
+    {
+        Instant now = Instant.parse("2026-08-16T00:00:00Z");
+        AgentTask original = newTask(now);
+        taskStore.insert(original);
+        assertThat(taskStore.markedPrivate(original.id())).isFalse();
+
+        taskStore.markPrivate(original.id());
+        // The task's own next write neither fails nor takes the mark away.
+        taskStore.update(original.withMetrics(AgentMetrics.empty(), now.plusSeconds(1)));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(taskStore.markedPrivate(original.id())).isTrue();
+    }
+
+    @Test
     void roundTripsWorktreeMutationClaim()
     {
         Instant now = Instant.parse("2026-08-16T00:00:00Z");
@@ -1232,7 +1248,7 @@ class TestSqliteAgentStores
                 (worktree, query) -> "IDE unavailable in this storage test",
                 task -> "",
                 AgentTaskFixtures.toolCatalog().build(),
-                (task, turn, message) -> message,
+                (task, turn, message, _) -> message,
                 clock,
                 Duration.ofMinutes(5),
                 Runnable::run,
@@ -1242,7 +1258,7 @@ class TestSqliteAgentStores
                 ignored -> {},
                 task -> task,
                 ImmutableMap.of(),
-                Path.of("/data/credentials.key"));
+                ImmutableList.of(Path.of("/data/credentials.key")));
     }
 
     private static QueuedAgentInput queuedInput(TaskId taskId, long position, String idempotencyKey, Instant now)

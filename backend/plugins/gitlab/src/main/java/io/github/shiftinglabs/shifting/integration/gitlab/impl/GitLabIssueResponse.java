@@ -22,4 +22,4 @@ import java.util.List;
 record GitLabIssueResponse(Long id, Integer iid, @JsonProperty("project_id") Long projectId, String title, String description, String state,
         @JsonProperty("web_url") String webUrl, GitLabUser author, List<String> labels, List<GitLabUser> assignees,
         @JsonProperty("user_notes_count") Integer commentCount, @JsonProperty("created_at") String createdAt,
-        @JsonProperty("updated_at") String updatedAt, @JsonProperty("issue_type") String issueType) {}
+        @JsonProperty("updated_at") String updatedAt, @JsonProperty("issue_type") String issueType, boolean confidential) {}

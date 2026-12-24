@@ -162,7 +162,7 @@ public final class DefaultAgentTurnService
     private final UnaryOperator<AgentTask> idleWorktreePreparation;
     /** The backend's own environment, which locates the user's build caches and temporary folders. */
     private final Map<String, String> environment;
-    private final Path credentialKey;
+    private final List<Path> closedFiles;
     /**
      * Each turn from its launch until its terminal state is saved, with the log sequence of its first event. A provider
      * event for a turn missing here came too late, and counting a turn's tools reads back no further than its first event.
@@ -244,7 +244,7 @@ public final class DefaultAgentTurnService
             Consumer<TaskId> stopChildren,
             UnaryOperator<AgentTask> idleWorktreePreparation,
             Map<String, String> environment,
-            Path credentialKey)
+            List<Path> closedFiles)
     {
         this.taskStore = requireNonNull(taskStore, "taskStore is null");
         this.turnStore = requireNonNull(turnStore, "turnStore is null");
@@ -271,7 +271,7 @@ public final class DefaultAgentTurnService
         this.stopChildren = requireNonNull(stopChildren, "stopChildren is null");
         this.idleWorktreePreparation = requireNonNull(idleWorktreePreparation, "idleWorktreePreparation is null");
         this.environment = ImmutableMap.copyOf(environment);
-        this.credentialKey = requireNonNull(credentialKey, "credentialKey is null");
+        this.closedFiles = ImmutableList.copyOf(closedFiles);
         this.sessionPolicy = new AgentSessionPolicy(codeQueries, managedInstructions, taskTools, this.environment);
         this.eventRouter = new AgentTurnEventRouter(turnStore, eventService, eventCommitter, metricsService, runtimeRegistry, launchedTurns::containsKey, clock);
         this.retryWait = (delay, retry) -> CompletableFuture.delayedExecutor(delay.toMillis(), TimeUnit.MILLISECONDS, this.queueStarter).execute(retry);
@@ -840,7 +840,7 @@ public final class DefaultAgentTurnService
             SendTiming.mark("turn.user_message.published", taskId, turn.id());
             SendTiming.mark("turn.review_input.begin", taskId, turn.id());
             ReviewTurnInputResolver.Reference reference = reviewTurnInput.reference(task, turn);
-            String message = reviewTurnInput.prepare(task, turn, reference.append(acceptance.message()));
+            String message = reviewTurnInput.prepare(task, turn, reference.append(acceptance.message()), acceptance.words());
             checkText(message, "prepared review input");
             SendTiming.mark("turn.review_input.end", taskId, turn.id());
             if (turn.developmentOrigin().isEmpty() && developmentTurnEligible(task, turn)) {
@@ -853,7 +853,7 @@ public final class DefaultAgentTurnService
                 task = requireAcceptedLaunch(turn);
                 existing = runtimeRegistry.session(taskId);
             }
-            TaskSessions.SessionPlan plan = TaskSessions.plan(sessionContext(task, turn), environment, credentialKey);
+            TaskSessions.SessionPlan plan = TaskSessions.plan(sessionContext(task, turn), environment, closedFiles);
             Optional<TaskSessions.TaskSession> prepared = prepareExistingSession(task, turn, plan, existing);
             synchronized (runtimeRegistry.taskLock(taskId)) {
                 task = requireAcceptedLaunch(turn);
@@ -861,7 +861,8 @@ public final class DefaultAgentTurnService
                     task = taskStore.update(task.withDevelopmentContinuation(false, Instant.now(clock)));
                 }
                 launchAttempted = true;
-                launch = launchLocked(task, new TurnAcceptance(turn, acceptance.deliveryEventId(), message, acceptance.attachments(), reference), plan, prepared);
+                launch = launchLocked(task, new TurnAcceptance(turn, acceptance.deliveryEventId(), message, acceptance.words(), acceptance.attachments(), reference), plan,
+                        prepared);
             }
         }
         catch (RuntimeException failure) {
@@ -1140,6 +1141,7 @@ public final class DefaultAgentTurnService
     {
         List<AgentAttachmentReference> attachments = references(input.attachments());
         requireUserMessageFits(task.id(), input.message(), attachments);
+        reviewTurnInput.checkSteer(task, new SentWords(input.message(), typed));
         Instant acceptedAt = Instant.now(clock);
         BlobRef messageBlob = logStore.writeText(task.id(), input.message());
         InputDeliveryId deliveryId = InputDeliveryId.random();
@@ -1510,7 +1512,7 @@ public final class DefaultAgentTurnService
         SendTiming.mark("queue.persist.begin", task.id(), turnId);
         persistAcceptance(executionTask, turn, announcement, () -> queueStore.update(head.starting(turnId, messageEventId, acceptedAt)));
         SendTiming.mark("queue.persist.end", task.id(), turnId);
-        return new TurnAcceptance(turn, deliveryEventId, text, attachments);
+        return new TurnAcceptance(turn, deliveryEventId, new SentWords(text, head.typed()), attachments);
     }
 
     private QueuedAgentInput displayInput(QueuedAgentInput input)
@@ -1690,7 +1692,7 @@ public final class DefaultAgentTurnService
                 pendingUserMessage(messageEventId, turn.taskId(), turn.id(), messageBlob, settings.attachments(), AgentEventPayload.DeliveryKind.TURN,
                         message.typed(), acceptedAt), () -> {});
         SendTiming.mark("turn.persist.end", task.id(), turnId);
-        return new TurnAcceptance(turn, messageEventId, message.text(), attachments);
+        return new TurnAcceptance(turn, messageEventId, message, attachments);
     }
 
     /**
@@ -2452,7 +2454,7 @@ public final class DefaultAgentTurnService
         }
         AgentTurn turn = turnStore.require(turnId);
         AgentTurnSettings settings = turn.settings().orElseThrow();
-        TaskSessions.SessionPlan plan = TaskSessions.plan(sessionContext(taskStore.require(taskId), turn), environment, credentialKey);
+        TaskSessions.SessionPlan plan = TaskSessions.plan(sessionContext(taskStore.require(taskId), turn), environment, closedFiles);
         runtimeRegistry.closeSession(taskId);
         synchronized (runtimeRegistry.taskLock(taskId)) {
             if (!retryAllowed(taskId, turnId, Duration.ZERO)) {
@@ -2559,20 +2561,22 @@ public final class DefaultAgentTurnService
         };
     }
 
-    private record TurnAcceptance(AgentTurn turn, EventId deliveryEventId, String message, List<AgentAttachment> attachments, ReviewTurnInputResolver.Reference reference)
+    private record TurnAcceptance(AgentTurn turn, EventId deliveryEventId, String message, String words, List<AgentAttachment> attachments,
+            ReviewTurnInputResolver.Reference reference)
     {
         private TurnAcceptance
         {
             requireNonNull(turn, "turn is null");
             requireNonNull(deliveryEventId, "deliveryEventId is null");
             requireNonNull(message, "message is null");
+            requireNonNull(words, "words is null");
             attachments = ImmutableList.copyOf(attachments);
             requireNonNull(reference, "reference is null");
         }
 
-        private TurnAcceptance(AgentTurn turn, EventId deliveryEventId, String message, List<AgentAttachment> attachments)
+        private TurnAcceptance(AgentTurn turn, EventId deliveryEventId, SentWords message, List<AgentAttachment> attachments)
         {
-            this(turn, deliveryEventId, message, attachments, ReviewTurnInputResolver.Reference.NONE);
+            this(turn, deliveryEventId, message.text(), message.words(), attachments, ReviewTurnInputResolver.Reference.NONE);
         }
     }
 

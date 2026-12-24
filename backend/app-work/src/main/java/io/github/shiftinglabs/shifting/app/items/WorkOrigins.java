@@ -115,7 +115,7 @@ public class WorkOrigins
         Optional<WorkLink> item = issues.findByTaskId(id).map(start -> issue(task, start.source()))
                 .or(() -> tickets.findByTaskId(id).map(start -> ticket(task, start.source())))
                 .or(() -> workItems.findByIdentity(WorkLink.task(id)).filter(work -> carried(work, task))
-                        .map(work -> link(task, "WORK:" + work.id(), work.title(), Optional.empty())));
+                        .map(work -> link(task, WorkLink.work(work.id()), work.title(), Optional.empty())));
         return Stream.of(item, ownership.startedFrom(task), split(task)).flatMap(Optional::stream);
     }
 

@@ -84,6 +84,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -94,6 +95,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
@@ -432,6 +434,19 @@ class TestTaskPublicationService
         assertThat(prepared.execute().get()).contains("already has that description", "nothing was changed");
         verify(requests, times(1)).updateDescription(new PullRequestRead(selected.session(), selected.repository(), 11, selected.login()), replacement);
         verifyNoInteractions(writer);
+    }
+
+    @Test
+    void onGitLabTheTextThatIsSentIsTheOneItLooksFor()
+    {
+        HostingServer server = new HostingServer(HostingProvider.GITLAB, URI.create("https://gitlab.com"), URI.create("https://gitlab.com/api/v4"));
+        when(hosting.captureRead("workspace")).thenReturn(HostingTestFixture.route(server, "owner/repo", "token"));
+        Edit edit = new Edit(body, "/api/v1/items returns 404\n/merge");
+
+        Prepared prepared = service.updateDescription(id, turn.id(), edit);
+        assertThat(prepared.execute().get()).isEqualTo("Updated the description of PR #11.");
+        assertThat(body).isEqualTo(" /api/v1/items returns 404\n /merge");
+        assertThat(service.updateDescription(id, turn.id(), edit).execute().get()).contains("already has that description");
     }
 
     @Test
@@ -860,6 +875,19 @@ class TestTaskPublicationService
 
     @ParameterizedTest
     @EnumSource(HostingProvider.class)
+    void anAgentsIssueGivesTheProviderNoCommands(HostingProvider provider)
+    {
+        issueRoute(provider, "owner/repo");
+        when(issues.create(any(), any(), any())).thenAnswer(call -> issueAt(call.getArgument(0)));
+
+        service.createIssue(id, turn.id(), new IssueRequest(Optional.empty(), Optional.empty(), Optional.of("Lost null"), Optional.of("Steps\n/close")), Optional.empty())
+                .execute().get();
+
+        verify(issues).create(any(), eq("Lost null"), eq(provider == HostingProvider.GITLAB ? "Steps\n /close" : "Steps\n/close"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(HostingProvider.class)
     void createsAnIssueInAnotherRepositoryOnTheSameServer(HostingProvider provider)
     {
         WorkspaceHostingRead own = issueRoute(provider, "owner/repo");
@@ -882,14 +910,17 @@ class TestTaskPublicationService
         WorkItemView view = mock(WorkItemView.class, withSettings().mockMaker(MockMakers.INLINE));
         when(view.links()).thenReturn(ImmutableList.of(new GoalItemView(GoalItemKind.ISSUE, "group/project#9", "#9", "Lost null", GoalItemState.UNKNOWN,
                 "Evidence unavailable", false, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty())));
-        when(workItems.publish(eq("workspace"), eq("item"), any())).thenReturn(view);
+        when(workItems.publish(eq("workspace"), eq("item"), any(), any())).thenReturn(view);
         IssueRequest request = new IssueRequest(Optional.of("item"), Optional.empty(), Optional.empty(), Optional.empty());
 
         Prepared prepared = service.createIssue(id, turn.id(), request, Optional.empty());
 
         assertThat(prepared.description()).isEqualTo("Publish a local work item as an issue in https://gitlab.com/group/project as contributor:\n\nLost null\n\nSteps");
         assertThat(prepared.execute().get()).isEqualTo("Published the work item as #9 in https://gitlab.com/group/project.");
-        verify(workItems).publish("workspace", "item", new Publication(UnifiedWorkItem.Source.ISSUE, 4, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()));
+        ArgumentCaptor<UnaryOperator<String>> sent = ArgumentCaptor.captor();
+        verify(workItems).publish(eq("workspace"), eq("item"),
+                eq(new Publication(UnifiedWorkItem.Source.ISSUE, 4, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty())), sent.capture());
+        assertThat(sent.getValue().apply("Steps\n/close")).isEqualTo("Steps\n /close");
         verifyNoInteractions(issues);
     }
 
@@ -910,7 +941,7 @@ class TestTaskPublicationService
         when(turns.findActive(id)).thenReturn(Optional.of(turn.requestCancellation(Instant.EPOCH)));
         assertThatThrownBy(() -> stopped.execute().get()).hasMessageContaining("turn ended or was stopped");
         verifyNoInteractions(issues);
-        verify(workItems, never()).publish(any(), any(), any());
+        verify(workItems, never()).publish(any(), any(), any(), any());
     }
 
     @Test

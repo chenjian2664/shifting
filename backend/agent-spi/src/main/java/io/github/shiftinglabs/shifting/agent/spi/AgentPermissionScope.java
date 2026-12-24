@@ -52,7 +52,7 @@ public record AgentPermissionScope(
         boolean readOnlySubagents, List<Path> writableRoots, List<String> unsandboxedCommands, List<String> unixSockets, String standingInstructions,
         List<String> reviewerContext, List<String> reviewerRules, boolean reviewSandboxedCommands, boolean approveEveryEdit)
 {
-    private static final List<String> LOGIN_FILES = ImmutableList.of("~/.config/gh", "~/.git-credentials", "~/.netrc", "~/.ssh");
+    private static final List<String> LOGIN_FILES = ImmutableList.of("~/.config/gh", "~/.config/git/credentials", "~/.git-credentials", "~/.netrc", "~/.ssh");
     /** Remote writes and credential commands an attended review refuses outright while it reads the network. */
     private static final List<String> REVIEW_REMOTE_WRITES = ImmutableList.of(
             "git push", "git send-email", "git request-pull", "git credential", "gh auth", "gh release", "gh secret", "gh ssh-key", "gh gpg-key",
@@ -89,6 +89,12 @@ public record AgentPermissionScope(
         reviewerRules = ImmutableList.copyOf(reviewerRules);
     }
 
+    /** Whether the task holds something private while its repository is public: Shifting publishes for it, and every command is checked. */
+    public boolean holdsPrivate()
+    {
+        return publicationProtected && reviewSandboxedCommands;
+    }
+
     /** Attended development may use Git and GitHub commands under the shared authorization rules. */
     public boolean githubCommands()
     {
@@ -115,6 +121,9 @@ public record AgentPermissionScope(
         }
         else if (!githubCommands()) {
             denied.add("git credential", "git push", "gh");
+            if (holdsPrivate()) {
+                denied.add("glab");
+            }
         }
         if (review) {
             denied.addAll(REVIEW_HISTORY_WRITES);
@@ -133,8 +142,14 @@ public record AgentPermissionScope(
         if (!remoteReads()) {
             denied.addAll(LOGIN_FILES);
             Optional.ofNullable(environment.get("XDG_CONFIG_HOME")).filter(value -> !value.isBlank())
-                    .map(value -> Path.of(value).resolve("gh").toString()).ifPresent(denied::add);
+                    .ifPresent(value -> denied.add(Path.of(value).resolve("gh").toString(), Path.of(value).resolve("git/credentials").toString()));
             Optional.ofNullable(environment.get("GH_CONFIG_DIR")).filter(value -> !value.isBlank()).ifPresent(denied::add);
+        }
+        if (holdsPrivate()) {
+            denied.add("~/.config/glab-cli", "~/Library/Application Support/glab-cli");
+            Optional.ofNullable(environment.get("XDG_CONFIG_HOME")).filter(value -> !value.isBlank())
+                    .map(value -> Path.of(value).resolve("glab-cli").toString()).ifPresent(denied::add);
+            Optional.ofNullable(environment.get("GLAB_CONFIG_DIR")).filter(value -> !value.isBlank()).ifPresent(denied::add);
         }
         return denied.build();
     }

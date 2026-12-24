@@ -105,7 +105,7 @@ final class CompanionIntegrationFixture
         HostingAccounts accounts = mock(HostingAccounts.class);
         HostingRepositories repositories = mock(HostingRepositories.class);
         RemoteHostingRepository remoteRepository = new RemoteHostingRepository("101", REPOSITORY, URI.create("https://github.com/" + REPOSITORY),
-                URI.create(URL), Optional.empty(), Optional.of("main"));
+                URI.create(URL), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC);
         when(accounts.verify(any())).thenReturn(new RemoteHostingAccount("viewer", "viewer"));
         when(repositories.findByPath(any(), anyString())).thenReturn(remoteRepository);
         when(repositories.findById(any(), anyString())).thenReturn(remoteRepository);

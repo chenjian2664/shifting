@@ -68,6 +68,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -88,6 +89,12 @@ import static java.util.Objects.requireNonNull;
 public final class TaskToolCatalog
 {
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final String PRIVATE_INSTRUCTION = """
+            This task holds something private, such as a ticket, page, message, local work item or private repository, and its own
+            repository is public. Keep all of it out of commits, branch names, pull requests, issues and comments: names, links,
+            numbers and quotes too. Say there what the change does in your own words, and use made-up values in examples.
+            Later tasks read repository memory, so this task cannot save to it.
+            """;
     private static final String NO_ARGUMENTS = json(ToolSchemas.object(ImmutableMap.of()));
     private static final String ISSUE_CONTEXT_DESCRIPTION = "Read this task's local source context: its accepted issue or ticket snapshot with cached observations, "
             + "and the Epic, its work list and this task's work item when the task is Epic work; missing or stale context is marked. Read-only; no remote fetch";
@@ -346,6 +353,7 @@ public final class TaskToolCatalog
     private final BridgeResolver<DevelopmentResultBridge> developments;
     private final DraftPullRequestPublisher draftPullRequests;
     private final Function<AgentTask, List<McpServer>> mcpServers;
+    private final Predicate<AgentTask> privateGiven;
 
     @Builder
     private TaskToolCatalog(BridgeResolver<ReviewBridge> reviews, BridgeResolver<IssueContextBridge> issueContexts,
@@ -355,7 +363,8 @@ public final class TaskToolCatalog
             BridgeResolver<RelatedWorkspaceBridge> relatedWork, BridgeResolver<TaskPullRequestReplacementBridge> pullRequestReplacements,
             BridgeResolver<TaskJiraBridge> taskJira, BridgeResolver<TaskMailBridge> taskMail, BridgeResolver<TaskPublicationBridge> taskPublications,
             BridgeResolver<TaskPullRequestEditBridge> pullRequestEdits,
-            BridgeResolver<DevelopmentResultBridge> developments, DraftPullRequestPublisher draftPullRequests, Function<AgentTask, List<McpServer>> mcpServers)
+            BridgeResolver<DevelopmentResultBridge> developments, DraftPullRequestPublisher draftPullRequests, Function<AgentTask, List<McpServer>> mcpServers,
+            Predicate<AgentTask> privateGiven)
     {
         this.reviews = requireNonNull(reviews, "reviews is null");
         this.issueContexts = requireNonNull(issueContexts, "issueContexts is null");
@@ -374,6 +383,7 @@ public final class TaskToolCatalog
         this.pullRequestEdits = requireNonNull(pullRequestEdits, "pullRequestEdits is null");
         this.developments = requireNonNull(developments, "developments is null");
         this.mcpServers = requireNonNull(mcpServers, "mcpServers is null");
+        this.privateGiven = requireNonNull(privateGiven, "privateGiven is null");
         this.draftPullRequests = requireNonNull(draftPullRequests, "draftPullRequests is null");
     }
 
@@ -393,6 +403,12 @@ public final class TaskToolCatalog
     public boolean issueBound(String taskId)
     {
         return issueContexts.resolve(taskId).isPresent();
+    }
+
+    /** Whether this task holds something private while its repository is public. Asked for each turn before it starts. */
+    public boolean privateGiven(AgentTask task)
+    {
+        return privateGiven.test(task);
     }
 
     public SessionTools forSession(AgentTask task, AgentPermissionScope scope, AgentApprovalHandler approvals)
@@ -449,7 +465,8 @@ public final class TaskToolCatalog
         });
         boolean ciRepair = scope.policy() == AgentPermissionPolicy.CI_AUTOFIX;
         // Only a turn that may read remotes, or whose publication Shifting owns, needs its pull request's CI; checking costs a lookup.
-        Optional<PullRequestCiBridge> ci = ciRepair || scope.githubCommands() || scope.publicationProtected() ? pullRequestChecks.resolve(taskId) : Optional.empty();
+        Optional<PullRequestCiBridge> ci = ciRepair || scope.githubCommands() || scope.publicationProtected() && !scope.review()
+                ? pullRequestChecks.resolve(taskId) : Optional.empty();
         ci.ifPresent(bridge -> {
             tools.add(pullRequestCiTool(taskId));
             tools.add(rawLogTool(taskId));
@@ -472,8 +489,14 @@ public final class TaskToolCatalog
         if (memories.resolve(taskId).isPresent()) {
             // Any agent may read; saving stays with the main agent, which answers for what the task leaves behind.
             tools.add(memoryTool(taskId, MemoryBridge.TOOL_NAME, MemoryBridge.DESCRIPTION, MEMORY_SCHEMA, MEMORY_READS).forSubagents());
-            tools.add(memoryTool(taskId, MemoryBridge.SAVE_TOOL_NAME, MemoryBridge.SAVE_DESCRIPTION, MEMORY_SAVE_SCHEMA, MEMORY_SAVES));
+            // Every later task of the repository reads what is saved here.
+            if (!scope.holdsPrivate()) {
+                tools.add(memoryTool(taskId, MemoryBridge.SAVE_TOOL_NAME, MemoryBridge.SAVE_DESCRIPTION, MEMORY_SAVE_SCHEMA, MEMORY_SAVES));
+            }
             instructions.add(MemoryBridge.INSTRUCTION);
+        }
+        if (scope.holdsPrivate() && !scope.review()) {
+            instructions.add(PRIVATE_INSTRUCTION);
         }
         // A review stays within the code under review.
         if (!scope.review()) {

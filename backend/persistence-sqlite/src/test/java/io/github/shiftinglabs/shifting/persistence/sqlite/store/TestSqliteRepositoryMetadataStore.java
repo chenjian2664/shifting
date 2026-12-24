@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepositoryPickerUser;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.RepositoryMetadataJpaRepository;
 import jakarta.persistence.EntityManager;
@@ -126,7 +127,7 @@ class TestSqliteRepositoryMetadataStore
     private long repository(HostingInstance instance, String remoteId, String path)
     {
         return identities.upsertRepository(instance.id(), new RemoteHostingRepository(remoteId, path, URI.create(instance.webBaseUrl() + "/" + path),
-                URI.create(instance.webBaseUrl() + "/" + path + ".git"), Optional.empty(), Optional.of("main"))).id();
+                URI.create(instance.webBaseUrl() + "/" + path + ".git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC)).id();
     }
 
     @Test

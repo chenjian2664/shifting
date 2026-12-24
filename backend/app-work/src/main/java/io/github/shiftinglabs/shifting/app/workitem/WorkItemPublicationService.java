@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.UnaryOperator;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.requireWorkspace;
@@ -61,6 +62,16 @@ public class WorkItemPublicationService
 
     public WorkItemView publish(String workspaceId, String id, Publication request)
     {
+        return publish(workspaceId, id, request, text -> text);
+    }
+
+    /**
+     * As {@link #publish(String, String, Publication)}, for a text that an agent wrote.
+     *
+     * @param sent what becomes of the text on its way out
+     */
+    public WorkItemView publish(String workspaceId, String id, Publication request, UnaryOperator<String> sent)
+    {
         Workspace workspace = requireWorkspace(workspaces, workspaceId);
         WorkItem item = requirePublishable(workspaceId, id, request.source());
         if (request.source() == UnifiedWorkItem.Source.JIRA) {
@@ -74,7 +85,7 @@ public class WorkItemPublicationService
         try {
             source = request.source() == UnifiedWorkItem.Source.ISSUE
                     ? GoalReferenceReader.issueLink(issues.create(workspaceId,
-                            item.title(), item.acceptanceCriteria()), clock.instant())
+                            item.title(), sent.apply(item.acceptanceCriteria())), clock.instant())
                     : GoalReferenceReader.jiraLink(jira.publishWorkItem(request.connectionId().orElseThrow(), request.cloudId().orElseThrow(), request.project().orElseThrow(),
                             request.issueTypeId().orElseThrow(), item.title(), item.acceptanceCriteria()), clock.instant());
         }

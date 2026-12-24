@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.AgentTaskEntity;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -38,6 +39,12 @@ public interface AgentTaskJpaRepository
 
     @Query("SELECT task.id FROM AgentTaskEntity task WHERE task.workspaceId = :workspaceId AND task.interactive = true AND task.generatedBranch = :branch")
     Set<String> findIdsByGeneratedBranch(@Param("workspaceId") String workspaceId, @Param("branch") String branch);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("UPDATE AgentTaskEntity task SET task.holdsPrivate = true WHERE task.id = :id")
+    void markPrivate(@Param("id") String id);
+
+    boolean existsByIdAndHoldsPrivateTrue(String id);
 
     List<AgentTaskEntity> findByStateNotInOrderByCreatedAtAsc(Collection<TaskState> states);
 

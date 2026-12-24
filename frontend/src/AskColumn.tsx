@@ -424,12 +424,15 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
       const issueId = ticket?.issueId;
       const question = original ?? items.slice(0, index).findLast(each => each.kind === 'USER');
       const pull = Object.values(item.targets).find(target => target.kind === 'PULL' && target.repo !== null && target.number !== null);
-      const page = question?.ask?.pages[0]?.url;
       const typed = question?.typed;
-      // The answer and the address go beside the question as chips: only what the user typed in it is their own words.
+      // The answer goes beside the question as a chip, with every page and ticket the conversation was about so far, since it may hold
+      // something of each. Only what the user typed in the question is their own words.
+      const asks = items.slice(0, index).flatMap(each => each.kind === 'USER' && each.ask ? [each.ask] : []);
+      const about = [...new Set(asks.flatMap(ask => ask.pages.map(page => page.url)))].map(url => noteBlock('The page I asked about', url));
+      const tickets = [...new Set(asks.flatMap(ask => ask.jira?.key ?? []))].map(key => noteBlock('The ticket I asked about', key));
       const draft = [typed == null ? question?.text : question?.text.slice(typed.from, typed.to),
         typed == null || question === undefined ? null : noteBlock('What I asked', question.text),
-        noteBlock('What Ask answered', item.text), page === undefined ? null : noteBlock('The page I asked about', page)].filter(Boolean).join('\n\n');
+        noteBlock('What Ask answered', item.text), ...about, ...tickets].filter(Boolean).join('\n\n');
       return <div key={item.id} className="ask-answer">
         <div className="ask-who"><Sparkle size={14} aria-hidden="true" />Assistant</div>
         {item.read && <span className="ask-read"><Check size={12} aria-hidden="true" />{item.read}</span>}

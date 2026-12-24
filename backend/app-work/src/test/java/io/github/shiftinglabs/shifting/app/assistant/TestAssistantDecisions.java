@@ -67,6 +67,8 @@ import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.DelegatedPickStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
 
 import java.time.Clock;
@@ -99,7 +101,9 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -436,6 +440,23 @@ class TestAssistantDecisions
         verify(textOnly).answer(any(), any(), any(), prompt.capture(), eq(AssistantDecisions.QUESTION_INSTRUCTIONS), any(), any());
         assertThat(prompt.getValue()).contains("- Make the failing check pass.", "Rebase onto main now?", "- Rebase now").doesNotContain("Decided for the user");
         verify(turnService, never()).answerForUser(any(), anyLong(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Open DEMO-9, false", "Open #41, false", "Open owner/service, false", "Open owner/service#4, false", "Open work:3f2a9c1e, false",
+            "Open PR, true", "Open it, true", "Open a pull request, true"})
+    void leavesItToTheUserToBringSomethingPrivateIntoAPublicRepository(String answer, boolean read)
+    {
+        when(turn.developmentResult()).thenReturn(Optional.of(new DevelopmentResultReport(false, Optional.empty(), ImmutableList.of(),
+                Optional.of(new DevelopmentQuestion("Go on?", ImmutableList.of(answer, "Go on without it"))))));
+
+        decisions.finished(new DevelopmentTurnCompletion(task, turn, true, Optional.empty()));
+
+        // The alert of a question that is the user's alone is not held either.
+        verify(notices, times(read ? 1 : 0)).holdQuestion(TURN);
+        if (!read) {
+            verifyNoInteractions(notices, textOnly);
+        }
     }
 
     @Test

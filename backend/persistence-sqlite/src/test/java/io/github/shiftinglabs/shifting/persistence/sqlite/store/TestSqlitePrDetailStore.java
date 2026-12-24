@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.PullRequestEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingRepositoryJpaRepository;
@@ -121,7 +122,7 @@ class TestSqlitePrDetailStore
         String path = PULL_REQUEST.repoFullName();
         HostingInstance instance = identities.upsertInstance(server);
         HostingRepository repository = identities.upsertRepository(instance.id(), new RemoteHostingRepository("1", path, server.webBaseUrl().resolve("/" + path),
-                server.webBaseUrl().resolve("/" + path + ".git"), Optional.empty(), Optional.of("main")));
+                server.webBaseUrl().resolve("/" + path + ".git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
         PullRequestEntity pullRequest = new PullRequestEntity();
         pullRequest.setHostingRepository(repositories.getReferenceById(repository.id()));
         pullRequest.setRepo(path);

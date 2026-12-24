@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.persistence.sqlite.credential.SqliteHostingCredentialStore;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.HostingRepositoryEntity;
@@ -362,7 +363,7 @@ class TestSqliteWorkspaceHostingBinding
     private HostingRepository repository(HostingInstance instance, String remoteId, String path)
     {
         return identities.upsertRepository(instance.id(), new RemoteHostingRepository(remoteId, path, URI.create(instance.webBaseUrl() + "/" + path),
-                URI.create(instance.webBaseUrl() + "/" + path + ".git"), Optional.empty(), Optional.of("main")));
+                URI.create(instance.webBaseUrl() + "/" + path + ".git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
     }
 
     private Workspace create(Workspace workspace)

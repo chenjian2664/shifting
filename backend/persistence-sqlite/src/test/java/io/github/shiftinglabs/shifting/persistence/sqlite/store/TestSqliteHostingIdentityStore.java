@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.HostingVersion;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingAccountJpaRepository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingRepositoryJpaRepository;
 import jakarta.persistence.EntityManager;
@@ -117,6 +118,26 @@ class TestSqliteHostingIdentityStore
     }
 
     @Test
+    void keepsWhoCanReadARepositoryAsItsHostLastSaid()
+    {
+        HostingInstance instance = gitlab("https://gitlab.com");
+        long id = repository(instance, "99", "group/project").id();
+        assertThat(store.visibility(id)).isEqualTo(RepositoryVisibility.PUBLIC);
+
+        store.upsertRepository(instance.id(), new RemoteHostingRepository("99", "group/project", URI.create("https://gitlab.com/group/project"),
+                URI.create("https://gitlab.com/group/project.git"), Optional.empty(), Optional.empty(), RepositoryVisibility.PRIVATE));
+        entityManager.flush();
+        entityManager.clear();
+        assertThat(store.visibility(id)).isEqualTo(RepositoryVisibility.PRIVATE);
+
+        // A repository stored before Shifting asked for it.
+        entityManager.createNativeQuery("UPDATE hosting_repositories SET visibility = NULL").executeUpdate();
+        entityManager.clear();
+        assertThat(store.visibility(id)).isEqualTo(RepositoryVisibility.UNKNOWN);
+        assertThat(store.visibility(id + 1)).isEqualTo(RepositoryVisibility.UNKNOWN);
+    }
+
+    @Test
     void remoteIdLookupFindsTheRepositoryOnlyOnItsOwnServer()
     {
         HostingRepository first = repository(gitlab("https://git.example.com"), "99", "group/project");
@@ -175,13 +196,15 @@ class TestSqliteHostingIdentityStore
         assertThatIllegalArgumentException().isThrownBy(() -> store.upsertAccount(999, new RemoteHostingAccount("17", "alice")));
         assertThatIllegalArgumentException().isThrownBy(() -> store.findInstance(0));
         assertThatIllegalArgumentException().isThrownBy(() -> store.upsertRepository(999, new RemoteHostingRepository("100", "Group/Project",
-                URI.create("https://git.example.com/Group/Project"), URI.create("https://git.example.com/Group/Project.git"), Optional.empty(), Optional.empty())));
+                URI.create("https://git.example.com/Group/Project"), URI.create("https://git.example.com/Group/Project.git"), Optional.empty(), Optional.empty(),
+                        RepositoryVisibility.PUBLIC)));
         HostingInstance instance = gitlab("https://git.example.com/gitlab");
         assertThatIllegalArgumentException().isThrownBy(() -> store.upsertRepository(instance.id(), new RemoteHostingRepository("100", "Group/Project",
-                URI.create("https://git.example.com/gitlab/Group/Project"), URI.create("https://other.example.com/Group/Project.git"), Optional.empty(), Optional.empty())));
+                URI.create("https://git.example.com/gitlab/Group/Project"), URI.create("https://other.example.com/Group/Project.git"), Optional.empty(), Optional.empty(),
+                        RepositoryVisibility.PUBLIC)));
         assertThatIllegalArgumentException().isThrownBy(() -> store.upsertRepository(instance.id(), new RemoteHostingRepository("100", "Group/Project",
                 URI.create("https://git.example.com/gitlab-other/Group/Project"), URI.create("https://git.example.com/gitlab/Group/Project.git"),
-                Optional.empty(), Optional.empty())));
+                Optional.empty(), Optional.empty(), RepositoryVisibility.PUBLIC)));
         assertThat(repositories.count()).isZero();
         assertThat(accounts.count()).isZero();
     }
@@ -194,6 +217,6 @@ class TestSqliteHostingIdentityStore
     private HostingRepository repository(HostingInstance instance, String remoteId, String path)
     {
         return store.upsertRepository(instance.id(), new RemoteHostingRepository(remoteId, path, URI.create(instance.webBaseUrl() + "/" + path),
-                URI.create(instance.webBaseUrl() + "/" + path + ".git"), Optional.of("git@git.example.com:" + path + ".git"), Optional.empty()));
+                URI.create(instance.webBaseUrl() + "/" + path + ".git"), Optional.of("git@git.example.com:" + path + ".git"), Optional.empty(), RepositoryVisibility.PUBLIC));
     }
 }

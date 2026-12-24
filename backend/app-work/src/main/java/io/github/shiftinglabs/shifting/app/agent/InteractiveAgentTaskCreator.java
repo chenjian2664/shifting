@@ -212,7 +212,8 @@ public final class InteractiveAgentTaskCreator
                 String commit = head.output().strip();
                 try {
                     String branch = initialBranch(workspace, new ProvisionWorktreeCommand(taskId, workspaceId, repository, commit,
-                            TaskBranches.generate(taskId, login, message)));
+                            // Everyone sees the branch of a public repository, and the message may hold what others wrote elsewhere.
+                            TaskBranches.generate(taskId, login, hosting.publishesPublicly(workspaceId) ? "task" : message)));
                     CreateInteractiveAgentTaskCommand command = new CreateInteractiveAgentTaskCommand(
                             taskId,
                             workspace.workspaceId(),

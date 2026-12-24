@@ -37,9 +37,11 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
@@ -62,6 +64,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static java.time.Instant.EPOCH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -103,7 +106,9 @@ class TestTaskJiraBridgeResolver
     private final JiraContextReader reader = mock(JiraContextReader.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final TaskTurnWords words = new TaskTurnWords(turns, logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
-    private final TaskJiraBridgeResolver resolver = new TaskJiraBridgeResolver(provider, turns, sources, jira, connections, reader, words, mapper);
+    private final PrivateItems privateItems = mock(PrivateItems.class);
+    private final TaskJiraBridgeResolver resolver = new TaskJiraBridgeResolver(provider, turns, sources, jira, connections, reader, words, provider(privateItems),
+            mapper);
 
     @BeforeEach
     void setUp()
@@ -169,6 +174,16 @@ class TestTaskJiraBridgeResolver
         verify(publications, times(3)).requireTask(id, turn.id());
         verify(jira, never()).transition(any(), any(), any(), any(), any(), any(), any());
         verifyNoInteractions(reader);
+    }
+
+    @Test
+    void aTicketThatOnlyOthersNamedStaysClosedInAPublicRepository()
+    {
+        when(sources.findByTaskId(id.toString())).thenReturn(Optional.empty());
+        when(jira.refreshIssueByKey("connection", "cloud", "DEMO-7")).thenReturn(detail(WORKING).issue());
+        when(privateItems.refusal(task, "DEMO-7", ImmutableList.of("DEMO-7", "jira:cloud:1001", WorkLink.jira("cloud", "1001")))).thenReturn(Optional.of("DEMO-7 is private"));
+
+        assertThatThrownBy(() -> named().ticket().apply("DEMO-7")).hasMessage("DEMO-7 is private");
     }
 
     @Test

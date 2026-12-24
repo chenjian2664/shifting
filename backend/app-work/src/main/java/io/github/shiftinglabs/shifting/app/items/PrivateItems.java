@@ -1,0 +1,443 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.items;
+
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
+import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
+import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
+import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
+import io.github.shiftinglabs.shifting.app.memory.MemoryAccess;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Related;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
+import io.github.shiftinglabs.shifting.core.domain.TaskPullRequestLink;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
+import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
+import io.github.shiftinglabs.shifting.core.review.AgentReview;
+import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
+import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
+import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
+import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
+import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
+import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
+import org.springframework.stereotype.Component;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.Position.DOWNSTREAM;
+import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
+import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
+import static java.util.Objects.requireNonNull;
+
+/**
+ * What may reach a task whose repository is public. A ticket, a page, a message, a local work item or a private repository gets there only when
+ * the user named it or the work came from it; a name in anybody else's text brings nothing. The turn that gets one starts without the host's
+ * command line and without push, so a turn that started without one gets none and leaves it for the user's next message.
+ */
+@Component
+public class PrivateItems
+        implements MemoryAccess
+{
+    private static final Pattern PAGES = Pattern.compile("(?m)^(?:Text|Picture) of “");
+    // A title holds no closing quote, so the last one in the line ends it, whatever the page is called.
+    private static final Pattern PAGE = Pattern.compile("(?m)^(?:Text|Picture) of “.*” from (\\S+?)[,.:]?(?=\\s|$)");
+    private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
+    // What everyone sees of a public repository. Its settings, security advisories and draft releases are not among it, and a GitLab issue may be
+    // confidential. Each folder matches in one way only: other people write what stands here, and a turn waits for the answer.
+    private static final Pattern REPOSITORY_PAGE = Pattern.compile("/(\\w[\\w.-]*+(?:/(?=[.-]*+\\w)[\\w.-]++)+?)/?"
+            + "(?:/(?:issues|pulls?|discussions|wiki|labels|milestones?|blob|blame|tree|commits?|compare|branches|tags|releases/tag|actions)\\b.*"
+            + "|/-/(?:merge_requests|blob|blame|tree|commits?|compare|branches|tags|releases)\\b.*|[?#].*)?");
+
+    private final AgentTaskStore tasks;
+    private final AgentReviewStore reviews;
+    private final AgentApprovalStore approvals;
+    private final TaskRequests requests;
+    private final WorkOrigins origins;
+    private final WorkItemStore workItems;
+    private final RelatedWorkspaceWork splits;
+    private final TaskPullRequestOwnership ownership;
+    private final TaskPullRequestLinkStore linked;
+    private final WorkspaceStore workspaces;
+    private final WorkspaceRelationships relationships;
+    private final WorkspaceHostingService hosting;
+    private final HostingIdentityStore identities;
+    private final RepositoryIssueStore issues;
+    private final JiraConnections connections;
+    private final JiraClient jira;
+    /** Tasks whose latest turn started with something private, so it cannot publish by itself. */
+    private final Set<TaskId> guarded = ConcurrentHashMap.newKeySet();
+
+    public PrivateItems(AgentTaskStore tasks, AgentReviewStore reviews, AgentApprovalStore approvals, TaskRequests requests, WorkOrigins origins, WorkItemStore workItems,
+            RelatedWorkspaceWork splits, TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkspaceStore workspaces, WorkspaceRelationships relationships,
+            WorkspaceHostingService hosting, HostingIdentityStore identities, RepositoryIssueStore issues, JiraConnections connections, JiraClient jira)
+    {
+        this.tasks = requireNonNull(tasks, "tasks is null");
+        this.reviews = requireNonNull(reviews, "reviews is null");
+        this.approvals = requireNonNull(approvals, "approvals is null");
+        this.requests = requireNonNull(requests, "requests is null");
+        this.origins = requireNonNull(origins, "origins is null");
+        this.workItems = requireNonNull(workItems, "workItems is null");
+        this.splits = requireNonNull(splits, "splits is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
+        this.linked = requireNonNull(linked, "linked is null");
+        this.workspaces = requireNonNull(workspaces, "workspaces is null");
+        this.relationships = requireNonNull(relationships, "relationships is null");
+        this.hosting = requireNonNull(hosting, "hosting is null");
+        this.identities = requireNonNull(identities, "identities is null");
+        this.issues = requireNonNull(issues, "issues is null");
+        this.connections = requireNonNull(connections, "connections is null");
+        this.jira = requireNonNull(jira, "jira is null");
+    }
+
+    /** Whether anyone can read what this task publishes. */
+    public boolean publicTask(AgentTask task)
+    {
+        return task.workspaceId().filter(hosting::publishesPublicly).isPresent();
+    }
+
+    /** Whether the task holds something private while its repository is public. Asked at each turn's start, which decides what that turn may do. */
+    public boolean given(AgentTask task)
+    {
+        boolean given = holds(task);
+        if (given) {
+            // What the conversation was told stays in it, also once a sign-in ends or the thing it came from is deleted.
+            tasks.markPrivate(task.id());
+            guarded.add(task.id());
+        }
+        else {
+            guarded.remove(task.id());
+        }
+        return given;
+    }
+
+    /** Whether what was brought may be given to the running turn. */
+    public boolean closed(AgentTask task)
+    {
+        return !publicTask(task) || guarded.contains(task.id());
+    }
+
+    /**
+     * Why the task may not get this private thing now; empty when it may.
+     *
+     * @param name what the user calls it
+     * @param names everything it goes by: that name, its ref, its key
+     */
+    public Optional<String> refusal(AgentTask task, String name, Collection<String> names)
+    {
+        if (!brought(task).test(names)) {
+            return Optional.of(name + " is private and this repository is public, so only the user can bring it in. If you need it, end the turn with a question "
+                    + "that offers “Open " + name + "” and “Go on without it”.");
+        }
+        if (closed(task)) {
+            return Optional.empty();
+        }
+        tasks.markPrivate(task.id());
+        return Optional.of(name + " is private and opens with the user's next message: this turn started without anything private, so it can still publish by itself. "
+                + "End the turn and say that you need it.");
+    }
+
+    /** Why the task may not read this repository of its own host now; empty when it may. */
+    public Optional<String> refusal(AgentTask task, HostingRepository repository)
+    {
+        return identities.visibility(repository.id()) == PUBLIC ? Optional.empty() : refusal(task, repository.fullPath(), ImmutableList.of(repository.fullPath()));
+    }
+
+    /**
+     * Why the task may not read what another workspace holds; empty when it may.
+     *
+     * @param workspace its id, or the name of its repository
+     */
+    @Override
+    public Optional<String> refusal(AgentTask task, String workspace)
+    {
+        String workspaceId = workspaces.findAll().stream().filter(each -> each.monitoredRepository().fullName().equalsIgnoreCase(workspace)).map(Workspace::id).findFirst()
+                .orElse(workspace);
+        return hosting.visibility(workspaceId) == PUBLIC ? Optional.empty() : refusal(task, repository(workspaceId), ImmutableList.of(repository(workspaceId)));
+    }
+
+    /** Whether an issue, named as owner/repo#12, is not for everyone to read: its repository is not public, or its host shows it to members only. */
+    public boolean privateIssue(AgentTask task, String issue)
+    {
+        String repository = issue.substring(0, issue.lastIndexOf('#'));
+        return !isPublic(task, repository) || own(task, repository) && task.workspaceId().flatMap(workspaces::findHostingRepositoryId)
+                .flatMap(id -> issues.find(id, Integer.parseInt(issue.substring(issue.lastIndexOf('#') + 1)))).filter(RepositoryIssue::confidential).isPresent();
+    }
+
+    /** Why the task may not read what another task answered; empty when it may. */
+    public Optional<String> refusal(AgentTask task, AgentTask other)
+    {
+        String key = WorkLink.task(other.id().toString());
+        return other.workspaceId().filter(workspaceId -> !task.workspaceId().equals(Optional.of(workspaceId))).flatMap(workspaceId -> refusal(task, workspaceId))
+                .or(() -> publicTask(task) && holds(other) ? refusal(task, AgendaRefs.task(other.id().toString()), ImmutableList.of(AgendaRefs.task(other.id().toString()), key))
+                        : Optional.empty());
+    }
+
+    /**
+     * Whether something private that goes by any of these names was brought to the task: the user named it there or in a task this one came from,
+     * or the work came from it. Always true for a task whose repository is not public.
+     */
+    public Predicate<Collection<String>> brought(AgentTask task)
+    {
+        if (!publicTask(task)) {
+            return _ -> true;
+        }
+        List<WorkLink> from = from(task);
+        List<AgentTask> line = line(task, from);
+        List<AgentTask> started = splits.started(task);
+        List<String> words = line.stream().flatMap(each -> words(each, messages(each).orElse(ImmutableList.of())).stream()).collect(toImmutableList());
+        Set<String> known = Stream.of(from.stream().map(WorkLink::to), backports(task, words).map(this::repository),
+                        Stream.concat(line.stream(), started.stream()).filter(each -> !each.id().equals(task.id()))
+                                .flatMap(each -> Stream.concat(Stream.of(WorkLink.task(each.id().toString())), each.workspaceId().stream().map(this::repository))),
+                        linked.list(task.id().toString()).stream().map(TaskPullRequestLink::repo))
+                .flatMap(names -> names)
+                .map(name -> name.toLowerCase(Locale.ROOT))
+                .collect(toImmutableSet());
+        return names -> names.stream().anyMatch(name -> known.contains(name.toLowerCase(Locale.ROOT)) || words.stream().anyMatch(said -> UserWords.names(said, name)));
+    }
+
+    /** The other workspaces a task's message may tell about: in a public repository only public ones, and those that were brought in. */
+    public Predicate<String> tellable(AgentTask task)
+    {
+        Predicate<Collection<String>> brought = brought(task);
+        return workspaceId -> hosting.visibility(workspaceId) == PUBLIC || brought.test(ImmutableList.of(repository(workspaceId)));
+    }
+
+    /**
+     * Keeps something private out of a running turn that started without anything private.
+     *
+     * @throws AgentConflictException when the words bring it along
+     */
+    public void checkSteer(AgentTask task, SentWords words)
+    {
+        if (!closed(task) && (attached(words) || picksPrivate(task, words.words()))) {
+            throw new AgentConflictException("This is private and the repository is public. Send it with Run next, so that it starts a turn that cannot publish by itself.");
+        }
+    }
+
+    /** Whether the task, one it came from, or another agent on the same change was given something private. */
+    private boolean holds(AgentTask task)
+    {
+        if (!publicTask(task)) {
+            return false;
+        }
+        if (tasks.markedPrivate(task.id())) {
+            return true;
+        }
+        List<WorkLink> from = from(task);
+        List<AgentTask> line = line(task, from);
+        // Nobody has read an unknown repository as public yet; only the task's own counts as public until then, which is the careful side there.
+        return from.stream().anyMatch(link -> privateKey(task, link.to()))
+                || line.stream().anyMatch(each -> tasks.markedPrivate(each.id()) || workHolds(each))
+                || Stream.concat(line.stream(), splits.started(task).stream()).flatMap(each -> each.workspaceId().stream())
+                        .anyMatch(workspaceId -> !task.workspaceId().equals(Optional.of(workspaceId)) && hosting.visibility(workspaceId) != PUBLIC)
+                || linked.list(task.id().toString()).stream().anyMatch(link -> knownPrivate(link.repo()))
+                || line.stream().anyMatch(this::told)
+                || alongside(task).anyMatch(tasks::markedPrivate);
+    }
+
+    private List<WorkLink> from(AgentTask task)
+    {
+        return origins.of(WorkLink.task(task.id().toString()), Optional.empty());
+    }
+
+    /** The task, the one whose work it reviews, the one whose request it carries out, and every task it came from. */
+    private List<AgentTask> line(AgentTask task, List<WorkLink> from)
+    {
+        Stream<String> others = Stream.concat(reviews.findReviewByTask(task.id().toString()).flatMap(AgentReview::sourceTaskId).stream(),
+                from.stream().flatMap(link -> WorkLink.taskId(link.to()).stream()));
+        return Stream.of(Stream.of(task), splits.requester(task).stream(), others.flatMap(id -> tasks.find(TaskId.valueOf(id)).stream())).flatMap(each -> each).distinct()
+                .collect(toImmutableList());
+    }
+
+    /** The other agents on the same change. What one of them learned reaches the others in findings and in talks the user shares. */
+    private Stream<TaskId> alongside(AgentTask task)
+    {
+        String id = task.id().toString();
+        String workspaceId = task.workspaceId().orElseThrow();
+        Optional<AgentReview> review = reviews.findReviewByTask(id);
+        if (review.isPresent()) {
+            return review.orElseThrow().number().stream().boxed().flatMap(number -> ownership.taskIds(workspaceId, number).stream()).map(TaskId::valueOf);
+        }
+        Set<Integer> numbers = ownership.pullRequests(task).stream().map(PullRequest::number).collect(toImmutableSet());
+        return reviews.listReviews(workspaceId).stream()
+                .filter(each -> each.sourceTaskId().map(id::equals).orElseGet(() -> each.number().isPresent() && numbers.contains(each.number().getAsInt())))
+                .map(each -> TaskId.valueOf(each.taskId()));
+    }
+
+    /** The task's messages; empty once its log is gone. */
+    private Optional<List<SentWords>> messages(AgentTask task)
+    {
+        try {
+            return Optional.of(requests.read(task.id()).stream().map(TaskRequests.Request::message).collect(toImmutableList()));
+        }
+        catch (AgentStorageException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** What the user typed in these messages, and what they answered on the task's cards. The Assistant allows cards for them, but answers none. */
+    private List<String> words(AgentTask task, List<SentWords> messages)
+    {
+        return Stream.concat(messages.stream().map(SentWords::words),
+                approvals.listResolved(task.id()).stream().flatMap(approval -> approval.decision().stream()).flatMap(decision -> decision.answers().values().stream()))
+                .collect(toImmutableList());
+    }
+
+    /** Whether the task's messages bring something private. What a task without a log was told can no longer be known. */
+    private boolean told(AgentTask task)
+    {
+        return messages(task).map(messages -> {
+            List<String> words = words(task, messages);
+            return messages.stream().anyMatch(message -> attached(message) || picksPrivate(task, message.words())) || namesPrivate(task, words)
+                    || backports(task, words).anyMatch(workspaceId -> hosting.visibility(workspaceId) != PUBLIC);
+        }).orElse(true);
+    }
+
+    /** What Shifting keeps about a task's work is the user's alone: their text, an Epic with its order, and links to other work. */
+    private boolean workHolds(AgentTask task)
+    {
+        return workItems.findByIdentity(WorkLink.task(task.id().toString()))
+                .filter(item -> !item.acceptanceCriteria().isBlank() || item.epicId().isPresent() || !item.contextLinks().isEmpty()).isPresent();
+    }
+
+    /** A task in the line is judged by its own repository and messages, and a public issue starts work only in its own repository. */
+    private boolean privateKey(AgentTask task, String key)
+    {
+        if (key.startsWith("TASK:")) {
+            return false;
+        }
+        Optional<WorkspaceHostingBinding> own = task.workspaceId().flatMap(workspaces::findHostingBinding);
+        if (key.startsWith("ISSUE:")) {
+            return own.flatMap(binding -> issues.findByRemoteId(binding.monitoredRepositoryId(), EpicSources.issueId(key))).filter(RepositoryIssue::confidential).isPresent();
+        }
+        return WorkLink.repositoryId(key).map(id -> own.filter(binding -> binding.monitoredRepositoryId() == id).isEmpty() && identities.visibility(id) != PUBLIC).orElse(true);
+    }
+
+    /** Whether something private stands beside the user's words: a page, what Ask answered, a mail, a Slack message or the Assistant's notes. */
+    private boolean attached(SentWords message)
+    {
+        // A message from before messages said what was typed is one text.
+        String beside = message.typed().isPresent() ? message.beside() : message.text();
+        List<String> pages = PAGE.matcher(beside).results().map(page -> page.group(1)).collect(toImmutableList());
+        // Ask looks at tickets, tasks and other repositories for its answer, wherever it was asked.
+        return message.hasNotes() || beside.contains("Added here: “What Ask answered”") || beside.contains("<slack-messages>") || GOOGLE.matcher(beside).find()
+                || pages.size() < PAGES.matcher(beside).results().count() || !pages.stream().allMatch(this::publicPage);
+    }
+
+    /** Whether the page is one of a repository that anyone can read, such as an issue there. */
+    private boolean publicPage(String address)
+    {
+        for (HostingInstance instance : identities.listInstances()) {
+            String base = instance.webBaseUrl().toString();
+            Matcher page = REPOSITORY_PAGE.matcher(address.startsWith(base + "/") ? address.substring(base.length()) : "");
+            if (page.matches()) {
+                return allPublic(repositories(instance, page.group(1)));
+            }
+        }
+        return false;
+    }
+
+    /** A picked item and a linked ticket put their title and text beside the words, whatever the sentence says of them. */
+    private boolean picksPrivate(AgentTask task, String words)
+    {
+        return ComposerItems.picked(words).stream().anyMatch(ref -> switch (AgendaRefs.kind(ref)) {
+            case PR -> AgendaRefs.numbered(ref).filter(numbered -> isPublic(task, numbered.repo())).isEmpty();
+            case ISSUE -> AgendaRefs.numbered(ref).filter(numbered -> !privateIssue(task, numbered.repo() + "#" + numbered.number())).isEmpty();
+            default -> true;
+        });
+    }
+
+    /** Whether the user's words name something private, as far as what is stored can tell; a tool finds out about the rest. */
+    private boolean namesPrivate(AgentTask task, List<String> messages)
+    {
+        Optional<String> own = task.workspaceId().map(this::repository);
+        String said = UserWords.withoutTitles(String.join("\n", messages));
+        return !JiraTicketReference.linked(connections, said).isEmpty() || Stream.concat(JiraTicketReference.named(connections, jira, said).stream(),
+                        workspaces.findAll().stream().filter(other -> hosting.visibility(other.id()) != PUBLIC).map(other -> other.monitoredRepository().fullName())
+                                .filter(name -> own.filter(name::equalsIgnoreCase).isEmpty()))
+                .distinct()
+                .anyMatch(name -> messages.stream().anyMatch(words -> UserWords.names(words, name)));
+    }
+
+    /** The user's {@code @backport} names every project that their settings put downstream of this one. */
+    private Stream<String> backports(AgentTask task, List<String> words)
+    {
+        return words.stream().noneMatch(said -> UserWords.names(said, "@backport")) ? Stream.of()
+                : relationships.related(task.workspaceId().orElseThrow()).stream().filter(other -> other.position() == DOWNSTREAM).map(Related::workspaceId);
+    }
+
+    /** A pull request the user linked puts only its name into the message, so an unknown repository waits for the tool that reads it. */
+    private boolean knownPrivate(String repository)
+    {
+        return identities.listInstances().stream().flatMap(instance -> repositories(instance, repository).stream()).map(found -> identities.visibility(found.id()))
+                .anyMatch(visibility -> visibility != PUBLIC && visibility != UNKNOWN);
+    }
+
+    /** The task's own repository counts as public here: its own visibility decides about the task as a whole. */
+    private boolean isPublic(AgentTask task, String repository)
+    {
+        return own(task, repository) || allPublic(identities.listInstances().stream().flatMap(instance -> repositories(instance, repository).stream()).collect(toImmutableList()));
+    }
+
+    private boolean own(AgentTask task, String repository)
+    {
+        return task.workspaceId().map(this::repository).filter(repository::equalsIgnoreCase).isPresent();
+    }
+
+    private List<HostingRepository> repositories(HostingInstance instance, String path)
+    {
+        return identities.findRepositories(new HostingServer(instance.provider(), instance.webBaseUrl(), instance.apiBaseUrl()), path);
+    }
+
+    private boolean allPublic(List<HostingRepository> repositories)
+    {
+        return !repositories.isEmpty() && repositories.stream().allMatch(repository -> identities.visibility(repository.id()) == PUBLIC);
+    }
+
+    private String repository(String workspaceId)
+    {
+        return workspaces.findById(workspaceId).map(workspace -> workspace.monitoredRepository().fullName()).orElse(workspaceId);
+    }
+}

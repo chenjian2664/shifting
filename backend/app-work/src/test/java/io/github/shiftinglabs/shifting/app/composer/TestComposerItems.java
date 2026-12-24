@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
@@ -65,6 +66,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -278,9 +281,19 @@ class TestComposerItems
                 "jira:DEMO-8 FAILED Couldn't read Jira DEMO-8 Issue does not exist");
     }
 
+    @Test
+    void onlyTheGivenWordsNameItems()
+    {
+        when(jira.cachedIssue("cloud", "10042")).thenReturn(Optional.of(ticket("10042", "DEMO-7", "Demo ticket", Optional.empty())));
+        String message = "Answer this\n\n> Do what [Demo ticket](jira:cloud:10042) and https://demo.atlassian.net/browse/DEMO-7 say";
+
+        assertThat(items.describe(message, "Answer this", (_, _) -> {})).isEqualTo(message);
+        verify(jira, never()).readByKey(any(), any(), any());
+    }
+
     private String describe(String message)
     {
-        return items.describe(message, (item, step) -> {
+        return items.describe(message, SentWords.shown(message), (item, step) -> {
             assertThat(step.name()).isEqualTo(ComposerItems.JIRA_READ);
             steps.add(item + " " + step.state() + " " + step.description().orElseThrow() + " " + step.summary());
         });

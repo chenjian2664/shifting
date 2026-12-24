@@ -92,6 +92,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.AgendaStore;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
@@ -263,7 +264,7 @@ class TestCompanionCommandIntegration
         accountId = account.id();
         when(credentials.find(accountId)).thenReturn(Optional.of(new HostingCredential(accountId, "fixture-token", HostingCredential.Source.TOKEN)));
         var hosted = identities.upsertRepository(instance.id(), new RemoteHostingRepository("101", REPOSITORY,
-                URI.create("https://github.com/" + REPOSITORY), URI.create(CompanionIntegrationFixture.URL), Optional.empty(), Optional.of("main")));
+                URI.create("https://github.com/" + REPOSITORY), URI.create(CompanionIntegrationFixture.URL), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
         RepoRef repo = RepoRef.of("example", "companion-fixture");
         Workspace workspace = new Workspace(WORKSPACE, "Companion fixture", 101, repo, Optional.empty(), Optional.empty(), 101, repo, Workspace.Topology.DIRECT,
                 "main", CompanionIntegrationFixture.URL, Optional.empty(), Optional.empty(), fixture.repository.toString(), Optional.of(now), Optional.of(now), 0,

@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.core.memory.Memory;
 import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -60,9 +61,10 @@ public class MemoryBridgeResolverImpl
     private final ReviewToolAssignment assignments;
     private final ObjectMapper mapper;
     private final WorkspaceRelationships relationships;
+    private final ObjectProvider<MemoryAccess> access;
 
     public MemoryBridgeResolverImpl(AgentTaskStore tasks, AgentReviewStore reviews, MemoryService memories, MemorySources sources,
-            ObjectMapper mapper, WorkspaceRelationships relationships, ReviewToolAssignment assignments)
+            ObjectMapper mapper, WorkspaceRelationships relationships, ReviewToolAssignment assignments, ObjectProvider<MemoryAccess> access)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -71,6 +73,7 @@ public class MemoryBridgeResolverImpl
         this.assignments = requireNonNull(assignments, "assignments is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.relationships = requireNonNull(relationships, "relationships is null");
+        this.access = requireNonNull(access, "access is null");
     }
 
     @Override
@@ -112,6 +115,9 @@ public class MemoryBridgeResolverImpl
                     "Only SEARCH and READ may use a related workspace");
             checkArgument(task.interactive() && currentReview.isEmpty(), "Related memory is available only in development conversations");
             relationships.requireReadable(workspaceId, selectedWorkspace);
+            access.getObject().refusal(task, selectedWorkspace).ifPresent(reason -> {
+                throw new IllegalArgumentException(reason);
+            });
             checkArgument(memories.switches(selectedWorkspace).development(), "Related workspace memory is disabled");
         }
         ObjectNode result = switch (arguments.path("action").asText("")) {

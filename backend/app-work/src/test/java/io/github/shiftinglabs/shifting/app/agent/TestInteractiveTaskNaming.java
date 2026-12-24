@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.agent;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventOutboxEntry;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -30,6 +31,8 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -47,6 +50,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -64,6 +68,8 @@ class TestInteractiveTaskNaming
     private static final TaskNames GENERATED = new TaskNames("Fix the message display", "fix-message-display");
     private final AgentTaskTitleService names = mock(AgentTaskTitleService.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
+    private final TaskRequests requests = mock(TaskRequests.class);
+    private final WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
     private final DevelopmentBranchService branches = mock(DevelopmentBranchService.class);
     private final AgentUnitOfWork unitOfWork = mock(AgentUnitOfWork.class);
     private final AgentEventOutboxStore outbox = mock(AgentEventOutboxStore.class);
@@ -210,16 +216,56 @@ class TestInteractiveTaskNaming
         String context = "Earlier request: Fix messages\n\nLatest request:\nTry again";
         when(names.generate(AgentLaneId.CODEX_CLI, DEFAULTS, context)).thenReturn(Optional.of(GENERATED));
         // An imported PR or an already named branch keeps its name.
-        naming.retry(id, "Try again");
+        naming.retry(id, typed("Try again"));
         verifyNoInteractions(names);
 
         when(branches.hasInitialBranch(any())).thenReturn(true);
-        naming.retry(id, "Try again");
+        naming.retry(id, typed("Try again"));
         assertThat(current.get().title()).isEqualTo(GENERATED.title());
         verify(branches).propose(id, GENERATED.branch());
 
-        naming.retry(id, "Try again");
+        naming.retry(id, typed("Try again"));
         verify(names).generate(AgentLaneId.CODEX_CLI, DEFAULTS, context);
+    }
+
+    @Test
+    void onlyTheUsersOwnWordsNameABranchThatEveryoneSees()
+    {
+        String workspaceId = current.get().workspaceId().orElseThrow();
+        when(hosting.publishesPublicly(workspaceId)).thenReturn(true);
+        InteractiveTaskNaming naming = service(Runnable::run);
+        when(names.generate(AgentLaneId.CODEX_CLI, DEFAULTS, "Full request")).thenReturn(Optional.of(GENERATED));
+        schedule(naming);
+        assertThat(current.get().title()).isEqualTo(GENERATED.title());
+        verify(branches).propose(id, GENERATED.branch());
+
+        // The user typed nothing, so the title, which only they see, comes from the rest and the branch keeps its number.
+        current.set(created(id, true, "Implement DEMO-7", TitleSource.PROVISIONAL, AgentLaneId.CODEX_CLI, worktree, DEFAULTS, NOW));
+        String request = "Implement DEMO-7: Uploads fail";
+        when(names.generate(AgentLaneId.CODEX_CLI, DEFAULTS, request)).thenReturn(Optional.of(GENERATED));
+        naming.schedule(id, AgentLaneId.CODEX_CLI, DEFAULTS, request, "");
+        assertThat(current.get().title()).isEqualTo(GENERATED.title());
+        verify(branches, times(1)).propose(any(), any());
+
+        // A picked item stands in the words with the title that other people gave it.
+        current.set(created(id, true, "Do what it asks", TitleSource.PROVISIONAL, AgentLaneId.CODEX_CLI, worktree, DEFAULTS, NOW));
+        when(names.generate(AgentLaneId.CODEX_CLI, DEFAULTS, "All of it")).thenReturn(Optional.of(GENERATED));
+        naming.schedule(id, AgentLaneId.CODEX_CLI, DEFAULTS, "All of it", "Do what [Uploads fail for Contoso DEMO-7](jira:cloud:10042) asks");
+        assertThat(current.get().title()).isEqualTo(GENERATED.title());
+        verify(branches, times(1)).propose(any(), any());
+    }
+
+    @Test
+    void aLaterTryAtAPublicBranchReadsAllThatTheUserTyped()
+    {
+        when(hosting.publishesPublicly(current.get().workspaceId().orElseThrow())).thenReturn(true);
+        when(branches.hasInitialBranch(any())).thenReturn(true);
+        when(requests.read(id)).thenReturn(ImmutableList.of(new TaskRequests.Request("turn", NOW, typed("Raise the upload limit"), Optional.empty())));
+        when(names.generate(AgentLaneId.CODEX_CLI, DEFAULTS, "Raise the upload limit\n\nYes, go on")).thenReturn(Optional.of(GENERATED));
+
+        service(Runnable::run).retry(id, typed("Yes, go on"));
+
+        verify(branches).propose(id, GENERATED.branch());
     }
 
     @Test
@@ -235,12 +281,12 @@ class TestInteractiveTaskNaming
 
     private InteractiveTaskNaming service(Executor executor)
     {
-        return new InteractiveTaskNaming(names, tasks, runtime, beans.getBeanProvider(DevelopmentBranchService.class), executor,
+        return new InteractiveTaskNaming(names, tasks, requests, runtime, beans.getBeanProvider(DevelopmentBranchService.class), hosting, executor,
                 Clock.fixed(NOW, ZoneOffset.UTC), unitOfWork, outbox, events);
     }
 
     private void schedule(InteractiveTaskNaming naming)
     {
-        naming.schedule(id, AgentLaneId.CODEX_CLI, DEFAULTS, "Full request and issue context");
+        naming.schedule(id, AgentLaneId.CODEX_CLI, DEFAULTS, "Full request and issue context", "Full request");
     }
 }

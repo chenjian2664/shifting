@@ -17,6 +17,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -25,20 +26,34 @@ import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
+import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 
@@ -51,17 +66,23 @@ public class WorkItemBridgeResolver
     private final ObjectProvider<WorkItemService> work;
     private final ObjectProvider<EpicService> epics;
     private final WorkItemStore items;
+    private final WorkLinkStore links;
+    private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectMapper mapper;
+    private final Clock clock;
 
     public WorkItemBridgeResolver(AgentTaskStore tasks, ObjectProvider<WorkItemCatalog> catalog, ObjectProvider<WorkItemService> work, ObjectProvider<EpicService> epics,
-            WorkItemStore items, ObjectMapper mapper)
+            WorkItemStore items, WorkLinkStore links, ObjectProvider<PrivateItems> privateItems, ObjectMapper mapper, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.catalog = requireNonNull(catalog, "catalog is null");
         this.work = requireNonNull(work, "work is null");
         this.epics = requireNonNull(epics, "epics is null");
         this.items = requireNonNull(items, "items is null");
+        this.links = requireNonNull(links, "links is null");
+        this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
+        this.clock = requireNonNull(clock, "clock is null");
     }
 
     @Override
@@ -95,38 +116,55 @@ public class WorkItemBridgeResolver
                 default -> throw new IllegalArgumentException("action must be LIST, READ, CREATE, MARK_EPIC, ASSIGN_EPIC, LINK_CONTEXT or UNLINK_CONTEXT");
             };
             args.fieldNames().forEachRemaining(key -> checkArgument(allowed.contains(key), "Unknown field: %s", key));
+            boolean publicTask = privateItems.getObject().publicTask(task);
+            if (publicTask) {
+                // What a link is removed from may be gone by now, and removing it tells nothing.
+                Stream.of("id", "epicId", "targetId").filter(args::has).filter(key -> !action.equals("UNLINK_CONTEXT") || !key.equals("targetId"))
+                        .map(key -> text(args, key, 200)).map(id -> catalog.getObject().read(workspaceId, EpicSources.localId(id).orElse(id)))
+                        .filter(item -> isPrivate(task, item) && !near(taskId, item))
+                        .flatMap(item -> privateItems.getObject().refusal(task, name(item), names(item)).stream()).findFirst().ifPresent(reason -> {
+                            throw new IllegalArgumentException(reason);
+                        });
+            }
             Object result = switch (action) {
                 case "LIST" -> {
                     String query = args.has("query") ? text(args, "query", 500).toLowerCase(Locale.ROOT) : "";
                     checkArgument(!args.has("offset") || args.get("offset").isIntegralNumber() && args.get("offset").canConvertToInt(), "offset must be an integer");
                     int offset = args.path("offset").asInt();
                     checkArgument(offset >= 0, "offset must be nonnegative");
+                    Predicate<Collection<String>> brought = privateItems.getObject().brought(task);
+                    boolean closed = privateItems.getObject().closed(task);
                     yield catalog.getObject().list(workspaceId).stream().filter(item -> (item.title() + " " + item.id()).toLowerCase(Locale.ROOT).contains(query))
+                            .filter(item -> !publicTask || !isPrivate(task, item) || near(taskId, item) || brought.test(names(item)))
                             .skip(offset).limit(50)
-                            .map(item -> new Entry(item.id(), item.source(), item.title(), item.status(), item.work().map(WorkItemView::isEpic).orElse(false)))
+                            .map(item -> closed || !isPrivate(task, item) || near(taskId, item)
+                                    ? new Entry(item.id(), item.source(), item.title(), item.status(), item.work().map(WorkItemView::isEpic).orElse(false))
+                                    : new Entry(item.id(), item.source(), name(item), "private: opens with the user's next message", false))
                             .collect(toImmutableList());
                 }
                 case "READ" -> {
                     String id = args.has("id") ? text(args, "id", 200) : items.findByIdentity(WorkItemLink.taskIdentity(taskId))
                             .filter(item -> item.workspaceId().equals(workspaceId)).map(WorkItem::id)
                             .orElseThrow(() -> new IllegalArgumentException("This task has no work item; LIST then READ an id"));
-                    yield read(workspaceId, id);
+                    yield read(task, publicTask, id);
                 }
                 case "CREATE" -> {
                     String operation = text(args, "operationKey", 100);
                     String id = UUID.nameUUIDFromBytes(("agent-work:" + taskId + ":" + operation).getBytes(UTF_8)).toString();
                     String title = text(args, "title", 500);
                     String description = text(args, "description", 65536);
-                    if (args.has("epicId")) {
-                        yield work.getObject().createInEpic(workspaceId, id, text(args, "epicId", 200), title, WorkItem.Kind.DEVELOP, description,
-                                WorkItem.CompletionRule.MERGED_DELIVERY);
-                    }
-                    yield work.getObject().create(workspaceId, id, title, WorkItem.Kind.DEVELOP, description, WorkItem.CompletionRule.MERGED_DELIVERY);
+                    WorkItemView created = args.has("epicId")
+                            ? work.getObject().createInEpic(workspaceId, id, text(args, "epicId", 200), title, WorkItem.Kind.DEVELOP, description,
+                                    WorkItem.CompletionRule.MERGED_DELIVERY)
+                            : work.getObject().create(workspaceId, id, title, WorkItem.Kind.DEVELOP, description, WorkItem.CompletionRule.MERGED_DELIVERY);
+                    links.save(new WorkLink(WorkLink.work(id), CAME_FROM, WorkLink.task(taskId), workspaceId, clock.instant(), WorkLink.taskTitle(clip(task.title(), 200)),
+                            Optional.empty()));
+                    yield created;
                 }
                 case "MARK_EPIC" -> {
                     String id = text(args, "id", 200);
                     epics.getObject().setLocalEpic(workspaceId, id, true);
-                    yield read(workspaceId, id);
+                    yield read(task, publicTask, id);
                 }
                 case "ASSIGN_EPIC" -> work.getObject().joinLocalEpic(workspaceId, text(args, "epicId", 200), text(args, "id", 200));
                 case "LINK_CONTEXT", "UNLINK_CONTEXT" -> {
@@ -139,7 +177,7 @@ public class WorkItemBridgeResolver
                     else {
                         catalog.getObject().unlinkContext(workspaceId, item.id(), item.revision(), targetId);
                     }
-                    yield read(workspaceId, item.id());
+                    yield read(task, publicTask, item.id());
                 }
                 default -> throw new IllegalArgumentException("Unknown action");
             };
@@ -150,10 +188,48 @@ public class WorkItemBridgeResolver
         }
     }
 
-    private ObjectNode read(String workspaceId, String id)
+    /** An issue is as public as its repository, unless its host shows it to members only. */
+    private boolean isPrivate(AgentTask task, UnifiedWorkItem item)
     {
+        return item.source() != UnifiedWorkItem.Source.ISSUE || item.reference().filter(issue -> privateItems.getObject().privateIssue(task, issue.key())).isPresent();
+    }
+
+    /** Whether the task made it, delivers it, delivers something that links to it, or works in the same Epic. */
+    private boolean near(String taskId, UnifiedWorkItem item)
+    {
+        return links.from(WorkLink.work(item.id())).stream().anyMatch(link -> link.to().equals(WorkLink.task(taskId)))
+                || items.findByIdentity(WorkItemLink.taskIdentity(taskId)).filter(own -> own.id().equals(item.id())
+                        || own.contextLinks().stream().anyMatch(link -> link.targetId().equals(item.id()))
+                        || own.epicId().filter(epic -> epic.equals(item.id()) || epic.equals(EpicSources.localEpicId(item.id()))
+                                || names(item).contains(epic) || item.work().flatMap(WorkItemView::epicId).filter(epic::equals).isPresent()).isPresent()).isPresent();
+    }
+
+    /** A ticket's key, or a local item by its id, since its title is private too. */
+    private static String name(UnifiedWorkItem item)
+    {
+        return item.source() == UnifiedWorkItem.Source.LOCAL ? "work:" + item.id() : item.reference().map(GoalItem::label).orElse(item.id());
+    }
+
+    private static List<String> names(UnifiedWorkItem item)
+    {
+        ImmutableList.Builder<String> names = ImmutableList.<String>builder().add(name(item), item.id(), "work:" + item.id());
+        // A pick names a ticket by its site and id.
+        item.reference().filter(reference -> reference.kind() == GoalItemKind.JIRA).map(reference -> Splitter.on(':').splitToList(reference.key()))
+                .filter(parts -> parts.size() == 3).ifPresent(parts -> names.add(AgendaRefs.jira(parts.get(1), parts.get(2)), WorkLink.jira(parts.get(1), parts.get(2))));
+        return names.build();
+    }
+
+    private ObjectNode read(AgentTask task, boolean publicTask, String id)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
         UnifiedWorkItem item = catalog.getObject().read(workspaceId, id);
         ObjectNode result = mapper.valueToTree(item);
+        if (publicTask && !isPrivate(task, item) && !(privateItems.getObject().closed(task) && (near(task.id().toString(),
+                item) || privateItems.getObject().brought(task).test(names(item))))) {
+            // Everyone sees the issue, but the user's text on it, its Epic, its history and what it links to are theirs alone.
+            result.remove("work");
+            return result.put("leftOut", "The user's own notes, links and history on this issue are private");
+        }
         result.set("contextLinks", mapper.valueToTree(item.work().isPresent() ? catalog.getObject().contextLinks(workspaceId, item.id()) : ImmutableList.of()));
         return result;
     }

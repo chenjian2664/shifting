@@ -319,7 +319,8 @@ class TestLaneAgents
 
     private LaneAgents agents(boolean enabled, CliLane... lanes)
     {
-        return new LaneAgents(ImmutableList.copyOf(lanes), claudeAccounts, codexAccounts, antigravityAccounts, keys, properties, mock(AgentResourceService.class), mapper,
+        return new LaneAgents(ImmutableList.copyOf(lanes), claudeAccounts, codexAccounts, antigravityAccounts, keys, properties, mock(AgentResourceService.class),
+                LaneFixtures.closedFiles(), mapper,
                 enabled, enabled, enabled, "");
     }
 }

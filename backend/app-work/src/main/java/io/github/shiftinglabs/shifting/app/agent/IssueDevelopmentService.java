@@ -176,7 +176,7 @@ public class IssueDevelopmentService
             RepositoryIssuePage page = attention(workspaceId);
             List<RepositoryIssue> rows = page.issues().stream()
                     .map(issue -> new RepositoryIssue(issue.id(), issue.number(), issue.title(), "", issue.author(), issue.authorAvatarUrl(), issue.htmlUrl(),
-                            issue.labels(), issue.assignees(), issue.commentCount(), issue.createdAt(), issue.updatedAt(), issue.status()))
+                            issue.labels(), issue.assignees(), issue.commentCount(), issue.createdAt(), issue.updatedAt(), issue.status(), issue.confidential()))
                     .collect(toImmutableList());
             cached = new OpenIssues(version, new RepositoryIssuePage(page.repositoryId(), page.repository(), rows, page.page(), page.pageSize(), page.totalIssues(),
                     page.hasMore(), page.syncedAt()));

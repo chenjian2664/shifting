@@ -52,6 +52,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,6 +71,7 @@ final class InMemoryAgentStores
         implements AgentTaskStore, AgentTurnStore, AgentApprovalStore, AgentEventOutboxStore, AgentUnitOfWork, QueuedInputStore, SteerDeliveryStore
 {
     private final Map<TaskId, AgentTask> tasks = new HashMap<>();
+    private final Set<TaskId> privateTasks = new HashSet<>();
     // Most tests run on a fixed clock, so insertion order is what keeps list() in creation order when createdAt ties.
     private final Map<TurnId, AgentTurn> turns = new LinkedHashMap<>();
     private final Map<QueuedInputId, QueuedAgentInput> queue = new LinkedHashMap<>();
@@ -119,6 +121,18 @@ final class InMemoryAgentStores
             steers.putAll(steerSnapshot);
             throw failure;
         }
+    }
+
+    @Override
+    public synchronized void markPrivate(TaskId taskId)
+    {
+        privateTasks.add(taskId);
+    }
+
+    @Override
+    public synchronized boolean markedPrivate(TaskId taskId)
+    {
+        return privateTasks.contains(taskId);
     }
 
     @Override

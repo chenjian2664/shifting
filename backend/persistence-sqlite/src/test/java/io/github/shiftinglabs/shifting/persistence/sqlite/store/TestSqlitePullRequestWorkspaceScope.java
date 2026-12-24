@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -739,7 +740,7 @@ class TestSqlitePullRequestWorkspaceScope
         HostingAccount account = identities.upsertAccount(instance.id(), new RemoteHostingAccount("1", "alice"));
         String path = pullRequest.repo();
         HostingRepository repository = identities.upsertRepository(instance.id(), new RemoteHostingRepository(path.toLowerCase(Locale.ROOT), path,
-                URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main")));
+                URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
         hosted.savePage(account.id(), repository.id(), CONNECTED_ACCOUNT, ImmutableList.of(pullRequest));
         return store.findByHostingRepository(repository.id(), pullRequest.number()).orElseThrow();
     }
@@ -797,7 +798,7 @@ class TestSqlitePullRequestWorkspaceScope
         HostingAccount account = identities.upsertAccount(instance.id(), new RemoteHostingAccount("1", "alice"));
         String path = workspace.selectedRepository().fullName();
         HostingRepository selected = identities.upsertRepository(instance.id(), new RemoteHostingRepository(Long.toString(workspace.selectedRepositoryId()), path,
-                URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main")));
+                URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
         workspaceStore.createHosted(workspace, account.id(), selected.id(), Optional.empty());
     }
 

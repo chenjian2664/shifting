@@ -162,7 +162,8 @@ public final class GitLabConnectionClient
             checkArgument(webUrl.getPath().equals(expectedPath) && cloneUrl.getPath().equals(expectedPath + ".git"), "project URLs do not match its path");
             return new RemoteHostingRepository(remoteId, fullPath, webUrl, cloneUrl,
                     Optional.ofNullable(repository.sshUrlToRepo()).filter(value -> !value.isBlank()),
-                    Optional.ofNullable(repository.defaultBranch()).filter(value -> !value.isBlank()));
+                    Optional.ofNullable(repository.defaultBranch()).filter(value -> !value.isBlank()),
+                    RepositoryVisibility.fromRemote(repository.visibility()));
         }
         catch (IllegalArgumentException | NullPointerException e) {
             throw new HostingFailure(INVALID_RESPONSE, "GitLab returned invalid repository coordinates");

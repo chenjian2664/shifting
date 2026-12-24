@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryContext;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRepositoryService;
@@ -47,7 +48,10 @@ import java.util.OptionalLong;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.nothingClosed;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -83,7 +87,7 @@ class TestRelatedWorkspaceContext
         when(repositories.requireLocalRepository("warehouse")).thenReturn(new WorkspaceRepositoryContext("warehouse", repository, 2,
                 RepoRef.of("upstream", "repository"), OptionalLong.empty(), RepoRef.of("upstream", "repository"), "origin", "origin", "main", ImmutableList.of()));
         var reviews = mock(AgentReviewStore.class);
-        var context = new RelatedWorkspaceContext(relationships, repositories, reviews, git, new ObjectMapper());
+        var context = new RelatedWorkspaceContext(relationships, repositories, reviews, git, nothingClosed(), new ObjectMapper());
         AgentTask task = created(TaskId.random(), Optional.of("repository"), true, "Upgrade Warehouse", new AgentLaneId("codex"),
                 new RepositoryIdentity("owner", "repository"), repository,
                 new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO, Optional.empty(), Optional.empty()), Instant.EPOCH);
@@ -131,6 +135,26 @@ class TestRelatedWorkspaceContext
         when(relationships.unrelatedWatched("repository")).thenReturn(ImmutableList.of());
         assertThat(context.append(task, turn, "No related workspaces")).isEqualTo("No related workspaces");
         assertThat(context.instructions(task)).isEmpty();
+    }
+
+    @Test
+    void aPublicRepositorysTaskHearsOnlyOfWhatItMayRead()
+    {
+        var relationships = mock(WorkspaceRelationships.class);
+        when(relationships.related("repository")).thenReturn(ImmutableList.of(
+                new WorkspaceRelationships.Related("service", WorkspaceRelationships.Position.DEPENDENT, ""),
+                new WorkspaceRelationships.Related("library", WorkspaceRelationships.Position.DEPENDENCY, "Version in pom.xml")));
+        when(relationships.requireReadable(any(), any())).thenThrow(new IllegalStateException("not available locally"));
+        AgentTask task = created(TaskId.random(), Optional.of("repository"), true, "Upgrade the library", new AgentLaneId("codex"), new RepositoryIdentity("owner", "repository"),
+                repository, AgentPermissionPolicy.AUTO, Instant.EPOCH);
+        AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), "user", new AgentTurnSettings(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO,
+                Duration.ofHours(1), ImmutableList.of(), Optional.empty(), Optional.empty()), Instant.EPOCH);
+        PrivateItems items = mock(PrivateItems.class);
+        when(items.tellable(task)).thenReturn("library"::equals);
+        var context = new RelatedWorkspaceContext(relationships, mock(WorkspaceRepositoryService.class), mock(AgentReviewStore.class), new GitCommandRunner(), provider(items),
+                new ObjectMapper());
+
+        assertThat(context.append(task, turn, "Upgrade it")).contains("library").doesNotContain("service");
     }
 
     private String command(GitCommandRunner git, String... args)

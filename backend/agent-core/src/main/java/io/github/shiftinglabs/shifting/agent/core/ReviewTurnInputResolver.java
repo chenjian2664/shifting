@@ -42,10 +42,18 @@ public interface ReviewTurnInputResolver
      * @param task task owning the accepted turn and its worktree claim
      * @param turn persisted accepted turn whose immutable settings govern this launch
      * @param message original accepted input, before any review reference data
+     * @param words what the user typed of it
      * @return nonblank complete provider input with bounded, delimited reference material
      * @throws RuntimeException when required reference preparation fails; the provider is not started
      */
-    String prepare(AgentTask task, AgentTurn turn, String message);
+    String prepare(AgentTask task, AgentTurn turn, String message, String words);
+
+    /**
+     * Refuses words that the running turn may not get, before they are saved or sent.
+     *
+     * @throws AgentConflictException when it may not
+     */
+    default void checkSteer(AgentTask task, SentWords words) {}
 
     /** Called after the provider acknowledged the exact prepared input; usage bookkeeping must not affect the running turn. */
     default void delivered(AgentTask task, AgentTurn turn) {}

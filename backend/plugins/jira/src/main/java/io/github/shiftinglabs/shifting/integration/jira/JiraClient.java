@@ -96,6 +96,9 @@ public interface JiraClient
 
     List<JiraIssue> searchableCachedIssues();
 
+    /** The projects of every ticket saved so far, such as DEMO; a name such as UTF-8 is no ticket. */
+    Set<String> projects();
+
     List<JiraIssue> attention();
 
     void refreshWatched();

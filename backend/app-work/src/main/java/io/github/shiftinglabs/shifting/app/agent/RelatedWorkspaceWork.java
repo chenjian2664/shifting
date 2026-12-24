@@ -442,7 +442,7 @@ public class RelatedWorkspaceWork
                 requireDestination(workspaceId, link);
                 turnService.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(target, untyped(message), ImmutableList.of(), key)
                         .withDevelopmentAutomation(link.defaults().developmentAutomation()));
-                naming.schedule(target, link.laneId(), link.defaults(), message);
+                naming.schedule(target, link.laneId(), link.defaults(), message, "");
             }
             save(workspaceId, started.withFailure(Optional.empty()));
         }
@@ -511,9 +511,26 @@ public class RelatedWorkspaceWork
     /** The task that split this one off, while it is still there. A split that took over a pull request whose task was already at work did not start it. */
     public Optional<AgentTask> sourceTask(AgentTask task)
     {
+        return request(task).filter(link -> !link.createdAt().isAfter(task.createdAt())).flatMap(link -> tasks.find(TaskId.valueOf(link.sourceTaskId())));
+    }
+
+    /** The task whose request this one carries out, also when this one was at work already and only took it over. */
+    public Optional<AgentTask> requester(AgentTask task)
+    {
+        return request(task).flatMap(link -> tasks.find(TaskId.valueOf(link.sourceTaskId())));
+    }
+
+    private Optional<Link> request(AgentTask task)
+    {
         String taskId = task.id().toString();
-        return settings.get(SOURCE + taskId).flatMap(source -> starting(source, taskId)).filter(link -> !link.createdAt().isAfter(task.createdAt()))
-                .flatMap(link -> tasks.find(TaskId.valueOf(link.sourceTaskId())));
+        return settings.get(SOURCE + taskId).flatMap(source -> starting(source, taskId));
+    }
+
+    /** The tasks this one started, whose answers it reads. */
+    public List<AgentTask> started(AgentTask source)
+    {
+        return source.workspaceId().map(this::links).orElse(ImmutableList.of()).stream().filter(link -> link.sourceTaskId().equals(source.id().toString()))
+                .flatMap(link -> tasks.find(TaskId.valueOf(link.targetTaskId())).stream()).collect(toImmutableList());
     }
 
     private Optional<Link> starting(String workspaceId, String targetTaskId)

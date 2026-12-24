@@ -33,8 +33,12 @@ import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
+import io.github.shiftinglabs.shifting.agent.spi.IssueContextBridge;
+import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -43,17 +47,20 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static io.github.shiftinglabs.shifting.agent.spi.AgentLaneId.ANTIGRAVITY_CLI;
 import static io.github.shiftinglabs.shifting.agent.spi.AgentLaneId.CODEX_CLI;
 import static io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy.AUTO;
+import static io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy.CI_AUTOFIX;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 class TestAgentSessionPolicy
 {
-    private static final Path CREDENTIAL_KEY = Path.of("/data/credentials.key");
+    private static final List<Path> CLOSED_FILES = ImmutableList.of(Path.of("/data/credentials.key"));
 
     @ParameterizedTest
     @ValueSource(ints = {1, 3})
@@ -80,17 +87,101 @@ class TestAgentSessionPolicy
         // The agent connects to the server itself, so its subagents keep working beside it.
         assertThat(composer.mcpServers()).containsExactly(docs);
         assertThat(composer.scope().noSubagents()).isFalse();
-        assertThat(TaskSessions.plan(composer, ImmutableMap.of(), CREDENTIAL_KEY).options().mcpServers()).containsExactly(docs);
-        assertThat(TaskSessions.plan(composer, ImmutableMap.of(), CREDENTIAL_KEY).key()).isNotEqualTo(TaskSessions.plan(beforeSelection, ImmutableMap.of(), CREDENTIAL_KEY).key());
+        assertThat(TaskSessions.plan(composer, ImmutableMap.of(), CLOSED_FILES).options().mcpServers()).containsExactly(docs);
+        assertThat(TaskSessions.plan(composer, ImmutableMap.of(), CLOSED_FILES).key()).isNotEqualTo(TaskSessions.plan(beforeSelection, ImmutableMap.of(), CLOSED_FILES).key());
 
         for (DevelopmentTurnOrigin.Kind kind : DevelopmentTurnOrigin.Kind.values()) {
             AgentTurn generated = AgentTurn.accepted(TurnId.random(), id, "generated", settings, Instant.EPOCH)
                     .withDevelopmentOrigin(new DevelopmentTurnOrigin(kind, user.id()));
             AgentSessionContext context = policy.context(selected, generated, approvals);
             // Keeping the servers keeps the session the user's turn opened; the agent's own reviewer decides their calls.
-            assertThat(TaskSessions.plan(context, ImmutableMap.of(), CREDENTIAL_KEY).key()).as("session for %s", kind)
-                    .isEqualTo(TaskSessions.plan(composer, ImmutableMap.of(), CREDENTIAL_KEY).key());
+            assertThat(TaskSessions.plan(context, ImmutableMap.of(), CLOSED_FILES).key()).as("session for %s", kind)
+                    .isEqualTo(TaskSessions.plan(composer, ImmutableMap.of(), CLOSED_FILES).key());
         }
+    }
+
+    @Test
+    void aTaskThatHoldsSomethingPrivateInAPublicRepositoryPublishesOnlyThroughShifting(@TempDir Path root)
+    {
+        MemoryBridge memory = new MemoryBridge(_ -> "{}");
+        TaskId id = TaskId.random();
+        TaskWorktree tree = new TaskWorktree(id, "workspace", RepositoryIdentity.valueOf("example/repo"), root.resolve(id.toString()), "shifting/task/" + id, "a".repeat(40));
+        AgentTask task = AgentTask.created(id, true, Optional.empty(), "Development", TitleSource.USER, CODEX_CLI, tree, AgentTaskDefaults.forPermission(AUTO), Instant.EPOCH);
+
+        AgentSessionContext open = context(AgentTaskFixtures.toolCatalog().memories(_ -> Optional.of(memory)).build(), task);
+        assertThat(open.scope().githubCommands()).isTrue();
+        assertThat(open.sessionTools()).extracting(Tool::name).contains(MemoryBridge.SAVE_TOOL_NAME);
+
+        AgentSessionContext closed = context(AgentTaskFixtures.toolCatalog().memories(_ -> Optional.of(memory)).privateGiven(task::equals).build(), task);
+        assertThat(closed.scope().holdsPrivate()).isTrue();
+        assertThat(closed.scope().reviewSandboxedCommands()).isTrue();
+        assertThat(closed.scope().standingInstructions()).contains("never push, create or edit PRs");
+        assertThat(closed.managedInstructions()).contains("its own\nrepository is public");
+        // Every later task of the repository reads what is saved.
+        assertThat(closed.sessionTools()).extracting(Tool::name).contains(MemoryBridge.TOOL_NAME).doesNotContain(MemoryBridge.SAVE_TOOL_NAME);
+        var options = TaskSessions.plan(closed, ImmutableMap.of("HOME", "/home/ana"), CLOSED_FILES).options();
+        assertThat(options.deniedCommands()).contains("gh", "glab", "git push");
+        assertThat(options.deniedReads()).contains(Path.of("/home/ana/.config/gh"), Path.of("/home/ana/.config/glab-cli"), Path.of("/home/ana/.ssh"));
+
+        // A task from an issue publishes through Shifting too, and its commands stay as they are.
+        AgentSessionContext issue = context(AgentTaskFixtures.toolCatalog().issueContexts(_ -> Optional.of(new IssueContextBridge(() -> "{}", "Read the issue."))).build(), task);
+        assertThat(issue.scope().publicationProtected()).isTrue();
+        assertThat(issue.scope().holdsPrivate()).isFalse();
+        assertThat(issue.scope().reviewSandboxedCommands()).isFalse();
+        assertThat(issue.scope().deniedCommands()).contains("gh").doesNotContain("glab");
+    }
+
+    @Test
+    void aRepairKeepsItsOwnOrdersWhenTheUserNamesSomethingPrivate(@TempDir Path root)
+    {
+        TaskId id = TaskId.random();
+        TaskWorktree tree = new TaskWorktree(id, "workspace", RepositoryIdentity.valueOf("example/repo"), root.resolve(id.toString()), "shifting/task/" + id, "a".repeat(40));
+        AgentTask task = AgentTask.created(id, false, Optional.empty(), "Repair", TitleSource.USER, CODEX_CLI, tree, AgentTaskDefaults.forPermission(CI_AUTOFIX), Instant.EPOCH);
+        AtomicBoolean asked = new AtomicBoolean();
+
+        AgentSessionContext context = context(AgentTaskFixtures.toolCatalog().privateGiven(_ -> asked.compareAndSet(false, true)).build(), task, CI_AUTOFIX);
+
+        // The tools ask the gate, so it has to hear of the turn.
+        assertThat(asked).isTrue();
+        assertThat(context.scope().standingInstructions()).contains("Shifting CI Repair Scope");
+        assertThat(context.scope().reviewerRules()).isEmpty();
+        assertThat(context.scope().deniedCommands()).contains("gh", "git push");
+    }
+
+    @Test
+    void aReviewThatHoldsSomethingPrivateKeepsItsOwnOrdersWithoutTheHostsCommandLine(@TempDir Path root)
+    {
+        TaskId id = TaskId.random();
+        TaskWorktree tree = new TaskWorktree(id, "workspace", RepositoryIdentity.valueOf("example/repo"), root.resolve(id.toString()), "shifting/task/" + id, "a".repeat(40));
+        AgentTask task = AgentTask.created(id, false, Optional.empty(), "Review", TitleSource.USER, CODEX_CLI, tree, AgentTaskDefaults.forPermission(AUTO), Instant.EPOCH);
+        Tool read = Tool.withSchema("review_get_context", "Read", "{\"type\":\"object\"}", _ -> "{}").forSubagents();
+        TaskToolCatalog tools = AgentTaskFixtures.toolCatalog().reviews(_ -> Optional.of(new ReviewBridge(ImmutableList.of(read), "Save findings."))).privateGiven(_ -> true)
+                .build();
+
+        AgentSessionContext context = context(tools, task);
+
+        assertThat(context.scope().noSubagents()).isFalse();
+        assertThat(context.scope().readOnlySubagents()).isTrue();
+
+        assertThat(context.scope().standingInstructions()).contains("This is a private code review",
+                "gh, glab and every saved login are closed to this review").doesNotContain("Route publication");
+        assertThat(context.scope().reviewerRules()).hasSizeGreaterThan(1);
+        assertThat(context.managedInstructions()).doesNotContain("This task holds something private");
+        var options = TaskSessions.plan(context, ImmutableMap.of("HOME", "/home/ana"), CLOSED_FILES).options();
+        assertThat(options.deniedCommands()).contains("gh", "glab", "git push", "git commit");
+        assertThat(options.deniedReads()).contains(Path.of("/home/ana/.config/gh"));
+    }
+
+    private static AgentSessionContext context(TaskToolCatalog tools, AgentTask task)
+    {
+        return context(tools, task, AUTO);
+    }
+
+    private static AgentSessionContext context(TaskToolCatalog tools, AgentTask task, AgentPermissionPolicy policy)
+    {
+        AgentTurnSettings settings = new AgentTurnSettings(Optional.empty(), Optional.empty(), policy, Duration.ZERO, ImmutableList.of(), Optional.empty(), Optional.empty());
+        return new AgentSessionPolicy(mock(CodeQueryService.class), _ -> "Instructions", tools, ImmutableMap.of())
+                .context(task, AgentTurn.accepted(TurnId.random(), task.id(), "user", settings, Instant.EPOCH), mock(AgentApprovalHandler.class));
     }
 
     @ParameterizedTest
@@ -110,7 +201,7 @@ class TestAgentSessionPolicy
             AgentTurnSettings settings = new AgentTurnSettings(Optional.empty(), Optional.empty(), AUTO, Duration.ZERO, ImmutableList.of(), Optional.empty(), Optional.empty());
             AgentTurn turn = AgentTurn.accepted(TurnId.random(), id, "user", settings, Instant.EPOCH);
             var context = policy.context(task, turn, mock(AgentApprovalHandler.class));
-            var options = TaskSessions.plan(context, ImmutableMap.of(), CREDENTIAL_KEY).options();
+            var options = TaskSessions.plan(context, ImmutableMap.of(), CLOSED_FILES).options();
 
             assertThat(options.access()).isEqualTo(borrowed ? Access.READ_ONLY : Access.WORKSPACE_WRITE);
             assertThat(options.approveEveryCommand()).isEqualTo(!borrowed);

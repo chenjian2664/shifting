@@ -231,7 +231,16 @@ class TestGitLabIssueClient
         assertThat(preview.pullRequest()).isFalse();
         assertThat(preview.htmlUrl()).isEqualTo(base + "/group/subgroup/repo/-/work_items/7");
         assertThat(preview.labels()).containsExactly("bug");
+        assertThat(preview.confidential()).isFalse();
         assertThat(token.get()).isEqualTo("Bearer selected-token");
+    }
+
+    @Test
+    void tellsAnIssueThatOnlyMembersSee()
+    {
+        replies.put("GET /gitlab/api/v4/projects/42/issues/7", new Reply(200, issue("opened").replaceFirst("\\{", "{\"confidential\":true,"), false));
+        assertThat(client.preview(target(), 7).confidential()).isTrue();
+        assertThat(client.find(target(), 7)).hasValueSatisfying(issue -> assertThat(issue.confidential()).isTrue());
     }
 
     @Test

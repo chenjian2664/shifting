@@ -17,8 +17,10 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.MissingNode;
+import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.RecentReason;
 import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
@@ -49,6 +51,7 @@ import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -79,6 +82,8 @@ public class DefaultJiraClient
     private final ObjectMapper responses;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Scope, FutureTask<JiraDtos.IssuePage>> refreshes = new ConcurrentHashMap<>();
+    // Going through every saved ticket is slow, so it happens once and each save adds its own.
+    private final Supplier<Set<String>> projects = Suppliers.memoize(this::savedProjects);
 
     public DefaultJiraClient(DefaultJiraConnections connections, JiraCache cache, JiraActivityLog activity, JiraIssueContext context, ObjectMapper responses)
     {
@@ -683,6 +688,25 @@ public class DefaultJiraClient
         return cachedIssues(cache.keys(), key -> true, issue -> savedConnections.contains(issue.connectionId()));
     }
 
+    @Override
+    public Set<String> projects()
+    {
+        return ImmutableSet.copyOf(projects.get());
+    }
+
+    private Set<String> savedProjects()
+    {
+        Set<String> saved = ConcurrentHashMap.newKeySet();
+        cache.keys().stream().filter(key -> ISSUE_CACHE_KEY.matcher(key).matches()).flatMap(key -> cache.read(key, JiraIssue.class).stream())
+                .map(DefaultJiraClient::project).forEach(saved::add);
+        return saved;
+    }
+
+    private static String project(JiraIssue issue)
+    {
+        return issue.key().substring(0, issue.key().lastIndexOf('-'));
+    }
+
     private List<JiraIssue> cachedIssues(List<String> keys, Predicate<Matcher> includeKey, Predicate<JiraIssue> included)
     {
         Map<String, JiraIssue> result = new LinkedHashMap<>();
@@ -896,6 +920,7 @@ public class DefaultJiraClient
             }
             activity.observe(previous, saved, includeComments);
             cache.write(key, saved);
+            projects.get().add(project(saved));
             return metadata(saved);
         });
     }

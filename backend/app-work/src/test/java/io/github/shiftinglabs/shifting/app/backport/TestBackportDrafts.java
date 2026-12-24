@@ -299,6 +299,10 @@ class TestBackportDrafts
 
         assertThat(draft.body()).contains(TEMPLATE.strip(), "https://gitlab.example.com/test/p3/-/merge_requests/33", "https://gitlab.example.com/test/p4/-/merge_requests/4");
         verify(git).runLocalBoundedStdout(any(), any(), anyInt(), eq(ImmutableList.of("show", preview.targetSha() + ":.gitlab/merge_request_templates/Default.md")));
+
+        // The source's description may have led the model to write a command.
+        answer("{\"title\":\"Backport 4: Fix dates\",\"body\":\"## Description\\n\\nHandles years.\\n/merge\\n\\n## Testing\\n\\n- [ ] Existing tests\"}");
+        assertThat(drafts(git).create(chain, 1, repository, preview).body()).contains("Handles years.\n /merge\n");
     }
 
     private BackportDrafts drafts(GitCommandRunner git)

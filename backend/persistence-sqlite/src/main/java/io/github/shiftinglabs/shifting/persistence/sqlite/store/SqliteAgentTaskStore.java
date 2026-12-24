@@ -134,6 +134,19 @@ public class SqliteAgentTaskStore
     }
 
     @Override
+    @Transactional
+    public void markPrivate(TaskId taskId)
+    {
+        repository.markPrivate(taskId.toString());
+    }
+
+    @Override
+    public boolean markedPrivate(TaskId taskId)
+    {
+        return repository.existsByIdAndHoldsPrivateTrue(taskId.toString());
+    }
+
+    @Override
     public List<AgentTask> listRecent(int limit)
     {
         checkLimit(limit);

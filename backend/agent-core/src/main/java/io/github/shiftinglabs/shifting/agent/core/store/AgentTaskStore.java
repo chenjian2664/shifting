@@ -63,6 +63,15 @@ public interface AgentTaskStore
     AgentTask update(AgentTask task);
 
     /**
+     * Notes that a task of a public repository was given something private. Its conversation keeps that, so nothing takes the note back.
+     *
+     * @param taskId task identifier
+     */
+    void markPrivate(TaskId taskId);
+
+    boolean markedPrivate(TaskId taskId);
+
+    /**
      * Lists recently updated tasks in descending update-time order.
      *
      * <p>This supports the current unscoped listing until workspace-owned task

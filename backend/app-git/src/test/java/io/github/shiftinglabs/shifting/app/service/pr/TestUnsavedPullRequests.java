@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestWriter;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
@@ -74,7 +75,7 @@ class TestUnsavedPullRequests
         when(integrations.of(GITHUB_SERVER)).thenReturn(integration);
         when(integrations.of(any(HostingTarget.class))).thenReturn(integration);
         when(repositories.findByPath(bound, "example/app")).thenReturn(new RemoteHostingRepository("4242", "example/app", URI.create("https://github.com/example/app"),
-                URI.create("https://github.com/example/app.git"), Optional.empty(), Optional.of("main")));
+                URI.create("https://github.com/example/app.git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
 
         assertThat(UnsavedPullRequests.named("phone|GITHUB|github.com|example/app")).contains("example/app");
         assertThat(UnsavedPullRequests.named("phone|GITHUB|github.com|../app")).isEmpty();

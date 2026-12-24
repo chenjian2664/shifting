@@ -36,7 +36,7 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
 
     public enum Kind
     {
-        /** The start carried the other thing, or this one continues or replaces it. */
+        /** The start carried the other thing, or this one continues it, replaces it or was made in it. */
         CAME_FROM,
         /** The task opened the pull request, was started on it, or has it on its branch. */
         WORKS_ON,
@@ -71,6 +71,12 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         return PULL_REQUEST + repositoryId + ":" + number;
     }
 
+    /** The hosting repository's own row in a pull request's key, when it is one. */
+    public static Optional<Long> repositoryId(String key)
+    {
+        return key.startsWith(PULL_REQUEST) ? Optional.of(Long.valueOf(key.substring(PULL_REQUEST.length(), key.lastIndexOf(':')))) : Optional.empty();
+    }
+
     /** The number of the pull request a key names, when it names one. */
     public static Optional<Integer> pullRequestNumber(String key)
     {
@@ -86,6 +92,11 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
     public static String jira(String cloudId, String issueId)
     {
         return WorkItemLink.jiraIdentity(cloudId, issueId);
+    }
+
+    public static String work(String itemId)
+    {
+        return "WORK:" + itemId;
     }
 
     public static String slack(String card)

@@ -704,7 +704,7 @@ public class AgentController
                 idempotencyKey).withDevelopmentAutomation(replay ? Optional.empty() : submissionAutomation(taskService.get(id), request.developmentAutomation())));
         if (!replay) {
             recordPrompt(taskId, idempotencyKey, request.message());
-            naming.retry(id, request.message());
+            naming.retry(id, request.words());
         }
         sendTiming.debug("send-timing phase=turn.request.end epochMs={} taskId={} turnId={}", System.currentTimeMillis(), id, turn.id());
         return ResponseEntity.accepted().body(InteractiveAgentHttpContract.turn(turn));

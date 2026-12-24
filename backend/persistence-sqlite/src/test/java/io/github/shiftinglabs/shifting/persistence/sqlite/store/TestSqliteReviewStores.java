@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.ReviewAnchor;
 import io.github.shiftinglabs.shifting.core.review.ReviewAside;
@@ -644,7 +645,7 @@ class TestSqliteReviewStores
         String api = provider == GITHUB ? (base.equals("https://github.com") ? "https://api.github.com" : base + "/api/v3") : base + "/api/v4";
         HostingInstance instance = identities.upsertInstance(new HostingServer(provider, URI.create(base), URI.create(api)));
         return identities.upsertRepository(instance.id(), new RemoteHostingRepository(remoteId, "Shifting/Sample", URI.create(base + "/Shifting/Sample"),
-                URI.create(base + "/Shifting/Sample.git"), Optional.empty(), Optional.of("main")));
+                URI.create(base + "/Shifting/Sample.git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
     }
 
     private void retainDraftWorkspace(long remoteId, boolean monitored)
@@ -666,7 +667,8 @@ class TestSqliteReviewStores
     private HostingRepository workspaceRepository(HostingInstance instance, long remoteId, RepoRef path)
     {
         return identities.upsertRepository(instance.id(), new RemoteHostingRepository(Long.toString(remoteId), path.fullName(),
-                URI.create("https://github.com/" + path.fullName()), URI.create("https://github.com/" + path.fullName() + ".git"), Optional.empty(), Optional.of("main")));
+                URI.create("https://github.com/" + path.fullName()), URI.create("https://github.com/" + path.fullName() + ".git"), Optional.empty(), Optional.of("main"),
+                        RepositoryVisibility.PUBLIC));
     }
 
     @Test

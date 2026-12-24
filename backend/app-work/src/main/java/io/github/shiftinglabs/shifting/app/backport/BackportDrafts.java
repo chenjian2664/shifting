@@ -165,7 +165,8 @@ public class BackportDrafts
                 body += "\n\n" + provenance;
             }
             // A failed check falls back to the source title and template below, which carry no agent text.
-            return new PullRequestDraft(AgentAttribution.strip(title), AgentAttribution.clean(textOnly, body, new AgentLaneId(hop.laneId()), hop.model(), hop.effort()));
+            return new PullRequestDraft(AgentAttribution.strip(title), target.session().access().server().provider()
+                    .withoutCommands(AgentAttribution.clean(textOnly, body, new AgentLaneId(hop.laneId()), hop.model(), hop.effort())));
         }
         catch (JsonProcessingException | RuntimeException failure) {
             log.debug("Using the source title and destination template for backport {} hop {}", chain.id(), index, failure);

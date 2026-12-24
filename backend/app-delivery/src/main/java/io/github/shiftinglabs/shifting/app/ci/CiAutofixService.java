@@ -207,8 +207,8 @@ public class CiAutofixService
         updateRepairProposal(taskId, turnId, (run, snapshot) -> {
             CiAutofixAttempt attempt = run.attempts().getLast();
             CiRun workflow = proposalWorkflow(attempt, snapshot, proposal.jobId());
-            CiDescriptionChange change = new CiDescriptionChange(
-                    proposal.expectedBody(), body, workflow.definitionId(), workflow.id(), Optional.empty(), Optional.empty());
+            CiDescriptionChange change = new CiDescriptionChange(proposal.expectedBody(), remote(run).target().access().server().provider().withoutCommands(body),
+                    workflow.definitionId(), workflow.id(), Optional.empty(), Optional.empty());
             checkState(attempt.descriptionChange().isEmpty() || attempt.descriptionChange().orElseThrow().equals(change), "This attempt already has another description proposal");
             checkState(attempt.rerunAssessment().isEmpty(), "This attempt already requested a rerun");
             checkState(description(remote(run), run).equals(change.expectedBody()), "The PR description changed; read it again before proposing a repair");

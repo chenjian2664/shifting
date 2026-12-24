@@ -102,6 +102,11 @@ public final class AgentCommandPolicy
             not change the task's permissions.
 
             """ + VERIFICATION_SCOPE + "\n" + REVIEW_RESTRICTIONS.stream().map(rule -> "- " + rule).collect(joining("\n"));
+    private static final String PRIVATE_REVIEW = """
+            Unlike what stands above, gh, glab and every saved login are closed to this review: it holds something private and
+            its repository is public. It also saves nothing to repository memory. Keep what a ticket, page or private
+            repository says out of everything that is published.
+            """.strip();
     private static final String CI_INSTRUCTIONS = """
             ## Shifting CI Repair Scope
 
@@ -135,7 +140,7 @@ public final class AgentCommandPolicy
     /** Selects the same command rules for every provider from the session's permission scope. */
     public static String instructions(AgentPermissionScope scope)
     {
-        if (scope.publicationProtected()) {
+        if (scope.publicationProtected() && !scope.review()) {
             return """
                     Publication authorization is enforced by Shifting. Build and test locally, but never push, create or edit PRs,
                     or post comments through shell, scripts, HTTP or other remote tools, even when the user asks to publish.
@@ -145,6 +150,9 @@ public final class AgentCommandPolicy
         if (scope.reviewReads()) {
             return REVIEW_INSTRUCTIONS;
         }
+        if (scope.review() && scope.publicationProtected()) {
+            return REVIEW_INSTRUCTIONS + "\n- " + PRIVATE_REVIEW;
+        }
         if (scope.policy() == AgentPermissionPolicy.CI_AUTOFIX) {
             return CI_INSTRUCTIONS;
         }
@@ -153,14 +161,14 @@ public final class AgentCommandPolicy
 
     /**
      * Gives a session Shifting's command rules: the agent's standing instructions, and Claude's reviewer context, rules and reach.
-     * An issue-bound task is checked against its publication rule but runs sandboxed commands unchecked; attended development
-     * and reviews have their every command checked.
+     * An issue-bound task is checked against its publication rule but runs sandboxed commands unchecked, unless it holds something
+     * private in a public repository; attended development and reviews have their every command checked.
      */
     public static AgentPermissionScope apply(AgentPermissionScope scope)
     {
         AgentPermissionScope instructed = scope.withStandingInstructions(instructions(scope));
-        if (scope.publicationProtected()) {
-            return instructed.withReviewerContext(ImmutableList.of()).withReviewerRules(ImmutableList.of(instructions(scope))).withReviewSandboxedCommands(false);
+        if (scope.publicationProtected() && !scope.review()) {
+            return instructed.withReviewerContext(ImmutableList.of()).withReviewerRules(ImmutableList.of(instructions(scope)));
         }
         if (scope.githubCommands()) {
             return instructed.withReviewerContext(ImmutableList.of()).withReviewerRules(RESTRICTIONS).withReviewSandboxedCommands(true);

@@ -95,7 +95,10 @@ final class AgentSessionPolicy
         boolean cherryPick = settings.permissionPolicy() == AgentPermissionPolicy.CHERRY_PICK;
         boolean network = full && !cherryPick;
         boolean review = taskTools.review(taskId);
-        AgentPermissionScope base = new AgentPermissionScope(settings.permissionPolicy(), access, review, full && taskTools.issueBound(taskId));
+        // A repair or a cherry-pick has no command line of the host and no push anyway, and keeps its own orders.
+        boolean given = full && taskTools.privateGiven(task) && settings.permissionPolicy() == AgentPermissionPolicy.AUTO;
+        AgentPermissionScope base = new AgentPermissionScope(settings.permissionPolicy(), access, review, given || full && taskTools.issueBound(taskId))
+                .withReviewSandboxedCommands(given);
         // Shifting's command rules lead the agent's instructions and tell Claude's own reviewer what to refuse.
         AgentPermissionScope scope = AgentCommandPolicy.apply(base
                 // Development and CI repair download dependencies while they build; a cherry-pick never needs the network.
@@ -114,7 +117,7 @@ final class AgentSessionPolicy
                 .withWebSearch(full && !settings.permissionPolicy().unattended() && !antigravity)
                 // An unattended repair or cherry-pick works alone, so one agent answers for every change it makes. A review starts
                 // helpers only when it is attended in its own checkout; any other review works alone too.
-                .withNoSubagents(antigravity || settings.permissionPolicy().unattended() || review && (!base.reviewReads() || !taskTools.reviewChildContext(taskId)))
+                .withNoSubagents(antigravity || settings.permissionPolicy().unattended() || review && (!full || !taskTools.reviewChildContext(taskId)))
                 // A private review's helpers only read, so every finding it reports is the reviewer's own.
                 .withReadOnlySubagents(review)
                 // Antigravity delegates command approval to Shifting for attended turns.

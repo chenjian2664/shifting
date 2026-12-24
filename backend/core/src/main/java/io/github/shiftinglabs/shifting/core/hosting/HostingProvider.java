@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 
 import java.net.URI;
 import java.util.List;
+import java.util.regex.Pattern;
 
 public enum HostingProvider
 {
@@ -26,6 +27,9 @@ public enum HostingProvider
     // GitLab before 17.1 accepts an OAuth token over Git only with the user oauth2; personal tokens take any user.
     GITLAB(false, "oauth2", "/-/issues/", "/-/merge_requests/", "/-/commit/",
             ImmutableList.of(".gitlab/merge_request_templates/Default.md"));
+
+    // GitLab carries out only a line whose very first character is the slash.
+    private static final Pattern COMMAND = Pattern.compile("^/(?=\\w)", Pattern.MULTILINE);
 
     private final boolean pathsIgnoreCase;
     private final String gitUser;
@@ -73,6 +77,15 @@ public enum HostingProvider
     public URI commitUrl(URI webBaseUrl, String path, String sha)
     {
         return URI.create(webBaseUrl + "/" + path + commitsPath + sha);
+    }
+
+    /**
+     * An agent's text as this provider only shows it. GitLab carries out a line of a description or comment that starts with a command, such as
+     * {@code /merge}, and other people's words may have led the agent to write one. A space before the slash changes nothing a reader sees.
+     */
+    public String withoutCommands(String text)
+    {
+        return this == GITHUB ? text : COMMAND.matcher(text).replaceAll(" /");
     }
 
     /** Repository files this provider reads as the default pull request description, in the order it looks for them. */

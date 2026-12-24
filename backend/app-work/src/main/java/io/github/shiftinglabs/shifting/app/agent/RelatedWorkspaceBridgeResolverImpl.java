@@ -17,22 +17,31 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.SessionRefs;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
+import io.github.shiftinglabs.shifting.app.backport.BackportChainService.BackportDiscovery;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.BackportWorkspace;
 import io.github.shiftinglabs.shifting.support.JsonContracts;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
@@ -43,15 +52,20 @@ public class RelatedWorkspaceBridgeResolverImpl
 {
     private static final ObjectMapper REQUESTS = JsonContracts.mapper();
     private final ObjectProvider<RelatedWorkspaceWork> services;
+    private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
     private final ObjectProvider<BackportChainService> chains;
+    private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectMapper mapper;
 
-    public RelatedWorkspaceBridgeResolverImpl(ObjectProvider<RelatedWorkspaceWork> services, AgentTurnStore turns, ObjectMapper mapper, ObjectProvider<BackportChainService> chains)
+    public RelatedWorkspaceBridgeResolverImpl(ObjectProvider<RelatedWorkspaceWork> services, AgentTaskStore tasks, AgentTurnStore turns, ObjectMapper mapper,
+            ObjectProvider<BackportChainService> chains, ObjectProvider<PrivateItems> privateItems)
     {
         this.services = requireNonNull(services, "services is null");
         this.chains = requireNonNull(chains, "chains is null");
+        this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
+        this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
     }
 
@@ -62,27 +76,66 @@ public class RelatedWorkspaceBridgeResolverImpl
                 // App Server cannot add dynamic root tools to a previously created thread.
                 .filter(task -> task.sessionReference().stream().noneMatch(SessionRefs::usesLegacyCodexTools))
                 .flatMap(task -> turns.findActive(TaskId.valueOf(taskId))
-                        .map(turn -> new RelatedWorkspaceBridge(json -> call(taskId, task.workspaceId().orElseThrow(), turn.id(), json))));
+                        .map(turn -> new RelatedWorkspaceBridge(json -> call(task, task.workspaceId().orElseThrow(), turn.id(), json))));
     }
 
-    private String call(String taskId, String workspaceId, TurnId turnId, String json)
+    private String call(AgentTask task, String workspaceId, TurnId turnId, String json)
     {
+        String taskId = task.id().toString();
         try {
             Request request = REQUESTS.readValue(json, Request.class);
             checkArgument(request != null, "Expected an object");
             Object result = switch (request) {
-                case Read read -> services.getObject().read(taskId, turnId, read.operationKey());
-                case DiscoverBackport ignored -> chains.getObject().discover(taskId, turnId);
+                case Read read -> {
+                    RelatedWorkspaceWork.View view = services.getObject().read(taskId, turnId, read.operationKey());
+                    tasks.find(TaskId.valueOf(view.targetTaskId())).flatMap(other -> privateItems.getObject().refusal(task,
+                            other)).ifPresent(RelatedWorkspaceBridgeResolverImpl::refuse);
+                    yield view;
+                }
+                case DiscoverBackport ignored -> discover(task, turnId);
                 case ReadChain read -> chains.getObject().read(taskId, turnId, read.chainId());
-                case Start start -> services.getObject().start(taskId, turnId, start.request(workspaceId), start.waits().orElse(false));
+                case Start start -> {
+                    start.workspaceId().ifPresent(destination -> check(task, destination));
+                    yield services.getObject().start(taskId, turnId, start.request(workspaceId), start.waits().orElse(false));
+                }
                 case Suggest suggest -> services.getObject().suggest(taskId, turnId, suggest.request(workspaceId), suggest.waits().orElse(false));
-                case SaveChain save -> chains.getObject().save(taskId, turnId, save.request(taskId));
+                case SaveChain save -> {
+                    Stream.concat(save.destinations().stream(), save.sourcePullRequest().map(BackportChainService.SourcePullRequest::workspaceId).stream())
+                            .forEach(workspace -> check(task, workspace));
+                    yield chains.getObject().save(taskId, turnId, save.request(taskId));
+                }
             };
             return mapper.writeValueAsString(result);
         }
         catch (JsonProcessingException failure) {
             throw new IllegalArgumentException("Invalid related work request", failure);
         }
+    }
+
+    /** A private project is in the answer only once the user named it, or asked for a backport to it with {@code @backport}. */
+    private ObjectNode discover(AgentTask task, TurnId turnId)
+    {
+        Predicate<String> tellable = privateItems.getObject().tellable(task);
+        BackportDiscovery all = chains.getObject().discover(task.id().toString(), turnId);
+        List<BackportWorkspace> told = all.workspaces().stream().filter(each -> tellable.test(each.workspaceId()))
+                .map(each -> new BackportWorkspace(each.workspaceId(), each.name(), each.repository(),
+                        each.sources().stream().filter(source -> tellable.test(source.workspaceId())).collect(toImmutableList())))
+                .collect(toImmutableList());
+        ObjectNode result = mapper.valueToTree(new BackportDiscovery(all.currentWorkspaceId(), told));
+        return told.size() == all.workspaces().size() ? result
+                : result.put("leftOut", "Private projects, since this repository is public. If the user means one, ask them to name it or to begin their message with @backport.");
+    }
+
+    private void check(AgentTask task, String workspace)
+    {
+        if (!task.workspaceId().equals(Optional.of(workspace))) {
+            privateItems.getObject().refusal(task, workspace).ifPresent(RelatedWorkspaceBridgeResolverImpl::refuse);
+        }
+    }
+
+    private static void refuse(String reason)
+    {
+        throw new IllegalArgumentException(reason);
     }
 
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "action")

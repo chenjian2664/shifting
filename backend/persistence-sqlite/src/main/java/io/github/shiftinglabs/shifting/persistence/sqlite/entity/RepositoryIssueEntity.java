@@ -83,6 +83,9 @@ public class RepositoryIssueEntity
 
     private String status;
 
+    /** Null in a row saved before its host was asked. */
+    private Boolean confidential;
+
     protected RepositoryIssueEntity() {}
 
     public RepositoryIssueEntity(long repositoryId, RepositoryIssue issue)
@@ -112,6 +115,7 @@ public class RepositoryIssueEntity
         this.createdAt = issue.createdAt();
         this.updatedAt = issue.updatedAt();
         this.status = issue.status().orElse(null);
+        this.confidential = issue.confidential();
     }
 
     public long getRepositoryId()
@@ -122,7 +126,9 @@ public class RepositoryIssueEntity
     public RepositoryIssue toDomain()
     {
         return new RepositoryIssue(remoteId, number, title, body, author, authorAvatarUrl, htmlUrl, labels, assignees, commentCount, createdAt, updatedAt,
-                Optional.ofNullable(status));
+                Optional.ofNullable(status),
+                // Only GitLab has confidential issues, and an old row may be one of them.
+                Optional.ofNullable(confidential).orElseGet(() -> htmlUrl.contains("/-/")));
     }
 
     public void updateMetadata(List<String> assignees, List<String> labels, Instant updatedAt)

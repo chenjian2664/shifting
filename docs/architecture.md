@@ -1501,6 +1501,33 @@ with Google.
 
 ## Agent execution
 
+`PrivateItems` keeps what is not public out of public repositories. A task there
+gets a ticket, a page, a message, a local work item or a private repository only
+when the user named it in words they typed, picked or attached it, or the work
+came from it, as `WorkOrigins` tells. Each turn's start asks whether the task, one
+it came from, or another agent on the same pull request was given one. A yes is
+kept on the task's row, because a conversation keeps what it was told. Such a turn
+starts without the host's command line, `git push` and sign-in files; every
+command is checked, memory is read and not written, and Shifting's own tools
+publish. A review in that state keeps its own orders and loses the command line
+too; a repair or a cherry-pick has none of this anyway. A turn that started without
+anything private gets nothing private: the tool refuses it until the user's next
+message, and a private page or a picked item sent into the turn is refused.
+
+These tools ask this class: a named ticket, the host lookup for another repository
+and for an issue that only members see, work items, related projects, another
+repository's memory, and the list of watched projects. `read_issue_context` needs
+no check, since a task whose work has an Epic, links or the user's own text counts
+as holding something private from its start. A repository counts as public when the
+one it pushes to or the one its pull requests go to is public. The host's answer is
+kept on the repository's row with every read of it; without one, a task's own
+repository counts as public and any other as private.
+
+A session in a checkout cannot read Shifting's database or its credential key with
+Claude or Antigravity; Codex has no setting for that, and a Maven build runs outside
+Claude's sandbox. A task's log lies in the runtime folder beside the pictures its
+agent must open, so it stays readable for an agent that goes looking.
+
 Application features reuse the current agent service. Provider adapters translate
 Codex, Claude, and Antigravity activity into a common conversation, while
 retaining differences in capabilities and permissions. Antigravity routes
@@ -1557,7 +1584,10 @@ open. A task the user marks complete archives after 7 days. Worktree and
 runtime cleanup follow their own retention deadline and preserve the task's
 conversation.
 
-Interactive creation uses a prompt-derived title and a unique local branch immediately.
+Interactive creation uses a prompt-derived title and a unique local branch immediately. In a
+public repository, where everyone sees the branch, it starts as `task-` and the task's short ID.
+There the naming session names the branch only from words the user typed without a picked item,
+whose title other people wrote; from anything else only the task's title is taken.
 An optional naming session runs after the first turn is accepted; its title can replace
 only a provisional title. Once the agent knows the actual change, it can rename the task
 during that first turn; its title applies at once and replaces any generated one, but a
@@ -1599,7 +1629,9 @@ or after it and ask for nothing. A picked item's title inside the typed words
 does not count either.
 A message without that mark counts whole, except for what its agent reads first,
 and not at all in the first turn of a task for an issue, a ticket or a pull
-request. A push sends
+request. On GitLab, an agent's description, comment, reply or issue goes out with
+a space before every line that starts with a slash, because GitLab carries out
+lines such as `/merge`. A push sends
 the committed head of the task branch with a lease on the remote head read at
 preparation, and replaces only commits the task once had. A close applies only
 to the task's linked pull request while it is open and authored by the signed-in

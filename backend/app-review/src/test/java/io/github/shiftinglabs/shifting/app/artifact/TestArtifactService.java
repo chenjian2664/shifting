@@ -204,7 +204,8 @@ class TestArtifactService
                     .thenAccept(result -> turn.result().toCompletableFuture().complete(result));
         });
         agents = LaneFixtures.lanes(properties(), resources, LaneFixtures.lane(LANE, fake));
-        artifacts = new ArtifactService(store, models, agents, new ArtifactCheckouts(repositories, builds, git, properties()), new ObjectMapper(), Clock.systemUTC(), executor);
+        artifacts = new ArtifactService(store, models, agents, LaneFixtures.closedFiles(), new ArtifactCheckouts(repositories, builds, git, properties()), new ObjectMapper(),
+                Clock.systemUTC(), executor);
     }
 
     @AfterEach
@@ -437,7 +438,8 @@ class TestArtifactService
         waitUntil(() -> !artifacts.view(WORKSPACE, id).questions().isEmpty());
 
         // Shifting starts again on the same store; the turn and its waiting question are gone.
-        ArtifactService restarted = new ArtifactService(store, models, agents, new ArtifactCheckouts(repositories, builds, git, properties()), new ObjectMapper(),
+        ArtifactService restarted = new ArtifactService(store, models, agents, LaneFixtures.closedFiles(), new ArtifactCheckouts(repositories, builds, git, properties()),
+                new ObjectMapper(),
                 Clock.systemUTC(), executor);
         restarted.settleInterrupted();
 

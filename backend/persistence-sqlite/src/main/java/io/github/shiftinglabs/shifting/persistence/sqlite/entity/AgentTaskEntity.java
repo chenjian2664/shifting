@@ -163,6 +163,9 @@ public class AgentTaskEntity
 
     private Instant archivedAt;
 
+    // Written by its own statement and never from the task, which does not know it.
+    private Boolean holdsPrivate;
+
     public AgentTaskEntity() {}
 
     public static AgentTaskEntity fromDomain(AgentTask task)

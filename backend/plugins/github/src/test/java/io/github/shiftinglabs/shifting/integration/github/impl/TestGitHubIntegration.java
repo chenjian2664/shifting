@@ -185,12 +185,14 @@ class TestGitHubIntegration
     @Test
     void resolvesARenamedRepositoryByIdUnderTheConfiguredApiPrefix()
     {
-        serve("/api/v3/repositories/42", 200, REPOSITORY_RESPONSE.replace("shifting/shifting", "new-owner/new-name"), ImmutableMap.of());
+        serve("/api/v3/repositories/42", 200, REPOSITORY_RESPONSE.replace("shifting/shifting", "new-owner/new-name").replaceFirst("\\{", "{\"visibility\":\"private\","),
+                ImmutableMap.of());
 
         RemoteHostingRepository found = integration.repositories().findById(access, "42");
 
         assertThat(found.remoteId()).isEqualTo("42");
         assertThat(found.fullPath()).isEqualTo("new-owner/new-name");
+        assertThat(found.visibility()).isEqualTo(RepositoryVisibility.PRIVATE);
         assertThat(found.webUrl()).isEqualTo(URI.create("https://github.example/new-owner/new-name"));
         assertThat(request.get().path()).isEqualTo("/api/v3/repositories/42");
         assertThat(request.get().authorization()).isEqualTo("Bearer private-token");

@@ -108,6 +108,7 @@ class TestInteractiveAgentTaskCreator
     private AgentTaskStartupProgress progress;
     private InteractiveAgentTaskCreator creator;
     private PullRequestStore pullRequests;
+    private WorkspaceHostingService hosting;
 
     @BeforeEach
     void setUp()
@@ -131,7 +132,7 @@ class TestInteractiveAgentTaskCreator
         pullRequests = mock(PullRequestStore.class);
         when(git.run(any(Path.class), eq("for-each-ref"), eq("--format=%(refname)"), any(String.class), any(String.class), any(String.class)))
                 .thenReturn(new GitCommandRunner.Result(0, "", false));
-        WorkspaceHostingService hosting = mock(WorkspaceHostingService.class);
+        hosting = mock(WorkspaceHostingService.class);
         when(hosting.viewerLogin(anyString())).thenReturn(Optional.of("Contributor"));
         creator = new InteractiveAgentTaskCreator(tasks, turns, lanes, models, mock(McpServerRegistry.class), workspaces, provisioning,
                 worktrees, git, settings, progress, pullRequests, hosting);
@@ -155,6 +156,21 @@ class TestInteractiveAgentTaskCreator
         verify(tasks).createInteractive(command.capture());
         assertThat(command.getValue().generatedBranch()).isEqualTo(branch);
         verify(git, never()).run(eq(repository), eq("for-each-ref"), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void aBranchThatEveryoneSeesSaysNothingOfTheMessage()
+    {
+        Path repository = temporaryDirectory.resolve("repository");
+        when(workspaces.requireReadyRepository("workspace-1")).thenReturn(workspace(repository));
+        when(git.run(repository, "rev-parse", "--verify", "refs/remotes/origin/main^{commit}")).thenReturn(new GitCommandRunner.Result(0, START_COMMIT, false));
+        when(hosting.publishesPublicly("workspace-1")).thenReturn(true);
+
+        create(defaults());
+
+        ArgumentCaptor<CreateInteractiveAgentTaskCommand> command = ArgumentCaptor.forClass(CreateInteractiveAgentTaskCommand.class);
+        verify(tasks).createInteractive(command.capture());
+        assertThat(command.getValue().generatedBranch()).isEqualTo("contributor/shifting/11111111/task-11111111");
     }
 
     @Test

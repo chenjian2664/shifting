@@ -129,7 +129,8 @@ public final class GitHubConnectionClient
             String expectedPath = access.server().webBaseUrl().getPath() + "/" + fullPath;
             checkArgument(webUrl.getPath().equals(expectedPath) && cloneUrl.getPath().equals(expectedPath + ".git"), "repository URLs do not match its path");
             return new RemoteHostingRepository(remoteId, fullPath, webUrl, cloneUrl,
-                    Optional.ofNullable(repository.sshUrl()).filter(value -> !value.isBlank()), Optional.ofNullable(repository.defaultBranch()).filter(value -> !value.isBlank()));
+                    Optional.ofNullable(repository.sshUrl()).filter(value -> !value.isBlank()), Optional.ofNullable(repository.defaultBranch()).filter(value -> !value.isBlank()),
+                    RepositoryVisibility.fromRemote(repository.visibility()));
         }
         catch (IllegalArgumentException | NullPointerException e) {
             throw new HostingFailure(INVALID_RESPONSE, "GitHub returned invalid repository coordinates");

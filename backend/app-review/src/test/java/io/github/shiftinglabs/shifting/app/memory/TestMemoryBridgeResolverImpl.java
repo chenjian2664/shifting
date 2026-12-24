@@ -36,7 +36,9 @@ import io.github.shiftinglabs.shifting.core.memory.MemoryReport;
 import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.file.Path;
@@ -67,7 +69,15 @@ class TestMemoryBridgeResolverImpl
     private final WorkspaceRelationships relationships = mock(WorkspaceRelationships.class);
     private final MemorySources sources = mock(MemorySources.class);
     private final ReviewToolAssignment assignments = mock(ReviewToolAssignment.class);
-    private final MemoryBridgeResolverImpl resolver = new MemoryBridgeResolverImpl(tasks, reviews, memories, sources, mapper, relationships, assignments);
+    private final ObjectProvider<MemoryAccess> access = mock();
+    private final MemoryAccess allowed = mock(MemoryAccess.class);
+    private final MemoryBridgeResolverImpl resolver = new MemoryBridgeResolverImpl(tasks, reviews, memories, sources, mapper, relationships, assignments, access);
+
+    @BeforeEach
+    void setUp()
+    {
+        when(access.getObject()).thenReturn(allowed);
+    }
 
     @Test
     void offersTheToolToDevelopmentTasksAndReviewsWithMemoryOnEvenBeforeAnythingIsRemembered()
@@ -288,6 +298,9 @@ class TestMemoryBridgeResolverImpl
         assertThat(memory.path("version").asInt()).isEqualTo(1);
         assertThatThrownBy(() -> call(bridge, "{\"action\":\"REPORT\",\"workspaceId\":\"warehouse\",\"id\":\"m1\",\"reason\":\"bad\"}"))
                 .hasMessageContaining("Only SEARCH and READ");
+        when(allowed.refusal(task, "warehouse")).thenReturn(Optional.of("upstream/repository is private"));
+        assertThatThrownBy(() -> call(bridge, "{\"action\":\"READ\",\"workspaceId\":\"warehouse\",\"id\":\"m1\"}")).hasMessage("upstream/repository is private");
+        when(allowed.refusal(task, "warehouse")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> call(bridge, "{\"action\":\"REMEMBER\",\"workspaceId\":\"warehouse\",\"kind\":\"RULE\",\"text\":\"Keep private\"}"))
                 .hasMessageContaining("Only SEARCH and READ");
         assertThat(memories.list("workspace")).isEmpty();

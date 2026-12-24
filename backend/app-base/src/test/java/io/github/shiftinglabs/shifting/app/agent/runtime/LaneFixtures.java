@@ -34,7 +34,12 @@ public final class LaneFixtures
     public static LaneAgents lanes(AgentProperties properties, AgentResourceService resources, CliLane... lanes)
     {
         return new LaneAgents(ImmutableList.copyOf(lanes), mock(ClaudeAccounts.class), mock(CodexAccounts.class), mock(AntigravityAccounts.class),
-                mock(ModelApiKeyStore.class), properties, resources, new ObjectMapper(), false, false, false, "");
+                mock(ModelApiKeyStore.class), properties, resources, closedFiles(), new ObjectMapper(), false, false, false, "");
+    }
+
+    public static ClosedFiles closedFiles()
+    {
+        return new ClosedFiles("/data/credentials.key", "jdbc:sqlite:/data/shifting.db?foreign_keys=ON");
     }
 
     /** A lane whose every setup runs on {@code agent}. */

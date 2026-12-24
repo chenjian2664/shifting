@@ -79,6 +79,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
@@ -112,6 +113,8 @@ public class AssistantDecisions
     public static final int READY_IN_ROW = 5;
     private static final Duration COMPARED = Duration.ofDays(90);
     static final Duration ANSWER_TIMES = Duration.ofDays(30);
+    /** How an agent in a public repository asks for a ticket, an issue, a repository or an item of Shifting's, which only the user brings in. */
+    private static final Pattern BRINGS_IN = Pattern.compile("Open (?:#\\d+|(?:work|task):\\S+|\\S+/\\S+|[A-Za-z][A-Za-z0-9_]*-\\d+)");
     private static final int USER_CHARACTERS = 6000;
     private static final int AGENT_CHARACTERS = 3000;
     private static final int CARD_CHARACTERS = 4000;
@@ -234,7 +237,8 @@ public class AssistantDecisions
             AgentTurn turn = completion.turn();
             Optional<DevelopmentQuestion> question = turn.developmentResult().filter(DevelopmentResultReport::asks).flatMap(DevelopmentResultReport::question)
                     .filter(asked -> !asked.options().isEmpty());
-            if (question.isEmpty() || turn.state() != TurnState.COMPLETED || !completion.task().interactive() || startedByShifting(turn) || !enabled()) {
+            if (question.isEmpty() || turn.state() != TurnState.COMPLETED || !completion.task().interactive() || startedByShifting(turn) || !enabled()
+                    || question.orElseThrow().options().stream().anyMatch(BRINGS_IN.asMatchPredicate())) {
                 return;
             }
             notices.holdQuestion(turn.id());

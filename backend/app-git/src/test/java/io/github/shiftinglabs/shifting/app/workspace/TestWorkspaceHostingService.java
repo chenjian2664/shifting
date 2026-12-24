@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
@@ -135,6 +136,28 @@ class TestWorkspaceHostingService
     }
 
     @Test
+    void publishesPubliclyWhenTheForkOrItsUpstreamIsPublic()
+    {
+        when(identities.visibility(anyLong())).thenReturn(RepositoryVisibility.UNKNOWN);
+        // Nobody has asked the host yet.
+        assertThat(service.visibility("workspace")).isEqualTo(RepositoryVisibility.UNKNOWN);
+        service.bind("workspace", 20);
+        assertThat(service.publishesPublicly("workspace")).isTrue();
+
+        when(identities.visibility(31)).thenReturn(RepositoryVisibility.PRIVATE);
+        assertThat(service.publishesPublicly("workspace")).isFalse();
+        when(identities.visibility(30)).thenReturn(RepositoryVisibility.PUBLIC);
+        assertThat(service.visibility("workspace")).isEqualTo(RepositoryVisibility.PUBLIC);
+
+        when(identities.visibility(30)).thenReturn(RepositoryVisibility.PRIVATE);
+        when(identities.visibility(31)).thenReturn(RepositoryVisibility.PUBLIC);
+        assertThat(service.publishesPublicly("workspace")).isTrue();
+        // On GitLab only people who are signed in read an internal one.
+        when(identities.visibility(31)).thenReturn(RepositoryVisibility.INTERNAL);
+        assertThat(service.publishesPublicly("workspace")).isFalse();
+    }
+
+    @Test
     void routesCachedRefreshToTheExplicitAccountAndMonitoredRepository()
     {
         service.bind("workspace", 20);
@@ -151,7 +174,8 @@ class TestWorkspaceHostingService
         service.bind("workspace", 20);
         String renamed = "moved/project";
         doReturn(new RemoteHostingRepository("200", renamed,
-                URI.create("https://github.com/" + renamed), URI.create("https://github.com/" + renamed + ".git"), Optional.empty(), Optional.of("main")))
+                URI.create("https://github.com/" + renamed), URI.create("https://github.com/" + renamed + ".git"), Optional.empty(), Optional.of("main"),
+                        RepositoryVisibility.PUBLIC))
                 .when(repositories).findById(any(), eq("200"));
 
         WorkspaceHostingRead route = service.captureRead("workspace");
@@ -350,7 +374,7 @@ class TestWorkspaceHostingService
         for (String id : ImmutableList.of("100", "200")) {
             String path = id.equals("100") ? "old-owner/fork" : "old-owner/project";
             doReturn(new RemoteHostingRepository(id, path, URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(),
-                    Optional.of("main"))).when(repositories).findById(any(), eq(id));
+                    Optional.of("main"), RepositoryVisibility.PUBLIC)).when(repositories).findById(any(), eq(id));
         }
         service.bind("workspace", 20);
         WorkspaceHostingRead read = service.captureRead("workspace");
@@ -460,7 +484,7 @@ class TestWorkspaceHostingService
     {
         HostingInstance instance = new HostingInstance(90, GITLAB, URI.create(base), URI.create(base + "/api/v4"));
         RemoteHostingRepository remote = new RemoteHostingRepository("100", "group/subgroup/project", URI.create(base + "/group/subgroup/project"),
-                URI.create(base + "/group/subgroup/project.git"), Optional.empty(), Optional.of("main"));
+                URI.create(base + "/group/subgroup/project.git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC);
         HostingRepository repository = new HostingRepository(60, 90, remote.remoteId(), remote.fullPath(), remote.webUrl(), remote.httpCloneUrl(),
                 remote.sshCloneUrl(), remote.defaultBranch());
         when(identities.findInstance(90)).thenReturn(Optional.of(instance));
@@ -483,7 +507,7 @@ class TestWorkspaceHostingService
     {
         String path = id.equals("100") ? "renamed/fork" : "renamed/project";
         return new RemoteHostingRepository(id, path, URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"),
-                Optional.empty(), Optional.of("main"));
+                Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC);
     }
 
     private static HostingRepository retained(RemoteHostingRepository remote)

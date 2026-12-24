@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.agent;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -28,11 +29,14 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
@@ -66,10 +70,12 @@ public class TaskJiraBridgeResolver
     private final JiraConnections connections;
     private final JiraContextReader reader;
     private final TaskTurnWords words;
+    private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectMapper mapper;
 
     public TaskJiraBridgeResolver(ObjectProvider<TaskPublicationService> publications, AgentTurnStore turns, JiraIssueTaskStore sources,
-            JiraClient jira, JiraConnections connections, JiraContextReader reader, TaskTurnWords words, ObjectMapper mapper)
+            JiraClient jira, JiraConnections connections, JiraContextReader reader, TaskTurnWords words,
+            ObjectProvider<PrivateItems> privateItems, ObjectMapper mapper)
     {
         this.publications = requireNonNull(publications, "publications is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -78,6 +84,7 @@ public class TaskJiraBridgeResolver
         this.connections = requireNonNull(connections, "connections is null");
         this.reader = requireNonNull(reader, "reader is null");
         this.words = requireNonNull(words, "words is null");
+        this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
     }
 
@@ -109,6 +116,11 @@ public class TaskJiraBridgeResolver
         return Optional.of(new TaskJiraBridge.Named(reference -> {
             requireCurrent.run();
             JiraIssue issue = JiraTicketReference.resolve(connections, reference).refresh(jira);
+            privateItems.getObject().refusal(selected, issue.key(),
+                            ImmutableList.of(issue.key(), AgendaRefs.jira(issue.cloudId(), issue.id()), WorkLink.jira(issue.cloudId(), issue.id())))
+                    .ifPresent(reason -> {
+                        throw new IllegalStateException(reason);
+                    });
             Ticket ticket = new Ticket(task, turn, issue.connectionId(), issue.cloudId(), issue.id(), false, requireCurrent);
             return new TaskJiraBridge.Operations(ticket::workflow, ticket::transition, body -> prepareComment(task, turn, issue, body, requireCurrent));
         }));

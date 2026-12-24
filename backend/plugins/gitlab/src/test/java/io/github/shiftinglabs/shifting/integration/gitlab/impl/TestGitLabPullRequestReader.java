@@ -551,10 +551,13 @@ class TestGitLabPullRequestReader
     {
         reply.set(new Reply(200, """
                 {"id":42,"path_with_namespace":"group/subgroup/repo","web_url":"%s/group/subgroup/repo",
-                 "http_url_to_repo":"%s/group/subgroup/repo.git","default_branch":"main","new_project_field":true}
+                 "http_url_to_repo":"%s/group/subgroup/repo.git","default_branch":"main","visibility":"internal","new_project_field":true}
                 """.formatted(base, base), Optional.empty()));
 
-        assertThat(new GitLabConnectionClient(http, MAPPER, GitLabRelease.CURRENT).findByPath(access, "group/subgroup/repo").remoteId()).isEqualTo("42");
+        assertThat(new GitLabConnectionClient(http, MAPPER, GitLabRelease.CURRENT).findByPath(access, "group/subgroup/repo")).satisfies(found -> {
+            assertThat(found.remoteId()).isEqualTo("42");
+            assertThat(found.visibility()).isEqualTo(RepositoryVisibility.INTERNAL);
+        });
         assertThat(requestedPath.get()).isEqualTo("/gitlab/api/v4/projects/group%2Fsubgroup%2Frepo");
     }
 

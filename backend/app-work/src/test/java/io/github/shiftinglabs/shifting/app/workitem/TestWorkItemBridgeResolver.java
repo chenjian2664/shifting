@@ -17,24 +17,43 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicService;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
+import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
+import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.nothingClosed;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -55,6 +74,7 @@ class TestWorkItemBridgeResolver
         when(task.state()).thenReturn(TaskState.OPEN);
         when(task.workspaceId()).thenReturn(Optional.of("workspace"));
         when(task.worktreeRemovedAt()).thenReturn(Optional.empty());
+        when(task.title()).thenReturn("Raise the limit");
         AgentTaskStore tasks = mock(AgentTaskStore.class);
         when(tasks.find(TaskId.valueOf(taskId))).thenReturn(Optional.of(task));
         WorkItemService work = mock(WorkItemService.class);
@@ -63,7 +83,8 @@ class TestWorkItemBridgeResolver
         beans.registerSingleton("work", work);
         beans.registerSingleton("catalog", catalog);
         WorkItemBridgeResolver resolver = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), new ObjectMapper().findAndRegisterModules());
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), nothingClosed(),
+                new ObjectMapper().findAndRegisterModules(), Clock.systemUTC());
         WorkItemBridge bridge = resolver.resolve(taskId).orElseThrow();
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"CREATE\",\"source\":\"GITHUB\"}"))
                 .hasMessageContaining("Unknown field: source");
@@ -95,6 +116,7 @@ class TestWorkItemBridgeResolver
         when(task.state()).thenReturn(TaskState.OPEN);
         when(task.workspaceId()).thenReturn(Optional.of("workspace"));
         when(task.worktreeRemovedAt()).thenReturn(Optional.empty());
+        when(task.title()).thenReturn("Raise the limit");
         AgentTaskStore tasks = mock(AgentTaskStore.class);
         when(tasks.find(TaskId.valueOf(taskId))).thenReturn(Optional.of(task));
         WorkItemService work = mock(WorkItemService.class);
@@ -112,7 +134,7 @@ class TestWorkItemBridgeResolver
         beans.registerSingleton("catalog", catalog);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         WorkItemBridgeResolver resolver = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mapper);
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), nothingClosed(), mapper, Clock.systemUTC());
         WorkItemBridge bridge = resolver.resolve(taskId).orElseThrow();
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"MARK_EPIC\",\"id\":\"local-item\",\"workspaceId\":\"other\"}"))
                 .hasMessageContaining("Unknown field: workspaceId");
@@ -127,6 +149,155 @@ class TestWorkItemBridgeResolver
                 eq(WorkItem.CompletionRule.MERGED_DELIVERY));
         bridge.call().apply("{\"action\":\"ASSIGN_EPIC\",\"id\":\"existing-child\",\"epicId\":\"LOCAL:local-item\"}");
         verify(work).joinLocalEpic("workspace", "LOCAL:local-item", "existing-child");
+    }
+
+    @Test
+    void aPublicRepositorysTaskSeesOnlyWhatIsPublicItsOwnOrBroughtIn()
+            throws Exception
+    {
+        UnifiedWorkItem issue = item("issue", UnifiedWorkItem.Source.ISSUE, "#31", "owner/repo#31");
+        UnifiedWorkItem elsewhere = item("elsewhere", UnifiedWorkItem.Source.ISSUE, "#4", "owner/service#4");
+        UnifiedWorkItem own = item("own", UnifiedWorkItem.Source.LOCAL, "", "");
+        UnifiedWorkItem linked = item("linked", UnifiedWorkItem.Source.LOCAL, "", "");
+        UnifiedWorkItem made = item("made", UnifiedWorkItem.Source.LOCAL, "", "");
+        UnifiedWorkItem epic = item("epic", UnifiedWorkItem.Source.LOCAL, "", "");
+        UnifiedWorkItem named = item("named", UnifiedWorkItem.Source.JIRA, "DEMO-7", "connection:cloud:10042");
+        UnifiedWorkItem closed = item("closed", UnifiedWorkItem.Source.JIRA, "DEMO-9", "connection:cloud:10099");
+        Shown shown = new Shown(ImmutableList.of(issue, elsewhere, own, linked, made, epic, named, closed));
+        when(shown.mine().epicId()).thenReturn(Optional.of("LOCAL:epic"));
+        when(shown.links().from("WORK:made")).thenReturn(ImmutableList.of(new WorkLink("WORK:made", CAME_FROM, shown.taskKey(), "workspace", Instant.EPOCH, "task",
+                Optional.empty())));
+        when(shown.gate().privateIssue(shown.task(), "owner/service#4")).thenReturn(true);
+        // A pick names the ticket by its site and id.
+        when(shown.gate().brought(shown.task())).thenReturn(names -> names.contains("jira:cloud:10042"));
+        when(shown.gate().closed(shown.task())).thenReturn(true);
+        when(shown.gate().refusal(eq(shown.task()), eq("DEMO-9"), anyCollection())).thenReturn(Optional.of("DEMO-9 is private"));
+        when(shown.gate().refusal(eq(shown.task()), eq("#4"), anyCollection())).thenReturn(Optional.of("#4 is private"));
+
+        assertThat(shown.call("{\"action\":\"LIST\"}").findValuesAsText("title"))
+                .containsExactly("Title of issue", "Title of own", "Title of linked", "Title of made", "Title of epic", "Title of named");
+        for (String id : ImmutableList.of("issue", "own", "linked", "made", "epic", "named")) {
+            assertThat(shown.call("{\"action\":\"READ\",\"id\":\"" + id + "\"}").path("id").asText()).isEqualTo(id);
+        }
+        assertThatThrownBy(() -> shown.call("{\"action\":\"READ\",\"id\":\"closed\"}")).hasMessage("DEMO-9 is private");
+        assertThatThrownBy(() -> shown.call("{\"action\":\"READ\",\"id\":\"elsewhere\"}")).hasMessage("#4 is private");
+        // Linking it to the task's own item would open it a step later.
+        assertThatThrownBy(() -> shown.call("{\"action\":\"LINK_CONTEXT\",\"id\":\"own\",\"targetId\":\"closed\"}")).hasMessage("DEMO-9 is private");
+        verify(shown.catalog(), never()).linkContext(any(), any(), anyLong(), any());
+        // The agent builds an Epic of its own, by the name its instructions give, and takes away a link whose target is gone.
+        shown.call("{\"action\":\"CREATE\",\"operationKey\":\"part\",\"title\":\"Part\",\"description\":\"Done when it runs\",\"epicId\":\"LOCAL:epic\"}");
+        shown.call("{\"action\":\"ASSIGN_EPIC\",\"id\":\"made\",\"epicId\":\"LOCAL:epic\"}");
+        verify(shown.work()).joinLocalEpic("workspace", "LOCAL:epic", "made");
+        shown.call("{\"action\":\"UNLINK_CONTEXT\",\"id\":\"own\",\"targetId\":\"gone\"}");
+        verify(shown.catalog()).unlinkContext("workspace", "own", 0, "gone");
+        ArgumentCaptor<WorkLink> saved = ArgumentCaptor.forClass(WorkLink.class);
+        verify(shown.links()).save(saved.capture());
+        assertThat(saved.getValue().to()).isEqualTo(shown.taskKey());
+    }
+
+    @Test
+    void aTurnThatCanPublishGetsNoPrivateTitleAndNoneOfTheUsersNotes()
+            throws Exception
+    {
+        UnifiedWorkItem issue = item("issue", UnifiedWorkItem.Source.ISSUE, "#31", "owner/repo#31");
+        UnifiedWorkItem named = item("named", UnifiedWorkItem.Source.JIRA, "DEMO-7", "connection:cloud:10042");
+        Shown shown = new Shown(ImmutableList.of(issue, named));
+        when(shown.mine().epicId()).thenReturn(Optional.empty());
+        when(shown.gate().brought(shown.task())).thenReturn(names -> names.contains("DEMO-7"));
+
+        JsonNode list = shown.call("{\"action\":\"LIST\"}");
+        assertThat(list.findValuesAsText("title")).containsExactly("Title of issue", "DEMO-7");
+        assertThat(list.at("/1/status").asText()).contains("next message");
+        JsonNode read = shown.call("{\"action\":\"READ\",\"id\":\"issue\"}");
+        assertThat(read.path("description").asText()).isEqualTo("Text");
+        assertThat(read.has("work")).isFalse();
+        assertThat(read.has("contextLinks")).isFalse();
+        assertThat(read.path("leftOut").asText()).contains("private");
+    }
+
+    /** A task in a public repository, whose own work item links to the item "linked". */
+    private static final class Shown
+    {
+        private final AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Raise the limit", AgentLaneId.CODEX_CLI, new RepositoryIdentity("owner", "repo"),
+                Path.of("/tmp/task"), AgentPermissionPolicy.AUTO, Instant.EPOCH);
+        private final WorkItemCatalog catalog = mock(WorkItemCatalog.class);
+        private final WorkItemService work = mock(WorkItemService.class);
+        private final WorkItem mine = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        private final WorkLinkStore links = mock(WorkLinkStore.class);
+        private final PrivateItems gate = mock(PrivateItems.class);
+        private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+        private final WorkItemBridge bridge;
+
+        Shown(List<UnifiedWorkItem> all)
+        {
+            AgentTaskStore tasks = mock(AgentTaskStore.class);
+            when(tasks.find(task.id())).thenReturn(Optional.of(task));
+            when(catalog.list("workspace")).thenReturn(all);
+            all.forEach(item -> when(catalog.read("workspace", item.id())).thenReturn(item));
+            when(mine.id()).thenReturn("own");
+            when(mine.workspaceId()).thenReturn("workspace");
+            when(mine.contextLinks()).thenReturn(ImmutableList.of(new WorkItemContextLink("linked", "Linked")));
+            WorkItemStore items = mock(WorkItemStore.class);
+            when(items.findByIdentity(taskKey())).thenReturn(Optional.of(mine));
+            when(gate.publicTask(task)).thenReturn(true);
+            DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+            beans.registerSingleton("catalog", catalog);
+            beans.registerSingleton("work", work);
+            bridge = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
+                    beans.getBeanProvider(EpicService.class), items, links, provider(gate), mapper, Clock.systemUTC()).resolve(task.id().toString()).orElseThrow();
+        }
+
+        JsonNode call(String request)
+                throws Exception
+        {
+            return mapper.readTree(bridge.call().apply(request));
+        }
+
+        AgentTask task()
+        {
+            return task;
+        }
+
+        String taskKey()
+        {
+            return "TASK:" + task.id();
+        }
+
+        WorkItemCatalog catalog()
+        {
+            return catalog;
+        }
+
+        WorkItemService work()
+        {
+            return work;
+        }
+
+        WorkItem mine()
+        {
+            return mine;
+        }
+
+        WorkLinkStore links()
+        {
+            return links;
+        }
+
+        PrivateItems gate()
+        {
+            return gate;
+        }
+    }
+
+    private static UnifiedWorkItem item(String id, UnifiedWorkItem.Source source, String label, String key)
+    {
+        Optional<GoalItem> reference = label.isEmpty() ? Optional.empty()
+                : Optional.of(new GoalItem(source == UnifiedWorkItem.Source.JIRA ? GoalItemKind.JIRA : GoalItemKind.ISSUE, key, label, "Title of " + id, Instant.EPOCH));
+        WorkItemView view = mock(WorkItemView.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(view.id()).thenReturn(id);
+        when(view.epicId()).thenReturn(Optional.empty());
+        return new UnifiedWorkItem(id, source, "Title of " + id, "Text", "PLANNED", false, Instant.EPOCH, reference, Optional.of(view), Optional.of("workspace"),
+                ImmutableList.of(), Optional.empty());
     }
 
     @Test
@@ -156,7 +327,7 @@ class TestWorkItemBridgeResolver
         beans.registerSingleton("catalog", catalog);
         ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         WorkItemBridgeResolver resolver = new WorkItemBridgeResolver(tasks, beans.getBeanProvider(WorkItemCatalog.class), beans.getBeanProvider(WorkItemService.class),
-                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mapper);
+                beans.getBeanProvider(EpicService.class), mock(WorkItemStore.class), mock(WorkLinkStore.class), nothingClosed(), mapper, Clock.systemUTC());
         WorkItemBridge bridge = resolver.resolve(taskId).orElseThrow();
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"LINK_CONTEXT\",\"id\":\"local-item\",\"targetId\":\"other\",\"workspaceId\":\"other\"}"))
                 .hasMessageContaining("Unknown field: workspaceId");

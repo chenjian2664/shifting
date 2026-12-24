@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingUrls;
 import io.github.shiftinglabs.shifting.core.hosting.HostingVersion;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.HostingAccountEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.HostingInstanceEntity;
@@ -138,7 +139,7 @@ public class SqliteHostingIdentityStore
         checkOptionalText(remote.defaultBranch(), "defaultBranch");
         HostingRepositoryEntity entity = repositories.findByInstanceIdAndRemoteId(instanceId, remote.remoteId())
                 .orElseGet(() -> new HostingRepositoryEntity(instance, remote.remoteId()));
-        entity.update(remote.fullPath(), checkedWebUrl, checkedCloneUrl, remote.sshCloneUrl(), remote.defaultBranch());
+        entity.update(remote.fullPath(), checkedWebUrl, checkedCloneUrl, remote.sshCloneUrl(), remote.defaultBranch(), remote.visibility());
         return repositories.save(entity).toDomain();
     }
 
@@ -147,6 +148,12 @@ public class SqliteHostingIdentityStore
     {
         checkArgument(id > 0, "id must be positive");
         return repositories.findById(id).map(HostingRepositoryEntity::toDomain);
+    }
+
+    @Override
+    public RepositoryVisibility visibility(long repositoryId)
+    {
+        return repositories.findById(repositoryId).map(HostingRepositoryEntity::visibility).orElse(RepositoryVisibility.UNKNOWN);
     }
 
     @Override

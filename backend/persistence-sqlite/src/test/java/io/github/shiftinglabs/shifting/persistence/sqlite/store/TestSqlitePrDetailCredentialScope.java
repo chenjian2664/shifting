@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.review.ReviewDraft;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.HostingRepositoryEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.PrTimelineEntity;
@@ -142,7 +143,7 @@ class TestSqlitePrDetailCredentialScope
     {
         HostingInstance instance = identities.upsertInstance(new HostingServer(GITHUB, URI.create("https://github.com"), URI.create("https://api.github.com")));
         HostingRepository repository = identities.upsertRepository(instance.id(), new RemoteHostingRepository("1", "owner/project", URI.create("https://github.com/owner/project"),
-                URI.create("https://github.com/owner/project.git"), Optional.empty(), Optional.of("main")));
+                URI.create("https://github.com/owner/project.git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
         PullRequestEntity row = new PullRequestEntity();
         row.setHostingRepository(entities.getReference(HostingRepositoryEntity.class, repository.id()));
         row.setRepo("owner/project");

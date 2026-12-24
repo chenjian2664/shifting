@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestLookupBridge;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestLookupBridge.Action;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestLookupBridge.Query;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
@@ -38,6 +39,7 @@ import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingIntegration;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.IssueClient;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestAssociation;
@@ -52,6 +54,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockMakers;
 
+import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -62,6 +65,7 @@ import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -87,8 +91,9 @@ class TestPullRequestLookupBridgeResolver
     private final PullRequestReader reader = mock(PullRequestReader.class);
     private final PullRequestContentReader contents = mock(PullRequestContentReader.class);
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    private final PrivateItems privateItems = mock(PrivateItems.class);
     private final PullRequestLookupBridgeResolver resolver = new PullRequestLookupBridgeResolver(tasks, workspaces, hosting, connections,
-            integrations, mapper, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
+            integrations, provider(privateItems), mapper, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     private final WorkspaceHostingRead route = HostingTestFixture.route("owner/repo", "secret-credential");
     private final WorkspaceHostingBinding binding = new WorkspaceHostingBinding("workspace", route.session().accountId(), route.repository().id(), Optional.empty());
     private final Workspace workspace = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -144,6 +149,22 @@ class TestPullRequestLookupBridgeResolver
         assertThat(json(bridge, new Query(Action.READ, Optional.empty(), Optional.of(7), Optional.empty(), Optional.empty(), false, 1, 12_000))
                 .path("status").asText()).isEqualTo("unavailable");
         verifyNoInteractions(connections);
+    }
+
+    @Test
+    void anotherPrivateRepositoryStaysClosedAndIsNotRead()
+            throws Exception
+    {
+        HostingRepository service = new HostingRepository(99, route.repository().instanceId(), "99", "owner/service", URI.create("https://github.com/owner/service"),
+                URI.create("https://github.com/owner/service.git"), Optional.empty(), Optional.empty());
+        when(connections.resolveRepository(route.session(), "owner/service")).thenReturn(service);
+        when(privateItems.refusal(task, service)).thenReturn(Optional.of("owner/service is private"));
+
+        JsonNode result = json(resolver.resolve(id.toString()).orElseThrow(), new Query(Action.READ, Optional.of("owner/service"), Optional.of(7), Optional.empty(),
+                Optional.empty(), false, 1, 0));
+
+        assertThat(result.path("message").asText()).isEqualTo("owner/service is private");
+        verifyNoInteractions(reader, contents);
     }
 
     @Test
@@ -274,6 +295,23 @@ class TestPullRequestLookupBridgeResolver
         assertThat(wrong.path("status").asText()).isEqualTo("unavailable");
         assertThat(wrong.has("text")).isFalse();
         verifyNoInteractions(reader);
+    }
+
+    @Test
+    void anIssueThatOnlyMembersSeeAsksFirst()
+            throws Exception
+    {
+        IssueClient issues = mock(IssueClient.class);
+        when(integration.issues()).thenReturn(issues);
+        when(issues.preview(route.target(), 41)).thenReturn(new HostedIssuePreview("A leak", "Details", "ana", ImmutableList.of(), Instant.EPOCH, "open", false,
+                "https://github.com/owner/repo/issues/41", "", true));
+        when(privateItems.refusal(task, "#41", ImmutableList.of("#41", "owner/repo#41"))).thenReturn(Optional.of("#41 is private"), Optional.empty());
+        PullRequestLookupBridge bridge = resolver.resolve(id.toString()).orElseThrow();
+
+        JsonNode refused = json(bridge, issueQuery(Optional.empty(), 41));
+        assertThat(refused.path("message").asText()).isEqualTo("#41 is private");
+        assertThat(refused.toString()).doesNotContain("A leak", "Details");
+        assertThat(json(bridge, issueQuery(Optional.empty(), 41)).path("title").asText()).isEqualTo("A leak");
     }
 
     private static Query issueQuery(Optional<String> repository, int number)

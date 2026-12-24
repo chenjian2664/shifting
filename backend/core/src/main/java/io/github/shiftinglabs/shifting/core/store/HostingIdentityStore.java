@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.HostingVersion;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 
 import java.util.List;
 import java.util.Optional;
@@ -47,6 +48,9 @@ public interface HostingIdentityStore
     HostingRepository upsertRepository(long instanceId, RemoteHostingRepository remote);
 
     Optional<HostingRepository> findRepository(long id);
+
+    /** Who can read the repository, as its host last said; unknown when it never did. */
+    RepositoryVisibility visibility(long repositoryId);
 
     /** The repository with this remote id on this server, as last read from the provider. */
     Optional<HostingRepository> findRepository(HostingServer server, String remoteId);

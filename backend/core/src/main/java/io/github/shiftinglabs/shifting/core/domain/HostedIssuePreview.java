@@ -22,8 +22,15 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
 public record HostedIssuePreview(
-        String title, String body, String author, List<String> labels, Instant updatedAt, String state, boolean pullRequest, String htmlUrl, String authorAvatarUrl)
+        String title, String body, String author, List<String> labels, Instant updatedAt, String state, boolean pullRequest, String htmlUrl, String authorAvatarUrl,
+        boolean confidential)
 {
+    public HostedIssuePreview(
+            String title, String body, String author, List<String> labels, Instant updatedAt, String state, boolean pullRequest, String htmlUrl, String authorAvatarUrl)
+    {
+        this(title, body, author, labels, updatedAt, state, pullRequest, htmlUrl, authorAvatarUrl, false);
+    }
+
     public HostedIssuePreview
     {
         requireNonNull(title, "title is null");

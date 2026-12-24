@@ -36,8 +36,27 @@ public record RepositoryIssue(
         int commentCount,
         Instant createdAt,
         Instant updatedAt,
-        Optional<String> status)
+        Optional<String> status,
+        boolean confidential)
 {
+    public RepositoryIssue(
+            long id,
+            int number,
+            String title,
+            String body,
+            String author,
+            String authorAvatarUrl,
+            String htmlUrl,
+            List<String> labels,
+            List<String> assignees,
+            int commentCount,
+            Instant createdAt,
+            Instant updatedAt,
+            Optional<String> status)
+    {
+        this(id, number, title, body, author, authorAvatarUrl, htmlUrl, labels, assignees, commentCount, createdAt, updatedAt, status, false);
+    }
+
     public RepositoryIssue
     {
         checkArgument(id > 0, "id must be positive");

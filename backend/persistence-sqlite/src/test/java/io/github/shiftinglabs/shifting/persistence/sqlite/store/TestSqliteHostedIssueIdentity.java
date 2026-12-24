@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.core.domain.OpenIssuePage;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssuePage;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -37,6 +38,8 @@ class TestSqliteHostedIssueIdentity
 {
     @Autowired
     private SqliteRepositoryIssueStore issues;
+    @Autowired
+    private EntityManager entityManager;
 
     @Test
     void sameRemoteIssueIdInDifferentHostingRepositoriesStaysIndependent()
@@ -56,6 +59,20 @@ class TestSqliteHostedIssueIdentity
         issues.completeSync(101, ImmutableSet.of(), Instant.EPOCH);
         assertThat(issues.find(101, 7)).isEmpty();
         assertThat(issues.findPage(102, RepoRef.of("group", "repo"), IssueFilter.NONE, 0, 50).issues()).containsExactly(second);
+    }
+
+    @Test
+    void anOldGitLabRowMayBeAnIssueThatOnlyMembersSee()
+    {
+        issues.saveSyncPage(101, ImmutableList.of(issue("https://github.com/group/repo/issues/7", "GitHub")));
+        issues.saveSyncPage(102, ImmutableList.of(issue("https://gitlab.example.com/group/repo/-/issues/7", "GitLab")));
+        assertThat(issues.find(102, 7).orElseThrow().confidential()).isFalse();
+
+        // As a version that did not ask its host left them.
+        entityManager.createQuery("UPDATE RepositoryIssueEntity row SET row.confidential = NULL").executeUpdate();
+        entityManager.clear();
+        assertThat(issues.find(101, 7).orElseThrow().confidential()).isFalse();
+        assertThat(issues.find(102, 7).orElseThrow().confidential()).isTrue();
     }
 
     @Test

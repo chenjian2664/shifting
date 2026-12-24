@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.jira;
 
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
@@ -21,12 +22,15 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 
 /** A link selects a saved account and site. Never send credentials to a host supplied by a page or an agent. */
 public record JiraTicketReference(String connectionId, String cloudId, String key)
@@ -51,6 +55,28 @@ public record JiraTicketReference(String connectionId, String cloudId, String ke
     public static boolean keyIsEnough(JiraConnections connections)
     {
         return sites(connections).size() == 1;
+    }
+
+    /** The keys of the tickets whose address a text holds, on any site the user ever connected. */
+    public static List<String> linked(JiraConnections connections, String text)
+    {
+        Set<String> sites = connections.list().stream().flatMap(connection -> connection.sites().stream()).map(site -> site.url().toLowerCase(Locale.ROOT))
+                .collect(toImmutableSet());
+        return TICKET.matcher(text).results().filter(match -> match.group(1) != null && sites.contains(match.group(1).toLowerCase(Locale.ROOT)))
+                .map(match -> match.group(2)).collect(toImmutableList());
+    }
+
+    /** The same, and those a text names by their key alone when Shifting has a ticket of that project. */
+    public static List<String> named(JiraConnections connections, JiraClient client, String text)
+    {
+        List<String> alone = TICKET.matcher(text).results().filter(match -> match.group(1) == null).map(match -> match.group(2)).collect(toImmutableList());
+        Set<String> projects = alone.isEmpty() ? ImmutableSet.of() : client.projects();
+        return Stream.concat(linked(connections, text).stream(), alone.stream().filter(key -> projects.contains(project(key)))).collect(toImmutableList());
+    }
+
+    private static String project(String key)
+    {
+        return key.substring(0, key.lastIndexOf('-')).toUpperCase(Locale.ROOT);
     }
 
     public static JiraTicketReference resolve(JiraConnections connections, String ticket)

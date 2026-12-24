@@ -189,8 +189,8 @@ async function asksAboutPages() {
     const draft = browser.actions.find(action => action.startsWith('task ')) ?? '';
     const { words, pages } = splitPages(draft.slice('task '.length));
     assert(words === 'Can we tag today?', `Only the question is the user's own words: ${words}`);
-    assert(pages.map(page => page.kind === 'note' ? page.text : page.kind).join('|') === `Yes, after [#123](pr:owner/repo#123) merges.|${DOCS.url}`,
-      `The answer and the page go beside them: ${draft}`);
+    assert(pages.map(page => page.kind === 'note' ? page.text : page.kind).join('|') === `Yes, after [#123](pr:owner/repo#123) merges.|${DOCS.url}|${CI.url}`,
+      `The answer and both pages go beside them: ${draft}`);
   }
   finally { browser.dispose(); }
 }
@@ -221,6 +221,7 @@ async function asksAboutJira() {
     await until(() => browser.sent.length === 3, 'An address-only follow-up is queued');
     assert(!browser.sent[2].ask?.jira && browser.sent[2].ask?.pages[0].read === 'LEFT_OUT', 'Address-only excludes Jira');
     browser.answer(item('REPLY', 'See another ticket instead.', { id: 'reply', questionId: 'u2' }));
+    browser.answer(item('REPLY', 'It is the address of the wiki.', { id: 'reply-2', questionId: 'u3' }));
     browser.render({ ...front, url: jiraIssue.url + '0' });
     const label = `Start task for ${jiraIssue.key}`;
     await until(() => document.querySelector('.ask-acts')?.textContent?.includes(label) === true, 'The answer names its original ticket');
@@ -230,6 +231,10 @@ async function asksAboutJira() {
       && target.connectionId === jiraConnection.id && target.cloudId === jiraIssue.cloudId, 'Only the verified ticket opens its normal launch flow');
     assert(target.browserNotes?.questionId === 'u2' && target.browserNotes.replyId === 'reply'
       && target.browserNotes.conversationId === browser.sent[1].conversation, 'A later question and navigation cannot replace the answered question');
+    button('Start a task with this').click();
+    const { pages } = splitPages((browser.actions.find(action => action.startsWith('task ')) ?? '').slice('task '.length));
+    assert(pages.map(page => page.kind === 'note' ? page.text : page.kind).join('|') === `It is the address of the wiki.|${jiraIssue.url}|${jiraIssue.key}`,
+      `A later answer still names the ticket the conversation was about: ${JSON.stringify(pages)}`);
   }
   finally { window.removeEventListener(ZOOM_REFERENCE, open); browser.dispose(); }
 }

@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
+import io.github.shiftinglabs.shifting.app.agent.runtime.ClosedFiles;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.review.IdeRuntimeService;
 import io.github.shiftinglabs.shifting.app.utils.DirectorySize;
@@ -94,7 +95,7 @@ public class ResourceDiskService
         this.oldFolders = requireNonNull(oldFolders, "oldFolders is null");
         this.git = requireNonNull(git, "git is null");
         this.runtimeRoot = properties.runtimeRoot();
-        this.database = databaseFile(requireNonNull(databaseUrl, "databaseUrl is null"));
+        this.database = ClosedFiles.databaseFile(requireNonNull(databaseUrl, "databaseUrl is null"));
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -266,16 +267,6 @@ public class ResourceDiskService
         catch (IllegalArgumentException notATask) {
             return false;
         }
-    }
-
-    private static Optional<Path> databaseFile(String url)
-    {
-        String prefix = "jdbc:sqlite:";
-        if (!url.startsWith(prefix)) {
-            return Optional.empty();
-        }
-        String file = url.substring(prefix.length()).split("\\?", 2)[0];
-        return file.isBlank() || file.startsWith(":memory:") ? Optional.empty() : Optional.of(Path.of(file));
     }
 
     private record Shared(long repositoryBytes, long databaseBytes, long appDataBytes, int oldFolders, long oldFolderBytes) {}

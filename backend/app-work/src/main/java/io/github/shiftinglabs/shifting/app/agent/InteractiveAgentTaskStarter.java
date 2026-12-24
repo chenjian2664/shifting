@@ -200,7 +200,7 @@ public class InteractiveAgentTaskStarter
                                 + "\n\nUser request:\n" + words)
                         .or(() -> jiraSource.map(issue -> "Jira " + issue.key() + ": " + issue.title() + "\n" + issue.body()
                                 + "\n\nUser request:\n" + words)).orElse(words);
-                naming.schedule(taskId, start.laneId(), start.defaults(), context);
+                naming.schedule(taskId, start.laneId(), start.defaults(), context, start.message().words());
                 // Recent swallows its own failures, so filing the prompt never decides the response.
                 recent.taskPrompted(taskId.toString(), start.idempotencyKey(), words, task.repository().toString(), task.laneId().value());
             }

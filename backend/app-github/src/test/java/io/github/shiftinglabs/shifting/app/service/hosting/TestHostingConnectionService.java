@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -362,7 +363,7 @@ class TestHostingConnectionService
     void repositoryIdLookupRetainsTheStoredIdentityAfterARename()
     {
         RemoteHostingRepository renamed = new RemoteHostingRepository("99", "new/group/project", URI.create("https://git.company.test/code/new/group/project"),
-                URI.create("https://git.company.test/code/new/group/project.git"), Optional.empty(), Optional.empty());
+                URI.create("https://git.company.test/code/new/group/project.git"), Optional.empty(), Optional.empty(), RepositoryVisibility.PUBLIC);
         HostingRepository retained = new HostingRepository(30, 10, renamed.remoteId(), renamed.fullPath(), renamed.webUrl(), renamed.httpCloneUrl(),
                 renamed.sshCloneUrl(), renamed.defaultBranch());
         when(repositories.findById(any(), eq("99"))).thenAnswer(call -> {
@@ -383,7 +384,7 @@ class TestHostingConnectionService
     {
         HostingRepository retained = storedRepository();
         RemoteHostingRepository remote = new RemoteHostingRepository(retained.remoteId(), retained.fullPath(), retained.webUrl(), retained.httpCloneUrl(),
-                retained.sshCloneUrl(), retained.defaultBranch());
+                retained.sshCloneUrl(), retained.defaultBranch(), RepositoryVisibility.PUBLIC);
         when(repositories.search(any(), eq("project"), eq(10))).thenAnswer(call -> {
             HostingAccess access = call.getArgument(0);
             assertThat(access.instanceId()).hasValue(10);
@@ -494,7 +495,7 @@ class TestHostingConnectionService
     private static RemoteHostingRepository remoteRepository()
     {
         return new RemoteHostingRepository("99", "team/subgroup/project", URI.create("https://git.company.test/code/team/subgroup/project"),
-                URI.create("https://git.company.test/code/team/subgroup/project.git"), Optional.empty(), Optional.empty());
+                URI.create("https://git.company.test/code/team/subgroup/project.git"), Optional.empty(), Optional.empty(), RepositoryVisibility.PUBLIC);
     }
 
     private static HostingRepository storedRepository()

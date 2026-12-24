@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.CodeQueryService;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskToolCatalog;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeService;
@@ -68,6 +69,7 @@ import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
 import io.github.shiftinglabs.shifting.app.agent.runtime.CliLane;
+import io.github.shiftinglabs.shifting.app.agent.runtime.ClosedFiles;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
@@ -75,6 +77,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiMemoryService;
 import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.context.RepositoryGuidelineReader;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.memory.MemoryDelivery;
 import io.github.shiftinglabs.shifting.app.memory.RecipeChecks;
@@ -100,7 +103,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.nio.file.Path;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
@@ -280,8 +282,9 @@ public class AgentConfiguration
             BridgeResolver<TaskPullRequestEditBridge> pullRequestEdits,
             BridgeResolver<DevelopmentResultBridge> developmentResults,
             RepositorySignIn signIn,
-            @Qualifier(IO_EXECUTOR) Executor ioExecutor,
-            @Value("${shifting.credentials.key-file}") String credentialKey)
+            ObjectProvider<PrivateItems> privateItems,
+            ClosedFiles closedFiles,
+            @Qualifier(IO_EXECUTOR) Executor ioExecutor)
     {
         return new DefaultAgentTurnService(
                 taskStore,
@@ -307,6 +310,7 @@ public class AgentConfiguration
                         .pullRequestLookups(pullRequestLookups)
                         .workItems(workItems)
                         .mcpServers(task -> mcpServers.sessionServers(task.workspaceId().orElseThrow(), task.defaults().mcpServerIds()))
+                        .privateGiven(task -> privateItems.getObject().given(task))
                         .pullRequestChecks(pullRequestChecks)
                         .ciMemory((taskId, query) -> ciMemory.getObject().read(TaskId.valueOf(taskId), query))
                         .localReviews(localReviews)
@@ -323,10 +327,12 @@ public class AgentConfiguration
                 new ReviewTurnInputResolver()
                 {
                     @Override
-                    public String prepare(AgentTask task, AgentTurn turn, String message)
+                    public String prepare(AgentTask task, AgentTurn turn, String message, String typed)
                     {
+                        // Assistant notes select no ticket, and in a public repository only what the user typed does.
+                        String words = privateItems.getObject().publicTask(task) ? typed : SentWords.shown(message);
                         // A linked ticket read from Jira shows as a step of this turn while the turn waits for it.
-                        String expanded = composerItems.describe(TaskCommand.expand(message), (item, step) -> eventService.stream(task.id(), turn.id(),
+                        String expanded = composerItems.describe(TaskCommand.expand(message), words, (item, step) -> eventService.stream(task.id(), turn.id(),
                                 new AgentEventSource(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(item), Optional.empty()), step));
                         String input = task.sessionReference().isEmpty()
                                 ? pullRequestTasks.findByTaskId(task.id().toString()).map(assignment -> PullRequestTaskService.appendContext(assignment, expanded)).orElse(expanded)
@@ -347,6 +353,12 @@ public class AgentConfiguration
                         turnSnapshots.started(task, turn);
                         return guidelineReader.read(task)
                                 .plus(turn.developmentOrigin().isPresent() ? Reference.NONE : memoryDelivery.reference(task, turn));
+                    }
+
+                    @Override
+                    public void checkSteer(AgentTask task, SentWords words)
+                    {
+                        privateItems.getObject().checkSteer(task, words);
                     }
 
                     @Override
@@ -377,7 +389,7 @@ public class AgentConfiguration
                 taskId -> ciAutofix.getObject().stopWriters(taskId),
                 task -> branches.getObject().recover(task),
                 System.getenv(),
-                Path.of(credentialKey));
+                closedFiles.paths());
     }
 
     @Bean

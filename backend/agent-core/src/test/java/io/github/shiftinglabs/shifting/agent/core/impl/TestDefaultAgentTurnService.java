@@ -202,7 +202,7 @@ class TestDefaultAgentTurnService
     private Optional<Consumer<DevelopmentTurnCompletion>> developmentListener = Optional.empty();
     private Consumer<TaskId> stopChildren = ignored -> {};
     private BiConsumer<AgentTask, AgentTurn> developmentAccepted = (acceptedTask, turn) -> {};
-    private ReviewTurnInputResolver reviewTurnInput = (task, turn, message) -> message;
+    private ReviewTurnInputResolver reviewTurnInput = (task, turn, message, _) -> message;
     private UnaryOperator<AgentTask> idleWorktreePreparation = task -> task;
 
     @BeforeEach
@@ -2014,7 +2014,7 @@ class TestDefaultAgentTurnService
     {
         List<TurnId> prepared = new ArrayList<>();
         String reference = "\n<repository-context>Frozen reference ✓</repository-context>";
-        reviewTurnInput = (acceptedTask, turn, message) -> {
+        reviewTurnInput = (acceptedTask, turn, message, _) -> {
             awaitTaskLock(runtimeRegistry);
             assertThat(turn.state()).isEqualTo(TurnState.ACCEPTED);
             assertThat(stores.find(turn.id())).contains(turn);
@@ -2047,7 +2047,7 @@ class TestDefaultAgentTurnService
         reviewTurnInput = new ReviewTurnInputResolver()
         {
             @Override
-            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message)
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
             {
                 return message + "\n<review-reference/>";
             }
@@ -2082,7 +2082,7 @@ class TestDefaultAgentTurnService
         reviewTurnInput = new ReviewTurnInputResolver()
         {
             @Override
-            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message)
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
             {
                 return message;
             }
@@ -2113,7 +2113,7 @@ class TestDefaultAgentTurnService
         reviewTurnInput = new ReviewTurnInputResolver()
         {
             @Override
-            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message)
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
             {
                 return message;
             }
@@ -2156,7 +2156,7 @@ class TestDefaultAgentTurnService
     @Test
     void reviewPreparationFailureSettlesAsKnownUnsentBeforeOpeningTheProvider()
     {
-        reviewTurnInput = (acceptedTask, turn, message) -> {
+        reviewTurnInput = (acceptedTask, turn, message, _) -> {
             throw new AgentStorageException("Cannot persist required review reference");
         };
 
@@ -2177,7 +2177,7 @@ class TestDefaultAgentTurnService
     @Test
     void stopDuringReviewPreparationPreventsProviderLaunch()
     {
-        reviewTurnInput = (acceptedTask, turn, message) -> {
+        reviewTurnInput = (acceptedTask, turn, message, _) -> {
             CompletableFuture.runAsync(() -> service.stopRuntime(acceptedTask.id(), "turn:" + turn.id())).orTimeout(5, TimeUnit.SECONDS).join();
             return message + "\nFrozen reference";
         };
@@ -2198,7 +2198,7 @@ class TestDefaultAgentTurnService
     void replacedTurnCannotLaunchItsPreparedReviewInput()
     {
         AtomicBoolean replace = new AtomicBoolean(true);
-        reviewTurnInput = (acceptedTask, turn, message) -> {
+        reviewTurnInput = (acceptedTask, turn, message, _) -> {
             if (replace.getAndSet(false)) {
                 CompletableFuture.runAsync(() -> {
                     service.stopRuntime(acceptedTask.id(), "turn:" + turn.id());
@@ -2219,7 +2219,7 @@ class TestDefaultAgentTurnService
     void preparesQueuedAndResumedReviewInputsWhenTheirTurnsActuallyStart()
     {
         List<TurnId> prepared = new ArrayList<>();
-        reviewTurnInput = (acceptedTask, turn, message) -> {
+        reviewTurnInput = (acceptedTask, turn, message, _) -> {
             prepared.add(turn.id());
             return message + "\nReference for accepted turn " + turn.id();
         };
@@ -2293,7 +2293,7 @@ class TestDefaultAgentTurnService
         reviewTurnInput = new ReviewTurnInputResolver()
         {
             @Override
-            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message)
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
             {
                 cancelled.add(CompletableFuture.supplyAsync(() -> service.cancel(turn.id())).orTimeout(5, TimeUnit.SECONDS).join());
                 return message;
@@ -2353,7 +2353,7 @@ class TestDefaultAgentTurnService
         reviewTurnInput = new ReviewTurnInputResolver()
         {
             @Override
-            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message)
+            public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
             {
                 assertThat(Thread.holdsLock(runtimeRegistry.taskLock(acceptedTask.id()))).isFalse();
                 return message;
@@ -2391,7 +2391,7 @@ class TestDefaultAgentTurnService
         AgentTurn source = service.start(command("Change", "generated-stop"));
         reportReady(source);
         driver.complete("Done");
-        reviewTurnInput = (acceptedTask, turn, message) -> {
+        reviewTurnInput = (acceptedTask, turn, message, _) -> {
             CompletableFuture.runAsync(() -> service.stopRuntime(acceptedTask.id(), service.stopImpact(acceptedTask.id()).generation()))
                     .orTimeout(5, TimeUnit.SECONDS).join();
             return message;
@@ -4962,9 +4962,9 @@ class TestDefaultAgentTurnService
                 new ReviewTurnInputResolver()
                 {
                     @Override
-                    public String prepare(AgentTask acceptedTask, AgentTurn turn, String message)
+                    public String prepare(AgentTask acceptedTask, AgentTurn turn, String message, String words)
                     {
-                        return reviewTurnInput.prepare(acceptedTask, turn, message);
+                        return reviewTurnInput.prepare(acceptedTask, turn, message, words);
                     }
 
                     @Override
@@ -4988,7 +4988,7 @@ class TestDefaultAgentTurnService
                 stoppedTask -> stopChildren.accept(stoppedTask),
                 task -> idleWorktreePreparation.apply(task),
                 ImmutableMap.of("HOME", temporaryDirectory.toString()),
-                temporaryDirectory.resolve("credentials.key"));
+                ImmutableList.of(temporaryDirectory.resolve("credentials.key")));
     }
 
     private static TestLanes lanes(DeterministicAgent... agents)

@@ -115,9 +115,10 @@ it('shows what a Start button says as a chip and sends it in front of the words,
   expect(startWords(null, 'fix it')).toBe('fix it');
 });
 
-it('names a note by its address only when it is one', () => {
+it('names a note by its address or its one word', () => {
   const detail = (text: string) => pageDetail(splitPages(noteBlock('The page I asked about', text)).pages[0]);
   expect(detail('https://docs.demo.example/limits')).toBe('docs.demo.example');
   expect(detail('http://localhost:PORT/admin')).toBe('http://localhost:PORT/admin');
+  expect(detail('DEMO-7')).toBe('DEMO-7');
   expect(detail('push to main')).toBe('12 characters');
 });

@@ -1272,9 +1272,11 @@ public class PullRequestService
         actions.updateReviewerRequest(route, login, requested);
     }
 
+    /** Posts an agent's reply, which gives the provider no commands. */
     public void replyToReviewComment(String repo, int number, long commentId, String body)
     {
-        actions.replyToReviewComment(prepareRead(repo, number), commentId, body);
+        PullRequestRead route = prepareRead(repo, number);
+        actions.replyToReviewComment(route, commentId, route.session().access().server().provider().withoutCommands(body));
     }
 
     public PullRequestDetail replyToReviewComment(PullRequestRead route, long commentId, String body)

@@ -1998,6 +1998,29 @@ details. If it finds one, it holds the publication and says why without showing
 the private value. Private and internal destinations skip this check; when
 Shifting can't tell a destination's visibility, it holds publication.
 
+In a public repository, an agent gets a ticket, a web page, a Slack message, a
+mail, a local work item or anything of a private repository only when you bring
+it in: you start from it, attach it, pick it or name it in your own words. A name
+that only someone else wrote, such as a ticket's key in a comment, opens nothing.
+An agent that needs it asks you, with **Open DEMO-9** as one of the answers, and
+the Assistant always leaves that question to you. An issue, a pull request or code
+of a public GitHub repository is not private. On GitLab an issue counts as private,
+because only members may see it. What Ask answered counts as private too: it may
+have looked at your tickets.
+
+Once a task in a public repository holds something private, its agent can't use
+`gh`, `glab` or `git push` itself, each of its commands is checked, and it saves
+nothing to the repository's memory. Ask for a push, a pull request or a comment
+as before: Shifting sends it. With Codex this is a rule the agent follows, not a
+wall. This stays so for the rest of the task, because its conversation keeps what
+it was told. While a turn that holds nothing private runs, a private page or a
+picked ticket is refused: send it with **Run next**.
+
+Shifting doesn't compare texts, so an agent can still repeat something private in
+what it publishes; read it before others do. An agent that goes looking on your
+Mac can also read the logs of other tasks, and GitLab's internal notes on its own
+merge request reach it like any other comment.
+
 To replace a task's GitHub PR with one from a different branch, ask the agent in
 that task's conversation and give the new branch name. When your message names
 the branch, Shifting starts at once; otherwise choose **Allow once** on the
@@ -2075,7 +2098,8 @@ restart.
 Link related repositories once under **Related workspaces** in repository
 settings. Fork links form a repo line that every workspace in it shows.
 Tasks can read the code and memory of every watched repository; a link adds
-guidance and lets a task start work there.
+guidance and lets a task start work there. A task in a public repository learns
+of a private one only when you name it.
 
 When a task starts work in a related repository, its card leads with that
 task's pull request, checks and description; **Open task** opens the task over

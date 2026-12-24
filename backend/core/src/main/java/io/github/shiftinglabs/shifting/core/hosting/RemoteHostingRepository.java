@@ -26,7 +26,8 @@ public record RemoteHostingRepository(
         URI webUrl,
         URI httpCloneUrl,
         Optional<String> sshCloneUrl,
-        Optional<String> defaultBranch)
+        Optional<String> defaultBranch,
+        RepositoryVisibility visibility)
 {
     public RemoteHostingRepository
     {
@@ -36,5 +37,6 @@ public record RemoteHostingRepository(
         requireNonNull(httpCloneUrl, "httpCloneUrl is null");
         requireNonNull(sshCloneUrl, "sshCloneUrl is null");
         requireNonNull(defaultBranch, "defaultBranch is null");
+        requireNonNull(visibility, "visibility is null");
     }
 }

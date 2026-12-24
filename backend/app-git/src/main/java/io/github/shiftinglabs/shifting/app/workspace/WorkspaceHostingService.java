@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestListPage;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -51,6 +52,8 @@ import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.r
 import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.MISSING_OR_INACCESSIBLE;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot.CONNECTED_ACCOUNT;
+import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
+import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.UNKNOWN;
 import static java.util.Objects.requireNonNull;
 
 /** Binds existing workspace routing to an explicitly selected hosting account, without moving its credentials. */
@@ -86,6 +89,25 @@ public class WorkspaceHostingService
     {
         requireWorkspace(workspaces, workspaceId);
         return workspaces.findHostingBinding(workspaceId);
+    }
+
+    /**
+     * Who can read what the workspace's tasks publish: everyone when the repository they push to or the one their pull requests go to is
+     * public. Unknown until its host was asked.
+     */
+    public RepositoryVisibility visibility(String workspaceId)
+    {
+        Optional<WorkspaceHostingBinding> binding = workspaces.findHostingBinding(workspaceId);
+        return binding.map(found -> identities.visibility(found.selectedRepositoryId())).filter(PUBLIC::equals)
+                .or(() -> binding.map(found -> identities.visibility(found.monitoredRepositoryId())))
+                .orElse(UNKNOWN);
+    }
+
+    /** Whether anyone may read what the workspace's tasks publish. One whose host has not said so yet counts as public. */
+    public boolean publishesPublicly(String workspaceId)
+    {
+        RepositoryVisibility visibility = visibility(workspaceId);
+        return visibility == PUBLIC || visibility == UNKNOWN;
     }
 
     public WorkspaceHostingBinding bind(String workspaceId, long accountId)

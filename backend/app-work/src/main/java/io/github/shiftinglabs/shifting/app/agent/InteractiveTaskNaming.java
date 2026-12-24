@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskTitleService;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.SendTiming;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TaskTitles;
@@ -31,6 +32,9 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentEventOutboxStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
+import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
+import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -43,10 +47,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
 import static java.util.Objects.requireNonNull;
+import static java.util.stream.Collectors.joining;
 
 /** Optional naming starts only after a turn has been accepted; it never delays Send. */
 @Component
@@ -56,8 +62,10 @@ public class InteractiveTaskNaming
 
     private final AgentTaskTitleService names;
     private final AgentTaskStore tasks;
+    private final TaskRequests requests;
     private final AgentRuntimeRegistry runtime;
     private final ObjectProvider<DevelopmentBranchService> branches;
+    private final WorkspaceHostingService hosting;
     private final Executor executor;
     private final Clock clock;
     private final AgentUnitOfWork unitOfWork;
@@ -65,14 +73,16 @@ public class InteractiveTaskNaming
     private final AgentEventService events;
     private final Set<TaskId> running = ConcurrentHashMap.newKeySet();
 
-    public InteractiveTaskNaming(AgentTaskTitleService names, AgentTaskStore tasks, AgentRuntimeRegistry runtime,
-            ObjectProvider<DevelopmentBranchService> branches, @Qualifier(IO_EXECUTOR) Executor executor, Clock clock,
+    public InteractiveTaskNaming(AgentTaskTitleService names, AgentTaskStore tasks, TaskRequests requests, AgentRuntimeRegistry runtime,
+            ObjectProvider<DevelopmentBranchService> branches, WorkspaceHostingService hosting, @Qualifier(IO_EXECUTOR) Executor executor, Clock clock,
             AgentUnitOfWork unitOfWork, AgentEventOutboxStore outbox, AgentEventService events)
     {
         this.names = requireNonNull(names, "names is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
+        this.requests = requireNonNull(requests, "requests is null");
         this.runtime = requireNonNull(runtime, "runtime is null");
         this.branches = requireNonNull(branches, "branches is null");
+        this.hosting = requireNonNull(hosting, "hosting is null");
         this.executor = requireNonNull(executor, "executor is null");
         this.clock = requireNonNull(clock, "clock is null");
         this.unitOfWork = requireNonNull(unitOfWork, "unitOfWork is null");
@@ -80,13 +90,17 @@ public class InteractiveTaskNaming
         this.events = requireNonNull(events, "events is null");
     }
 
-    public void schedule(TaskId taskId, AgentLaneId laneId, AgentTaskDefaults defaults, String context)
+    /**
+     * Names the task and its branch after {@code context}. Everyone sees the branch of a public repository, so there only the user's own
+     * {@code words} name it, and only when they hold no picked item, whose title other people wrote.
+     */
+    public void schedule(TaskId taskId, AgentLaneId laneId, AgentTaskDefaults defaults, String context, String words)
     {
         if (!running.add(taskId)) {
             return;
         }
         try {
-            executor.execute(() -> generate(taskId, laneId, defaults, context));
+            executor.execute(() -> generate(taskId, laneId, defaults, context, words));
         }
         catch (RuntimeException failure) {
             running.remove(taskId);
@@ -95,12 +109,14 @@ public class InteractiveTaskNaming
     }
 
     /** A later message retries background naming that failed or never finished; like the first attempt, it never fails Send. */
-    public void retry(TaskId taskId, String message)
+    public void retry(TaskId taskId, SentWords message)
     {
         try {
             tasks.find(taskId)
                     .filter(task -> task.titleSource() == TitleSource.PROVISIONAL && branches.getObject().hasInitialBranch(task))
-                    .ifPresent(task -> schedule(taskId, task.laneId(), task.defaults(), "Earlier request: " + task.title() + "\n\nLatest request:\n" + message));
+                    .ifPresent(task -> schedule(taskId, task.laneId(), task.defaults(), "Earlier request: " + task.title() + "\n\nLatest request:\n" + message.text(),
+                            Stream.concat(requests.read(taskId).stream().map(request -> request.message().words()), Stream.of(message.words()))
+                                    .filter(words -> !words.isBlank()).distinct().collect(joining("\n\n"))));
         }
         catch (RuntimeException failure) {
             log.debug("Keeping the provisional name for task {}", taskId, failure);
@@ -113,18 +129,23 @@ public class InteractiveTaskNaming
         return task.titleSource() == TitleSource.PROVISIONAL || branches.getObject().hasInitialBranch(task);
     }
 
-    private void generate(TaskId taskId, AgentLaneId laneId, AgentTaskDefaults defaults, String context)
+    private void generate(TaskId taskId, AgentLaneId laneId, AgentTaskDefaults defaults, String context, String words)
     {
         try {
-            if (tasks.find(taskId).filter(task -> task.state() == TaskState.OPEN && task.titleSource() == TitleSource.PROVISIONAL).isEmpty()) {
+            Optional<AgentTask> unnamed = tasks.find(taskId).filter(task -> task.state() == TaskState.OPEN && task.titleSource() == TitleSource.PROVISIONAL);
+            if (unnamed.isEmpty()) {
                 return;
             }
+            boolean publicBranch = unnamed.flatMap(AgentTask::workspaceId).filter(hosting::publishesPublicly).isPresent();
+            boolean typed = !words.isBlank() && ComposerItems.picked(words).isEmpty();
             SendTiming.mark("task.naming.background.begin", taskId, "-");
-            names.generate(laneId, defaults, context).ifPresent(generated -> {
+            names.generate(laneId, defaults, publicBranch && typed ? words : context).ifPresent(generated -> {
                 synchronized (runtime.taskLock(taskId)) {
                     tasks.find(taskId).filter(task -> task.state() == TaskState.OPEN && task.titleSource() == TitleSource.PROVISIONAL).ifPresent(task -> {
                         retitle(task, generated.title());
-                        branches.getObject().propose(taskId, generated.branch());
+                        if (typed || !publicBranch) {
+                            branches.getObject().propose(taskId, generated.branch());
+                        }
                     });
                 }
             });

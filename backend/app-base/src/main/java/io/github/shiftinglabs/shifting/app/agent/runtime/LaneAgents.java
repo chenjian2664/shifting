@@ -105,6 +105,7 @@ public class LaneAgents
     private final ModelApiKeyStore keys;
     private final AgentProperties properties;
     private final AgentResourceService resources;
+    private final ClosedFiles closedFiles;
     private final ObjectMapper mapper;
     private final boolean codexEnabled;
     private final boolean claudeEnabled;
@@ -124,6 +125,7 @@ public class LaneAgents
             ModelApiKeyStore keys,
             AgentProperties properties,
             AgentResourceService resources,
+            ClosedFiles closedFiles,
             ObjectMapper mapper,
             @Value("${shifting.agent.codex-enabled:false}") boolean codexEnabled,
             @Value("${shifting.agent.claude-enabled:false}") boolean claudeEnabled,
@@ -137,6 +139,7 @@ public class LaneAgents
         this.keys = requireNonNull(keys, "keys is null");
         this.properties = requireNonNull(properties, "properties is null");
         this.resources = requireNonNull(resources, "resources is null");
+        this.closedFiles = requireNonNull(closedFiles, "closedFiles is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.codexEnabled = codexEnabled;
         this.claudeEnabled = claudeEnabled;
@@ -524,7 +527,7 @@ public class LaneAgents
             Duration limit, Consumer<Turn> started)
     {
         checkWorkspaceAccess(task.laneId(), task.workspaceId());
-        SessionOptions.Builder options = SessionOptions.in(task.taskWorktree().orElseThrow().canonicalWorktree()).instructions(instructions);
+        SessionOptions.Builder options = closedFiles.in(task.taskWorktree().orElseThrow().canonicalWorktree()).instructions(instructions);
         tools.forEach(options::tool);
         model.ifPresent(options::model);
         return answer(task.laneId(), options.build(), resume, prompt, limit, started, _ -> {});

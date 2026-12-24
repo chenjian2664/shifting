@@ -646,7 +646,7 @@ public class DevelopmentFollowupCoordinator
         checkState(selected.session().access().server().equals(route.server()) && selected.repository().fullPath().equals(route.baseRepository().fullName()),
                 "The publication repository changed");
         CreatedPullRequest created = integrations.of(selected.target()).writer().create(selected.target(),
-                route.headRepository(), route.headBranch(), route.baseBranch(), cleanTitle, cleanBody, true);
+                route.headRepository(), route.headBranch(), route.baseBranch(), cleanTitle, route.server().provider().withoutCommands(cleanBody), true);
         return "Pushed " + window.localHead() + "; created draft pull request " + created.url();
     }
 

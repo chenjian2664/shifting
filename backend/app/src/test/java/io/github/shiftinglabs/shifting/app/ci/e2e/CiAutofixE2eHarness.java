@@ -49,6 +49,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 import io.github.shiftinglabs.shifting.core.store.HostingCredentialStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
@@ -332,7 +333,7 @@ final class CiAutofixE2eHarness
     private HostingRepository hostedRepository(long repositoryId, String path)
     {
         return identities.upsertRepository(identities.upsertInstance(GITHUB_SERVER).id(), new RemoteHostingRepository(Long.toString(repositoryId), path,
-                URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main")));
+                URI.create("https://github.com/" + path), URI.create("https://github.com/" + path + ".git"), Optional.empty(), Optional.of("main"), RepositoryVisibility.PUBLIC));
     }
 
     private long seedPullRequest(long repositoryId, E2eGitRepository repository)
