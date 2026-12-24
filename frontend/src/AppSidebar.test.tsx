@@ -36,7 +36,7 @@ const WORKSPACE = {
 
 function render(workspace: WorkspaceDto | null, { settings = false }: { settings?: boolean } = {}) {
   return renderToStaticMarkup(
-    <AppSidebar onOpenRecent={vi.fn()} pane={{ width: 320, resizing: false, startResize: () => {} }}
+    <AppSidebar onOpenRecent={vi.fn()} width={320}
       workspace={workspace}
       settings={settings ? {
         section: 'models',
@@ -228,11 +228,8 @@ describe('app sidebar', () => {
     expect(column('home')).toContain('class="app-sidebar__item is-active"');
   });
 
-  it('shares the chrome that makes the boundary draggable', () => {
-    for (const markup of [app, workspace, settings]) {
-      expect(markup).toContain('class="app-sidebar__resize"');
-      expect(markup).toContain('class="app-sidebar__traffic"');
-    }
+  it('leaves the window row its band', () => {
+    for (const markup of [app, workspace, settings]) expect(markup).toContain('class="app-sidebar__traffic"');
   });
 });
 

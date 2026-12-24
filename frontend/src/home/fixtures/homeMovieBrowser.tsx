@@ -165,7 +165,7 @@ function render() {
     <SmallCards><div className="browser-workspace is-web-rail-hidden">
       <div className="app-surfaces">
         <div className="app-shell">
-          <AppSidebar onOpenRecent={() => {}} pane={{ width: 320, resizing: false, startResize: () => {} }} workspace={null} />
+          <AppSidebar onOpenRecent={() => {}} width={320} workspace={null} />
           <main className="app-content">
             <HomePage assistantChat notices={notices} onSelectRepo={() => {}} />
           </main>

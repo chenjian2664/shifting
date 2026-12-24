@@ -28,6 +28,7 @@ import { archiveTask, markTaskGone } from './recent/taskFacts';
 import type { PullRequestDto, RecentItemType, RecentRowDto, WorkspaceDto } from './types';
 import { hostOf, linkItems, RenameField, RowMenu, storedPullUrl, type RowMenuItem } from './WorkRowMenu';
 import { useRepositoryAvatar } from './RepoAvatar';
+import { useFolds } from './useFolds';
 import { openFromWorkList } from './workListOpening';
 
 type Mode = 'sections' | 'repo' | 'attention';
@@ -117,6 +118,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const [filter, setFilter] = useState('');
   const [mode, setMode] = useState<Mode>(() => { const value = readView(MODE_KEY); return value === 'repo' || value === 'attention' ? value : 'sections'; });
   const [density, setDensity] = useState<Density>(() => readView(DENSITY_KEY) === 'compact' ? 'compact' : 'detailed');
+  const [folded, fold] = useFolds('shifting.work-nav-folds');
   // Whose menu is open and what it hangs from; its choices are read fresh each render, so they follow the task.
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [renaming, setRenaming] = useState<{ task: RunningTask; anchor: HTMLElement } | null>(null);
@@ -127,6 +129,8 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const onAvatar = useCallback((owner: string, source: string | null) =>
     setAvatars(current => current.get(owner) === source ? current : new Map(current).set(owner, source)), []);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // What hangs from a row goes with the list when that is hidden, and does not come back with it.
+  useEffect(() => () => { setMenu(null); setRenaming(null); }, []);
   // The row whose menu opened last, which Rename puts its field over.
   const menuRow = useRef<HTMLElement | null>(null);
   const pinnedItems = usePinnedItems();
@@ -348,6 +352,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   return <div className="work-list" onContextMenu={fromRow}
     onKeyDown={event => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') fromRow(event); }}>
     <WorkNav ready={tasksRead && focus !== null} items={[...pinned, ...working, ...focused]} sections={SECTIONS} mode={mode} density={density} filter={filter} onFilterChange={setFilter}
+      folded={folded} onFold={fold}
       onModeChange={next => { setMode(next); saveView(MODE_KEY, next); }} onDensityChange={next => { setDensity(next); saveView(DENSITY_KEY, next); }}
       onSelect={item => rows.get(item.id)?.open()} onSelectTask={task => rows.get(task.id ?? '')?.open()}
       onMore={(item, event) => {

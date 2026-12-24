@@ -26,7 +26,7 @@ import { pr, prDetail } from '../pulls/fixtures/pullRequest';
 import { isoDay } from '../recent/model';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import type { Bridge, InAppBrowserState, RepositoryIssueSnapshotDto, WorkspaceDto } from '../types';
-import { arrived, assert, button, changeInput, element, settle, until, runScenarios } from './harness';
+import { arrived, assert, button, changeInput, element, settle, until, runScenarios, workList, workListArrived } from './harness';
 import '../index.css';
 
 const connection: JiraConnection = {
@@ -209,13 +209,13 @@ async function pageHeaders(): Promise<void> {
       await until(() => [selector, ...actions].every(item => document.querySelector(item)?.checkVisibility()), `${page} opens`);
       for (const action of ['open', 'fold', 'unfold']) {
         if (action !== 'open') toggle().click();
-        await settle();
+        await workListArrived();
         // A pull request's header rests the Ask bar as its mark over 300 ms (assistant.css); what's checked is where it comes to rest.
         await Promise.all(document.getAnimations().filter(animation => animation instanceof CSSTransition).map(animation => animation.finished.catch(() => undefined)));
         const state = `${page}${beside ? ' beside browser' : ''}, ${action}`;
         const folded = action === 'fold';
         if (beside) assert(browserEdge() === edge, `${state}: the browser edge moved from ${edge} to ${browserEdge()}`);
-        assert((document.querySelector('.app-sidebar') === null) === folded, `${state}: the toggle changes the work list`);
+        assert((workList() === null) === folded, `${state}: the toggle changes the work list`);
         const box = toggle().getBoundingClientRect();
         assert(box.x === origin.x && box.y === origin.y && onTop(toggle()), `${state}: the toggle stays in reach at the same spot`);
         const first = element(selector);
@@ -278,7 +278,7 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     await until(() => document.querySelector('.browser-workspace.is-full-screen') !== null, 'The window is full screen');
     const toggle = element<HTMLButtonElement>('.window-bar .work-toggle');
     toggle.click();
-    await until(() => document.querySelector('.app-sidebar') === null, 'The work list folds');
+    await until(() => workList() === null, 'The work list folds');
     zoomReference({ kind: 'jira', connectionId: 'connection', cloudId: 'site', issueId: ticket.id });
     await until(() => ticketLayer()?.classList.contains('is-page') === true, 'A ticket fills the app');
     zoomReference({ kind: 'issue', repo: 'owner/repository', number: issue.number, workspaceId: 'workspace' });
@@ -288,7 +288,7 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     await until(() => card.classList.contains('is-full'), 'The issue expands');
 
     const check = (folded: boolean, right: number) => {
-      const list = document.querySelector('.app-sidebar');
+      const list = workList();
       assert((list === null) === folded && onTop(toggle), 'The work-list toggle stays reachable and changes the list');
       const left = (list ?? element('.browser-rail')).getBoundingClientRect().right;
       const dialog = card.closest('[role="dialog"]');
@@ -304,7 +304,7 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     };
     await until(() => onTop(button('Exit full screen', card)), 'The Assistant rests as its mark, clear of the card\'s controls');
     check(true, window.innerWidth);
-    toggle.click(); await settle();
+    toggle.click(); await workListArrived();
     check(false, window.innerWidth);
 
     await window.bridge.openInAppBrowser(issue.htmlUrl);
@@ -313,9 +313,9 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     await until(() => document.querySelector('.inapp-browser-overlay.is-beside') !== null, 'The browser docks');
     const edge = element('.inapp-browser-overlay').getBoundingClientRect().left;
     check(false, edge);
-    toggle.click(); await settle();
+    toggle.click(); await workListArrived();
     check(true, edge);
-    toggle.click(); await settle();
+    toggle.click(); await workListArrived();
     check(false, edge);
     button('Exit full screen', card).click(); await settle();
     assert(onTop(element('[aria-label="Filter work (/)"]')) && onTop(card) && onTop(button('Enter full screen', card)),
@@ -356,7 +356,7 @@ async function pageBesideTheApp(): Promise<void> {
     }
     const toolbar = element('.inapp-browser__toolbar');
     const line = toolbar.getBoundingClientRect().bottom - parseFloat(getComputedStyle(toolbar).borderBottomWidth);
-    const edge = element('.browser-rail').getBoundingClientRect().top;
+    const rail = element('.browser-rail'), edge = rail.getBoundingClientRect().top + parseFloat(getComputedStyle(rail, '::after').top);
     assert(Math.abs(line - edge) < 0.1 && Math.abs(middle(element('.inapp-browser__back-to-app').getBoundingClientRect())
       - middle(element('.window-bar [aria-label="Back"]').getBoundingClientRect())) <= 1,
       `The page's toolbar is the row's height, so its line meets the column's edge and its buttons line up: line at ${line}, edge at ${edge}`);

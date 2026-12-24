@@ -340,10 +340,11 @@
   position: fixed; z-index: 1102; top: 0; bottom: 0; right: calc(var(--page-beside-width) - var(--space-1)); width: 8px;
   display: grid; place-items: center; cursor: col-resize; touch-action: none;
 }
+/* The work list's straddles the edge of an open card or its backdrop too, and leaves the scroll bar beside it room. */
+.beside-edge.is-list { right: auto; left: calc(var(--browser-rail-width) + var(--work-list-width) - 3px); width: 6px; }
+.beside-edge.is-hidden { visibility: hidden; }
 /* A toggle that is on is filled dark, so the way back out is plain to see. */
 .inapp-browser__nav-btn.is-on, .inapp-browser__nav-btn.is-on:hover:not(:disabled) { background: var(--primary); color: var(--primary-foreground); }
-/* Let the resize handle straddle the edge of an open card or its backdrop. */
-.browser-workspace .app-sidebar__resize { z-index: 71; }
 .browser-workspace.is-browsing:not(.is-beside) .app-sidebar { z-index: 1101; }
 .browser-rail {
   position: fixed;
@@ -357,6 +358,7 @@
   padding: calc(var(--window-row-height) + var(--space-1)) var(--space-1) var(--space-1);
   color: var(--foreground);
   background: var(--sidebar);
+  transition: background-color var(--motion-move);
 }
 /* The edge starts under the window row, so no line runs through its buttons when they reach past the folded column. */
 .browser-rail::after { content: ''; position: absolute; top: var(--window-row-height); right: 0; bottom: 0; width: var(--divider-width); background: var(--border); pointer-events: none; }
@@ -377,13 +379,12 @@
 .browser-workspace.is-chats-only.is-full-screen,
 .has-title-bar .browser-workspace.is-chats-only { --window-controls-end: 84px; }
 .browser-workspace.is-banded { --window-row-inset: calc(var(--window-controls-end) - var(--browser-rail-width)); }
-.browser-workspace.is-banded .browser-rail { top: var(--window-row-height); padding-top: var(--space-1); }
 /* With the list hidden, the column is only icons beside the page, so it takes the page's colour and the window reads as one surface. */
 .browser-workspace.is-banded .browser-rail { background: var(--background); }
 /* Popped out from its foot, the column floats over the page in its own colour with every name, under the window row, and moves nothing. */
 .browser-workspace .browser-rail.is-peek { top: var(--window-row-height); width: 220px; padding-top: var(--space-1); z-index: 1102; box-shadow: var(--shadow-lg); }
 .browser-rail__peek { color: var(--muted-foreground); }
-.browser-workspace.is-banded .browser-rail::after { top: 0; }
+.browser-rail.is-peek::after { top: 0; }
 
 /* Only the first row shares space with the fixed window controls and Assistant.
    A page inside a workspace or a Work items tab already sits below that row. */

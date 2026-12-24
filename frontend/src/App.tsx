@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Activity, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { flushSync } from 'react-dom';
 import { watchHands, watchSoft } from '@shifting/ui/soft';
 import AppSidebar, { WindowBar, type AppPage } from './AppSidebar';
 import AssistantPage from './assistant/AssistantPage';
@@ -23,7 +24,8 @@ import BrowserRail from './BrowserRail';
 import { LeaveGroup, type BrowserGroup } from './BrowserGroup';
 import Said, { say } from './said';
 import Toast from './Toast';
-import { useResizablePane } from './useResizablePane';
+import { slideWorkList } from './slideWorkList';
+import { readWorkListWidth, WorkListEdge } from './WorkListEdge';
 import ChatsPage, { useOpenChat } from './chat/ChatsPage';
 import { useChat } from './chat/chatStore';
 import { takeFirstChat } from './chat/firstChat';
@@ -204,7 +206,7 @@ function AppContent() {
     try { return localStorage.getItem('shifting.work-list-hidden') === 'true'; }
     catch { return false; }
   });
-  const workListPane = useResizablePane(360, 240, 520);
+  const [workListWidth, setWorkListWidth] = useState(readWorkListWidth);
   // Settings shows its own nav whether or not the work list is hidden; hiding it there lasts until settings closes.
   const [settingsNavHidden, setSettingsNavHidden] = useState(false);
   // With chats alone there's no work to list.
@@ -238,7 +240,7 @@ function AppContent() {
   // A page shows over the app, or beside it when chosen and both sides fit right of the rail and the work list.
   const [beside, setBeside] = useState(readBeside);
   const [wantedBesideWidth, setWantedBesideWidth] = useState(readBesideWidth);
-  const room = useWindowWidth() - (page === 'settings' ? 0 : RAIL_WIDTH) - ((page === 'settings' ? settingsNavHidden : workListHidden) ? 0 : workListPane.width);
+  const room = useWindowWidth() - (page === 'settings' ? 0 : RAIL_WIDTH) - ((page === 'settings' ? settingsNavHidden : workListHidden) ? 0 : workListWidth);
   const besideShown = browserOpen && beside && besideFits(room);
   const pageBesideWidth = besideWidth(wantedBesideWidth, room);
   /** A page over the app covers it; one beside it leaves the app live. */
@@ -783,11 +785,14 @@ function AppContent() {
   const inSettings = settingsPage !== null;
   const listHidden = inSettings ? settingsNavHidden : workListHidden;
   const toggleList = useCallback(() => {
-    // Keep the divider where it is. Folding gives the space back to the app,
-    // even when the browser's preferred width was clamped to fit.
-    if (besideShown && !listHidden) setWantedBesideWidth(pageBesideWidth);
-    if (inSettings) setSettingsNavHidden(value => !value);
-    else if (!chatsOnly) toggleWorkList();
+    if (chatsOnly && !inSettings || shell.current === null) return;
+    slideWorkList(shell.current, () => flushSync(() => {
+      // Keep the divider where it is. Folding gives the space back to the app,
+      // even when the browser's preferred width was clamped to fit.
+      if (besideShown && !listHidden) setWantedBesideWidth(pageBesideWidth);
+      if (inSettings) setSettingsNavHidden(value => !value);
+      else toggleWorkList();
+    }));
   }, [besideShown, chatsOnly, listHidden, pageBesideWidth, inSettings, toggleWorkList]);
 
   const goToSettings = useCallback((section: SettingsSection, workspaceId?: string | null) => {
@@ -1199,7 +1204,7 @@ function AppContent() {
     <div ref={shell} className={`browser-workspace${browserOpen ? ' is-browsing' : ''}${besideShown ? ' is-beside' : ''}${listHidden ? ' is-banded' : ''}${chatsOnly && !inSettings ? ' is-chats-only' : ''}${windowState.fullScreen ? ' is-full-screen' : ''}${windowState.focused ? '' : ' is-inactive'}`} style={{
       '--browser-rail-width': inSettings ? '0px' : `${RAIL_WIDTH}px`,
       '--page-beside-width': `${besideShown ? pageBesideWidth : 0}px`,
-      '--work-list-width': listHidden ? '0px' : `${workListPane.width}px`,
+      '--work-list-width': listHidden ? '0px' : `${workListWidth}px`,
     } as CSSProperties}>
       {!inSettings && <BrowserRail state={railBrowser} groups={browserGroups} onOpenGroup={openGroup}
         onGroupBeside={groupId => { setBeside(true); saveBeside(true); openGroup(groupId); }} onGroupError={setBrowserError}
@@ -1222,15 +1227,15 @@ function AppContent() {
     <LayerCovered.Provider value={layersCovered || layers.length > 0}>
     <div className="app-shell">
         {/* A web page over the app sits beside the work list; a row picked there brings the app back first. */}
-        {!listHidden && <div style={{ display: 'contents' }} onClickCapture={event => {
+        <div style={{ display: 'contents' }} inert={listHidden} onClickCapture={event => {
           if (appCovered && (event.target as Element).closest('.app-sidebar__item, .app-sidebar__picker .slate-menu__item, .slate-witem-main, .slate-wchip')) backToApp();
           // A row opens its own page in place of one opened from the list, even the route's page under it, which navigates nowhere.
           if ((event.target as Element).closest('.slate-witem-main, .slate-wchip')) {
             setLayers([]);
             setPageLayer(null);
           }
-        }}><AppSidebar
-          pane={workListPane}
+        }}><Activity mode={listHidden ? 'hidden' : 'visible'}><AppSidebar
+          width={workListWidth}
           settings={settingsPage === null ? undefined : {
             section: settingsPage,
             github: githubConnected,
@@ -1244,7 +1249,7 @@ function AppContent() {
           run={page === 'reviews' ? setRunColumn : undefined}
           shown={workScreen}
           onOpenRecent={row => { if (appCovered) backToApp(); openRecentRow(row, true); }}
-        /></div>}
+        /></Activity></div>
         <LayerCovered.Provider value={layersCovered || visibleLayer !== undefined}>
         <main className="app-content" inert={appCovered || visibleLayer !== undefined}>
           {page === 'work' && <WorkPage github={githubConnected} />}
@@ -1368,6 +1373,7 @@ function AppContent() {
           <TaskPills notices={notices} onActive={setPillsActive} />
         </div>
       )}
+      <WorkListEdge width={workListWidth} hidden={listHidden} onWidth={setWorkListWidth} onHide={hide => { if (hide !== listHidden) toggleList(); }} />
       {besideShown && <BesideEdge width={pageBesideWidth} room={room} onWidth={setWantedBesideWidth} />}
       <LeaveGroup groups={browserGroups} shown={tabGroup?.space.id ?? null} onBack={openGroup} onError={setBrowserError} />
       {browserTab && <AskTicket value={askTicket(browserTab, jiraConnections)}>

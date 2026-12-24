@@ -17,7 +17,7 @@ import { NO_CHAT, type ChatAction, type ChatEvent, type ChatMessage, type ChatPe
 import App from '../../App';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, element, settle, showPage, textButton, until } from '../../fixtures/harness';
+import { assert, element, settle, showPage, textButton, until, workList } from '../../fixtures/harness';
 import GettingReady from '../../GettingReady';
 import type { PartProgress, SetupPreferencesDto } from '../../types';
 import FirstStart, { CloudGate } from '../CloudStart';
@@ -244,7 +244,7 @@ export async function chats(): Promise<void> {
   same([window.location.hash, localStorage.getItem('shifting.first-chat')], [`#/chats/${JANE.id}`, null], 'It opens on the chat they came for, this once');
   await until(() => text().includes('You joined with jane-example’s code'), `Its first line: ${text()}`);
   same([...document.querySelectorAll('.browser-rail__places .app-sidebar__item')].map(place => place.getAttribute('aria-label') ?? place.textContent), ['Chats'], 'Only what works is listed');
-  assert(document.querySelector('.app-sidebar') === null && document.querySelector('.ask-dock') === null && document.querySelector('.work-toggle') === null, 'No work list, and no Assistant');
+  assert(workList() === null && document.querySelector('.ask-dock') === null && document.querySelector('.work-toggle') === null, 'No work list, and no Assistant');
   await until(() => element('.account-button').title.includes(SAM.login), `Who they are: ${element('.account-button').title}`);
   assert(text().includes('Set up the rest of Shifting Pull requests and coding agents'), `The way on: ${text()}`);
 }

@@ -1,0 +1,32 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { testBrowserScenarios } from './fixtures/browserScenarios';
+
+const PRELOAD = `
+  const { contextBridge, ipcRenderer } = require('electron');
+  contextBridge.exposeInMainWorld('reduceMotion', on => ipcRenderer.invoke('test:motion', on));
+`;
+const SETUP = `
+  window.webContents.debugger.attach();
+  // A hidden window has no focus of its own, and its page hears of none.
+  window.webContents.once('dom-ready', () => window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }));
+  ipcMain.handle('test:motion', (_event, on) => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] }));
+`;
+
+testBrowserScenarios([{
+  name: 'slides the work list away and brings it back as it was',
+  expected: 7,
+  timeout: 90_000,
+  fixture: { prefix: 'shifting-work-list-', entry: 'src/fixtures/workListSlideBrowser.tsx', global: 'WorkListSlide', styles: true, width: 1460, height: 800, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
+}]);

@@ -105,7 +105,7 @@ async function wholeRun() {
     await until(() => line() !== null, 'Home has no line on the reviews');
     element<HTMLAnchorElement>('.rv-line .is-all').click();
     await until(() => at(503), `The run starts with the review waiting longest: ${window.location.hash}`);
-    assert(document.querySelector('.app-sidebar .rv-list') !== null && document.querySelector('.app-sidebar [data-slot="work-nav"]') === null, 'Its list takes the work list’s place');
+    assert(document.querySelector('.app-sidebar .rv-list') !== null && !element('.app-sidebar [data-slot="work-nav"]').checkVisibility(), 'Its list takes the work list’s place');
     assert(rows().length === 4 && steps() === '1 of 4' && row('Stop a sync').hasAttribute('data-selected'), `The run says where it is: ${steps()}`);
     assert(text('.rv-ask') === 'kenji-mori asked for your review yesterday.', `The page leads with who asked: ${text('.rv-ask')}`);
     await until(() => document.querySelectorAll('.rv-lead .fc').length === 3, 'The reviewer’s comments are there to check');
@@ -171,7 +171,7 @@ async function wholeRun() {
     assert(at(9933) && [...routes].join() === 'ws-lakehouse', `Its page stays as it was: ${[...routes].join()}`);
 
     button('Stop reviewing').click();
-    await until(() => window.location.hash === '#/home' && document.querySelector('.app-sidebar [data-slot="work-nav"]') !== null, 'Stopping goes back to Home and its work list');
+    await until(() => window.location.hash === '#/home' && element('.app-sidebar [data-slot="work-nav"]').checkVisibility(), 'Stopping goes back to Home and its work list');
     await until(() => document.querySelector('.upfront') !== null && line() === null, 'With no review left, Home has no line');
   }
   finally { app.dispose(); }

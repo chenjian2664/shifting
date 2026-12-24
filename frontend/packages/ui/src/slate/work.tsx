@@ -226,10 +226,11 @@ type Group = { id: string; title: string; repo?: Repo; items: WorkItemData[] };
 
 /** The left nav's work: a quiet header with filter and view tucked into icons, then groups by the chosen mode. `/` opens the filter. */
 export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 'sections', onModeChange, density: chosenDensity, defaultDensity = 'detailed', onDensityChange,
-  filter, onFilterChange, onSelect, onSelectTask, onMore, title, ready = true, globalShortcut = true, 'aria-label': label, className, style }: {
+  filter, onFilterChange, folded: chosenFolds, onFold, onSelect, onSelectTask, onMore, title, ready = true, globalShortcut = true, 'aria-label': label, className, style }: {
     items: WorkItemData[]; sections?: { id: string; title: string }[]; mode?: Mode; defaultMode?: Mode; onModeChange?: (mode: Mode) => void;
     density?: Density; defaultDensity?: Density; onDensityChange?: (density: Density) => void;
     /** Controls the filter's text; the nav then shows `items` as given, so the app filters them its own way. */ filter?: string; onFilterChange?: (filter: string) => void;
+    /** The folded groups, by id. */ folded?: readonly string[]; onFold?: (group: string) => void;
     onSelect?: (item: WorkItemData) => void; onSelectTask?: (task: WorkTask) => void;
     /** Shows each item's … button; the app opens its own menu. */ onMore?: (item: WorkItemData, event: MouseEvent<HTMLButtonElement>) => void;
     title?: ReactNode; /** False until the items were read: an empty list then says nothing. */ ready?: boolean; /** False keeps `/` to when focus is inside the nav. */ globalShortcut?: boolean; 'aria-label'?: string; className?: string; style?: CSSProperties }) {
@@ -245,8 +246,9 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   const [ownQuery, setOwnQuery] = useState('');
   const query = filter ?? ownQuery;
   const setQuery = (next: string) => { setOwnQuery(next); onFilterChange?.(next); };
-  const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const input = useRef<HTMLInputElement>(null);
+  const [ownFolds, setOwnFolds] = useState<readonly string[]>([]);
+  const folded = chosenFolds ?? ownFolds;
+  const fold = (group: string) => { setOwnFolds(folded.includes(group) ? folded.filter(each => each !== group) : [...folded, group]); onFold?.(group); };
   const root = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -261,7 +263,6 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [globalShortcut]);
-  useEffect(() => { if (filtering) input.current?.focus(); }, [filtering]);
 
   const shown = filter === undefined ? items.filter(item => matches(item, query)) : items;
   let groups: Group[];
@@ -299,7 +300,7 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   const head = filtering
     ? <div className="slate-wnav-head" data-filtering="">
       <label className="slate-wnav-filter"><ListFilter />
-        <input ref={input} value={query} placeholder="Filter work" aria-label="Filter work" onChange={event => setQuery(event.target.value)}
+        <input autoFocus value={query} placeholder="Filter work" aria-label="Filter work" onChange={event => setQuery(event.target.value)}
           onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); close(); } }} /></label>
       <Button variant="ghost" size="icon-sm" aria-label="Close filter" onClick={close}><X /></Button>
     </div>
@@ -315,13 +316,13 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
     {head}
     <div className="slate-wnav-body">
       {groups.length > 0 ? groups.map(group => {
-        const isClosed = closed[group.id] === true;
+        const isFolded = folded.includes(group.id);
         return <section key={group.id} className="slate-wnav-group" aria-label={group.title}>
-          <button type="button" className="slate-wnav-ghead" aria-expanded={!isClosed} onClick={() => setClosed({ ...closed, [group.id]: !isClosed })}>
+          <button type="button" className="slate-wnav-ghead" aria-expanded={!isFolded} onClick={() => fold(group.id)}>
             {mode === 'repo' && <RepoMark repo={group.repo} size={16} decorative />}<span className="slate-wnav-gtitle">{group.title}</span>
             <span className="slate-wnav-gcount">{group.items.length}</span><ChevronDown className="slate-wnav-gchev" />
           </button>
-          {!isClosed && <ul className="slate-wnav-list">{group.items.map(item => <WorkItem key={item.id} item={item} density={density} showRepo={mode !== 'repo'}
+          {!isFolded && <ul className="slate-wnav-list">{group.items.map(item => <WorkItem key={item.id} item={item} density={density} showRepo={mode !== 'repo'}
             onSelect={onSelect} onSelectTask={onSelectTask} onMore={onMore} />)}</ul>}
         </section>;
       }) : ready && <p className="slate-wnav-empty">{query !== '' ? `Nothing matches “${query}”.` : 'No work yet.'}</p>}

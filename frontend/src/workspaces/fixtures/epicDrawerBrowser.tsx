@@ -92,7 +92,7 @@ export async function run(): Promise<boolean> {
   const render = (items: EpicItem[], covered = false, workItems: WorkItemDto[] = ICEBERG_WORK, concluded: ReadonlySet<string> = new Set()): void =>
     flushSync(() => root.render(<LayerCovered.Provider value={covered}>
     <div className="app-shell">
-      <nav className="app-sidebar"><button type="button" id="sidebar-control">Workspace home</button><div className="app-sidebar__resize" /></nav>
+      <nav className="app-sidebar"><button type="button" id="sidebar-control">Workspace home</button></nav>
       <main className="app-content">
         <div style={{ position: 'relative', height: '100%' }}>
           <EpicDrawer items={items} concluded={concluded} work={workItems} onOpen={item => openedEpics.push(epicIdentity(item))} onCreate={() => { created++; }} />
@@ -133,7 +133,6 @@ export async function run(): Promise<boolean> {
     assert(document.querySelectorAll('.epic-cue__tick').length === 4, 'Six Epics show four ticks');
     assert(cue.getAttribute('aria-label') === 'Epics · 6' && cue.getAttribute('aria-expanded') === 'false', 'The trigger names the Epic count');
     assert(document.elementFromPoint(pane.left + 1, at.top + 30)?.closest('.epic-cue') === cue, 'The trigger owns the content side of the hairline');
-    assert(document.elementFromPoint(pane.left - 2, at.top + 30)?.classList.contains('app-sidebar__resize') === true, 'Sidebar resizing keeps its band on the sidebar side');
     assert(getComputedStyle(panel()).visibility === 'hidden', 'The collapsed drawer is out of the tab order');
     const control = element('#page-control').getBoundingClientRect();
 

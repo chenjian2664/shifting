@@ -49,7 +49,7 @@ testBrowserScenarios([
   },
   {
     name: 'keeps workspace settings loaded when the picker is used in Chromium',
-    expected: 7, timeout: 30_000,
+    expected: 6, timeout: 30_000,
     fixture: {
       prefix: 'shifting-workspace-picker-',
       entry: 'src/settings/fixtures/workspacePickerBrowser.tsx',

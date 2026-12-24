@@ -105,6 +105,15 @@ export function workRow(title: string, root: ParentNode = document, message = `M
   return found;
 }
 
+/** The work list, or Settings' own in its place; null while it is hidden, also on its way out. */
+export const workList = (): HTMLElement | null => document.querySelector<HTMLElement>('.app-shell > :not([inert]) > .app-sidebar');
+
+/** Waits for the work list to have slid away or back, so the page is measured where it stays. */
+export async function workListArrived(): Promise<void> {
+  await settle();
+  await until(() => document.querySelector('.browser-workspace[data-sliding]') === null, 'The work list has slid');
+}
+
 export function textButton(label: string, root: ParentNode = document, message = `Missing ${label} button`): HTMLButtonElement {
   const found = [...root.querySelectorAll<HTMLButtonElement>('button')].find(candidate => candidate.textContent === label);
   assert(found !== undefined, message);

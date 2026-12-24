@@ -552,6 +552,7 @@ async function windowRow() {
       const edgeTop = element('.browser-rail').getBoundingClientRect().top + parseFloat(getComputedStyle(element('.browser-rail'), '::after').top);
       assert(element('.browser-rail').getBoundingClientRect().width === 40 && edgeTop === 40,
         `${state}: the column stays 40 px and its edge starts under the row's buttons (${edgeTop})`);
+      element('.browser-rail').getAnimations().forEach(each => each.finish());
       const railColor = getComputedStyle(element('.browser-rail')).backgroundColor;
       assert((railColor === getComputedStyle(document.body).backgroundColor) === hidden,
         `${state}: the column takes the page's colour only when it is all that is left beside the page (${railColor})`);

@@ -15,7 +15,6 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import AppSidebar from '../../AppSidebar';
-import { useResizablePane } from '../../useResizablePane';
 import type { WorkspaceDto, WorkspaceRelationshipsDto, WorkspaceSettingsDto } from '../../types';
 import SettingsWindow from '../SettingsWindow';
 import '../../css/base.css';
@@ -72,11 +71,10 @@ function stubBridge(reads: string[]) {
  */
 function Harness({ exits }: { exits: () => void }) {
   const [workspaceId, setWorkspaceId] = useState('ws-1');
-  const pane = useResizablePane(360, 240, 520);
   const picked = (WORKSPACES.find(candidate => candidate.id === workspaceId) ?? WORKSPACES[0]) as WorkspaceDto;
   return (
     <>
-      <AppSidebar onOpenRecent={() => {}} pane={pane}
+      <AppSidebar onOpenRecent={() => {}} width={360}
         workspace={null}
         settings={{
           section: 'ws-repository',
@@ -128,15 +126,6 @@ function fixture(reads: string[], onExit: () => void = () => {}) {
     async type(label: string, value: string) {
       const input = element<HTMLInputElement>(`input[aria-label="${label}"]`, host, `Input ${label} must be available`);
       changeInput(input, value);
-      await settle();
-    },
-    /** Drags the sidebar's right edge the way a person would. */
-    async dragBoundary(byPixels: number) {
-      const handle = element('.app-sidebar__resize', host, 'The sidebar must have a resize handle');
-      const from = handle.getBoundingClientRect().left;
-      handle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: from }));
-      window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: from + byPixels }));
-      window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       await settle();
     },
     dispose() { flushSync(() => root.unmount()); host.remove(); },
@@ -239,24 +228,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     finally { view.dispose(); }
   })();
 
-  await check('the settings boundary drags, because it is the app sidebar', async view => {
-    const side = view.sidebar();
-    assert(side !== null, 'The settings nav must be the app sidebar');
-    const before = side.getBoundingClientRect().width;
-
-    await view.dragBoundary(60);
-
-    const after = side.getBoundingClientRect().width;
-    assert(after > before, `Dragging the boundary must widen the sidebar, ${before} -> ${after}`);
-  });
-
   await check('settings shares the sidebar rather than carrying its own', async view => {
     assert(view.host.querySelectorAll('.app-sidebar').length === 1, 'There must be exactly one sidebar');
     assert(view.host.querySelector('.setw-side') === null, 'The settings-only sidebar must be gone');
     // Shares the chrome, not the app's own tabs.
     assert(view.host.querySelector('[aria-label="Settings navigation"]') !== null, 'Settings supplies the nav body');
     assert(view.host.querySelector('[aria-label="Workspace navigation"]') === null, 'Settings must not show the app tabs');
-    assert(view.host.querySelector('.app-sidebar__resize') !== null, 'The shared resize handle must be present');
 
     // The pane scrolls inside .app-content rather than pushing past it.
     const pane = element('.setw-scroll', view.host, 'The settings content pane must be present');

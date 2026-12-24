@@ -52,12 +52,12 @@ function Host({ workspaceId, opened }: { workspaceId: string | null; opened: str
 }
 
 const group = (name: string) => document.querySelector<HTMLElement>(`section[aria-label="${name}"]`);
-const titles = (name: string) => [...group(name)?.querySelectorAll('.slate-witem-text') ?? []].map(each => each.textContent);
+const titles = (name: string) => [...group(name)?.querySelectorAll('.slate-witem:not([data-leaving]) .slate-witem-text') ?? []].map(each => each.textContent);
 /** The tasks on a group's items, in order, by name. */
-const links = (name: string) => [...group(name)?.querySelectorAll('.slate-wchip') ?? []].map(workChipName).join('|');
+const links = (name: string) => [...group(name)?.querySelectorAll('.slate-witem:not([data-leaving]) .slate-wchip') ?? []].map(workChipName).join('|');
 const menu = () => document.querySelector<HTMLElement>('.work-menu:popover-open');
 const choices = () => [...menu()?.querySelectorAll('[role="menuitem"]') ?? []].map(item => item.textContent).join('|');
-const sidebar = () => <AppSidebar workspace={null} onOpenRecent={() => {}} pane={{ width: 320, resizing: false, startResize: () => {} }} />;
+const sidebar = () => <AppSidebar workspace={null} onOpenRecent={() => {}} width={320} />;
 
 /** Opens the filter from its icon and types into it. */
 async function filterWork(text: string): Promise<HTMLInputElement> {
@@ -257,7 +257,7 @@ async function tasksAsPulls() {
   });
   const fixture = createFixtureRoot();
   const opened: RecentRowDto[] = [];
-  flushSync(() => fixture.root.render(<AppSidebar workspace={null} onOpenRecent={row => opened.push(row)} pane={{ width: 320, resizing: false, startResize: () => {} }} />));
+  flushSync(() => fixture.root.render(<AppSidebar workspace={null} onOpenRecent={row => opened.push(row)} width={320} />));
   // Every row in Working, pull requests and the tasks under them.
   const workingNames = () => [...group('Working')?.querySelectorAll('.slate-witem-text, .slate-wchip') ?? []]
     .map(each => each.classList.contains('slate-wchip') ? workChipName(each) : each.textContent).toSorted().join('|');
@@ -324,7 +324,7 @@ async function viewAndHandoff() {
   const names = ['Pinned', 'Working', 'Focus'];
   try {
     window.localStorage.removeItem('shifting.sidebar-row-style');
-    flushSync(() => fixture.root.render(<AppSidebar workspace={null} onOpenRecent={() => {}} pane={{ width: 260, resizing: false, startResize: () => {} }} />));
+    flushSync(() => fixture.root.render(<AppSidebar workspace={null} onOpenRecent={() => {}} width={260} />));
     await until(() => names.every(name => group(name)?.querySelector('.slate-wchip') !== null), 'All three sections put tasks on their pull requests');
     assert(links('Working') === 'Add date filters to export|Check time zone handling', 'One PR leads both the development and review task');
     assert(links('Pinned') === pinned.title && links('Focus') === `${focused.title}|${older.title}`, `Each section names its linked tasks: ${links('Focus')}`);

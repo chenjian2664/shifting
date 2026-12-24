@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { Activity, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  Activity, Bot, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Cloud, Gauge, Globe, KeyRound, FolderGit2, Keyboard, ListChecks, MessageSquare, PanelLeft,
+  Activity as ActivityIcon, Bot, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Cloud, Gauge, Globe, KeyRound, FolderGit2, Keyboard, ListChecks, MessageSquare, PanelLeft,
   ScrollText, Search, Settings, Plug, Server, Smartphone, Sparkle, Sun, Tags, ToggleRight, TriangleAlert, X,
 } from 'lucide-react';
 import { useMenu } from '@shifting/ui/useMenu';
@@ -52,7 +52,7 @@ export type SettingsNav = {
 const SETTINGS_ICONS: Record<SettingsSection, ReactNode> = {
   profile: <CircleUser size={16} aria-hidden="true" />,
   usage: <Gauge size={16} aria-hidden="true" />,
-  resources: <Activity size={16} aria-hidden="true" />,
+  resources: <ActivityIcon size={16} aria-hidden="true" />,
   general: <Settings size={16} aria-hidden="true" />,
   'remote-access': <Smartphone size={16} aria-hidden="true" />,
   'remote-server': cloudServer() === null ? <Server size={16} aria-hidden="true" /> : <Cloud size={16} aria-hidden="true" />,
@@ -123,13 +123,11 @@ export function WindowBar({ fullScreen, settings = false, folded, onToggleWorkLi
 /** `work` is My work, whose Jira tab `#/jira` opens. `reviews` is the run over the reviews asked of the user, on the pull requests' own page. */
 export type AppPage = 'home' | 'reviews' | 'work' | 'work-items' | 'recent' | 'calendar' | 'pulls' | 'workspaces' | 'teams' | 'gmail' | 'chats' | 'settings' | 'assistant';
 
-
-
 export default function AppSidebar({
   workspace,
   shown,
   onOpenRecent,
-  pane: sidebar,
+  width,
   settings,
   run,
 }: {
@@ -138,7 +136,7 @@ export default function AppSidebar({
   shown?: string | null;
   onOpenRecent: (row: RecentRowDto) => void;
   /** The list's width, which App also uses to place a web page beside it. */
-  pane: { width: number; resizing: boolean; startResize: (event: ReactMouseEvent) => void };
+  width: number;
   /** Present only while settings is open, when the sidebar becomes its category nav. */
   settings?: SettingsNav;
   /** Present only during a run of reviews, whose page draws its own list here in place of the work. */
@@ -233,24 +231,15 @@ export default function AppSidebar({
   })();
 
   return (
-    <aside
-      className={`app-sidebar${sidebar.resizing ? ' is-resizing' : ''}`}
-      style={{ width: sidebar.width, flexBasis: sidebar.width }}
-    >
+    <aside className="app-sidebar" style={{ width, flexBasis: width }}>
       {/* The window row sits over this band. */}
       <div className="app-sidebar__traffic" />
-      {settingsBody !== null ? settingsBody : run !== undefined ? <div className="app-sidebar__run" ref={run} /> : <>
-      {workspace !== null && <div className="app-sidebar__head"><WorkspaceSwitcher workspace={workspace} /></div>}
-      <WorkList workspace={workspace} shown={shown} onOpenRecent={onOpenRecent} />
-      </>}
-      <div
-        className="app-sidebar__resize"
-        role="separator"
-        aria-label="Resize sidebar"
-        aria-orientation="vertical"
-        title="Drag to resize"
-        onMouseDown={sidebar.startResize}
-      />
+      {settingsBody ?? (run !== undefined && <div className="app-sidebar__run" ref={run} />)}
+      {/* Behind settings and a run of reviews the work list keeps its filter, folds and place, and neither reads nor hears keys. */}
+      <Activity mode={settingsBody === null && run === undefined ? 'visible' : 'hidden'}>
+        {workspace !== null && <div className="app-sidebar__head"><WorkspaceSwitcher workspace={workspace} /></div>}
+        <WorkList workspace={workspace} shown={shown} onOpenRecent={onOpenRecent} />
+      </Activity>
     </aside>
   );
 }

@@ -20,7 +20,7 @@ import { zoomReference } from '../githubReference';
 import { prDetail } from '../pulls/fixtures/pullRequest';
 import type { JiraConnection } from '../jira/contracts';
 import type { Bridge, InAppBrowserState, PullRequestRoute, WorkspaceDto } from '../types';
-import { assert, settle, until, element, changeInput, workRow } from './harness';
+import { assert, settle, until, element, changeInput, workList, workListArrived, workRow } from './harness';
 import '../index.css';
 
 const connected: JiraConnection = {
@@ -199,10 +199,10 @@ export async function run(): Promise<{ name: string }[]> {
     assert(document.querySelector('.setw-page h1')?.textContent === 'Keyboard shortcuts', 'Help opens the shortcut reference in Settings');
     for (const folded of [true, false]) {
       element<HTMLButtonElement>('.window-bar .work-toggle').click();
-      await settle();
+      await workListArrived();
       const title = element('.setw-page h1').getBoundingClientRect();
       const nav = forward().getBoundingClientRect();
-      assert((document.querySelector('.app-sidebar') === null) === folded, `The settings list should be ${folded ? 'hidden' : 'visible'}`);
+      assert((workList() === null) === folded, `The settings list should be ${folded ? 'hidden' : 'visible'}`);
       assert(title.left >= nav.right + 12 && Math.abs(title.top + title.height / 2 - nav.top - nav.height / 2) <= 1,
         `Settings stays beside the window controls: title ${JSON.stringify(title)}, Forward ${JSON.stringify(nav)}`);
     }
@@ -217,14 +217,15 @@ export async function run(): Promise<{ name: string }[]> {
       'Settings takes the whole left side: its own nav, and no column of places');
     await go(4, '#/recent');
     navigate('work-list');
-    await until(() => document.querySelector('.app-sidebar') === null, 'The work list hides');
+    await until(() => workList() === null, 'The work list hides');
     await go('settings', '#/settings');
     assert(document.querySelector('[aria-label="Search account and settings"]') !== null, 'Settings shows its nav even while the work list is hidden');
     await go(4, '#/recent');
-    assert(document.querySelector('.app-sidebar') === null && document.querySelector('#browser-rail') !== null,
+    assert(workList() === null && document.querySelector('#browser-rail') !== null,
       'Leaving Settings brings the column back and keeps the work list hidden');
     navigate('work-list');
-    await until(() => document.querySelector('.app-sidebar') !== null, 'The work list comes back');
+    await until(() => workList() !== null, 'The work list comes back');
+    await workListArrived();
 
     const dialog = document.createElement('dialog');
     document.body.append(dialog);
@@ -276,8 +277,8 @@ export async function run(): Promise<{ name: string }[]> {
     browserChanged(browser);
     await until(() => document.querySelector('.inapp-browser') !== null, 'The browser appears over the app');
     const overlay = element<HTMLElement>('.inapp-browser-overlay').getBoundingClientRect();
-    const workList = element<HTMLElement>('.app-sidebar').getBoundingClientRect();
-    assert(Math.abs(overlay.left - workList.right) <= 1, 'The page opens beside the work list, not over it');
+    const list = element<HTMLElement>('.app-sidebar').getBoundingClientRect();
+    assert(Math.abs(overlay.left - list.right) <= 1, 'The page opens beside the work list, not over it');
     assert(element<HTMLElement>('.app-sidebar').closest('[inert]') === null && element<HTMLElement>('.app-content').inert, 'The work list stays in reach while the page covers the app');
     const shown = browserHidden;
     workRow('Tidy manifest writer', element('.app-sidebar')).click();

@@ -13,6 +13,7 @@
  */
 import { CircleCheck, CircleDot, CodeXml, Eye, ListChecks, Plus, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Button, WorkStatus, WORK_INPUT_ICONS, type WorkStatusValue } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { plural } from '@shifting/ui/displayText';
@@ -79,14 +80,22 @@ const ROOM = { reading: 960, code: 1320 };
  */
 export function usePullDetails(view: HeaderTab | null, page: string) {
   const [columns, setColumns] = useState<HTMLElement | null>(null);
+  /** The larger of those widths the page has, 0 for neither. */
   const [width, setWidth] = useState(0);
   const [choice, setChoice] = useState<{ key: string; shown: boolean } | null>(null);
   const key = `${page}\n${view ?? ''}`;
   useLayoutEffect(() => {
     if (columns === null) return;
-    const measure = () => setWidth(columns.clientWidth);
-    measure();
-    const sized = new ResizeObserver(measure);
+    const measure = () => Math.max(...Object.values(ROOM).filter(room => columns.clientWidth >= room), 0);
+    let has = measure();
+    setWidth(has);
+    // Before the page is drawn at its new width, or a frame would show them where they don't fit. That draws whatever else waits as well, so only then.
+    const sized = new ResizeObserver(() => {
+      const now = measure();
+      if (now === has) return;
+      has = now;
+      flushSync(() => setWidth(now));
+    });
     sized.observe(columns);
     return () => sized.disconnect();
   }, [columns]);

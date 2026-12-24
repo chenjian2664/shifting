@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, EyeOff, Pencil, Pin, Plus, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react';
+import { useFolds } from './useFolds';
 import { useRenameDraft } from './renameDraft';
 import type { InAppBrowserState, InAppBrowserTab } from './types';
 import { GroupRow, type BrowserGroup } from './BrowserGroup';
@@ -57,16 +58,6 @@ type Props = {
 
 /** Where a dragged page would land. Pages stay in their space, whose session holds their sign-ins. */
 type Drop = { before: string | null; pinned: boolean; spaceId: string };
-
-const FOLDED_KEY = 'shifting.web-spaces-folded';
-const readFolded = (): string[] => {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? '[]');
-    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
-  }
-  catch { return []; }
-};
-const saveFolded = (ids: string[]) => { try { localStorage.setItem(FOLDED_KEY, JSON.stringify(ids)); } catch { /* the fold is a preference */ } };
 
 function PageRow({ tab, space, active, expanded, dropBefore, onSelect, onPageMenu, onClose, onRename, onMute, onKeyMove, drag }: {
   tab: InAppBrowserTab;
@@ -135,12 +126,7 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
   const peekButton = useRef<HTMLButtonElement>(null);
   const closing = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(closing.current), []);
-  const [folded, setFolded] = useState(readFolded);
-  const fold = (spaceId: string) => setFolded(current => {
-    const next = current.includes(spaceId) ? current.filter(id => id !== spaceId) : [...current, spaceId];
-    saveFolded(next);
-    return next;
-  });
+  const [folded, fold] = useFolds('shifting.web-spaces-folded');
   const dragged = state.tabs.find(tab => tab.id === dragging);
   const draggedSpace = dragged?.spaceId ?? null;
   const [drop, setDrop] = useState<Drop | null>(null);

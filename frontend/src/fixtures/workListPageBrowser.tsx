@@ -14,7 +14,7 @@
 import { zoomReference } from '../githubReference';
 import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { openWorkListApp } from './workListApp';
-import { assert, button, changeInput, element, closeMenu, headerChoice, settle, until, workRow } from './harness';
+import { assert, button, changeInput, element, closeMenu, headerChoice, settle, until, workList, workListArrived, workRow } from './harness';
 import '../index.css';
 
 const cards = () => [...document.querySelectorAll<HTMLElement>('.zoom-card')].filter(card => card.checkVisibility());
@@ -175,7 +175,7 @@ export async function run(): Promise<{ name: string }[]> {
       return control.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
     };
     const checkCard = (folded: boolean, right: number) => {
-      const list = document.querySelector('.app-sidebar');
+      const list = workList();
       assert((list === null) === folded && reachable(toggle) && toggle.ariaExpanded === String(!folded), 'The toggle tracks the list');
       const left = (list ?? element('.browser-rail')).getBoundingClientRect().right;
       const box = card.getBoundingClientRect();
@@ -204,9 +204,9 @@ export async function run(): Promise<{ name: string }[]> {
     button('Show beside the app').click(); await settle();
     const edge = element('.inapp-browser-overlay.is-beside').getBoundingClientRect().left;
     checkCard(false, edge);
-    toggle.click(); await settle();
+    toggle.click(); await workListArrived();
     checkCard(true, edge);
-    toggle.click(); await settle();
+    toggle.click(); await workListArrived();
     checkCard(false, edge);
     const menu = await headerChoice('Copy link', card);
     assert(reachable(menu), 'The header opens its menu over the card');
