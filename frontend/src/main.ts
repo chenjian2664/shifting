@@ -2310,8 +2310,8 @@ function registerIpc(): void {
   ipcMain.handle('home:decisions', () => backendJson(`${backendBase()}/api/home/decisions`, { headers: agentHeaders() }));
   ipcMain.handle('home:timeline:save', (_event, events: unknown) =>
     backendJson(`${backendBase()}/api/home/timeline`, jsonInit('POST', events, agentHeaders())));
-  ipcMain.handle('home:timeline', (_event, work: string) =>
-    backendJson(`${backendBase()}/api/home/timeline?work=${encodeURIComponent(work)}`, { headers: agentHeaders() }));
+  ipcMain.handle('home:timeline', (_event, work: string, story?: boolean) =>
+    backendJson(`${backendBase()}/api/home/timeline?work=${encodeURIComponent(work)}${story === true ? '&story=true' : ''}`, { headers: agentHeaders() }));
   ipcMain.handle('home:timelines', () => backendJson(`${backendBase()}/api/home/timelines`, { headers: agentHeaders() }));
   ipcMain.handle('home:pull-decisions', sharedRead(() => backendJson(`${backendBase()}/api/home/pull-decisions`, { headers: agentHeaders() })));
   ipcMain.handle('home:assistant-finished', () => backendJson(`${backendBase()}/api/home/assistant-finished`, { headers: agentHeaders() }));

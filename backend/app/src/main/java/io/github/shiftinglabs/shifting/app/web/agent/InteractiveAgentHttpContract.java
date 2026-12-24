@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TurnMemory;
+import io.github.shiftinglabs.shifting.agent.core.TurnStart;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeMutationClaim;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -146,7 +147,8 @@ final class InteractiveAgentHttpContract
                 workflowRequest(turn),
                 turn.plan(),
                 turn.guidelines(),
-                turn.memories());
+                turn.memories(),
+                turn.start());
     }
 
     /** Display hints from saved workflow keys and policies; never authorization for an operation. */
@@ -432,7 +434,8 @@ final class InteractiveAgentHttpContract
             Optional<String> workflowRequest,
             Optional<List<PlanItem>> plan,
             List<String> guidelines,
-            List<TurnMemory> memories) {}
+            List<TurnMemory> memories,
+            Optional<TurnStart> start) {}
 
     /**
      * The agent's report as the renderer reads it; review replies stay with the service that posts them.

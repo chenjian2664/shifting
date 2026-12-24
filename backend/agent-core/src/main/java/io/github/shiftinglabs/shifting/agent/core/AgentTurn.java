@@ -54,7 +54,8 @@ public record AgentTurn(
         Optional<List<PlanItem>> plan,
         Optional<TurnSubagents> subagents,
         List<String> guidelines,
-        List<TurnMemory> memories)
+        List<TurnMemory> memories,
+        Optional<TurnStart> start)
 {
     /** Startup recovery ends every turn it finds still active with a reason starting with this, whatever it then learns about the provider. */
     public static final String RESTART_REASON = "Backend restarted while the turn was active";
@@ -81,7 +82,7 @@ public record AgentTurn(
     {
         this(id, taskId, idempotencyKey, state, version, createdAt, startedAt, endedAt, cancellationRequestedAt,
                 providerTurnReference, knownUnsent, model, settings, terminalReason, failureKind, metrics, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                ImmutableList.of(), ImmutableList.of());
+                ImmutableList.of(), ImmutableList.of(), Optional.empty());
     }
 
     public AgentTurn
@@ -92,6 +93,7 @@ public record AgentTurn(
         requireNonNull(subagents, "subagents is null");
         guidelines = ImmutableList.copyOf(guidelines);
         memories = ImmutableList.copyOf(memories);
+        requireNonNull(start, "start is null");
         checkArgument(developmentOrigin.stream().noneMatch(origin -> origin.parentUserTurnId().equals(id)), "generated turn cannot be its own parent");
         requireNonNull(id, "id is null");
         requireNonNull(taskId, "taskId is null");
@@ -182,6 +184,13 @@ public record AgentTurn(
     {
         requireState(TurnState.ACCEPTED);
         return toBuilder().guidelines(guidelinePaths).memories(deliveredMemories).build();
+    }
+
+    /** What stands before this turn's provider input, recorded with it. */
+    public AgentTurn withStart(Optional<TurnStart> told)
+    {
+        requireState(TurnState.ACCEPTED);
+        return toBuilder().start(told).build();
     }
 
     public AgentTurn requestCancellation(Instant now)

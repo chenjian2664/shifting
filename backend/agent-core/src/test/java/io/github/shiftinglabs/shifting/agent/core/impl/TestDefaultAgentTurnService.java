@@ -85,6 +85,7 @@ import io.github.shiftinglabs.shifting.agent.core.TemporaryRoots;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnMemory;
+import io.github.shiftinglabs.shifting.agent.core.TurnStart;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.TurnSubagents;
 import io.github.shiftinglabs.shifting.agent.core.UnsequencedAgentEvent;
@@ -114,6 +115,7 @@ import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewTool;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -2044,6 +2046,8 @@ class TestDefaultAgentTurnService
     @Test
     void sendsTheRepositoryReferenceOnlyToTheProviderAndRecordsItOnTheTurn()
     {
+        TurnStart start = new TurnStart(ImmutableList.of(WorkRef.of(WorkRef.TICKET, "DEMO-7", "Uploads fail over 10 MB")), ImmutableList.of(), 0, ImmutableList.of(),
+                ImmutableList.of(), false);
         reviewTurnInput = new ReviewTurnInputResolver()
         {
             @Override
@@ -2057,22 +2061,24 @@ class TestDefaultAgentTurnService
             {
                 return new Reference(ImmutableList.of("CONTRIBUTING.md"), ImmutableList.of(), "Repository guidelines: keep commits small.")
                         .plus(new Reference(ImmutableList.of(), ImmutableList.of(new TurnMemory("m12", "Document every new table property.")),
-                                "Repository memory: [m12] Document every new table property."));
+                                "Repository memory: [m12] Document every new table property."))
+                        .plus(new Reference(start, "Started from\n- DEMO-7"));
             }
         };
 
         AgentTurn accepted = service.start(command("Fix the flaky test", "guided-input"));
 
-        // Guidelines, then memory, precede the review reference; the transcript keeps the user's own words.
+        // What the work started from stands first; guidelines, then memory, precede the review reference. The transcript keeps the user's own words.
         assertThat(driver.commands()).extracting(started -> started.input().text())
-                .containsExactly("Fix the flaky test\n\nRepository guidelines: keep commits small.\n\nRepository memory: [m12] Document every new table property."
-                        + "\n<review-reference/>");
+                .containsExactly("Started from\n- DEMO-7\n\nFix the flaky test\n\nRepository guidelines: keep commits small.\n\n"
+                        + "Repository memory: [m12] Document every new table property.\n<review-reference/>");
         assertThat(events.readAfter(task.id(), 0, 100))
                 .filteredOn(event -> event.type() == AgentEventPayload.Kind.USER_MESSAGE)
                 .extracting(event -> ((AgentEventPayload.UserMessage) event.payload()).text())
                 .containsExactly("Fix the flaky test");
         assertThat(stores.find(accepted.id()).orElseThrow().guidelines()).containsExactly("CONTRIBUTING.md");
         assertThat(stores.find(accepted.id()).orElseThrow().memories()).containsExactly(new TurnMemory("m12", "Document every new table property."));
+        assertThat(stores.find(accepted.id()).orElseThrow().start()).contains(start);
     }
 
     @Test

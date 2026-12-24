@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnMemory;
+import io.github.shiftinglabs.shifting.agent.core.TurnStart;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.TurnSubagents;
 import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
@@ -50,6 +51,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.persistence.sqlite.entity.JsonGuard.AGENT;
+import static io.github.shiftinglabs.shifting.persistence.sqlite.entity.JsonGuard.TURN_START;
 
 @Entity
 @Table(name = "agent_turn", uniqueConstraints = @UniqueConstraint(columnNames = {"task_id", "idempotency_key"}),
@@ -126,6 +128,9 @@ public class AgentTurnEntity
     @Column(columnDefinition = "TEXT")
     private String memoriesJson;
 
+    @Column(columnDefinition = "TEXT")
+    private String startJson;
+
     @Enumerated(EnumType.STRING)
     private DevelopmentTurnOrigin.Kind developmentOriginKind;
 
@@ -175,6 +180,7 @@ public class AgentTurnEntity
         planJson = turn.plan().map(plan -> AGENT.write(plan, "turn plan")).orElse(null);
         guidelinesJson = turn.guidelines().isEmpty() ? null : AGENT.write(turn.guidelines(), "turn guidelines");
         memoriesJson = turn.memories().isEmpty() ? null : AGENT.write(turn.memories(), "turn memories");
+        startJson = turn.start().map(start -> TURN_START.write(start, "turn start")).orElse(null);
         Optional<DevelopmentTurnOrigin> deliveryOrigin = turn.developmentOrigin()
                 .filter(origin -> origin.kind() != DevelopmentTurnOrigin.Kind.REFINE_SUMMARY && origin.kind() != DevelopmentTurnOrigin.Kind.PRIVACY_REPAIR);
         developmentOriginKind = deliveryOrigin.map(DevelopmentTurnOrigin::kind).orElse(null);
@@ -211,7 +217,8 @@ public class AgentTurnEntity
                 Optional.ofNullable(planJson).map(json -> AGENT.read(json, PLAN, "turn plan")),
                 Optional.ofNullable(subagentsJson).map(json -> AGENT.read(json, TurnSubagents.class, "turn subagents")),
                 Optional.ofNullable(guidelinesJson).map(json -> AGENT.read(json, GUIDELINES, "turn guidelines")).orElse(ImmutableList.of()),
-                Optional.ofNullable(memoriesJson).map(json -> AGENT.read(json, MEMORIES, "turn memories")).orElse(ImmutableList.of()));
+                Optional.ofNullable(memoriesJson).map(json -> AGENT.read(json, MEMORIES, "turn memories")).orElse(ImmutableList.of()),
+                Optional.ofNullable(startJson).map(json -> TURN_START.read(json, TurnStart.class, "turn start")));
     }
 
     private Optional<DevelopmentTurnOrigin> developmentOrigin()

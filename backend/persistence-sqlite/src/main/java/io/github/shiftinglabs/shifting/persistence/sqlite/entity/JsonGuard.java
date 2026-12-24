@@ -40,6 +40,9 @@ final class JsonGuard<E extends RuntimeException>
     // Stored local review messages keep the send route they no longer record.
     static final JsonGuard<AgentStorageException> LOCAL_REVIEW = new JsonGuard<>(AgentStorageException.class, AgentStorageException::new, JsonColumns.mapper()
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES));
+    // A version that knows more about a thing may have written the turn, and an older one still has to open the task.
+    static final JsonGuard<AgentStorageException> TURN_START = new JsonGuard<>(AgentStorageException.class, AgentStorageException::new, JsonColumns.mapper()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES));
     static final JsonGuard<StorageException> CHERRY_PICK = new JsonGuard<>(StorageException.class, StorageException::new, JsonColumns.mapper());
     static final JsonGuard<StorageException> CI_AUTOFIX = new JsonGuard<>(StorageException.class, StorageException::new, JsonColumns.mapper().disable(WRITE_DATES_AS_TIMESTAMPS));
 

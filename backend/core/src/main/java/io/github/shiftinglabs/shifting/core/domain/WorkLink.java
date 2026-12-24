@@ -14,11 +14,14 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import java.time.Instant;
+import java.util.Locale;
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.hash.Hashing.sha256;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -33,6 +36,8 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
 {
     private static final String TASK = "TASK:";
     private static final String PULL_REQUEST = "PULL:";
+    private static final String PAGE = "PAGE:";
+    private static final int KEY_LIMIT = 1024;
 
     public enum Kind
     {
@@ -42,13 +47,17 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         WORKS_ON,
         /** The task's agent opened the other thing. */
         READ,
+        /** The user named the other thing in their own words. */
+        NAMED,
+        /** Neither Shifting nor the task's agent could open the other thing. Its key is only its name, and the title says why. It opens nothing. */
+        NOT_READ,
     }
 
     public WorkLink
     {
-        checkText(from, "from", 1024);
+        checkText(from, "from", KEY_LIMIT);
         requireNonNull(kind, "kind is null");
-        checkText(to, "to", 1024);
+        checkText(to, "to", KEY_LIMIT);
         checkArgument(!from.equals(to), "a thing is not linked to itself");
         checkText(workspaceId, "workspaceId");
         requireNonNull(at, "at is null");
@@ -104,5 +113,28 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
     public static String slack(String card)
     {
         return "SLACK:" + card;
+    }
+
+    /** A web page, by its address. */
+    public static String page(String address)
+    {
+        return key(PAGE, address);
+    }
+
+    public static boolean isPage(String key)
+    {
+        return key.startsWith(PAGE);
+    }
+
+    /** What could not be opened has no key of its own, only the name it goes by. */
+    public static String unopened(String name)
+    {
+        return key("NAME:", name.toLowerCase(Locale.ROOT));
+    }
+
+    /** One that is too long for a key goes by its hash. */
+    private static String key(String kind, String value)
+    {
+        return kind + (kind.length() + value.length() <= KEY_LIMIT ? value : sha256().hashString(value, UTF_8).toString());
     }
 }

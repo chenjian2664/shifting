@@ -62,9 +62,9 @@ public interface ReviewTurnInputResolver
     default void finished(AgentTask task, AgentTurn turn) {}
 
     /**
-     * Reads the reference data that goes with every accepted turn's provider input: the repository's guideline files at a commit the
-     * turn cannot change, then the repository memories that match the turn. It runs before {@link #prepare} and never fails the turn:
-     * a part that cannot be read is left out.
+     * Reads the reference data that goes with every accepted turn's provider input: what the work started from, before the message,
+     * and after it the repository's guideline files at a commit the turn cannot change, then the repository memories that match the
+     * turn. It runs before {@link #prepare} and never fails the turn: a part that cannot be read is left out.
      */
     default Reference reference(AgentTask task, AgentTurn turn)
     {
@@ -98,8 +98,13 @@ public interface ReviewTurnInputResolver
         return Optional.empty();
     }
 
-    /** The guideline files and memories a turn carries, by path and as delivered, and the delimited reference text that carries them. */
-    record Reference(List<String> guidelines, List<TurnMemory> memories, String text)
+    /**
+     * The guideline files and memories a turn carries, by path and as delivered, and the delimited reference text that carries them.
+     *
+     * @param start what the work started from, when this turn tells the agent
+     * @param before that as the agent reads it, which stands in front of everything else
+     */
+    record Reference(List<String> guidelines, List<TurnMemory> memories, String text, Optional<TurnStart> start, String before)
     {
         public static final Reference NONE = new Reference(ImmutableList.of(), ImmutableList.of(), "");
 
@@ -109,19 +114,39 @@ public interface ReviewTurnInputResolver
             memories = ImmutableList.copyOf(memories);
             requireNonNull(text, "text is null");
             checkArgument((guidelines.isEmpty() && memories.isEmpty()) == text.isEmpty(), "reference parts and text disagree");
+            requireNonNull(start, "start is null");
+            requireNonNull(before, "before is null");
+            checkArgument(start.isEmpty() == before.isEmpty(), "the start and its text disagree");
         }
 
-        /** This reference followed by another, as one block of reference data. */
+        public Reference(List<String> guidelines, List<TurnMemory> memories, String text)
+        {
+            this(guidelines, memories, text, Optional.empty(), "");
+        }
+
+        public Reference(TurnStart start, String before)
+        {
+            this(ImmutableList.of(), ImmutableList.of(), "", Optional.of(start), before);
+        }
+
+        /** This reference followed by another, as one block of reference data. Only one of them tells what the work started from. */
         public Reference plus(Reference next)
         {
             String joined = text.isEmpty() || next.text().isEmpty() ? text + next.text() : text + "\n\n" + next.text();
+            Reference tells = start.isPresent() ? this : next;
             return new Reference(ImmutableList.<String>builder().addAll(guidelines).addAll(next.guidelines()).build(),
-                    ImmutableList.<TurnMemory>builder().addAll(memories).addAll(next.memories()).build(), joined);
+                    ImmutableList.<TurnMemory>builder().addAll(memories).addAll(next.memories()).build(), joined, tells.start(), tells.before());
         }
 
         public String append(String message)
         {
             return text.isEmpty() ? message : message + "\n\n" + text;
+        }
+
+        /** The whole input with what the work started from in front, which no reader of the message may take for the user's words. */
+        public String prepend(String input)
+        {
+            return before.isEmpty() ? input : before + "\n\n" + input;
         }
     }
 }

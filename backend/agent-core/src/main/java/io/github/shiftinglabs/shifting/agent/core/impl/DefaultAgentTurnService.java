@@ -840,7 +840,7 @@ public final class DefaultAgentTurnService
             SendTiming.mark("turn.user_message.published", taskId, turn.id());
             SendTiming.mark("turn.review_input.begin", taskId, turn.id());
             ReviewTurnInputResolver.Reference reference = reviewTurnInput.reference(task, turn);
-            String message = reviewTurnInput.prepare(task, turn, reference.append(acceptance.message()), acceptance.words());
+            String message = reference.prepend(reviewTurnInput.prepare(task, turn, reference.append(acceptance.message()), acceptance.words()));
             checkText(message, "prepared review input");
             SendTiming.mark("turn.review_input.end", taskId, turn.id());
             if (turn.developmentOrigin().isEmpty() && developmentTurnEligible(task, turn)) {
@@ -1783,7 +1783,8 @@ public final class DefaultAgentTurnService
         Instant startedAt = Instant.now(clock);
         eventCommitter.commit(
                 pendingLifecycle(EventId.random(), accepted.taskId(), Optional.of(accepted.id()), AgentEventPayload.LifecyclePhase.TURN_STARTED, "Turn started", startedAt),
-                () -> turnStore.update(turnStore.require(accepted.id()).markDeliveryStarted(startedAt).withReference(reference.guidelines(), reference.memories())));
+                () -> turnStore.update(turnStore.require(accepted.id()).markDeliveryStarted(startedAt).withReference(reference.guidelines(), reference.memories())
+                        .withStart(reference.start())));
     }
 
     @Override

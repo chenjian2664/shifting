@@ -53,6 +53,7 @@ import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.core.ToolCounters;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnMemory;
+import io.github.shiftinglabs.shifting.agent.core.TurnStart;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.TurnSubagents;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeMutationClaim;
@@ -74,6 +75,7 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.LocalRun;
 import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
@@ -693,16 +695,21 @@ class TestSqliteAgentStores
         assertThat(turnStore.find(turn.id()).orElseThrow().plan()).isEmpty();
         assertThat(turnStore.find(turn.id()).orElseThrow().guidelines()).isEmpty();
         assertThat(turnStore.find(turn.id()).orElseThrow().memories()).isEmpty();
+        assertThat(turnStore.find(turn.id()).orElseThrow().start()).isEmpty();
 
+        TurnStart start = new TurnStart(ImmutableList.of(new WorkRef(WorkRef.TICKET, "DEMO-7", "Uploads fail over 10 MB", "In progress · 6 comments", "",
+                Optional.of("https://demo.atlassian.net/browse/DEMO-7"), Optional.empty())), ImmutableList.of(), 81, ImmutableList.of(),
+                ImmutableList.of(WorkRef.of(WorkRef.TICKET, "DEMO-9", "")), false);
         List<AgentEventPayload.PlanItem> items = ImmutableList.of(new AgentEventPayload.PlanItem("Verify", AgentEventPayload.PlanItemState.IN_PROGRESS));
         AgentTurn running = turnStore.update(turnStore.find(turn.id()).orElseThrow().markDeliveryStarted(now)
-                .withReference(ImmutableList.of("CONTRIBUTING.md"), ImmutableList.of(new TurnMemory("m12", "Document every new table property.")))
+                .withReference(ImmutableList.of("CONTRIBUTING.md"), ImmutableList.of(new TurnMemory("m12", "Document every new table property."))).withStart(Optional.of(start))
                 .running(new ProviderTurnRef("provider-plan"), Optional.of("model")).withPlan(items));
         entityManager.clear();
         assertThat(turnStore.find(turn.id()).orElseThrow().plan()).contains(items);
         // The guideline files and memories that went with the input stay with the turn through later updates.
         assertThat(turnStore.find(turn.id()).orElseThrow().guidelines()).containsExactly("CONTRIBUTING.md");
         assertThat(turnStore.find(turn.id()).orElseThrow().memories()).containsExactly(new TurnMemory("m12", "Document every new table property."));
+        assertThat(turnStore.find(turn.id()).orElseThrow().start()).contains(start);
         AgentTurn cleared = turnStore.update(running.withPlan(ImmutableList.of()));
         entityManager.clear();
         assertThat(turnStore.find(turn.id()).orElseThrow().plan()).contains(ImmutableList.of());

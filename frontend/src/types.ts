@@ -1329,6 +1329,38 @@ export type AgentTurnDto = {
   guidelines?: string[];
   /** Repository memories that went with the turn's input, each as the agent received it. */
   memories?: { id: string; line: string }[];
+  /** What Shifting put before the turn's message; null or absent when it put nothing there. */
+  start?: TurnStartDto | null;
+};
+
+/** One thing that work touches, as a person sees it. Other people may have written its title, so it is only ever plain text. */
+export type WorkRefDto = {
+  /** page, jira, issue, pull, task, work, epic or slack; one this version does not know shows as a link. */
+  kind: string;
+  /** What opens it again, such as DEMO-7, owner/repo#12 or task:<id>. */
+  name: string;
+  title: string;
+  /** Its state and counts in a few words; of one that could not be read, the reason. */
+  facts: string;
+  /** open, draft, merged or closed of a pull request or an issue, else empty. */
+  state: string;
+  address?: string | null;
+  /** Whose page shows it, for a task, a work item or an Epic. */
+  workspaceId?: string | null;
+};
+
+/** What Shifting put before a turn's message: what the work started from, what that links to, and what could not be read. */
+export type TurnStartDto = {
+  from: WorkRefDto[];
+  links: WorkRefDto[];
+  /** Other links that are not in the list. */
+  more: number;
+  /** Earlier tasks on the same thing. */
+  earlier: WorkRefDto[];
+  /** Each with its reason as `facts`. */
+  unread: WorkRefDto[];
+  /** Whether the conversation had held it before, so it is no news. */
+  again: boolean;
 };
 
 export type AgentDevelopmentCiDto = ReturnType<typeof agentContracts.parseAgentDevelopmentCi>;
@@ -2158,7 +2190,11 @@ export type HomeDecisionRecord = Pick<HomeDecisionDto, 'card' | 'outcome' | 'ton
 /** A fact in a work timeline. Only live notices and agenda items can offer actions. */
 export type TimelineEntry = { id: string; at: string; label: string; text: string; taskId?: string | null;
   /** The private review it is the result of, or that asked. */
-  reviewId?: string | null };
+  reviewId?: string | null;
+  /** What the row names and can open, in the order its text says them. */
+  links?: WorkRefDto[];
+  /** What a merged or closed pull request took; a count that is not known is null. */
+  facts?: { turns: number | null; reviews: number | null; repairs: number | null } | null };
 export type DecisionEventDto = TimelineEntry & {
   work: string;
   workspaceId: string | null;
@@ -3625,7 +3661,8 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   /** The decisions made on Home in the last day, on this Mac and its phones, newest first. */
   homeDecisions: () => Promise<HomeDecisionDto[]>;
   saveDecisionEvents: (events: DecisionEventDto[]) => Promise<void>;
-  decisionTimeline: (work: string) => Promise<TimelineEntry[]>;
+  /** `story` adds what the pull request came from, who worked on it, what they read, how it ended and what came next. */
+  decisionTimeline: (work: string, story?: boolean) => Promise<TimelineEntry[]>;
   decisionTimelines: () => Promise<DecisionEventDto[]>;
   /** Which request of each pull request reaches the user, and which ones it stands for. */
   pullDecisions: () => Promise<PullDecisionDto[]>;
