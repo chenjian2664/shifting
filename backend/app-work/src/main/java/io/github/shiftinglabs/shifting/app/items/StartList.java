@@ -69,8 +69,6 @@ import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
-import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
-import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
@@ -404,15 +402,11 @@ public class StartList
         });
     }
 
-    /** What the task's agent could not open, and did not open since. */
+    /** What the task's agent could not open, and did not open since, the newest first. */
     private Stream<WorkRef> stillUnread(Viewer viewer)
     {
-        List<WorkLink> saved = links.from(WorkLink.task(viewer.task().id().toString()));
-        return saved.reversed().stream().filter(link -> link.kind() == NOT_READ).map(link -> {
-            String name = link.title().substring(0, link.title().indexOf(' '));
-            return saved.stream().anyMatch(other -> other.kind() == READ && other.title().startsWith(name + " ")) ? Optional.<WorkRef>empty()
-                    : Optional.of(items.unread(viewer, name, link.title().substring(name.length() + 1)));
-        }).flatMap(Optional::stream);
+        return WorkRefs.stillUnread(links.from(WorkLink.task(viewer.task().id().toString()))).reversed().stream()
+                .map(link -> items.unread(viewer, WorkRefs.name(link), WorkRefs.unread(link).facts()));
     }
 
     /** What of an Epic is this task's. */

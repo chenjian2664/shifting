@@ -296,6 +296,10 @@ class TestStartList
         items.kept.add(link(WorkLink.task(task.id().toString()), NOT_READ, WorkLink.unopened("DEMO-9"), "DEMO-9 no answer"));
         items.kept.add(link(WorkLink.task(task.id().toString()), NOT_READ, WorkLink.unopened("DEMO-8"), "DEMO-8 no answer"));
         items.kept.add(link(WorkLink.task(task.id().toString()), READ, WorkLink.jira("cloud", "8"), "DEMO-8 Read later"));
+        // While the sign-in was over, it went by its address.
+        String address = "https://demo.atlassian.net/browse/DEMO-6";
+        items.kept.add(link(WorkLink.task(task.id().toString()), NOT_READ, WorkLink.unopened(address), address + " Jira sign-in ended"));
+        items.kept.add(link(WorkLink.task(task.id().toString()), READ, WorkLink.jira("cloud", "6"), "DEMO-6 Read by its key", address));
         Reference first = sent(SentWords.typed("Fix DEMO-7"));
         verify(items.jira).detail(anyString(), anyString(), eq("7"), eq(true));
         answered(first, false);
@@ -305,7 +309,7 @@ class TestStartList
 
         Reference again = sent(SentWords.typed("And on"));
         assertThat(read(again)).contains("The user named\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress · saved 3 hours ago\n", "As saved",
-                "Could not be read\n- DEMO-9 · no answer\n").doesNotContain("DEMO-8");
+                "Could not be read\n- DEMO-9 · no answer\n").doesNotContain("DEMO-8", "DEMO-6");
         assertThat(again.start().orElseThrow().again()).isTrue();
         verify(items.jira).detail(anyString(), anyString(), eq("7"), eq(true));
     }

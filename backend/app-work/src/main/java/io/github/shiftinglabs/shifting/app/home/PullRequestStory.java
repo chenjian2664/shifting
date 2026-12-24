@@ -59,7 +59,6 @@ import java.util.stream.Stream;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
-import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static java.util.Objects.requireNonNull;
@@ -180,15 +179,13 @@ class PullRequestStory
     {
         String id = task.id().toString();
         List<WorkLink> saved = links.from(WorkLink.task(id));
-        List<WorkLink> read = saved.stream().filter(link -> link.kind() == READ).collect(toImmutableList());
-        List<WorkLink> told = read.stream().filter(link -> !link.to().equals(pull)).collect(toImmutableList());
-        if (!told.isEmpty()) {
-            List<WorkRef> things = told.stream().map(refs::to).collect(toImmutableList());
+        List<WorkLink> read = saved.stream().filter(link -> link.kind() == READ && !link.to().equals(pull)).collect(toImmutableList());
+        if (!read.isEmpty()) {
+            List<WorkRef> things = read.stream().map(refs::to).collect(toImmutableList());
             String names = sentence(things.stream().map(PullRequestStory::called).collect(toImmutableList()));
-            put(new Entry("read:" + id, told.getLast().at(), "Read", names, Optional.of(id)).withLinks(things), rows);
+            put(new Entry("read:" + id, read.getLast().at(), "Read", names, Optional.of(id)).withLinks(things), rows);
         }
-        Set<String> opened = read.stream().map(link -> WorkLink.unopened(WorkRefs.name(link))).collect(toImmutableSet());
-        List<WorkLink> unread = saved.stream().filter(link -> link.kind() == NOT_READ && !opened.contains(link.to())).collect(toImmutableList());
+        List<WorkLink> unread = WorkRefs.stillUnread(saved);
         if (!unread.isEmpty()) {
             List<WorkRef> things = unread.stream().map(WorkRefs::unread).collect(toImmutableList());
             put(new Entry("unread:" + id, unread.getLast().at(), "Could not read", things.stream().map(thing -> thing.name() + ": " + thing.facts()).collect(joining("; ")),

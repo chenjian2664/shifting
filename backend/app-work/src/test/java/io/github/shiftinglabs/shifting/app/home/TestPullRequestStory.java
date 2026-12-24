@@ -150,6 +150,20 @@ class TestPullRequestStory
     }
 
     @Test
+    void aTicketThatWasReadByItsKeyLaterIsNoLongerMissing()
+    {
+        String address = "https://demo.atlassian.net/browse/DEMO-8";
+        when(links.from(WorkLink.task(id))).thenReturn(ImmutableList.of(
+                link(NOT_READ, WorkLink.unopened(address), address + " Jira sign-in ended", 60),
+                new WorkLink(WorkLink.task(id), READ, WorkLink.jira("cloud", "10008"), "workspace", OPENED.plusSeconds(90), "DEMO-8 Blank error", Optional.of(address))));
+
+        tell();
+
+        assertThat(row("read:" + id).text()).isEqualTo("DEMO-8");
+        assertThat(rows).doesNotContainKey("unread:" + id);
+    }
+
+    @Test
     void anEndedTaskSaysWhenAndThingsWithoutANameGoByTheirTitle()
     {
         Instant ended = LocalDateTime.of(2026, 12, 3, 12, 0).atZone(ZoneId.systemDefault()).toInstant();

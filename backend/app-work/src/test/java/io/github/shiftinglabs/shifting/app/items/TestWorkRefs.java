@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.task;
@@ -94,6 +96,24 @@ class TestWorkRefs
         assertThat(unread("https://wiki.demo.example/limits-2026#4 not a page Shifting can open"))
                 .isEqualTo(new WorkRef(WorkRef.PAGE, "https://wiki.demo.example/limits-2026#4", "", "not a page Shifting can open", "",
                         Optional.of("https://wiki.demo.example/limits-2026#4"), NONE));
+    }
+
+    @Test
+    void whatWasReadSinceUnderAnotherOfItsNamesIsNoLongerMissing()
+    {
+        String ticket = "https://demo.atlassian.net/browse/DEMO-8";
+        String page = "https://wiki.demo.example/limits";
+        List<WorkLink> saved = ImmutableList.of(notRead(ticket + "?focusedCommentId=1"), notRead(page + "?version=2"), notRead("owner/repo#9"), notRead("DEMO-9"),
+                link(READ, WorkLink.jira("cloud", "8"), "DEMO-8 Blank error", Optional.of(ticket)), link(READ, WorkLink.page(page), page + " Limits", Optional.of(page)),
+                link(READ, "ISSUE:github.com:7009", "owner/repo#9 Blank page", Optional.of("https://github.com/owner/repo/issues/9")));
+
+        // Another version of a page is another text.
+        assertThat(WorkRefs.stillUnread(saved)).extracting(WorkRefs::name).containsExactly(page + "?version=2", "DEMO-9");
+    }
+
+    private static WorkLink notRead(String name)
+    {
+        return link(NOT_READ, WorkLink.unopened(name), name + " no answer", NONE);
     }
 
     @Test

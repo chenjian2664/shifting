@@ -26,9 +26,16 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static java.util.Objects.requireNonNull;
 
@@ -67,6 +74,24 @@ public class WorkRefs
             case "SLACK" -> of(WorkRef.SLACK, link.title(), "", "", link);
             default -> of(WorkRef.PAGE, link.address().orElse(id), title(link.address().orElse(id), link), "", link);
         };
+    }
+
+    /**
+     * What a task could not read and did not read since, by its saved links, in their order. A ticket that was asked for by its address while its
+     * site's sign-in was over is read by its key later.
+     */
+    public static List<WorkLink> stillUnread(List<WorkLink> saved)
+    {
+        Set<String> read = saved.stream().filter(link -> link.kind() == READ).flatMap(link -> Stream.concat(Stream.of(name(link)), link.address().stream()))
+                .map(WorkLink::unopened).collect(toImmutableSet());
+        return saved.stream().filter(link -> link.kind() == NOT_READ && !read.contains(WorkLink.unopened(ticket(name(link))))).collect(toImmutableList());
+    }
+
+    /** A ticket's address without what stands behind the key, such as the comment it goes to. In any other name that may tell which thing is meant. */
+    private static String ticket(String name)
+    {
+        String address = name.replaceFirst("/?(?:[?#].*)?$", "");
+        return TICKET.matcher(address).matches() ? address : name;
     }
 
     /** What could not be read, with the reason as its facts. Such a link holds only the name it goes by. */
@@ -145,7 +170,7 @@ public class WorkRefs
     }
 
     /** The name that the title of a link begins with, when it leads to something that was read or could not be. */
-    public static String name(WorkLink link)
+    static String name(WorkLink link)
     {
         return first(link.title());
     }
