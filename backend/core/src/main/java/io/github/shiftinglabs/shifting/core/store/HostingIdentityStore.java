@@ -22,7 +22,9 @@ import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingAccount;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /** Retained local identities. Remote IDs are scoped to an installation; paths and logins are metadata. */
@@ -57,4 +59,10 @@ public interface HostingIdentityStore
 
     /** All retained identities at these coordinates, including a path later assigned to another remote repository. */
     List<HostingRepository> findRepositories(HostingServer server, String fullPath);
+
+    /**
+     * The repositories that had these coordinates before their host gave them others, each with when Shifting learned of that. It is the epoch
+     * when nobody knows, as for a name that only older work still has.
+     */
+    Map<HostingRepository, Instant> findFormerRepositories(HostingServer server, String fullPath);
 }

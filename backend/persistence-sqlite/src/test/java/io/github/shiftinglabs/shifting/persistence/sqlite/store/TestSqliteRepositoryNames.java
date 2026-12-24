@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
@@ -34,6 +35,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
+import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.RemoteHostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
@@ -165,6 +167,9 @@ class TestSqliteRepositoryNames
 
         assertNames(directWork, "new-owner/project", "new-owner/project");
         assertNames(forkWork, "contributor/new-fork", "new-upstream/project");
+        // Their messages still have the old names.
+        ImmutableMap.of("owner/project", "new-owner/project", "contributor/fork", "contributor/new-fork", "upstream/project", "new-upstream/project").forEach((before, after) ->
+                assertThat(identities.findFormerRepositories(GITHUB_COM, before).keySet()).extracting(HostingRepository::fullPath).containsExactly(after));
     }
 
     @Test

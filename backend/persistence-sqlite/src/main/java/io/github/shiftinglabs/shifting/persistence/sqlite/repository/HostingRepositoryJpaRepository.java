@@ -15,7 +15,9 @@ package io.github.shiftinglabs.shifting.persistence.sqlite.repository;
 
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.HostingRepositoryEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,4 +27,14 @@ public interface HostingRepositoryJpaRepository
     Optional<HostingRepositoryEntity> findByInstanceIdAndRemoteId(long instanceId, String remoteId);
 
     List<HostingRepositoryEntity> findByInstanceIdAndFullPathIgnoreCase(long instanceId, String fullPath);
+
+    @Query("SELECT r AS repository, VALUE(p) AS until FROM HostingRepositoryEntity r JOIN r.formerPaths p WHERE r.instance.id = :instanceId AND KEY(p) = :path")
+    List<Former> findFormer(long instanceId, String path);
+
+    interface Former
+    {
+        HostingRepositoryEntity getRepository();
+
+        Instant getUntil();
+    }
 }

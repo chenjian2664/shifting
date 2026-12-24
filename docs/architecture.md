@@ -994,7 +994,8 @@ continues to browser sign-in. Installation state is not persisted.
 A hosting instance is identified by provider and server coordinates. Accounts
 belong to an instance and retain the remote user ID. Repositories belong to an
 instance and retain the remote repository/project ID; namespace paths and URLs
-can change without creating a new identity. GitLab namespace paths may contain
+can change without creating a new identity. A repository's row keeps the paths it had
+before, each with when Shifting read another one. GitLab namespace paths may contain
 multiple groups.
 
 A task saves its repository's name, and so do the pull request it is assigned to and
@@ -1726,7 +1727,12 @@ that only members see, for anyone can file one, and what the user tied to work t
 everyone may read. A repository counts as public when the one it pushes to or the one
 its pull requests go to is public. The host's answer is kept on the repository's row
 with every read of it; without one, a task's own repository counts as public and any
-other as private.
+other as private. What was saved before a rename still has the old name. A name that no
+repository has any more means those that had it, so a pick, an issue that was opened and
+the one that work began with are as public as they are. The address of a page means them
+only when its text was sent before Shifting read the new name, and when it watches them,
+so that this was soon after the rename. Later the page may be a new repository's that
+nobody told Shifting about.
 
 A session in a checkout cannot read Shifting's database or its credential key with
 Claude or Antigravity; Codex has no setting for that, and a Maven build runs outside

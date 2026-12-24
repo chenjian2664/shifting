@@ -29,15 +29,20 @@ import io.github.shiftinglabs.shifting.persistence.sqlite.entity.HostingReposito
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingAccountJpaRepository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingInstanceJpaRepository;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingRepositoryJpaRepository;
+import io.github.shiftinglabs.shifting.persistence.sqlite.repository.HostingRepositoryJpaRepository.Former;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static java.util.Objects.requireNonNull;
 
@@ -159,22 +164,41 @@ public class SqliteHostingIdentityStore
     @Override
     public Optional<HostingRepository> findRepository(HostingServer server, String remoteId)
     {
-        requireNonNull(server, "server is null");
         requireNonNull(remoteId, "remoteId is null");
-        return instances.findByProviderAndWebBaseUrl(server.provider(), server.webBaseUrl().toASCIIString())
-                .filter(instance -> instance.toDomain().apiBaseUrl().equals(server.apiBaseUrl()))
-                .flatMap(instance -> repositories.findByInstanceIdAndRemoteId(instance.getId(), remoteId))
+        return instance(server).flatMap(instance -> repositories.findByInstanceIdAndRemoteId(instance.getId(), remoteId))
                 .map(HostingRepositoryEntity::toDomain);
     }
 
     @Override
     public List<HostingRepository> findRepositories(HostingServer server, String fullPath)
     {
-        requireNonNull(server, "server is null");
         HostingUrls.checkRepositoryPath(fullPath);
-        return instances.findByProviderAndWebBaseUrl(server.provider(), server.webBaseUrl().toASCIIString())
-                .filter(instance -> instance.toDomain().apiBaseUrl().equals(server.apiBaseUrl()))
-                .stream().flatMap(instance -> repositories.findByInstanceIdAndFullPathIgnoreCase(instance.getId(), fullPath).stream())
+        return instance(server).stream().flatMap(instance -> repositories.findByInstanceIdAndFullPathIgnoreCase(instance.getId(), fullPath).stream())
                 .map(HostingRepositoryEntity::toDomain).collect(toImmutableList());
+    }
+
+    @Override
+    public Map<HostingRepository, Instant> findFormerRepositories(HostingServer server, String fullPath)
+    {
+        HostingUrls.checkRepositoryPath(fullPath);
+        return instance(server).stream().flatMap(instance -> repositories.findFormer(instance.getId(), fullPath.toLowerCase(Locale.ROOT)).stream())
+                .collect(toImmutableMap(former -> former.getRepository().toDomain(), Former::getUntil));
+    }
+
+    /** Keeps a path that older work still has for the repository with this remote id. */
+    @Transactional
+    public void calledBefore(HostingServer server, long remoteId, String fullPath)
+    {
+        instance(server).flatMap(instance -> repositories.findByInstanceIdAndRemoteId(instance.getId(), Long.toString(remoteId))).ifPresent(entity -> {
+            entity.calledBefore(fullPath);
+            repositories.saveAndFlush(entity);
+        });
+    }
+
+    private Optional<HostingInstanceEntity> instance(HostingServer server)
+    {
+        requireNonNull(server, "server is null");
+        return instances.findByProviderAndWebBaseUrl(server.provider(), server.webBaseUrl().toASCIIString())
+                .filter(instance -> instance.toDomain().apiBaseUrl().equals(server.apiBaseUrl()));
     }
 }

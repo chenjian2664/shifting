@@ -29,10 +29,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.entry;
 
 class TestSqliteHostingIdentityStore
         extends AbstractTestTransactionalSqliteStore
@@ -189,6 +191,30 @@ class TestSqliteHostingIdentityStore
         assertThat(store.findRepositories(server, "Team/Subgroup/Project")).containsExactly(repository);
         assertThat(store.findRepositories(server, "team/subgroup/project")).containsExactly(repository);
         assertThat(store.findRepositories(server, "team/subgroup/other")).isEmpty();
+    }
+
+    @Test
+    void aRepositoryIsAlsoFoundByThePathsItHad()
+    {
+        HostingInstance instance = gitlab("https://gitlab.com");
+        HostingServer server = new HostingServer(instance.provider(), instance.webBaseUrl(), instance.apiBaseUrl());
+        repository(instance, "99", "Group/Project");
+        repository(gitlab("https://git.example.com"), "99", "Group/Project");
+        Instant before = Instant.now();
+        repository(instance, "99", "Parent/Project");
+        HostingRepository renamed = repository(instance, "99", "parent/project");
+        HostingRepository taken = repository(instance, "100", "group/project");
+        store.calledBefore(server, 99, "Older/Project");
+        store.calledBefore(server, 99, "Group/Project");
+        store.calledBefore(server, 99, "Parent/Project");
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(store.findFormerRepositories(server, "GROUP/project")).containsOnlyKeys(renamed).allSatisfy((_, until) -> assertThat(until).isBetween(before, Instant.now()));
+        assertThat(store.findFormerRepositories(server, "older/project")).as("nobody knows until when").containsExactly(entry(renamed, Instant.EPOCH));
+        assertThat(store.findFormerRepositories(server, "Parent/Project")).as("other capitals are no other path").isEmpty();
+        assertThat(store.findFormerRepositories(HostingServer.GITHUB_COM, "Group/Project")).isEmpty();
+        assertThat(store.findRepositories(server, "Group/Project")).containsExactly(taken);
     }
 
     @Test

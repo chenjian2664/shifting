@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
+import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests.Request;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
@@ -39,8 +41,11 @@ import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -93,6 +98,23 @@ class TestLookUp
         when(items.links.to(ticket.key())).thenReturn(ImmutableList.of(link(WorkLink.task(items.task.id().toString()), CAME_FROM, ticket.key(), "DEMO-7 Uploads fail")));
 
         assertThat(items.open("DEMO-7")).doesNotContain("task:" + items.task.id());
+    }
+
+    @Test
+    void aSavedPageIsAsPublicAsWhenItsTextWasSent()
+    {
+        String page = "https://github.com/owner/old/wiki/Limits";
+        Request first = new Request("1", NOW.minusSeconds(60), SentWords.untyped("Text of “Upload limits” from " + page + ":\n```\nAt most 10 MB\n```"), Optional.empty());
+        items.kept.add(link(WorkLink.task(items.task.id().toString()), CAME_FROM, WorkLink.page(page), "Upload limits", page));
+        when(items.requests.read(items.task.id())).thenReturn(ImmutableList.of(first));
+        when(items.gate.publicPage(page, first.at())).thenReturn(true);
+        doReturn(Optional.of("private")).when(items.gate).refusal(any(), anyString(), anyCollection(), any());
+        assertThat(items.open(page)).contains("At most 10 MB");
+
+        // The address came again later, when it may be another repository's. The link still has the first time.
+        when(items.requests.read(items.task.id())).thenReturn(ImmutableList.of(first,
+                new Request("2", NOW, SentWords.untyped("Text of “Upload limits” from " + page + ":\n```\nA secret plan\n```"), Optional.empty())));
+        assertThat(items.open(page)).endsWith("private");
     }
 
     @Test

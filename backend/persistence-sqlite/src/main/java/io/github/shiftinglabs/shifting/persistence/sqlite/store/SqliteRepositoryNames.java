@@ -84,15 +84,15 @@ final class SqliteRepositoryNames
     void follow(Workspace previous, Workspace current)
     {
         if (previous.selectedRepositoryId() == current.selectedRepositoryId()) {
-            rename(current.id(), previous.selectedRepository().fullName(), current.selectedRepository());
+            rename(current, current.selectedRepositoryId(), previous.selectedRepository().fullName(), current.selectedRepository());
         }
         if (previous.monitoredRepositoryId() == current.monitoredRepositoryId()) {
-            rename(current.id(), previous.monitoredRepository().fullName(), current.monitoredRepository());
+            rename(current, current.monitoredRepositoryId(), previous.monitoredRepository().fullName(), current.monitoredRepository());
         }
         // Then what was saved before a rename that nothing followed. Every task has the name of the clone, and only a fork watches another repository.
         earlierNames(current, current.selectedRepositoryId(), current.selectedRepository().fullName(),
                 "SELECT DISTINCT repository_owner || '/' || repository_name FROM agent_task WHERE workspace_id = :workspaceId")
-                .forEach(name -> rename(current.id(), name, current.selectedRepository()));
+                .forEach(name -> rename(current, current.selectedRepositoryId(), name, current.selectedRepository()));
         if (current.upstreamRepositoryId().isPresent()) {
             earlierNames(current, current.monitoredRepositoryId(), current.monitoredRepository().fullName().toLowerCase(Locale.ROOT), """
                     SELECT repo FROM pull_request_task WHERE workspace_id = :workspaceId
@@ -101,7 +101,7 @@ final class SqliteRepositoryNames
                     UNION SELECT repo FROM agent_review WHERE workspace_id = :workspaceId
                     EXCEPT SELECT lower(repository_owner || '/' || repository_name) FROM agent_task WHERE workspace_id = :workspaceId
                     """)
-                    .forEach(name -> rename(current.id(), name, current.monitoredRepository()));
+                    .forEach(name -> rename(current, current.monitoredRepositoryId(), name, current.monitoredRepository()));
         }
     }
 
@@ -116,14 +116,16 @@ final class SqliteRepositoryNames
                 .collect(toImmutableList());
     }
 
-    private void rename(String workspaceId, String previous, RepoRef current)
+    private void rename(Workspace workspace, long repositoryId, String previous, RepoRef current)
     {
         if (previous.equals(current.fullName())) {
             return;
         }
+        // The words of that work go on naming the repository so.
+        identities.calledBefore(workspace.server(), repositoryId, previous);
         for (String statement : RENAMES) {
             entities.createNativeQuery(statement)
-                    .setParameter("workspaceId", workspaceId)
+                    .setParameter("workspaceId", workspace.id())
                     .setParameter("previous", previous)
                     .setParameter("owner", current.owner())
                     .setParameter("name", current.repo())

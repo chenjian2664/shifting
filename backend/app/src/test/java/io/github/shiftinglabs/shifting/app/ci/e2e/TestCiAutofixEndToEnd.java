@@ -454,7 +454,9 @@ class TestCiAutofixEndToEnd
         TaskId task = pullRequestTask(before);
         agent.bind(before.repository().pullRequest());
         enqueuePush(before, "first.txt");
-        turns.start(new StartAgentTurnCommand(task, typed("Make the first change."), ImmutableList.of(), "before-the-rename"));
+        String page = "https://github.com/" + before.repository().pullRequest().repoFullName() + "/wiki/Limits";
+        turns.start(new StartAgentTurnCommand(task, typed("Make the first change.").followedBy("\n\nText of “Limits” from " + page + ":\n```\nAt most 10 MB\n```"),
+                ImmutableList.of(), "before-the-rename"));
         CiAutofixRun watching = awaitSettled(task);
         assertThat(watching.attempts()).isEmpty();
         contextBuilds.save(Optional.empty(), contextBuild(before));
@@ -474,13 +476,14 @@ class TestCiAutofixEndToEnd
         assertThat(repaired.attempts().getLast().pushedSha()).contains(renamed.repository().remoteHead());
         assertThat(repaired.scope().pullRequest()).isEqualTo(pr);
 
-        String opened = tools(lookUp, attended(task.toString())).get("look_up").call("{\"action\":\"OPEN\"}");
-        assertThat(opened).contains("Pull request task", "#" + pr.number()).doesNotContain("could not be read");
+        assertThat(open(task, Optional.empty())).contains("Pull request task", "#" + pr.number()).doesNotContain("could not be read");
+        assertThat(open(task, Optional.of(page))).contains("At most 10 MB");
 
         enqueuePush(renamed, "second.txt");
         turns.start(new StartAgentTurnCommand(task, typed("Make the second change."), ImmutableList.of(), "after-the-rename"));
         CiAutofixRun next = awaitSettled(task);
         assertThat(turnStore.list(task)).extracting(AgentTurn::state).containsOnly(TurnState.COMPLETED);
+        assertThat(taskStore.markedPrivate(task)).as("a page of its own repository is as public as before").isFalse();
         assertThat(next.id()).as("the second push gets a CI run of its own").isNotEqualTo(watching.id());
         assertThat(next.status()).isEqualTo(CiAutofixRun.Status.ACTIVE);
         assertThat(next.expectedRemoteHead()).isEqualTo(renamed.repository().remoteHead());
@@ -523,6 +526,12 @@ class TestCiAutofixEndToEnd
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO).withDevelopmentAutomation(automation), "pull-request-task-" + id, Optional.empty(), false));
         assignments.insert(new PullRequestTask(id.toString(), fixture.workspaceId(), pr.repoFullName(), pr.number(), "The pull request as the task began"));
         return id;
+    }
+
+    private String open(TaskId task, Optional<String> item)
+            throws Exception
+    {
+        return tools(lookUp, attended(task.toString())).get("look_up").call("{\"action\":\"OPEN\"" + item.map(name -> ",\"item\":\"" + name + "\"").orElse("") + "}");
     }
 
     private ContextBuild contextBuild(CiAutofixE2eHarness.Fixture fixture)

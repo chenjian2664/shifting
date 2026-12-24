@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -106,7 +107,26 @@ class Pages
     @Override
     public boolean isPublic(Viewer viewer, String name)
     {
-        return viewer.gate().publicPage(name);
+        return viewer.gate().publicPage(name, sent(viewer, name));
+    }
+
+    /** When the user sent the text that opens: the name of a repository in the address is as old as that, and a link has only the first time. */
+    private Instant sent(Viewer viewer, String name)
+    {
+        try {
+            return newest(given(viewer, name)).flatMap(this::holder).stream().flatMap(holder -> requests.read(holder.id()).stream())
+                    .filter(request -> AttachedPage.in(request.message().text()).stream().anyMatch(page -> page.address().equals(name)))
+                    .map(TaskRequests.Request::at).reduce((_, later) -> later).orElse(Instant.MAX);
+        }
+        catch (AgentStorageException gone) {
+            return Instant.MAX;
+        }
+    }
+
+    /** What a deleted task came from is still known, but its messages are gone. */
+    private Optional<WorkLink> newest(List<WorkLink> given)
+    {
+        return given.reversed().stream().filter(link -> holder(link).isPresent()).findFirst();
     }
 
     /** A task knows what it was given itself. */
@@ -145,8 +165,7 @@ class Pages
             own(viewer, name).check(name, names(name));
         }
         List<WorkLink> given = given(viewer, name);
-        // What a deleted task came from is still known, but its messages are gone.
-        WorkLink newest = given.reversed().stream().filter(link -> holder(link).isPresent()).findFirst().orElseThrow(() -> new ItemUnavailableException("no longer kept"));
+        WorkLink newest = newest(given).orElseThrow(() -> new ItemUnavailableException("no longer kept"));
         AgentTask holder = holder(newest).orElseThrow();
         List<String> messages = messages(holder);
         Set<String> started = given.stream().filter(link -> link.kind() == CAME_FROM).flatMap(link -> WorkLink.taskId(link.from()).stream()).collect(toImmutableSet());
