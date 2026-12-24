@@ -19,6 +19,8 @@ import { errorMessage } from '../errorMessage';
 import { bytes } from '../resources/model';
 import type { PartInfo, PartName } from '../types';
 import { Dialog, SaveButton, SaveState, SettingsCard } from './primitives';
+import { useKept } from './saves';
+import { Unread } from './Unread';
 
 type Place = 'mac' | 'host';
 
@@ -66,7 +68,7 @@ const PART_ROWS: ReadonlyArray<{ name: PartName; title: string; Icon: typeof Bot
 ];
 
 /** The parts on this Mac: each one's size, or when it comes, and a download in progress; the engine stays, the others can go. */
-export function PartRows({ parts, onRemove }: { parts: PartInfo[]; onRemove: (name: PartName) => Promise<void> }) {
+export function PartRows({ parts, onRemove }: { parts: PartInfo[]; onRemove: (name: PartName) => Promise<unknown> }) {
   return <SettingsCard footer={<div className="setw-foot-row"><span>Parts update with Shifting. Removing one frees its space; it downloads again when you use it.</span></div>}>
     {PART_ROWS.flatMap(({ name, title, Icon, here, later }) => {
       const part = parts.find(each => each.name === name);
@@ -89,16 +91,12 @@ export function PartRows({ parts, onRemove }: { parts: PartInfo[]; onRemove: (na
 /** Settings › General, for work on this Mac: the parts it downloaded, which a full copy of Shifting carries instead. */
 export function PartsCard() {
   const mac = window.bridge.workRuns === 'mac';
-  const [parts, setParts] = useState<PartInfo[]>([]);
-  useEffect(() => {
-    if (!mac) return;
-    const load = () => { window.bridge.parts.list().then(setParts).catch(() => { /* none to list */ }); };
-    load();
-    return window.bridge.parts.onChanged(load);
-  }, [mac]);
-  if (!mac || parts.length === 0) return null;
+  const { value: parts, error, read, keep } = useKept(() => window.bridge.parts.list(), mac);
+  useEffect(() => mac ? window.bridge.parts.onChanged(() => { void read(); }) : undefined, [mac, read]);
+  if (!mac || parts?.length === 0) return null;
   return <>
     <div className="setw-section"><span className="setw-section-title">On this Mac</span></div>
-    <PartRows parts={parts} onRemove={name => window.bridge.parts.remove(name).then(() => window.bridge.parts.list()).then(setParts)} />
+    {parts === null ? <SettingsCard><Unread what="what’s on this Mac" error={error} read={read} line /></SettingsCard>
+      : <PartRows parts={parts} onRemove={name => keep(() => window.bridge.parts.remove(name).then(() => window.bridge.parts.list()))} />}
   </>;
 }

@@ -160,6 +160,27 @@ export async function run() {
         finally { view.dispose(); }
       }
     }],
+    ['Say it too when what another language can be written in was not read', async () => {
+      const support = { state: 'no-microphone', macos: '26.0' };
+      let voice = { enabled: false, spoken: null as string | null, written: null as string | null }, fails = true;
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        getAppVersion: async () => ({ version: 'test' }), getAppPreferences: async () => preferences, getAgendaSchedule: async () => ({ days: [], calendarAccountId: null }),
+        getGoogleStatus: async () => ({ accounts: [] }), getSetupPreferences: async () => ({ step: 'DONE', assistantEnabled: false }), getVoiceSettings: async () => voice, checkVoice: async () => support,
+        getVoiceLanguages: async (spoken: string | null) => { if (spoken !== null && fails) throw new Error('No list for German'); return { spoken: [{ id: 'de', name: 'German' }], written: [] }; },
+        setVoiceLanguages: async (next: Partial<typeof voice>) => { voice = { ...voice, ...next }; return { ...voice, support }; }, onVoiceChanged: () => () => {}, onVoiceInstallProgress: () => () => {},
+      } });
+      const view = createFixtureRoot(), says = (words: string) => view.host.textContent?.includes(words) === true;
+      try {
+        flushSync(() => view.root.render(<SettingsWindow section="features" workspace={null} onWorkspacesChanged={() => {}} />));
+        await until(() => view.host.querySelector('[aria-label="Spoken language"]') !== null, 'The languages are read');
+        button('Spoken language', view.host).click(); await settle(); button('German', view.host).click();
+        await until(() => says('Couldn’t load the languagesNo list for German'), 'Those of another spoken language could not be, and why');
+        assert(button('Spoken language', view.host).textContent === 'German', 'while the pick itself is kept');
+        fails = false; button('Try again', view.host).click();
+        await until(() => !says('Couldn’t load the languages'), 'Another try reads them');
+      }
+      finally { view.dispose(); }
+    }],
     ['Keep what is typed while a change of the same field is being saved', async () => {
       const saving = Promise.withResolvers<void>();
       let saved = 'main';

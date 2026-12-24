@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import type { ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { ProfileView, signIns, type ProfileReads } from './ProfilePage';
@@ -39,6 +40,10 @@ const READS = {
   companion: { macName: 'Studio', phones: [{ grantID: 'g1', phoneID: 'g1', name: 'Alex’s iPhone', pairedAt: null, reachedAt: NOW - 2 * 60_000, linked: true, onServer: false }] },
 } as unknown as ProfileReads;
 
+const NONE: ProfileReads = { hosting: [], google: null, slack: null, jira: [], providers: [], agents: [], companion: null };
+const render = (profile: UserProfileDto | null, reads: ProfileReads | null, unread: ComponentProps<typeof ProfileView>['unread'] = { signIns: [], iPhones: null }) =>
+  renderToStaticMarkup(<ProfileView profile={profile} reads={reads} unread={unread} onRead={async () => {}} now={NOW} />);
+
 const PROFILE = { login: 'owner', name: 'Alex Rivera', avatarUrl: 'https://avatars.example.com/u/1', htmlUrl: 'https://github.com/owner' } as UserProfileDto;
 
 describe('profile', () => {
@@ -66,7 +71,7 @@ describe('profile', () => {
   });
 
   it('shows who you are, links each row to its settings page and lists this Mac and its iPhones', () => {
-    const page = renderToStaticMarkup(<ProfileView profile={PROFILE} reads={READS} now={NOW} />);
+    const page = render(PROFILE, READS);
     expect(page).toContain('Alex Rivera');
     expect(page).toContain('@owner on GitHub · your account lives on this Mac');
     expect(page).toContain('Edit on GitHub');
@@ -79,11 +84,19 @@ describe('profile', () => {
   });
 
   it('still reads well before anything loads and without a GitHub sign-in', () => {
-    const page = renderToStaticMarkup(<ProfileView profile={null} reads={null} now={NOW} />);
+    const page = render(null, null);
     expect(page).toContain('Your account lives on this Mac');
     expect(page).toContain('Reading your sign-ins…');
     expect(page).not.toContain('Edit on GitHub');
-    const empty = renderToStaticMarkup(<ProfileView profile={null} reads={{ hosting: [], google: null, slack: null, jira: [], providers: [], agents: [], companion: null }} now={NOW} />);
-    expect(empty).toContain('Nothing is signed in yet.');
+    expect(render(null, NONE)).toContain('Nothing is signed in yet.');
+  });
+
+  it('names what could not be read and why, and calls nothing empty then', () => {
+    const page = render(null, NONE, { signIns: [{ what: 'GitHub', error: 'No connection' }, { what: 'Slack', error: null }, { what: 'Jira', error: 'No connection' }], iPhones: 'The helper stopped' });
+    expect(page).toContain('Couldn’t load GitHub and Jira');
+    expect(page.match(/No connection/g)).toHaveLength(1);
+    expect(page).toContain('Couldn’t load your iPhones');
+    expect(page).toContain('The helper stopped');
+    expect(page).not.toContain('Nothing is signed in yet.');
   });
 });

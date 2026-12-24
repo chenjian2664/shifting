@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Bot, ChevronRight, CircleUser, ExternalLink, Laptop, Smartphone } from 'lucide-react';
 import { Button, Loading } from '@shifting/ui/slate';
 import { GoogleMark } from '@shifting/google/renderer';
@@ -23,9 +23,11 @@ import { HostMark } from '../RepoAvatar';
 import { SlackMark } from '../slack/SlackMark';
 import { ProviderIcon, providerBrand } from '../agents/ProviderIcon';
 import type { CompanionView } from '../companion/contracts';
+import { errorMessage } from '../errorMessage';
 import type { AgentModelSettingDto, HostingConnectionDto, ModelProviderDto, SlackViewDto, UserProfileDto } from '../types';
 import { settingsRoute, type SettingsSection } from './routes';
 import { isClientWindow } from '../clientWindow';
+import { Unread, UnreadParts } from './Unread';
 
 /** The person GitHub says is signed in; null while unknown, or with no GitHub sign-in. */
 export function useUserProfile(enabled = true): UserProfileDto | null {
@@ -117,25 +119,31 @@ function seen(at: number, now: number): string {
 /** Profile, the first page of the Account window: who you are, what Shifting is signed in to as you, and your devices. */
 export default function ProfilePage() {
   const [reads, setReads] = useState<ProfileReads | null>(null);
+  const [unread, setUnread] = useState<ProfileUnread>({ signIns: [], iPhones: null });
   // Only a GitHub sign-in has a GitHub profile to read; a GitLab-only setup never asks GitHub.
   const profile = useUserProfile(reads?.hosting.some(connection => connection.instance.provider !== 'GITLAB') === true);
-  useEffect(() => {
-    let current = true;
-    void Promise.allSettled([
+  const read = useCallback(async () => {
+    const [hosting, google, slack, jira, models, companion] = await Promise.allSettled([
       window.bridge.listHostingAccounts(), window.bridge.getGoogleStatus(), window.bridge.getSlack(),
       window.bridge.listJiraConnections(), window.bridge.getModelSettings(), window.bridge.readCompanion(),
-    ]).then(([hosting, google, slack, jira, models, companion]) => {
-      if (!current) return;
-      const value = <T,>(result: PromiseSettledResult<T>): T | null => result.status === 'fulfilled' ? result.value : null;
-      setReads({ hosting: value(hosting) ?? [], google: value(google), slack: value(slack), jira: value(jira) ?? [],
-        providers: value(models)?.providers ?? [], agents: value(models)?.agents ?? [], companion: value(companion) });
-    });
-    return () => { current = false; };
+    ]);
+    const value = <T,>(result: PromiseSettledResult<T>): T | null => result.status === 'fulfilled' ? result.value : null;
+    const why = (result: PromiseSettledResult<unknown>) => result.status === 'rejected' ? errorMessage(result.reason) : null;
+    setReads({ hosting: value(hosting) ?? [], google: value(google), slack: value(slack), jira: value(jira) ?? [],
+      providers: value(models)?.providers ?? [], agents: value(models)?.agents ?? [], companion: value(companion) });
+    setUnread({ iPhones: why(companion), signIns: [{ what: 'GitHub', error: why(hosting) }, { what: 'GitLab', error: why(hosting) }, { what: 'Google Workspace', error: why(google) },
+      { what: 'Slack', error: why(slack) }, { what: 'Jira', error: why(jira) }, { what: 'your agents', error: why(models) }] });
   }, []);
-  return <ProfileView profile={profile} reads={reads} now={Date.now()} />;
+  useEffect(() => { void read(); }, [read]);
+  return <ProfileView profile={profile} reads={reads} unread={unread} onRead={read} now={Date.now()} />;
 }
 
-export function ProfileView({ profile, reads, now }: { profile: UserProfileDto | null; reads: ProfileReads | null; now: number }) {
+/** Why a part of it could not be read. */
+type ProfileUnread = { signIns: { what: string; error: string | null }[]; iPhones: string | null };
+
+export function ProfileView({ profile, reads, unread, onRead, now }: {
+  profile: UserProfileDto | null; reads: ProfileReads | null; unread: ProfileUnread; onRead: () => Promise<void>; now: number;
+}) {
   const rows = reads === null ? [] : signIns(reads);
   const phones = reads?.companion?.phones ?? [];
   const link = (key: string, section: SettingsSection, tile: ReactNode, title: string, sub: ReactNode, warn = false) => (
@@ -166,9 +174,11 @@ export function ProfileView({ profile, reads, now }: { profile: UserProfileDto |
         <div className="setw-section"><span className="setw-section-title">Signed in as you</span></div>
         <div className="setw-card">
           {reads === null ? <Loading>Reading your sign-ins…</Loading>
-            : rows.length === 0 ? <div className="setw-row-empty">Nothing is signed in yet. Integrations below add GitHub, Google, Slack and Jira.</div>
-            : rows.map(row => link(row.key, row.section, row.icon, row.name,
-              row.problem === null ? row.accounts : <span className="profile-warn">{row.problem}</span>, row.problem !== null))}
+            : rows.length === 0 && unread.signIns.every(part => part.error === null)
+              ? <div className="setw-row-empty">Nothing is signed in yet. Integrations below add GitHub, Google, Slack and Jira.</div>
+              : rows.map(row => link(row.key, row.section, row.icon, row.name,
+                row.problem === null ? row.accounts : <span className="profile-warn">{row.problem}</span>, row.problem !== null))}
+          <UnreadParts parts={unread.signIns} read={onRead} />
         </div>
       </section>
       {!isClientWindow() && <section aria-label="Devices">
@@ -177,6 +187,7 @@ export function ProfileView({ profile, reads, now }: { profile: UserProfileDto |
           {link('mac', 'remote-access', <Laptop size={16} />, reads?.companion?.macName ?? 'This Mac', 'This Mac')}
           {phones.map(phone => link(phone.grantID, 'remote-access', <Smartphone size={16} />, phone.name,
             phone.reachedAt === null ? 'Paired' : `Paired · seen ${seen(phone.reachedAt, now)}`))}
+          {unread.iPhones !== null && <Unread what="your iPhones" error={unread.iPhones} read={onRead} line />}
         </div>
       </section>}
     </div>

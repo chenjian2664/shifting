@@ -62,7 +62,7 @@ describe('Voice card', () => {
     const html = footer(state);
     expect(html).toContain(text);
     if (action === null) expect(html).not.toContain('<button');
-    else expect(html).toContain(`>${action}</button>`);
+    else expect(html).toContain(`>${action}</span>`);
   });
 
   it('shows download progress, and the hold hint only once on', () => {

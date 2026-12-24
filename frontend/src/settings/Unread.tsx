@@ -31,3 +31,10 @@ export function Unread({ what, error, read, line, children }: {
   if (why === null) return <Loading>Loading {what}…</Loading>;
   return <Failure title={`Couldn’t load ${what}`} why={why} line={line} onRetry={() => { setTrying(why); return read().finally(() => setTrying(null)); }}>{children}</Failure>;
 }
+
+/** Of several parts of one page: those that could not be read, and why, said once for all of them. */
+export function UnreadParts({ parts, read }: { parts: { what: string; error: string | null }[]; read: () => Promise<unknown> }) {
+  const failed = parts.filter(part => part.error !== null);
+  return failed.length > 0 && <Failure line title={`Couldn’t load ${new Intl.ListFormat('en-GB').format(failed.map(part => part.what))}`}
+    why={[...new Set(failed.map(part => part.error))].join(' ')} onRetry={read} />;
+}

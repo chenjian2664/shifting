@@ -11,11 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Failure, Loading } from '@shifting/ui/slate';
+import { Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { GoogleStatus } from '@shifting/google/contracts';
 import { useAgentAvailability } from '../agents/availability';
-import type { VoiceLanguages, VoiceState, VoiceSupport } from '../dictation/contracts';
+import type { VoiceState, VoiceSupport } from '../dictation/contracts';
 import { AUTO_SEND_SECONDS, saveAutoSend, useAutoSend } from '../dictation/useDictation';
 import { SETUP_CHANGED } from '../onboarding/setup';
 import { errorMessage } from '../errorMessage';
@@ -26,7 +25,7 @@ import { SelectPill, SettingsCard, SettingsRow, Toggle, useSetting } from './pri
 import { daysPill } from './PersonalPages';
 import { settingsRoute } from './routes';
 import { Unread } from './Unread';
-import { useSettingsGroup, type SettingsGroup } from './saves';
+import { useKept, useSettingsGroup, type SettingsGroup } from './saves';
 
 const DAYS: { day: AgendaDay; name: string }[] = [
   { day: 'MONDAY', name: 'Monday' },
@@ -82,15 +81,8 @@ function WorkingDays({ days, onChange }: { days: AgendaDay[]; onChange: (days: A
 /** Today needs no switch or model: it keeps the working days, on which it picks from everything, and the calendar that sizes the list. */
 function TodayFeature() {
   const { value: schedule, change, ...unread } = useSettingsGroup(() => window.bridge.getAgendaSchedule(), next => window.bridge.saveAgendaSchedule(next));
-  const [google, setGoogle] = useState<GoogleStatus | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    // Without a Google account the calendar row stays hidden; there is nothing to nudge toward here.
-    void window.bridge.getGoogleStatus().then(value => { if (current) setGoogle(value); }).catch((): void => undefined);
-    return () => { current = false; };
-  }, []);
-  // The account already chosen, else the first one signed in.
+  const { value: google, ...unknown } = useKept(() => window.bridge.getGoogleStatus());
+  // The account already chosen, else the first one signed in. Without one the calendar row stays hidden; there is nothing to nudge toward here.
   const account = google?.accounts.find(item => item.accountId === schedule?.calendarAccountId) ?? google?.accounts[0] ?? null;
 
   return <>
@@ -106,6 +98,7 @@ function TodayFeature() {
               onChange={on => change({ calendarAccountId: on ? account.accountId : null })} />
           </SettingsRow>
         )}
+        {google === null && schedule.calendarAccountId !== null && <Unread {...unknown} what="your calendar’s account" line />}
       </>}
     </SettingsCard>
   </>;
@@ -147,8 +140,8 @@ function AssistantPermissionRows() {
   </>;
 }
 
-/** What the Voice card says under its switch: the first check this Mac fails, and the one thing the user can do about it. */
-export function voiceFooter({ support, on, fraction, written, translating, onCheck, onPrivacy, onDownload, onTranslate }: {
+/** What the Voice card says under its switch: the first check this Mac fails, the one thing the user can do about it, and why that didn't work. */
+export function voiceFooter({ support, on, fraction, written, translating, failed = null, onCheck, onPrivacy, onDownload, onTranslate }: {
   support: VoiceSupport | null;
   on: boolean;
   /** Download progress while Shifting fetches the speech model. */
@@ -157,14 +150,15 @@ export function voiceFooter({ support, on, fraction, written, translating, onChe
   written?: string;
   /** Apple's translation download window is open. */
   translating: boolean;
-  onCheck: () => void;
-  onPrivacy: () => void;
+  failed?: string | null;
+  onCheck: () => unknown;
+  onPrivacy: () => unknown;
   onDownload: () => void;
   onTranslate: () => void;
 }): ReactNode {
-  const row = (text: ReactNode, action?: [string, () => void]) => <div className="setw-foot-row">
-    <span>{text}</span>
-    {action !== undefined && <button type="button" onClick={action[1]}>{action[0]}</button>}
+  const row = (text: ReactNode, action?: [string, () => unknown]) => <div className="setw-foot-row">
+    <span>{text}{failed !== null && <span className="setw-unsaved" role="alert">{failed}</span>}</span>
+    {action !== undefined && <WaitButton variant="ghost" size="sm" onClick={action[1]}>{action[0]}</WaitButton>}
   </div>;
   if (support === null) return row(<Loading className="p-0">Checking this Mac…</Loading>);
   if (translating) return row('Finish the download in the window Apple opened.');
@@ -185,7 +179,7 @@ export function voiceFooter({ support, on, fraction, written, translating, onChe
     case 'microphone-denied': return row('Shifting can’t use the microphone.', ['Open Privacy settings', onPrivacy]);
     case 'needs-model': return row(`${language} speech model needed.`, ['Download', onDownload]);
     case 'needs-translation': return row(`${language} to ${written ?? 'the chosen language'} translation needed.`, ['Download', onTranslate]);
-    case 'ready': return on ? row('Hold right ⌥ in any composer to talk.') : undefined;
+    case 'ready': return on || failed !== null ? row(on ? 'Hold right ⌥ in any composer to talk.' : null) : undefined;
   }
 }
 
@@ -210,13 +204,14 @@ function VoiceFeature() {
     return saved;
   });
   const [fraction, setFraction] = useState<number | null>(null);
-  const [languages, setLanguages] = useState<VoiceLanguages | null>(null);
   const [translating, setTranslating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fail = useCallback((failure: unknown) => setError(errorMessage(failure)), []);
   const autoSend = useAutoSend();
   const loaded = settings !== null;
   const spoken = settings?.spoken ?? null;
+  // Read again for another spoken language, since each one can be written in others.
+  const { value: languages, ...listed } = useKept(() => window.bridge.getVoiceLanguages(spoken), loaded && (spoken ?? true));
   const [unchecked, setUnchecked] = useState<string | null>(null);
   const check = useCallback(() => window.bridge.checkVoice().then(now => { setSupport(now); setUnchecked(null); }, failure => setUnchecked(errorMessage(failure))), []);
 
@@ -232,13 +227,6 @@ function VoiceFeature() {
       window.removeEventListener('focus', check);
     };
   }, [check, receive]);
-
-  useEffect(() => {
-    if (!loaded) return;
-    let current = true;
-    void window.bridge.getVoiceLanguages(spoken).then(value => { if (current) setLanguages(value); }).catch(fail);
-    return () => { current = false; };
-  }, [loaded, spoken, fail]);
 
   const on = settings?.enabled === true;
   const translate = () => {
@@ -261,18 +249,17 @@ function VoiceFeature() {
   const written = settings?.written ?? null;
   const writtenName = languages?.written.find(language => language.id === written)?.name;
   const footer = unchecked !== null ? undefined : voiceFooter({
-    support, on, fraction, written: writtenName, translating, onCheck: check,
-    onPrivacy: () => void window.bridge.openMicrophonePrivacy().catch(fail), onDownload: download, onTranslate: translate,
+    support, on, fraction, written: writtenName, translating, failed: error, onCheck: check,
+    onPrivacy: () => { setError(null); return window.bridge.openMicrophonePrivacy().catch(fail); }, onDownload: download, onTranslate: translate,
   });
   // Without on-device speech there is nothing to choose between.
-  const choosing = settings !== null && languages !== null && support !== null && support.state !== 'macos-too-old' && support.state !== 'unavailable';
+  const chooses = settings !== null && support !== null && support.state !== 'macos-too-old' && support.state !== 'unavailable';
   const spokenName = languages?.spoken.find(language => language.id === spoken)?.name;
 
   return <>
     <div className="setw-section">
       <span className="setw-section-title">Voice</span>
     </div>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
     <SettingsCard footer={footer ?? undefined}>
       {settings === null ? <Unread {...unread} what="your dictation settings" line /> : <SettingsRow title="Enable dictation" subtitle="Speech stays on this Mac.">
         <Toggle label="Enable dictation" on={on} disabled={voiceSwitchDisabled(on, fraction === null ? support?.state : 'downloading', translating)}
@@ -286,7 +273,8 @@ function VoiceFeature() {
           options={AUTO_SEND_SECONDS.map(seconds => ({ value: String(seconds), label: plural(seconds, 'second') }))}
           onSelect={value => saveAutoSend({ ...autoSend, seconds: Number(value) })} />
       </SettingsRow>}
-      {choosing && <>
+      {chooses && listed.error !== null && <Unread {...listed} what="the languages" line />}
+      {chooses && languages !== null && <>
         <SettingsRow title="Spoken language">
           <SelectPill quiet ariaLabel="Spoken language" value={spoken ?? ''} label={spokenName ?? 'This Mac’s language'} disabled={translating}
             options={[{ value: '', label: 'This Mac’s language' }, ...languages.spoken.map(language => ({ value: language.id, label: language.name }))]}
