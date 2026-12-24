@@ -21,6 +21,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import { chmodSync, cpSync } from 'node:fs';
 import { join } from 'node:path';
 import { APP_BUNDLE_ID, macSigningConfig } from './forge.signing';
+import { version } from './package.json';
 
 // The Spring Boot uber-jar `mvn package` produces, which goes into the engine part and is spawned at runtime by
 // frontend/src/backendProcess.ts. Repo root is one level up from this config (frontend/forge.config.ts).
@@ -60,6 +61,9 @@ const config: ForgeConfig = {
     // extraResource copies each into Contents/Resources/, where process.resourcesPath resolves at runtime.
     extraResource: CLIENT_ONLY ? [CLIENT_LINK, LICENSES] : [DICTATION, COMPANION, SLEEP_PERMISSION, PASSWORDS, OPEN_LINK, CLIENT_LINK, LICENSES, ...CARRIED_PARTS],
     extendInfo: {
+      // An update never puts an older app in place, which is signed too but may have holes known by now. A test version's isn't a number
+      // macOS's updater compares, and would keep it from updating at all.
+      ...(/^[0-9.]+$/.test(version) ? { ElectronSquirrelPreventDowngrades: true } : {}),
       NSMicrophoneUsageDescription: 'Shifting uses the microphone for dictation. Speech is turned into text on this Mac.',
       // The iPhone helper advertises the same-Wi-Fi link, and macOS asks the app that launched it, so the prompt names Shifting.
       NSLocalNetworkUsageDescription: 'Shifting answers your paired iPhone directly on this network, faster than iCloud.',

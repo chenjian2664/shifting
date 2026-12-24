@@ -23,7 +23,7 @@ import { RELEASES_URL } from './updates/contracts';
 const state = vi.hoisted(() => ({ packaged: true, version: '0.5.5', userData: '' }));
 vi.mock('electron', () => ({ app: {
   get isPackaged() { return state.packaged; }, getVersion: () => state.version, getPath: () => state.userData,
-} }));
+}, net: { fetch: (url: string, init: RequestInit) => fetch(url, init) } }));
 
 const FILES: Record<PartName, string> = { engine: 'jre/bin/java', editor: 'ide/runtimeManifest.json', codex: 'codex/bin/codex' };
 const BUNDLES: Record<PartName, string> = { engine: 'Engine.bundle', editor: 'Editor.bundle', codex: 'Codex.bundle' };
@@ -123,7 +123,7 @@ describe('what work on this Mac needs beyond the app', () => {
     expect(seen.at(-1)).toMatchObject({ state: 'failed', error: 'The download doesn’t match its release.' });
     await expect(parts.fetchPart('codex')).rejects.toThrow('The release doesn’t name Codex.');
     vi.mocked(fetch).mockImplementation(async url => {
-      if (String(url).endsWith('.zip')) throw new TypeError('terminated');
+      if (String(url).endsWith('.zip')) throw new Error('net::ERR_CONNECTION_CLOSED');
       return new Response(served.get(String(url)));
     });
     await expect(parts.fetchPart('engine')).rejects.toThrow('The download stopped. Check your connection, then try again.');
@@ -151,6 +151,26 @@ describe('what work on this Mac needs beyond the app', () => {
     expect([fs.readFileSync(inStore('engine'), 'utf8'), parts.needsPart('engine'), parts.needsPart('editor'), parts.needsPart('codex')])
       .toEqual(['java 21', false, false, true]);
     expect(fs.existsSync(path.join(state.userData, 'Parts', 'next'))).toBe(false);
+  });
+
+  it('takes from a part’s zip only that part, never one over another it checked before', async () => {
+    const parts = await import('./parts');
+    release('0.5.5', { engine: zip('engine', 'java 17'), codex: zip('codex', 'codex 1') });
+    await parts.fetchPart('engine');
+    await parts.fetchPart('codex');
+    const folder = fs.mkdtempSync(path.join(root, 'zip-'));
+    for (const [name, content] of [['codex', 'codex 2'], ['engine', 'not java']] as const) {
+      const file = path.join(folder, BUNDLES[name], 'Contents', 'Resources', FILES[name]);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
+    }
+    execFileSync('/usr/bin/ditto', ['-c', '-k', folder, path.join(root, 'both.zip')]);
+    const next = release('0.6.0', { engine: zip('engine', 'java 21'), codex: new Uint8Array(fs.readFileSync(path.join(root, 'both.zip'))) });
+    await parts.stageParts('0.6.0', next, new AbortController().signal, () => {});
+    expect(fs.readdirSync(path.join(state.userData, 'Parts', 'next')).sort()).toEqual(['Codex.bundle', 'Engine.bundle', 'parts.json']);
+    state.version = '0.6.0';
+    parts.settleParts();
+    expect([fs.readFileSync(inStore('engine'), 'utf8'), fs.readFileSync(inStore('codex'), 'utf8')]).toEqual(['java 21', 'codex 2']);
   });
 
   it('copies a full build’s parts that the next release didn’t change out of it at update, and downloads the ones it did', async () => {

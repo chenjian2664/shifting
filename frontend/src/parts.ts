@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { app } from 'electron';
+import { app, net } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -104,7 +104,7 @@ export async function downloadChecked(url: string, file: string, expected: Relea
   let received = 0;
   waiting();
   try {
-    const response = await fetch(url, { signal: signal === undefined ? quiet.signal : AbortSignal.any([signal, quiet.signal]) });
+    const response = await net.fetch(url, { credentials: 'omit', signal: signal === undefined ? quiet.signal : AbortSignal.any([signal, quiet.signal]) });
     if (!response.ok || !response.body) throw new Error(`The download returned ${response.status}`);
     const output = await open(file, 'w');
     try {
@@ -174,7 +174,8 @@ export function fetchPart(name: PartName): Promise<void> {
     await mkdir(store(), { recursive: true });
     const folder = await mkdtemp(path.join(store(), '.download-'));
     try {
-      const manifest = await fetch(`${releases()}/download/v${version}/update-darwin-${process.arch}.json`, { signal: AbortSignal.timeout(20_000), cache: 'no-store' });
+      const manifest = await net.fetch(`${releases()}/download/v${version}/update-darwin-${process.arch}.json`,
+        { credentials: 'omit', signal: AbortSignal.timeout(20_000), cache: 'no-store' });
       if (!manifest.ok) throw new Error(`The release’s list of parts returned ${manifest.status}.`);
       const entry = releasedPart(await manifest.json(), name);
       let shown = -1;
@@ -193,9 +194,9 @@ export function fetchPart(name: PartName): Promise<void> {
       publish({ name, state: 'ready', received: entry.size, total: entry.size });
     }
     catch (failure) {
-      // A connection that broke says only "fetch failed" or "terminated".
-      const error = failure instanceof TypeError || failure instanceof DOMException ? 'The download stopped. Check your connection, then try again.'
-        : errorMessage(failure);
+      const said = errorMessage(failure);
+      // A connection that broke says only Chromium's name for it.
+      const error = said.startsWith('net::') || failure instanceof DOMException ? 'The download stopped. Check your connection, then try again.' : said;
       publish({ name, state: 'failed', received: 0, total: 0, error });
       throw failure instanceof DamagedDownload ? failure : new Error(error);
     }
@@ -267,12 +268,14 @@ export async function stageParts(version: string, manifest: unknown, signal: Abo
       staged[name] = { ...released, version, installed: await installedSize(bundleIn(next, name)) };
       continue;
     }
-    const zip = path.join(next, `${name}.zip`);
+    // Unpacked apart from the others: a zip that held more than its own part would put that over one checked before it.
+    const folder = await mkdtemp(path.join(next, '.download-'));
+    const zip = path.join(folder, 'part.zip');
     await downloadChecked(partUrl(name, version), zip, released, received => onBytes(done + received), signal);
     done += released.size;
-    const bundle = await unpack(name, zip, next);
-    await rm(zip, { force: true });
-    staged[name] = { ...released, version, installed: await installedSize(bundle) };
+    await rename(await unpack(name, zip, folder), bundleIn(next, name));
+    await rm(folder, { recursive: true, force: true });
+    staged[name] = { ...released, version, installed: await installedSize(bundleIn(next, name)) };
   }
   if (Object.keys(staged).length === 0) return;
   await mkdir(next, { recursive: true });

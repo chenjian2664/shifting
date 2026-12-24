@@ -15,7 +15,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, autoUpdater, dialog, type BrowserWindow } from 'electron';
+import { app, autoUpdater, dialog, net, type BrowserWindow } from 'electron';
 import { changedParts, DamagedDownload, downloadChecked, stageParts } from '../parts';
 import { isLater, isTestVersion, newerRelease, RELEASES_LIST, RELEASES_URL, versionNumbers, type AppUpdateState } from './contracts';
 
@@ -76,8 +76,8 @@ export class AppUpdater {
     this.checking = true;
     try {
       const newest = isTestVersion(app.getVersion()) ? await this.newestOfAll() : 'latest/download';
-      const response = await fetch(`${RELEASES_URL}/${newest}/update-darwin-${process.arch}.json`, {
-        signal: AbortSignal.timeout(20_000), cache: 'no-store',
+      const response = await net.fetch(`${RELEASES_URL}/${newest}/update-darwin-${process.arch}.json`, {
+        credentials: 'omit', signal: AbortSignal.timeout(20_000), cache: 'no-store',
       });
       if (response.status === 404) return;
       if (!response.ok) throw new Error(`Update check returned ${response.status}`);
@@ -94,7 +94,7 @@ export class AppUpdater {
 
   /** Where the newest version is, for an app that's a test version: GitHub's latest leaves those out. */
   private async newestOfAll(): Promise<string> {
-    const response = await fetch(RELEASES_LIST, { signal: AbortSignal.timeout(20_000), cache: 'no-store' });
+    const response = await net.fetch(RELEASES_LIST, { credentials: 'omit', signal: AbortSignal.timeout(20_000), cache: 'no-store' });
     if (!response.ok) throw new Error(`The list of versions returned ${response.status}`);
     const releases = await response.json() as Array<{ tag_name: string; assets: Array<{ name: string }> }>;
     // One without a manifest has no Mac app, or not yet.
@@ -169,7 +169,7 @@ export class AppUpdater {
     const controller = this.download = new AbortController();
     const { signal } = controller;
     // Pin the manifest to the version the user clicked, even if a newer release appears during the download.
-    const manifest = await fetch(`${RELEASES_URL}/download/v${version}/update-darwin-${process.arch}.json`, { signal, cache: 'no-store' });
+    const manifest = await net.fetch(`${RELEASES_URL}/download/v${version}/update-darwin-${process.arch}.json`, { credentials: 'omit', signal, cache: 'no-store' });
     if (!manifest.ok) throw new Error(`Update manifest returned ${manifest.status}`);
     const entry: unknown = await manifest.json();
     if (newerRelease(entry, app.getVersion(), process.arch) !== version) throw new Error('The update manifest names another version');

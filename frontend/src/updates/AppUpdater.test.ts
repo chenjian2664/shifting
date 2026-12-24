@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
   // A Mac whose parts this release didn't change, unless a test says otherwise.
   changedParts: vi.fn(), stageParts: vi.fn(),
 }));
-vi.mock('electron', () => ({ app: mocks.app, autoUpdater: mocks.native, dialog: { showMessageBox: mocks.confirm } }));
+vi.mock('electron', () => ({ app: mocks.app, autoUpdater: mocks.native, dialog: { showMessageBox: mocks.confirm }, net: { fetch: (url: string, init: RequestInit) => fetch(url, init) } }));
 vi.mock('../parts', async original => ({ ...await original<typeof import('../parts')>(), changedParts: mocks.changedParts, stageParts: mocks.stageParts }));
 const zip = new Uint8Array(1024).fill(7);
 const manifest = (version = '0.6.0') => ({ version, name: version, url: `${RELEASES_URL}/download/v${version}/Shifting-darwin-arm64-${version}.zip`,
