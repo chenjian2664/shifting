@@ -119,8 +119,11 @@ export async function rest(): Promise<void> {
   same([texts('.chat-memo__locked'), texts('.chat-memo .slate-msg-divider')[0]], [['1 note from your other devices is still locked hereOpen Shifting on Riley’s iPhone. It opens here by itself.'], 'Dec 14'], 'What’s locked, and what opens it');
   same([texts('.chat-hit__words'), texts('.chat-hits__none')], [['The Mac mini’s fan is loud when it builds. Clean it.'], []], 'Found once it came');
   await click(button('Close search'));
+  await tell({ kind: 'pins', conversation: MEMO, pins: [{ message: OLD[1], by: DANA, at: NOON }] });
+  same(texts('.chat-pin'), [], 'One kept at the top says nothing while it’s locked');
   await tell(news({ ...OLD[1], sealed: undefined, text: 'Buy a longer cable' }));
-  same([texts('.chat-memo__locked'), document.querySelectorAll('.chat-memo .slate-msg').length], [[], 9], 'It opens by itself');
+  same([texts('.chat-memo__locked'), document.querySelectorAll('.chat-memo .slate-msg').length, texts('.chat-pin')], [[], 9, ['Buy a longer cable']], 'It opens by itself');
+  await tell({ kind: 'pins', conversation: MEMO, pins: [] });
 }
 
 export async function lock(): Promise<void> {

@@ -18,7 +18,7 @@ import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { useChat } from './chatStore';
 import { jumpToHit, jumpToMessage } from './jump';
-import { dayAndTime, keptWords, routeOf, topicShort, wordsOf } from './model';
+import { dayAndTime, keptWords, openPins, routeOf, topicShort, wordsOf } from './model';
 import { excerpt, fileFound, FindField, findNotes, Marked, rowKeys, useSearch } from './search';
 import { useNear } from './useNear';
 
@@ -70,7 +70,7 @@ export function SearchPanel({ within, own, onClose }: { within: string; own?: Ch
 export function PinsPanel({ conversation, onClose }: { conversation: ChatConversation | undefined; onClose: () => void }) {
   const [picked, setPicked] = useState<string | null>(null);
   const people = useChat(state => state.people);
-  const pins = conversation?.pins ?? [];
+  const pins = conversation === undefined ? [] : openPins(conversation);
   const you = conversation?.members[0]?.github.id;
   const own = conversation?.memo === true;
   const title = own ? 'Kept at the top' : 'Pinned messages';

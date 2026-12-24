@@ -33,7 +33,7 @@ import { copyPicture, FileIcon, FileName, MessageFiles, sharedFile, SmallPicture
 import { GitHubReplyLine } from './githubReplies';
 import { arrived, jumpToMessage, useJump } from './jump';
 import LinkCards from './LinkCards';
-import { canReport, cleaned, eventText, keptWords, listTime, logRows, wordsOf, type LogRow } from './model';
+import { canReport, cleaned, eventText, keptWords, listTime, logRows, openPins, wordsOf, type LogRow } from './model';
 import { LockedNotes, NoteRow, type NoteActs } from './Notes';
 import NotSent from './NotSent';
 import PictureViewer from './PictureViewer';
@@ -241,6 +241,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
   useReads([...mentioned.values()].slice(-FOLLOWED).map(each => each.reference), log);
   const lines = reviewLines(mentioned, usePreviews(), past?.messages.at(-1)?.sentAt).filter(line => undrawn === 0 || line.at >= messages[0].sentAt);
   const locked = own ? all.filter(note => note.sealed !== undefined).length : 0;
+  const pins = conversation === undefined ? [] : openPins(conversation);
   // What was deleted leaves nothing behind where nobody else was told of it.
   const told = own ? messages.filter(note => !note.deleted && note.sealed === undefined) : messages;
   const rows = logRows(under === undefined ? told : [under, ...told], past === null ? outbox : [], you, readTo, now, lines);
@@ -333,7 +334,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
   return <PeopleInChat.Provider value={named}><div className={`chat-talk${own ? ' chat-memo' : ''}`} onDragEnter={event => { if (room !== undefined && event.dataTransfer.types.includes('Files')) setDropping(true); }}
     onDragOver={event => { if (dropping) event.preventDefault(); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false); }}
     onDrop={event => { if (!dropping) return; event.preventDefault(); setDropping(false); drop([...event.dataTransfer.files]); }}>
-    {under === undefined && conversation !== undefined && conversation.pins.length > 0 && <PinBar key={conversation.pins[0].message.id} pins={conversation.pins} own={own} whyKept={whyKept} onOpen={message => jumpToMessage(conversation.id, message)} />}
+    {under === undefined && conversation !== undefined && pins.length > 0 && <PinBar key={pins[0].message.id} pins={pins} own={own} whyKept={whyKept} onOpen={message => jumpToMessage(conversation.id, message)} />}
     <div className="chat-log" ref={log} onScroll={event => { markRead(); setAway(Math.abs(event.currentTarget.scrollTop) > event.currentTarget.clientHeight); }}>
       <MessageList aria-label={under === undefined ? own ? 'Your notes' : `Messages ${conversation?.topic === undefined ? 'with' : 'in'} ${name}` : 'Replies in the thread'}>
         {under !== undefined && <>{row(root)}{under.replies !== undefined && <MessageDivider>{plural(under.replies.count, 'reply', 'replies')}</MessageDivider>}</>}

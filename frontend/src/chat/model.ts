@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { hiddenBy, inShort, type ChatConversation, type ChatGroup, type ChatMessage, type ChatOutgoing, type ChatPeople, type ChatPerson, type ChatState, type RemoteGitHubUser } from '@shifting/remote/contracts';
+import { hiddenBy, inShort, type ChatConversation, type ChatGroup, type ChatMessage, type ChatOutgoing, type ChatPeople, type ChatPerson, type ChatPin, type ChatState, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { clock, plural, shortDate } from '@shifting/ui/displayText';
 import { topicAbout, withNumbers } from './links';
 import type { ReviewLine } from './reviewLines';
@@ -161,6 +161,9 @@ export function preview(people: ChatPeople | null, conversation: ChatConversatio
   const words = keptWords(people, conversation, last) ?? shortly(last);
   return last.from.id === you?.id ? `You: ${words}` : conversation.topic === undefined ? words : `${last.from.login}: ${words}`;
 }
+
+/** What's pinned, but for a note that's still locked here: it has nothing to say yet. */
+export const openPins = ({ pins }: Pick<ChatConversation, 'pins'>): ChatPin[] => pins.filter(({ message }) => message.sealed === undefined);
 
 /** Your memo's newest note that's open here, or the one going there now, on one line. */
 export function memoPreview(memo: ChatConversation, going?: ChatOutgoing): { words: string; at?: number } {
