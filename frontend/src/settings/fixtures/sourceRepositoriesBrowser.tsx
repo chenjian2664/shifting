@@ -32,6 +32,7 @@ let root: Root | undefined;
 let limits: SourceLimitDto[];
 let tasks: SourceTaskDto[];
 let failing: string | null;
+let tasksFail: boolean;
 const writes: string[] = [];
 
 export async function mount(saved: SourceLimitDto[], read: SourceTaskDto[] = [], shown = <><JiraSites sites={[...SITES, SITES[0]]} /><WebsitesCard /></>) {
@@ -40,6 +41,7 @@ export async function mount(saved: SourceLimitDto[], read: SourceTaskDto[] = [],
   limits = saved;
   tasks = read;
   failing = null;
+  tasksFail = false;
   writes.length = 0;
   const bridge: Partial<Bridge> = {
     listWorkspaces: async () => REPOSITORIES,
@@ -48,7 +50,10 @@ export async function mount(saved: SourceLimitDto[], read: SourceTaskDto[] = [],
       if (failing !== null) throw new Error(failing);
       return limits;
     },
-    getSourceTasks: async (_kind, id) => id.includes('.') || id === 'cloud' ? tasks : [],
+    getSourceTasks: async (_kind, id) => {
+      if (tasksFail) throw new Error('Internal server error');
+      return id.includes('.') || id === 'cloud' ? tasks : [];
+    },
     saveSourceLimit: async limit => {
       writes.push(JSON.stringify(limit));
       if (limit.id === 'com') throw new Error('Enter a website such as docs.demo.example');
@@ -131,6 +136,21 @@ export async function run() {
       await until(() => document.querySelector('.setw-card') !== null, 'The list reads again');
       assert(question() === null && writes.join() === 'remove all' && rows().length === 0, `Nothing is limited any more: ${writes.join()} ${rows().join('|')}`);
     },
+    async 'says when nobody could check which open tasks have something of a site'() {
+      await mount(limited);
+      tasksFail = true;
+      button('Edit Demo').click();
+      await until(() => document.querySelector('.setw-source__tasks')?.textContent === 'Could not check which open tasks have something of it.', 'Silence would read as none');
+      button('All repositories').click(); await settle();
+      assert(document.querySelector('.setw-source__tasks') === null, 'A site for every repository leaves no task out');
+      button('Cancel').click(); await settle();
+      button('Add a website').click();
+      await until(() => document.querySelector('dialog .setw-repos') !== null, 'The repositories load');
+      changeInput(element('dialog input:not([type=checkbox])'), 'wiki');
+      await new Promise(resolve => window.setTimeout(resolve, 400)); await settle();
+      assert(document.querySelector('.setw-source__tasks') === null, 'A website still being typed is no failure');
+      button('Cancel').click(); await settle();
+    },
     async 'closes a site to a repository only once one is chosen, and names what stays'() {
       await mount([], [{ taskId: 't1', workspaceId: 'app', title: LONG_TITLE }, { taskId: 't2', workspaceId: 'service', title: 'Raise the limit' }]);
       button('Edit Demo').click();
@@ -140,10 +160,13 @@ export async function run() {
       assert([...document.querySelectorAll('.setw-repos li')].map(row => [...row.querySelectorAll('.setw-repos__name, .setw-repos__tail')].map(part => part.textContent).join(', ')).join('|')
         === 'owner/service|owner/internal-tools|owner/repo, public|'
         + 'owner/internal-platform-observability-metrics-and-traces-for-every-region', 'Each repository, and which of them is public');
+      const named = [...document.querySelectorAll<HTMLElement>('.setw-repos__name')];
+      assert(named[3].scrollWidth > named[3].clientWidth && named.every(name => name.title === name.textContent), `A name that is cut is whole on hover: ${named.map(name => name.title).join('|')}`);
       await until(() => document.querySelectorAll('.setw-source__tasks li').length === 2, 'Both tasks have something of the site');
       tick('owner/service'); await settle();
       assert(document.querySelector('.setw-source__tasks')?.textContent === `1 open task has something of it already. What it read stays in its conversation.${LONG_TITLE}owner/repo`,
         'A task of a chosen repository is no news');
+      assert(element('.setw-source__tasks li > span').title === 'owner/repo', 'Its repository is whole on hover too');
       noSideways();
       button('Save').click();
       await until(() => document.querySelector('dialog') === null, 'Saving closes the dialog');

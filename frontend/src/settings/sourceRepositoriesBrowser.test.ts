@@ -17,6 +17,6 @@ import { deadline, runBrowserFixture, type ScenarioResult } from '../fixtures/br
 it('chooses which repositories may use a Jira site or a website', async () => {
   const result = await runBrowserFixture<ScenarioResult[]>({ prefix: 'shifting-source-repositories-', entry: 'src/settings/fixtures/sourceRepositoriesBrowser.tsx',
     global: 'SourceRepositoriesTests', styles: true, width: 760, height: 900 });
-  expect(result).toHaveLength(7);
+  expect(result).toHaveLength(8);
   expect(result.filter(value => value.error)).toEqual([]);
 }, deadline(30_000));

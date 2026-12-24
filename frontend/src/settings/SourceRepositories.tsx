@@ -47,7 +47,7 @@ export function RepositoryChoice({ label, workspaces, publicIds = [], all, chose
       {workspaces.map(space => <li key={space.id}><label>
         <input type="checkbox" checked={chosen.includes(space.id)} onChange={event => tick(space.id, event.target.checked)} />
         <RepoAvatar github={space.hostingServer.provider !== 'GITLAB'} owner={space.monitoredOwner} repo={space.monitoredRepo} size={16} radius={4} />
-        <span className="setw-repos__name">{workspaceName(space, workspaces)}</span>
+        <span className="setw-repos__name" title={workspaceName(space, workspaces)}>{workspaceName(space, workspaces)}</span>
         {publicIds.includes(space.id) && <span className="setw-repos__tail">public</span>}
       </label></li>)}
       {gone.length > 0 && <li><label>
@@ -167,19 +167,20 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
           onChange={(everyone, some) => { setAll(everyone); setChosen(some); }} />
         {kind === 'WEB' && all && <span className="setw-row-sub">Its pages then count as public. Choose this only for pages that anyone may read.</span>}
       </fieldset>}
-      {repositories !== null && !all && <OpenTasks tasks={tasks.filter(task => !chosen.includes(task.workspaceId))} workspaces={repositories.workspaces} />}
+      {repositories !== null && !all && (tasks !== null ? <OpenTasks tasks={tasks.filter(task => !chosen.includes(task.workspaceId))} workspaces={repositories.workspaces} />
+        : source !== null && <div className="setw-source__tasks"><ListChecks size={16} aria-hidden="true" /><div>Could not check which open tasks have something of it.</div></div>)}
     </div>
   </Dialog>;
 }
 
-/** The open tasks that have something of the source, once its name stands still. A name that is no website has none. */
-function useOpenTasks(kind: Source['kind'], id: string): SourceTaskDto[] {
-  const [found, setFound] = useState<{ id: string; tasks: SourceTaskDto[] }>({ id: '', tasks: [] });
+/** The open tasks that have something of the source, once its name stands still; null when they could not be read, as for a name that is no website. */
+function useOpenTasks(kind: Source['kind'], id: string): SourceTaskDto[] | null {
+  const [found, setFound] = useState<{ id: string; tasks: SourceTaskDto[] | null }>({ id: '', tasks: [] });
   useEffect(() => {
     if (id === '') return;
     let live = true;
     const timer = window.setTimeout(() => {
-      void window.bridge.getSourceTasks(kind, id).then(tasks => { if (live) setFound({ id, tasks }); }, () => { if (live) setFound({ id, tasks: [] }); });
+      void window.bridge.getSourceTasks(kind, id).then(tasks => { if (live) setFound({ id, tasks }); }, () => { if (live) setFound({ id, tasks: null }); });
     }, 300);
     return () => { live = false; window.clearTimeout(timer); };
   }, [kind, id]);
@@ -204,7 +205,7 @@ function OpenTasks({ tasks, workspaces }: { tasks: SourceTaskDto[]; workspaces: 
           const space = workspaces.find(each => each.id === task.workspaceId);
           return <li key={task.taskId}>
             <a href={workspaceAgentTaskRoute(task.workspaceId, task.taskId)} title={task.title}>{task.title}</a>
-            {space !== undefined && <span>{workspaceName(space, workspaces)}</span>}
+            {space !== undefined && <span title={workspaceName(space, workspaces)}>{workspaceName(space, workspaces)}</span>}
           </li>;
         })}
       </ul>
