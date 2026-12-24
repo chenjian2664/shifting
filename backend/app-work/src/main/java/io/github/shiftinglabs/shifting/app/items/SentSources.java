@@ -13,11 +13,14 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Streams;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.items.HeldSources.Source;
+import io.github.shiftinglabs.shifting.core.store.AssistantStore;
 import org.springframework.stereotype.Component;
 
 import java.util.Set;
@@ -38,10 +41,12 @@ public class SentSources
     private static final Pattern SLACK = Pattern.compile("(?s)<slack-messages>.*?</slack-messages>\\n?");
 
     private final HeldSources held;
+    private final AssistantStore assistant;
 
-    public SentSources(HeldSources held)
+    public SentSources(HeldSources held, AssistantStore assistant)
     {
         this.held = requireNonNull(held, "held is null");
+        this.assistant = requireNonNull(assistant, "assistant is null");
     }
 
     /**
@@ -71,8 +76,16 @@ public class SentSources
     {
         // One without a typed part may hold a page in the same text, too.
         String beside = message.typed().isPresent() ? message.beside() : message.text();
-        return Stream.concat(Stream.concat(AttachedPage.addresses(beside).stream(), AttachedPage.about(beside).stream()).map(address -> new Source(WEB, address)),
+        return Streams.concat(
+                Stream.concat(AttachedPage.addresses(beside).stream(), AttachedPage.about(beside).stream()).map(address -> new Source(WEB, address)),
+                Stream.concat(AttachedPage.answered(beside).stream(), message.notesFrom().stream()).distinct().flatMap(conversation -> told(conversation).stream()),
                 ComposerItems.picked(message.words()).stream().flatMap(ref -> held.sources(ref).stream())).collect(toImmutableSet());
+    }
+
+    /** What the Assistant may retell in a conversation. */
+    public Set<Source> told(String conversationId)
+    {
+        return held.sources(assistant.find(conversationId).map(conversation -> conversation.served().keySet()).orElse(ImmutableSet.of()), assistant.items(conversationId));
     }
 
     /**

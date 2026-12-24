@@ -40,6 +40,8 @@ public record SentWords(String text, Optional<TypedPart> typed)
             "^(?:Private (?:local review comment|learning discussion|review finding|shared talk) |" + NOTES + ")\\S+\\.\\n.*?\\n\\n"
                     + USER_COMMENT + "\\n", Pattern.DOTALL);
 
+    private static final Pattern NOTES_LINE = Pattern.compile("(?m)^" + NOTES + "(\\S+)\\.$");
+
     public SentWords
     {
         checkText(text, "message");
@@ -160,6 +162,13 @@ public record SentWords(String text, Optional<TypedPart> typed)
     public boolean hasNotes()
     {
         return text.startsWith(NOTES) || beside().contains(NOTES);
+    }
+
+    /** The Assistant's conversations that its notes are from. Only a line that is not the user's names one. */
+    public List<String> notesFrom()
+    {
+        String first = text.substring(0, text.length() - shown(text).length());
+        return NOTES_LINE.matcher(first + "\n" + beside()).results().map(line -> line.group(1)).distinct().toList();
     }
 
     /**
