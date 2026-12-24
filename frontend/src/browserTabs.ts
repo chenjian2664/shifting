@@ -15,7 +15,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, sess
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import type { Bookmark, BookmarkFileImport, BookmarkSource, BrowserPasswordImport, BrowserSpace, InAppBrowserState, InAppBrowserTab, PasswordSource, PageType, PermissionChoice, RecentWebPage, SitePermission, SiteSettings, WebPageRead } from './types';
+import type { Bookmark, BookmarkFileImport, BookmarkSource, BrowserPasswordImport, BrowserSpace, InAppBrowserState, InAppBrowserTab, MarkedText, PasswordSource, PageType, PermissionChoice, RecentWebPage, SitePermission, SiteSettings, WebPageRead } from './types';
 import { BrowserSpaces, FIRST_SPACE, partitionOf } from './browserSpaces';
 import { fitsType, GROUP_PAGE_LIMIT, isPageType, PAGE_TYPES, typeFor } from './browserGroups';
 import { BrowserDownloads } from './browserDownloads';
@@ -1254,12 +1254,17 @@ export class BrowserTabs {
     return { ...page, title: tab.view?.webContents.getTitle() || page.title, ...cut };
   }
 
-  /** The text selected on the page, for Ask; read in an isolated world so the page can't change the answer's shape. */
-  async selection(id: string): Promise<string> {
+  /**
+   * The text selected on the page, for Ask; read in an isolated world so the page can't change the answer's shape. The address comes with it:
+   * Electron runs a script only once a page has loaded, and that can be the page after the one Ask was asked on.
+   */
+  async selection(id: string): Promise<MarkedText> {
     const contents = this.requireTab(id).view?.webContents;
-    if (!contents || contents.isDestroyed()) return '';
-    const text: unknown = await contents.executeJavaScriptInIsolatedWorld(QUOTE_WORLD, [{ code: 'String(getSelection() ?? "")' }]).catch(() => '');
-    return typeof text === 'string' ? text.trim().slice(0, QUOTE_LIMIT) : '';
+    const none: MarkedText = { text: '', url: '' };
+    if (!contents || contents.isDestroyed()) return none;
+    const found = await contents.executeJavaScriptInIsolatedWorld(QUOTE_WORLD, [{ code: '({ text: String(getSelection() ?? ""), url: location.href })' }])
+      .catch(() => none) as Record<keyof MarkedText, unknown> | null;
+    return typeof found?.text === 'string' && typeof found.url === 'string' ? { text: found.text.trim().slice(0, QUOTE_LIMIT), url: found.url } : none;
   }
 
   /** Bookmarks the page in the folder used last, or finds its bookmark; the star then shows it. */
@@ -1934,7 +1939,7 @@ export class BrowserTabs {
       case 'ask':
         if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
         window.webContents.focus();
-        window.webContents.send('inapp:ask', { tabId: tab.state.id, quote: '', link: null, toggle: true });
+        window.webContents.send('inapp:ask', { tabId: tab.state.id, quote: '', link: null, url: tab.committedUrl, toggle: true });
         return;
       case 'new': return tab.state.private ? this.newPrivatePage() : this.newPage(tab.state.spaceId);
       case 'close': return this.close(tab.state.id);
@@ -1992,7 +1997,8 @@ export class BrowserTabs {
         const window = this.window();
         if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
         window.webContents.focus();
-        window.webContents.send('inapp:ask', { tabId: tab.state.id, quote: kind === 'ask' ? clicked.selectionText.trim().slice(0, QUOTE_LIMIT) : '', link: kind === 'ask-link' ? withoutSecrets(clicked.linkURL) : null });
+        window.webContents.send('inapp:ask', { tabId: tab.state.id, quote: kind === 'ask' ? clicked.selectionText.trim().slice(0, QUOTE_LIMIT) : '', link: kind === 'ask-link' ? withoutSecrets(clicked.linkURL) : null,
+          url: clicked.pageURL });
         return;
       }
       case 'spell': return contents.replaceMisspelling(value);

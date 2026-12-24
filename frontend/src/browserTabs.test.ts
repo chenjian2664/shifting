@@ -1805,7 +1805,7 @@ it('right-clicks into a menu for what was clicked, and runs what is picked', () 
   open('https://example.com/');
   const contents = view(0).webContents as unknown as EventEmitter & { downloadURL: ReturnType<typeof vi.fn>; inspectElement: ReturnType<typeof vi.fn> };
   const params = { linkURL: 'https://example.com/next', linkText: 'Next [1]', srcURL: '', mediaType: 'none', selectionText: '', isEditable: false,
-    misspelledWord: '', dictionarySuggestions: [], editFlags: {}, x: 10, y: 20 };
+    misspelledWord: '', dictionarySuggestions: [], editFlags: {}, x: 10, y: 20, pageURL: 'https://example.com/' };
   contents.emit('context-menu', {}, params);
   const pick = (label: string) => (electron.menus.at(-1)?.find(entry => entry.label === label)?.click as () => void)();
   pick('Copy link as Markdown');
@@ -1819,7 +1819,12 @@ it('right-clicks into a menu for what was clicked, and runs what is picked', () 
   expect(contents.inspectElement).toHaveBeenCalledWith(10, 20);
   contents.emit('context-menu', {}, { ...params, linkURL: 'https://example.com/callback?code=abc&page=2' });
   pick('Ask about this link');
-  expect(sender.send).toHaveBeenCalledWith('inapp:ask', { tabId: tabs.getState().tabs[0].id, quote: '', link: 'https://example.com/callback?page=2' });
+  expect(sender.send).toHaveBeenCalledWith('inapp:ask', { tabId: tabs.getState().tabs[0].id, quote: '', link: 'https://example.com/callback?page=2', url: 'https://example.com/' });
+  // The words stay those of the page they were marked on, also when the tab goes on to another before the menu is answered.
+  contents.emit('context-menu', {}, { ...params, linkURL: '', selectionText: ' 10 MB ' });
+  void tabs.navigate(tabs.getState().tabs[0].id, 'https://example.org/issues/31');
+  pick('Ask about this');
+  expect(sender.send).toHaveBeenLastCalledWith('inapp:ask', { tabId: tabs.getState().tabs[0].id, quote: '10 MB', link: null, url: 'https://example.com/' });
 });
 
 it('asks for notifications in a bar, and keeps the answer for the site, for the page, or not at all', async () => {

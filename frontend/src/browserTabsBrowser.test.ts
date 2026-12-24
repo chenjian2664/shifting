@@ -71,10 +71,12 @@ it('protects real page drafts, searches native page content and creates empty pa
             + '<a href="/long"><span>' + 'word '.repeat(100) + '</span></a></p>'
             + '<footer><a href="/history">History</a></footer></article></main><aside><a href="/related">Related</a></aside>'
             + '<footer><section><footer><a href="/imprint">Imprint</a></footer></section></footer>';
+          const later = Promise.withResolvers(), picture = Promise.withResolvers();
           browserSession.protocol.handle('https', request => request.url.endsWith('.pdf')
             ? new Response(pdf, { headers: { 'content-type': 'application/pdf' } })
             : request.url.endsWith('/file.bin') ? new Response('hello', { headers: { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="report.bin"' } })
             : request.url.endsWith('/links') ? new Response(links, { headers: { 'content-type': 'text/html' } })
+            : request.url.endsWith('/later') ? later.promise : request.url.endsWith('/held.png') ? picture.promise
             : request.url.includes('/ask') ? new Response('<!doctype html><title>Release checklist</title><h1>Release checklist</h1><p>Tag after the nightly build passes.</p>'
               + '<p style="display:none">Hidden words</p>', { headers: { 'content-type': 'text/html' } })
             // A site with its own search under ⌘K, which it keeps from everyone else.
@@ -180,7 +182,16 @@ it('protects real page drafts, searches native page content and creates empty pa
           }
           // Ask quotes the selected text, read in an isolated world.
           await linkContents.executeJavaScript("getSelection().selectAllChildren(document.querySelector('a')); true");
-          assert.equal(await tabs.selection(linkPage), 'Release notes');
+          assert.deepEqual(await tabs.selection(linkPage), { text: 'Release notes', url: 'https://fixture.test/links' });
+          // Asked on one page while a link is followed, it is answered once the next has loaded, whose words were marked meanwhile.
+          await linkContents.executeJavaScript("const next = document.querySelector('a'); next.href = '/later'; next.click(); true", true);
+          await until(() => linkContents.isLoadingMainFrame(), 'the link to load');
+          const asked = tabs.selection(linkPage);
+          later.resolve(new Response('<!doctype html><title>Later</title><p>Only for some</p><img src="/held.png">', { headers: { 'content-type': 'text/html' } }));
+          await until(() => linkContents.getURL() === 'https://fixture.test/later', 'the next page, whose picture still loads');
+          await linkContents.mainFrame.executeJavaScript("getSelection().selectAllChildren(document.querySelector('p')); true");
+          picture.resolve(new Response('', { status: 404 }));
+          assert.deepEqual(await asked, { text: 'Only for some', url: 'https://fixture.test/later' });
           tabs.close(linkPage);
           await until(() => !tabs.getState().tabs.some(tab => tab.id === linkPage), 'closing the links page');
           // A click on a github.com pull request link goes to Shifting's page; the web page stays where it was.

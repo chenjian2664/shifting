@@ -34,7 +34,7 @@ import Composer, { StopButton } from './Composer';
 import { ContextChip } from './ContextChip';
 import { DragEdge } from './DragEdge';
 import type { AgendaTargetDto, AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantPageDto, AssistantSummaryDto, BrowserSpace, InAppBrowserTab,
-  WebPageRead } from './types';
+  MarkedText, WebPageRead } from './types';
 
 export const ASK_MIN_WIDTH = 360;
 const ASK_MAX_WIDTH = 640;
@@ -111,7 +111,7 @@ type Props = {
   takeover: boolean;
   assistantOn: boolean;
   /** What the page's menu asked about, a new object each time; null when Ask opened by itself, which quotes the text selected on the page. */
-  quote: { text: string } | null;
+  quote: MarkedText | null;
   onClose: () => void;
   /** Leaves the browser for the app, then goes on. */
   onLeave: (go: () => void) => void;
@@ -129,7 +129,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const [history, setHistory] = useState(false);
   const [thisPage, setThisPage] = useState(unsent?.thisPage ?? true);
   const [extras, setExtras] = useState<string[]>(unsent?.extras ?? []);
-  const [quote, setQuote] = useState<string | null>(null);
+  const [quote, setQuote] = useState<MarkedText | null>(null);
   const [draft, setDraft] = useState(unsent?.draft ?? '');
   const [picker, setPicker] = useState<{ byAt: boolean } | null>(null);
   const [highlight, setHighlight] = useState(0);
@@ -143,13 +143,13 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   // Each page's selection as last read: text taken off or already sent stays off until the selection changes.
   const seen = useRef(new Map<string, string>());
   const readSelection = async (quoteIt: boolean) => {
-    const text = await window.bridge.getPageSelection(tab.id).catch(() => '');
-    if (text === (seen.current.get(tab.id) ?? '')) return;
-    seen.current.set(tab.id, text);
-    if (text && quoteIt) setQuote(text);
+    const marked = await window.bridge.getPageSelection(tab.id).catch((): MarkedText => ({ text: '', url: '' }));
+    if (marked.text === (seen.current.get(tab.id) ?? '')) return;
+    seen.current.set(tab.id, marked.text);
+    if (marked.text && quoteIt) setQuote(marked);
   };
   useEffect(() => {
-    if (asked?.text) setQuote(asked.text);
+    if (asked?.text) setQuote(asked);
     // The menu's own words win over what is selected, which a right-click can change.
     void readSelection(asked === null);
     input.current?.focus();
@@ -199,7 +199,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     // Read now, not when Ask opened, so the question goes with the page as it is.
     const reads = await Promise.all(pages.map(page => window.bridge.readInAppPage(page.id, page.withText).catch((): null => null)));
     const jira = omitTicket ? undefined : ticketSite(ticket, reads[0]);
-    const ask: AssistantAskDto = { pages: reads.filter((read): read is WebPageRead => read !== null), ...(quote === null ? {} : { quote }),
+    const ask: AssistantAskDto = { pages: reads.filter((read): read is WebPageRead => read !== null), ...(quote === null ? {} : { quote: quote.text }),
       ...(jira && { jira }) };
     if (await send(question, [], null, ask)) {
       // Cleared here too: Ask can close before the answer to this send arrives.
@@ -324,7 +324,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                 </div>
                 <div className="ask-picker__foot"><span><kbd>↑</kbd> <kbd>↓</kbd> move</span><span><kbd>Enter</kbd> add</span><span><kbd>Esc</kbd> close</span></div>
               </div>}
-              {quote !== null && <div className="ask-quote"><Quote size={14} aria-hidden="true" /><span className="ask-grow ask-clamp">{quote}</span>
+              {quote !== null && <div className="ask-quote"><Quote size={14} aria-hidden="true" /><span className="ask-grow ask-clamp">{quote.text}</span>
                 <button type="button" className="ask-x" aria-label="Remove the selected text" title="Remove the selected text" onClick={() => setQuote(null)}>
                   <X size={14} aria-hidden="true" /></button></div>}
               <Composer variant="thin" inputRef={input} aria-label="Your question" autoFocus value={draft} disabled={!assistantOn}
@@ -352,9 +352,10 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                 end={<RoleModel type="BROWSER" />}>
                 {draft.trim() !== '' && <button type="button" className="agt-compose__chip" title="Starts a task on your words instead of asking" disabled={starting !== null} onClick={() => {
                   const asked = ticket && !omitTicket ? noteBlock('The ticket I asked about', ticket.key) : null;
-                  const marked = quote === null ? {} : { quote };
                   const pages: AskedPage[] = [
-                    ...(front === null ? [] : thisPage ? [{ ...forTask(front, 'The page I was on'), ...marked }] : quote === null ? [] : [{ tabId: null, url: front.url, note: null, quote }]),
+                    // On its own, since the page it was marked on need not be the one in front now.
+                    ...(quote === null ? [] : [{ tabId: null, url: quote.url, note: null, quote: quote.text }]),
+                    ...(front === null || !thisPage ? [] : [forTask(front, 'The page I was on')]),
                     ...added.map(each => forTask(each, 'The page I added')),
                   ];
                   // The words stay in this box until the task's has them.
@@ -384,7 +385,7 @@ function Intro({ onDone }: { onDone: () => void }) {
   </section>;
 }
 
-function Starters({ page, quote, onAsk }: { page: boolean; quote: string | null; onAsk: (text: string) => void }) {
+function Starters({ page, quote, onAsk }: { page: boolean; quote: MarkedText | null; onAsk: (text: string) => void }) {
   return <>
     <div className="ask-hello"><h2>What do you want to know?</h2>
       <p className="ask-muted">{page ? 'Ask about this page, or type @ to add other open pages.' : 'Type @ to add open pages to your question.'}</p></div>

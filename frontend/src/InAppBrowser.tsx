@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppWindow, ArrowLeft, ArrowRight, Check, ChevronLeft, Columns2, Ellipsis, EyeOff, Globe, KeyRound, Link, Maximize2, Minimize2, Pin, RotateCw, Sparkle, Star, X } from 'lucide-react';
 import { readBrowserDisplayMode } from './browserPreferences';
-import type { BrowserSpace, InAppBrowserTab, RecentRowDto } from './types';
+import type { BrowserSpace, InAppBrowserTab, MarkedText, RecentRowDto } from './types';
 import { SpaceTile } from './BrowserTiles';
 import NewWebPage from './NewWebPage';
 import WebHistory from './WebHistory';
@@ -138,7 +138,7 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
   const [typeOpen, setTypeOpen] = useState(false);
   // Ask is a column beside the page, so it covers nothing; it stays open from page to page.
   const [askOpen, setAskOpen] = useState(false);
-  const [askQuote, setAskQuote] = useState<{ text: string } | null>(null);
+  const [askQuote, setAskQuote] = useState<MarkedText | null>(null);
   const [askWidth, setAskWidth] = useState(readAskWidth);
   const bodyRef = useRef<HTMLDivElement>(null);
   const [bodyWidth, setBodyWidth] = useState(0);
@@ -149,9 +149,9 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
   const takeoverRef = useRef(takeover);
   takeoverRef.current = takeover;
   const shownAskWidth = bodyWidth > 0 ? clampAskWidth(Math.min(askWidth, bodyWidth - PAGE_MIN_WIDTH)) : askWidth;
-  const openAsk = useCallback((quote?: string) => {
+  const openAsk = useCallback((quote: MarkedText | null = null) => {
     setAskOpen(true);
-    setAskQuote(quote === undefined ? null : { text: quote });
+    setAskQuote(quote);
   }, []);
   const toggleAsk = useCallback(() => {
     if (askOpen) setAskOpen(false);
@@ -201,7 +201,7 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
   useEffect(() => window.bridge.onInAppBrowserAsk(ask => {
     if (ask.tabId !== tabId) return;
     if (ask.toggle) toggleAsk();
-    else openAsk(ask.link ?? ask.quote);
+    else openAsk({ text: ask.link ?? ask.quote, url: ask.url });
   }), [tabId, toggleAsk, openAsk]);
   useEffect(() => {
     const body = bodyRef.current;

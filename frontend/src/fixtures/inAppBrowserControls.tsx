@@ -56,7 +56,7 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
   let downloadsChanged: (list: WebDownload[]) => void = () => {};
   let fillRequested: (id: string) => void = () => {};
   let bookmarkRequested: (id: string) => void = () => {};
-  let askRequested: (ask: { tabId: string; quote: string; link: string | null }) => void = () => {};
+  let askRequested: Parameters<Bridge['onInAppBrowserAsk']>[0] = () => {};
   let attachRequested: (attach: { tabId: string; kind: 'picture' | 'text' }) => void = () => {};
   // The page held still: a red first screen, then blue, running 3 screens, as wide as the page area.
   const tallPicture = () => {
@@ -116,7 +116,7 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     answerLogin: async (id, answer) => { actions.push(`login ${id} ${JSON.stringify(answer)}`); },
     continueWithCertificate: async id => { actions.push(`continue ${id}`); },
     inAppGoBack: async id => { actions.push(`back ${id}`); },
-    getPageSelection: async () => 'Tag the release only after the nightly build passes.',
+    getPageSelection: async () => ({ text: 'Tag the release only after the nightly build passes.', url: tab.url }),
     onInAppBrowserAsk: listener => { askRequested = listener; return () => { askRequested = () => {}; }; },
     onInAppBrowserAttach: listener => { attachRequested = listener; return () => { attachRequested = () => {}; }; },
     holdInAppPicture: async id => { actions.push(`hold ${id}`); return tallPicture(); },
@@ -175,7 +175,7 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     setDownloads: (list: WebDownload[]) => downloadsChanged(list),
     requestFill: (id: string) => fillRequested(id),
     requestBookmark: (id: string) => bookmarkRequested(id),
-    requestAsk: (ask: { tabId: string; quote: string; link: string | null }) => askRequested(ask),
+    requestAsk: (ask: Parameters<typeof askRequested>[0]) => askRequested(ask),
     requestAttach: (attach: { tabId: string; kind: 'picture' | 'text' }) => attachRequested(attach),
     found: (result: FindResult) => found(result),
     bounds: () => bounds,

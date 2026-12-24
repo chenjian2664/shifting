@@ -1707,6 +1707,9 @@ type CommitHistorySnapshotDto = {
   refresh: CommitRefreshStatusDto;
 };
 
+/** Text the user marked on a web page, and that page's address: the text stays as private as the page, wherever they go on to. */
+export type MarkedText = { text: string; url: string };
+
 /** What Ask sends of a page: whole text, its first part, or its address alone and why. */
 export type WebPageRead = {
   url: string;
@@ -3237,12 +3240,12 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   /** A name and password, a saved sign-in once macOS allows it, or nothing to cancel. */
   answerLogin: (id: string, answer: { username: string; password: string; save: boolean } | { loginId: string } | null) => Promise<void>;
   continueWithCertificate: (id: string) => Promise<void>;
-  /** The text selected on the page, for Ask. */
-  getPageSelection: (id: string) => Promise<string>;
+  /** The text selected on the page, for Ask; empty when there is none. */
+  getPageSelection: (id: string) => Promise<MarkedText>;
   readInAppPage: (id: string, withText: boolean) => Promise<WebPageRead>;
   /** "Ask about this" from a page's right-click menu: its selected text or a link. */
-  /** Ask from the page: its menu's selected text or link, or ⇧⌘A pressed in the page, which opens or closes Ask. */
-  onInAppBrowserAsk: (callback: (ask: { tabId: string; quote: string; link: string | null; toggle?: boolean }) => void) => () => void;
+  /** Ask from the page: its menu's selected text or link, with the address of the page either is on, or ⇧⌘A pressed in the page, which opens or closes Ask. */
+  onInAppBrowserAsk: (callback: (ask: { tabId: string; quote: string; link: string | null; url: string; toggle?: boolean }) => void) => () => void;
   /** The page's right-click menu chose to attach the page to a task. */
   onInAppBrowserAttach: (callback: (attach: { tabId: string; kind: 'picture' | 'text' }) => void) => () => void;
   /** The saved names for the page's site, to pick one to fill. */

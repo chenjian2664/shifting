@@ -35,8 +35,9 @@ const DOCS = tab('docs', 'https://docs.example.com/guides/release-checklist', 'R
 const CI = tab('ci', 'https://ci.example.com/job/nightly', 'Nightly build');
 const SSO = tab('sso', 'https://sso.example.com/login', 'Sign in · Example SSO');
 const QUOTE = 'Tag the release only after the nightly build passes.';
-/** What is selected on the page. */
+/** What is selected on the page, and the address the page itself says it has, when that is not its tab's. */
 let selection = QUOTE;
+let selectedAt: string | null = null;
 const PR = { kind: 'PULL' as const, workspaceId: 'w1', repo: 'owner/repo', number: 123, id: 'p1', connectionId: null, cloudId: null };
 
 function item(kind: AssistantItemDto['kind'], text: string, extra: Partial<AssistantItemDto> = {}): AssistantItemDto {
@@ -48,7 +49,7 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
   const fixture = createFixtureRoot();
   let mounted = false;
   let bounds: { width: number } | undefined;
-  let askRequested: (ask: { tabId: string; quote: string; link: string | null; toggle?: boolean }) => void = () => {};
+  let askRequested: Parameters<Bridge['onInAppBrowserAsk']>[0] = () => {};
   const reads: [string, boolean][] = [];
   const sent: { conversation: string; text: string; ask?: AssistantAskDto }[] = [];
   const actions: string[] = [];
@@ -71,7 +72,7 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
     onInAppBrowserAsk: listener => { askRequested = listener; return () => { askRequested = () => {}; }; },
     onInAppBrowserAttach: () => () => {},
     onFindResult: () => () => {}, stopFindInPage: async () => {},
-    getPageSelection: async () => selection,
+    getPageSelection: async id => ({ text: selection, url: selectedAt ?? tabs.find(each => each.id === id)?.url ?? '' }),
     getRecentWebPages: async () => [],
     listBookmarks: async () => ({ items: [], lastFolder: null }),
     getModelSettings: async () => settings,
@@ -110,7 +111,7 @@ function mount({ front = DOCS, assistantOn = true, ready = true, summaries = [] 
     reads, sent, actions, tasks, tabs, render, dispose: fixture.dispose,
     mounted: () => mounted,
     width: () => bounds?.width ?? 0,
-    ask: (ask: { tabId: string; quote: string; link: string | null; toggle?: boolean }) => askRequested(ask),
+    ask: (ask: Parameters<typeof askRequested>[0]) => askRequested(ask),
     log: (log: AssistantLogLineDto[]) => { view = { ...view, log }; },
     answer: (reply: AssistantItemDto) => { view = { ...view, running: false, steps: [], log: [], items: [...view.items, reply] }; },
   };
@@ -148,7 +149,7 @@ async function opensBesideTheLivePage() {
     assert(window.localStorage.getItem('shifting.browser.askWidth') === '410', 'The width is kept');
     press(window, 'A', { code: 'KeyA', metaKey: true, shiftKey: true });
     await until(() => column() === null && browser.width() === full, '⇧⌘A closes Ask and the page gets its width back');
-    browser.ask({ tabId: DOCS.id, quote: '', link: null, toggle: true });
+    browser.ask({ tabId: DOCS.id, quote: '', link: null, url: DOCS.url, toggle: true });
     await until(() => column() !== null, 'A ⇧⌘A pressed in the page opens it again');
   }
   finally { browser.dispose(); }
@@ -244,7 +245,7 @@ async function startsATask() {
     changeInput(question(), ' Fix what the ticket says ');
     await settle();
     const all = await start();
-    assert(all === `Fix what the ticket says|The ticket I asked about: ${jiraIssue.key}|The page I was on: ticket ${front.url}, marked ${QUOTE}|The page I added: ci ${CI.url}`,
+    assert(all === `Fix what the ticket says|The ticket I asked about: ${jiraIssue.key}|null: null ${front.url}, marked ${QUOTE}|The page I was on: ticket ${front.url}|The page I added: ci ${CI.url}`,
       `All that stands in the box goes with the words: ${all}`);
     button('Remove this page').click();
     await settle();
@@ -306,6 +307,48 @@ async function startsATask() {
   selection = QUOTE;
 }
 
+async function marksBelongToTheirPage() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  const issue = 'https://github.com/owner/repo/issues/31';
+  const browser = mount();
+  const marked = (url: string, quote = QUOTE) => ({ tabId: null, url, note: null, quote });
+  const started = async (why: string, ...pages: AskedPage[]) => {
+    button('Start a task').click();
+    await settle();
+    assert(JSON.stringify(browser.tasks.at(-1)?.pages) === JSON.stringify(pages), `${why}: ${JSON.stringify(browser.tasks.at(-1)?.pages)}`);
+  };
+  try {
+    await openAsk();
+    await until(() => quoted().includes(QUOTE), 'The selection is quoted');
+    changeInput(question(), 'fix this');
+    // The next page has nothing selected, so the text stands in the box as before.
+    selection = '';
+    browser.render(CI);
+    await pointAtAsk();
+    await started('On another tab', marked(DOCS.url), { tabId: CI.id, url: CI.url, note: 'The page I was on' });
+    browser.render({ ...DOCS, url: issue });
+    await pointAtAsk();
+    await started('After a link in the same tab', marked(DOCS.url), { tabId: DOCS.id, url: issue, note: 'The page I was on' });
+    browser.render(tab('new', '', 'New page'));
+    await pointAtAsk();
+    await started('With no web page in front', marked(DOCS.url));
+    // Asked on one page, it can be answered by the one that came after it, which the answer names.
+    selection = 'Announce it on Monday.';
+    selectedAt = DOCS.url;
+    browser.render({ ...DOCS, url: issue });
+    await pointAtAsk();
+    await started('When another page answers', marked(DOCS.url, selection), { tabId: DOCS.id, url: issue, note: 'The page I was on' });
+    browser.ask({ tabId: DOCS.id, quote: 'Roll back first.', link: null, url: CI.url });
+    await until(() => quoted() === 'Roll back first.', 'The page’s menu asks about its own words');
+    await started('From the page’s menu', marked(CI.url, 'Roll back first.'), { tabId: DOCS.id, url: issue, note: 'The page I was on' });
+    press(question(), 'Enter');
+    await until(() => browser.sent.length === 1, 'The question goes');
+    assert(browser.sent[0].ask?.quote === 'Roll back first.', 'A question to the Assistant quotes the words alone');
+    await until(() => question().value === '', 'The question clears');
+  }
+  finally { selection = QUOTE; selectedAt = null; browser.dispose(); }
+}
+
 /** The whole app: from Ask on a page over another place to the new task's box of a workspace, then once more to the box as it stands. */
 async function joinsTheNewTaskBox() {
   window.localStorage.setItem('shifting.browser.askIntroduced', '1');
@@ -322,7 +365,7 @@ async function joinsTheNewTaskBox() {
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     getInAppBrowserState: async () => state(null), onInAppBrowserState: (listener: typeof browserChanged) => { browserChanged = listener; return () => {}; },
     hideInAppBrowser: async () => browserChanged(state(null)),
-    getPageSelection: async () => '', getAssistantConversation: async (id: string) => ({ ...empty, id }), listAssistantConversations: async () => [],
+    getPageSelection: async () => ({ text: '', url: '' }), getAssistantConversation: async (id: string) => ({ ...empty, id }), listAssistantConversations: async () => [],
     readInAppPageText: async (id: string) => {
       if (id !== DOCS.id) throw new Error('This page could not be read.');
       return { name: 'release-checklist.txt', characters: 17 };
@@ -482,6 +525,10 @@ const closeAsk = async () => {
   await until(() => column() === null, 'Ask closes');
 };
 const quoted = () => document.querySelector('.ask-quote')?.textContent ?? '';
+const pointAtAsk = async () => {
+  column()?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
+  await settle();
+};
 const chips = () => [...document.querySelectorAll('.ctx-chip')].map(chip => chip.textContent ?? '');
 const pickPage = async (title: string) => {
   button('Add pages').click();
@@ -529,10 +576,6 @@ async function keepsAHalfWrittenQuestion() {
 async function quotesWhatIsSelectedNow() {
   window.localStorage.setItem('shifting.browser.askIntroduced', '1');
   const browser = mount();
-  const pointAtAsk = async () => {
-    column()?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
-    await settle();
-  };
   try {
     await openAsk();
     await until(() => quoted().includes(QUOTE), 'The selection is quoted');
@@ -558,7 +601,7 @@ async function quotesWhatIsSelectedNow() {
     await closeAsk();
     // A right-click can select the link's own words.
     selection = 'the checklist';
-    browser.ask({ tabId: CI.id, quote: '', link: 'https://docs.example.com/checklist' });
+    browser.ask({ tabId: CI.id, quote: '', link: 'https://docs.example.com/checklist', url: CI.url });
     await until(() => quoted() === 'https://docs.example.com/checklist', 'Ask about this link quotes its address');
     await pointAtAsk();
     assert(quoted() === 'https://docs.example.com/checklist', 'What the right-click selected does not replace it');
@@ -641,6 +684,7 @@ export const run = () => runScenarios([
   ['Ask opens beside the live page, quotes the selection, resizes, and ⇧⌘A toggles it', opensBesideTheLivePage],
   ['A question reads its pages when sent, adds pages with @, shows what it reads, and its answer acts', asksAboutPages],
   ['Start a task takes the words with what stands beside them: the page, the marked text, the ticket and the added pages', startsATask],
+  ['Marked text goes to a task as text of the page it was marked on, whichever is in front', marksBelongToTheirPage],
   ['What Ask hands over joins the new task’s box in the app, with the page’s text and links', joinsTheNewTaskBox],
   ['A connected Jira page can include its ticket and open a task from the answered question', asksAboutJira],
   ['Leaving This page out sends the address; pages that can\'t be read say so', leavesThePageOut],
