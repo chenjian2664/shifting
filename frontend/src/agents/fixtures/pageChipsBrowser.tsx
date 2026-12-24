@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
+import type { About } from '../../ContextChip';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, changeInput, element, settle, until } from '../../fixtures/harness';
 import AgentTaskScreen from '../AgentTaskScreen';
@@ -239,6 +240,52 @@ async function newTask(): Promise<string> {
   finally { dispose(); }
 }
 
+/** What was not sent waits until the box opens again, a picture too, also before the models are known that can read it. */
+async function comesBack(): Promise<string> {
+  const bridge = createPreviewBridge('workspace-1');
+  const read = bridge.getModelSettings;
+  const slow = Promise.withResolvers<void>();
+  bridge.getModelSettings = async (...args) => { await slow.promise; return read(...args); };
+  const dropped: string[] = [];
+  bridge.discardPageTextDrafts = async ids => { dropped.push(...ids); };
+  bridge.discardAgentDraftAttachments = async ids => { dropped.push(...ids); };
+  const { host, root, dispose } = createFixtureRoot();
+  host.style.cssText = 'height:760px;width:900px';
+  const show = (open: boolean, about?: About) => flushSync(() => root.render(open
+    ? <AgentTasksView workspaceId="workspace-1" bridge={bridge} onOpenTask={() => {}} onOpenReview={() => {}} mcpAbout={about} /> : null));
+  const pictures = () => host.querySelectorAll('.agt-compose img').length;
+  try {
+    prepareNewTaskInput('workspace-1', { text: `${PICTURE}\n\n${FILE}`, images: [{ ...image('page-picture', 'release-yml-run-42.png'), bytes: new Uint8Array([1]) }], pageIds: ['page-1'] });
+    show(true, { kind: 'event', name: 'Release planning', detail: 'Friday 10:00', words: 'About the event “Release planning”: ' });
+    await until(() => chips(host).length === 2 && pictures() === 1, `The picture waits for the models: ${chips(host).join(' | ')}`);
+    changeInput(element<HTMLTextAreaElement>('[aria-label="Describe a task"]', host), 'Why does it fail?');
+    await settle();
+    show(false);
+    await settle();
+    assert(dropped.length === 0, `Nothing is let go of: ${dropped.join()}`);
+    show(true);
+    await until(() => chips(host).length === 2 && pictures() === 1, `Everything is back: ${chips(host).join(' | ')} ${pictures()}`);
+    assert(element<HTMLTextAreaElement>('[aria-label="Describe a task"]', host).value === 'Why does it fail?', 'With the words');
+    assert(host.textContent?.includes('Release planning') === true, `And what they are about: ${host.querySelector('.agt-compose')?.textContent}`);
+    slow.resolve();
+    await until(() => host.textContent?.includes('Choose a model that accepts images or remove the images.') === true, 'A model that reads no pictures says so once it is known');
+    // An empty box leaves nothing behind.
+    for (let left = chips(host).length; left > 0; left--) {
+      host.querySelector<HTMLButtonElement>('.page-chips [aria-label^="Leave out"]')?.click();
+      await until(() => chips(host).length === left - 1, 'Each chip can be left out');
+    }
+    host.querySelector<HTMLButtonElement>('.agt-compose [aria-label^="Remove"]')?.click();
+    changeInput(element<HTMLTextAreaElement>('[aria-label="Describe a task"]', host), '');
+    await until(() => pictures() === 0 && chips(host).length === 0, `The box is empty: ${chips(host).join(' | ')} ${pictures()}`);
+    show(false);
+    show(true);
+    await settle();
+    assert(chips(host).length === 0 && element<HTMLTextAreaElement>('[aria-label="Describe a task"]', host).value === '', 'It opens empty');
+    return 'an unsent new task comes back';
+  }
+  finally { dispose(); }
+}
+
 export async function run(): Promise<string> {
-  return [await taskComposer(), await noPictures(), await newTask(), await ownFiles()].join('; ');
+  return [await taskComposer(), await noPictures(), await newTask(), await ownFiles(), await comesBack()].join('; ');
 }

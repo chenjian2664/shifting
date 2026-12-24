@@ -17,10 +17,10 @@ import { workspaceFixture } from './workspaces/fixtures/workspace';
 
 const WIKI = 'https://www.wiki.demo.example/limits';
 const spaces = ['one', 'two', 'three'].map(id => workspaceFixture({ id, monitoredOwner: 'owner', monitoredRepo: id }));
-const bridge = (closed: Record<string, string[]>, watched = spaces) => vi.stubGlobal('window', { bridge: {
+const bridge = (closed: Record<string, string[]>, watched = spaces, state = 'OPEN') => vi.stubGlobal('window', { bridge: {
   listWorkspaces: async () => watched,
   getClosedRepositories: async (address: string) => { if (address in closed) return closed[address]; throw new Error('Offline'); },
-  getAgentTask: async () => ({ title: 'Fix the release script' }),
+  getAgentTask: async () => ({ title: 'Fix the release script', state }),
 } });
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -44,6 +44,9 @@ it('attaches a page to the task on screen, unless its repository may not have it
   bridge({ [WIKI]: [] });
   expect(await pageTarget(WIKI, task, 'two')).toEqual({ ...task, name: 'Fix the release script' });
   expect(await pageTarget(WIKI, null, 'two')).toEqual({ workspaceId: 'two', taskId: null, name: 'a new task in owner/two' });
+  // One that has ended has no box for it.
+  bridge({ [WIKI]: [] }, spaces, 'COMPLETED');
+  expect(await pageTarget(WIKI, task, 'two')).toEqual({ workspaceId: 'one', taskId: null, name: 'a new task in owner/one' });
   bridge({ [WIKI]: ['one'] });
   expect(await pageTarget(WIKI, task, 'two')).toBe('Not allowed in this repository: pages from wiki.demo.example');
   bridge({});

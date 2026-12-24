@@ -17,7 +17,7 @@ import { Button } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from './availability';
 import { TaskShortcuts } from './TaskShortcuts';
 import { usePickedDraft } from './usePickedDraft';
-import { prepareNewTaskInput, usePreparedNewTaskInput, type NewTaskInput } from './preparedInput';
+import { keepNewTaskInput, prepareNewTaskInput, usePreparedNewTaskInput, type NewTaskInput } from './preparedInput';
 import PageChips from './PageChips';
 import { addToDraft, givenBlock, joinPages, savedPath, splitPages, startWords, type PageBlock } from './pageBlocks';
 import { useTaskSuggestions } from './useTaskSuggestions';
@@ -49,7 +49,7 @@ import ComposerModelControls from './ComposerModelControls';
 import RepositoryPicker from './RepositoryPicker';
 import '../css/agents.css';
 import type {
-  AgentTaskActivityDto, AgentTaskChangesDto, AgentTaskDto, AgentTaskStartupPhase, CherryPickExecution, CiAutofixRunDto, DevelopmentAutomationDto,
+  AgentDraftAttachmentDto, AgentTaskActivityDto, AgentTaskChangesDto, AgentTaskDto, AgentTaskStartupPhase, CherryPickExecution, CiAutofixRunDto, DevelopmentAutomationDto,
   ItemStartChoice, ModelOptionDto, ModelProviderDto, ModelSettingsDto, UserProfileDto,
 } from '../types';
 import { acceptsImages, createTaskCreationTracker, type AgentBridgePort, type TaskCreationTracker } from './model';
@@ -67,6 +67,18 @@ import { errorMessage } from '../errorMessage';
 import { AboutChip, withAbout, type About } from '../ContextChip';
 
 export type DraftImage = { id: string; name: string; url: string };
+/** With the picture itself, which the box hands on when it closes unsent. */
+type HeldImage = DraftImage & { picture: AgentDraftAttachmentDto };
+
+/** A draft with the lines that were typed while its task was starting. */
+function withEarly(draft: string, { messages, draft: typing }: EarlyInput): string {
+  const { words, pages } = splitPages(draft);
+  return joinPages([words, ...messages, typing.trim()].filter(Boolean).join('\n\n'), pages);
+}
+
+/** The ids in main of the files that a draft names, in its order. */
+const draftFiles = (draft: string, files: Map<string, string>): string[] => splitPages(draft).pages.flatMap(page => files.get(savedPath(page) ?? '') ?? []);
+
 export type TaskModelSelection = { model: string; effort: string | null; serviceTier?: string | null };
 
 /** A provider, model and effort chosen before the composer opened. */
@@ -155,7 +167,7 @@ export function creationBlocker(
  * creation is blocked, and the create call itself — shared by the Tasks page and the Home hero.
  */
 export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, bridge, onOpenTask, sourceIssueNumber = null, sourceJira = null, onOpenCreatedTask, given: prepared, replaces,
-  workItemId, autoStart = false, onAutoStart, taskAttention, active = true }: {
+  workItemId, autoStart = false, onAutoStart, keepsUnsent = false, taskAttention, active = true }: {
   workspaceId: string;
   repository?: string;
   active?: boolean;
@@ -176,6 +188,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   autoStart?: boolean;
   /** The composer took that start. */
   onAutoStart?: () => void;
+  /** What stands in the box unsent as it closes, such as by Back, waits until the workspace's box opens again. Otherwise it is dropped. */
+  keepsUnsent?: boolean;
   taskAttention?: TaskAttention;
 }) {
   // Home and the Tasks page remount on every tab switch; the last list paints the first frame, and
@@ -245,22 +259,17 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   const changeEarly = useCallback((input: EarlyInput) => { typed.current.input = input; setEarly(input); }, []);
   /** Back in the composer, what was lined up joins the draft: left waiting out of sight, it would go with the next task. */
   const returnEarly = useCallback(() => {
-    const { messages, draft: typing } = typed.current.input;
-    const lines = [...messages, typing.trim()].filter(Boolean);
-    if (lines.length === 0) return;
-    setDraft(current => {
-      const { words, pages } = splitPages(current);
-      return joinPages([words, ...lines].join('\n\n'), pages);
-    });
+    const early = typed.current.input;
+    setDraft(current => withEarly(current, early));
     changeEarly(NO_EARLY_INPUT);
   }, [changeEarly]);
   const [autoStarting, setAutoStarting] = useState(autoStart);
   const busy = operation !== null;
   const busyRef = useRef(false);
-  /** The request in flight, and whether the user stopped it. */
-  const sending = useRef<{ taskId: string; idempotencyKey: string; stopped: boolean } | null>(null);
+  /** The request in flight, whether the user stopped it, and what the box held when it closed meanwhile. */
+  const sending = useRef<{ taskId: string; idempotencyKey: string; stopped: boolean; left: NewTaskInput | null } | null>(null);
   const [stopping, setStopping] = useState(false);
-  const imagesRef = useRef<DraftImage[]>([]);
+  const imagesRef = useRef<HeldImage[]>([]);
   const mountedRef = useRef(true);
   const creationScope = useRef(0);
   const activeRef = useRef(active);
@@ -271,6 +280,21 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     current.forEach((image) => URL.revokeObjectURL(image.url));
     if (current.length > 0) void bridge().discardAgentDraftAttachments(current.map((image) => image.id)).catch(() => {});
   }, [bridge]);
+  const leave = useRef(() => {});
+  leave.current = () => {
+    const pictures = imagesRef.current;
+    const text = sending.current === null ? withEarly(draft, typed.current.input) : draft;
+    if (!keepsUnsent || (text.trim() === '' && pictures.length === 0)) return;
+    const input: NewTaskInput = { text, images: pictures.map(image => image.picture), pageIds: draftFiles(draft, pageDrafts.current), about, mcpServerIds };
+    // What is on its way comes back only when no task comes of it.
+    if (sending.current === null) keepNewTaskInput(workspaceId, input);
+    else sending.current.left = input;
+    // Whoever has them now lets go of them.
+    pictures.forEach(image => URL.revokeObjectURL(image.url));
+    imagesRef.current = [];
+    pageDrafts.current.clear();
+  };
+  useLayoutEffect(() => () => leave.current(), []);
   useLayoutEffect(() => {
     mountedRef.current = true;
     creationScope.current += 1;
@@ -407,7 +431,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     ?? creationBlocker(catalog, laneId, selection)
     ?? automationError
     ?? (automation === null ? 'Loading automation settings…' : null)
-    ?? (images.length > 0 && !imagesAccepted ? 'Choose a model that accepts images or remove the images.' : null);
+    ?? (images.length > 0 && catalog !== null && !imagesAccepted ? 'Choose a model that accepts images or remove the images.' : null);
 
   const selectProvider = useCallback((nextLaneId: string) => {
     const next = catalog?.providers.find((candidate) => candidate.id === nextLaneId);
@@ -437,22 +461,25 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   }, [bridge]);
   useEffect(() => clearPageDrafts, [clearPageDrafts]);
   const addInput = useCallback((input: NewTaskInput): void => {
-    if (input.images.length > 0 && !imagesAccepted) {
+    // Until the models are known, the box takes a picture and says later when its model can't read it.
+    if (input.images.length > 0 && catalog !== null && !imagesAccepted) {
       void bridge().discardAgentDraftAttachments(input.images.map(image => image.id)).catch(() => {});
       void bridge().discardPageTextDrafts(input.pageIds).catch(() => {});
       setError('This model can\'t read pictures, so nothing was added. Choose a model that can, or describe what you see.');
       return;
     }
     const added = input.images.map((image) => ({
-      id: image.id, name: image.name, url: URL.createObjectURL(new Blob([new Uint8Array(image.bytes)], { type: image.mediaType })),
+      id: image.id, name: image.name, url: URL.createObjectURL(new Blob([new Uint8Array(image.bytes)], { type: image.mediaType })), picture: image,
     }));
     imagesRef.current = [...imagesRef.current, ...added];
     setImages(imagesRef.current);
+    if (input.about) setAbout(input.about);
+    if (input.mcpServerIds?.length) setMcpServerIds(current => [...new Set([...current, ...input.mcpServerIds ?? []])]);
     const files = splitPages(input.text).pages.flatMap(page => savedPath(page) ?? []);
     files.forEach((path, index) => { if (input.pageIds[index] !== undefined) pageDrafts.current.set(path, input.pageIds[index]); });
     setDraft(current => addToDraft(current, input.text));
     setError(null);
-  }, [bridge, imagesAccepted]);
+  }, [bridge, catalog, imagesAccepted]);
   const attach = useCallback(async (source: 'picker' | 'clipboard' = 'picker') => {
     if (busyRef.current || source === 'clipboard' && !imagesAccepted) return;
     busyRef.current = true;
@@ -531,9 +558,16 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       connectionId: sourceJira.connectionId, cloudId: sourceJira.cloudId, issueId: sourceJira.id,
       key: sourceJira.key, title: sourceJira.title, body: sourceJira.body, updatedAt: sourceJira.updatedAt, ...startAfter(sourceJira.task?.ended ? sourceJira.task.id : replaces),
     }, workItemId, itemLaunch?.itemSettings, itemLaunch?.browserNotes);
-    const flight = { taskId: request.taskId, idempotencyKey: request.idempotencyKey, stopped: false };
+    const flight: NonNullable<typeof sending.current> = { taskId: request.taskId, idempotencyKey: request.idempotencyKey, stopped: false, left: null };
     sending.current = flight;
-    const pageIds = pages.flatMap(page => pageDrafts.current.get(savedPath(page) ?? '') ?? []);
+    /** For a box that closed meanwhile: a task has what was sent, or else all of it waits for the box again. */
+    const settleLeft = (created: boolean) => {
+      if (flight.left === null) return;
+      if (!created) { prepareNewTaskInput(workspaceId, { ...flight.left, text: withEarly(flight.left.text, typedMeanwhile.input) }); return; }
+      void bridge().discardAgentDraftAttachments(flight.left.images.map(image => image.id)).catch(() => {});
+      void bridge().discardPageTextDrafts(flight.left.pageIds).catch(() => {});
+    };
+    const pageIds = draftFiles(said, pageDrafts.current);
     const pull = pages.find(page => page.kind === 'pull');
     const sent = { ...request, typed: words, ...(pageIds.length === 0 ? {} : { draftPageIds: pageIds }),
       ...(pull === undefined ? {} : { cameFrom: { repo: pull.repo, number: pull.number } }) };
@@ -559,7 +593,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       if (workItemId !== undefined) window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspaceId }));
       // The backend finishes its accepted request even after the user leaves its composer.
       await deliverEarlyInput(bridge(), task, typedMeanwhile, !flight.stopped);
-      if (!isCurrent()) return;
+      if (!isCurrent()) { settleLeft(true); return; }
       if (task.workspaceId === workspaceId) setTasks((current) => [task, ...current.filter((existing) => existing.id !== task.id)]);
       setDraft('');
       setReference(null);
@@ -585,11 +619,12 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       // Sending it again, as an unclear answer asks for below, would start the very task the user stopped.
       if (flight.stopped) {
         if (isCurrent()) leaveStart();
+        else settleLeft(false);
         return;
       }
       const unavailable = agentProviderUnavailableFrom(failure);
       if (unavailable !== null) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { settleLeft(false); return; }
         setTrouble({ label: `${laneLabel(unavailable.laneId)} could not start`, note: 'Pick another agent, or check this one in settings.', over: true, agent: true });
         // Refresh readiness without replacing a provider the user selects while the read is pending.
         void bridge().getModelSettings(workspaceId)
@@ -611,7 +646,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       }
       catch {
         // Still unresolved: keep the exact request for a safe retry.
-        if (!isCurrent()) return;
+        if (!isCurrent()) { settleLeft(false); return; }
         if (flight.stopped) leaveStart();
         else setTrouble({ label: 'The task did not start', note: reason, over: true });
       }
@@ -781,10 +816,12 @@ export default function AgentTasksView({
 }: AgentTasksViewProps): React.JSX.Element {
   // Resolved when used, not when rendered: a static render has no window to reach.
   const live = useCallback((): AgentBridgePort => explicitBridge ?? window.bridge, [explicitBridge]);
+  // A box for an item is about that item.
+  const plain = sourceIssueNumber === null && workItemId === undefined;
   const creation = useAgentTaskCreation({ workspaceId, repository, initialLaunch: launch, bridge: live, onOpenTask, sourceIssueNumber, onOpenCreatedTask, given, replaces,
-    workItemId, autoStart, onAutoStart, taskAttention, active });
-  // A box for an item is about that item, and one whose task is starting shows the message it sent.
-  usePreparedNewTaskInput(sourceIssueNumber === null && workItemId === undefined && creation.start === null ? workspaceId : null, creation.addInput);
+    workItemId, autoStart, onAutoStart, keepsUnsent: plain, taskAttention, active });
+  // One whose task is starting shows the message it sent.
+  usePreparedNewTaskInput(plain && creation.start === null ? workspaceId : null, creation.addInput);
   const { onSelectMcpServers, onAboutChange } = creation.composer;
   useEffect(() => {
     if (active === false || (!mcpServerId && !mcpAbout) || autoStart || sourceIssueNumber != null) return;

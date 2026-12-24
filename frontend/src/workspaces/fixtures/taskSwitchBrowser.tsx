@@ -116,8 +116,20 @@ async function keepsTheNewTaskDraftAndImages(): Promise<void> {
     assert(image.getClientRects().length > 0 && image.isConnected, 'Returning to Tasks restores its image attachment');
   }
   finally { f.dispose(); }
-  assert(f.preview.commands.some(command => command.name === 'discardAgentDraftAttachments' && JSON.stringify(command.args[0]) === '["draft-image"]'),
-    'Leaving the workspace still releases unsent draft attachments');
+  const released = (each: typeof f) => each.preview.commands.some(command => command.name === 'discardAgentDraftAttachments' && JSON.stringify(command.args[0]) === '["draft-image"]');
+  assert(!released(f), 'Leaving the workspace keeps what was not sent, with its image');
+  const again = fixture();
+  try {
+    again.show(null);
+    const composer = () => element<HTMLTextAreaElement>('[aria-label="Describe a task"]', again.host);
+    await until(() => again.host.querySelector('img[alt="sketch.png"]') !== null && composer().value === 'Unsent new task with a sketch', 'Coming back restores the draft and its image');
+    assert((await fetch(element<HTMLImageElement>('img[alt="sketch.png"]', again.host).src)).ok, 'The image has a preview again');
+    element<HTMLButtonElement>('[aria-label="Remove image sketch.png"]', again.host).click();
+    await until(() => released(again), 'A removed image is released');
+    changeInput(composer(), '');
+    await settle();
+  }
+  finally { again.dispose(); }
 }
 
 async function keepsSourceComposersSeparate(): Promise<void> {
@@ -136,7 +148,9 @@ async function keepsSourceComposersSeparate(): Promise<void> {
     assert(!sourced.isConnected && f.host.querySelector('[aria-label="Describe a task"]') === null, 'A source-specific composer is not retained or replaced by an unused hidden composer');
     f.show(null);
     await until(() => f.host.querySelector('[aria-label="Describe a task"]') !== null, 'A fresh ordinary composer must open');
-    assert(element<HTMLTextAreaElement>('[aria-label="Describe a task"]', f.host).value === '', 'Leaving a source starts with a fresh ordinary draft');
+    await until(() => element<HTMLTextAreaElement>('[aria-label="Describe a task"]', f.host).value === 'Ordinary draft', 'Leaving a source brings the ordinary draft back, with nothing of the source');
+    changeInput(element<HTMLTextAreaElement>('[aria-label="Describe a task"]', f.host), '');
+    await settle();
   }
   finally { f.dispose(); }
 }

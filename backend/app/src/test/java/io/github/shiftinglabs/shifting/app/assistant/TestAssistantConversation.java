@@ -694,9 +694,9 @@ class TestAssistantConversation
         // The id names the conversation's folder, so only a UUID is one.
         http.perform(post("/api/assistant/messages").contentType(MediaType.APPLICATION_JSON).content(message("../escape", "fourth", "key-5")))
                 .andExpect(status().isBadRequest());
-        // A question about pages names at most five web pages, each carrying text only when it was read.
+        // A question about pages names five web pages and the one that marked text is from at most, each carrying text only when it was read.
         String page = "{\"url\": \"https://docs.example.com/a\", \"title\": \"A\", \"read\": \"LEFT_OUT\"}";
-        for (String pages : ImmutableList.of(String.join(", ", Collections.nCopies(6, page)), page.replace("}", ", \"text\": \"words\"}"),
+        for (String pages : ImmutableList.of(String.join(", ", Collections.nCopies(7, page)), page.replace("}", ", \"text\": \"words\"}"),
                 page.replace("https://docs.example.com/a", "file:///etc/passwd"))) {
             http.perform(post("/api/assistant/messages").contentType(MediaType.APPLICATION_JSON)
                             .content(message(C1, "fifth", "key-6").replace("}", ", \"ask\": {\"pages\": [" + pages + "]}}")))

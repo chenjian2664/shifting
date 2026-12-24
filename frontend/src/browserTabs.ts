@@ -1227,7 +1227,9 @@ export class BrowserTabs {
     else if (contents.isLoadingMainFrame() && !await loaded(contents, PAGE_LOAD_MS)) return null;
     // It can have loaded as the site's sign-in instead, when the user's own ended there.
     if (signInAddress(tab.committedUrl)) return { password: true };
-    const found: unknown = await contents.executeJavaScriptInIsolatedWorld(READ_WORLD, [{ code }]).catch(() => null);
+    // A page whose own script hangs never answers.
+    const late = new Promise<null>(resolve => { setTimeout(resolve, PAGE_LOAD_MS, null); });
+    const found: unknown = await Promise.race([contents.executeJavaScriptInIsolatedWorld(READ_WORLD, [{ code }]), late]).catch(() => null);
     return found && typeof found === 'object' ? found as Record<string, unknown> : null;
   }
 

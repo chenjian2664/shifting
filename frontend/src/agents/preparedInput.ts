@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useRef } from 'react';
+import type { About } from '../ContextChip';
 import type { AgentAttachmentDto, AgentDraftAttachmentDto } from '../types';
 import { withoutSecrets } from '../webPageRules';
 import { addToDraft, noteBlock } from './pageBlocks';
@@ -42,18 +43,28 @@ export function usePreparedAgentInput(taskId: string | null, append: (text: stri
   }, [taskId]);
 }
 
-/** What waits for a new task's composer: words to add, pictures kept as drafts, and long page text kept in main by id. */
-export type NewTaskInput = { text: string; images: AgentDraftAttachmentDto[]; pageIds: string[] };
+/**
+ * What waits for a new task's composer: words to add, pictures kept as drafts, and long page text kept in main by id. What the box is about and
+ * the servers picked for it come back only with a box that was left.
+ */
+export type NewTaskInput = { text: string; images: AgentDraftAttachmentDto[]; pageIds: string[]; about?: About | null; mcpServerIds?: string[] };
 const pendingNew = new Map<string, NewTaskInput>();
 
-/** Hands a new task's composer in this workspace what a web page attached; it adds it when it opens, or at once if it is open. */
-export function prepareNewTaskInput(workspaceId: string, input: NewTaskInput): void {
+/** Keeps what a new task's composer in this workspace held unsent when it closed, for when it opens again. */
+export function keepNewTaskInput(workspaceId: string, input: NewTaskInput): void {
   const previous = pendingNew.get(workspaceId);
   pendingNew.set(workspaceId, {
     text: addToDraft(previous?.text ?? '', input.text),
     images: [...previous?.images ?? [], ...input.images],
     pageIds: [...previous?.pageIds ?? [], ...input.pageIds],
+    about: input.about ?? previous?.about,
+    mcpServerIds: [...previous?.mcpServerIds ?? [], ...input.mcpServerIds ?? []],
   });
+}
+
+/** Hands a new task's composer in this workspace what a web page attached; it adds it when it opens, or at once if it is open. */
+export function prepareNewTaskInput(workspaceId: string, input: NewTaskInput): void {
+  keepNewTaskInput(workspaceId, input);
   window.dispatchEvent(new Event(CHANGED));
 }
 

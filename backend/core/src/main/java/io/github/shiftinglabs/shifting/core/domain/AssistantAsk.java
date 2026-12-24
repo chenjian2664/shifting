@@ -25,11 +25,12 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /**
- * A question asked in the browser's Ask: the pages it is about, the page in front first, and the text the user selected on that page.
+ * A question asked in the browser's Ask: the pages it is about, the page in front first, and the text the user selected on one of them.
  */
 public record AssistantAsk(List<AssistantPage> pages, Optional<String> quote, Optional<JiraTicket> jira)
 {
-    public static final int MAXIMUM_PAGES = 5;
+    /** Those that the user can add, and one more that the selected text is from, by its address alone. */
+    public static final int MAXIMUM_PAGES = 6;
     public static final int MAXIMUM_QUOTE = 2_000;
 
     /** The ticket verified against the front page when the user sent the question. */

@@ -90,6 +90,7 @@ import { applyAttentionUpdate } from './attentionUpdates';
 import { AccountPullRequestScope, PullRequestWorkspaceProvider } from './pulls/PullRequestWorkspace';
 import WorkspaceIssuesScreen from './workspaces/WorkspaceIssuesScreen';
 import WorkspacesPage from './workspaces/WorkspacesPage';
+import { EPIC_START } from './workspaces/epics';
 import WorkspaceShell from './workspaces/WorkspaceShell';
 import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
@@ -100,7 +101,7 @@ import type { AppNotice, NoticeSnapshot } from './notices/contracts';
 import type { About } from './ContextChip';
 import WorkItemsPage from './workitems/WorkItemsPage';
 import { pageTarget, repositoryForPages, type AttachTarget } from './pageTarget';
-import { askedInput, OPEN_NEW_TASK, prepareAgentInput, prepareNewTaskInput, type AskedPage } from './agents/preparedInput';
+import { askedInput, OPEN_NEW_TASK, openNewTask, prepareAgentInput, type AskedPage } from './agents/preparedInput';
 import { holdAttentionPrs, readAttentionPrs } from './home/attentionPrs';
 import {
   workspaceIssueRoute,
@@ -842,23 +843,19 @@ function AppContent() {
       setBrowserError(`${space}.`);
       return false;
     }
-    const workspaceId = space.id;
     // Read before the browser steps aside: a busy Mac hardly runs a page that is out of view.
-    prepareNewTaskInput(workspaceId, await askedInput(draft, pages));
-    const route = workspaceRoute(workspaceId, 'tasks');
-    navigateTo(route, 'push');
-    setComposerFocus({ route, workspaceId });
+    openNewTask(space.id, await askedInput(draft, pages));
     backToApp();
     return true;
-  }, [backToApp, navigateTo]);
+  }, [backToApp]);
 
-  // A web page attaches to the task you can see: the top layer's, the page's, or the one the route opened; with none, to a new task in the
-  // workspace used last. The page menu names it before anything is taken.
+  // A web page attaches to the task you can see: the top layer's, the page's, or the one the route opened when no page covers it; with none,
+  // to a new task in the workspace used last. The page menu names it before anything is taken.
   const topLayer = layers.at(-1);
   const taskLayer = topLayer?.kind === 'task' ? topLayer : pageLayer;
   const shownTask = taskLayer?.kind === 'task' ? { workspaceId: taskLayer.workspaceId, taskId: taskLayer.taskId }
-    : page === 'workspaces' && workspace !== null && workspaceTab === 'tasks' && initialAgentTaskId !== null ? { workspaceId: workspace.id, taskId: initialAgentTaskId }
-      : null;
+    : pageLayer === null && page === 'workspaces' && workspace !== null && workspaceTab === 'tasks' && initialAgentTaskId !== null
+      ? { workspaceId: workspace.id, taskId: initialAgentTaskId } : null;
   const shownTaskKey = shownTask === null ? '' : `${shownTask.workspaceId}/${shownTask.taskId}`;
   // Undefined while no web page is in front, so there is nothing to attach.
   const pageAddress = browserTab !== null && /^https?:/i.test(browserTab.url) ? browserTab.url : undefined;
@@ -897,14 +894,11 @@ function AppContent() {
         ? await window.bridge.attachPagePictureDraft().then(found => found && { text: found.line, images: found.attachments, pageIds: [] })
         : await window.bridge.attachPageTextDraft().then(found => found && { text: found.text, images: [], pageIds: found.pageId === undefined ? [] : [found.pageId] });
       if (taken === null) return;
-      prepareNewTaskInput(workspaceId, taken);
-      const route = workspaceRoute(workspaceId, 'tasks');
-      navigateTo(route, 'push');
-      setComposerFocus({ route, workspaceId });
+      openNewTask(workspaceId, taken);
     }
     // Over the app, the page steps aside so the composer shows; beside it, both stay.
     if (!besideNow.current) backToApp();
-  }, [backToApp, navigateTo, targetOfPage]);
+  }, [backToApp, targetOfPage]);
 
   const openTaskComposer = useCallback((workspaceId: string | null) => {
     const activeTasks = [...document.querySelectorAll<HTMLButtonElement>('[data-task-list="active"]')]
@@ -943,6 +937,13 @@ function AppContent() {
     window.addEventListener(OPEN_NEW_TASK, show);
     return () => window.removeEventListener(OPEN_NEW_TASK, show);
   }, [openPage]);
+
+  // Work that starts shows its box, which can belong to the very page that is covered now.
+  useEffect(() => {
+    const uncover = () => { setLayers([]); setPageLayer(null); };
+    window.addEventListener(EPIC_START, uncover);
+    return () => window.removeEventListener(EPIC_START, uncover);
+  }, []);
 
   useEffect(() => {
     if (composerFocus === null) return;

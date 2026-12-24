@@ -21,7 +21,7 @@ import { JiraIcon } from '@shifting/jira/renderer';
 import { stopwatch } from '@shifting/ui/displayText';
 import { AskTicket, ticketSite } from './jira/askTicket';
 import { zoomReference } from './githubReference';
-import { noteBlock } from './agents/pageBlocks';
+import { answerBlock, noteBlock } from './agents/pageBlocks';
 import type { AskedPage } from './agents/preparedInput';
 import { linkRefs, openAssistant, refFromHref } from './assistant/model';
 import { useAssistant } from './assistant/useAssistant';
@@ -171,7 +171,8 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const [omitTicket, setOmitTicket] = useState(unsent?.omitTicket ?? false);
   useEffect(() => { unsent = draft.trim() === '' ? null : { draft, extras, thisPage, omitTicket }; }, [draft, extras, thisPage, omitTicket]);
   const added = extras.map(id => tabs.find(each => each.id === id)).filter((each): each is InAppBrowserTab => each !== undefined && each.id !== tab.id);
-  const count = (front === null ? 0 : 1) + added.length;
+  const asking = [...(front === null ? [] : [front]), ...added];
+  const count = asking.length;
   const query = picker?.byAt ? draft.slice(draft.lastIndexOf('@') + 1).trim().toLowerCase() : '';
   const choices = spaces.map(space => ({
     space,
@@ -191,24 +192,28 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
     input.current?.focus();
   };
 
+  const reading = useRef(new Set<string>());
   const submit = async (text: string) => {
     const question = text.trim();
-    if (question === '' || sending || !assistantOn) return;
+    // Its pages can take a while to read, in which the same question is not sent once more.
+    const same = JSON.stringify([conversation, question, thisPage, ...asking.map(page => page.id)]);
+    if (question === '' || sending || reading.current.has(same) || !assistantOn) return;
     setPicker(null);
-    const pages = [...(front === null ? [] : [{ id: front.id, withText: thisPage }]), ...added.map(each => ({ id: each.id, withText: true }))];
+    reading.current.add(same);
     // Read now, not when Ask opened, so the question goes with the page as it is.
-    const reads = await Promise.all(pages.map(page => window.bridge.readInAppPage(page.id, page.withText).catch((): null => null)));
+    const reads = await Promise.all(asking.map(page => window.bridge.readInAppPage(page.id, page !== front || thisPage).catch((): null => null)));
+    reading.current.delete(same);
     const jira = omitTicket ? undefined : ticketSite(ticket, reads[0]);
     const read = reads.filter((page): page is WebPageRead => page !== null);
     // Marked text can be of a page that is not in front any more. The answer may retell it, so its page counts as asked about, by its address.
-    const markedOn = quote === null ? null : withoutSecrets(quote.url);
-    if (markedOn !== null && read.length < MAX_PAGES && !read.some(page => page.url === markedOn)) read.push({ url: markedOn, title: '', read: 'LEFT_OUT' });
+    const markedOn = quote === null || !/^https?:/i.test(quote.url) ? null : withoutSecrets(quote.url);
+    if (markedOn !== null && !read.some(page => page.url === markedOn)) read.push({ url: markedOn, title: '', read: 'LEFT_OUT' });
     const ask: AssistantAskDto = { pages: read, ...(quote === null ? {} : { quote: quote.text }), ...(jira && { jira }) };
     if (await send(question, [], null, ask)) {
-      // Cleared here too: Ask can close before the answer to this send arrives.
-      unsent = null;
-      setDraft('');
-      setQuote(null);
+      // Only what was sent leaves the box, which can hold other words by now. Ask can close before the answer to this send arrives.
+      if (unsent?.draft.trim() === question) unsent = null;
+      setDraft(current => current.trim() === question ? '' : current);
+      setQuote(current => current === quote ? null : current);
     }
   };
 
@@ -464,7 +469,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
       const tickets = [...new Set(asks.flatMap(ask => ask.jira?.key ?? []))].map(key => noteBlock('The ticket I asked about', key));
       const draft = [typed == null ? question?.text : question?.text.slice(typed.from, typed.to),
         typed == null || question === undefined ? null : noteBlock('What I asked', question.text),
-        noteBlock('What Ask answered', item.text), ...tickets].filter(Boolean).join('\n\n');
+        answerBlock(item.text, conversation), ...tickets].filter(Boolean).join('\n\n');
       return <div key={item.id} className="ask-answer">
         <BotFace who="assistant" /><div className="ask-who">Assistant</div>
         {item.read && <span className="ask-read"><Check size={12} aria-hidden="true" />{item.read}</span>}

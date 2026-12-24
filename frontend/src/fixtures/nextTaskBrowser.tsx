@@ -205,6 +205,46 @@ async function whateverTheTasksPageShows(): Promise<void> {
   finally { app.dispose(); }
 }
 
+/** The box is gone while its start goes on. Without a task nobody else has what was in it. */
+async function comesBackWhenNoTaskCameOfIt(): Promise<void> {
+  const app = mount(tasksRoute);
+  try {
+    await until(() => box() !== null, 'The Tasks page opens');
+    await openPull(12);
+    await goOn();
+    const input = await arrived('From a card over the Tasks page');
+    const created = Promise.withResolvers<AgentTaskDto>();
+    app.held.create = () => created.promise;
+    changeInput(input, 'Limit it by plan');
+    await until(() => !element<HTMLButtonElement>(SEND).disabled, 'It can be sent');
+    element<HTMLButtonElement>(SEND).click();
+    const starting = () => [...document.querySelectorAll<HTMLTextAreaElement>('textarea.agt-compose__input')].find(each => each.checkVisibility()) ?? null;
+    await until(() => document.querySelector('.agt-user__bubble') !== null && starting() !== null, 'The task starts');
+    changeInput(starting() as HTMLTextAreaElement, 'Also the docs');
+    await settle();
+    window.location.hash = '#/recent';
+    await until(() => document.querySelector('.agt-user__bubble')?.checkVisibility() !== true, 'The user goes on to something else');
+    created.reject(new Error('No room'));
+    await until(() => app.started.length === 2, 'It is tried once more');
+    await settle();
+    window.location.hash = tasksRoute;
+    await until(() => box()?.value === 'Limit it by plan\n\nAlso the docs' && JSON.stringify(chips()) === JSON.stringify(CHIPS), `All of it is back: ${box()?.value} / ${chips().join('; ')}`);
+
+    // With a task it does not come back.
+    app.held.create = async request => previewTask(request.workspaceId, request.taskId);
+    await until(() => !element<HTMLButtonElement>(SEND).disabled, 'It can be sent again');
+    element<HTMLButtonElement>(SEND).click();
+    window.location.hash = '#/recent';
+    await until(() => app.started.length === 3, 'The task starts');
+    await settle(); await settle();
+    window.location.hash = tasksRoute;
+    await until(() => box() !== null, 'The Tasks page opens again');
+    await settle();
+    assert(box()?.value === '' && chips().length === 0, `The task has it now: ${box()?.value} / ${chips().join('; ')}`);
+  }
+  finally { app.dispose(); }
+}
+
 async function onlyWhereItHelps(): Promise<void> {
   const app = mount(tasksRoute);
   try {
@@ -268,6 +308,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
     ['opens the box with the pull request, its findings and its threads from any page, and sends the words with them', overAnyPage],
     ['opens the plain box also from the archived tasks and a work item’s box, and keeps a running start and a refused one', whateverTheTasksPageShows],
+    ['brings back what a start took with it when no task came of it, also after the user left', comesBackWhenNoTaskCameOfIt],
     ['stands on the user’s own merged and closed pull requests, in the menu of the others, and nowhere without a workspace', onlyWhereItHelps],
     ['opens nothing when the findings could not be read or the user has left', neverHalfRead],
   ]);

@@ -20,9 +20,11 @@ import InAppBrowser from '../InAppBrowser';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../githubReference';
 import { AskTicket, askTicket } from '../jira/askTicket';
 import { jiraConnection, jiraIssue } from '../jira/fixtures/jira';
+import { prDetail } from '../pulls/fixtures/pullRequest';
 import type { AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantSummaryDto, AssistantViewDto, Bridge, InAppBrowserState, InAppBrowserTab, ModelSettingsDto, WebPageRead, WorkspaceDto } from '../types';
+import { openInPlace } from '../workListOpening';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
-import { workspaceRoute } from '../workspaces/model';
+import { workspaceAgentTaskRoute, workspaceRoute } from '../workspaces/model';
 import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import '../index.css';
@@ -208,6 +210,8 @@ async function asksAboutPages() {
     assert(words === 'Can we tag today?', `Only the question is the user's own words: ${words}`);
     assert(notes.map(note => `${note.title}: ${note.kind === 'note' ? note.text : note.kind}`).join('|') === 'What Ask answered: Yes, after [#123](pr:owner/repo#123) merges.',
       `The answer goes beside them: ${draft}`);
+    // Ask can have read more than these pages for it, which only its conversation knows.
+    assert(draft.includes(` Ask conversation ${browser.sent[0].conversation}.\n`), `The answer names its conversation: ${draft}`);
     assert(JSON.stringify(pages) === JSON.stringify([asked(DOCS.id, DOCS.url), asked(CI.id, CI.url)]), `Both pages are read again for the task: ${JSON.stringify(pages)}`);
     // The same address open in another space shows somebody else's page, and a private page is never read.
     browser.tabs.unshift({ ...DOCS, id: 'personal', spaceId: 'personal' }, { ...CI, id: 'private', private: true });
@@ -326,6 +330,85 @@ async function startsATask() {
   selection = QUOTE;
 }
 
+async function emptiesOnlyWhatItSent() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  selection = '';
+  const browser = mount();
+  try {
+    await openAsk();
+    changeInput(question(), 'Why does it');
+    await settle();
+    element<HTMLButtonElement>('.ask-starter').click();
+    await until(() => browser.sent.length === 1, 'A starter question goes');
+    await settle();
+    assert(browser.sent[0].text === 'Summarize this page' && question().value === 'Why does it', `The words that were not sent stay: ${question().value}`);
+    browser.answer(item('REPLY', 'It is a checklist.'));
+
+    const slow = Promise.withResolvers<WebPageRead>();
+    window.bridge.readInAppPage = () => slow.promise;
+    changeInput(question(), 'Why does it stop?');
+    await settle();
+    press(question(), 'Enter');
+    press(question(), 'Enter');
+    // Another question does not wait for that one's page.
+    window.bridge.readInAppPage = async () => ({ url: DOCS.url, title: DOCS.title, read: 'WHOLE', text: 'Text' });
+    changeInput(question(), 'Who wrote it?');
+    await settle();
+    press(question(), 'Enter');
+    await until(() => browser.sent.length === 2 && question().value === '', 'Another question goes meanwhile');
+    changeInput(question(), 'Why does it stop? Since when?');
+    await settle();
+    slow.resolve({ url: DOCS.url, title: DOCS.title, read: 'WHOLE', text: 'Text' });
+    await until(() => browser.sent.length === 3, 'The question goes once its page is read');
+    await settle();
+    assert(JSON.stringify(browser.sent.slice(1).map(each => each.text)) === JSON.stringify(['Who wrote it?', 'Why does it stop?']), `Once, as it was sent: ${JSON.stringify(browser.sent.map(each => each.text))}`);
+    assert(question().value === 'Why does it stop? Since when?', `What was typed meanwhile stays: ${question().value}`);
+    await closeAsk();
+    await openAsk();
+    assert(question().value === 'Why does it stop? Since when?', 'Also when Ask closes');
+    changeInput(question(), '');
+    await settle();
+  }
+  finally { selection = QUOTE; browser.dispose(); }
+}
+
+/** The page that marked text is from counts as asked about, also beside as many pages as Ask reads. */
+async function namesTheMarkedPage() {
+  window.localStorage.setItem('shifting.browser.askIntroduced', '1');
+  const browser = mount();
+  const others = ['Alpha', 'Beta', 'Gamma', 'Delta'].map(name => tab(name.toLowerCase(), `https://docs.example.com/${name.toLowerCase()}`, name));
+  try {
+    browser.tabs.push(...others);
+    browser.render();
+    await openAsk();
+    await until(() => quoted().includes(QUOTE), 'The selection is quoted');
+    changeInput(question(), 'Do they agree?');
+    button('Add pages').click();
+    for (const page of others) {
+      await until(() => document.querySelector('[role="option"]') !== null, 'The open pages are listed');
+      [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(row => row.textContent?.includes(page.title))?.click();
+      await until(() => chips().some(chip => chip.includes(page.title)), `${page.title} is added`);
+    }
+    button('Close').click();
+    await settle();
+    // On another page the text still stands in the box.
+    selection = '';
+    browser.render(CI);
+    await pointAtAsk();
+    press(question(), 'Enter');
+    await until(() => browser.sent.length === 1, 'The question goes');
+    assert(JSON.stringify(browser.sent[0].ask?.pages.map(page => [page.url, page.read])) === JSON.stringify([[CI.url, 'WHOLE'], ...others.map(page => [page.url, 'WHOLE']), [DOCS.url, 'LEFT_OUT']]),
+      `Five pages are read, and the marked one is named: ${JSON.stringify(browser.sent[0].ask?.pages)}`);
+    for (const page of others) {
+      button(`Remove ${page.title}`).click();
+      await settle();
+    }
+    changeInput(question(), '');
+    await settle();
+  }
+  finally { selection = QUOTE; browser.dispose(); }
+}
+
 async function marksBelongToTheirPage() {
   window.localStorage.setItem('shifting.browser.askIntroduced', '1');
   const issue = 'https://github.com/owner/repo/issues/31';
@@ -401,6 +484,15 @@ function mountApp(route: string, workspaces: WorkspaceDto[], pages: InAppBrowser
   };
 }
 
+/** What is not sent would stand in the box of the next scenario. */
+async function emptyBox(): Promise<void> {
+  changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]'), '');
+  while (document.querySelector('.page-chips .ctx-chip') !== null) {
+    element<HTMLButtonElement>('.page-chips [aria-label^="Leave out"]').click();
+    await settle();
+  }
+}
+
 /** From Ask on a page over another place to the new task's box of a workspace, then once more to the box as it stands. */
 async function joinsTheNewTaskBox() {
   const workspace = workspaceFixture();
@@ -440,6 +532,57 @@ async function joinsTheNewTaskBox() {
     button('Start a task').click();
     await until(() => box()?.value === 'Fix the checklist today\n\nAnd the build', 'The words join the ones in the box');
     assert(document.querySelectorAll('.page-chips .ctx-chip').length === 2, 'What was attached stays');
+    await emptyBox();
+  }
+  finally { app.dispose(); }
+}
+
+/** The box shows whatever stood in front of it, and keeps what was not sent when the user goes back to look something up. */
+async function showsTheBoxAndKeepsIt() {
+  const workspace = workspaceFixture();
+  const tasks = workspaceRoute(workspace.id, 'tasks');
+  const app = mountApp(tasks, [workspace], [DOCS], {
+    readInAppPageText: async () => ({ name: 'release-checklist.txt', characters: 17 }),
+    attachPageTextDraft: async () => ({ text: `Text of “${DOCS.title}” from ${DOCS.url}, saved as .shifting-pages/release.txt (9 KB). Read the parts you need. ${PAGE_NOTE}`, pageId: 'release' }),
+    discardPageTextDrafts: async ids => { dropped.push(...ids); },
+    fetchPullRequestDetailByRef: async (repo, number) => prDetail({ repo, number, title: 'Raise the limit' }),
+  });
+  const dropped: string[] = [];
+  const box = () => [...document.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]')].find(each => each.checkVisibility());
+  const held = () => `${box()?.value} | ${[...document.querySelectorAll('.page-chips .ctx-chip')].map(chip => chip.textContent).join(' | ')}`;
+  const page = 'Release checklistPage text · 9 KB · in the task\'s folder';
+  try {
+    await until(() => box() !== undefined, 'The Tasks page opens');
+    element<HTMLButtonElement>('[data-task-list="archived"]').click();
+    await until(() => box() === undefined, 'The archived tasks have no box');
+    app.show(DOCS);
+    await openAsk();
+    changeInput(question(), 'Fix the checklist');
+    await settle();
+    button('Start a task').click();
+    await until(() => held() === `Fix the checklist | ${page}`, `The box shows with what Ask handed over: ${held()}`);
+
+    changeInput(box() as HTMLTextAreaElement, 'Fix the checklist today');
+    await settle();
+    window.location.hash = '#/recent';
+    await until(() => box() === undefined && document.querySelector('.rc-page h1')?.checkVisibility() === true, 'The user looks something up');
+    assert(dropped.length === 0, `The page's text is not let go of: ${dropped.join()}`);
+    window.history.back();
+    await until(() => held() === `Fix the checklist today | ${page}`, `The box is as they left it: ${held()}`);
+
+    // A task that another page covers is not the one they see.
+    const task = window.bridge as unknown as { events: { taskId: string }[] };
+    window.location.hash = workspaceAgentTaskRoute(workspace.id, task.events[0].taskId);
+    await until(() => box() === undefined && [...document.querySelectorAll('textarea.agt-compose__input')].some(input => input.checkVisibility()), 'A task opens');
+    openInPlace({ kind: 'pull', workspaceId: workspace.id, repo: `${workspace.monitoredOwner}/${workspace.monitoredRepo}`, number: 12 }, true);
+    await until(() => [...document.querySelectorAll('.zoom-card')].some(card => card.checkVisibility()), 'A pull request opens over it');
+    app.show(DOCS);
+    button('Page menu').click();
+    const says = () => [...document.querySelectorAll('.page-menu__item')].find(row => row.textContent?.startsWith('Attach page text'))?.querySelector('.page-menu__detail')?.textContent;
+    await until(() => says()?.startsWith('To a new task in ') === true, `The page goes to a new task: ${says()}`);
+    [...document.querySelectorAll<HTMLButtonElement>('.page-menu__item')].find(row => row.textContent?.startsWith('Attach page text'))?.click();
+    await until(() => window.location.hash === tasks && held() === `Fix the checklist today | ${page} | ${page}`, `Its box comes out from under the pull request: ${held()}`);
+    await emptyBox();
   }
   finally { app.dispose(); }
 }
@@ -800,8 +943,11 @@ export const run = () => runScenarios([
   ['Ask opens beside the live page, quotes the selection, resizes, and ⇧⌘A toggles it', opensBesideTheLivePage],
   ['A question reads its pages when sent, adds pages with @, shows what it reads, and its answer acts', asksAboutPages],
   ['Start a task takes the words with what stands beside them: the page, the marked text, the ticket and the added pages', startsATask],
+  ['Ask empties its box only of what it sent, and sends it once', emptiesOnlyWhatItSent],
+  ['The page of the marked text is named beside the five that Ask reads', namesTheMarkedPage],
   ['Marked text goes to a task as text of the page it was marked on, whichever is in front', marksBelongToTheirPage],
   ['What Ask hands over joins the new task’s box in the app, with the page’s text and links', joinsTheNewTaskBox],
+  ['The new task’s box shows whatever stood before it, and keeps what was not sent', showsTheBoxAndKeepsIt],
   ['The page menu and the picker name where a page goes now, and a refused start says why', goesWhereItSays],
   ['A connected Jira page can include its ticket and open a task from the answered question', asksAboutJira],
   ['Leaving This page out sends the address; pages that can\'t be read say so', leavesThePageOut],

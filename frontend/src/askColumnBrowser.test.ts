@@ -17,8 +17,8 @@ import { deadline, runBrowserFixture, type ScenarioResult } from './fixtures/bro
 it('draws Ask beside the page as the design does', async () => {
   const results = await runBrowserFixture<ScenarioResult[]>({
     prefix: 'shifting-ask-column-', entry: 'src/fixtures/askColumnBrowser.tsx', global: 'AskColumn',
-    styles: true, width: 1400, height: 900,
+    styles: true, width: 1400, height: 900, timeoutMs: 40_000,
   });
   expect(results.filter(result => result.error)).toEqual([]);
-  expect(results).toHaveLength(14);
+  expect(results).toHaveLength(17);
 }, deadline(60_000));

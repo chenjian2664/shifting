@@ -38,14 +38,15 @@ export async function repositoryForPages(addresses: string[], last: string | nul
 
 /** Where the page in front would go, or why it goes nowhere. */
 export async function pageTarget(address: string, task: { workspaceId: string; taskId: string } | null, last: string | null): Promise<AttachTarget | string> {
-  if (task === null) {
-    const space = await repositoryForPages([address], last);
+  const found = task === null ? null : await window.bridge.getAgentTask(task.taskId, task.workspaceId).catch((): null => null);
+  // A task that has ended takes no more messages, so the page goes to a new one beside it.
+  if (task === null || found !== null && found.state !== 'OPEN') {
+    const space = await repositoryForPages([address], task?.workspaceId ?? last);
     return typeof space === 'string' ? space : { workspaceId: space.id, taskId: null, name: `a new task in ${space.monitoredOwner}/${space.monitoredRepo}` };
   }
   try {
     if ((await window.bridge.getClosedRepositories(address)).includes(task.workspaceId)) return `Not allowed in this repository: pages from ${host(address, true)}`;
   }
   catch { return UNKNOWN; }
-  const name = await window.bridge.getAgentTask(task.taskId, task.workspaceId).then(found => found.title || 'this task', () => 'this task');
-  return { ...task, name };
+  return { ...task, name: found?.title || 'this task' };
 }
