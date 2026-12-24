@@ -15,8 +15,12 @@
 import { expect, it } from 'vitest';
 import { runBrowserFixture, deadline } from '../fixtures/browserFixture';
 
-it('refreshes opened PR groups without overlap or hidden-window polling', async () => {
+it.each([
+  ['refreshes opened PR groups without overlap or hidden-window polling', 'run', 'no overlap'],
+  ['keeps the last five pull requests in memory, and says why one could not be read', 'runMemory', 'stay in memory'],
+])('%s', async (_name, scenario, expected) => {
   const result = await runBrowserFixture<string>({ prefix: 'shifting-pr-poll-',
-    entry: 'src/pulls/fixtures/pullRequestDetailBrowser.tsx', global: 'PullDetailTests' });
-  expect(result).toContain('no overlap');
+    entry: 'src/pulls/fixtures/pullRequestDetailBrowser.tsx', global: 'PullDetailTests',
+    body: `const results = await window.webContents.executeJavaScript('PullDetailTests.${scenario}()');` });
+  expect(result).toContain(expected);
 }, deadline(30_000));

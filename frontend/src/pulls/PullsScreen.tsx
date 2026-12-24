@@ -447,7 +447,8 @@ function PullsContent({
   const { scrolled, onScrollCapture } = useScrolled(detailTab, String(selected ?? ''));
   const [privateThreadsChoice, setPrivateThreadsChoice] = useState<PrivateThreadsChoice | null>(null);
   const [heading, setHeading] = useHeading();
-  const [reviewSheet, setReviewSheet] = useState(false);
+  /** The pull request whose review is being written. The one chosen next may be known at once, and must not get the words that are about this one. */
+  const [reviewSheet, setReviewSheet] = useState<number | null>(null);
   const [detailZoomed, setDetailZoomed] = useState(false);
   // One layer for both hosts: the list zooms its own pane, a preview opens already zoomed.
   const zoomLayer = detailZoomed || overlay;
@@ -846,6 +847,7 @@ function PullsContent({
     manualDetailRefreshRequest.current += 1;
     setError(null);
   }, [selectedPrNumber, selectedPrRepo]);
+  if (reviewSheet !== null && reviewSheet !== selectedPrId) setReviewSheet(null);
 
   const requestedReviewId = selectedPrRepo?.toLowerCase() === initialPr?.repo.toLowerCase() && selectedPrNumber === initialPr?.number
     ? initialReviewId : undefined;
@@ -1088,7 +1090,7 @@ function PullsContent({
         if (next === 'files' && detailTab !== 'files') recordDiffOpened();
         setDetailTab(next);
       }} end={detail !== null && <LineDelta additions={detail.additions} deletions={detail.deletions} />} />}
-    choices={reviewable && authoredByViewer && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(true) }] : nextTask.choices}
+    choices={reviewable && authoredByViewer && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(selectedPr.id) }] : nextTask.choices}
     taskChoices={beside ? undefined : reviewWorkspace?.choices}
     actions={beside ? undefined : actions} />;
   const askAgent = detail === null ? undefined : codeTask !== null ? async (comment: DiffAgentComment) => {
@@ -1366,7 +1368,7 @@ function PullsContent({
       {sides}
       {syncError && rows.length > 0 && <Toast text={`Couldn’t refresh the list. ${syncError}`} actionLabel="Try again" onUndo={() => { void refreshList(); }} onDismiss={() => setSyncError(null)} />}
 
-      {reviewSheet && reviewable && <ReviewDialog {...reviewProps} pr={selectedPr} detail={detail} onClose={() => setReviewSheet(false)} />}
+      {reviewable && reviewSheet === selectedPr.id && <ReviewDialog {...reviewProps} pr={selectedPr} detail={detail} onClose={() => setReviewSheet(null)} />}
       {discardDrafts !== null && (
         <ConfirmDialog
           title="Discard unsaved changes?"
@@ -1405,17 +1407,17 @@ export function reviewWaits(pendingComments: InlineReviewCommentDto[], review: A
 
 /** Opens the review sheet over the page, and says how many comments it would send. */
 export function SubmitReviewButton(sheet: ReviewSheetProps) {
-  const { detail } = sheet;
-  const [open, setOpen] = useState(false);
-  useEffect(() => { setOpen(false); }, [detail.repo, detail.number]);
+  const { pr } = sheet;
+  const [open, setOpen] = useState<number | null>(null);
+  if (open !== null && open !== pr.id) setOpen(null);
   const count = waitingComments(sheet.pendingComments, sheet.review);
   return <>
-    <Button size="sm" type="button" className="submit-review" onClick={() => setOpen(true)}
+    <Button size="sm" type="button" className="submit-review" onClick={() => setOpen(pr.id)}
       aria-label={count === 0 ? 'Submit review' : `Submit review, ${count} pending review comment${count === 1 ? '' : 's'}`}>
       Submit
       {count > 0 && <span className="pull-detail__review-count" aria-hidden="true">{count}</span>}
     </Button>
-    {open && <ReviewDialog {...sheet} onClose={() => setOpen(false)} />}
+    {open === pr.id && <ReviewDialog {...sheet} onClose={() => setOpen(null)} />}
   </>;
 }
 

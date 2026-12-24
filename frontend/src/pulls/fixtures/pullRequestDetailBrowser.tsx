@@ -16,7 +16,7 @@ import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { pr, prDetail } from './pullRequest';
 import type { Bridge, PullRequestDetailDto, PullRequestDetailRefreshDto } from '../../types';
-import { assert } from '../../fixtures/harness';
+import { assert, settle, until } from '../../fixtures/harness';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { FOCUS_REFRESH_GAP, REOPEN_AFTER_HIDDEN, usePullRequestDetail, type PullRequestDetailSource } from '../usePullRequestDetail';
 
@@ -193,26 +193,19 @@ export async function run(): Promise<string> {
     assert(Number(calls.length) === 14 && calls[13].opened, 'Removing the last reviewer must re-read the full detail');
     await complete(13);
     assert(source?.detail?.reviewers.length === 0, 'The removal must reach the open detail');
-    // A link can have the path from before its repository moved; the answer names the new one.
-    let moved: PullRequestDetailSource | undefined;
-    const Moved = () => {
-      moved = usePullRequestDetail({ repo: 'old-owner/old-repo', number: cached.number });
-      return <div>{moved.detail?.title}</div>;
-    };
-    flushSync(() => root.render(<Moved />));
-    await settle();
-    assert(moved?.detail?.repo === cached.repo, 'A pull request must show under the new name of its repository');
-    flushSync(() => moved?.update(cached.repo, cached.number, current => ({ ...current, title: 'Edited PR' })));
-    assert(String(host.textContent) === 'Edited PR', 'An edit must reach a pull request opened by its old path');
-    flushSync(() => moved?.replace({ ...cached, approvalCount: 1 }));
-    assert(moved?.detail?.approvalCount === 1 && String(host.textContent) === 'Edited PR', 'A write must reach it too, and keep the local edit');
-    const other = { ...cached, id: 8, number: 8, approvalCount: 2 };
-    flushSync(() => moved?.replace(other));
-    assert(Number(moved?.detail?.approvalCount) === 1, 'A write to another pull request must not replace it');
-    bridge.fetchPullRequestDetailByRef = async () => other;
-    flushSync(() => root.render(<Moved key="again" />));
-    await settle();
-    assert(moved?.detail === null, 'An answer for another number is not the pull request asked for');
+
+    // Beside or under it another page of the same pull request reads and changes the one detail.
+    let other: PullRequestDetailSource | undefined;
+    const Other = () => { other = usePullRequestDetail({ repo: cached.repo, number: cached.number }); return null; };
+    const edited = Promise.withResolvers<PullRequestDetailDto>();
+    bridge.refreshAllPullRequestDetailByRef = () => edited.promise;
+    const answered = source?.refresh(); await settle();
+    flushSync(() => root.render(<><Probe active={false} /><Other /></>)); await settle();
+    flushSync(() => other?.update(cached.repo, cached.number, current => ({ ...current, title: 'Edited there' })));
+    edited.resolve(cached); await answered;
+    flushSync(() => root.render(<Probe active />));
+    assert(String(host.textContent) === 'Edited there', 'What was changed on another page of it must be here at once, and a read that left before must not take it back');
+    bridge.refreshAllPullRequestDetailByRef = async () => { manualCalls++; return cached; };
     return 'Cached-first detail, separate CI/discussion cadence, immediate changes, focus re-reads, no overlap, and visibility/backoff guards';
   }
   finally {
@@ -222,6 +215,93 @@ export async function run(): Promise<string> {
     Date.now = originalNow;
     if (hidden) Object.defineProperty(document, 'hidden', hidden);
     else Reflect.deleteProperty(document, 'hidden');
+    Object.assign(window, { bridge: originalBridge });
+  }
+}
+
+/** What stays in memory of a pull request, and what a page shows before and without an answer. */
+export async function runMemory(): Promise<string> {
+  const originalBridge = window.bridge;
+  const calls: string[] = [];
+  let held: ReturnType<typeof Promise.withResolvers<void>> | null = null, fails = false, strays = false;
+  const answer = async (call: string, repo: string, number: number): Promise<PullRequestDetailDto> => {
+    calls.push(`${call} ${number}`);
+    await held?.promise;
+    if (fails) throw new Error(`No answer to ${call}`);
+    if (strays) return cached;
+    // A repository that moved answers under its new name.
+    return { ...cached, id: number, number, repo: repo.startsWith('old-owner/') ? cached.repo : repo, title: `Pull request ${number}` };
+  };
+  const bridge = {
+    fetchPullRequestDetailByRef: (repo, number) => answer('stored', repo, number),
+    refreshPullRequestDetailByRef: async (repo, number) => ({ full: true as const, status: null, detail: await answer('poll', repo, number) }),
+    refreshAllPullRequestDetailByRef: (repo, number) => answer('refresh', repo, number),
+  } satisfies Pick<Bridge, 'fetchPullRequestDetailByRef' | 'refreshPullRequestDetailByRef' | 'refreshAllPullRequestDetailByRef'>;
+  Object.assign(window, { bridge });
+  const { host, root, dispose } = createFixtureRoot();
+  let source: PullRequestDetailSource | undefined;
+  const drawn: string[] = [];
+  function Page({ repo = cached.repo, number }: { repo?: string; number: number }) {
+    source = usePullRequestDetail({ repo, number });
+    drawn.push(source.detail?.title ?? (source.error === null ? 'empty' : source.error));
+    return <div>{drawn.at(-1)}</div>;
+  }
+  const open = (number: number, repo?: string) => { drawn.length = 0; flushSync(() => root.render(<Page number={number} repo={repo} />)); };
+  const said = (text: string) => until(() => host.textContent === text, `Expected ${text}`);
+  try {
+    for (const number of [1, 2, 3, 4, 5]) { open(number); await said(`Pull request ${number}`); await until(() => calls.at(-1) === `poll ${number}`, 'Each is asked for news'); }
+    open(1);
+    assert(drawn[0] === 'Pull request 1' && !drawn.includes('empty') && !drawn.includes('Pull request 5'), `One of the last five is there in the first frame: ${drawn.join()}`);
+    await until(() => calls.slice(-2).join() === 'stored 1,poll 1', 'It counts as opened, and is asked for news');
+    open(6); await said('Pull request 6');
+    open(2);
+    assert(String(drawn[0]) === 'empty', `An older one is read again, and never drawn as the last: ${drawn.join()}`);
+    await said('Pull request 2');
+
+    held = Promise.withResolvers<void>();
+    open(7); open(6);
+    held.resolve(); held = null;
+    await settle(); await settle();
+    open(7);
+    assert(String(drawn[0]) === 'Pull request 7', 'An answer that came after the reader had moved on is there when they return');
+
+    source?.update(cached.repo, 7, current => ({ ...current, title: 'Renamed' }));
+    const { update } = source ?? { update: () => {} };
+    open(6);
+    update(cached.repo, 7, current => ({ ...current, title: 'Renamed later' }));
+    await settle();
+    assert(host.textContent === 'Pull request 6', 'A change to one that was left is not drawn under another');
+    open(7);
+    assert(String(drawn[0]) === 'Renamed later', 'but shows when the reader returns');
+
+    fails = true;
+    calls.length = 0;
+    open(8);
+    await said('No answer to poll');
+    assert(calls.join() === 'stored 8,poll 8' && drawn.slice(0, -1).every(each => each === 'empty') && source?.loading === false, `One that cannot be read says why after both ways to it failed: ${calls.join()} ${drawn.join()}`);
+    assert(await source?.refresh() === 'No answer to refresh', 'A refresh answers with its own reason');
+    open(6); open(8);
+    await until(() => calls.filter(call => call === 'poll 8').length === 2, 'Coming back to it asks again');
+    fails = false;
+    assert(await source?.refresh() === null, 'And with nothing once it works');
+    await said('Pull request 8');
+
+    // A link can have the path from before its repository moved; the answer names the new one.
+    open(9, 'old-owner/old-repo'); await said('Pull request 9');
+    assert(source?.detail?.repo === cached.repo, 'It shows under the new name of its repository');
+    flushSync(() => source?.update(cached.repo, 9, current => ({ ...current, title: 'Edited' })));
+    assert(String(host.textContent) === 'Edited', 'An edit must reach a pull request opened by its old path');
+    flushSync(() => source?.replace({ ...cached, id: 9, number: 9, approvalCount: 1 }));
+    assert(source?.detail?.approvalCount === 1 && String(host.textContent) === 'Edited', 'A write must reach it too, and keep the local edit');
+    flushSync(() => source?.replace({ ...cached, id: 10, number: 10, approvalCount: 2 }));
+    assert(source?.detail?.approvalCount === 1, 'A write to another pull request must not replace it');
+    strays = true;
+    open(11); await until(() => calls.at(-1) === 'poll 11', 'It is read'); await settle();
+    assert(source?.detail === null, 'An answer for another number is not the pull request asked for');
+    return 'The last five pull requests stay in memory for every page of them';
+  }
+  finally {
+    dispose();
     Object.assign(window, { bridge: originalBridge });
   }
 }

@@ -12,11 +12,13 @@
  * limitations under the License.
  */
 
-import { usePullRequestBridge } from './PullRequestWorkspace';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { usePullRequestBridge, usePullRequestRoute } from './PullRequestWorkspace';
+import { useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../githubReference';
 import { LayerCovered } from '../Zoom';
+import { keepDetail, keptDetail } from './keptDetails';
 import { mergePullRequestWriteDetail, type PullDetailUpdater } from './pullDetail';
+import { reviewDraftKey } from './reviewDraftUpdates';
 import { errorMessage } from '../errorMessage';
 import type {
   PullRequestDetailDto,
@@ -102,7 +104,7 @@ interface PullRequestDetailOptions {
   onStatus?: (status: PullRequestStatusRefreshDto) => void;
 }
 
-/** Cached-first detail with independent discussion and pending-CI refresh cadences. */
+/** What memory has of it at once, then the stored detail, with independent discussion and pending-CI refresh cadences. */
 export function usePullRequestDetail(
   target: PullRequestTarget | null,
   { active = true, onDetail, onStatus }: PullRequestDetailOptions = {},
@@ -110,56 +112,53 @@ export function usePullRequestDetail(
   const bridge = usePullRequestBridge();
   // The larger PR can edit the same request while this pane stays mounted underneath it.
   const covered = useContext(LayerCovered);
-  const [detail, setDetail] = useState<PullRequestDetailDto | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // The detail as last applied, so a status merge and a write merge both build on current data
-  // without waiting for a render.
-  const applied = useRef<PullRequestDetailDto | null>(null);
-  // Which pull request `applied` holds, so a detail read for an earlier one is never drawn under
-  // the current one and merely hiding the surface does not throw away what it already showed.
-  const appliedKey = useRef<string | null>(null);
-  // Bumped by every local edit. A response that left before the edit is dropped rather than
-  // allowed to revert it.
-  const mutationVersion = useRef(0);
-  const refreshInFlight = useRef<Promise<unknown> | null>(null);
   const repo = target?.repo ?? null;
   const number = target?.number ?? null;
   const key = pullRequestKey(target);
-  const currentKey = useRef(key);
-  currentKey.current = key;
+  // The same number can be another pull request on another server.
+  const place = reviewDraftKey(usePullRequestRoute(), repo, number);
+  const currentPlace = useRef(place);
+  currentPlace.current = place;
+  const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState<{ place: string; why: string } | null>(null);
+  const [, redraw] = useReducer((times: number) => times + 1, 0);
+  // Memory lets go of a pull request after a while, and a page that shows it does not. It is never drawn under another one.
+  const own = useRef<{ place: string; detail: PullRequestDetailDto } | null>(null);
+  /** The detail as last read or changed, here or on another page of it, so every merge builds on current data without waiting for a render. */
+  const latest = useCallback(() => {
+    const kept = keptDetail(place);
+    if (kept !== null && currentPlace.current === place) own.current = { place, detail: kept.detail };
+    return kept?.detail ?? (own.current?.place === place ? own.current.detail : null);
+  }, [place]);
+  /** The pull request the backend was last told is open here. */
+  const opened = useRef<string | null>(null);
+  const refreshInFlight = useRef<Promise<unknown> | null>(null);
   // Effects read the callbacks through a ref so a caller passing inline arrows cannot restart the
   // poll on every render.
   const listeners = useRef({ onDetail, onStatus });
   listeners.current = { onDetail, onStatus };
 
-  // Matched by the repository asked for: one that moved answers under its new name, but its numbers stay.
-  const apply = useCallback((asked: string, value: PullRequestDetailDto, requestMutationVersion?: number) => {
-    const answered = pullRequestKey({ repo: asked, number: value.number });
-    if (answered !== currentKey.current) return;
-    if (requestMutationVersion !== undefined && requestMutationVersion !== mutationVersion.current) return;
-    applied.current = value;
-    appliedKey.current = answered;
-    setDetail(value);
+  const show = useCallback((value: PullRequestDetailDto, edited = false) => {
+    keepDetail(place, value, edited);
+    redraw();
+  }, [place]);
+  // A response that left before a local edit is dropped rather than allowed to revert it. One that comes after the reader has moved on is there
+  // when they return. The number alone says that it is the one asked for: a repository that moved answers under its new name, and its numbers stay.
+  const edits = useCallback(() => keptDetail(place)?.edits ?? 0, [place]);
+  const apply = useCallback((value: PullRequestDetailDto, editsBefore = edits()) => {
+    if (value.number !== number || editsBefore !== edits()) return;
+    show(value);
+    if (currentPlace.current !== place) return;
+    setFailed(null);
+    setLoading(false);
     listeners.current.onDetail?.(value);
-  }, []);
+  }, [edits, number, place, show]);
 
   useEffect(() => {
-    if (repo === null || number === null || key === null) {
-      applied.current = null;
-      appliedKey.current = null;
-      setDetail(null);
-      return;
-    }
-    // Only a different pull request clears what is on screen. Hiding the surface stops the polling
-    // but keeps the last read, so coming back to the tab does not flash an empty panel.
-    if (appliedKey.current !== key) {
-      applied.current = null;
-      appliedKey.current = null;
-      setDetail(null);
-      setError(null);
-    }
-    if (!active || covered) return;
+    if (repo === null || number === null || !active || covered) return;
+    // Hiding the surface stops the polling but keeps the last read, so coming back to it asks only for news.
+    const again = opened.current === place && latest() !== null;
+    opened.current = place;
     let cancelled = false;
     let refreshTimer: number | undefined;
     let polling = false;
@@ -172,8 +171,8 @@ export function usePullRequestDetail(
     let retryAt = 0;
     let observedActivity: string | undefined;
     let observedReviewers: string | undefined;
-    const known = applied.current !== null;
-    setLoading(!known);
+    setFailed(null);
+    setLoading(latest() === null);
 
     const clearTimer = () => {
       if (refreshTimer !== undefined) window.clearTimeout(refreshTimer);
@@ -190,48 +189,49 @@ export function usePullRequestDetail(
     const poll = async (): Promise<void> => {
       polling = true;
       let request: Promise<PullRequestDetailRefreshDto> | null = null;
-      let opened = false;
+      let opening = false;
       try {
         while (refreshInFlight.current !== null) {
           await refreshInFlight.current.then((): undefined => undefined, (): undefined => undefined);
         }
         if (cancelled || document.hidden) return;
-        opened = refreshOnOpen;
+        opening = refreshOnOpen;
         refreshOnOpen = false;
-        const checksOnly = !opened && !refreshRequested && Date.now() - lastDetailRefresh < DETAIL_REFRESH_INTERVAL;
+        const checksOnly = !opening && !refreshRequested && Date.now() - lastDetailRefresh < DETAIL_REFRESH_INTERVAL;
         if (!checksOnly) {
           refreshRequested = false;
           detailAskedAt = Date.now();
         }
-        const requestMutationVersion = mutationVersion.current;
-        request = bridge.refreshPullRequestDetailByRef(repo, number, checksOnly, opened);
+        const editsBefore = edits();
+        request = bridge.refreshPullRequestDetailByRef(repo, number, checksOnly, opening);
         refreshInFlight.current = request;
         const value = await request;
         if (cancelled) return;
         if (!checksOnly) lastDetailRefresh = Date.now();
+        const current = latest();
         if (value.full) {
-          apply(repo, value.detail, requestMutationVersion);
+          apply(value.detail, editsBefore);
         }
-        else if (applied.current !== null && requestMutationVersion === mutationVersion.current) {
-          const next = mergePullRequestDetailStatus(applied.current, value.status);
-          applied.current = next;
-          setDetail(next);
+        else if (current !== null && editsBefore === edits()) {
+          show(mergePullRequestDetailStatus(current, value.status));
           listeners.current.onStatus?.(value.status);
         }
         retryAt = 0;
-        setError(null);
       }
       catch (failure) {
-        refreshOnOpen ||= opened;
+        refreshOnOpen ||= opening;
         retryAt = Date.now() + pullRequestDetailRefreshDelay(failure);
         // Nobody asked for this poll and the next one retries, so a failure is only worth showing
         // when there is no detail on screen. A refresh the reader asks for still answers with it.
-        if (!cancelled && applied.current === null) setError(errorMessage(failure));
+        if (!cancelled && latest() === null) {
+          setFailed({ place, why: errorMessage(failure) });
+          setLoading(false);
+        }
       }
       finally {
         if (refreshInFlight.current === request) refreshInFlight.current = null;
         polling = false;
-        schedule(refreshRequested ? 0 : applied.current?.ciStatus === 'PENDING' ? CHECK_REFRESH_INTERVAL : DETAIL_REFRESH_INTERVAL);
+        schedule(refreshRequested ? 0 : latest()?.ciStatus === 'PENDING' ? CHECK_REFRESH_INTERVAL : DETAIL_REFRESH_INTERVAL);
       }
     };
 
@@ -255,7 +255,7 @@ export function usePullRequestDetail(
       schedule(0);
     };
     const changed = (event: Event) => {
-      const current = applied.current;
+      const current = latest();
       if (current === null) return;
       const row = (event as CustomEvent<PullRequestDto[] | undefined>).detail?.find(value => value.id === current.id);
       if (row === undefined) return;
@@ -289,15 +289,15 @@ export function usePullRequestDetail(
     window.addEventListener(ZOOM_REFERENCE, reopened);
 
     // Backend group freshness makes the initial conditional refresh cheap when the cache is current.
-    const initialMutationVersion = mutationVersion.current;
-    (known
+    (again
       ? Promise.resolve()
       : bridge.fetchPullRequestDetailByRef(repo, number)
-        .then(value => { if (!cancelled) apply(repo, value, initialMutationVersion); })
-        .catch(failure => { if (!cancelled) setError(errorMessage(failure)); }))
+        // What memory shows stays until the poll below brings the news. This read then only told the backend that it was opened.
+        .then(value => { if (latest() === null) apply(value); })
+        // The poll below asks once more at once, and says why when that fails too.
+        .catch(() => {}))
       .finally(() => {
         if (cancelled) return;
-        setLoading(false);
         ready = true;
         schedule(0);
       });
@@ -310,57 +310,50 @@ export function usePullRequestDetail(
       window.removeEventListener(ZOOM_REFERENCE, reopened);
       clearTimer();
     };
-  }, [active, apply, bridge, covered, key, number, repo]);
+  }, [active, apply, bridge, covered, edits, key, latest, number, place, repo, show]);
 
   const refresh = useCallback(async (): Promise<string | null> => {
-    if (repo === null || number === null || key !== currentKey.current) return null;
+    if (repo === null || number === null || place !== currentPlace.current) return null;
     while (refreshInFlight.current !== null) {
       await refreshInFlight.current.then((): undefined => undefined, (): undefined => undefined);
     }
-    if (key !== currentKey.current) return null;
+    if (place !== currentPlace.current) return null;
     setLoading(true);
-    const requestMutationVersion = mutationVersion.current;
+    const editsBefore = edits();
     const request = bridge.refreshAllPullRequestDetailByRef(repo, number);
     refreshInFlight.current = request;
     try {
-      apply(repo, await request, requestMutationVersion);
-      if (key === currentKey.current) setError(null);
+      apply(await request, editsBefore);
       return null;
     }
     catch (failure) {
       const why = errorMessage(failure);
-      if (key === currentKey.current && applied.current === null) setError(why);
+      setFailed({ place, why });
       return why;
     }
     finally {
       if (refreshInFlight.current === request) refreshInFlight.current = null;
-      if (key === currentKey.current) setLoading(false);
+      if (place === currentPlace.current) setLoading(false);
     }
-  }, [apply, bridge, key, number, repo]);
+  }, [apply, bridge, edits, number, place, repo]);
 
   const update = useCallback<PullDetailUpdater>((updatedRepo, updatedNumber, change) => {
-    const current = applied.current;
+    const current = latest();
     if (current === null
-      || appliedKey.current !== currentKey.current
       || current.repo.toLowerCase() !== updatedRepo.toLowerCase()
       || current.number !== updatedNumber) return;
-    const next = change(current);
-    mutationVersion.current += 1;
-    applied.current = next;
-    setDetail(next);
-  }, []);
+    show(change(current), true);
+  }, [latest, show]);
 
   // A write returns the pull request as the provider now has it, which does not carry the reactions,
   // label edits and thread resolutions this session applied locally. Merging keeps them.
   const replace = useCallback((value: PullRequestDetailDto) => {
-    const current = appliedKey.current === currentKey.current ? applied.current : null;
+    const current = latest();
     // The row's id stays when its repository moves.
-    if (current === null ? pullRequestKey(value) !== currentKey.current : current.id !== value.id) return;
-    const next = current === null ? value : mergePullRequestWriteDetail(current, value);
-    mutationVersion.current += 1;
-    applied.current = next;
-    setDetail(next);
-  }, []);
+    if (current === null ? pullRequestKey(value) !== key : current.id !== value.id) return;
+    show(current === null ? value : mergePullRequestWriteDetail(current, value), true);
+  }, [key, latest, show]);
 
-  return { detail: appliedKey.current !== key ? null : detail, loading, error, refresh, update, replace };
+  const detail = latest();
+  return { detail, loading, error: detail === null && failed?.place === place ? failed.why : null, refresh, update, replace };
 }
