@@ -2124,12 +2124,17 @@ export async function runAskBarRoom(): Promise<string> {
     const end = Math.max(...[...bar().querySelectorAll('button')].filter(button => button.checkVisibility()).map(button => button.getBoundingClientRect().right));
     return `${getComputedStyle(bar()).paddingRight} ${ask.width} ${Math.round(ask.left - end)}`;
   };
+  // It closes to its mark with a spring, which passes that width before it rests there.
+  const rests = async (message: string) => {
+    await until(() => meeting().startsWith('56px 32 '), message).catch(() => assert(false, `${message}: ${meeting()}`));
+    await arrived(fixtureElement('.ask-bar', shell));
+  };
   try {
     // A 1040px page leaves the list 400px and the pane 640px; a 1400px page leaves the pane 1000px.
     content.style.width = '1040px';
     flushSync(() => root.render(<PullsScreen />));
     await until(() => content.querySelector('.work-head__number') !== null, 'The pull request opens in the details pane');
-    await until(() => meeting().startsWith('56px 32 '), 'A 640px pane has the bar rest as its mark').catch(() => assert(false, `A 640px pane has the bar rest as its mark: ${meeting()}`));
+    await rests('A 640px pane has the bar rest as its mark');
     assert(Number(meeting().split(' ')[2]) >= 12, `The pane's buttons end before the mark: ${meeting()}`);
     content.style.width = '1400px';
     await settle();
@@ -2166,8 +2171,7 @@ export async function runAskBarRoom(): Promise<string> {
       await until(() => content.querySelector('.work-head__number') !== null, 'The pull request opens in the details pane');
       const submit = () => [...content.querySelectorAll<HTMLButtonElement>('.work-head__tools button')].find(button => button.ariaLabel?.startsWith('Submit review'));
       await until(() => content.querySelector('.pull-details [data-status="running"]') !== null && submit() !== undefined, 'The details show the run, and the header ends in Submit review');
-      await until(() => meeting().startsWith('56px 32 '), 'A busy pane has the bar rest as its mark')
-        .catch(() => assert(false, `A busy pane has the bar rest as its mark: ${meeting()}`));
+      await rests('A busy pane has the bar rest as its mark');
       assert(Number(meeting().split(' ')[2]) >= 12, `The crowded pane's buttons end before the mark: ${meeting()}`);
       submit()?.click();
       await until(() => content.querySelector('[aria-label="Close review dialog"]') !== null, 'Submit review opens the review sheet');
