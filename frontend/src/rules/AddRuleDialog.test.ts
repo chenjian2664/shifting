@@ -14,17 +14,17 @@
 import { describe, expect, it } from 'vitest';
 import { defaultName, instructionName, ruleLines, ruleText } from './AddRuleDialog';
 
-const FORM = { name: '', event: 'REVIEW_REQUESTED' as const, job: 'REVIEW' as const, repositories: '', paths: '', labels: '', how: '' };
+const FORM = { name: '', event: 'REVIEW_REQUESTED' as const, repositories: '', paths: '', labels: '', how: '' };
 
 describe('Add a rule', () => {
   it('writes the form as a rule file, with a name and instructions when they are left blank', () => {
     expect(ruleText(FORM)).toBe(['---', 'name: Review it when a review is requested from you', 'when: review-requested', 'does: review', 'agrees-when: reviewed', '---',
       'Review it for correctness first, then tests and naming.'].join('\n'));
-    expect(defaultName({ event: 'PULL_REQUEST_BEHIND', job: 'REBASE' })).toBe('Rebase the branch when your pull request falls behind its base');
+    expect(defaultName({ event: 'PULL_REQUEST_READY' })).toBe('Merge it when your pull request is approved and checks pass');
   });
 
   it('lists each filter once, and leaves out folders for an event without a pull request', () => {
-    const text = ruleText({ ...FORM, name: ' Mine ', event: 'ISSUE_ASSIGNED', job: 'TASK', repositories: 'acme/api, acme/api,, acme/web', paths: 'src/**', labels: 'bug',
+    const text = ruleText({ ...FORM, name: ' Mine ', event: 'ISSUE_ASSIGNED', repositories: 'acme/api, acme/api,, acme/web', paths: 'src/**', labels: 'bug',
       how: ' Write a failing test first. ' });
     expect(text).toBe(['---', 'name: Mine', 'when: issue-assigned', 'repositories: [acme/api, acme/web]', 'labels: [bug]', 'does: task', 'agrees-when: started-task', '---',
       'Write a failing test first.'].join('\n'));
@@ -32,13 +32,13 @@ describe('Add a rule', () => {
   });
 
   it('writes a check of a task called ready, with the instructions the task is sent back with', () => {
-    expect(ruleText({ ...FORM, event: 'TASK_READY', job: 'CHECK', paths: 'src/**' })).toBe(['---', 'name: Check it against your rules when a task says its work is ready',
+    expect(ruleText({ ...FORM, event: 'TASK_READY', paths: 'src/**' })).toBe(['---', 'name: Check it against your rules when a task says its work is ready',
       'when: task-ready', 'does: check', 'agrees-when: asked-for-changes', '---',
       'Fix what makes each rule fail, then finish. If a rule does not fit this work, say why instead of changing it.'].join('\n'));
   });
 
   it('writes answers to reviewers, which the user sends', () => {
-    expect(ruleText({ ...FORM, event: 'REVIEWER_COMMENTED', job: 'ANSWER', repositories: 'acme/api' })).toBe(['---', 'name: Prepare the answers when a reviewer comments on your pull request',
+    expect(ruleText({ ...FORM, event: 'REVIEWER_COMMENTED', repositories: 'acme/api' })).toBe(['---', 'name: Prepare the answers when a reviewer comments on your pull request',
       'when: reviewer-commented', 'repositories: [acme/api]', 'does: answer', 'agrees-when: sent-answers', '---', 'Make the change each comment asks for, and nothing else.'].join('\n'));
   });
 

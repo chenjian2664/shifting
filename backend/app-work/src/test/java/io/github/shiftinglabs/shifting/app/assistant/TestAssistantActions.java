@@ -100,7 +100,6 @@ import io.github.shiftinglabs.shifting.core.domain.AssistantDraft;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt.Operation;
-import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.AssistantTarget;
 import io.github.shiftinglabs.shifting.core.domain.AssistantTaskDraft;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
@@ -1025,7 +1024,7 @@ class TestAssistantActions
     {
         AppNotice question = new AppNotice("question:1", AppNotice.Kind.QUESTION, TaskId.random().toString(), "ws1", Optional.empty(), Optional.empty(), "Raise the limit",
                 Optional.of("owner/repository#12"), Optional.empty(), Optional.empty(), Optional.empty(), "The ticket names two limits. Which one?", "owner/repository", "codex",
-                Optional.empty(), Instant.EPOCH, Optional.empty(), Optional.empty(), AssistantReport.Delivery.PASSIVE, "", Optional.empty(), Optional.empty());
+                Optional.empty(), Instant.EPOCH, Optional.empty());
         when(notices.current()).thenReturn(ImmutableList.of(question));
         AssistantItem asked = message("what does it want?", ImmutableList.of("question:1"));
         AssistantContext context = context(asked, ImmutableMap.of(), mock(AssistantReader.class));

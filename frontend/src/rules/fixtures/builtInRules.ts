@@ -1,0 +1,45 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import type { AppNotice } from '../../notices/contracts';
+import type { AgentRuleAction, AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleEvent } from '../../types';
+
+/** What a rule's text says, where nothing but its job matters. */
+export const ruleOf = (name: string, event: AgentRuleEvent, action: AgentRuleAction, agreement: AgentRuleAgreement, fields: Partial<AgentRuleDefinitionDto> = {}): AgentRuleDefinitionDto => ({
+  name, event, repositories: [], paths: [], labels: [], authors: [], hosts: [], operations: [], ownedLines: false, action, agreement, withinDays: 3, body: 'Do it well.', ...fields,
+});
+
+/** A rule Shifting ships as the backend lists it: it only watches, and nothing was counted yet. */
+const shipped = (id: string, rule: AgentRuleDefinitionDto): AgentRuleDto => ({
+  id, version: 1, text: `---\nname: ${rule.name}\n---\n${rule.body}`, mode: 'OBSERVE', removed: false, saidNo: false, recordSince: '2026-11-03T08:00:00Z', since: '2026-11-03T08:00:00Z', rule,
+  builtIn: true, able: true, inRow: 0, needed: rule.action === 'REVIEW' ? 10 : 5, lately: 0,
+});
+
+/** The rules Shifting ships, by their job. */
+export const BUILT_IN = {
+  answer: shipped('builtin-answer-reviewers', ruleOf('Answer your reviewers', 'REVIEWER_COMMENTED', 'ANSWER', 'SENT_ANSWERS')),
+  fix: shipped('builtin-hand-off-chores', ruleOf('Fix failing checks and conflicts', 'CHORE_WAITING', 'FIX', 'UPDATED_BRANCH')),
+  rerun: shipped('builtin-rerun-checks', ruleOf('Rerun checks that failed by chance', 'CHECKS_FAILED', 'RERUN', 'RERAN_CHECKS')),
+  merge: shipped('builtin-merge-when-ready', ruleOf('Merge approved pull requests', 'PULL_REQUEST_READY', 'MERGE', 'MERGED')),
+  review: shipped('builtin-prepare-reviews', ruleOf('Prepare reviews', 'REVIEW_REQUESTED', 'REVIEW', 'REVIEWED')),
+  check: shipped('builtin-check-tasks', ruleOf('Send back work that breaks your rules', 'TASK_READY', 'CHECK', 'ASKED_FOR_CHANGES')),
+  issues: shipped('builtin-assigned-issues', ruleOf('Start on issues assigned to you', 'ISSUE_ASSIGNED', 'TASK', 'STARTED_TASK', { withinDays: 7 })),
+};
+
+/** What Shifting asks once the user did a rule's job by hand `times` in a row, the newest of them last on Nov 4. */
+export const ruleNotice = (rule: AgentRuleDto, times: number): AppNotice => ({ delivery: 'PASSIVE', deliveryReason: 'You can answer this at any time.', report: null,
+  id: `rule:${rule.id}:1793001600000`, kind: 'QUESTION', taskId: `rule:${rule.id}`, workspaceId: 'rules', turnId: null, reviewId: null,
+  title: rule.rule.name, pullRequest: null, pullRequestTitle: null, changes: null,
+  message: `You did this yourself ${times} times in a row. Do it for you from now on?`, repository: 'Rules', laneId: 'rules', occurredAt: '2026-11-04T09:00:00Z',
+  ruleAsk: { rule: { ...rule, inRow: times }, step: 'TURN_ON', cases: Array.from({ length: times }, (_, at) => ({ subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}`,
+    occurredAt: new Date(Date.parse('2026-11-04T09:00:00Z') - at * 3_600_000).toISOString(), verdict: 'AGREED', suggestion: false, authorization: null, outcome: null, skipped: null })) } });

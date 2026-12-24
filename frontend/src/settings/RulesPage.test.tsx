@@ -12,31 +12,12 @@
  * limitations under the License.
  */
 import { describe, expect, it } from 'vitest';
-import type { AgentRuleDto } from '../types';
-import { decisionCounts, decisionLevels, ruleLevels } from './RulesPage';
+import { decisionCounts, decisionLevels } from './RulesPage';
 
 describe('Decide for me on the Rules page', () => {
   it('offers each kind of decision only the levels it can reach', () => {
     expect(decisionLevels('ACT').map(level => level.label)).toEqual(['Watch', 'Suggest', 'Act']);
     expect(decisionLevels('SUGGEST').map(level => level.label)).toEqual(['Watch', 'Suggest']);
-  });
-
-  it('offers a check of tasks called ready only Watch and Act, as a chore hand-off is', () => {
-    const check: AgentRuleDto = {
-      id: 'builtin-check-tasks', version: 1, text: '', mode: 'OBSERVE', paused: false, recordSince: '2026-12-07T08:00:00Z', runs: 0, agreed: 0, edited: 0, disagreed: 0,
-      builtIn: true, suggestable: false, answeredSince: 0, rule: { name: 'Check finished tasks', event: 'TASK_READY', repositories: [], paths: [], labels: [], authors: [],
-        hosts: [], operations: [], ownedLines: false, action: 'CHECK', agreement: 'ASKED_FOR_CHANGES', withinDays: 2, body: 'Fix what makes each rule fail, then finish.' },
-    };
-    expect(ruleLevels(check).map(level => level.label)).toEqual(['Off', 'Watch', 'Act']);
-  });
-
-  it('offers answers to reviewers Suggest at once, and never Act, since the user sends every one of them', () => {
-    const answers: AgentRuleDto = {
-      id: 'builtin-answer-reviewers', version: 1, text: '', mode: 'OBSERVE', paused: false, recordSince: '2026-12-24T08:00:00Z', runs: 0, agreed: 0, edited: 0, disagreed: 0,
-      builtIn: true, suggestable: true, answeredSince: 0, rule: { name: 'Answer reviewers', event: 'REVIEWER_COMMENTED', repositories: [], paths: [], labels: [], authors: [],
-        hosts: [], operations: [], ownedLines: false, action: 'ANSWER', agreement: 'SENT_ANSWERS', withinDays: 3, body: 'Make the change each comment asks for.' },
-    };
-    expect(ruleLevels(answers).map(level => [level.label, level.disabled === true])).toEqual([['Off', false], ['Watch', false], ['Suggest', false]]);
   });
 
   it('counts what happened for a kind, with the sentence on hover, and hides what did not', () => {

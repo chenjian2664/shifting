@@ -1,0 +1,27 @@
+/*
+ * What Shifting asks about a rule (rules/RuleQuestion.tsx): a box without the amber of what waits on the user, since nothing does. All of it
+ * lines up with the question's words.
+ */
+.rule-ask { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); padding: var(--card-pad-y) var(--space-4) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-xl);
+  background: var(--card); color: var(--foreground); font-size: var(--ui-font-size); }
+.rule-ask__question { display: flex; align-items: flex-start; gap: var(--space-2-5); margin: 0; line-height: 22px; overflow-wrap: anywhere; text-wrap: pretty; }
+.rule-ask__question > svg { flex: none; margin-top: 3px; color: var(--muted-foreground); }
+.rule-ask > :is(.home-levels, .rule-ask__cases) { margin-left: 26px; }
+.rule-ask__did { display: inline-flex; min-height: 24px; align-self: flex-start; align-items: center; gap: var(--space-1-5); margin: 0 0 0 calc(26px - var(--space-1-5)); padding: 0 var(--space-1-5);
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; font-size: 13px; line-height: 20px; text-align: left; cursor: pointer; }
+.rule-ask__did:hover { background: var(--fill); }
+.rule-ask__did > svg { flex: none; color: var(--muted-foreground); }
+.rule-ask__cases { padding: var(--space-1) 0; border-radius: var(--radius-md); background: var(--fill); font-size: 13px; line-height: 20px; list-style: none; }
+.rule-ask__cases { margin-top: 0; margin-bottom: 0; }
+.rule-ask__cases > li { display: flex; min-width: 0; min-height: 28px; align-items: center; gap: var(--space-2-5); padding: 0 var(--space-2); }
+.rule-ask__cases > li > svg { flex: none; color: var(--muted-foreground); }
+.rule-ask__cases > li > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-ask__cases :is(small, time, button) { color: var(--muted-foreground); font-size: inherit; }
+.rule-ask__cases time { flex: none; }
+.rule-ask__cases button { padding: 0 0 0 24px; border: 0; background: none; font: inherit; cursor: pointer; }
+.rule-ask__cases button:hover { color: var(--foreground); }
+.rule-ask > .assistant-actions { margin: var(--space-1) 0 0; }
+:is(.rule-ask__did, .rule-ask__cases button):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+
+/* On Home, a card of its own at the end of what waits: the rule's name, then its question. */
+.rule-card { display: flex; flex-direction: column; gap: var(--space-3); }

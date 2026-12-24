@@ -62,8 +62,7 @@ function mount(): HTMLElement {
   const { host, root } = createFixtureRoot('main');
   const nothing = async () => undefined;
   flushSync(() => root.render(<div className="setw-scroll" style={{ height: '100vh', boxSizing: 'border-box' }}>
-    <RulesPage rules={[]} skills={SKILLS} workspaces={WORKSPACES} busy={false} error={null} onCheck={async () => { throw new Error('Not in this story'); }}
-      onRecord={async () => []} onSave={nothing} onActivate={nothing} onLevel={() => undefined} onRemove={() => undefined} onSkillSave={nothing}
+    <RulesPage rules={[]} skills={SKILLS} workspaces={WORKSPACES} busy={false} error={null} onRules={nothing} onSkillSave={nothing}
       onSkillToggle={() => undefined} onSkillRemove={() => undefined} onAdded={() => undefined} />
   </div>));
   return host;

@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.notices;
 
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
@@ -29,6 +30,7 @@ import java.util.Optional;
  * @param branch the reviewed pull request's head, or the development task's own branch
  * @param workItemId the Epic work a {@link Kind#NEXT_WORK} notice suggests starting next
  * @param expiresAt when the agent stops waiting for a pending approval or question card
+ * @param ruleAsk what a question about a rule asks, which its card words
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record AppNotice(
@@ -53,7 +55,8 @@ public record AppNotice(
         AssistantReport.Delivery delivery,
         String deliveryReason,
         Optional<AssistantReport> report,
-        Optional<Check> check)
+        Optional<Check> check,
+        Optional<RuleAsk> ruleAsk)
 {
     private static final String OUTSIDE = "account-0-";
 
@@ -62,7 +65,8 @@ public record AppNotice(
             String repository, String laneId, Optional<String> workItemId, Instant occurredAt, Optional<Instant> expiresAt, Optional<RuleRun> ruleRun)
     {
         this(id, kind, taskId, workspaceId, turnId, reviewId, title, pullRequest, pullRequestTitle, branch, changes, message, repository, laneId, workItemId,
-                occurredAt, expiresAt, ruleRun, AssistantReport.deliveryFor(state(kind)), AssistantReport.reasonFor(state(kind)), Optional.empty(), Optional.empty());
+                occurredAt, expiresAt, ruleRun, AssistantReport.deliveryFor(state(kind)), AssistantReport.reasonFor(state(kind)), Optional.empty(), Optional.empty(),
+                Optional.empty());
     }
 
     public AppNotice(String id, Kind kind, String taskId, String workspaceId, Optional<String> turnId, Optional<String> reviewId, String title,
@@ -113,6 +117,11 @@ public record AppNotice(
     public AppNotice standingOn(Check value)
     {
         return toBuilder().check(Optional.of(value)).build();
+    }
+
+    AppNotice asking(RuleAsk value)
+    {
+        return toBuilder().ruleAsk(Optional.of(value)).build();
     }
 
     public static AssistantReport.State state(Kind kind)

@@ -195,14 +195,13 @@ class TestAssistantRules
         assertThat(history.merged()).containsExactly(new AssistantRules.Merged("acme/warehouse#5", "Change 5", ImmutableList.of("backport-1.2"), days(4),
                 ImmutableList.of("acme/warehouse release-1.2")));
         assertThat(history.rules()).containsExactly(new AssistantRules.Saved("Review pull requests that touch storage", "review-requested", "review",
-                ImmutableList.of("acme/warehouse"), ImmutableList.of("src/storage/**"), ImmutableList.of(), ImmutableList.of(), "observe", false),
-                builtIn("Prepare reviews", "review-requested", "review"),
+                ImmutableList.of("acme/warehouse"), ImmutableList.of("src/storage/**"), ImmutableList.of(), ImmutableList.of(), false, false),
                 // The one that works from the start.
-                new AssistantRules.Saved("Answer reviewers", "reviewer-commented", "answer", ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
-                        ImmutableList.of(), "suggest", false),
-                builtIn("Start on assigned issues", "issue-assigned", "task"),
-                builtIn("Merge when ready", "pull-request-ready", "merge"), builtIn("Rerun failed checks", "checks-failed", "rerun"),
-                builtIn("Hand off chores", "chore-waiting", "fix"), builtIn("Check finished tasks", "task-ready", "check"));
+                new AssistantRules.Saved("Answer your reviewers", "reviewer-commented", "answer", ImmutableList.of(), ImmutableList.of(), ImmutableList.of(),
+                        ImmutableList.of(), true, false),
+                builtIn("Fix failing checks and conflicts", "chore-waiting", "fix"), builtIn("Rerun checks that failed by chance", "checks-failed", "rerun"),
+                builtIn("Merge approved pull requests", "pull-request-ready", "merge"), builtIn("Prepare reviews", "review-requested", "review"),
+                builtIn("Send back work that breaks your rules", "task-ready", "check"), builtIn("Start on issues assigned to you", "issue-assigned", "task"));
 
         JsonNode read = mapper.readTree(assistantRules.tool(message(), shown::add).call("{\"op\":\"history\"}"));
         assertThat(read.path("reviews").get(0).path("folders").get(0).asText()).isEqualTo("src/storage/");
@@ -213,7 +212,7 @@ class TestAssistantRules
     /** A rule Shifting ships, which the history lists beside the user's own so no offer repeats it. */
     private static AssistantRules.Saved builtIn(String name, String event, String action)
     {
-        return new AssistantRules.Saved(name, event, action, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), "observe", false);
+        return new AssistantRules.Saved(name, event, action, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), false, false);
     }
 
     private static String rule(String name, String when, String does, String agrees, String extra)

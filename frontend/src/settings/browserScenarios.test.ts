@@ -29,9 +29,23 @@ testBrowserScenarios([
     },
   },
   {
-    name: 'lists the built-in rules, adds rules from the form, pastes, checks, saves, pauses, edits, activates and removes rules, keeps pull request rules, and shows records, through the Settings controls in Chromium',
-    expected: 13, timeout: 30_000,
-    fixture: { prefix: 'shifting-rules-', entry: 'src/settings/fixtures/rulesBrowser.tsx', global: 'RulesTests' },
+    name: 'turns rules on and off, removes and brings them back, counts what it watches, adds, pastes, checks and edits rules, keeps pull request rules, and shows records, through the Settings controls in Chromium',
+    expected: 16, timeout: 30_000,
+    fixture: { prefix: 'shifting-rules-', entry: 'src/settings/fixtures/rulesBrowser.tsx', global: 'RulesTests', styles: true, width: 1040, height: 1500,
+      // With a folder, the page is also written there as the user finds it, in light and dark.
+      body: `
+        const results = await window.webContents.executeJavaScript('RulesTests.run()');
+        const folder = process.env.SHIFTING_RULES_SCREENSHOTS;
+        if (folder) {
+          const { writeFileSync } = require('node:fs');
+          for (const [theme, opened] of [['light', false], ['dark', false], ['light', true]]) {
+            nativeTheme.themeSource = theme;
+            await window.webContents.executeJavaScript('RulesTests.showPreview(' + opened + ')');
+            writeFileSync(folder + '/rules-' + theme + (opened ? '-open' : '') + '.png', (await window.webContents.capturePage()).toPNG());
+          }
+        }
+      `,
+    },
   },
   {
     name: 'keeps workspace settings loaded when the picker is used in Chromium',

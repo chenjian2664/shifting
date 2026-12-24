@@ -74,7 +74,7 @@ import static java.util.stream.Collectors.joining;
 /**
  * The {@code assistant_rules} tool, which a conversation carries once the user asks it for rules with {@code @rules}. It reads the user's
  * own work of the last 30 days from what Shifting stored, with the rules they saved, and offers a rule file, checked as Check rule
- * checks it, as a card in the conversation. Only the user's click saves the rule, which then starts in Observe.
+ * checks it, as a card in the conversation. Only the user's click saves the rule, which then watches until they turn it on.
  */
 @Component
 class AssistantRules
@@ -100,7 +100,7 @@ class AssistantRules
     private static final Map<String, Set<String>> FIELDS = ImmutableMap.of(
             "history", ImmutableSet.of("op"),
             "offer", ImmutableSet.of("op", "rule", "why"));
-    // Merging and allowing permissions are powers a rule gets when the user activates it, not work to suggest from history.
+    // Merging and allowing permissions are powers a rule gets when the user turns it on, not work to suggest from history.
     private static final Set<RuleDefinition.Action> POWERS = ImmutableSet.of(RuleDefinition.Action.MERGE, RuleDefinition.Action.ALLOW);
 
     /** What an {@code @rules} message asks of the assistant, with each event's choices read from the parser's own so they cannot drift. */
@@ -110,13 +110,13 @@ class AssistantRules
             work that backs it. When they say what makes a pull request good, offer those rules with assistant_show standards instead.
             Otherwise find rules in their own recent work:
             1. Read assistant_rules op history: their last 30 days of reviews, tasks they started, merged pull requests with their backports,
-               and the rules they saved.
-            2. Find work they repeat that a rule could take over and no saved rule covers.
+               and the rules there are, with which are on and which they removed.
+            2. Find work they repeat that a rule could take over and none of those covers. What a removed rule did they want to do themselves.
             3. Offer each, at most %d, with assistant_rules op offer: the rule file, and in "why" one line of the data behind it, such as
                "You reviewed 9 of the 11 pull requests that touched src/storage". When the offer says what is wrong, fix the file and offer it again.
             4. Then say in a few lines what you offered, or that nothing repeats enough yet, and name ideas that need an event Shifting does
                not watch.
-            Offering saves nothing: the user saves a rule from its card, and a saved rule starts at Watch, where it only records what it would have done.
+            Offering saves nothing: the user saves a rule from its card, and a saved rule only watches what they do by hand until they turn it on.
             A rule file is a header between two lines of three dashes, then the rule's instructions in plain words:
             ---
             name: Review pull requests that touch storage
@@ -276,7 +276,7 @@ class AssistantRules
                 .collect(toImmutableList());
         List<Saved> saved = rules.list().stream()
                 .map(view -> new Saved(view.rule().name(), view.rule().event().key(), view.rule().action().key(), view.rule().repositories(), view.rule().paths(),
-                        view.rule().labels(), view.rule().authors(), view.mode().name().toLowerCase(Locale.ROOT), view.paused()))
+                        view.rule().labels(), view.rule().authors(), view.on(), view.removed()))
                 .collect(toImmutableList());
         return new History(since, counts, reviews, started, merged, saved);
     }
@@ -397,7 +397,7 @@ class AssistantRules
     /** One of the user's merged pull requests, and the repositories and branches it was backported to. */
     record Merged(String pullRequest, String title, List<String> labels, Instant at, List<String> backportedTo) {}
 
-    /** A saved rule, so an offer does not repeat it. */
-    record Saved(String name, String when, String does, List<String> repositories, List<String> paths, List<String> labels, List<String> authors, String mode,
-            boolean paused) {}
+    /** A rule there is, so an offer does not repeat it. */
+    record Saved(String name, String when, String does, List<String> repositories, List<String> paths, List<String> labels, List<String> authors, boolean on,
+            boolean removed) {}
 }

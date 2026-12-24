@@ -1979,7 +1979,6 @@ export type AgentSkillDto = AgentSkillInput & {
 export type AgentRuleEvent = 'REVIEW_REQUESTED' | 'PULL_REQUEST_UPDATED' | 'ISSUE_ASSIGNED' | 'PULL_REQUEST_BEHIND' | 'PULL_REQUEST_MERGED' | 'PERMISSION_REQUESTED' | 'PULL_REQUEST_READY'
   | 'CHORE_WAITING' | 'CHECKS_FAILED' | 'TASK_READY' | 'REVIEWER_COMMENTED';
 export type AgentRuleAction = 'REVIEW' | 'TASK' | 'REBASE' | 'BACKPORT' | 'ALLOW' | 'MERGE' | 'FIX' | 'CHECK' | 'RERUN' | 'ANSWER';
-export type AgentRuleLevel = 'OFF' | 'WATCH' | 'SUGGEST';
 export type AgentRuleAgreement = 'REVIEWED' | 'STARTED_TASK' | 'UPDATED_BRANCH' | 'OPENED_BACKPORT' | 'ALLOWED' | 'MERGED' | 'ASKED_FOR_CHANGES'
   | 'RERAN_CHECKS' | 'SENT_ANSWERS';
 export type AgentRuleMode = 'OBSERVE' | 'SUGGEST' | 'AUTO';
@@ -2001,26 +2000,30 @@ export type AgentRuleDefinitionDto = {
   body: string;
 };
 
-/** A saved rule and its current revision. Only explicit activation authorizes automatic actions. */
+/** A saved rule and how it stands. It only watches (`OBSERVE`) until the user turns it on; then it prepares work (`SUGGEST`) or does all of it (`AUTO`). */
 export type AgentRuleDto = {
   id: string;
   version: number;
   text: string;
   mode: AgentRuleMode;
-  paused: boolean;
+  /** Off the list: neither counted nor asked about, until the user brings it back. */
+  removed: boolean;
+  /** It is off the list because the user said Not now twice. */
+  saidNo: boolean;
   recordSince: string;
+  /** When the user last decided about it, or else when it was first there; what they do by hand counts from there. */
+  since: string;
   rule: AgentRuleDefinitionDto;
-  runs: number;
-  agreed: number;
-  /** Suggestions the user kept only after changing them. */
-  edited: number;
-  disagreed: number;
-  /** Shifting ships it: its text is fixed, and it can be paused but not removed. */
+  /** Shifting ships it, so its text is fixed. */
   builtIn: boolean;
-  /** The user may pick Suggest: the rule can suggest at all and, while it watches, its record earned it. */
-  suggestable: boolean;
-  /** Runs answered since it last moved down or was kept watching, which count toward Suggest. */
-  answeredSince: number;
+  /** Shifting can do its job, so it can be turned on. */
+  able: boolean;
+  /** How often in a row the user did its job by hand since. */
+  inRow: number;
+  /** How often in a row it takes before Shifting asks. */
+  needed: number;
+  /** How often it did its job in the last seven days. */
+  lately: number;
 };
 
 export type AgentRuleVerdict = 'PENDING' | 'AGREED' | 'EDITED' | 'DISAGREED';
@@ -2043,6 +2046,9 @@ export type AgentRuleRunDto = {
   authorization: RuleAuthorization | null;
   outcome: string | null;
 };
+
+/** What Shifting asks about a rule: whether to turn it on, with the times the user did its job by hand, newest first. */
+export type AgentRuleAskDto = { rule: AgentRuleDto; step: 'TURN_ON'; cases: AgentRuleRunDto[] };
 
 
 export type AppThemeDto = 'SYSTEM' | 'LIGHT' | 'DARK';
@@ -2809,8 +2815,8 @@ export type AssistantDidDto = {
   /** The pull request or issue as owner/repo#number, a ticket's key, or a task's repository. */
   key: string;
   /** What it did and, once known, what came of it. */
-  why: string; steps: { at: string; text: string }[]; at: string; target: AgendaTargetDto | null; rule: string; level: 'Suggest' | 'Act';
-  /** The rule's id while it still acts without asking, which the user can take back. */
+  why: string; steps: { at: string; text: string }[]; at: string; target: AgendaTargetDto | null; rule: string;
+  /** The rule's id while it is still on, which the user can turn off. */
   acts: string | null;
   decided: boolean; wrong: boolean;
   /** For a card Decide for me answered, how long the user takes to answer that kind themselves: the wait it removed. */
@@ -3613,15 +3619,17 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   checkAgentRule: (text: string) => Promise<AgentRuleDefinitionDto>;
   addAgentRule: (text: string) => Promise<AgentRuleDto[]>;
   updateAgentRule: (id: string, text: string) => Promise<AgentRuleDto[]>;
-  /** Off, Watch or Suggest as the user picked it on the Rules page; Act is `activateAgentRule`. */
-  setAgentRuleLevel: (id: string, level: AgentRuleLevel) => Promise<AgentRuleDto[]>;
+  /** Has a rule do its job from now on, as the version the user looked at says it. */
+  turnOnAgentRule: (id: string, version: number) => Promise<AgentRuleDto[]>;
+  /** Turns a rule off, or brings a removed one back: it counts what the user does by hand from zero. */
+  watchAgentRule: (id: string) => Promise<AgentRuleDto[]>;
+  /** Not now, to a rule's question: it counts from zero and asks once more; the second one removes it. */
+  notNowAgentRule: (id: string) => Promise<AgentRuleDto[]>;
   removeAgentRule: (id: string) => Promise<AgentRuleDto[]>;
+  /** Takes a removal back, so the rule stands as it did. */
+  restoreAgentRule: (id: string) => Promise<AgentRuleDto[]>;
   /** The rule's runs since its record began, newest first. */
   getAgentRuleRuns: (id: string) => Promise<AgentRuleRunDto[]>;
-  /** Moves a rule up to Suggest, which its record must allow, as the Assistant's card offers. */
-  activateAgentRule: (id: string, version: number) => Promise<AgentRuleDto[]>;
-  moveAgentRuleUp: (id: string) => Promise<AgentRuleDto[]>;
-  keepAgentRuleObserving: (id: string) => Promise<AgentRuleDto[]>;
   /** Marks the work a suggestion did as not wanted, so its run disagrees. */
   dismissAgentRuleRun: (id: string, key: string) => Promise<AgentRuleDto[]>;
   getQuietHours: () => Promise<QuietHoursDto>;

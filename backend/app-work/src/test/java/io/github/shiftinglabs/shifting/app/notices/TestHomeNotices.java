@@ -17,6 +17,11 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleText;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import org.junit.jupiter.api.Test;
 
@@ -101,6 +106,29 @@ class TestHomeNotices
 
         List<AppNotice> listed = HomeNotices.listed(ImmutableList.<AppNotice>builder().addAll(quiet).add(failure).build(), ImmutableSet.of(), NOW);
         assertThat(listed).hasSize(51).contains(failure).doesNotContain(quiet.get(50));
+    }
+
+    @Test
+    void asksAboutOneRuleAtATimeAndAboutTheNextOnceTheFirstIsCleared()
+    {
+        List<AppNotice> questions = ImmutableList.of(question("merge"), question("review"));
+        assertThat(HomeNotices.listed(questions, ImmutableSet.of(), NOW)).containsExactly(questions.getFirst());
+        assertThat(HomeNotices.listed(questions, ImmutableSet.of("passive:rule:merge:1"), NOW)).containsExactly(questions.getLast());
+    }
+
+    private static AppNotice question(String rule)
+    {
+        RuleDefinition definition = RuleText.parse("""
+                ---
+                name: Merge approved pull requests
+                when: pull-request-ready
+                does: merge
+                agrees-when: merged
+                ---
+                Merge it.""");
+        return notice("rule:" + rule + ":1", AppNotice.Kind.QUESTION, "rule:" + rule, NOW.minusSeconds(60), AssistantReport.Delivery.PASSIVE)
+                .asking(new RuleAsk(new AgentRuleView(rule, "text", AgentRule.Mode.OBSERVE, false, false, NOW, NOW, definition, true, true, 5, 5, 0, 0),
+                        RuleAsk.Step.TURN_ON, ImmutableList.of()));
     }
 
     private static AppNotice notice(String id, AppNotice.Kind kind, String task, Instant at, AssistantReport.Delivery delivery)

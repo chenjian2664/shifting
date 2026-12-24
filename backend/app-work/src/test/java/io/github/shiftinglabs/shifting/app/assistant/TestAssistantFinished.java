@@ -113,7 +113,7 @@ class TestAssistantFinished
                 // Picks it only showed on a card or kept where its kind watches are left out.
                 pick("approval-choice", task, DelegatedPick.Kind.CHOICE, DelegatedPick.Pick.ANSWER, ImmutableMap.of("Which way?", "Per connection"), false, false, hoursAgo(2)),
                 pick("approval-command", task, DelegatedPick.Kind.COMMAND, DelegatedPick.Pick.ALLOW, ImmutableMap.of(), false, false, hoursAgo(6))));
-        RuleAuthorization merge = new RuleAuthorization("builtin-merge-when-ready", "Merge when ready", 2);
+        RuleAuthorization merge = new RuleAuthorization("builtin-merge-when-ready", "Merge approved pull requests", 2);
         runs.save(RuleRun.automatic(merge, "pr:7:rule:2:ready:abc", "owner/repo#4021", "Cache block reads", hoursAgo(5)).started("pr:7").finished(RuleRun.Outcome.MERGED));
         runs.save(RuleRun.suggested("builtin-assigned-issues", "issue:9:github.com", "owner/repo#9", "Importer crashes on empty files", hoursAgo(4)).started("task:t-9"));
         runs.save(RuleRun.automatic(merge, "pr:5:rule:2:ready:fed", "owner/repo#4020", "Drop the old cache", hoursAgo(30)).started("pr:5").finished(RuleRun.Outcome.MERGED));
@@ -126,12 +126,12 @@ class TestAssistantFinished
         when(rows.titles(any())).thenReturn(ImmutableMap.of("pr:owner/repo#4021", pull));
 
         List<Did> did = finished.lastWeek().did();
-        assertThat(did).extracting(Did::title, Did::key, Did::why, Did::rule, Did::level, Did::decided, Did::wrong).containsExactly(
-                tuple("Rename the retry setting", "owner/repo", "Answered “Rebase onto the fix”. You asked to push once the tests pass.", "Decide for me", "Act", true, true),
-                tuple("Rename the retry setting", "owner/repo", "Allowed the push. You asked to push once the tests pass.", "Decide for me", "Act", true, false),
-                tuple("Importer crashes on empty files", "owner/repo#9", "Started a task. It waits for you to check it.", "Start on assigned issues", "Suggest", false, false),
-                tuple("Cache block reads", "owner/repo#4021", "Merged it.", "Merge when ready", "Act", false, false),
-                tuple("Drop the old cache", "owner/repo#4020", "Merged it.", "Merge when ready", "Act", false, false));
+        assertThat(did).extracting(Did::title, Did::key, Did::why, Did::rule, Did::decided, Did::wrong).containsExactly(
+                tuple("Rename the retry setting", "owner/repo", "Answered “Rebase onto the fix”. You asked to push once the tests pass.", "Decide for me", true, true),
+                tuple("Rename the retry setting", "owner/repo", "Allowed the push. You asked to push once the tests pass.", "Decide for me", true, false),
+                tuple("Importer crashes on empty files", "owner/repo#9", "Started a task. It waits for you to check it.", "Start on issues assigned to you", false, false),
+                tuple("Cache block reads", "owner/repo#4021", "Merged it.", "Merge approved pull requests", false, false),
+                tuple("Drop the old cache", "owner/repo#4020", "Merged it.", "Merge approved pull requests", false, false));
         assertThat(did.get(1)).satisfies(push -> {
             assertThat(push.id()).isEqualTo("approval-push");
             assertThat(push.steps()).containsExactly(new Step(hoursAgo(3), "Allowed the push"));
@@ -144,13 +144,13 @@ class TestAssistantFinished
     }
 
     @Test
-    void offersToTakeBackOnlyWhatARuleStillDoesByItself()
+    void offersToStopOnlyARuleThatIsStillOn()
     {
-        RuleAuthorization merge = new RuleAuthorization("builtin-merge-when-ready", "Merge when ready", 2);
+        RuleAuthorization merge = new RuleAuthorization("builtin-merge-when-ready", "Merge approved pull requests", 2);
         runs.save(RuleRun.automatic(merge, "pr:7:rule:2:ready:abc", "owner/repo#4021", "Cache block reads", hoursAgo(5)).started("pr:7").finished(RuleRun.Outcome.MERGED));
         assertThat(finished.lastWeek().did()).singleElement().extracting(Did::acts).isEqualTo(Optional.empty());
 
-        rules.activate("builtin-merge-when-ready", rules.list().stream().filter(rule -> rule.id().equals("builtin-merge-when-ready")).findFirst().orElseThrow().version());
+        rules.turnOn("builtin-merge-when-ready", rules.list().stream().filter(rule -> rule.id().equals("builtin-merge-when-ready")).findFirst().orElseThrow().version());
         assertThat(finished.lastWeek().did()).singleElement().extracting(Did::acts).isEqualTo(Optional.of("builtin-merge-when-ready"));
     }
 
@@ -158,7 +158,7 @@ class TestAssistantFinished
     void joinsAHandedOffChoreWithWhatCameOfIt()
     {
         AgentTask task = task("Cache block reads");
-        RuleAuthorization chores = new RuleAuthorization("builtin-hand-off-chores", "Hand off chores", 2);
+        RuleAuthorization chores = new RuleAuthorization("builtin-hand-off-chores", "Fix failing checks and conflicts", 2);
         String key = "pr:7:rule:2:chore:failing:0";
         runs.save(RuleRun.observed("builtin-hand-off-chores", "pr:8:chore:conflict:0", "owner/repo#4022", "Split the storage writer", hoursAgo(2)));
         runs.save(RuleRun.automatic(chores, key, "owner/repo#4021", "Cache block reads", hoursAgo(3)).started("fix:" + task.id()).finished(RuleRun.Outcome.STARTED));
@@ -191,7 +191,7 @@ class TestAssistantFinished
     @Test
     void saysWhyChecksRanAgainAndWhatCameOfIt()
     {
-        RuleAuthorization reruns = new RuleAuthorization("builtin-rerun-checks", "Rerun failed checks", 2);
+        RuleAuthorization reruns = new RuleAuthorization("builtin-rerun-checks", "Rerun checks that failed by chance", 2);
         Instant pushed = hoursAgo(5);
         PullRequest pr = checks(PullRequestDetail.CiStatus.PENDING, pushed);
         String key = AgentRuleService.rerunKey(pr, 2);
@@ -262,13 +262,13 @@ class TestAssistantFinished
     void saysATaskWasSentBackWithTheRulesItBreaksButNotThatOneWasGood()
     {
         AgentTask task = task("Cache block reads");
-        RuleAuthorization check = new RuleAuthorization("builtin-check-tasks", "Check finished tasks", 2);
+        RuleAuthorization check = new RuleAuthorization("builtin-check-tasks", "Send back work that breaks your rules", 2);
         runs.save(RuleRun.automatic(check, "task:t-8:rule:2:turn-8", "owner/repo", "Retry uploads", hoursAgo(2)).skip("Good by your rules"));
         runs.save(RuleRun.automatic(check, "task:" + task.id() + ":rule:2:turn-7", "owner/repo", "Cache block reads", hoursAgo(1)).started("check:" + task.id())
                 .finished(RuleRun.Outcome.STARTED));
 
         assertThat(finished.lastWeek().did()).extracting(Did::rule, Did::why, Did::title)
-                .containsExactly(tuple("Check finished tasks", "Sent it back with the rules it breaks.", "Cache block reads"));
+                .containsExactly(tuple("Send back work that breaks your rules", "Sent it back with the rules it breaks.", "Cache block reads"));
     }
 
     @Test

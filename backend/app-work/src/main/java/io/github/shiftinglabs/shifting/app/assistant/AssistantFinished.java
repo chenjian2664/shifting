@@ -31,7 +31,6 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.InputDelivery;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.event.EventReader;
 import io.github.shiftinglabs.shifting.app.notices.ToldTasks;
-import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -42,6 +41,7 @@ import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
 import io.github.shiftinglabs.shifting.core.domain.EventRead;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.DelegatedPickStore;
@@ -167,12 +167,11 @@ public class AssistantFinished
      * @param steps what happened, in order
      * @param at when the last of it happened
      * @param rule what it acted under: Decide for me, or the rule's name
-     * @param level Suggest or Act
-     * @param acts the rule's id while it still acts without asking, which the user can take back
+     * @param acts the rule's id while it is still on, which the user can turn off
      * @param decided whether Decide for me answered it, which the user can mark wrong
      * @param waitRemovedSeconds for a card Decide for me answered, how long the user takes to answer that kind themselves: the wait it removed
      */
-    public record Did(String id, String title, String key, String why, List<Step> steps, Instant at, Optional<AgendaTarget> target, String rule, String level,
+    public record Did(String id, String title, String key, String why, List<Step> steps, Instant at, Optional<AgendaTarget> target, String rule,
             Optional<String> acts, boolean decided, boolean wrong, OptionalLong waitRemovedSeconds)
     {
         public Did
@@ -185,7 +184,6 @@ public class AssistantFinished
             requireNonNull(at, "at is null");
             requireNonNull(target, "target is null");
             checkText(rule, "rule");
-            checkText(level, "level");
             requireNonNull(acts, "acts is null");
             requireNonNull(waitRemovedSeconds, "waitRemovedSeconds is null");
         }
@@ -256,7 +254,7 @@ public class AssistantFinished
                     : "Answered “" + pick.answers().values().stream().findFirst().orElse("") + "”";
             return new Did(pick.approvalId(), task.map(AgentTask::title).orElse("A task"),
                     task.map(found -> key(found, ownership.linkedPullRequest(found))).orElse("A deleted task"), did + ". " + pick.because(),
-                    ImmutableList.of(new Step(pick.at(), did)), pick.at(), task.flatMap(AssistantFinished::target), "Decide for me", "Act", Optional.empty(), true,
+                    ImmutableList.of(new Step(pick.at(), did)), pick.at(), task.flatMap(AssistantFinished::target), "Decide for me", Optional.empty(), true,
                     pick.wrong(), waits.containsKey(pick.kind()) ? OptionalLong.of(waits.get(pick.kind()).toSeconds()) : OptionalLong.empty());
         });
     }
@@ -280,9 +278,8 @@ public class AssistantFinished
             });
             return new Did(run.ruleId() + ":" + run.key(), run.title(), run.subject(), why, steps, steps.getLast().at(),
                     Optional.ofNullable(about.get(ref(run))).map(AssistantRow::target).or(() -> handedTo(run).flatMap(tasks::find).flatMap(AssistantFinished::target)),
-                    run.authorization().map(authorization -> authorization.ruleName()).or(() -> rule.map(saved -> saved.rule().name())).orElse("A rule"),
-                    run.authorization().isPresent() ? "Act" : "Suggest",
-                    rule.filter(saved -> saved.mode() == AgentRule.Mode.AUTO && !saved.paused()).map(AgentRuleView::id), false, false, OptionalLong.empty());
+                    rule.map(saved -> saved.rule().name()).or(() -> run.authorization().map(RuleAuthorization::ruleName)).orElse("A rule"),
+                    rule.filter(AgentRuleView::on).map(AgentRuleView::id), false, false, OptionalLong.empty());
         });
     }
 

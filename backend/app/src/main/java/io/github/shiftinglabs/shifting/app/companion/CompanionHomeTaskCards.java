@@ -256,7 +256,7 @@ class CompanionHomeTaskCards
     }
 
     /**
-     * A notice that names no task: a rule ready to move up, an offer to decide more for the user, a question an artifact missed, or what a
+     * A notice that names no task: a question about a rule, an offer to decide more for the user, a question an artifact missed, or what a
      * rule did. Its words show, with Dismiss, as the Mac's own card answers it. Its id is a name derived from the notice's, whose shape the
      * phone may not take.
      */

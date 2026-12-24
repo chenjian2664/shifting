@@ -17,7 +17,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.Sets;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalScope;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
@@ -27,11 +26,11 @@ import io.github.shiftinglabs.shifting.core.store.RuleRunStore;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
@@ -41,22 +40,14 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
-/** The user's rules and the built-in ones, kept like skills as one app setting, and their records. */
+/** The user's rules and the ones that came with Shifting, kept like skills as one app setting, and their records. */
 @Service
 public class AgentRuleService
 {
     private static final String SETTINGS_KEY = "agent.rules";
     private static final TypeReference<List<AgentRule>> RULE_LIST = new TypeReference<>() {};
     private static final int MAXIMUM_RULES = 50;
-    // A rule may move up from Observe once the user answered this many of its runs and agreed with this share of them; activation is offered
-    // on the same counts, of a review rule's suggestions used as written or of what a rule that only acts watched the user do.
-    static final int MOVE_UP_RUNS = 5;
-    static final int MOVE_UP_PERCENT = 80;
-    // A merge cannot be taken back, so activating a rule that merges is offered only once this many of its last runs all agreed.
-    private static final int MERGE_RUNS = 10;
-    /** The jobs a rule does by itself once activated. An issue rule's work only commits on this Mac, and nothing activates it yet. */
-    private static final Set<RuleDefinition.Action> ACTIVATED = Sets.immutableEnumSet(RuleDefinition.Action.ALLOW, RuleDefinition.Action.MERGE,
-            RuleDefinition.Action.REVIEW, RuleDefinition.Action.FIX, RuleDefinition.Action.CHECK, RuleDefinition.Action.RERUN);
+    private static final Duration BETWEEN_ASKS = Duration.ofDays(1);
 
     private final AppSettingsStore store;
     private final RuleRunStore runs;
@@ -77,7 +68,7 @@ public class AgentRuleService
         return views(saved());
     }
 
-    /** Durable history survives edits, pauses and deletion; learning uses only the current observation record below. */
+    /** Every run of the rule, newest first. History survives edits and removal; a count starts where the user last decided about the rule. */
     public synchronized List<RuleRun> record(String id)
     {
         checkText(id, "id");
@@ -94,11 +85,11 @@ public class AgentRuleService
         return runs.pendingAutomatic();
     }
 
-    /** What an activated rule that reruns checks has made of the ones that failed on the pull request's last push, once it took them. */
+    /** What a rule that reruns checks by itself has made of the ones that failed on the pull request's last push, once it took them. */
     public synchronized Optional<RuleRun> rerun(PullRequest pr)
     {
         return saved().stream()
-                .filter(rule -> rule.mode() == AgentRule.Mode.AUTO && !rule.paused() && RuleText.parse(rule.text()).action() == RuleDefinition.Action.RERUN)
+                .filter(rule -> rule.mode() == AgentRule.Mode.AUTO && !rule.removed() && RuleText.parse(rule.text()).action() == RuleDefinition.Action.RERUN)
                 .flatMap(rule -> runs.find(rule.id(), rerunKey(pr, rule.version())).stream())
                 .findFirst();
     }
@@ -114,73 +105,58 @@ public class AgentRuleService
         return automaticKey("pr:" + pr.id() + ":" + failedPush(pr), version);
     }
 
-    /** The key of an activated rule's run for an event: each activation judges the event anew. */
+    /** The key of a run by a rule that acts by itself: turned on again, it judges the event anew. */
     public static String automaticKey(String event, long version)
     {
         String[] parts = event.split(":", 3);
         return parts[0] + ":" + parts[1] + ":rule:" + version + ":" + parts[2];
     }
 
-    /** The rules whose record lets them move up to Suggest now, which the Assistant asks about. */
-    public synchronized List<AgentRuleView> movable()
+    /** What to ask the user, the one that waits longest first. For a day after they decided about a rule there is nothing. */
+    public synchronized List<RuleAsk> asks()
     {
-        return saved().stream().filter(this::movable).map(rule -> AgentRuleView.of(rule, record(rule))).collect(toImmutableList());
-    }
-
-    /**
-     * A rule the user agreed with often enough to be asked whether to activate it: the counts since it last moved or the user last said Not
-     * now, and when the latest of those runs happened.
-     */
-    public record ActivationOffer(AgentRuleView rule, int agreed, int answered, Instant latest) {}
-
-    /** The rules whose record earned the question, which the Assistant asks; activating stays the user's click in Settings. */
-    public synchronized List<ActivationOffer> activatable()
-    {
-        ImmutableList.Builder<ActivationOffer> offers = ImmutableList.builder();
-        for (AgentRule rule : saved()) {
-            RuleDefinition definition = RuleText.parse(rule.text());
-            // A review earns it by its suggestions; a rule that only acts has no Suggest, so by what the user did while it watched.
-            AgentRule.Mode from = definition.suggests() ? AgentRule.Mode.SUGGEST : AgentRule.Mode.OBSERVE;
-            if (rule.mode() != from || rule.paused() || !ACTIVATED.contains(definition.action())) {
-                continue;
-            }
-            List<RuleRun> record = record(rule);
-            List<RuleRun> answered = record.stream()
-                    .filter(run -> run.suggestion() == definition.suggests() && run.authorization().isEmpty() && run.verdict() != RuleRun.Verdict.PENDING)
-                    .filter(run -> rule.keptObserving().map(run.occurredAt()::isAfter).orElse(true))
-                    .collect(toImmutableList());
-            int agreed = (int) answered.stream().filter(run -> run.verdict() == RuleRun.Verdict.AGREED).count();
-            boolean earned = definition.action() == RuleDefinition.Action.MERGE
-                    ? answered.size() >= MERGE_RUNS && answered.stream().limit(MERGE_RUNS).allMatch(run -> run.verdict() == RuleRun.Verdict.AGREED)
-                    : answered.size() >= MOVE_UP_RUNS && agreed * 100 >= MOVE_UP_PERCENT * answered.size();
-            if (earned) {
-                offers.add(new ActivationOffer(AgentRuleView.of(rule, record), agreed, answered.size(),
-                        answered.stream().map(RuleRun::occurredAt).max(Comparator.naturalOrder()).orElseThrow()));
-            }
+        Instant now = clock.instant();
+        List<AgentRule> rules = saved();
+        if (rules.stream().flatMap(rule -> rule.decidedAt().stream()).anyMatch(at -> at.isAfter(now.minus(BETWEEN_ASKS)))) {
+            return ImmutableList.of();
         }
-        return offers.build();
+        return rules.stream().filter(rule -> !rule.removed() && rule.mode() == AgentRule.Mode.OBSERVE).flatMap(rule -> turnOnAsk(rule, now).stream())
+                .sorted(Comparator.comparing(ask -> RuleCount.reached(ask.cases(), ask.rule().needed()))).collect(toImmutableList());
     }
 
-    /** Moves a rule up to Suggest, as the Assistant's card offers, when its record allows it. */
-    public synchronized List<AgentRuleView> moveUp(String id)
+    private Optional<RuleAsk> turnOnAsk(AgentRule rule, Instant now)
     {
-        checkArgument(movable(rule(id)), "That rule's record does not let it move up yet");
-        return replace(id, rule -> new AgentRule(id, rule.text(), AgentRule.Mode.SUGGEST, rule.paused(), rule.recordSince(), rule.keptObserving(), rule.version() + 1));
+        List<RuleRun> record = runs.findByRule(rule.id());
+        AgentRuleView view = AgentRuleView.of(rule, record, now);
+        return view.able() && view.inRow() >= view.needed()
+                ? Optional.of(new RuleAsk(view, RuleAsk.Step.TURN_ON, RuleCount.inRow(AgentRuleView.byHand(rule, record)))) : Optional.empty();
     }
 
-    /** A direct user action authorizes the displayed revision without relying on observation history. */
-    public synchronized List<AgentRuleView> activate(String id, long expectedVersion)
+    /** The user has the rule do its job from now on, as the version they looked at says it. */
+    public synchronized List<AgentRuleView> turnOn(String id, long expectedVersion)
     {
         AgentRule current = rule(id);
-        checkArgument(current.version() == expectedVersion, "The rule changed; review its current scope before activating it");
-        checkArgument(ACTIVATED.contains(RuleText.parse(current.text()).action()), "This rule's action cannot be activated yet");
-        return replace(id, rule -> new AgentRule(id, rule.text(), AgentRule.Mode.AUTO, false, rule.recordSince(), rule.keptObserving(), rule.version() + 1));
+        checkArgument(current.version() == expectedVersion, "The rule changed; look at what it does now before you turn it on");
+        AgentRule.Mode mode = RuleText.parse(current.text()).whenOn().orElseThrow(() -> new IllegalArgumentException("Shifting cannot do this rule's job yet"));
+        return replace(id, rule -> rule.set(mode, clock.instant()));
+    }
+
+    /** The user does the rule's job by hand again, and Shifting counts it from zero; this also brings back a removed rule. */
+    public synchronized List<AgentRuleView> watch(String id)
+    {
+        return replace(id, rule -> rule.set(AgentRule.Mode.OBSERVE, clock.instant()));
+    }
+
+    /** The user answered a question about the rule with Not now. */
+    public synchronized List<AgentRuleView> notNow(String id)
+    {
+        return replace(id, rule -> rule.declined(clock.instant()));
     }
 
     /** The current authorization, checked immediately before an action accepts the rule's scope. */
     public synchronized Optional<RuleAuthorization> authorization(String id, long expectedVersion)
     {
-        return saved().stream().filter(rule -> rule.id().equals(id) && rule.version() == expectedVersion && rule.mode() == AgentRule.Mode.AUTO && !rule.paused())
+        return saved().stream().filter(rule -> rule.id().equals(id) && rule.version() == expectedVersion && rule.mode() == AgentRule.Mode.AUTO && !rule.removed())
                 .map(rule -> new RuleAuthorization(rule.id(), RuleText.parse(rule.text()).name(), rule.version())).findFirst();
     }
 
@@ -189,7 +165,7 @@ public class AgentRuleService
     {
         String repository = scope.repository().orElse(taskRepository);
         return saved().stream()
-                .filter(rule -> rule.mode() == AgentRule.Mode.AUTO && !rule.paused())
+                .filter(rule -> rule.mode() == AgentRule.Mode.AUTO && !rule.removed())
                 .filter(rule -> {
                     RuleDefinition definition = RuleText.parse(rule.text());
                     return definition.event() == RuleDefinition.Event.PERMISSION_REQUESTED && definition.action() == RuleDefinition.Action.ALLOW
@@ -199,38 +175,10 @@ public class AgentRuleService
                 .map(rule -> new RuleAuthorization(rule.id(), RuleText.parse(rule.text()).name(), rule.version())).findFirst();
     }
 
-    /** A level the user picks on the Rules page; Act stays the Activate dialog's own click. */
-    public enum Level { OFF, WATCH, SUGGEST }
-
-    /**
-     * Sets the level the user picked. Off pauses the rule where it stands, so picking Act again asks again; Watch and Suggest also resume it.
-     * Leaving Suggest or Act for Watch restarts the count toward the next offer. Suggest is the user's to pick as {@link AgentRuleView#suggestable}
-     * says.
-     */
-    public synchronized List<AgentRuleView> level(String id, Level level)
-    {
-        AgentRule current = rule(id);
-        return switch (level) {
-            case OFF -> replace(id, rule -> new AgentRule(id, rule.text(), rule.mode(), true, rule.recordSince(), rule.keptObserving(), rule.version() + 1));
-            case WATCH -> replace(id, rule -> new AgentRule(id, rule.text(), AgentRule.Mode.OBSERVE, false, rule.recordSince(),
-                    rule.mode() == AgentRule.Mode.OBSERVE ? rule.keptObserving() : Optional.of(clock.instant()), rule.version() + 1));
-            case SUGGEST -> {
-                checkArgument(AgentRuleView.of(current, record(current)).suggestable(), "That rule's record does not let it suggest yet");
-                yield replace(id, rule -> new AgentRule(id, rule.text(), AgentRule.Mode.SUGGEST, false, rule.recordSince(), rule.keptObserving(), rule.version() + 1));
-            }
-        };
-    }
-
-    /** Keeps a rule observing, or suggesting, for now; the Assistant asks again once more of its runs are answered. */
-    public synchronized List<AgentRuleView> keepObserving(String id)
-    {
-        return replace(id, rule -> new AgentRule(id, rule.text(), rule.mode(), rule.paused(), rule.recordSince(), Optional.of(clock.instant()), rule.version() + 1));
-    }
-
     /** The user dismissed the work a suggestion did, so its run disagrees. */
     public synchronized void dismiss(String id, String key)
     {
-        RuleRun run = record(rule(id)).stream().filter(each -> each.key().equals(key)).findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown run: " + key));
+        RuleRun run = runs.find(id, key).orElseThrow(() -> new IllegalArgumentException("Unknown run: " + key));
         checkArgument(run.suggestion() && run.work().isPresent() && run.verdict() == RuleRun.Verdict.PENDING, "Only a suggestion waiting for you can be dismissed");
         runs.save(run.decide(RuleRun.Verdict.DISAGREED));
     }
@@ -247,15 +195,15 @@ public class AgentRuleService
         return RuleText.parse(text);
     }
 
-    /** A new rule starts in Observe, with an empty record. */
+    /** A new rule only watches, with an empty record. */
     public synchronized List<AgentRuleView> add(String text)
     {
         RuleText.parse(text);
         List<AgentRule> current = saved();
-        checkArgument(current.stream().filter(rule -> !BuiltInRules.is(rule.id())).count() < MAXIMUM_RULES, "At most %s rules can be saved", MAXIMUM_RULES);
+        checkArgument(current.stream().filter(rule -> !BuiltInRules.is(rule.id()) && !rule.removed()).count() < MAXIMUM_RULES, "At most %s rules can be saved", MAXIMUM_RULES);
         return save(ImmutableList.<AgentRule>builder()
                 .addAll(current)
-                .add(new AgentRule(UUID.randomUUID().toString(), text, AgentRule.Mode.OBSERVE, false, clock.instant(), Optional.empty(), 0))
+                .add(AgentRule.watching(UUID.randomUUID().toString(), text, clock.instant()))
                 .build());
     }
 
@@ -263,27 +211,19 @@ public class AgentRuleService
     {
         checkArgument(!BuiltInRules.is(id), "A built-in rule's text is fixed; write your own rule to change it");
         RuleText.parse(text);
-        return replace(id, rule -> edited(rule, text, clock.instant()));
+        return replace(id, rule -> rule.edited(text, clock.instant()));
     }
 
-    /** A changed header starts a new observation record; editing an active rule always withdraws its authorization. */
-    static AgentRule edited(AgentRule rule, String text, Instant now)
-    {
-        return RuleText.parse(rule.text()).sameTrigger(RuleText.parse(text))
-                ? new AgentRule(rule.id(), text, rule.mode() == AgentRule.Mode.AUTO ? AgentRule.Mode.OBSERVE : rule.mode(),
-                        rule.paused(), rule.recordSince(), rule.keptObserving(), rule.version() + 1)
-                : new AgentRule(rule.id(), text, AgentRule.Mode.OBSERVE, rule.paused(), now, Optional.empty(), rule.version() + 1);
-    }
-
-    public synchronized List<AgentRuleView> pause(String id, boolean paused)
-    {
-        return replace(id, rule -> new AgentRule(id, rule.text(), rule.mode(), paused, rule.recordSince(), rule.keptObserving(), rule.version() + 1));
-    }
-
+    /** Takes the rule off the list at once. It is kept, so that it can come back as it was. */
     public synchronized List<AgentRuleView> remove(String id)
     {
-        checkArgument(!BuiltInRules.is(id), "A built-in rule can be paused, not removed");
-        return save(saved().stream().filter(rule -> !rule.id().equals(id)).collect(toImmutableList()));
+        return replace(id, rule -> rule.removed(true));
+    }
+
+    /** Undoes a removal: the rule goes on as before it. */
+    public synchronized List<AgentRuleView> restore(String id)
+    {
+        return replace(id, rule -> rule.removed(false));
     }
 
     private List<AgentRuleView> replace(String id, UnaryOperator<AgentRule> change)
@@ -296,12 +236,6 @@ public class AgentRuleService
     private AgentRule rule(String id)
     {
         return saved().stream().filter(rule -> rule.id().equals(id)).findFirst().orElseThrow(() -> new IllegalArgumentException("Unknown rule: " + id));
-    }
-
-    private boolean movable(AgentRule rule)
-    {
-        AgentRuleView view = AgentRuleView.of(rule, record(rule));
-        return rule.mode() == AgentRule.Mode.OBSERVE && !rule.paused() && view.suggestable() && view.earned();
     }
 
     private List<AgentRule> saved()
@@ -334,13 +268,9 @@ public class AgentRuleService
     /** The user's own rules as they saved them, then the built-in ones. */
     private List<AgentRuleView> views(List<AgentRule> rules)
     {
-        return rules.stream().sorted(Comparator.comparingInt(rule -> BuiltInRules.position(rule.id()))).map(rule -> AgentRuleView.of(rule, record(rule)))
+        Instant now = clock.instant();
+        return rules.stream().sorted(Comparator.comparingInt(rule -> BuiltInRules.position(rule.id()))).map(rule -> AgentRuleView.of(rule, runs.findByRule(rule.id()), now))
                 .collect(toImmutableList());
-    }
-
-    private List<RuleRun> record(AgentRule rule)
-    {
-        return runs.findByRule(rule.id()).stream().filter(run -> !run.occurredAt().isBefore(rule.recordSince())).collect(toImmutableList());
     }
 
     private List<AgentRule> decode(String json)

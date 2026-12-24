@@ -493,26 +493,9 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
               workspaces={ruleWorkspaces}
               busy={rulesBusy || skillsBusy}
               error={error}
-              onCheck={text => window.bridge.checkAgentRule(text)}
-              onRecord={id => window.bridge.getAgentRuleRuns(id)}
-              onSave={(text, id) => {
+              onRules={change => {
                 setRulesBusy(true);
-                const saved = id === null ? window.bridge.addAgentRule(text) : window.bridge.updateAgentRule(id, text);
-                return saved.then(setRules).finally(() => setRulesBusy(false));
-              }}
-              onActivate={rule => {
-                setRulesBusy(true);
-                return window.bridge.activateAgentRule(rule.id, rule.version).then(setRules).finally(() => setRulesBusy(false));
-              }}
-              onLevel={(rule, level) => {
-                setRulesBusy(true);
-                window.bridge.setAgentRuleLevel(rule.id, level)
-                  .then(setRules).catch(report).finally(() => setRulesBusy(false));
-              }}
-              onRemove={rule => {
-                setRulesBusy(true);
-                window.bridge.removeAgentRule(rule.id)
-                  .then(setRules).catch(report).finally(() => setRulesBusy(false));
+                return change().then(setRules).finally(() => setRulesBusy(false));
               }}
               onSkillSave={(input, id) => {
                 setSkillsBusy(true);

@@ -206,7 +206,7 @@ public class CheckReruns
             return run.finished(WAITING);
         }
         if (!authorized.getAsBoolean()) {
-            return run.skip("The rule changed or was paused").finished(CANCELLED);
+            return run.skip("The rule changed or was turned off").finished(CANCELLED);
         }
         // Taken before the request, which marks the checks running: what they came to is told by its time.
         Instant asked = clock.instant();

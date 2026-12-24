@@ -139,19 +139,18 @@ class TestRuleObserver
     }
 
     @Test
-    void activatingAnObservedRuleAuthorizesANewRunOnceForThatRevision()
+    void turningARuleOnHasItTakeWhatItWatchedOnceForThatVersion()
     {
         String id = rule("""
-                when: review-requested
+                when: pull-request-updated
                 does: review
                 agrees-when: reviewed
                 """);
-        PullRequest asked = pullRequest(7, "octocat", SAVED.plusSeconds(60), null, null, "clean");
-        candidates(asked);
+        candidates(pullRequest(7, "octocat", null, null, SAVED.plusSeconds(60), "clean"));
         tick(Duration.ofMinutes(2));
         assertThat(rules.record(id)).hasSize(1);
 
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         when(work.starting(any())).thenReturn(true);
         tick(Duration.ofMinutes(1));
         tick(Duration.ofMinutes(1));
@@ -162,19 +161,19 @@ class TestRuleObserver
     }
 
     @Test
-    void pausingARuleStillObservesAMergeAlreadyAccepted()
+    void aRuleTurnedOffStillFollowsAMergeAlreadyAccepted()
     {
         String id = rule("""
                 when: pull-request-ready
                 does: merge
                 agrees-when: merged
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         var authorization = rules.authorization(id, rules.list().getFirst().version()).orElseThrow();
         RuleRun queued = RuleRun.automatic(authorization, "pr:7:rule:1:ready:head", "acme/warehouse#7", "Change", SAVED)
                 .started("pr:7").finished(RuleRun.Outcome.QUEUED);
         runs.save(queued);
-        rules.pause(id, true);
+        rules.watch(id);
 
         tick(Duration.ofMinutes(1));
 
@@ -190,7 +189,7 @@ class TestRuleObserver
                 does: merge
                 agrees-when: merged
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         RuleRun starting = RuleRun.automatic(rules.authorization(id, rules.list().getFirst().version()).orElseThrow(),
                 "pr:7:rule:1:ready:head", "acme/warehouse#7", "Change", SAVED);
         runs.save(starting);
@@ -210,7 +209,7 @@ class TestRuleObserver
                 does: merge
                 agrees-when: merged
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         RuleRun starting = RuleRun.automatic(rules.authorization(id, rules.list().getFirst().version()).orElseThrow(),
                 "pr:7:rule:1:ready:head", "acme/warehouse#7", "Change", SAVED);
         runs.save(starting);
@@ -230,7 +229,7 @@ class TestRuleObserver
                 does: merge
                 agrees-when: merged
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         when(hosting.viewerLogin(WAREHOUSE.id())).thenReturn(Optional.of("workspace-viewer"));
         PullRequest own = pullRequest(7, "workspace-viewer", null, null, SAVED, "clean", PullRequestDetail.CiStatus.PASSING);
         PullRequest otherAccount = pullRequest(8, "viewer", null, null, SAVED, "clean", PullRequestDetail.CiStatus.PASSING);
@@ -281,7 +280,7 @@ class TestRuleObserver
     }
 
     @Test
-    void anActivatedMergeRuleReadsPathsWhereNobodyWatchesButNotWhoseLinesTheyAre()
+    void aMergeRuleReadsPathsWhereNobodyWatchesButNotWhoseLinesTheyAre()
     {
         String paths = rule("""
                 when: pull-request-ready
@@ -296,7 +295,7 @@ class TestRuleObserver
                 agrees-when: merged
                 """);
         for (String id : ImmutableList.of(paths, ownLines)) {
-            rules.activate(id, rules.list().stream().filter(rule -> rule.id().equals(id)).findFirst().orElseThrow().version());
+            turnOn(id);
         }
         when(workspaces.findAll()).thenReturn(ImmutableList.of());
         PullRequest own = own(7, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, SAVED);
@@ -342,7 +341,7 @@ class TestRuleObserver
                 does: merge
                 agrees-when: merged
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         var authorization = rules.authorization(id, rules.list().getFirst().version()).orElseThrow();
         RuleRun queued = RuleRun.automatic(authorization, "pr:7:rule:1:ready:head", "acme/warehouse#7", "Change", SAVED)
                 .started("pr:7").finished(RuleRun.Outcome.QUEUED);
@@ -451,7 +450,7 @@ class TestRuleObserver
         tick(Duration.ofDays(3));
         assertThat(rules.record(id)).extracting(RuleRun::verdict).containsOnly(DISAGREED);
 
-        rules.pause(id, true);
+        rules.remove(id);
         candidates(pullRequest(9, "octocat", null, null, clock.instant(), "clean"));
         files(9, "src/storage/Blocks.java");
         tick(Duration.ofMinutes(1));
@@ -538,14 +537,14 @@ class TestRuleObserver
     }
 
     @Test
-    void anActivatedChoreRuleHandsEachNewChoreOffOnce()
+    void aChoreRuleThatIsOnHandsEachNewChoreOffOnce()
     {
         String id = rule("""
                 when: chore-waiting
                 does: fix
                 agrees-when: updated-branch
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         when(work.starting(any())).thenReturn(true);
         Instant head = SAVED.minus(Duration.ofDays(1));
         failingSince(SAVED.plusSeconds(90));
@@ -608,7 +607,7 @@ class TestRuleObserver
                 agrees-when: sent-answers
                 """);
         // The built-in one works from the start and would answer first.
-        rules.level("builtin-answer-reviewers", AgentRuleService.Level.OFF);
+        rules.remove("builtin-answer-reviewers");
         when(work.starting(any())).thenReturn(true);
         PullRequest yours = own(11, "viewer", PullRequestDetail.CiStatus.PASSING, true, null, SAVED);
         candidates(yours, own(12, "octocat", PullRequestDetail.CiStatus.PASSING, true, null, SAVED));
@@ -628,8 +627,8 @@ class TestRuleObserver
         tick(Duration.ofMinutes(1));
         assertThat(rules.record(id)).singleElement().extracting(RuleRun::verdict).isEqualTo(AGREED);
 
-        // In Suggest, which this rule needs no record for, a newer comment has the agent answer.
-        rules.level(id, AgentRuleService.Level.SUGGEST);
+        // Once it is on, a newer comment has the agent answer.
+        turnOn(id);
         when(answers.unanswered(WAREHOUSE.id(), yours)).thenReturn(Optional.of(new ReviewAnswers.Unanswered(502, clock.instant())));
         tick(Duration.ofMinutes(6));
         tick(Duration.ofMinutes(1));
@@ -639,12 +638,12 @@ class TestRuleObserver
     @Test
     void aFailedCheckIsAChoreOnlyOnceTheRuleThatRunsItAgainIsDone()
     {
-        String chores = activated("""
+        String chores = on("""
                 when: chore-waiting
                 does: fix
                 agrees-when: updated-branch
                 """);
-        String again = activated("""
+        String again = on("""
                 when: checks-failed
                 does: rerun
                 agrees-when: reran-checks
@@ -671,9 +670,9 @@ class TestRuleObserver
     }
 
     @Test
-    void whatARuleDidForAPushIsNotDoneAgainWhenItIsActivatedAnew()
+    void whatARuleDidForAPushIsNotDoneAgainWhenItIsTurnedOnAnew()
     {
-        String id = activated("""
+        String id = on("""
                 when: checks-failed
                 does: rerun
                 agrees-when: reran-checks
@@ -685,8 +684,8 @@ class TestRuleObserver
         tick(Duration.ofMinutes(1));
         runs.save(rules.record(id).getFirst().because("A test timed out").started("rerun:" + clock.instant()).finished(RuleRun.Outcome.STARTED));
 
-        rules.pause(id, true);
-        rules.activate(id, rules.list().getFirst().version());
+        rules.watch(id);
+        turnOn(id);
         tick(Duration.ofMinutes(1));
         assertThat(rules.record(id)).hasSize(1);
 
@@ -701,12 +700,12 @@ class TestRuleObserver
     @Test
     void rerunsHaveADailyLimitOfTheirOwn()
     {
-        String again = activated("""
+        String again = on("""
                 when: checks-failed
                 does: rerun
                 agrees-when: reran-checks
                 """);
-        String reviews = activated("""
+        String reviews = on("""
                 when: review-requested
                 does: review
                 agrees-when: reviewed
@@ -731,7 +730,7 @@ class TestRuleObserver
     @Test
     void aRuleThatStartsWorkOnlyWatchesWhereYouAreGrowingAndItsRecordStillCounts()
     {
-        String id = suggesting("""
+        String id = on("""
                 when: review-requested
                 does: review
                 agrees-when: reviewed
@@ -747,8 +746,7 @@ class TestRuleObserver
                 pullRequest(32, "octocat", SAVED.plusSeconds(62), null, null, "clean"));
 
         tick(Duration.ofMinutes(2));
-        assertThat(rules.record(id)).filteredOn(run -> !run.subject().startsWith("acme/warehouse#9"))
-                .extracting(RuleRun::subject, RuleRun::suggestion, run -> run.skipped().orElse("")).containsExactlyInAnyOrder(
+        assertThat(rules.record(id)).extracting(RuleRun::subject, RuleRun::suggestion, run -> run.skipped().orElse("")).containsExactlyInAnyOrder(
                         tuple("acme/warehouse#30", false, "You’re growing in plugin/storage (Contributor, rising), so it only watched"),
                         tuple("acme/warehouse#31", true, ""),
                         tuple("acme/warehouse#32", true, ""));
@@ -760,23 +758,23 @@ class TestRuleObserver
     }
 
     @Test
-    void anActiveReviewRuleOnlyWatchesWhereYouAreGrowingDecidedOncePerEvent()
+    void aReviewRuleThatActsOnlyWatchesWhereYouAreGrowingDecidedOncePerEvent()
     {
         String id = rule("""
-                when: review-requested
+                when: pull-request-updated
                 does: review
                 agrees-when: reviewed
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         growing(new GrowthNotes.Note("grow:plugin/storage", "plugin/storage", "Contributor, rising", false));
         placed(30, "acme/warehouse:plugin/storage");
-        candidates(pullRequest(30, "octocat", SAVED.plusSeconds(60), null, null, "clean"));
+        candidates(pullRequest(30, "octocat", null, null, SAVED.plusSeconds(60), "clean"));
 
         tick(Duration.ofMinutes(2));
         tick(Duration.ofMinutes(1));
         assertThat(rules.record(id)).singleElement().satisfies(run -> {
             assertThat(run.authorization()).isEmpty();
-            assertThat(run.key()).isEqualTo("pr:30:rule:" + rules.list().getFirst().version() + ":requested:0");
+            assertThat(run.key()).isEqualTo("pr:30:rule:" + rules.list().getFirst().version() + ":head:" + SAVED.plusSeconds(60).getEpochSecond());
             assertThat(run.skipped()).hasValueSatisfying(reason -> assertThat(reason).startsWith("You’re growing in plugin/storage"));
         });
         verify(work, never()).start(any(), any());
@@ -784,9 +782,9 @@ class TestRuleObserver
     }
 
     @Test
-    void aRuleInSuggestStartsItsWorkUpToItsDailyLimit()
+    void aRuleThatPreparesStartsItsWorkUpToItsDailyLimit()
     {
-        String id = suggesting("""
+        String id = on("""
                 when: review-requested
                 does: review
                 agrees-when: reviewed
@@ -812,7 +810,7 @@ class TestRuleObserver
     @Test
     void aSuggestionStillStartingWhenShiftingStoppedIsSetAsideAndOthersTakeTheirWorksVerdict()
     {
-        String id = suggesting("""
+        String id = on("""
                 when: review-requested
                 does: review
                 agrees-when: reviewed
@@ -834,17 +832,6 @@ class TestRuleObserver
         tick(Duration.ofDays(3));
         assertThat(rules.record(id)).filteredOn(run -> run.key().equals("pr:33:requested:0")).singleElement().extracting(RuleRun::verdict).isEqualTo(DISAGREED);
         verify(work, never()).start(any(), any());
-    }
-
-    /** A rule moved up to Suggest the way the user does it: ten agreeing runs, then Move to Suggest. */
-    private String suggesting(String header)
-    {
-        String id = rule(header);
-        for (int i = 1; i <= 10; i++) {
-            runs.save(RuleRun.observed(id, "pr:" + (900 + i) + ":requested:0", "acme/warehouse#" + (900 + i), "Change", SAVED.plusSeconds(i)).decide(AGREED));
-        }
-        rules.moveUp(id);
-        return id;
     }
 
     @Test
@@ -887,14 +874,14 @@ class TestRuleObserver
     }
 
     @Test
-    void anActivatedTaskCheckStartsOnceForEachReadyTurn()
+    void aTaskCheckThatIsOnStartsOnceForEachReadyTurn()
     {
         String id = rule("""
                 when: task-ready
                 does: check
                 agrees-when: asked-for-changes
                 """);
-        rules.activate(id, rules.list().getFirst().version());
+        turnOn(id);
         when(work.starting(any())).thenReturn(true);
         AgentTask yours = task(true);
         when(tasks.listLive()).thenReturn(ImmutableList.of(yours));
@@ -904,7 +891,7 @@ class TestRuleObserver
         tick(Duration.ofMinutes(1));
         tick(Duration.ofMinutes(1));
 
-        // An activated rule's key carries its version before the turn, which the check reads back.
+        // The key of a rule that acts by itself carries its version before the turn, which the check reads back.
         assertThat(rules.record(id)).singleElement().satisfies(run -> {
             assertThat(run.authorization()).isPresent();
             assertThat(run.key()).isEqualTo("task:" + yours.id() + ":rule:" + rules.list().getFirst().version() + ":" + ready.id());
@@ -942,11 +929,16 @@ class TestRuleObserver
         return rules.add("---\nname: Test rule\n" + header + "---\nDo the work.\n").stream().filter(view -> !view.builtIn()).toList().getLast().id();
     }
 
-    private String activated(String header)
+    private String on(String header)
     {
         String id = rule(header);
-        rules.activate(id, 0);
+        turnOn(id);
         return id;
+    }
+
+    private void turnOn(String id)
+    {
+        rules.turnOn(id, rules.list().stream().filter(rule -> rule.id().equals(id)).findFirst().orElseThrow().version());
     }
 
     private void tick(Duration later)

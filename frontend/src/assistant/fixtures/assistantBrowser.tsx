@@ -45,6 +45,7 @@ import { useMedals } from '../useMedals';
 import { forgetCached } from '../../dataCache';
 import { settingsRoute } from '../../settings/routes';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
+import { BUILT_IN, ruleNotice } from '../../rules/fixtures/builtInRules';
 import { saveHandled, type AttentionItem } from '../../home/attention';
 import type { WorkItem } from '../../home/work';
 import HomeComposer from '../HomeComposer';
@@ -1840,6 +1841,35 @@ async function settlesAPullRequestWithOneClick(): Promise<void> {
   }
 }
 
+/** What Shifting asks about a rule is a card without the amber of what waits. A yes can be undone first, and then says what is so from now on. */
+async function turnsARuleOnFromHome(): Promise<void> {
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  const view = upFrontFixture({ question: false, notices: [ruleNotice(BUILT_IN.merge, 5)] });
+  const turned: unknown[][] = [];
+  window.bridge = { ...window.bridge, turnOnAgentRule: async (...args: unknown[]) => { turned.push(args); return []; } } as unknown as Bridge;
+  const card = () => element<HTMLElement>('.rule-card', view.host, 'The question has a card');
+  try {
+    await settle();
+    await settle();
+    assert(card().textContent?.includes('Merge your approved pull requests for you from now on?') === true && card().querySelector('.decision-box') === null && buttonIn(card(), 'Later') === undefined, `Its card asks, and nothing waits: ${card().textContent}`);
+    buttonIn(card(), 'Yes, from now on')?.click();
+    await settle();
+    assert(acting(card()) === 'Turning it onUndo 5s' && turned.length === 0, `The yes can still be undone: ${acting(card())}`);
+    now += HOLD_MS;
+    assert(timers.tick() > 0, 'It turns on after its hold');
+    await until(() => barNote(view.host) === 'From now on Shifting merges yours once they are approved and checks pass', `The bar says what is so from now on: ${barNote(view.host)}`);
+    assert(JSON.stringify(turned) === JSON.stringify([['builtin-merge-when-ready', 1]]), `It turned on the version the card showed: ${JSON.stringify(turned)}`);
+  }
+  finally {
+    view.dispose();
+    timers.restore();
+    Date.now = clock;
+  }
+}
+
 /**
  * A pull request can move after its question was asked: the card says so while Shifting checks it, an answer sent on the old state comes
  * back with what changed, and the next click sends it anyway.
@@ -2185,7 +2215,7 @@ async function preparesTheStepOfEachQueueItem(): Promise<void> {
     assert(buttonIn(card, 'Merge') !== undefined && buttonIn(card, 'Dismiss') === undefined && buttonIn(card, 'Done')?.title.includes('comes back if someone writes or a check fails again') === true,
       `An approved change of the user's offers Merge, and Done says when it comes back: ${card.textContent}`);
     const chore = element<HTMLElement>('.upfront-chore', card, 'Merging says it is a chore');
-    assert(chore.textContent === 'Chore' && chore.title.includes('Merge when ready') === true, `The chore says how it can leave the user’s hands: ${chore.title}`);
+    assert(chore.textContent === 'Chore' && chore.title.includes('turn it on in Rules') === true, `The chore says how it can leave the user’s hands: ${chore.title}`);
   }
   finally { ready.dispose(); }
 }
@@ -2284,10 +2314,10 @@ const HANDLED: AssistantWeekDto = {
   did: [
     { id: 'builtin-hand-off-chores:chore:4031', title: 'Recover matches outside the filter', key: 'owner/repository#4031', why: 'Sent its failed check to the task. The fix is pushed, and checks pass.',
       steps: [{ at: minutesAgo(44), text: 'A check failed on your last push' }, { at: minutesAgo(43), text: 'The Assistant asked the task to fix it' }, { at: minutesAgo(25), text: 'The fix is pushed, and checks pass' }],
-      at: minutesAgo(25), target: target('PULL', { repo: 'owner/repository', number: 4031 }), rule: 'Hand off chores', level: 'Act', acts: 'builtin-hand-off-chores', decided: false,
+      at: minutesAgo(25), target: target('PULL', { repo: 'owner/repository', number: 4031 }), rule: 'Fix failing checks and conflicts', acts: 'builtin-hand-off-chores', decided: false,
       wrong: false, waitRemovedSeconds: null },
     { id: 'approval-push', title: 'Cache tag lookups per connection', key: 'owner/repository', why: 'Allowed the push. You asked to push once the tests pass.',
-      steps: [{ at: minutesAgo(80), text: 'Allowed the push' }], at: minutesAgo(80), target: target('TASK', { id: 'task-tags' }), rule: 'Decide for me', level: 'Act', acts: null, decided: true,
+      steps: [{ at: minutesAgo(80), text: 'Allowed the push' }], at: minutesAgo(80), target: target('TASK', { id: 'task-tags' }), rule: 'Decide for me', acts: null, decided: true,
       wrong: false, waitRemovedSeconds: 360 },
   ],
   quiet: [
@@ -2314,8 +2344,8 @@ function handledHome({ waiting = true } = {}) {
   const said: StoredThread = { actor: 'riley', eventType: 'commented', timestamp: minutesAgo(64), body: 'Thanks for the careful look. The empty region was a real bug.', remoteId: 1, payload: EMPTY_TIMELINE_PAYLOAD };
   window.bridge = { ...base, ...STORED_ROWS, findStoredPullRequest: async (repo: string, number: number) => pr({ id: number, repo, number, author: 'riley' }), findStoredActivity: async () => [said],
     tellTask: async (...args: unknown[]) => { calls.push(['tell', ...args]); }, setPrMonitored: async (...args: unknown[]) => { calls.push(['monitor', ...args]); return pr({ id: 4795, repo: 'owner/repository', number: 4795 }); },
-    setAgentRuleLevel: async (...args: unknown[]) => { calls.push(['level', ...args]); return [{ id: 'builtin-hand-off-chores', version: 7 }]; },
-    activateAgentRule: async (...args: unknown[]) => { calls.push(['activate', ...args]); return []; } } as unknown as Bridge;
+    watchAgentRule: async (...args: unknown[]) => { calls.push(['watch', ...args]); return [{ id: 'builtin-hand-off-chores', version: 7 }]; },
+    turnOnAgentRule: async (...args: unknown[]) => { calls.push(['on', ...args]); return []; } } as unknown as Bridge;
   const view = upFrontFixture({ question: waiting, waiting: waiting ? [QUEUE_MERGE] : [], week: HANDLED, login: 'alex' });
   const line = () => element<HTMLElement>('section[aria-label="What the Assistant handled"]', view.host, 'The Assistant’s line is under the card');
   const row = (title: string) => {
@@ -2329,7 +2359,7 @@ function handledHome({ waiting = true } = {}) {
 
 /**
  * What the Assistant did, and what needed nothing from the user, is one line under Decide's card. It opens to a row each, with the reason;
- * what still waits in Decide is never in it. A row's bell asks to be told the next time, and what the Assistant did can go back to asking.
+ * what still waits in Decide is never in it. A row's bell asks to be told the next time, and what a rule did can be stopped there.
  */
 async function listsWhatTheAssistantHandled(): Promise<void> {
   const view = handledHome();
@@ -2351,17 +2381,23 @@ async function listsWhatTheAssistantHandled(): Promise<void> {
     const chore = () => view.row('Recover matches outside the filter');
     assert([...chore().querySelectorAll('.handled__lines dd')].map(each => each.textContent).join('. ') === 'A check failed on your last push. The Assistant asked the task to fix it. The fix is pushed, and checks pass',
       `It says what happened in order: ${chore().textContent}`);
-    buttonIn(chore(), 'Ask me next time')?.click();
+    buttonIn(chore(), 'Stop doing this')?.click();
     await until(() => said('Recover matches outside the filter') !== null, 'It says what changes');
-    assert(last() === '["level","builtin-hand-off-chores","WATCH"]' && said('Recover matches outside the filter')?.startsWith('The next failed check or conflict comes to you, with Fix on its card.') === true,
-      `The rule goes back to Watch: ${last()} ${said('Recover matches outside the filter')}`);
+    assert(last() === '["watch","builtin-hand-off-chores"]' && said('Recover matches outside the filter')?.startsWith('The next failed check or conflict comes to you, with Fix on its card.') === true,
+      `The rule is off and watches again: ${last()} ${said('Recover matches outside the filter')}`);
     buttonIn(chore(), 'Undo')?.click();
     await until(() => said('Recover matches outside the filter') === null, 'Undo takes it back');
-    assert(last() === '["activate","builtin-hand-off-chores",7]', `Undo turns the rule on again as it was: ${last()}`);
+    assert(last() === '["on","builtin-hand-off-chores",7]', `Undo turns the rule on again as it was: ${last()}`);
+    await view.open('Recover matches outside the filter');
+    assert(buttonIn(element('.handled__row', chore()), 'Stop doing this')?.title === 'Turn “Fix failing checks and conflicts” off', 'A closed row stops its rule too, and says which');
+    buttonIn(element('.handled__row', chore()), 'Stop doing this')?.click();
+    await until(() => said('Recover matches outside the filter') !== null, 'The row opens on what the click did');
+    buttonIn(chore(), 'Undo')?.click();
+    await until(() => said('Recover matches outside the filter') === null, 'With its Undo');
 
     await view.open('Cache tag lookups per connection');
     const push = view.row('Cache tag lookups per connection');
-    assert(push.textContent?.includes('You usually take 6 min to answer these yourself.') === true && buttonIn(push, 'Ask me next time') === undefined, `Decide for me’s answer says the wait it took away: ${push.textContent}`);
+    assert(push.textContent?.includes('You usually take 6 min to answer these yourself.') === true && buttonIn(push, 'Stop doing this') === undefined, `Decide for me’s answer says the wait it took away: ${push.textContent}`);
     element<HTMLButtonElement>('.agt-wrong', push, 'Decide for me’s answer offers Wrong').click();
     await settle();
     assert(JSON.stringify(view.wrongs) === JSON.stringify([{ approvalId: 'approval-push' }]), `Wrong names the card: ${JSON.stringify(view.wrongs)}`);
@@ -5290,7 +5326,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
     ['takes actions back newest first', takesActionsBackNewestFirst], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
-    ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick],
+    ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],
     ['names the rule behind each card', namesTheRuleBehindEachCard], ['lists what the Assistant handled', listsWhatTheAssistantHandled],
@@ -5392,7 +5428,7 @@ export async function showListPreview(style: AssistantListStyle | 'tasks' | 'dra
   await new Promise(resolve => setTimeout(resolve, 150));
 }
 
-export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'running' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-moveup' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
+export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'running' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-rule' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
   if (name === 'updates') {
     // Updates with the newest in full, on its own.
     preview?.dispose();
@@ -5697,7 +5733,7 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
     }
     return;
   }
-  if (name === 'upfront-approval' || name === 'upfront-moveup' || name === 'upfront-delivered' || name === 'upfront-stuck' || name === 'upfront-checks' || name === 'upfront-request') {
+  if (name === 'upfront-approval' || name === 'upfront-rule' || name === 'upfront-delivered' || name === 'upfront-stuck' || name === 'upfront-checks' || name === 'upfront-request') {
     // One kind of card each, with facts as long as real ones.
     document.body.style.margin = '0';
     document.body.style.background = 'var(--background)';
@@ -5716,7 +5752,7 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
     const view = name === 'upfront-request' ? upFrontFixture({ ...fixture, waiting: [QUEUE_REVIEW, ...of(QUEUE_MERGE.item.title)] })
       : name === 'upfront-checks' ? upFrontFixture({ ...fixture, waiting: of('Expire catalog entries after their last read') })
         : upFrontFixture({ question: false, notices: [name === 'upfront-approval' ? { ...NOTICES[0], occurredAt: ago(6), expiresAt }
-          : name === 'upfront-moveup' ? { ...notice('rule:builtin-hand-off-chores:act', 'QUESTION', 'rule:builtin-hand-off-chores:act:FIX', 'Hand off chores'), message: 'Agreed 10 of 11 times. Activate it?' }
+          : name === 'upfront-rule' ? ruleNotice(BUILT_IN.review, 10)
             : name === 'upfront-stuck' ? { ...notice('stuck:preview', 'STUCK', 'task-stuck', 'Close files after a failed export'), message: 'This turn has shown nothing new for 18 minutes.' }
               : delivered], results: { [delivered.id]: digestOf(delivered.id, { report: delivered.message }) } });
     const { dispose } = view;

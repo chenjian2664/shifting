@@ -26,6 +26,7 @@ import type {
   AgentProviderUnavailableDto,
   AgentQueuedInputDraftDto,
   AgentQueuedInputDto,
+  AgentRuleAskDto,
   AgentRuleDefinitionDto,
   AgentRuleDto,
   AgentRuleRunDto,
@@ -673,6 +674,7 @@ const RULE_ACTIONS = ['REVIEW', 'TASK', 'REBASE', 'BACKPORT', 'ALLOW', 'MERGE', 
 const RULE_AGREEMENTS = ['REVIEWED', 'STARTED_TASK', 'UPDATED_BRANCH', 'OPENED_BACKPORT', 'ALLOWED', 'MERGED', 'ASKED_FOR_CHANGES', 'RERAN_CHECKS', 'SENT_ANSWERS'] as const;
 const RULE_MODES = ['OBSERVE', 'SUGGEST', 'AUTO'] as const;
 const RULE_VERDICTS = ['PENDING', 'AGREED', 'EDITED', 'DISAGREED'] as const;
+const RULE_STEPS = ['TURN_ON'] as const;
 
 export function parseAgentRuleDefinition(value: unknown, path = 'agentRule'): AgentRuleDefinitionDto {
   const source = object(value, path);
@@ -694,27 +696,34 @@ export function parseAgentRuleDefinition(value: unknown, path = 'agentRule'): Ag
   };
 }
 
+function parseAgentRule(value: unknown, path: string): AgentRuleDto {
+  const source = object(value, path);
+  return {
+    id: text(source.id, `${path}.id`),
+    text: text(source.text, `${path}.text`),
+    version: ruleRevision(source.version, `${path}.version`),
+    mode: enumText(source.mode, RULE_MODES, `${path}.mode`),
+    removed: flag(source.removed, `${path}.removed`),
+    saidNo: flag(source.saidNo, `${path}.saidNo`),
+    recordSince: text(source.recordSince, `${path}.recordSince`),
+    since: text(source.since, `${path}.since`),
+    rule: parseAgentRuleDefinition(source.rule, `${path}.rule`),
+    builtIn: flag(source.builtIn, `${path}.builtIn`),
+    able: flag(source.able, `${path}.able`),
+    inRow: count(source.inRow, `${path}.inRow`),
+    needed: count(source.needed, `${path}.needed`),
+    lately: count(source.lately, `${path}.lately`),
+  };
+}
+
 export function parseAgentRules(value: unknown): AgentRuleDto[] {
-  return list(value, 'agentRules').map((entry, index) => {
-    const path = `agentRules[${index}]`;
-    const source = object(entry, path);
-    return {
-      id: text(source.id, `${path}.id`),
-      text: text(source.text, `${path}.text`),
-      version: ruleRevision(source.version, `${path}.version`),
-      mode: enumText(source.mode, RULE_MODES, `${path}.mode`),
-      paused: flag(source.paused, `${path}.paused`),
-      recordSince: text(source.recordSince, `${path}.recordSince`),
-      rule: parseAgentRuleDefinition(source.rule, `${path}.rule`),
-      runs: count(source.runs, `${path}.runs`),
-      agreed: count(source.agreed, `${path}.agreed`),
-      edited: count(source.edited, `${path}.edited`),
-      disagreed: count(source.disagreed, `${path}.disagreed`),
-      builtIn: flag(source.builtIn, `${path}.builtIn`),
-      suggestable: flag(source.suggestable, `${path}.suggestable`),
-      answeredSince: count(source.answeredSince, `${path}.answeredSince`),
-    };
-  });
+  return list(value, 'agentRules').map((entry, index) => parseAgentRule(entry, `agentRules[${index}]`));
+}
+
+/** What a notice asks about a rule. */
+export function parseAgentRuleAsk(value: unknown, path = 'ruleAsk'): AgentRuleAskDto {
+  const source = object(value, path);
+  return { rule: parseAgentRule(source.rule, `${path}.rule`), step: enumText(source.step, RULE_STEPS, `${path}.step`), cases: parseAgentRuleRuns(source.cases) };
 }
 
 function ruleRevision(value: unknown, path: string): number {

@@ -59,7 +59,7 @@ export const minutesText = (seconds: number): string => seconds < 60 ? 'under a 
 /** "repo #12" for "owner/repo#12"; a repository alone, or a ticket's key, has no number. */
 const where = (key: string): string => repoShort(key).replace('#', ' #');
 
-/** What the next one of these comes to the user as, once its rule only watches. */
+/** What the next one of these comes to the user as, once its rule is off. */
 const NEXT: Record<string, string> = {
   'builtin-rerun-checks': 'The next failed check comes to you, with Rerun on its card.',
   'builtin-hand-off-chores': 'The next failed check or conflict comes to you, with Fix on its card.',
@@ -127,23 +127,29 @@ const UndoButton = ({ disabled, onClick }: { disabled: boolean; onClick: () => v
 function DidRow({ row, now }: { row: AssistantDidDto; now: number }) {
   const [open, setOpen] = useState(false);
   const { busy, error, run } = useAsyncAction();
-  // The rule the user took back here, at the version its Undo turns on again.
+  // The rule the user turned off here, at the version its Undo turns on again.
   const [stopped, setStopped] = useState<{ id: string; version: number } | null>(null);
   const { acts } = row;
-  const stop = (id: string) => void run(async () => {
-    const rule = (await window.bridge.setAgentRuleLevel(id, 'WATCH')).find(each => each.id === id);
-    if (rule === undefined) throw new Error('That rule is gone.');
-    setStopped({ id, version: rule.version });
-  });
+  const stop = (id: string) => {
+    // The row opens on what the click did, with its Undo.
+    setOpen(true);
+    void run(async () => {
+      const rule = (await window.bridge.watchAgentRule(id)).find(each => each.id === id);
+      if (rule === undefined) throw new Error('That rule is gone.');
+      setStopped({ id, version: rule.version });
+    });
+  };
+  const shown = open || error !== null;
   return (
-    <Row icon={<BotFace who={row.decided ? 'assistant' : 'automation'} />} title={row.title} place={where(row.key)} why={row.why} at={row.at} now={now} open={open || error !== null} onOpen={setOpen}>
+    <Row icon={<BotFace who={row.decided ? 'assistant' : 'automation'} />} title={row.title} place={where(row.key)} why={row.why} at={row.at} now={now} open={shown} onOpen={setOpen}
+      bell={acts !== null && stopped === null && !shown && <Button variant="ghost" size="sm" type="button" className="handled__stop" title={`Turn “${row.rule}” off`} onClick={() => stop(acts)}>Stop doing this</Button>}>
       <Lines of={row.steps.map(({ at, text }) => ({ name: stepTime(at, now), text }))} />
       {row.waitRemovedSeconds !== null && <p className="handled__note">You usually take {minutesText(row.waitRemovedSeconds)} to answer these yourself.</p>}
-      {stopped !== null && <Said icon={<Check size={16} aria-hidden="true" />} more={`${row.rule} is back on Watch.`}>{NEXT[stopped.id] ?? 'The next one comes to you.'}</Said>}
+      {stopped !== null && <Said icon={<Check size={16} aria-hidden="true" />} more="It asks when you have done it yourself often enough.">{NEXT[stopped.id] ?? 'The next one comes to you.'}</Said>}
       <Acts about={row} said="which you handled for me" error={error}
-        end={stopped === null && <a className="handled__rule" href={settingsRoute('rules')} title="The rule it acted on">{row.rule} · {row.level}</a>}>
-        {stopped !== null ? <UndoButton disabled={busy} onClick={() => void run(async () => { await window.bridge.activateAgentRule(stopped.id, stopped.version); setStopped(null); })} />
-          : acts !== null && <Button variant="outline" size="sm" type="button" disabled={busy} title="It stops doing this by itself" onClick={() => stop(acts)}>Ask me next time</Button>}
+        end={stopped === null && <a className="handled__rule" href={settingsRoute('rules')} title="The rule it acted on">{row.rule}</a>}>
+        {stopped !== null ? <UndoButton disabled={busy} onClick={() => void run(async () => { await window.bridge.turnOnAgentRule(stopped.id, stopped.version); setStopped(null); })} />
+          : acts !== null && <Button variant="outline" size="sm" type="button" disabled={busy} title={`Turn “${row.rule}” off`} onClick={() => stop(acts)}>Stop doing this</Button>}
         {row.decided && (row.wrong ? <span className="handled__note">Marked wrong</span> : <WrongDecision target={{ approvalId: row.id }} />)}
       </Acts>
     </Row>

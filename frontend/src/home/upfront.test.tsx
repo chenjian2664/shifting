@@ -23,6 +23,7 @@ import { handoffChip } from './SlackHandoffTalk';
 import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, holdState, shownHolds, undoSeconds, type Held } from './hold';
 import type { AgendaItemDto, AgentRuleRunDto, EventReadDto, PullDecisionDto, SlackCardDto, SlackHandoffDto, WaitingDto } from '../types';
 import { ruleRunHistory } from '../assistant/ResultCards';
+import { BUILT_IN, ruleNotice } from '../rules/fixtures/builtInRules';
 import { pickHistory } from './PickParts';
 import { areaFolder } from './today';
 import { holdChoices } from './QueueHold';
@@ -107,6 +108,12 @@ describe('The whole queue', () => {
     const queue = upFrontQueue([result('fyi', 1, 'fyi'), decision('question', 2)], waiting);
     expect(keys(queue)).toEqual(['wait:pr:owner/repo#35', 'wait:pr:owner/repo#34', 'question', 'wait:pr:owner/repo#12', 'fyi']);
     expect(queue.filter(card => !isFyi(card)).length).toBe(4);
+  });
+
+  it('asks about a rule after everything that waits, however long ago it was reached, and before the news', () => {
+    const { id, ...asked } = ruleNotice(BUILT_IN.merge, 5);
+    const queue = upFrontQueue([result('fyi', 1, 'fyi'), decision(id, 0, asked), decision('question', 2)], [ask(12, 'work', 'merge', '2026-11-24T07:00:00Z')]);
+    expect(keys(queue)).toEqual(['question', 'wait:pr:owner/repo#12', id, 'fyi']);
   });
 
   it('queues Slack conversations with people\'s asks, the longest waiting first', () => {
@@ -217,7 +224,7 @@ describe('The whole queue', () => {
     const request = ask(34, 'work', 'merge', null);
     const outside = { ...request, item: { ...request.item, workspaceId: null, target: { ...request.item.target, workspaceId: null, id: '77' } } };
     const run: AgentRuleRunDto = { subject: 'owner/repo#34', title: 'Change 34', occurredAt: '2026-11-24T08:00:00Z', verdict: 'PENDING', suggestion: false, skipped: null,
-      authorization: { ruleId: 'merge', ruleName: 'Merge when ready', ruleVersion: 3 }, outcome: 'FAILED' };
+      authorization: { ruleId: 'merge', ruleName: 'Merge approved pull requests', ruleVersion: 3 }, outcome: 'FAILED' };
     const failed = result('failed', 1, 'next', { kind: 'FAILURE', taskId: 'rule:merge', workspaceId: 'account-0-77', pullRequest: 'Owner/Repo#34', ruleRun: run });
     const queue = upFrontQueue([failed], [outside]);
     expect(queue).toHaveLength(1);
@@ -525,7 +532,7 @@ describe('The rule behind a card', () => {
 
   it('names Read what people ask only on an item it read, with the reply it drafted', () => {
     expect(queueHistory(undefined, 'riley asked for your review', false)).toBeNull();
-    expect(queueHistory(read, 'riley asked for your review', true)).toEqual({ rule: 'Read what people ask', level: 'Suggest', steps: [
+    expect(queueHistory(read, 'riley asked for your review', true)).toEqual({ rule: 'Read what people ask', steps: [
       { label: 'What happened', text: 'riley asks whether the cache is safe to drop' },
       { label: 'Why', text: 'You are asked directly' },
       { label: 'What it did', text: 'Drafted the reply below for you to edit and send' },
@@ -539,7 +546,7 @@ describe('The rule behind a card', () => {
 
   it('says why Today’s picks chose a pick, from its newest read when there is one, and what the user did with it', () => {
     const pick = { ...ask(12, 'work', 'review', null).item, reason: 'focus' as const, area: 'owner/repo:plugin/storage', why: 'You changed plugin/storage 6 times this week' };
-    expect(pickHistory(pick)).toEqual({ rule: 'Today’s picks', level: 'Suggest', steps: [
+    expect(pickHistory(pick)).toEqual({ rule: 'Today’s picks', steps: [
       { label: 'What happened', text: 'You changed plugin/storage 6 times this week' },
       { label: 'Why', text: `Your focus: In the area you work in most lately · ${areaFolder('owner/repo:plugin/storage')}` },
       { label: 'Your answer', text: 'Not done yet' },
@@ -548,36 +555,33 @@ describe('The rule behind a card', () => {
     expect(pickHistory({ ...pick, status: 'done', doneText: 'Reviewed' }).steps.at(-1)).toEqual({ label: 'Your answer', text: 'Reviewed' });
   });
 
-  it('tells a rule’s run by its level, and leaves out the answer an action the user authorized has none of', () => {
+  it('tells why a rule acted, and leaves out the answer an action the user authorized has none of', () => {
     const run: AgentRuleRunDto = {
       subject: 'owner/repo#4021', title: 'Cache block reads', occurredAt: '2026-11-24T09:00:00Z', verdict: 'PENDING', suggestion: true, skipped: null,
       authorization: null, outcome: 'RESULT_READY',
     };
-    const suggested = ruleRunHistory(run, 'Prepare reviews');
-    expect(suggested.level).toBe('Suggest');
-    expect(suggested.steps.slice(1)).toEqual([
+    expect(ruleRunHistory(run, 'Prepare reviews').steps.slice(1)).toEqual([
       { label: 'Why', text: 'It prepares the work for you to check' },
       { label: 'What it did', text: 'Finished; the result is ready' },
       { label: 'Your answer', text: 'Waiting for you' },
     ]);
     expect(ruleRunHistory({ ...run, suggestion: false, outcome: null, verdict: 'DISAGREED' }, 'Prepare reviews').steps.slice(1)).toEqual([
-      { label: 'Why', text: 'It only records what it would have done' },
-      { label: 'Your answer', text: 'You did not, in time' },
+      { label: 'Why', text: 'It only watches what you do yourself' },
+      { label: 'Your answer', text: 'You didn’t, in time' },
     ]);
     expect(ruleRunHistory({ ...run, skipped: 'Daily limit' }, 'Prepare reviews').steps[2]).toEqual({ label: 'What it did', text: 'Skipped: Daily limit' });
     // A rule that starts work only watched where the user is growing: that is its why, and it did nothing to report.
     const growing = 'You’re growing in plugin/storage (Contributor, rising), so it only watched';
     expect(ruleRunHistory({ ...run, suggestion: false, outcome: null, verdict: 'AGREED', skipped: growing }, 'Prepare reviews').steps.slice(1)).toEqual([
       { label: 'Why', text: growing },
-      { label: 'Your answer', text: 'You agreed' },
+      { label: 'Your answer', text: 'You did it' },
     ]);
-    const acted = ruleRunHistory({ ...run, suggestion: false, outcome: 'MERGED', authorization: { ruleId: 'merge', ruleName: 'Merge when ready', ruleVersion: 3 } },
-      'Merge when ready');
-    expect(acted.level).toBe('Act');
-    expect(acted.steps.map(step => step.label)).toEqual(['What happened', 'Why', 'What it did']);
+    const acted = ruleRunHistory({ ...run, suggestion: false, outcome: 'MERGED', authorization: { ruleId: 'merge', ruleName: 'Merge approved pull requests', ruleVersion: 3 } },
+      'Merge approved pull requests');
+    expect(acted.steps.slice(1)).toEqual([{ label: 'Why', text: 'You turned it on, so it does this by itself' }, { label: 'What it did', text: 'Merged it' }]);
     // One that failed tried, so its reason stands by itself; one that ended before it acted was skipped.
-    const ended = (outcome: string, skipped: string) => ruleRunHistory({ ...run, outcome, skipped, authorization: { ruleId: 'merge', ruleName: 'Merge when ready', ruleVersion: 3 } },
-      'Merge when ready').steps.at(-1)?.text;
+    const ended = (outcome: string, skipped: string) => ruleRunHistory({ ...run, outcome, skipped, authorization: { ruleId: 'merge', ruleName: 'Merge approved pull requests', ruleVersion: 3 } },
+      'Merge approved pull requests').steps.at(-1)?.text;
     expect(ended('FAILED', 'Could not merge it: GitHub denied access with this account')).toBe('Could not merge it: GitHub denied access with this account');
     expect(ended('CANCELLED', 'A new push came before the merge')).toBe('Skipped: A new push came before the merge');
   });

@@ -588,7 +588,7 @@ it.each([
   await host.refresh();
   vi.spyOn(window, 'isFocused').mockReturnValue(false);
   const failed: AppNotice = { ...notice, id: `rule-action:merge:${key}:${outcome}`, kind: 'FAILURE', taskId: 'rule:merge:pr:42', ruleRun: { subject: 'owner/repo#42', title: 'Build',
-    occurredAt: notice.occurredAt, verdict: 'PENDING', suggestion: true, skipped: null, outcome, authorization: { ruleId: 'merge', ruleName: 'Merge when ready', ruleVersion: 3 } } };
+    occurredAt: notice.occurredAt, verdict: 'PENDING', suggestion: true, skipped: null, outcome, authorization: { ruleId: 'merge', ruleName: 'Merge approved pull requests', ruleVersion: 3 } } };
   read.mockResolvedValue([failed]); await host.refresh();
   expect((desktop.notifications[0] as Shown).options).toEqual({ title: `${label} · owner/repo`, body: 'Build' });
   expect(noticeAction(failed)).toBe('Open');
@@ -603,7 +603,7 @@ it.each([
 });
 
 it.each([
-  { id: 'rule:optional', taskId: 'rule:optional:suggest:REVIEW' },
+  { id: 'rule:optional', taskId: 'rule:optional' },
   { id: 'rule-result:optional:run', taskId: 'task' },
 ])('keeps the passive suggestion $id after opening it until it is answered', async ({ id, taskId }) => {
   const { host, read, window } = setup();

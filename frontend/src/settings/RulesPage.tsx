@@ -13,49 +13,28 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CircleSlash, Clock, Eye, Minus, Pencil, PencilLine, ShieldCheck, X } from 'lucide-react';
+import {
+  BellOff, Check, ChevronRight, CircleCheck, CircleSlash, Clock, Eye, MessageCircleQuestion, Minus, Pencil, PencilLine, Plus, ShieldCheck, Sunrise, Trash2, Undo2, X, type LucideIcon,
+} from 'lucide-react';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
 import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_EVENTS, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
+import { lookFirst, ruleJob, runAnswer } from '../rules/ruleWords';
 import { useAsyncAction } from '../useAsyncAction';
 import type {
-  AgentRuleAction, AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleLevel, AgentRuleMode, AgentRuleRunDto, AgentRuleVerdict,
-  AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel, AssistantDecisionRecordDto, AssistantPermissionsDto,
+  AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
+  AssistantDecisionRecordDto, AssistantPermissionsDto,
 } from '../types';
-import { AddAction, Badge, Dialog, Segmented, SelectPill, SettingsCard, SettingsRow, Toggle, type PillOption, type SegmentedOption } from './primitives';
+import { AddAction, Badge, Dialog, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
 import { settingsRoute } from './routes';
 
-const RULE_ACTIONS: Record<AgentRuleAction, string> = {
-  REVIEW: 'Reviews the pull request',
-  TASK: 'Starts a task',
-  REBASE: 'Rebases the branch',
-  BACKPORT: 'Prepares the backport',
-  ALLOW: 'Allows the matching request once',
-  MERGE: 'Merges your approved pull request when checks pass',
-  FIX: 'Sends the fix to your pull request’s task',
-  CHECK: 'Checks the task’s work against your rules and sends back what fails',
-  RERUN: 'Reruns the failed checks, once for each push',
-  ANSWER: 'Changes the code and drafts the replies on this Mac. You send them.',
-};
-
-/** What a built-in rule's row says it does, shorter than the Activate dialog's words. */
-const BUILT_IN_DOES: Partial<Record<AgentRuleAction, string>> = {
-  REVIEW: 'prepares a review, drafts only',
-  TASK: 'starts a task that commits on this Mac',
-  MERGE: 'merges it',
-  FIX: 'hands the fix to its task',
-  CHECK: 'sends back what breaks your rules',
-  RERUN: 'reads the logs, then reruns them once if that can help',
-  ANSWER: 'makes the changes and drafts the replies',
-};
-
-/** The built-in rules that are Shifting's own behavior rather than rule files, in the order the page lists them. */
-const BEHAVIORS: { key: 'todayPicks' | 'readAsks' | 'decideForMe' | 'quietFinishes'; title: string; subtitle: string }[] = [
-  { key: 'todayPicks', title: 'Today’s picks', subtitle: 'Each morning · picks a few things to do first' },
-  { key: 'readAsks', title: 'Read what people ask', subtitle: 'Someone asks, mentions you or replies · says whether it needs you and drafts the reply' },
-  { key: 'decideForMe', title: 'Decide for me', subtitle: 'A task asks you something · answers as you would, as far as each kind goes' },
-  { key: 'quietFinishes', title: 'Quiet finishes', subtitle: 'A task ends with nothing for you · sends no alert' },
+/** What the Assistant does beside the rules, in the order the page lists it. */
+const BEHAVIORS: { key: 'todayPicks' | 'readAsks' | 'decideForMe' | 'quietFinishes'; icon: LucideIcon; title: string; subtitle: string }[] = [
+  { key: 'todayPicks', icon: Sunrise, title: 'Today’s picks', subtitle: 'Each morning it picks a few things to do first.' },
+  { key: 'readAsks', icon: MessageCircleQuestion, title: 'Read what people ask', subtitle: 'It says whether a question or a mention needs you, and drafts the reply.' },
+  { key: 'decideForMe', icon: CircleCheck, title: 'Decide for me', subtitle: 'It answers a task’s questions as you would, as far as you let it for each kind.' },
+  { key: 'quietFinishes', icon: BellOff, title: 'Quiet finishes', subtitle: 'No alert when a task ends with nothing for you.' },
 ];
 
 const DECISION_KINDS: Record<string, string> = {
@@ -90,48 +69,15 @@ const RULE_AGREEMENTS: Record<AgentRuleAgreement, string> = {
   SENT_ANSWERS: 'you send them',
 };
 
-/** A rule's level as its drop-down offers it, with what each means; the same levels Decide for me uses, so every rule reads alike. */
-type RuleLevel = 'OFF' | AgentRuleMode;
-const LEVELS: Record<RuleLevel, { label: string; means: string }> = {
-  OFF: { label: 'Off', means: 'Paused: records nothing, does nothing' },
-  OBSERVE: { label: 'Watch', means: 'Only records what it would have done' },
-  SUGGEST: { label: 'Suggest', means: 'Prepares the work for you to check' },
-  AUTO: { label: 'Act', means: 'Does it on its own; you confirm first' },
-};
-/** The actions a rule can be activated for. */
-const ACTIVATABLE: AgentRuleAction[] = ['REVIEW', 'MERGE', 'ALLOW', 'FIX', 'CHECK', 'RERUN'];
-const MOVE_UP_RUNS = 5;
-
-/**
- * The levels a rule can reach: Suggest when its work stops before publishing, Act when its action can be authorized. While it watches,
- * Suggest opens once its record earns it, and until then says how far along it is.
- */
-export function ruleLevels(rule: AgentRuleDto): PillOption[] {
-  const suggests = rule.rule.action === 'REVIEW' || rule.rule.action === 'ANSWER' || rule.rule.action === 'TASK' && rule.rule.event === 'ISSUE_ASSIGNED';
-  const levels: RuleLevel[] = ['OFF', 'OBSERVE', ...suggests ? ['SUGGEST' as const] : [], ...ACTIVATABLE.includes(rule.rule.action) ? ['AUTO' as const] : []];
-  const answered = rule.agreed + rule.edited + rule.disagreed;
-  const progress = rule.answeredSince < MOVE_UP_RUNS ? `${rule.answeredSince} of ${MOVE_UP_RUNS} so far` : `${Math.round(rule.agreed * 100 / Math.max(answered, 1))}% agree so far`;
-  return levels.map(level => level === 'SUGGEST' && !rule.suggestable
-    ? { value: level, label: LEVELS[level].label, disabled: true, description: `After ${MOVE_UP_RUNS} answered runs, 80% agreeing · ${progress}` }
-    : { value: level, label: LEVELS[level].label, description: LEVELS[level].means });
-}
-
-const VERDICTS: Record<AgentRuleVerdict, { label: string; icon: typeof Check }> = {
-  AGREED: { label: 'You agreed', icon: Check },
-  EDITED: { label: 'You changed it first', icon: PencilLine },
-  DISAGREED: { label: 'You did not, in time', icon: Minus },
-  PENDING: { label: 'Waiting for you', icon: Clock },
-};
+const VERDICTS: Record<AgentRuleVerdict, LucideIcon> = { AGREED: Check, EDITED: PencilLine, DISAGREED: Minus, PENDING: Clock };
 
 /** How a run shows in the record: what the user did, or why a suggestion had nothing to judge; a run that only watched says why beside it. */
-const shown = (run: AgentRuleRunDto): { label: string; icon: typeof Check; tone: string } => run.authorization !== null
+const shown = (run: AgentRuleRunDto): { label: string; icon: LucideIcon; tone: string } => run.authorization !== null
   ? { label: `${run.outcome?.toLowerCase().replaceAll('_', ' ') ?? (run.skipped === null ? 'Recorded' : 'Skipped')}${run.skipped === null ? '' : `: ${run.skipped}`} under ${run.authorization.ruleName}`,
     icon: ShieldCheck, tone: 'automatic' }
   : run.skipped !== null && run.suggestion
   ? { label: run.skipped, icon: CircleSlash, tone: 'skipped' }
-  // A suggestion is turned down by Dismiss or by leaving it, not only by its time passing.
-  : { ...VERDICTS[run.verdict], ...(run.suggestion && run.verdict === 'DISAGREED' ? { label: 'You did not take it' } : {}),
-    ...(run.skipped !== null ? { label: `${VERDICTS[run.verdict].label} · ${run.skipped}` } : {}), tone: run.verdict.toLowerCase() };
+  : { label: `${runAnswer(run)}${run.skipped === null ? '' : ` · ${run.skipped}`}`, icon: VERDICTS[run.verdict], tone: run.verdict.toLowerCase() };
 
 // Narrower than the built-in Prepare reviews, so the example is a rule worth adding beside it.
 const EXAMPLE = `---
@@ -156,39 +102,42 @@ function filters(rule: AgentRuleDefinitionDto): string {
   ].filter(part => part !== '').join(' · ');
 }
 
-/** "12 runs · 83% agree", out of the runs you answered; nothing before the first run. */
-function record(rule: AgentRuleDto): string {
-  if (rule.runs === 0) return '';
-  if (rule.mode === 'AUTO') return plural(rule.runs, 'run');
-  const answered = rule.agreed + rule.edited + rule.disagreed;
-  return answered === 0 ? plural(rule.runs, 'run') : `${plural(rule.runs, 'run')} · ${Math.round(rule.agreed * 100 / answered)}% agree`;
+/** As many of the rules it watches as show at once, the nearest to its question first. */
+const WATCHED = 3;
+const near = (rule: AgentRuleDto): number => rule.able ? Math.min(rule.inRow / rule.needed, 1) : -1;
+
+/** What a rule did lately, or since when it is on. */
+const lately = ({ lately: times, since }: AgentRuleDto): string => times > 0 ? `${times} this week`
+  : `Since ${new Date(since).toDateString() === new Date().toDateString() ? 'today' : shortDate(since)}`;
+
+/** How often in a row the user did a rule's job by hand, as a dot each out of what it takes for a question. */
+function InRow({ rule: { able, inRow, needed } }: { rule: AgentRuleDto }) {
+  if (!able) return <span className="setw-rule-far">{inRow} in a row</span>;
+  const done = Math.min(inRow, needed);
+  return <span className="setw-rule-far" title={`It asks after ${needed} in a row`}>
+    <span className="setw-rule-dots" aria-hidden="true">{Array.from({ length: needed }, (_, at) => <i key={at} className={at < done ? 'is-done' : undefined} />)}</span>{done} of {needed}
+  </span>;
 }
 
-/** The rule an Assistant card's Review and activate opened this page for: `#/settings/agents/rules?activate=<id>`. */
-function askedToActivate(): string | null {
-  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('activate');
+/** The rule a card asked to look at before it is turned on: `#/settings/agents/rules?on=<id>`. */
+function askedToTurnOn(): string | null {
+  return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('on');
 }
 
 /**
- * Every rule the user gives Shifting, by what it is for: jobs the Assistant does when something happens, what makes a pull request good,
- * and how agents should work. One Add a rule dialog adds each kind.
+ * Every rule, by what it is for: what Shifting does for the user, what it only watches them do by hand until it asks, what makes a pull
+ * request good, and how agents should work. Each of the first two has a switch and can be removed; nobody has to write one.
  */
-export default function RulesPage({ rules, skills, workspaces, busy, error, onCheck, onRecord, onSave, onActivate, onLevel, onRemove, onSkillSave, onSkillToggle,
-  onSkillRemove, onAdded }: {
+export default function RulesPage({ rules, skills, workspaces, busy, error, onRules, onSkillSave, onSkillToggle, onSkillRemove, onAdded }: {
+  /** Empty until they are read. */
   rules: AgentRuleDto[];
   skills: AgentSkillDto[];
   /** The watched repositories, which a pull request rule can apply to alone; keep the array stable, since a new one reads the rules again. */
   workspaces: RuleWorkspace[];
   busy: boolean;
   error: string | null;
-  /** What a text says as a rule, or a rejection saying why it is not one. */
-  onCheck: (text: string) => Promise<AgentRuleDefinitionDto>;
-  onRecord: (id: string) => Promise<AgentRuleRunDto[]>;
-  onSave: (text: string, id: string | null) => Promise<void>;
-  onActivate: (rule: AgentRuleDto) => Promise<void>;
-  /** Off, Watch or Suggest as picked; Act opens the Activate dialog instead. */
-  onLevel: (rule: AgentRuleDto, level: AgentRuleLevel) => void;
-  onRemove: (rule: AgentRuleDto) => void;
+  /** Runs a change that answers with every rule, and shows them. */
+  onRules: (change: () => Promise<AgentRuleDto[]>) => Promise<void>;
   onSkillSave: (input: AgentSkillInput, id: string) => Promise<void>;
   onSkillToggle: (skill: AgentSkillDto) => void;
   onSkillRemove: (skill: AgentSkillDto) => void;
@@ -198,20 +147,20 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onCh
   const [adding, setAdding] = useState<RuleKind | null>(null);
   const [standardsRead, setStandardsRead] = useState(0);
   const [instruction, setInstruction] = useState<AgentSkillDto | null>(null);
-  const [activating, setActivating] = useState<AgentRuleDto | null>(null);
-  const [asked, setAsked] = useState(askedToActivate);
+  const [turning, setTurning] = useState<AgentRuleDto | null>(null);
+  const [asked, setAsked] = useState(askedToTurnOn);
   useEffect(() => {
-    const read = () => setAsked(askedToActivate());
+    const read = () => setAsked(askedToTurnOn());
     window.addEventListener('hashchange', read);
     return () => window.removeEventListener('hashchange', read);
   }, []);
-  // A rule a card asked about opens once the rules are read, unless it is active already.
-  const reviewing = activating ?? rules.find(rule => rule.id === asked && rule.mode !== 'AUTO') ?? null;
-  const closeActivation = () => {
-    setActivating(null);
+  // A rule a card asked about opens once the rules are read, unless it is on or gone already.
+  const looking = turning ?? rules.find(rule => rule.id === asked && !rule.removed && rule.mode === 'OBSERVE') ?? null;
+  const closeLook = () => {
+    setTurning(null);
     if (asked === null) return;
     setAsked(null);
-    // Without the request in the address, the card's next Review and activate opens the dialog again.
+    // Without the request in the address, the card's next click opens the dialog again.
     window.history.replaceState(null, '', settingsRoute('rules'));
   };
   const [editing, setEditing] = useState<AgentRuleDto | 'new' | null>(null);
@@ -222,44 +171,93 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onCh
     opened.current = rule.id;
     setRuns([]);
     setEditing(rule);
-    onRecord(rule.id).then(read => { if (opened.current === rule.id) setRuns(read); }, () => undefined);
+    window.bridge.getAgentRuleRuns(rule.id).then(read => { if (opened.current === rule.id) setRuns(read); }, () => undefined);
   };
   const close = () => {
     opened.current = null;
     setEditing(null);
   };
-  // Act is never one click: from any other level, Off included, it opens the dialog that shows what the rule may do.
-  const pick = (rule: AgentRuleDto, level: string) => {
-    if (level === (rule.paused ? 'OFF' : rule.mode)) return;
-    if (level === 'AUTO') setActivating(rule);
-    else onLevel(rule, level === 'OBSERVE' ? 'WATCH' : level === 'SUGGEST' ? 'SUGGEST' : 'OFF');
+  const [problem, setProblem] = useState<string | null>(null);
+  const change = (next: () => Promise<AgentRuleDto[]>) => {
+    setProblem(null);
+    onRules(next).catch((failure: unknown) => setProblem(errorMessage(failure)));
   };
+  // A rule removed in this visit stays where it was, with its Undo.
+  const [justRemoved, setJustRemoved] = useState<readonly string[]>([]);
+  const [allWatched, setAllWatched] = useState(false);
+  const listed = [...rules.filter(rule => rule.builtIn), ...rules.filter(rule => !rule.builtIn)];
+  const shows = listed.filter(rule => !rule.removed || justRemoved.includes(rule.id));
+  const on = shows.filter(rule => rule.mode !== 'OBSERVE');
+  const watched = shows.filter(rule => rule.mode === 'OBSERVE').toSorted((left, right) => near(right) - near(left));
+  const gone = listed.filter(rule => !shows.includes(rule));
+  const says = (rule: AgentRuleDto) => rule.builtIn ? ruleJob(rule).does
+    : [RULE_EVENTS[rule.rule.event], filters(rule.rule), rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · ');
+
   const row = (rule: AgentRuleDto) => {
-    const level: RuleLevel = rule.paused ? 'OFF' : rule.mode;
-    return <SettingsRow key={rule.id} title={rule.rule.name} badge={rule.builtIn ? <Badge>Built in</Badge> : undefined}
-      subtitle={[RULE_EVENTS[rule.rule.event], rule.builtIn ? BUILT_IN_DOES[rule.rule.action] ?? '' : '', record(rule)].filter(part => part !== '').join(' · ')}>
-      <Button variant="ghost" type="button" className="setw-btn is-quiet" aria-label={`${rule.builtIn ? 'View' : 'Edit'} ${rule.rule.name}`} disabled={busy} onClick={() => edit(rule)}>
-        {rule.builtIn ? <Eye size={12} /> : <Pencil size={12} />}<span>{rule.builtIn ? 'View' : 'Edit'}</span>
-      </Button>
-      <SelectPill quiet wide ariaLabel={`${rule.rule.name} level`} value={level} label={LEVELS[level].label} disabled={busy}
-        icon={level === 'AUTO' ? <ShieldCheck size={12} aria-hidden="true" /> : undefined} options={ruleLevels(rule)} onSelect={choice => pick(rule, choice)} />
+    const { id, version, rule: { name } } = rule;
+    if (rule.removed) {
+      return <SettingsRow key={id} icon={<Trash2 size={16} aria-hidden="true" />}
+        title={<span className="setw-rule-gone" role="status">Removed “{name}”. It won’t do this or ask again.</span>}>
+        <Button variant="outline" type="button" autoFocus onClick={() => change(() => window.bridge.restoreAgentRule(id))}><Undo2 aria-hidden="true" />Undo</Button>
+      </SettingsRow>;
+    }
+    const { icon: Icon } = ruleJob(rule);
+    const isOn = rule.mode !== 'OBSERVE';
+    const turnOn = () => { if (lookFirst(rule)) setTurning(rule); else change(() => window.bridge.turnOnAgentRule(id, version)); };
+    return <SettingsRow key={id} icon={<Icon size={16} aria-hidden="true" />} subtitle={says(rule)}
+      title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => edit(rule)}>{name}</button>}>
+      {isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
+      {rule.able && <Toggle on={isOn} label={name} disabled={busy} onChange={next => { if (next) turnOn(); else change(() => window.bridge.watchAgentRule(id)); }} />}
+      <Button variant="ghost" size="icon" type="button" aria-label={`Remove ${name}`} title="Remove this rule" disabled={busy}
+        onClick={() => { setJustRemoved(ids => [...ids, id]); change(() => window.bridge.removeAgentRule(id)); }}><Trash2 aria-hidden="true" /></Button>
     </SettingsRow>;
   };
+  const failed = error ?? problem;
 
   return (
-    <div className="setw-page">
+    <div className="setw-page setw-rules">
       <h1>Rules</h1>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
+      {failed !== null && <div className="setw-error" role="alert">{failed}</div>}
 
-      <section aria-label={RULE_KINDS.act.title}>
-        <div className="setw-section"><span className="setw-section-title">{RULE_KINDS.act.title}</span>
-          <span className="setw-section-note">When something happens, it does a job</span></div>
-        <SettingsCard footer={<AddAction label="Add a rule" onClick={() => setAdding('act')} />}>
-          <BuiltInBehaviors />
-          {rules.filter(rule => rule.builtIn).map(row)}
-          {rules.filter(rule => !rule.builtIn).map(row)}
-        </SettingsCard>
-        <div className="setw-footnote">New rules start at Watch. Suggestions never activate themselves; only you can authorize a rule.</div>
+      {rules.length > 0 && <>
+        <section aria-label="On">
+          <div className="setw-section"><span className="setw-section-title">On</span><span className="setw-section-note">Shifting does these for you</span></div>
+          <SettingsCard>
+            {on.length === 0 ? <div className="setw-row-empty">Nothing yet. Turn on one below, or say yes when it asks.</div> : on.map(row)}
+          </SettingsCard>
+        </section>
+
+        {watched.length > 0 && <section aria-label="Watching">
+          <div className="setw-section"><span className="setw-section-title">Watching</span>
+            <span className="setw-section-note">You do these by hand. It asks when you have done one often enough in a row</span></div>
+          <SettingsCard>
+            {(allWatched || watched.length <= WATCHED + 1 ? watched : watched.slice(0, WATCHED)).map(row)}
+            {!allWatched && watched.length > WATCHED + 1 && <button type="button" className="setw-rule-more" onClick={() => setAllWatched(true)}>{watched.length - WATCHED} more</button>}
+          </SettingsCard>
+        </section>}
+
+        {gone.length > 0 && <details className="setw-rule-old">
+          <summary><ChevronRight size={14} aria-hidden="true" />{gone.length} removed</summary>
+          <SettingsCard>
+            {gone.map(rule => {
+              const { icon: Icon } = ruleJob(rule);
+              return <SettingsRow key={rule.id} icon={<Icon size={16} aria-hidden="true" />} title={rule.rule.name}
+                subtitle={rule.saidNo ? 'You said no twice.' : rule.builtIn ? 'Came with Shifting' : says(rule)}>
+                <Button variant="ghost" type="button" disabled={busy} onClick={() => change(() => window.bridge.watchAgentRule(rule.id))}><Undo2 aria-hidden="true" />Bring back</Button>
+              </SettingsRow>;
+            })}
+          </SettingsCard>
+        </details>}
+
+        <div className="setw-rule-own">
+          <Button variant="outline" type="button" onClick={() => setAdding('act')}><Plus aria-hidden="true" />Write your own rule</Button>
+          <span className="setw-dim">Only for what is not listed here.</span>
+        </div>
+      </>}
+
+      <section aria-label="Assistant">
+        <div className="setw-section"><span className="setw-section-title">Assistant</span><span className="setw-section-note">What it reads and answers for you</span></div>
+        <SettingsCard><AssistantSwitches /></SettingsCard>
       </section>
 
       <section aria-label={RULE_KINDS.good.title}>
@@ -293,17 +291,15 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onCh
       {instruction !== null && <InstructionDialog skill={instruction} onCancel={() => setInstruction(null)}
         onSave={async input => { await onSkillSave(input, instruction.id); setInstruction(null); }}
         onRemove={() => { setInstruction(null); onSkillRemove(instruction); }} />}
-      {reviewing !== null && <ActivateRule rule={reviewing} onCancel={closeActivation}
-        onActivate={async () => { await onActivate(reviewing); closeActivation(); }} />}
+      {looking !== null && <TurnOnRule rule={looking} onCancel={closeLook}
+        onTurnOn={async () => { await onRules(() => window.bridge.turnOnAgentRule(looking.id, looking.version)); closeLook(); }} />}
 
       {editing !== null && (
         <RuleDialog
           rule={editing === 'new' ? null : editing}
           runs={editing === 'new' ? [] : runs}
-          onCheck={onCheck}
           onCancel={close}
-          onSave={async text => { await onSave(text, editing === 'new' ? null : editing.id); close(); }}
-          onRemove={editing === 'new' || editing.builtIn ? undefined : () => { close(); onRemove(editing); }}
+          onSave={async text => { await onRules(() => editing === 'new' ? window.bridge.addAgentRule(text) : window.bridge.updateAgentRule(editing.id, text)); close(); }}
         />
       )}
     </div>
@@ -311,7 +307,7 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onCh
 }
 
 /** Today's picks, Read what people ask, Decide for me and Quiet finishes: the Assistant's own switches, read and saved here. */
-function BuiltInBehaviors() {
+function AssistantSwitches() {
   const [value, setValue] = useState<AssistantPermissionsDto | null>(null);
   const [records, setRecords] = useState<AssistantDecisionRecordDto[]>([]);
   const [busy, setBusy] = useState(false);
@@ -325,7 +321,7 @@ function BuiltInBehaviors() {
     return () => { current = false; };
   }, [fail]);
 
-  if (value === null) return problem === null ? <div className="setw-row-empty">Loading the built-in rules…</div> : <div className="setw-error" role="alert">{problem}</div>;
+  if (value === null) return problem === null ? <div className="setw-row-empty">Loading…</div> : <div className="setw-error" role="alert">{problem}</div>;
   const save = (next: AssistantPermissionsDto) => {
     setBusy(true);
     setProblem(null);
@@ -340,10 +336,8 @@ function BuiltInBehaviors() {
   return <>
     {problem !== null && <div className="setw-error" role="alert">{problem}</div>}
     {BEHAVIORS.map(behavior => <Fragment key={behavior.key}>
-      <SettingsRow title={behavior.title} badge={<Badge>Built in</Badge>} subtitle={behavior.subtitle}>
-        <SelectPill quiet wide ariaLabel={`Run ${behavior.title}`} value={value[behavior.key] ? 'on' : 'off'} label={value[behavior.key] ? 'On' : 'Off'}
-          disabled={busy} options={[{ value: 'on', label: 'On', description: 'Runs as described' }, { value: 'off', label: 'Off', description: 'Turned off' }]}
-          onSelect={choice => save({ ...value, [behavior.key]: choice === 'on' })} />
+      <SettingsRow icon={<behavior.icon size={16} aria-hidden="true" />} title={behavior.title} subtitle={behavior.subtitle}>
+        <Toggle on={value[behavior.key]} label={behavior.title} disabled={busy} onChange={next => save({ ...value, [behavior.key]: next })} />
       </SettingsRow>
       {behavior.key === 'decideForMe' && value.decideForMe && records.length > 0 && <div className="setw-decide-kinds">
         {records.map(record => {
@@ -362,18 +356,27 @@ function BuiltInBehaviors() {
   </>;
 }
 
-function RuleDialog({ rule, runs, onCheck, onSave, onCancel, onRemove }: {
+/** What a rule says, in words: when and where, what it then does, and what of the user's counts as doing it by hand. */
+function RuleSays({ rule }: { rule: AgentRuleDefinitionDto }) {
+  const where = filters(rule);
+  return <>
+    <div>When: {RULE_EVENTS[rule.event]}{where === '' ? '' : ` · ${where}`}</div>
+    <div>Does: {ruleJob({ rule }).does}</div>
+    {rule.action === 'ANSWER' && <div>Starts 5 minutes after the last comment on the code by someone who can push, at most 3 times a day.</div>}
+    <div>Counts when {RULE_AGREEMENTS[rule.agreement]} within {rule.withinDays} days</div>
+  </>;
+}
+
+/** One rule: what it says and its record. A built-in rule's words are Shifting's, so only the user's own opens as text to change. */
+function RuleDialog({ rule, runs, onSave, onCancel }: {
   rule: AgentRuleDto | null;
   runs: AgentRuleRunDto[];
-  onCheck: (text: string) => Promise<AgentRuleDefinitionDto>;
   onSave: (text: string) => Promise<void>;
   onCancel: () => void;
-  onRemove?: () => void;
 }) {
-  // A built-in rule's text is Shifting's, so its box shows what the rule says and its record, and saves nothing.
   const fixed = rule !== null && rule.builtIn;
   const [text, setText] = useState(rule?.text ?? '');
-  const [checked, setChecked] = useState<AgentRuleDefinitionDto | null>(rule !== null && rule.builtIn ? rule.rule : null);
+  const [checked, setChecked] = useState<AgentRuleDefinitionDto | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // A reply to an older text would describe what is no longer in the box, so only the latest text's reply is shown.
   const latest = useRef(text);
@@ -382,7 +385,7 @@ function RuleDialog({ rule, runs, onCheck, onSave, onCancel, onRemove }: {
   const check = () => {
     setProblem(null);
     const asked = text;
-    onCheck(asked).then(
+    window.bridge.checkAgentRule(asked).then(
       definition => { if (latest.current === asked) setChecked(definition); },
       (cause: unknown) => { if (latest.current === asked) { setChecked(null); setProblem(errorMessage(cause)); } },
     );
@@ -390,43 +393,39 @@ function RuleDialog({ rule, runs, onCheck, onSave, onCancel, onRemove }: {
 
   return (
     <Dialog
-      title={fixed ? 'Built-in rule' : rule === null ? 'Paste a rule' : 'Edit rule'}
+      title={fixed ? rule.rule.name : rule === null ? 'Paste a rule' : 'Edit rule'}
       confirmLabel={fixed ? 'Done' : 'Save rule'}
       confirmDisabled={!fixed && !ready}
-      destructive={onRemove === undefined ? undefined : (
-        <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy} onClick={onRemove}>Remove rule</Button>
-      )}
       onConfirm={() => { if (fixed) onCancel(); else if (ready) void run(() => onSave(text)); }}
       onCancel={() => { if (!busy) onCancel(); }}
     >
       {error !== null && <div className="setw-error" role="alert">{error}</div>}
-      <textarea
-        className="setw-rule-text"
-        rows={12}
-        value={text}
-        disabled={busy}
-        readOnly={fixed}
-        aria-label="Rule text"
-        maxLength={20000}
-        placeholder={EXAMPLE}
-        onChange={event => { latest.current = event.target.value; setText(event.target.value); setChecked(null); setProblem(null); }}
-      />
-      <div className="setw-rule-actions">
-        {!fixed && <Button variant="outline" type="button" className="setw-btn" disabled={!ready} onClick={check}>Check rule</Button>}
-      </div>
-      {problem !== null && <div className="setw-error" role="alert">{problem}</div>}
-      {checked !== null && (
-        <div className="setw-rule-check" role="status" aria-label="What the rule says">
-          <div className="setw-rule-name">{checked.name}</div>
-          <div>When: {RULE_EVENTS[checked.event]}{filters(checked) === '' ? '' : ` · ${filters(checked)}`}</div>
-          <div>Does: {RULE_ACTIONS[checked.action]}</div>
-          <div>Agrees when {RULE_AGREEMENTS[checked.agreement]} within {checked.withinDays} days</div>
-          {checked.action === 'ANSWER' && <div>Starts 5 minutes after the last comment on the code by someone who can push, at most 3 times a day.</div>}
+      {fixed ? <div className="setw-rule-check" aria-label="What the rule says">
+        <RuleSays rule={rule.rule} />
+        <div className="setw-rule-instructions">{rule.rule.body}</div>
+      </div> : <>
+        <textarea
+          className="setw-rule-text"
+          rows={12}
+          value={text}
+          disabled={busy}
+          aria-label="Rule text"
+          maxLength={20000}
+          placeholder={EXAMPLE}
+          onChange={event => { latest.current = event.target.value; setText(event.target.value); setChecked(null); setProblem(null); }}
+        />
+        <div className="setw-rule-actions">
+          <Button variant="outline" type="button" className="setw-btn" disabled={!ready} onClick={check}>Check rule</Button>
         </div>
-      )}
+        {problem !== null && <div className="setw-error" role="alert">{problem}</div>}
+        {checked !== null && <div className="setw-rule-check" role="status" aria-label="What the rule says">
+          <div className="setw-rule-name">{checked.name}</div>
+          <RuleSays rule={checked} />
+        </div>}
+      </>}
       {rule !== null && runs.length > 0 && (
         <div className="setw-rule-record" aria-label="Record">
-          <div className="setw-rule-record-title">Record since {shortDate(rule.recordSince)}</div>
+          <div className="setw-rule-record-title">Since {shortDate(rule.recordSince)}</div>
           {runs.map(run => {
             const verdict = shown(run);
             return (
@@ -443,40 +442,39 @@ function RuleDialog({ rule, runs, onCheck, onSave, onCancel, onRemove }: {
         </div>
       )}
       <div className="setw-dialog-hint">
-        {fixed ? 'Shifting ships this rule. Set its level to Off to stop it; to change what it does, write your own rule.'
-          : rule === null ? 'A saved rule starts at Watch' : rule.mode === 'AUTO' ? 'Editing an active rule returns it to Watch. Review and activate the saved revision again.' : 'A changed header starts a new record at Watch; a new name or new instructions keep it'}
+        {fixed ? 'Came with Shifting, so its words stay as they are. Write your own rule to have it done another way.'
+          : rule === null ? 'It only watches until you turn it on.'
+            : rule.mode === 'AUTO' ? 'A new name changes nothing else. Any other change turns it off, until you look at it and turn it on again.'
+              : 'A changed header starts its count again, and turns it off. A new name or new instructions change nothing else.'}
       </div>
     </Dialog>
   );
 }
 
-function ActivateRule({ rule, onActivate, onCancel }: { rule: AgentRuleDto; onActivate: () => Promise<void>; onCancel: () => void }) {
+/** What a rule the user wrote may do by itself, shown before it is turned on. */
+function TurnOnRule({ rule: { rule }, onTurnOn, onCancel }: { rule: AgentRuleDto; onTurnOn: () => Promise<void>; onCancel: () => void }) {
   const { busy, error, run } = useAsyncAction();
-  return <Dialog title="Activate rule" confirmLabel={busy ? 'Activating…' : 'Activate rule'} confirmDisabled={busy}
-    onConfirm={() => { if (!busy) void run(onActivate); }} onCancel={() => { if (!busy) onCancel(); }}>
+  return <Dialog title="Turn on this rule" confirmLabel={busy ? 'Turning it on…' : 'Turn it on'} confirmDisabled={busy}
+    onConfirm={() => { if (!busy) void run(onTurnOn); }} onCancel={() => { if (!busy) onCancel(); }}>
     {error !== null && <div className="setw-error" role="alert">{error}</div>}
-    <div className="setw-rule-check" aria-label="Authorization scope">
-      <div className="setw-rule-name">{rule.rule.name}</div>
-      <div>When: {RULE_EVENTS[rule.rule.event]}</div>
-      <div>Scope: {filters(rule.rule) || 'All matching repositories'}</div>
-      <div>Authorizes: {RULE_ACTIONS[rule.rule.action]}</div>
-      {rule.rule.body.trim() !== '' && <div className="setw-rule-instructions">
-        <div className="setw-rule-name">{rule.rule.action === 'REVIEW' ? 'Review instructions' : rule.rule.action === 'FIX' || rule.rule.action === 'CHECK' ? 'Fix instructions'
+    <div className="setw-rule-check" aria-label="What it may do">
+      <div className="setw-rule-name">{rule.name}</div>
+      <div>When: {RULE_EVENTS[rule.event]}</div>
+      <div>Where: {filters(rule) || 'every repository'}</div>
+      <div>Does: {ruleJob({ rule }).does}</div>
+      {rule.body.trim() !== '' && <div className="setw-rule-instructions">
+        <div className="setw-rule-name">{rule.action === 'REVIEW' ? 'Review instructions' : rule.action === 'FIX' || rule.action === 'CHECK' ? 'Fix instructions'
           : 'Notes (not enforced)'}</div>
-        {rule.rule.body}
+        {rule.body}
       </div>}
-      {rule.rule.action !== 'REVIEW' && <div>Only the event and scope shown here control automatic actions. Conditions written in notes are not enforced.</div>}
-      {rule.rule.action === 'REVIEW' && <div>Prepares a review. Posting or approving still requires a separate action.</div>}
-      {rule.rule.action === 'MERGE' && <div>Rechecks ownership, approval, checks and the current head before merging.</div>}
-      {rule.rule.action === 'ALLOW' && <div>Allows only the listed operation and exact hosts for each matching request.</div>}
-      {rule.rule.action === 'FIX' && <div>Rechecks the chore before sending it. The task still asks before it pushes, unless Decide for me allows pushes.</div>}
-      {rule.rule.action === 'CHECK' && <div>Writes the task’s brief by your pull request rules and sends back the rules it breaks, twice at most for each task.
-        The task still asks before it pushes, unless Decide for me allows pushes.</div>}
-      {rule.rule.action === 'RERUN' && <div>Reads the failed logs first, and leaves a failure your change caused to you.</div>}
-      {(rule.rule.action === 'MERGE' || rule.rule.action === 'RERUN') && !rule.rule.ownedLines
-        && <div>Works where you have write access, also in repositories you do not watch.</div>}
+      {rule.action !== 'REVIEW' && <div>Only the event and the places shown here decide when it acts. Conditions written in notes are not enforced.</div>}
+      {rule.action === 'MERGE' && <div>It checks again that the pull request is yours, approved and passing before it merges.</div>}
+      {rule.action === 'ALLOW' && <div>It allows only the listed operation and exact hosts for each matching request.</div>}
+      {(rule.action === 'FIX' || rule.action === 'CHECK') && <div>The task still asks before it pushes, unless Decide for me allows pushes.</div>}
+      {rule.action === 'RERUN' && <div>It leaves a failure your change caused to you.</div>}
+      {(rule.action === 'MERGE' || rule.action === 'RERUN') && !rule.ownedLines && <div>Works where you have write access, also in repositories you do not watch.</div>}
     </div>
-    <div className="setw-dialog-hint">Matching actions run without another approval card. Their results include this rule’s name. Set it to Off at any time.</div>
+    <div className="setw-dialog-hint">It then does this without asking you each time, and the Assistant’s list on Home says what it did. You can turn it off at any time.</div>
   </Dialog>;
 }
 

@@ -54,6 +54,7 @@ import { CodeComment, DraftFacts, TicketFolds, changesAsked } from './KindFacts'
 import ReviewsLine from '../reviews/ReviewsLine';
 import { LateReview } from '../reviews/LateReview';
 import { reviewOfCard, withoutReviews, type Review } from '../reviews/model';
+import { ruleWords } from '../rules/ruleWords';
 import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
@@ -197,7 +198,10 @@ export function upFrontQueue(cards: WaitingCard[], waiting: WaitingDto[], decisi
     ...slack.filter(card => !handoffBack(card.handoff)).map(card => ({ key: card.key, at: slackSince(card), slack: card }))];
   // A close the user asked to decide is a next step: after people and agents, before the user's own pull requests.
   const closes: CloseQueueCard[] = closing.map(work => ({ key: `close:${work.id}`, at: Date.parse(work.updatedAt), close: work }));
-  const ordered = [...back, ...people.sort((left, right) => left.at - right.at), ...agents.filter(card => !isFyi(card)), ...closes, ...open('work'), ...agents.filter(isFyi)];
+  // Nothing waits for what Shifting asks about a rule, so it comes after everything that does.
+  const aboutRule = (card: WaitingCard) => 'notice' in card && card.notice.ruleAsk != null;
+  const ordered = [...back, ...people.sort((left, right) => left.at - right.at), ...agents.filter(card => !isFyi(card) && !aboutRule(card)), ...closes, ...open('work'),
+    ...agents.filter(aboutRule), ...agents.filter(isFyi)];
   const groups = new Map<string, Source[]>();
   for (const source of ordered) {
     const key = workKey(source);
@@ -892,6 +896,8 @@ function cardVerdict(card: QueueCard): string {
   if (isCloseCard(card)) return closeVerb(card.close);
   if (!('notice' in card)) return card.task.title;
   const { notice } = card;
+  const rule = notice.ruleAsk == null ? null : ruleWords(notice.ruleAsk.rule, notice.ruleAsk.cases.length);
+  if (rule !== null) return rule.question;
   return notice.kind === 'QUESTION' || notice.kind === 'APPROVAL' ? plainLine(notice.message.split('\n')[0]) || notice.title : notice.pullRequestTitle ?? notice.title;
 }
 
@@ -1042,7 +1048,8 @@ function DecisionCard({ card, today, onHold, onPart, failed, acting }: {
     hold, part: onPart(card.key, holdSubject(card, refs)), fyi: card.lane === 'fyi', failed, acting,
     pullFacts: pull === undefined || pullKey === undefined ? undefined
       : <ItemFacts target={pull.target} text={pullKey} viewer={viewer?.login} onOpen={() => openRef(pull)} />,
-    holdButton: <QueueHold itemRef={`notice:${notice.id}`} pullRef={pullRef} canPush={pullRef !== undefined} checks={null} today={today} hold={hold}
+    // A question about a rule has its own Not now, which asks once more later.
+    holdButton: notice.ruleAsk != null ? undefined : <QueueHold itemRef={`notice:${notice.id}`} pullRef={pullRef} canPush={pullRef !== undefined} checks={null} today={today} hold={hold}
       buttonClass="assistant-button" />,
     ask,
     timeline: event === undefined ? undefined : (now, request) => <DecisionTimeline selected={event} events={eventsOf(card)} messages={ask.messages}
@@ -1170,9 +1177,9 @@ function queueKind(card: AgendaCard, drafted = false): { label: string; icon: Lu
 
 /** Why a step of the user's own pull request is a chore, and how it can leave their hands. */
 const CHORE_WHY: Partial<Record<AgendaItemDto['action'], string>> = {
-  rerun: 'Rerun the checks, or let Fix hand the cause to the pull request’s task; the Rerun failed checks and Hand off chores rules do that once you activate them.',
-  open: 'Fix hands the rebase to the pull request’s task; the Hand off chores rule does that once you activate it.',
-  merge: 'Merge it, or let the Merge when ready rule do it once you activate it.',
+  rerun: 'Rerun the checks, or let Fix hand the cause to the pull request’s task. Shifting can do both for you: turn them on in Rules.',
+  open: 'Fix hands the rebase to the pull request’s task. Shifting can do that for you: turn it on in Rules.',
+  merge: 'Merge it. Shifting can do that for you once it is approved and checks pass: turn it on in Rules.',
   mark_ready: 'Mark it ready for review.',
 };
 
@@ -1187,7 +1194,7 @@ function ChoreMark({ action }: { action: AgendaItemDto['action'] }) {
  */
 export function queueHistory(read: EventReadDto | undefined, why: string, drafted: boolean): RuleHistory | null {
   if (read === undefined) return null;
-  return { rule: 'Read what people ask', level: 'Suggest', steps: [
+  return { rule: 'Read what people ask', steps: [
     { label: 'What happened', text: read.happening || why },
     ...read.why === '' ? [] : [{ label: 'Why' as const, text: read.why }],
     ...drafted ? [{ label: 'What it did' as const, text: 'Drafted the reply below for you to edit and send' }] : [],

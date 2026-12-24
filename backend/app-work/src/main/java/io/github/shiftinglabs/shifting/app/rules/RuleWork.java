@@ -100,9 +100,9 @@ import static org.springframework.http.HttpStatus.TOO_MANY_REQUESTS;
 
 /**
  * Starts suggested work and explicitly authorized actions through their existing services. Reviews draft findings, tasks commit locally,
- * answers to reviewers wait on this Mac for the user's click, activated merge rules carry the user's reviewed scope to the merge boundary,
- * activated fix rules send a chore to the pull request's task as the queue's Fix does, activated check rules send a task back with the
- * user's rules its work breaks, and activated rerun rules run failed checks again. Suggestion verdicts remain separate from action receipts.
+ * answers to reviewers wait on this Mac for the user's click, merge rules carry the user's reviewed scope to the merge boundary, fix rules
+ * send a chore to the pull request's task as the queue's Fix does, check rules send a task back with the user's rules its work breaks, and
+ * rerun rules run failed checks again. Suggestion verdicts remain separate from action receipts.
  */
 @Component
 public class RuleWork
@@ -253,7 +253,7 @@ public class RuleWork
         }
         try {
             if (!authorized(run)) {
-                return run.skip("The rule changed or was paused").finished(CANCELLED);
+                return run.skip("The rule changed or was turned off").finished(CANCELLED);
             }
             return switch (rule.rule().action()) {
                 case REVIEW -> review(rule, run);
@@ -369,7 +369,7 @@ public class RuleWork
 
     private RuleRun merge(RuleRun run, Optional<RuleDefinition> definition, BooleanSupplier authorized)
     {
-        checkState(run.authorization().isPresent(), "Activate the merge rule first");
+        checkState(run.authorization().isPresent(), "Turn the merge rule on first");
         String action = run.ruleId() + ":" + run.key();
         Optional<PullRequest> request = pullRequests.findById(pullRequestId(run));
         if (request.isEmpty()) {
@@ -472,7 +472,7 @@ public class RuleWork
         ReviewTarget selected = target.orElseThrow();
         reads.prepareRead(selected.workspaceId(), pr.repo(), pr.number());
         if (!authorized(run)) {
-            return run.skip("The rule changed or was paused").finished(CANCELLED);
+            return run.skip("The rule changed or was turned off").finished(CANCELLED);
         }
         if (selected.review().isPresent()) {
             AgentReview review = selected.review().orElseThrow();
@@ -480,7 +480,7 @@ public class RuleWork
             runs.save(linked.finished(STARTING));
             return reviewer.updateIfUnpaused(review.id(), () -> authorized(run))
                     .map(updated -> followReview(rule, linked, updated.review()))
-                    .orElseGet(() -> run.skip("The review or rule was paused or changed").finished(CANCELLED));
+                    .orElseGet(() -> run.skip("The review was paused, or the rule changed or was turned off").finished(CANCELLED));
         }
         runs.save(run.finished(STARTING));
         return reviewer.startIfAbsent(selected.workspaceId(), pr.repo(), pr.number(), rule.rule().body(), () -> authorized(run))
@@ -590,7 +590,7 @@ public class RuleWork
      */
     private RuleRun check(AgentRuleView rule, RuleRun run)
     {
-        // A task's run is known by "task:<task id>:", the rule's version when activated, and the turn whose result called the work ready.
+        // A task's run is known by "task:<task id>:", the rule's version when it acts by itself, and the turn whose result called the work ready.
         TaskId taskId = TaskId.valueOf(run.key().split(":", 3)[1]);
         String turnId = run.key().substring(run.key().lastIndexOf(':') + 1);
         Optional<AgentTask> open = tasks.find(taskId).filter(task -> task.state() == TaskState.OPEN && task.archivedAt().isEmpty() && task.workspaceId().isPresent());

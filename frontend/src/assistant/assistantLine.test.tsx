@@ -22,7 +22,7 @@ const target = (kind: AgendaTargetDto['kind'], fields: Partial<AgendaTargetDto>)
   ({ kind, workspaceId: 'ws', repo: null, number: null, id: null, connectionId: null, cloudId: null, ...fields });
 
 const did = (fields: Partial<AssistantDidDto> = {}): AssistantDidDto => ({ id: 'run', title: 'Rename the retry setting', key: 'owner/repo#21', why: 'Sent its failed check to the task.',
-  steps: [{ at: hoursAgo(1), text: 'A check failed on your last push' }], at: hoursAgo(1), target: null, rule: 'Hand off chores', level: 'Act', acts: 'builtin-hand-off-chores', decided: false,
+  steps: [{ at: hoursAgo(1), text: 'A check failed on your last push' }], at: hoursAgo(1), target: null, rule: 'Fix failing checks and conflicts', acts: 'builtin-hand-off-chores', decided: false,
   wrong: false, waitRemovedSeconds: null, ...fields });
 const quiet = (id: string, hours: number, fields: Partial<AssistantQuietDto> = {}): AssistantQuietDto => ({ id, title: `Task ${id}`, key: 'owner/repo', state: null, why: `Nothing is left in ${id}.`,
   what: 'It ran the tests.', checked: [], notChecked: [], at: hoursAgo(hours), target: target('TASK', { id }), bots: false, told: false, ...fields });

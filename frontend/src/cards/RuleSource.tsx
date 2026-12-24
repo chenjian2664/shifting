@@ -20,8 +20,6 @@ import { settingsRoute } from '../settings/routes';
 /** What a rule did with one item, step by step, from the records Shifting keeps; a step nothing records is left out. */
 export type RuleHistory = {
   rule: string;
-  /** Every rule names its level, so a rule that only ever suggests reads like any other. */
-  level: 'Watch' | 'Suggest' | 'Act';
   steps: { label: 'What happened' | 'Why' | 'What it did' | 'Your answer'; text: string }[];
 };
 
@@ -29,8 +27,6 @@ const WIDTH = 300;
 const HEAD = 40;
 // A step's heading over about two lines of its text, so the panel opens where it fits.
 const STEP = 52;
-
-const nameOf = (history: RuleHistory) => `${history.rule} · ${history.level}`;
 
 /** What the rule did, step by step, and where to switch it off, beside what opened it; Escape or a click elsewhere closes it. */
 export function RuleHistoryPanel({ history, anchor, onClose }: { history: RuleHistory; anchor: DOMRect; onClose: () => void }) {
@@ -44,7 +40,7 @@ export function RuleHistoryPanel({ history, anchor, onClose }: { history: RuleHi
     <div className="atn-menu-catcher" onClick={event => { event.stopPropagation(); onClose(); }}>
       <div className="rule-history" role="dialog" aria-label={`What ${history.rule} did`} onClick={event => event.stopPropagation()}
         style={anchorPanel(anchor, WIDTH, HEAD + STEP * history.steps.length, anchor.left)}>
-        <div className="rule-history__head"><Workflow size={12} aria-hidden="true" />{nameOf(history)}</div>
+        <div className="rule-history__head"><Workflow size={12} aria-hidden="true" />{history.rule}</div>
         <dl className="rule-history__steps">
           {history.steps.map(step => <div key={step.label} className="rule-history__step"><dt>{step.label}</dt><dd>{step.text}</dd></div>)}
         </dl>
@@ -61,7 +57,7 @@ export function RuleSource({ history, children }: { history: RuleHistory; childr
   return <>
     <button type="button" className="rule-source" aria-haspopup="dialog" aria-expanded={anchor !== null}
       title={`What ${history.rule} did here`} onClick={event => { event.stopPropagation(); setAnchor(anchor === null ? event.currentTarget.getBoundingClientRect() : null); }}>
-      {children ?? <><Workflow size={12} aria-hidden="true" /><span className="rule-source__name">{nameOf(history)}</span></>}
+      {children ?? <><Workflow size={12} aria-hidden="true" /><span className="rule-source__name">{history.rule}</span></>}
     </button>
     {anchor !== null && <RuleHistoryPanel history={history} anchor={anchor} onClose={() => setAnchor(null)} />}
   </>;

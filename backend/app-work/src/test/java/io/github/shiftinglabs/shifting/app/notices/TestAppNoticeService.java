@@ -170,77 +170,27 @@ class TestAppNoticeService
             new RepositoryIdentity("owner", "repo"), Path.of("/tmp/notice-worktree"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
 
     @Test
-    void asksToMoveUpARuleWhoseRecordAllowsIt()
+    void asksAboutARuleOnceTheUserDidItsJobOftenEnoughLongestWaitingFirst()
     {
         show(task);
-        String id = rules.add("""
-                ---
-                name: Review PRs that need me
-                when: review-requested
-                does: review
-                agrees-when: reviewed
-                ---
-                Review it.
-                """).getFirst().id();
-        for (int i = 1; i <= 10; i++) {
-            ruleRuns.save(RuleRun.observed(id, "pr:" + i + ":requested:0", "acme/warehouse#" + i, "Change " + i, NOW.plusSeconds(i)).decide(RuleRun.Verdict.AGREED));
+        String merges = rules.list().stream().filter(rule -> rule.rule().action() == RuleDefinition.Action.MERGE).findFirst().orElseThrow().id();
+        String fixes = rules.list().stream().filter(rule -> rule.rule().action() == RuleDefinition.Action.FIX).findFirst().orElseThrow().id();
+        for (int i = 1; i <= 5; i++) {
+            ruleRuns.save(RuleRun.observed(merges, "pr:" + i + ":ready:head", "acme/warehouse#" + i, "Change " + i, NOW.plusSeconds(i)).decide(RuleRun.Verdict.AGREED));
+            ruleRuns.save(RuleRun.observed(fixes, "pr:" + i + ":chore:failing:0", "acme/warehouse#" + i, "Change " + i, NOW.plusSeconds(60 + i)).decide(RuleRun.Verdict.AGREED));
         }
-        assertThat(service.alerts()).singleElement().satisfies(notice -> {
-            assertThat(notice.id()).isEqualTo("rule:" + id + ":" + NOW.toEpochMilli());
+
+        assertThat(service.alerts()).extracting(AppNotice::taskId).containsExactly("rule:" + merges, "rule:" + fixes);
+        assertThat(service.alerts().getFirst()).satisfies(notice -> {
+            assertThat(notice.id()).isEqualTo("rule:" + merges + ":" + NOW.toEpochMilli());
             assertThat(notice.kind()).isEqualTo(AppNotice.Kind.QUESTION);
-            assertThat(notice.taskId()).isEqualTo("rule:" + id + ":suggest:REVIEW");
-            assertThat(notice.title()).isEqualTo("Review PRs that need me");
-            assertThat(notice.message()).isEqualTo("Agreed 10 of 10 times. Move it to Suggest?");
-            assertThat(notice.occurredAt()).isEqualTo(NOW.plusSeconds(10));
+            assertThat(notice.title()).isEqualTo("Merge approved pull requests");
+            assertThat(notice.message()).isEqualTo("You did this yourself 5 times in a row. Do it for you from now on?");
+            assertThat(notice.occurredAt()).isEqualTo(NOW.plusSeconds(5));
+            assertThat(notice.delivery()).isEqualTo(AssistantReport.Delivery.PASSIVE);
+            assertThat(notice.ruleAsk()).hasValueSatisfying(ask -> assertThat(ask.cases()).hasSize(5));
         });
         assertThat(service.current()).isEmpty();
-    }
-
-    @Test
-    void asksToActivateAReviewRuleWhoseSuggestionsWereUsedAsWritten()
-    {
-        show(task);
-        String id = rules.add("""
-                ---
-                name: Review PRs that need me
-                when: review-requested
-                does: review
-                agrees-when: reviewed
-                ---
-                Review it.
-                """).getFirst().id();
-        for (int i = 1; i <= 10; i++) {
-            ruleRuns.save(RuleRun.observed(id, "pr:" + i + ":requested:0", "acme/warehouse#" + i, "Change " + i, NOW.plusSeconds(i)).decide(RuleRun.Verdict.AGREED));
-        }
-        rules.moveUp(id);
-        for (int i = 11; i <= 20; i++) {
-            ruleRuns.save(RuleRun.suggested(id, "pr:" + i + ":requested:0", "acme/warehouse#" + i, "Change " + i, NOW.plusSeconds(i)).decide(RuleRun.Verdict.AGREED));
-        }
-
-        assertThat(service.alerts()).singleElement().satisfies(notice -> {
-            assertThat(notice.id()).isEqualTo("rule:" + id + ":activate:" + NOW.toEpochMilli());
-            assertThat(notice.kind()).isEqualTo(AppNotice.Kind.QUESTION);
-            assertThat(notice.taskId()).isEqualTo("rule:" + id + ":activate:REVIEW");
-            assertThat(notice.title()).isEqualTo("Review PRs that need me");
-            assertThat(notice.message()).isEqualTo("Used as written 10 of 10 times. Activate it?");
-            assertThat(notice.occurredAt()).isEqualTo(NOW.plusSeconds(20));
-        });
-    }
-
-    @Test
-    void asksToActivateARuleThatOnlyActsFromWhatItWatched()
-    {
-        show(task);
-        String id = rules.list().stream().filter(rule -> rule.rule().action() == RuleDefinition.Action.FIX).findFirst().orElseThrow().id();
-        for (int i = 1; i <= 10; i++) {
-            ruleRuns.save(RuleRun.observed(id, "pr:" + i + ":chore:failing:0", "acme/warehouse#" + i, "Change " + i, NOW.plusSeconds(i))
-                    .decide(i == 4 ? RuleRun.Verdict.DISAGREED : RuleRun.Verdict.AGREED));
-        }
-
-        assertThat(service.alerts()).singleElement().satisfies(notice -> {
-            assertThat(notice.taskId()).isEqualTo("rule:" + id + ":act:FIX");
-            assertThat(notice.message()).isEqualTo("Agreed 9 of 10 times. Activate it?");
-        });
     }
 
     private ObjectProvider<AssistantDecisions> decided()
@@ -280,7 +230,7 @@ class TestAppNoticeService
                 agrees-when: started-task
                 ---
                 Draft a plan.
-                """, AgentRule.Mode.SUGGEST, false, NOW.minusSeconds(60), Optional.empty(), 0))));
+                """, AgentRule.Mode.SUGGEST, false, NOW.minusSeconds(60), Optional.empty(), 0, 0))));
         RuleRun run = RuleRun.suggested("rule-1", "issue:900:github.com", "acme/warehouse#12", "Fix the importer", NOW).started("task:" + task.id());
         ruleRuns.save(run);
         when(ruleWork.resultTask(run)).thenReturn(Optional.of(task.id().toString()));

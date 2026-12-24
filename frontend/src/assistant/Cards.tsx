@@ -24,7 +24,7 @@ import { ActivitySection, AnswerField, Answers, AskLine, DecisionHead, DecisionN
 import { MoreMenu, type MoreChoice } from '../home/MoreMenu';
 import { CoversLine, withAlso } from '../home/PullCovers';
 import type { PinnedRequest } from '../home/DecisionTimeline';
-import { HOLD_MS, Stopped, useHoldScope, useKept, type Acting, type HoldSubject, type HoldWords, type Holding } from '../home/hold';
+import { HOLD_MS, Stopped, useHoldScope, useKept, type Acting, type HeldRun, type HoldSubject, type HoldWords, type Holding } from '../home/hold';
 import { zoomReference } from '../githubReference';
 import { clock, plural } from '@shifting/ui/displayText';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
@@ -47,13 +47,14 @@ import { StoredPullRequestIcon } from '../pulls/PullRequestStateIcon';
 import { effortLabel, laneLabel } from '../settings/model';
 import { ProviderIcon, providerBrand } from '../agents/ProviderIcon';
 import { taskInputs, useAgentTask } from '../agents/lineage';
+import RuleQuestion from '../rules/RuleQuestion';
+import { lookFirst, ruleJob, ruleWords } from '../rules/ruleWords';
 import { settingsRoute } from '../settings/routes';
 import type { AgentEventEnvelope } from '../agents/events';
 import type { AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto, HeldReviewReplyDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { useNow, useTimeLeft } from '../useNow';
 import { firstSentence, type ResultDigest } from './results';
-import { ruleAsk } from './ruleAsk';
 import { useReviewAnswers } from './ReviewAnswers';
 import { SmallAsk } from './SmallCard';
 import { clearLater, clearingTitle, receiptOf, settle, undoClear, useSettled, type Receipt } from './settled';
@@ -62,7 +63,6 @@ import { usePointTarget } from './pointTargets';
 const STEP_POLL_MS = 2000;
 const TASK: CardKind = { label: 'Task', icon: ListChecks };
 const REVIEW: CardKind = { label: 'Review', icon: Eye };
-const MOVE_UP: CardKind = { label: 'Move up?', icon: CircleArrowUp };
 
 export const heading = (notice: AppNotice): string => notice.pullRequestTitle ?? notice.title;
 
@@ -469,7 +469,7 @@ export function Chip({ icon, tone, title, mono = false, children }: { icon?: Rea
 
 /** A failure's own error line or the watchdog's, verbatim. */
 /** Decide for me's pick on a card it showed rather than answered: why it would pick that, and that the user still answers. */
-export const decideHistory = (pick: string, because: string): RuleHistory => ({ rule: 'Decide for me', level: 'Suggest', steps: [
+export const decideHistory = (pick: string, because: string): RuleHistory => ({ rule: 'Decide for me', steps: [
   { label: 'What happened', text: 'The task stopped to ask you' },
   { label: 'Why', text: because },
   { label: 'What it did', text: pick },
@@ -481,7 +481,7 @@ export function EvidenceLine({ icon: Icon, children }: { icon: LucideIcon; child
 }
 
 /** One click a card offers; a confirm string makes the click ask in place first. */
-export type CardAction = { id: string; label: string; icon?: LucideIcon; run: () => Promise<void>; confirm?: string;
+export type CardAction = { id: string; label: string; icon?: LucideIcon; run: HeldRun; confirm?: string;
   /** Why the action cannot run yet; the button shows it and stays off. */
   blocked?: string };
 
@@ -498,11 +498,12 @@ const HELD: Record<string, (label: string) => [string, string]> = {
   fix: () => ['Requesting fixes', 'Fix requested'], 're-review': () => ['Starting re-review', 'Re-review started'], 'fix-ci': () => ['Asking to fix CI', 'Fixing CI'],
   push: () => ['Asking to push', 'Asked to push'], close: () => ['Asking to close', 'Asked to close'], retry: () => ['Retrying', 'Retried'],
   'stop-telling': () => ['Turning this off', 'You will only be told when it needs you'], send: () => ['Sending your words', 'Sent your words'], 'move-up': () => ['Turning it on', 'Turned on'], keep: label => [`${label}…`, label], dismiss: () => ['Dismissing', 'Dismissed'],
+  'turn-on': () => ['Turning it on', 'Turned on'], 'not-now': () => ['Leaving it as it is', 'Nothing changed'],
 };
 
 export const heldWords = (action: CardAction): HoldWords => {
   const [pending, done] = HELD[action.id]?.(action.label) ?? [`${action.label}…`, action.label];
-  return { pending, done, icon: action.id === 'dismiss' ? EyeOff : action.icon ?? Check, tone: action.id === 'dismiss' || action.id === 'keep' ? 'muted' : 'success' };
+  return { pending, done, icon: action.id === 'dismiss' ? EyeOff : action.icon ?? Check, tone: ['dismiss', 'keep', 'not-now'].includes(action.id) ? 'muted' : 'success' };
 };
 
 export const DISMISS_WORDS: HoldWords = { pending: 'Dismissing', done: 'Dismissed', icon: EyeOff, tone: 'muted' };
@@ -1118,7 +1119,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
 
 type NoticeCardProps = { notice: AppNotice; digest?: ResultDigest; onOpen: () => void; onClear: () => void };
 
-/** A decision waiting on the user that is not an approval: a rule ready to move up, or a notice that needs the task's page. */
+/** A decision waiting on the user that is not an approval: a question about a rule, or a notice that needs the task's page. */
 export function NoticeCard(props: NoticeCardProps) {
   if (props.notice.id.startsWith(RULE_NOTICE)) return <RuleCard {...props} />;
   if (props.notice.id.startsWith(DECIDE_NOTICE)) return <DecideCard {...props} />;
@@ -1199,33 +1200,42 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
 }
 
 /**
- * A rule whose record lets it do more: from Watch, let it start preparing work or keep it watching for now; from Suggest, or from Watch for
- * a rule that only acts, activate it in Settings, where the click that authorizes it stays, or not for now.
+ * What Shifting asks about a rule: its name, then the question. A yes turns the rule on here; one the user wrote that then acts by itself
+ * opens in Settings first, where they see what it may do.
  */
 function RuleCard({ notice, onClear }: NoticeCardProps) {
-  const home = useHoldScope() !== null;
-  const asks = ruleAsk(notice);
-  if (asks === null) return null;
-  const { rule, activates, question, stands, record } = asks;
-  const answer = (choose: (id: string) => Promise<unknown>) => async () => { await choose(rule); onClear(); };
-  const review = async () => { window.location.hash = `${settingsRoute('rules')}?activate=${encodeURIComponent(rule)}`; };
+  const scope = useHoldScope();
+  const sheet = useRef<HTMLDivElement>(null);
+  usePointTarget(sheet, scope?.point ?? null);
+  const ask = notice.ruleAsk ?? null;
+  const words = ask === null ? null : ruleWords(ask.rule, ask.cases.length);
+  if (ask === null || words === null) return null;
+  const { id, version, needed } = ask.rule;
+  const { icon: Icon } = ruleJob(ask.rule);
+  const yes: CardAction = lookFirst(ask.rule)
+    ? { id: 'activate', label: 'Look at it in Settings', icon: ArrowUpRight, run: async () => { window.location.hash = `${settingsRoute('rules')}?on=${encodeURIComponent(id)}`; } }
+    : { id: 'turn-on', label: 'Yes, from now on', icon: Check, run: async () => { await window.bridge.turnOnAgentRule(id, version); onClear(); return words.yes; } };
+  const no: CardAction = { id: 'not-now', label: 'Not now', run: async () => {
+    const rules = await window.bridge.notNowAgentRule(id);
+    onClear();
+    return rules.find(rule => rule.id === id)?.removed === true ? `“${notice.title}” is removed. It won’t ask again`
+      : `Nothing changed. It asks once more after ${needed} more in a row`;
+  } };
   return (
-    <CardRow strip="decide" id={notice.id} verdict={question} source={`Rule: ${notice.title} · ${stands}`}
-      request={moveUp(notice, `Rule · ${stands}`, question, <><span className="home-levels__count">{asks.agreed}/{asks.answered}</span> <span className="home-levels__record">{record}</span></>,
-        <MoveUp now={asks.now} yes={activates ? 'If you activate it' : 'If you say yes'} then={asks.then} />)}
-      state={<StatePill text={noticeLabel(notice)} tone="accent" />}
-      actions={<ActionBar primary={activates ? { id: 'activate', label: 'Activate in Settings', icon: CircleArrowUp, run: review }
-        : { id: 'move-up', label: 'Let it start', icon: CircleArrowUp, run: answer(id => window.bridge.moveAgentRuleUp(id)) }}
-        secondary={[{ id: 'keep', label: stands === 'only watching now' ? 'Keep watching' : 'Keep asking me', run: answer(id => window.bridge.keepAgentRuleObserving(id)) }]} />}>
-      {!home && <EvidenceLine icon={Activity}>{record}</EvidenceLine>}
-    </CardRow>
+    <div ref={sheet} className="assistant-card is-sheet is-request rule-card" data-card={notice.id} data-strip="decide" tabIndex={-1}>
+      <header className="decision-card__title">
+        <span className="decision-card__mark"><Icon size={16} aria-hidden="true" /></span>
+        <h2 className="decision-card__name">{notice.title}</h2>
+        {scope?.ask?.back}
+      </header>
+      {scope?.failed !== undefined && <FailTile why={scope.failed} />}
+      <RuleQuestion ask={ask} words={words}>
+        {scope?.ask?.line}{scope?.ask?.thread}
+        <ActionBar primary={yes} secondary={[no]} />
+      </RuleQuestion>
+    </div>
   );
 }
-
-/** A rule's or Decide for me's card on Home: what would do more and where it stands, the question, then its record over what yes changes. */
-const moveUp = (notice: AppNotice, where: string, question: string, record: ReactNode, change: ReactNode): AgentRequest => ({ mark: MOVE_UP.icon, kind: MOVE_UP.label,
-  title: notice.title, facts: <span>{where}</span>, ask: { icon: MOVE_UP.icon, tone: 'needs', text: question },
-  event: { icon: Activity, action: record, at: notice.occurredAt, body: change } });
 
 const DECIDE_LEVELS: readonly AssistantDecisionLevel[] = ['WATCH', 'SUGGEST', 'ACT'];
 const DECIDE_DOES: Record<AssistantDecisionLevel, string> = {
@@ -1246,7 +1256,8 @@ function DecideCard({ notice, onClear }: NoticeCardProps) {
   const question = to === 'ACT' ? `Should the Assistant decide “${notice.title}” for you?` : `Should the Assistant show you its pick for “${notice.title}”?`;
   return (
     <CardRow strip="decide" id={notice.id} verdict={question} source="Decide for me"
-      request={moveUp(notice, 'Decide for me', question, record, <MoveUp now={DECIDE_DOES[from]} yes="If you say yes" then={DECIDE_DOES[to]} />)}
+      request={{ mark: CircleArrowUp, kind: noticeLabel(notice), title: notice.title, facts: <span>Decide for me</span>, ask: { icon: CircleArrowUp, tone: 'needs', text: question },
+        event: { icon: Activity, action: record, at: notice.occurredAt, body: <MoveUp now={DECIDE_DOES[from]} yes="If you say yes" then={DECIDE_DOES[to]} /> } }}
       state={<StatePill text={noticeLabel(notice)} tone="accent" />}
       actions={<ActionBar primary={{ id: 'move-up', label: to === 'ACT' ? 'Let it decide' : 'Show its pick', icon: CircleArrowUp, run: answer(to) }}
         secondary={[{ id: 'keep', label: 'Not now', run: answer(from) }]} />}>

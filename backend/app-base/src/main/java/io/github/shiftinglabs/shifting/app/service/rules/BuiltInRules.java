@@ -22,22 +22,59 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * The rules Shifting ships, so the user meets rules on the first day rather than once their own history can suggest one. Answer reviewers
- * works from the start, since nothing it prepares leaves this Mac before the user sends it. Each other one starts in Observe, which only
- * records what it would have done. The app owns the text: the user can pause one, move it and activate it, but not edit or remove it, and a
- * later version's text replaces the saved one as the user's own edit would.
+ * The rules Shifting ships, so the user never has to write one to start. Answering reviewers works from the start, since nothing it prepares
+ * leaves this Mac before the user sends it. Each other one watches what the user does by hand. The app owns the text: the user can turn one on
+ * or off and remove it, but not edit it, and a later version's text replaces the saved one as the user's own edit would.
  */
 final class BuiltInRules
 {
-    static final String PREPARE_REVIEWS = "builtin-prepare-reviews";
     static final String ANSWER_REVIEWERS = "builtin-answer-reviewers";
-    static final String ASSIGNED_ISSUES = "builtin-assigned-issues";
-    static final String MERGE_WHEN_READY = "builtin-merge-when-ready";
-    static final String RERUN_CHECKS = "builtin-rerun-checks";
     static final String HAND_OFF_CHORES = "builtin-hand-off-chores";
+    static final String RERUN_CHECKS = "builtin-rerun-checks";
+    static final String MERGE_WHEN_READY = "builtin-merge-when-ready";
+    static final String PREPARE_REVIEWS = "builtin-prepare-reviews";
     static final String CHECK_TASKS = "builtin-check-tasks";
+    static final String ASSIGNED_ISSUES = "builtin-assigned-issues";
 
     private static final Map<String, String> TEXTS = ImmutableMap.of(
+            ANSWER_REVIEWERS, """
+                    ---
+                    name: Answer your reviewers
+                    when: reviewer-commented
+                    does: answer
+                    agrees-when: sent-answers
+                    ---
+                    Make the change each comment asks for, and nothing else. Run the tests that cover it. Write each reply the way the user types it, in 10 words or fewer.
+                    If a comment asks for something only the user can decide, ask.
+                    """,
+            HAND_OFF_CHORES, """
+                    ---
+                    name: Fix failing checks and conflicts
+                    when: chore-waiting
+                    does: fix
+                    agrees-when: updated-branch
+                    ---
+                    Change only what the fix needs.
+                    """,
+            RERUN_CHECKS, """
+                    ---
+                    name: Rerun checks that failed by chance
+                    when: checks-failed
+                    does: rerun
+                    agrees-when: reran-checks
+                    within: 2d
+                    ---
+                    Run a failed check again unless its log says the same code would fail again.
+                    """,
+            MERGE_WHEN_READY, """
+                    ---
+                    name: Merge approved pull requests
+                    when: pull-request-ready
+                    does: merge
+                    agrees-when: merged
+                    ---
+                    Merge your pull request once it is approved and its checks pass.
+                    """,
             PREPARE_REVIEWS, """
                     ---
                     name: Prepare reviews
@@ -47,63 +84,25 @@ final class BuiltInRules
                     ---
                     Review it for correctness first, then tests and naming.
                     """,
-            ANSWER_REVIEWERS, """
-                    ---
-                    name: Answer reviewers
-                    when: reviewer-commented
-                    does: answer
-                    agrees-when: sent-answers
-                    ---
-                    Make the change each comment asks for, and nothing else. Run the tests that cover it. Write each reply the way the user types it, in 10 words or fewer.
-                    If a comment asks for something only the user can decide, ask.
-                    """,
-            ASSIGNED_ISSUES, """
-                    ---
-                    name: Start on assigned issues
-                    when: issue-assigned
-                    does: task
-                    agrees-when: started-task
-                    within: 7d
-                    ---
-                    Find where the change belongs and make it, with tests.
-                    """,
-            MERGE_WHEN_READY, """
-                    ---
-                    name: Merge when ready
-                    when: pull-request-ready
-                    does: merge
-                    agrees-when: merged
-                    ---
-                    Merge your pull request once it is approved and its checks pass.
-                    """,
-            RERUN_CHECKS, """
-                    ---
-                    name: Rerun failed checks
-                    when: checks-failed
-                    does: rerun
-                    agrees-when: reran-checks
-                    within: 2d
-                    ---
-                    Run a failed check again unless its log says the same code would fail again.
-                    """,
-            HAND_OFF_CHORES, """
-                    ---
-                    name: Hand off chores
-                    when: chore-waiting
-                    does: fix
-                    agrees-when: updated-branch
-                    ---
-                    Change only what the fix needs.
-                    """,
             CHECK_TASKS, """
                     ---
-                    name: Check finished tasks
+                    name: Send back work that breaks your rules
                     when: task-ready
                     does: check
                     agrees-when: asked-for-changes
                     within: 2d
                     ---
                     Fix what makes each rule fail, then finish. If a rule does not fit this work, say why instead of changing it.
+                    """,
+            ASSIGNED_ISSUES, """
+                    ---
+                    name: Start on issues assigned to you
+                    when: issue-assigned
+                    does: task
+                    agrees-when: started-task
+                    within: 7d
+                    ---
+                    Find where the change belongs and make it, with tests.
                     """);
 
     private BuiltInRules() {}
@@ -124,11 +123,11 @@ final class BuiltInRules
     {
         ImmutableList.Builder<AgentRule> rules = ImmutableList.builder();
         for (AgentRule rule : saved) {
-            rules.add(Optional.ofNullable(TEXTS.get(rule.id())).filter(text -> !text.equals(rule.text())).map(text -> AgentRuleService.edited(rule, text, now)).orElse(rule));
+            rules.add(Optional.ofNullable(TEXTS.get(rule.id())).filter(text -> !text.equals(rule.text())).map(text -> rule.edited(text, now)).orElse(rule));
         }
         TEXTS.forEach((id, text) -> {
             if (saved.stream().noneMatch(rule -> rule.id().equals(id))) {
-                rules.add(new AgentRule(id, text, id.equals(ANSWER_REVIEWERS) ? AgentRule.Mode.SUGGEST : AgentRule.Mode.OBSERVE, false, now, Optional.empty(), 0));
+                rules.add(id.equals(ANSWER_REVIEWERS) ? new AgentRule(id, text, AgentRule.Mode.SUGGEST, false, now, Optional.empty(), 0, 0) : AgentRule.watching(id, text, now));
             }
         });
         return rules.build();

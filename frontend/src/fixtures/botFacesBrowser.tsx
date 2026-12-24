@@ -38,7 +38,7 @@ const NOWHERE = { kind: 'TASK' as const, workspaceId: 'ws', repo: null, number: 
 
 const said = (id: string, kind: 'USER' | 'REPLY', text: string): AssistantItemDto => ({ id, conversationId: 'talk', at: at(5), kind, text, targets: {}, notReady: false, receipt: null, list: null, draft: null, report: null });
 const did = (id: string, minutesAgo: number, title: string, why: string, decided: boolean): AssistantDidDto =>
-  ({ id, title, key: 'harbor/mirror#482', why, steps: [], at: at(minutesAgo), target: null, rule: 'Merge when ready', level: 'Act', acts: null, decided, wrong: false, waitRemovedSeconds: null });
+  ({ id, title, key: 'harbor/mirror#482', why, steps: [], at: at(minutesAgo), target: null, rule: 'Merge approved pull requests', acts: null, decided, wrong: false, waitRemovedSeconds: null });
 const bot = (number: number): AssistantQuietDto => ({ id: `pr:harbor/mirror#${number}`, title: `Change ${number}`, key: `harbor/mirror#${number}`, state: 'open', why: '', what: 'Coverage is up.', checked: [], notChecked: [], at: at(80),
   target: { ...NOWHERE, kind: 'PULL', repo: 'harbor/mirror', number }, bots: true, told: false });
 const notice = (id: string, reviewId: string | null, minutesAgo: number): AppNotice => ({ id, reviewId, kind: 'QUESTION', taskId: id, workspaceId: 'ws', turnId: null, title: '', message: '', repository: 'harbor/mirror', laneId: 'claude',

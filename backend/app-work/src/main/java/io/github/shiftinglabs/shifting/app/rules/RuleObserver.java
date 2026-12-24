@@ -102,10 +102,10 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * Keeps the records of rules, with no model: every minute it reads the events rules start from out of what Shifting already synced and
- * adds a run for each event a rule matches. In Observe the run is agreed once the user does what the rule agrees with; in Suggest the rule
- * does the work itself, through {@link RuleWork}, and the run takes what the user then did with it. Either is disagreed when the rule's
- * time passes first. A rule that would start a review or a task only observes where the user is growing, whatever its level, and its run
- * says so.
+ * adds a run for each event a rule matches. While a rule watches, the run is agreed once the user does what the rule agrees with; a rule that
+ * is on does the work, through {@link RuleWork}, and what it prepared takes what the user then did with it. Either is disagreed when the
+ * rule's time passes first. A rule that would start a review or a task only watches where the user is growing, on or not, and its run says
+ * so.
  */
 @Component
 public class RuleObserver
@@ -223,19 +223,19 @@ public class RuleObserver
                 .filter(run -> run.suggestion() && run.skipped().isEmpty() && !run.key().contains(":ready:")
                         && LocalDate.ofInstant(run.occurredAt(), ZoneId.systemDefault()).equals(today)).count()));
         for (AgentRuleView rule : saved) {
-            // Read for a paused rule too, so what a state was at the last check stays current while the rule waits.
+            // Read for a removed rule too, so what a state was at the last check stays current until the user brings it back.
             List<Happened> events = happened.computeIfAbsent(rule.rule().event(), type -> happened(type, candidates, viewers, now, saved));
             List<RuleRun> record = records.get(rule.id());
-            if (rule.paused()) {
+            if (rule.removed()) {
                 continue;
             }
             Duration within = Duration.ofDays(rule.rule().withinDays());
             Set<String> known = record.stream().map(RuleRun::key).collect(toImmutableSet());
-            // Failed checks stay so until a push, so what an earlier activation did about them is not done again when the rule is activated anew.
+            // Failed checks stay so until a push, so what the rule did about them before is not done again when it is turned on anew.
             Set<String> done = record.stream().filter(run -> run.outcome().filter(STARTED::equals).isPresent()).map(run -> VERSION.matcher(run.key()).replaceFirst(":"))
                     .collect(toImmutableSet());
             boolean automatic = rule.mode() == AgentRule.Mode.AUTO;
-            boolean suggests = rule.mode() == AgentRule.Mode.SUGGEST && rule.rule().suggests();
+            boolean suggests = rule.mode() == AgentRule.Mode.SUGGEST;
             for (Happened event : events) {
                 String key = automatic ? AgentRuleService.automaticKey(event.key(), rule.version()) : event.key();
                 // An event first read after its time passed, as after a week away, would judge the rule by what nobody saw in time.
@@ -380,7 +380,7 @@ public class RuleObserver
             // Yours in a watched repository on GitHub, whose host alone says who may push; known by the newest comment, so a later one is another.
             case REVIEWER_COMMENTED -> {
                 // Reading the comments of a pull request takes longer than its row, and one that did not change since no rule asks about has none that count.
-                Instant changed = now.minus(Duration.ofDays(saved.stream().filter(rule -> rule.rule().event() == event && !rule.paused())
+                Instant changed = now.minus(Duration.ofDays(saved.stream().filter(rule -> rule.rule().event() == event && !rule.removed())
                         .mapToInt(rule -> rule.rule().withinDays()).max().orElse(0)));
                 yield workspaces.findAll().stream().filter(workspace -> workspace.server().provider() == GITHUB)
                         .flatMap(workspace -> open.get().filter(pr -> pr.updatedAt().isAfter(changed) && RuleWork.watchedWorkspace(pr, workspace)

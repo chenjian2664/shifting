@@ -30,6 +30,7 @@ import {
   parseAgentQueuedInput,
   parseAgentQueuedInputDraft,
   parseAgentRuleDefinition,
+  parseAgentRuleAsk,
   parseAgentRules,
   parseAgentRuleRuns,
   parseRuleAuthorization,
@@ -110,14 +111,15 @@ describe('rule authorization bridge contract', () => {
   });
 
   it('retains the displayed revision and exact permission scope', () => {
-    const rule = { id: 'build', version: 2, text: 'rule', mode: 'AUTO', paused: false, recordSince: '2026-11-01T10:00:00Z', rule: definition,
-      runs: 3, agreed: 0, edited: 0, disagreed: 0, builtIn: false, suggestable: true, answeredSince: 3 };
+    const rule = { id: 'build', version: 2, text: 'rule', mode: 'AUTO', removed: false, saidNo: false, recordSince: '2026-11-01T10:00:00Z', since: '2026-11-02T10:00:00Z', rule: definition,
+      builtIn: false, able: true, inRow: 3, needed: 5, lately: 0 };
     expect(parseAgentRules([rule])).toEqual([rule]);
     expect(parseAgentRules([{ ...rule, builtIn: true }])[0].builtIn).toBe(true);
     expect(() => parseAgentRules([{ ...rule, version: '2' }])).toThrow(/version/);
-    // The level drop-down reads whether Suggest is open and how far the record is toward it.
-    expect(() => parseAgentRules([{ ...rule, suggestable: 'yes' }])).toThrow(/suggestable/);
-    expect(() => parseAgentRules([{ ...rule, answeredSince: '3' }])).toThrow(/answeredSince/);
+    expect(() => parseAgentRules([{ ...rule, removed: 'yes' }])).toThrow(/removed/);
+    expect(() => parseAgentRules([{ ...rule, inRow: '3' }])).toThrow(/inRow/);
+    expect(parseAgentRuleAsk({ rule, step: 'TURN_ON', cases: [] })).toEqual({ rule, step: 'TURN_ON', cases: [] });
+    expect(() => parseAgentRuleAsk({ rule, step: 'MOVE_UP', cases: [] })).toThrow(/step/);
     expect(() => parseAgentRuleDefinition({ ...definition, hosts: '*' })).toThrow(/hosts/);
   });
 

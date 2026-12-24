@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { AgentRuleRunDto, AssistantReportDto, ReminderDto } from '../types';
-import { parseAgentRuleRuns } from '../agents/contracts';
+import type { AgentRuleAskDto, AgentRuleRunDto, AssistantReportDto, ReminderDto } from '../types';
+import { parseAgentRuleAsk, parseAgentRuleRuns } from '../agents/contracts';
 
 // REMINDER is the Mac's own: the main process adds ringing reminders to the backend's notices, which phones read too.
 export const NOTICE_KINDS = ['TURN_FINISHED', 'QUESTION', 'APPROVAL', 'FAILURE', 'RECOVERY', 'STUCK', 'QUEUE_PAUSED', 'CI_ATTENTION', 'NEXT_WORK', 'REMINDER'] as const;
@@ -26,6 +26,8 @@ export type AppNotice = {
   deliveryReason: string;
   report: AssistantReportDto | null;
   ruleRun?: AgentRuleRunDto | null;
+  /** What Shifting asks about a rule, on a card of its own. */
+  ruleAsk?: AgentRuleAskDto | null;
   id: string; kind: NoticeKind; taskId: string; workspaceId: string; turnId: string | null; reviewId: string | null;
   title: string; pullRequest: string | null; pullRequestTitle: string | null; changes: NoticeChanges | null;
   message: string; repository: string; laneId: string; occurredAt: string;
@@ -56,8 +58,8 @@ export const APPROVAL_NOTICE = 'approval:';
 /** An Artifacts question that timed out; its `taskId` is the conversation's id, and opening it shows the conversation. */
 export const ARTIFACT_NOTICE = 'artifact:';
 /**
- * A rule whose record lets it move up to Suggest; it belongs to no task, so its alert's Answer opens Decide at its card. What a rule did on
- * a pull request, `rule-action:<rule>:<run>`, belongs to none either: the `taskId` of both starts with this.
+ * What Shifting asks about a rule, `rule:<rule>:<when its count began>`; it belongs to no task, so opening it opens Decide at its card. What
+ * a rule did on a pull request, `rule-action:<rule>:<run>`, belongs to none either: the `taskId` of both starts with this.
  */
 export const RULE_NOTICE = 'rule:';
 /**
@@ -118,7 +120,7 @@ export const toldFinish = (notice: AppNotice): boolean => notice.kind === 'TURN_
 export const unreadFinish = (notice: AppNotice): boolean => notice.kind === 'TURN_FINISHED' && notice.report?.state === 'ATTENTION';
 /** What a rule's action that failed or lost its answer says; only a merge has `:ready:` in its run's key, which the id holds. */
 const failedRule = (notice: AppNotice): string => notice.ruleRun?.outcome === 'UNKNOWN' ? 'Check the pull request' : notice.id.includes(':ready:') ? 'Merge failed' : 'Rule failed';
-export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(RULE_NOTICE) || notice.id.startsWith(DECIDE_NOTICE) ? 'Move up?'
+export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(DECIDE_NOTICE) ? 'Move up?'
   : notice.id.startsWith(RULE_RESULT_NOTICE) ? 'Check suggestion'
     : notice.kind === 'FAILURE' && notice.taskId.startsWith(RULE_NOTICE) ? failedRule(notice)
     : notice.id.startsWith(REPLIES_NOTICE) ? notice.expiresAt === undefined ? 'Replies ready' : 'Posting replies'
@@ -174,7 +176,7 @@ export function parseNotices(value: unknown): AppNotice[] {
     return { delivery: item.delivery, deliveryReason: item.deliveryReason, report: parseReport(item.report), id: item.id, kind: item.kind, taskId: item.taskId, workspaceId: item.workspaceId, turnId: item.turnId, reviewId: item.reviewId,
       title: item.title, pullRequest: item.pullRequest, pullRequestTitle: item.pullRequestTitle, changes: parseChanges(item.changes),
       message: item.message, repository: item.repository, laneId: item.laneId, occurredAt: item.occurredAt,
-      ...(item.ruleRun == null ? {} : { ruleRun: parseAgentRuleRuns([item.ruleRun])[0] }),
+      ...(item.ruleRun == null ? {} : { ruleRun: parseAgentRuleRuns([item.ruleRun])[0] }), ...(item.ruleAsk == null ? {} : { ruleAsk: parseAgentRuleAsk(item.ruleAsk) }),
       ...(branch === null ? {} : { branch }), ...(workItemId === null ? {} : { workItemId }), ...(expiresAt === null ? {} : { expiresAt }) } as AppNotice;
   });
 }

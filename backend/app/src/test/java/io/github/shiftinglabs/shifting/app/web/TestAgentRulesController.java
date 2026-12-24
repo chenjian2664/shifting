@@ -28,6 +28,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,6 +40,7 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 class TestAgentRulesController
 {
+    private static final String RULES = "/api/settings/agent-rules/";
     private static final String RULE = """
             ---
             name: Review PRs that need me
@@ -59,28 +61,27 @@ class TestAgentRulesController
             .build();
 
     @Test
-    void activatesOnlyTheExplicitlyReviewedVersion()
+    void turnsOnOnlyTheVersionTheUserLookedAt()
             throws Exception
     {
         String id = service.add(RULE).getFirst().id();
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/activate").contentType(MediaType.APPLICATION_JSON).content("{}"))
+        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/activate").contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].mode").value("AUTO"))
+                .andExpect(jsonPath("$[0].mode").value("SUGGEST"))
                 .andExpect(jsonPath("$[0].version").value(1));
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/activate").contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
+        mvc.perform(post(RULES + id + "/on").contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", containsString("rule changed")));
-        mvc.perform(put("/api/settings/agent-rules/" + id).contentType(MediaType.APPLICATION_JSON).content(body(RULE.replace("then nits", "then style"))))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].mode").value("OBSERVE"));
+        mvc.perform(post(RULES + id + "/watch")).andExpect(status().isOk()).andExpect(jsonPath("$[0].mode").value("OBSERVE"));
     }
 
     @Test
-    void checksSavesPausesEditsAndRemovesARule()
+    void checksSavesEditsAndRemovesARule()
             throws Exception
     {
-        mvc.perform(post("/api/settings/agent-rules/check").contentType(MediaType.APPLICATION_JSON).content(body(RULE)))
+        mvc.perform(post(RULES + "check").contentType(MediaType.APPLICATION_JSON).content(body(RULE)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Review PRs that need me"))
                 .andExpect(jsonPath("$.event").value("REVIEW_REQUESTED"))
@@ -95,55 +96,45 @@ class TestAgentRulesController
                 .andExpect(jsonPath("$.length()").value(8))
                 .andExpect(jsonPath("$[0].builtIn").value(false))
                 .andExpect(jsonPath("$[0].mode").value("OBSERVE"))
-                .andExpect(jsonPath("$[0].paused").value(false))
+                .andExpect(jsonPath("$[0].removed").value(false))
+                .andExpect(jsonPath("$[0].able").value(true))
+                .andExpect(jsonPath("$[0].needed").value(10))
                 .andExpect(jsonPath("$[0].rule.name").value("Review PRs that need me"))
-                .andExpect(jsonPath("$[0].runs").value(0));
+                .andExpect(jsonPath("$[0].inRow").value(0));
         String id = service.list().getFirst().id();
         runs.save(RuleRun.observed(id, "pr:7:requested:1", "acme/warehouse#7", "Fix the flaky test", Instant.parse("2026-11-03T09:00:00Z")).decide(RuleRun.Verdict.AGREED));
-        mvc.perform(get("/api/settings/agent-rules")).andExpect(jsonPath("$[0].runs").value(1)).andExpect(jsonPath("$[0].agreed").value(1));
-        mvc.perform(get("/api/settings/agent-rules/" + id + "/runs"))
+        mvc.perform(get("/api/settings/agent-rules")).andExpect(jsonPath("$[0].inRow").value(1));
+        mvc.perform(get(RULES + id + "/runs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].subject").value("acme/warehouse#7"))
                 .andExpect(jsonPath("$[0].verdict").value("AGREED"));
-        mvc.perform(get("/api/settings/agent-rules/missing/runs")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get(RULES + "missing/runs")).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
 
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/level").contentType(MediaType.APPLICATION_JSON).content("{\"level\":\"OFF\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].paused").value(true))
-                .andExpect(jsonPath("$[0].suggestable").value(false))
-                .andExpect(jsonPath("$[0].answeredSince").value(1));
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/level").contentType(MediaType.APPLICATION_JSON).content("{\"level\":\"ACT\"}"))
-                .andExpect(status().isBadRequest());
-        mvc.perform(put("/api/settings/agent-rules/" + id).contentType(MediaType.APPLICATION_JSON).content(body(RULE.replace("then nits", "then style"))))
+        mvc.perform(put(RULES + id).contentType(MediaType.APPLICATION_JSON).content(body(RULE.replace("then nits", "then style"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].rule.body").value("Review it for correctness first, then style. Draft comments only."));
-        mvc.perform(delete("/api/settings/agent-rules/" + id)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(7));
-        mvc.perform(delete("/api/settings/agent-rules/builtin-prepare-reviews")).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("paused, not removed")));
+        // A removed rule stays in the list, so that it can come back: with its record by Undo, or counting from zero.
+        mvc.perform(delete(RULES + id)).andExpect(status().isOk()).andExpect(jsonPath("$[0].removed").value(true));
+        mvc.perform(post(RULES + id + "/restore")).andExpect(jsonPath("$[0].removed").value(false)).andExpect(jsonPath("$[0].inRow").value(1));
+        mvc.perform(delete(RULES + id)).andExpect(status().isOk());
+        mvc.perform(post(RULES + id + "/watch")).andExpect(jsonPath("$[0].removed").value(false));
+        mvc.perform(delete(RULES + "builtin-prepare-reviews")).andExpect(status().isOk());
+        mvc.perform(delete(RULES + "missing")).andExpect(status().isBadRequest());
     }
 
     @Test
-    void movesARuleUpOnlyWhenItsRecordAllowsThenDownAndDismissesASuggestion()
+    void aSecondNotNowRemovesTheRuleAndASuggestionIsDismissedOnce()
             throws Exception
     {
         String id = service.add(RULE).getFirst().id();
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/move-up"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message", containsString("does not let it move up yet")));
-        for (int i = 1; i <= 10; i++) {
-            runs.save(RuleRun.observed(id, "pr:" + i + ":requested:0", "acme/warehouse#" + i, "Change " + i, Instant.parse("2026-11-03T09:00:00Z").plusSeconds(i))
-                    .decide(RuleRun.Verdict.AGREED));
-        }
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/move-up")).andExpect(status().isOk()).andExpect(jsonPath("$[0].mode").value("SUGGEST"));
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/level").contentType(MediaType.APPLICATION_JSON).content("{\"level\":\"WATCH\"}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].mode").value("OBSERVE"));
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/keep-observing")).andExpect(status().isOk()).andExpect(jsonPath("$[0].mode").value("OBSERVE"));
+        mvc.perform(post(RULES + id + "/not-now")).andExpect(status().isOk()).andExpect(jsonPath("$[0].removed").value(false));
+        mvc.perform(post(RULES + id + "/not-now")).andExpect(status().isOk()).andExpect(jsonPath("$[0].removed").value(true));
 
         runs.save(RuleRun.suggested(id, "pr:11:requested:0", "acme/warehouse#11", "Change 11", Instant.parse("2026-11-03T10:00:00Z")).started("review:review-1"));
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/dismiss").contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"pr:11:requested:0\"}"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].disagreed").value(1));
-        mvc.perform(post("/api/settings/agent-rules/" + id + "/dismiss").contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"pr:11:requested:0\"}"))
+        mvc.perform(post(RULES + id + "/dismiss").contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"pr:11:requested:0\"}"))
+                .andExpect(status().isOk());
+        assertThat(service.record(id)).singleElement().extracting(RuleRun::verdict).isEqualTo(RuleRun.Verdict.DISAGREED);
+        mvc.perform(post(RULES + id + "/dismiss").contentType(MediaType.APPLICATION_JSON).content("{\"key\":\"pr:11:requested:0\"}"))
                 .andExpect(status().isBadRequest());
     }
 

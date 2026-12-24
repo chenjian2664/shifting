@@ -24,7 +24,8 @@ export function SettingsCard({ children, footer }: { children: ReactNode; footer
 }
 
 /** One setting: a title, at most one short subtitle, and right-aligned controls. */
-export function SettingsRow({ title, badge, subtitle, children }: {
+export function SettingsRow({ icon, title, badge, subtitle, children }: {
+  icon?: ReactNode;
   title: ReactNode;
   badge?: ReactNode;
   subtitle?: ReactNode;
@@ -32,6 +33,7 @@ export function SettingsRow({ title, badge, subtitle, children }: {
 }) {
   return (
     <div className="setw-row">
+      {icon !== undefined && <span className="setw-row-icon">{icon}</span>}
       <div className="setw-row-main">
         <div className="setw-row-title">
           {title}

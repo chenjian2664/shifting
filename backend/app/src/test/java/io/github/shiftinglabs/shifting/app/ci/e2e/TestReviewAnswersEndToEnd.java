@@ -242,8 +242,8 @@ class TestReviewAnswersEndToEnd
         pr = repository.pullRequest();
         E2eGitRepository.git(repository.bareRemote(), "update-ref", "refs/pull/" + pr.number() + "/head", repository.initialHeadSha());
         agent.bind(pr);
-        rules.level(RULE, AgentRuleService.Level.SUGGEST);
-        // An event counts from when its rule began to watch.
+        // It is on from the first read, and an event counts from then.
+        rules.list();
         written = clock.instant();
         PullRequestEntity row = pullRequests.findById(fixture.prId()).orElseThrow();
         row.setHtmlUrl("https://github.com/" + pr.repoFullName() + "/pull/" + pr.number());

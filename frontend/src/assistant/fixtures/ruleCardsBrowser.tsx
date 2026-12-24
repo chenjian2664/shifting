@@ -15,7 +15,8 @@ import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { AppNotice } from '../../notices/contracts';
-import type { AssistantCalendarOfferDto, AssistantItemDto, AssistantReportDto, Bridge, HeldReviewReplyDto } from '../../types';
+import type { AgentRuleDto, AssistantCalendarOfferDto, AssistantItemDto, AssistantReportDto, Bridge, HeldReviewReplyDto } from '../../types';
+import { BUILT_IN, ruleNotice, ruleOf } from '../../rules/fixtures/builtInRules';
 import { NoticeCard } from '../Cards';
 import { DurableReportCard, ResultCard } from '../ResultCards';
 import { laneOf } from '../results';
@@ -68,12 +69,6 @@ const MOVE: AssistantItemDto = { ...INVITE, id: 'cal-2', calendar: { ...EVENT, k
   times: [{ start: at(16), end: at(17) }], was: { start: at(14), end: at(15) }, guests: [{ name: 'Dana Reyes', email: 'dana@example.net', free: [true] }],
   description: '', meet: false, remindMinutes: null, about: null, mail: { to: ['dana@example.net'], subject: 'Design review moves to 4 pm', body: 'I have to step out.' } } };
 
-const MOVE_UP: AppNotice = { delivery: 'INTERRUPT', deliveryReason: 'A decision needs your attention.', report: null,
-  id: `rule:${RULE}:1793001600000`, kind: 'QUESTION', taskId: `rule:${RULE}:suggest:REVIEW`, workspaceId: 'rules', turnId: null, reviewId: null,
-  title: 'Review PRs that need me', pullRequest: null, pullRequestTitle: null, changes: null,
-  message: 'Agreed 10 of 12 times. Move it to Suggest?', repository: 'Rules', laneId: 'rules', occurredAt: '2026-11-04T09:00:00Z',
-};
-
 const RESULT: AppNotice = { delivery: 'INTERRUPT', deliveryReason: 'A decision needs your attention.', report: null,
   id: `rule-result:${RULE}:pr:4530:requested:0`, kind: 'QUESTION', taskId: 'task-1', workspaceId: 'ws1', turnId: 'turn-1', reviewId: 'review-1',
   title: 'Review acme/warehouse#4530', pullRequest: 'acme/warehouse#4530', pullRequestTitle: 'Cache block reads', changes: null,
@@ -125,12 +120,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const calls: string[] = [];
   let refused = false;
   window.bridge = {
-    moveAgentRuleUp: async (id: string) => {
-      calls.push(`up ${id}`);
-      if (refused) throw new Error("That rule's record does not let it move up yet");
+    turnOnAgentRule: async (id: string, version: number) => {
+      calls.push(`on ${id} ${version}`);
+      if (refused) throw new Error('The rule changed; look at what it does now before you turn it on');
       return [];
     },
-    keepAgentRuleObserving: async (id: string) => { calls.push(`keep ${id}`); return []; },
+    notNowAgentRule: async (id: string) => { calls.push(`not now ${id}`); return []; },
     dismissAgentRuleRun: async (id: string, key: string) => { calls.push(`dismiss ${id} ${key}`); return []; },
     removeAppNotice: async (id: string) => { calls.push(`remove ${id}`); },
     findStoredPullRequest: async () => null,
@@ -442,63 +437,57 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { card.dispose(); }
     }],
-    ['lets a rule start preparing work or keeps it watching from its card, and says why a yes was refused', async () => {
-      const card = render({ ...MOVE_UP, delivery: 'PASSIVE' });
+    ['asks about a rule once the user did its job often enough, shows each time, and turns it on or leaves it with one click', async () => {
+      const card = render(ruleNotice(BUILT_IN.review, 10));
       try {
         const text = card.host.textContent ?? '';
-        assert(text.includes('Should “Review PRs that need me” start preparing work for you?') && text.includes('Rule: Review PRs that need me · only watching now')
-          && text.includes('10 of the last 12 times, you reviewed the pull request yourself.') && !text.includes('Suggest') && text.includes('Move up?') && card.host.querySelector('[data-strip="decide"]') !== null, `The card names the rule, its record as evidence, and waits in Decide: ${text}`);
-        button('Let it start', card.host).click();
+        assert(card.host.querySelector('[data-strip="decide"]') !== null && card.host.querySelector('h2')?.textContent === 'Prepare reviews' && text.includes('Prepare your reviews from now on?')
+          && text.includes('NowYou open each request and start reading.') && text.includes('From now onAn agent reads the change first.') && text.includes('You reviewed the last 10 yourself')
+          && !text.includes('Suggest'), `The card names the rule, says what a yes changes and what it asks on: ${text}`);
+        assert(card.host.querySelector('.rule-ask__cases') === null, 'The times it asks on wait for a click');
+        button('You reviewed the last 10 yourself', card.host).click();
         await settle();
-        assert(calls.at(-1) === `up ${RULE}` && card.cleared() === 1, `Let it start moves the rule up to Suggest and clears the card: ${calls.join(' | ')}`);
-        button('Keep watching', card.host).click();
+        const cases = () => [...card.host.querySelectorAll('.rule-ask__cases > li')].map(each => each.textContent ?? '');
+        assert(cases().length === 6 && cases()[0].startsWith('Change 10 warehouse #4530') && cases()[5] === '5 more', `The newest come first, and the rest on demand: ${cases().join(' | ')}`);
+        button('5 more', card.host).click();
         await settle();
-        assert(calls.at(-1) === `keep ${RULE}` && card.cleared() === 2, `Keep watching keeps it and clears the card: ${calls.join(' | ')}`);
+        assert(cases().length === 10 && cases()[9].startsWith('Change 1 warehouse #4521'), `Every one of them can be looked at: ${cases().join(' | ')}`);
+        button('Not now', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'not now builtin-prepare-reviews' && card.cleared() === 1, `Not now changes nothing and clears the card: ${calls.join(' | ')}`);
+        button('Yes, from now on', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'on builtin-prepare-reviews 1' && card.cleared() === 2, `One click turns on the version the card showed: ${calls.join(' | ')}`);
         refused = true;
-        button('Let it start', card.host).click();
+        button('Yes, from now on', card.host).click();
         await settle();
         const alert = card.host.querySelector('[role="alert"]')?.textContent ?? '';
-        assert(alert.includes('does not let it move up yet') && card.cleared() === 2, `A refused move says why and keeps the card: ${alert}`);
+        assert(alert.includes('look at what it does now') && card.cleared() === 2, `A refused yes says why and keeps the card: ${alert}`);
       }
       finally {
         refused = false;
         card.dispose();
       }
     }],
-    ['opens a well-used rule at its Activate dialog in Settings from its card, or asks again later', async () => {
-      const card = render({ ...MOVE_UP, id: `rule:${RULE}:activate:1793001600000`, taskId: `rule:${RULE}:activate:REVIEW`, delivery: 'PASSIVE',
-        message: 'Used as written 9 of 10 times. Activate it?' });
+    ['asks about a rule of the user’s own by its name, and shows in Settings what it may do before it acts by itself', async () => {
+      const own: AgentRuleDto = { ...BUILT_IN.merge, id: RULE, builtIn: false, rule: ruleOf('Merge my docs changes', 'PULL_REQUEST_READY', 'MERGE', 'MERGED', { paths: ['docs/**'] }) };
+      const card = render(ruleNotice(own, 5));
       const hash = window.location.hash;
       try {
         const text = card.host.textContent ?? '';
-        assert(text.includes('Should “Review PRs that need me” start working by itself?') && text.includes('9 of the last 10 times, you used its review as written.')
-          && text.includes('asks you to check its work now') && !text.includes('Activate it?'), `The card asks about the rule by its name, with its record as evidence: ${text}`);
+        assert(text.includes('Do “Merge my docs changes” for you from now on?') && text.includes('A merge can’t be undone.') && text.includes('You merged the last 5 yourself'), `Its words can be narrower than Shifting's: ${text}`);
         const before = calls.length;
-        button('Activate in Settings', card.host).click();
+        button('Look at it in Settings', card.host).click();
         await settle();
-        assert(window.location.hash === `#/settings/agents/rules?activate=${RULE}` && calls.length === before && card.cleared() === 0,
-          `Activate in Settings opens the rule there and authorizes nothing itself: ${window.location.hash} ${calls.join(' | ')}`);
-        button('Keep asking me', card.host).click();
-        await settle();
-        assert(calls.at(-1) === `keep ${RULE}` && card.cleared() === 1, `Keep asking me asks again later and clears the card: ${calls.join(' | ')}`);
+        assert(window.location.hash === `#/settings/agents/rules?on=${RULE}` && calls.length === before && card.cleared() === 0, `It opens there and turns nothing on itself: ${window.location.hash} ${calls.join(' | ')}`);
       }
       finally {
         window.location.hash = hash;
         card.dispose();
       }
-    }],
-    ['asks about a built-in rule that only acts in its own words', async () => {
-      const card = render({ ...MOVE_UP, id: 'rule:builtin-hand-off-chores:act:1793001600000', taskId: 'rule:builtin-hand-off-chores:act:FIX', title: 'Hand off chores',
-        delivery: 'PASSIVE', message: 'Agreed 9 of 10 times. Activate it?' });
-      try {
-        const text = card.host.textContent ?? '';
-        assert(text.includes('Should an agent start fixing failed checks and conflicts on your pull requests by itself?') && text.includes('Rule: Hand off chores · only watching now')
-          && text.includes('9 of the last 10 times, you pushed to the branch yourself.'), `The card says what the rule would do and that it only watched so far: ${text}`);
-        assert(button('Activate in Settings', card.host) !== null && button('Keep watching', card.host) !== null, 'Yes is the same Activate dialog, and no keeps it watching');
-      }
-      finally {
-        card.dispose();
-      }
+      const prepared = render(ruleNotice({ ...own, rule: ruleOf('Review storage changes', 'REVIEW_REQUESTED', 'REVIEW', 'REVIEWED') }, 10));
+      try { assert(button('Yes, from now on', prepared.host) !== undefined, 'One that only prepares work needs no look first'); }
+      finally { prepared.dispose(); }
     }],
     ['shows automatic merge outcomes with attribution and opens the actual pull request', async () => {
       const notice: AppNotice = { ...RESULT, id: `rule-action:${RULE}:pr:4530`, taskId: `rule:${RULE}`, kind: 'TURN_FINISHED', reviewId: null, turnId: null,

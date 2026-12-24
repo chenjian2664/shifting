@@ -48,6 +48,7 @@ import io.github.shiftinglabs.shifting.app.service.epic.EpicNextWork;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
@@ -104,13 +105,8 @@ public class AppNoticeService
 {
     // Marks a notice that opens an Artifacts conversation, whose id the notice's task id holds; the app reads the same prefix.
     private static final String ARTIFACT_NOTICE = "artifact:";
-    // A rule whose record lets it move up, and a rule's finished work asking what the user makes of it; the app reads the same prefixes.
-    // The move-up card belongs to no task or repository, so it names the rules in their place, and its task names the step and the rule's
-    // job, which the app words its question by: rule:<id>:suggest:REVIEW.
+    // What Shifting asks about a rule, and a rule's finished work asking what the user makes of it; the app reads the same prefixes.
     private static final String RULE_NOTICE = "rule:";
-    private static final String SUGGEST = ":suggest";
-    private static final String ACTIVATE = ":activate";
-    private static final String ACT = ":act";
     private static final String RULE_RESULT_NOTICE = "rule-result:";
     private static final String RULES = "rules";
     private static final String DECIDE_NOTICE = "decide:";
@@ -232,8 +228,8 @@ public class AppNoticeService
     }
 
     /**
-     * What the app alerts on: the task notices, each Artifacts conversation whose question timed out unanswered, and the rules that wait on
-     * the user: a rule whose record lets it move up, and a rule's finished work, asked about in place of its task's own result.
+     * What the app alerts on: the task notices, each Artifacts conversation whose question timed out unanswered, what Shifting asks about a
+     * rule, and a rule's finished work, asked about in place of its task's own result.
      */
     public List<AppNotice> alerts()
     {
@@ -246,26 +242,7 @@ public class AppNoticeService
             resultNotice(automatic.containsKey(notice.taskId()) ? automaticResult(result, automatic.get(notice.taskId())) : result).ifPresent(alerts::add);
         }
         automaticResults().forEach(alerts::add);
-        for (AgentRuleView rule : rules.movable()) {
-            alerts.add(new AppNotice(RULE_NOTICE + rule.id() + ":" + rule.keptObserving().orElse(rule.recordSince()).toEpochMilli(), AppNotice.Kind.QUESTION,
-                    RULE_NOTICE + rule.id() + SUGGEST + ":" + rule.rule().action(), RULES, Optional.empty(), Optional.empty(),
-                    lineExcerpt(rule.rule().name(), 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                    "Agreed " + rule.agreed() + " of " + rule.answered() + " times. Move it to Suggest?", "Rules", RULES, Optional.empty(),
-                    rules.record(rule.id()).stream().findFirst().map(RuleRun::occurredAt).orElse(rule.recordSince()), Optional.empty())
-                    .delivered(AssistantReport.Delivery.PASSIVE, "Rule suggestions are optional; work is not blocked."));
-        }
-        for (AgentRuleService.ActivationOffer offer : rules.activatable()) {
-            AgentRuleView rule = offer.rule();
-            boolean watching = rule.mode() == AgentRule.Mode.OBSERVE;
-            // Like a move up, but it asks to activate: rule:<id>:activate, or :act for one that only watched.
-            String step = RULE_NOTICE + rule.id() + (watching ? ACT : ACTIVATE);
-            alerts.add(new AppNotice(step + ":" + rule.keptObserving().orElse(rule.recordSince()).toEpochMilli(), AppNotice.Kind.QUESTION,
-                    step + ":" + rule.rule().action(), RULES,
-                    Optional.empty(), Optional.empty(), lineExcerpt(rule.rule().name(), 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                    (watching ? "Agreed " : "Used as written ") + offer.agreed() + " of " + offer.answered() + " times. Activate it?", "Rules", RULES,
-                    Optional.empty(), offer.latest(), Optional.empty())
-                    .delivered(AssistantReport.Delivery.PASSIVE, "Activating a rule is optional; work is not blocked."));
-        }
+        rules.asks().stream().map(AppNoticeService::question).forEach(alerts::add);
         for (AssistantDecisions.Offer offer : decisions.getObject().offers()) {
             alerts.add(new AppNotice(DECIDE_NOTICE + offer.kind() + ":" + offer.next() + ":" + offer.since().toEpochMilli(), AppNotice.Kind.QUESTION,
                     DECIDE_NOTICE + offer.kind() + ":" + offer.next(), RULES, Optional.empty(), Optional.empty(), decisionLabel(offer.kind()), Optional.empty(),
@@ -282,6 +259,17 @@ public class AppNoticeService
                     missed.laneId(), Optional.empty(), missed.at(), Optional.empty())));
         }
         return alerts.build().stream().map(AppNoticeService::reported).map(this::standing).collect(ImmutableList.toImmutableList());
+    }
+
+    /** What Shifting asks about a rule. It belongs to no task or repository, so it names the rules in their place, and a later count asks under another id. */
+    private static AppNotice question(RuleAsk ask)
+    {
+        AgentRuleView rule = ask.rule();
+        return new AppNotice(RULE_NOTICE + rule.id() + ":" + rule.since().toEpochMilli(), AppNotice.Kind.QUESTION, RULE_NOTICE + rule.id(), RULES, Optional.empty(),
+                Optional.empty(), lineExcerpt(rule.rule().name(), 160), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                "You did this yourself " + ask.cases().size() + " times in a row. Do it for you from now on?", "Rules", RULES, Optional.empty(),
+                ask.cases().getFirst().occurredAt(), Optional.empty())
+                .delivered(AssistantReport.Delivery.PASSIVE, "A question about a rule is optional; work is not blocked.").asking(ask);
     }
 
     /** A turn's question names the read it stands on, and says when it is being read again. */

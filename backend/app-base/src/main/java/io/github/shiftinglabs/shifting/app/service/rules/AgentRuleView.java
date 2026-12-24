@@ -15,73 +15,75 @@ package io.github.shiftinglabs.shifting.app.service.rules;
 
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
+import java.util.Set;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.Sets.immutableEnumSet;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.CANCELLED;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.FAILED;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.STARTING;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.UNKNOWN;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.WAITING;
 import static java.util.Objects.requireNonNull;
 
 /**
- * A saved rule as Settings shows it: the rule itself, what its text says, and how its record counts so far.
+ * A saved rule as the app shows it: what its text says, and how it stands.
  *
- * @param keptObserving when the user last kept it observing or moved it down
- * @param edited suggestions the user kept only after changing them
- * @param builtIn whether Shifting ships it, so its text is fixed and it can be paused but not removed
- * @param suggestable whether the user may pick Suggest: the rule can suggest at all and, while it watches, its record earned it. Answers to
- *     reviewers need no record, since every one of them waits for the user's click.
- * @param answeredSince the runs answered since it last moved down or was kept watching, which count toward that record
+ * @param removed off the list, neither counted nor asked about
+ * @param saidNo whether it is off the list because the user said Not now twice
+ * @param since when the user last decided about it, or else when it was first there; what they do by hand counts from there
+ * @param builtIn whether the rule came with Shifting, so its text is fixed
+ * @param able whether Shifting can do its job, so that it can be turned on
+ * @param inRow how often in a row the user did its job by hand since
+ * @param needed how often in a row it takes before Shifting asks
+ * @param lately how often it did its job in the last seven days
  */
-public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean paused, Instant recordSince, Optional<Instant> keptObserving, RuleDefinition rule,
-        int runs, int agreed, int edited, int disagreed, long version, boolean builtIn,
-        boolean suggestable, int answeredSince)
+public record AgentRuleView(String id, String text, AgentRule.Mode mode, boolean removed, boolean saidNo, Instant recordSince, Instant since, RuleDefinition rule,
+        boolean builtIn, boolean able, int inRow, int needed, int lately, long version)
 {
+    private static final Duration LATELY = Duration.ofDays(7);
+    /** Where an action stands that did nothing, or nothing yet. */
+    private static final Set<RuleRun.Outcome> NOT_DONE = immutableEnumSet(STARTING, WAITING, FAILED, CANCELLED, UNKNOWN);
+
     public AgentRuleView
     {
         checkText(id, "id");
         checkText(text, "text");
         requireNonNull(mode, "mode is null");
         requireNonNull(recordSince, "recordSince is null");
-        requireNonNull(keptObserving, "keptObserving is null");
+        requireNonNull(since, "since is null");
         requireNonNull(rule, "rule is null");
     }
 
-    static AgentRuleView of(AgentRule saved, List<RuleRun> record)
+    /** The rule beside all its runs, newest first. */
+    static AgentRuleView of(AgentRule saved, List<RuleRun> record, Instant now)
     {
-        List<RuleRun> observations = record.stream().filter(run -> run.authorization().isEmpty()).collect(toImmutableList());
         RuleDefinition rule = RuleText.parse(saved.text());
-        int agreed = count(observations, RuleRun.Verdict.AGREED);
-        int answered = agreed + count(observations, RuleRun.Verdict.EDITED) + count(observations, RuleRun.Verdict.DISAGREED);
-        // Toward the next move up only what was answered since the rule last moved down or was kept watching counts.
-        int answeredSince = saved.keptObserving()
-                .map(at -> (int) observations.stream().filter(run -> run.verdict() != RuleRun.Verdict.PENDING && run.occurredAt().isAfter(at)).count())
-                .orElse(answered);
-        return new AgentRuleView(saved.id(), saved.text(), saved.mode(), saved.paused(), saved.recordSince(), saved.keptObserving(), rule, observations.size(),
-                agreed, count(observations, RuleRun.Verdict.EDITED), count(observations, RuleRun.Verdict.DISAGREED), saved.version(), BuiltInRules.is(saved.id()),
-                rule.suggests() && (saved.mode() != AgentRule.Mode.OBSERVE || earned(agreed, answered, answeredSince) || rule.action() == RuleDefinition.Action.ANSWER),
-                answeredSince);
+        int lately = (int) record.stream().filter(run -> run.occurredAt().isAfter(now.minus(LATELY)) && run.work().isPresent()
+                && run.outcome().filter(NOT_DONE::contains).isEmpty()).count();
+        return new AgentRuleView(saved.id(), saved.text(), saved.mode(), saved.removed(), saved.saidNo(), saved.recordSince(), saved.since(), rule,
+                BuiltInRules.is(saved.id()), rule.whenOn().isPresent(), RuleCount.inRow(byHand(saved, record)).size(), RuleCount.needed(rule), lately, saved.version());
     }
 
-    /** Whether its record agrees with the user often enough to move it up, which the Assistant then offers. */
-    public boolean earned()
+    /** What the user did by hand since they last decided about the rule, or left undone, newest first. */
+    static List<RuleRun> byHand(AgentRule saved, List<RuleRun> record)
     {
-        return earned(agreed, answered(), answeredSince);
+        return record.stream().filter(run -> !run.suggestion() && run.authorization().isEmpty() && saved.counts(run.occurredAt())).collect(toImmutableList());
     }
 
-    private static boolean earned(int agreed, int answered, int answeredSince)
+    /** Whether it does its job now, by preparing it for the user or by itself. */
+    public boolean on()
     {
-        return answeredSince >= AgentRuleService.MOVE_UP_RUNS && answered >= AgentRuleService.MOVE_UP_RUNS && agreed * 100 >= AgentRuleService.MOVE_UP_PERCENT * answered;
+        return !removed && mode != AgentRule.Mode.OBSERVE;
     }
 
-    /** The runs the user answered, one way or another. */
-    public int answered()
+    /** Whether it acts without the user looking at each time first. */
+    public boolean acts()
     {
-        return agreed + edited + disagreed;
-    }
-
-    private static int count(List<RuleRun> record, RuleRun.Verdict verdict)
-    {
-        return (int) record.stream().filter(run -> run.verdict() == verdict).count();
+        return !removed && mode == AgentRule.Mode.AUTO;
     }
 }

@@ -121,8 +121,8 @@ class TestRuleText
         assertThat(rule.action()).isEqualTo(RuleDefinition.Action.CHECK);
         assertThat(rule.agreement()).isEqualTo(RuleDefinition.Agreement.ASKED_FOR_CHANGES);
         assertThat(rule.withinDays()).isEqualTo(2);
-        // Like a chore's hand-off, it watches until the user activates it, with no Suggest between.
-        assertThat(rule.suggests()).isFalse();
+        // Sending a task back is the job itself, so there is nothing to prepare for the user first.
+        assertThat(rule.whenOn()).contains(AgentRule.Mode.AUTO);
         assertRefused(check.replace("does: check", "does: review"), "A \"task-ready\" rule can do check, not review");
         assertRefused(check.replace("within: 2d", "within: 2d\npaths: [src/**]"), "\"paths\" only fits pull request events, not \"task-ready\"");
     }

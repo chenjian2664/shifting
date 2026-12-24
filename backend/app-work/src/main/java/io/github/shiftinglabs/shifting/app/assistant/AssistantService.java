@@ -39,8 +39,8 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.StoppableTurn;
 import io.github.shiftinglabs.shifting.app.brief.BriefRules;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraContextReader;
-import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
+import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleText;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
@@ -1234,7 +1234,7 @@ public class AssistantService
             reported.forEach(item -> prompt.append(line(item)).append('\n'));
         }
         prompt.append("\nActive user-authorized rules (scope remains enforced by the app):\n");
-        rules.list().stream().filter(rule -> rule.mode() == AgentRule.Mode.AUTO && !rule.paused()).limit(20)
+        rules.list().stream().filter(AgentRuleView::acts).limit(20)
                 .forEach(rule -> prompt.append(clip(rule.text(), 1200)).append('\n'));
         skills.userInstructions().ifPresent(text -> prompt
                 .append("\nThe user's standing instructions, their Global skills in Settings; follow them unless their message says otherwise:\n")

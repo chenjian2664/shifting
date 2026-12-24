@@ -55,8 +55,7 @@ function Harness({ initial }: { initial: AgentSkillDto[] }) {
   };
   return (
     <RulesPage rules={[]} skills={skills} workspaces={NO_WORKSPACES} busy={false} error={null}
-      onCheck={async () => { throw new Error('No rule files here'); }} onRecord={async () => []} onSave={async () => {}} onActivate={async () => {}}
-      onLevel={() => {}} onRemove={() => {}}
+      onRules={async () => {}}
       onSkillSave={save}
       onSkillToggle={skill => void save({ ...skill, enabled: !skill.enabled }, skill.id)}
       onSkillRemove={skill => { store.skills = store.skills.filter(existing => existing.id !== skill.id); setSkills(store.skills); }}

@@ -919,7 +919,7 @@ class TestRuleWork
 
     private static AgentRuleView view(String id, String text)
     {
-        return new AgentRuleView(id, text, AgentRule.Mode.SUGGEST, false, AT, Optional.empty(), RuleText.parse(text), 0, 0, 0, 0, 0, false, false, 0);
+        return new AgentRuleView(id, text, AgentRule.Mode.SUGGEST, false, false, AT, AT, RuleText.parse(text), false, true, 0, 5, 0, 0);
     }
 
     private static PullRequest pullRequest()

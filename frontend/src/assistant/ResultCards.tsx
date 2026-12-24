@@ -30,6 +30,7 @@ import { findingInResults, findingPublication, findingReviewText, latestRun, pen
 import ReviewComposer from '../pulls/agent-review/ReviewComposer';
 import { recordReviewAttentionAction, useFindingActions } from '../pulls/agent-review/useFindingActions';
 import { findingFixPrompt } from '../pulls/local-review/conversation';
+import { runAnswer } from '../rules/ruleWords';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
 import { plural, shortDate, shortSha } from '@shifting/ui/displayText';
 import type { RuleHistory } from '../cards/RuleSource';
@@ -805,19 +806,18 @@ const OUTCOMES: Record<string, string> = {
   RESULT_READY: 'Finished; the result is ready', FAILED: 'Failed', CANCELLED: 'Stopped before it acted', UNKNOWN: 'May have acted before Shifting stopped; check the pull request',
 };
 
-/** What a rule did with one run, from its record: what happened, at which level, its work, and what the user did with it. */
+/** What a rule did with one run, from its record: what happened, why it acted, its work, and what the user did with it. */
 export function ruleRunHistory(run: AgentRuleRunDto, name: string): RuleHistory {
-  const level = run.authorization !== null ? 'Act' : run.suggestion ? 'Suggest' : 'Watch';
+  const alone = run.authorization !== null;
   // A watched run's reason says why a rule that starts work only watched, so it is the run's why rather than something it did.
-  const did = run.skipped !== null && level !== 'Watch' ? run.outcome === 'FAILED' ? run.skipped : `Skipped: ${run.skipped}`
+  const did = run.skipped !== null && (alone || run.suggestion) ? run.outcome === 'FAILED' ? run.skipped : `Skipped: ${run.skipped}`
     : run.outcome === null ? null : OUTCOMES[run.outcome] ?? run.outcome.toLowerCase();
   // An action the user authorized has nothing of theirs to judge; a suggestion and a watched run do.
-  const answer = level === 'Act' ? null : run.verdict === 'AGREED' ? 'You agreed' : run.verdict === 'EDITED' ? 'You changed it first'
-    : run.verdict === 'DISAGREED' ? run.suggestion ? 'You did not take it' : 'You did not, in time' : 'Waiting for you';
-  return { rule: name, level, steps: [
+  const answer = alone ? null : runAnswer(run);
+  return { rule: name, steps: [
     { label: 'What happened', text: `${run.subject} · ${run.title} · ${shortDate(run.occurredAt)}` },
-    { label: 'Why', text: level === 'Act' ? 'You activated it, so it acts without asking'
-      : level === 'Suggest' ? 'It prepares the work for you to check' : run.skipped ?? 'It only records what it would have done' },
+    { label: 'Why', text: alone ? 'You turned it on, so it does this by itself'
+      : run.suggestion ? 'It prepares the work for you to check' : run.skipped ?? 'It only watches what you do yourself' },
     ...did === null ? [] : [{ label: 'What it did' as const, text: did }],
     ...answer === null ? [] : [{ label: 'Your answer' as const, text: answer }],
   ] };

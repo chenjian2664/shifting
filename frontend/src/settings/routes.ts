@@ -99,9 +99,10 @@ const ALL_SETTINGS_ENTRIES: SettingsEntry[] = [
     rows: [...MODEL_ROWS, 'API keys', 'Add API key'],
   },
   { section: 'mcp', group: 'Agents', label: 'MCP servers', slug: 'mcp', rows: ['Add server', 'Sign in', 'Sign out', 'Reconnect', 'Tools', 'Repositories'] },
-  { section: 'rules', group: 'Agents', label: 'Rules', slug: 'rules', rows: ['What the Assistant does', 'What makes a pull request good', 'How you work', 'Add a rule',
-    'Built in', 'Today’s picks', 'Read what people ask', 'Decide for me', 'Quiet finishes', 'Prepare reviews', 'Start on assigned issues', 'Merge when ready',
-    'Rerun failed checks', 'Hand off chores', 'Paste a rule file', 'Activate rule', 'Skills', 'Your instructions', 'Brief'] },
+  { section: 'rules', group: 'Agents', label: 'Rules', slug: 'rules', rows: ['On', 'Watching', 'Answer your reviewers', 'Fix failing checks and conflicts',
+    'Rerun checks that failed by chance', 'Merge approved pull requests', 'Prepare reviews', 'Send back work that breaks your rules', 'Start on issues assigned to you',
+    'Removed rules', 'Write your own rule', 'Paste a rule file', 'Assistant', 'Today’s picks', 'Read what people ask', 'Decide for me', 'Quiet finishes',
+    'What makes a pull request good', 'How you work', 'Add a rule', 'Skills', 'Your instructions', 'Brief'] },
   {
     section: 'github',
     group: 'Integrations',

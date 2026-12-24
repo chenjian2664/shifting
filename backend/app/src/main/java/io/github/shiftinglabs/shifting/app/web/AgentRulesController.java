@@ -74,11 +74,24 @@ public class AgentRulesController
         return rules.update(id, request.text());
     }
 
-    /** Off, Watch or Suggest as the user picked it; Act is {@code activate}. */
-    @PostMapping("/{id}/level")
-    public List<AgentRuleView> level(@PathVariable String id, @RequestBody LevelRequest request)
+    /** The user has the rule do its job from now on, as the version they looked at says it. */
+    @PostMapping("/{id}/on")
+    public List<AgentRuleView> turnOn(@PathVariable String id, @RequestBody OnRequest request)
     {
-        return rules.level(id, request.level());
+        return rules.turnOn(id, request.version());
+    }
+
+    /** Turns the rule off, or brings a removed one back: it counts what the user does by hand from zero. */
+    @PostMapping("/{id}/watch")
+    public List<AgentRuleView> watch(@PathVariable String id)
+    {
+        return rules.watch(id);
+    }
+
+    @PostMapping("/{id}/not-now")
+    public List<AgentRuleView> notNow(@PathVariable String id)
+    {
+        return rules.notNow(id);
     }
 
     @DeleteMapping("/{id}")
@@ -87,22 +100,11 @@ public class AgentRulesController
         return rules.remove(id);
     }
 
-    @PostMapping("/{id}/activate")
-    public List<AgentRuleView> activate(@PathVariable String id, @RequestBody ActivateRequest request)
+    /** Undoes a removal. */
+    @PostMapping("/{id}/restore")
+    public List<AgentRuleView> restore(@PathVariable String id)
     {
-        return rules.activate(id, request.version());
-    }
-
-    @PostMapping("/{id}/move-up")
-    public List<AgentRuleView> moveUp(@PathVariable String id)
-    {
-        return rules.moveUp(id);
-    }
-
-    @PostMapping("/{id}/keep-observing")
-    public List<AgentRuleView> keepObserving(@PathVariable String id)
-    {
-        return rules.keepObserving(id);
+        return rules.restore(id);
     }
 
     @PostMapping("/{id}/dismiss")
@@ -120,17 +122,9 @@ public class AgentRulesController
         }
     }
 
-    public record LevelRequest(@JsonProperty(required = true) AgentRuleService.Level level)
+    public record OnRequest(@JsonProperty(required = true) long version)
     {
-        public LevelRequest
-        {
-            requireNonNull(level, "level is null");
-        }
-    }
-
-    public record ActivateRequest(@JsonProperty(required = true) long version)
-    {
-        public ActivateRequest
+        public OnRequest
         {
             checkArgument(version >= 0, "Rule version must not be negative");
         }

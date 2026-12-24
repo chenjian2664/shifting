@@ -18,6 +18,7 @@ import type { BriefRulesDto } from '../artifacts/contracts';
 import { Dialog, Segmented } from '../settings/primitives';
 import type { AgentRuleAction, AgentRuleAgreement, AgentRuleEvent, AgentSkillScope } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
+import { jobDoes } from './ruleWords';
 import '../css/settings-window.css';
 
 /** The three kinds of rule, as the Rules page groups them. */
@@ -26,8 +27,8 @@ export type RuleKind = 'act' | 'good' | 'work';
 export type RuleWorkspace = { id: string; repo: string };
 
 export const RULE_KINDS: Record<RuleKind, { title: string; tab: string; what: string }> = {
-  act: { title: 'What the Assistant does', tab: 'Do something when…',
-    what: 'When something happens, the Assistant does a job. A new rule starts at Watch: it only records what it would have done, until its record lets you move it up.' },
+  act: { title: 'What Shifting does', tab: 'Do something when…',
+    what: 'When something happens, Shifting does a job for you. A new rule only watches how often you do the job by hand, until you turn it on.' },
   good: { title: 'What makes a pull request good', tab: 'A pull request is good if…',
     what: 'When you write a brief, it checks each rule and says Good or Not good. One broken rule makes it Not good; a rule it can’t tell doesn’t count against it.' },
   work: { title: 'How you work', tab: 'How you work', what: 'An instruction in your own words. Agents and the Assistant follow it from their next turn.' },
@@ -48,43 +49,38 @@ export const RULE_EVENTS: Record<AgentRuleEvent, string> = {
   REVIEWER_COMMENTED: 'A reviewer comments on your pull request',
 };
 
-type Job = Exclude<AgentRuleAction, 'ALLOW'>;
-// Twin of RuleDefinition.Event: the jobs each event allows and the user's action that agrees. Permission rules need exact hosts and
-// operations, so they stay with Paste a rule file.
-const EVENTS: { event: AgentRuleEvent; jobs: Job[]; agrees: AgentRuleAgreement; pullRequest: boolean }[] = [
-  { event: 'REVIEW_REQUESTED', jobs: ['REVIEW', 'TASK'], agrees: 'REVIEWED', pullRequest: true },
-  { event: 'PULL_REQUEST_UPDATED', jobs: ['REVIEW', 'TASK'], agrees: 'REVIEWED', pullRequest: true },
-  { event: 'ISSUE_ASSIGNED', jobs: ['TASK'], agrees: 'STARTED_TASK', pullRequest: false },
-  { event: 'PULL_REQUEST_BEHIND', jobs: ['REBASE', 'TASK'], agrees: 'UPDATED_BRANCH', pullRequest: true },
-  { event: 'PULL_REQUEST_MERGED', jobs: ['BACKPORT', 'TASK'], agrees: 'OPENED_BACKPORT', pullRequest: true },
-  { event: 'PULL_REQUEST_READY', jobs: ['MERGE'], agrees: 'MERGED', pullRequest: true },
-  { event: 'CHORE_WAITING', jobs: ['FIX'], agrees: 'UPDATED_BRANCH', pullRequest: true },
-  { event: 'CHECKS_FAILED', jobs: ['RERUN'], agrees: 'RERAN_CHECKS', pullRequest: true },
-  { event: 'TASK_READY', jobs: ['CHECK'], agrees: 'ASKED_FOR_CHANGES', pullRequest: false },
-  { event: 'REVIEWER_COMMENTED', jobs: ['ANSWER'], agrees: 'SENT_ANSWERS', pullRequest: true },
+type Job = Exclude<AgentRuleAction, 'ALLOW' | 'REBASE' | 'BACKPORT'>;
+// Twin of RuleDefinition.Event: the job Shifting can do at each event, and the user's action that does it by hand. An event whose job it cannot
+// do yet is left out, and permission rules need exact hosts and operations, so they stay with Paste a rule file.
+const EVENTS: { event: AgentRuleEvent; job: Job; agrees: AgentRuleAgreement; pullRequest: boolean }[] = [
+  { event: 'REVIEW_REQUESTED', job: 'REVIEW', agrees: 'REVIEWED', pullRequest: true },
+  { event: 'PULL_REQUEST_UPDATED', job: 'REVIEW', agrees: 'REVIEWED', pullRequest: true },
+  { event: 'ISSUE_ASSIGNED', job: 'TASK', agrees: 'STARTED_TASK', pullRequest: false },
+  { event: 'PULL_REQUEST_READY', job: 'MERGE', agrees: 'MERGED', pullRequest: true },
+  { event: 'CHORE_WAITING', job: 'FIX', agrees: 'UPDATED_BRANCH', pullRequest: true },
+  { event: 'CHECKS_FAILED', job: 'RERUN', agrees: 'RERAN_CHECKS', pullRequest: true },
+  { event: 'TASK_READY', job: 'CHECK', agrees: 'ASKED_FOR_CHANGES', pullRequest: false },
+  { event: 'REVIEWER_COMMENTED', job: 'ANSWER', agrees: 'SENT_ANSWERS', pullRequest: true },
 ];
+const eventOf = (event: AgentRuleEvent) => EVENTS.find(each => each.event === event) ?? EVENTS[0];
 
-/** What each job is called in the form, and the instructions a rule gets when its own are left blank. */
+/** What each job is called in a rule's name, and the instructions a rule gets when its own are left blank. */
 const JOBS: Record<Job, { label: string; how: string }> = {
   REVIEW: { label: 'Review it', how: 'Review it for correctness first, then tests and naming.' },
   TASK: { label: 'Start a task', how: 'Find where the change belongs and make it, with tests.' },
-  REBASE: { label: 'Rebase the branch', how: 'Rebase onto the base branch. Stop if there is a conflict.' },
-  BACKPORT: { label: 'Prepare the backport', how: 'Prepare the backport. Stop if it does not apply cleanly.' },
   MERGE: { label: 'Merge it', how: 'Merge it once it is approved and its checks pass.' },
-  FIX: { label: 'Send the fix to its task', how: 'Change only what the fix needs.' },
+  FIX: { label: 'Fix it', how: 'Change only what the fix needs.' },
   RERUN: { label: 'Rerun the failed checks', how: 'Run a failed check again unless its log says the same code would fail again.' },
   ANSWER: { label: 'Prepare the answers', how: 'Make the change each comment asks for, and nothing else.' },
   CHECK: { label: 'Check it against your rules', how: 'Fix what makes each rule fail, then finish. If a rule does not fit this work, say why instead of changing it.' },
 };
 
-type ActForm = { name: string; event: AgentRuleEvent; job: Job; repositories: string; paths: string; labels: string; how: string };
+type ActForm = { name: string; event: AgentRuleEvent; repositories: string; paths: string; labels: string; how: string };
 
 // Narrower than the built-in rules, so each is worth adding beside them.
-const ACT_SUGGESTIONS: (Partial<ActForm> & { name: string; event: AgentRuleEvent; job: Job; folders?: true })[] = [
-  { name: 'Review changes to my folders', event: 'PULL_REQUEST_UPDATED', job: 'REVIEW', how: 'Look for correctness bugs first.', folders: true },
-  { name: 'Rebase my pull requests when they fall behind', event: 'PULL_REQUEST_BEHIND', job: 'REBASE' },
-  { name: 'Prepare backports of merged fixes', event: 'PULL_REQUEST_MERGED', job: 'BACKPORT', labels: 'backport' },
-  { name: 'Start on bugs assigned to me', event: 'ISSUE_ASSIGNED', job: 'TASK', labels: 'bug', how: 'Reproduce it with a failing test first, then fix it.' },
+const ACT_SUGGESTIONS: (Partial<ActForm> & { name: string; event: AgentRuleEvent; folders?: true })[] = [
+  { name: 'Review changes to my folders', event: 'PULL_REQUEST_UPDATED', how: 'Look for correctness bugs first.', folders: true },
+  { name: 'Start on bugs assigned to me', event: 'ISSUE_ASSIGNED', labels: 'bug', how: 'Reproduce it with a failing test first, then fix it.' },
 ];
 // Each is something the brief can settle from the checks, threads, comments and changed lines it is given, and adds to the built-in rules.
 const GOOD_SUGGESTIONS = ['At least one approval', 'Under 500 changed lines', 'A new setting comes with a docs change', 'The changelog is updated'];
@@ -98,23 +94,23 @@ export const FOLLOWERS: Record<AgentSkillScope, { label: string; row: string; hi
   REVIEW: { label: 'Reviews', row: 'Reviews', hint: 'Review runs and discussions follow it' },
 };
 
-const EMPTY_ACT: ActForm = { name: '', event: 'REVIEW_REQUESTED', job: 'REVIEW', repositories: '', paths: '', labels: '', how: '' };
+const EMPTY_ACT: ActForm = { name: '', event: 'REVIEW_REQUESTED', repositories: '', paths: '', labels: '', how: '' };
 const key = (value: string) => value.toLowerCase().replaceAll('_', '-');
 const list = (value: string) => [...new Set(value.split(',').map(item => item.trim()).filter(item => item !== ''))];
 const sentence = (words: string) => words.charAt(0).toLowerCase() + words.slice(1);
 
 /** The name a rule gets when the form's is left blank: its job and its event. */
-export function defaultName(form: Pick<ActForm, 'event' | 'job'>): string {
-  return `${JOBS[form.job].label} when ${sentence(RULE_EVENTS[form.event])}`;
+export function defaultName({ event }: Pick<ActForm, 'event'>): string {
+  return `${JOBS[eventOf(event).job].label} when ${sentence(RULE_EVENTS[event])}`;
 }
 
 /** The rule file the form stands for, in the format Paste a rule file takes; filters that do not fit the event are left out. */
 export function ruleText(form: ActForm): string {
-  const event = EVENTS.find(each => each.event === form.event) ?? EVENTS[0];
+  const event = eventOf(form.event);
   const filter = (name: string, values: string[]) => values.length === 0 ? [] : [`${name}: [${values.join(', ')}]`];
   return ['---', `name: ${form.name.trim() || defaultName(form)}`, `when: ${key(form.event)}`,
     ...filter('repositories', list(form.repositories)), ...filter('paths', event.pullRequest ? list(form.paths) : []), ...filter('labels', list(form.labels)),
-    `does: ${key(form.job)}`, `agrees-when: ${key(event.agrees)}`, '---', form.how.trim() || JOBS[form.job].how].join('\n');
+    `does: ${key(event.job)}`, `agrees-when: ${key(event.agrees)}`, '---', form.how.trim() || JOBS[event.job].how].join('\n');
 }
 
 /** A list's rules, one a line: blank lines and repeats left out. */
@@ -182,7 +178,7 @@ export default function AddRuleDialog({ kind: initial, workspaces, workspaceId, 
   const adding = ruleLines([...standards, standard].join('\n'));
   const repo = workspaces.find(each => each.id === scope)?.repo;
 
-  const event = EVENTS.find(each => each.event === act.event) ?? EVENTS[0];
+  const event = eventOf(act.event);
   const ready = !busy && (kind === 'act' || kind === 'good' && adding.length > 0 && target !== undefined || kind === 'work' && instruction.trim() !== '');
   const save = () => {
     if (!ready) return;
@@ -196,11 +192,7 @@ export default function AddRuleDialog({ kind: initial, workspaces, workspaceId, 
   };
   const change = (next: Partial<ActForm>) => {
     setError(null);
-    setAct(form => {
-      const merged = { ...form, ...next };
-      const fits = EVENTS.find(each => each.event === merged.event)?.jobs ?? [];
-      return fits.includes(merged.job) ? merged : { ...merged, job: fits[0] };
-    });
+    setAct(form => ({ ...form, ...next }));
   };
   const chip = (label: string, added: boolean, pick: () => void, picked?: boolean) => <button key={label} type="button"
     className={`setw-chip${added ? ' is-added' : ''}${picked === true ? ' is-picked' : ''}`} aria-pressed={picked} disabled={busy || added}
@@ -227,10 +219,7 @@ export default function AddRuleDialog({ kind: initial, workspaces, workspaceId, 
         <select aria-label="When" value={act.event} disabled={busy} onChange={next => change({ event: next.target.value as AgentRuleEvent })}>
           {EVENTS.map(each => <option key={each.event} value={each.event}>{RULE_EVENTS[each.event]}</option>)}
         </select>
-        <div className="setw-field-label">Do</div>
-        <select aria-label="Do" value={act.job} disabled={busy || event.jobs.length === 1} onChange={next => change({ job: next.target.value as Job })}>
-          {event.jobs.map(job => <option key={job} value={job}>{JOBS[job].label}</option>)}
-        </select>
+        <div className="setw-dialog-hint" role="status" aria-label="What it does">{jobDoes(event.job)}</div>
         <div className="setw-field-label">Only where <span className="setw-field-optional">optional</span></div>
         <div className="setw-rule-where">
           <label>Repositories
@@ -244,10 +233,10 @@ export default function AddRuleDialog({ kind: initial, workspaces, workspaceId, 
           </label>
         </div>
         <div className="setw-field-label">How, in your words <span className="setw-field-optional">optional</span></div>
-        <textarea aria-label="How" rows={2} maxLength={10000} value={act.how} disabled={busy} placeholder={JOBS[act.job].how} onChange={next => change({ how: next.target.value })} />
+        <textarea aria-label="How" rows={2} maxLength={10000} value={act.how} disabled={busy} placeholder={JOBS[event.job].how} onChange={next => change({ how: next.target.value })} />
         <div className="setw-field-label">Name <span className="setw-field-optional">optional</span></div>
         <input aria-label="Name" maxLength={100} value={act.name} disabled={busy} placeholder={defaultName(act)} onChange={next => change({ name: next.target.value })} />
-        <div className="setw-dialog-hint">Starts at Watch. Separate several repositories, folders or labels with commas.</div>
+        <div className="setw-dialog-hint">Separate several repositories, folders or labels with commas.</div>
       </>}
 
       {kind === 'good' && <>

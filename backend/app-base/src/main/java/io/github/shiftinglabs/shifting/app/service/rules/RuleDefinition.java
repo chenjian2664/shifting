@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableSet;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -68,12 +69,19 @@ public record RuleDefinition(
     }
 
     /**
-     * Whether Shifting can do this rule's work in Suggest today: a review, answers to reviewers, or a task for an issue, none of which can
-     * push. Rebases, backports and tasks for pull requests keep observing until each has a step that stops before publishing.
+     * How far the rule goes once the user turns it on. It prepares work for them where a click of theirs still follows: a review, answers to
+     * reviewers, or a task for an issue. It does the rest itself, a review that follows every push too, since its findings stay drafts either
+     * way. Empty for a job Shifting cannot do: rebases, backports and tasks for pull requests have no step that stops before publishing.
      */
-    public boolean suggests()
+    public Optional<AgentRule.Mode> whenOn()
     {
-        return action == Action.REVIEW || action == Action.ANSWER || action == Action.TASK && event == Event.ISSUE_ASSIGNED;
+        return switch (action) {
+            case REVIEW -> Optional.of(event == Event.PULL_REQUEST_UPDATED ? AgentRule.Mode.AUTO : AgentRule.Mode.SUGGEST);
+            case ANSWER -> Optional.of(AgentRule.Mode.SUGGEST);
+            case TASK -> event == Event.ISSUE_ASSIGNED ? Optional.of(AgentRule.Mode.SUGGEST) : Optional.empty();
+            case MERGE, ALLOW, FIX, CHECK, RERUN -> Optional.of(AgentRule.Mode.AUTO);
+            case REBASE, BACKPORT -> Optional.empty();
+        };
     }
 
     /** An event Shifting matches in code, with the jobs and the agreeing actions that fit it. */

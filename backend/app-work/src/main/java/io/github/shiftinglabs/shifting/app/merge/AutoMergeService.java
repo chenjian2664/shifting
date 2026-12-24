@@ -319,7 +319,7 @@ public class AutoMergeService
         AutoMerge pending = AutoMerge.waiting(key, expectedHead, "Checking the rule's merge conditions").authorizedBy(actionKey);
         Optional<AutoMerge> prior = store.find(key).filter(value -> value.startedAt().isPresent());
         if (prior.isEmpty() && !authorized.getAsBoolean()) {
-            return pending.ended(AutoMerge.Outcome.CANCELLED, "The rule changed or was paused");
+            return pending.ended(AutoMerge.Outcome.CANCELLED, "The rule changed or was turned off");
         }
         PullRequestDetail fresh = pullRequests.refreshForAction(route);
         Optional<StoredPrDetail> detail = pullRequests.findStoredDetail(route);
@@ -385,7 +385,7 @@ public class AutoMergeService
             }
         }
         if (!authorized.getAsBoolean()) {
-            return pending.ended(AutoMerge.Outcome.CANCELLED, "The rule changed or was paused");
+            return pending.ended(AutoMerge.Outcome.CANCELLED, "The rule changed or was turned off");
         }
         return merge(pending.ready(clock.instant()), pr, detail.orElseThrow().raw(), route, authorized);
     }
@@ -422,7 +422,7 @@ public class AutoMergeService
         }
         String strategy = pullRequests.automaticMergeStrategy(route, raw.baseRef());
         if (!authorized.getAsBoolean()) {
-            return ready.ended(AutoMerge.Outcome.CANCELLED, "The rule changed or was paused");
+            return ready.ended(AutoMerge.Outcome.CANCELLED, "The rule changed or was turned off");
         }
         AutoMerge started = ready.started(clock.instant());
         // Both task automation and rules reserve the PR operation before sending it, so overlapping rules cannot merge twice.
