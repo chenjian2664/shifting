@@ -631,7 +631,7 @@ function QuestionView({ block, questions, allow, deny, suggestion, onDecide }: {
     <div className="agt-appr agt-ask" role="group" aria-label={`Question: ${first.question}`}>
       <DecisionRequest
         question={single ? first.question : who === undefined ? undefined : `${who} has ${plural(questions.length, 'question')} before it goes on.`}
-        context={asking !== null && <QuestionContext askedAt={block.at} log={asking.log}
+        context={asking !== null && <QuestionContext log={asking.log}
           last={words === null ? undefined : { text: words, time: stepTime(block.at), dateTime: block.at }} />}
         actions={<>
           <Button size="sm" type="button" disabled={questions.some((question) => answers[question.question] === undefined)}

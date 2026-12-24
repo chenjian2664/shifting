@@ -51,10 +51,7 @@ const KIND: Partial<Record<ContextLogLine['kind'], [LucideIcon, boolean]>> = {
   command: [SquareTerminal, true], read: [FileText, true], edit: [FilePen, true], search: [Search, false], test: [FlaskConical, false], tool: TOOL, message: [MessageSquareText, false],
 };
 
-function minutes(from: string, to: string) {
-  const start = Date.parse(from); const end = Date.parse(to);
-  return Number.isFinite(start) && Number.isFinite(end) ? (end - start) / 60000 : null;
-}
+const LATEST_STEPS = 5;
 
 function Entry({ line, showTime }: { line: ContextLogLine; showTime: boolean }) {
   const [Icon, mono] = KIND[line.kind] ?? TOOL;
@@ -72,25 +69,19 @@ function Entry({ line, showTime }: { line: ContextLogLine; showTime: boolean }) 
 }
 
 /**
- * The context of an open question, oldest first: its latest steps (at least `lines`, plus every line from `windowMinutes` before `askedAt`,
- * up to `maxLines`, the rest behind a link above them), then the agent's `last` message, then what others did on the work `since` it asked.
+ * The context of an open question, oldest first: its latest steps, the rest behind a link above them, then the agent's `last` message, then
+ * what others did on the work `since` it asked.
  * A time shows only where it changes. Built when shown; never saved with the answer.
  */
-export function QuestionContext({ log = [], askedAt, lines = 5, windowMinutes = 15, maxLines = 12, last, since, logTitle, empty, 'aria-label': label, className }: {
-    log?: ContextLogLine[]; askedAt?: string; lines?: number; windowMinutes?: number; maxLines?: number;
+export function QuestionContext({ log = [], last, since, logTitle, empty, 'aria-label': label, className }: {
+    log?: ContextLogLine[];
     /** The agent's last words in the turn that asked, with when it said them. */
     last?: { text: ReactNode; time?: string; dateTime?: string };
     /** Others' events on the work while it waited, under their own heading, such as "On #1663 while it waited". */
     since?: { icon?: ReactNode; title: ReactNode; meta?: ReactNode; events: ContextEvent[] };
     logTitle?: ReactNode; empty?: ReactNode; 'aria-label'?: string; className?: string }) {
   const [all, setAll] = useState(false);
-  let inWindow = 0;
-  for (let index = log.length - 1; index >= 0; index--) {
-    const ago = askedAt !== undefined && log[index].dateTime ? minutes(log[index].dateTime, askedAt) : null;
-    if (ago === null || ago > windowMinutes) break;
-    inWindow++;
-  }
-  const earlier = log.length - Math.min(log.length, maxLines, Math.max(lines, inWindow));
+  const earlier = Math.max(0, log.length - LATEST_STEPS);
   let previous: string | null = null;
   const rows = (all ? log : log.slice(earlier)).map((line, index) => {
     const row = <Entry key={index} line={line} showTime={line.time !== previous} />;

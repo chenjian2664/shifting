@@ -123,7 +123,7 @@ export function DecisionNowItem({ now, log = [], since }: { now: DecisionNow; lo
         action={answered.left === null ? 'is working on your answer' : `gets your answer in ${answered.left}s`} />
     </>;
   }
-  const context = <QuestionContext askedAt={now.at} log={log} since={since}
+  const context = <QuestionContext log={log} since={since}
     last={now.last === null ? undefined : { text: now.last, time: stepTime(now.at), dateTime: now.at }} />;
   return (
     <WaitingItem icon={<CircleQuestionMark />} actor={now.who} action="needs your decision" time={eventTime(now.at)} dateTime={now.at} since={now.at} now={clock}>
