@@ -31,18 +31,18 @@ export type PickMark = 'DONE' | 'TOMORROW' | 'LESS';
 
 export type TodayAgenda = {
   agenda: AgendaDto | null;
-  /** Why the last thing the user asked for failed; background reads stay quiet. */
-  error: string | null;
-  /** Marks a pick, or takes the user's own mark back with null. */
-  mark: (ref: string, mark: PickMark | null) => void;
-  /** Closes a pick as seen, with no reward and no penalty, until something newer happens on it. */
-  gotIt: (ref: string) => void;
+  /** Why it could not be read, while there is nothing to show; later reads that fail stay quiet. */
+  unread: string | null;
+  /** Marks a pick, or takes the user's own mark back with null. Rejects with why it was not saved. */
+  mark: (ref: string, mark: PickMark | null) => Promise<void>;
+  /** Closes a pick as seen, with no reward and no penalty, until something newer happens on it. Rejects as `mark` does. */
+  gotIt: (ref: string) => Promise<void>;
   /** Starts the task a pick suggests; rejects with why it could not, which the pick says. */
   /** `words` are the user's own, added to the task's brief. */
   start: (ref: string, choice: ItemStartChoice, update?: boolean, words?: string) => Promise<void>;
   hold: (ref: string, until: HoldUntil, time?: string, pullRef?: string) => Promise<void>;
-  /** Reads the list again, as after a change in "Aims and picks". */
-  reload: () => void;
+  /** Reads the list again, as after a change in "Aims and picks"; never rejects. */
+  reload: () => Promise<void>;
 };
 
 /** Runs `load` on mount, on focus and on {@link AGENDA_CHANGED}; a read still out when the view goes shows nothing. */
@@ -74,7 +74,7 @@ export function usePutAway(items: readonly AssistantItemDto[]): void {
 export function useTodayAgenda(workspaceId?: string): TodayAgenda {
   // The last picks read draw at once when Home comes back; the read on open brings them up to date.
   const { value: agenda, run, request } = useSeeded<AgendaDto>(`seed:agenda:${workspaceId ?? ''}`);
-  const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const loadedAt = useRef(0);
   const show = useCallback(async (step: () => Promise<AgendaDto>) => {
     const shown = await run(step);
@@ -85,10 +85,11 @@ export function useTodayAgenda(workspaceId?: string): TodayAgenda {
   const load = useCallback(async () => {
     try {
       await show(() => window.bridge.getAgendaToday(workspaceId));
+      setUnread(null);
     }
-    catch {
-      // A failed background read keeps what is on screen and the next read retries; a bridge without Today, such as a test
-      // fixture's, draws no Today section.
+    catch (cause) {
+      // What is on screen stays, and the next read retries.
+      setUnread(errorMessage(cause));
     }
   }, [workspaceId, show]);
 
@@ -124,12 +125,11 @@ export function useTodayAgenda(workspaceId?: string): TodayAgenda {
     return () => { window.clearTimeout(timer); stop?.(); };
   }, [nextHoldAt, load]);
 
-  const send = useCallback((step: () => Promise<unknown>) => {
-    setError(null);
-    const ticket = ++request.current;
-    step().then(() => load()).catch((failure: unknown) => {
-      if (ticket === request.current) setError(errorMessage(failure));
-    });
+  const send = useCallback(async (step: () => Promise<unknown>) => {
+    // A read still out would bring back the list from before it.
+    request.current += 1;
+    await step();
+    await load();
   }, [load, request]);
   const mark = useCallback((ref: string, value: PickMark | null) => send(() => window.bridge.markAgendaItem(ref, value)), [send]);
   const gotIt = useCallback((ref: string) => send(() => window.bridge.gotItPick(ref)), [send]);
@@ -142,11 +142,9 @@ export function useTodayAgenda(workspaceId?: string): TodayAgenda {
   const hold = useCallback<TodayAgenda['hold']>(async (ref, until, time, pullRef) => {
     if (!await show(() => window.bridge.holdAgendaItem(ref, until, time, pullRef))) await load();
   }, [load, show]);
-  const reload = useCallback(() => { void load(); }, [load]);
-
   // A snoozed item leaves Today until its snooze ends, as it leaves Needs attention.
   const handled = useHandled();
   const shown = useMemo(() => agenda === null ? null : withoutSnoozed(agenda, handled, Date.now()), [agenda, handled]);
 
-  return { agenda: shown, error, mark, gotIt, start, hold, reload };
+  return { agenda: shown, unread: shown === null ? unread : null, mark, gotIt, start, hold, reload: load };
 }

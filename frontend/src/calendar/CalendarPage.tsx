@@ -27,6 +27,7 @@ import { useAssistant } from '../assistant/useAssistant';
 import { useMedals } from '../assistant/useMedals';
 import { useTodayAgenda, type PickMark } from '../home/useTodayAgenda';
 import { isoDay } from '../recent/model';
+import { say } from '../said';
 import { moveTab } from '../tabNavigation';
 import { LayerCovered } from '../Zoom';
 import type { CalendarMeetingDto, CalendarMeetingsDto, CalendarRangeDto, CalendarSourcesDto, ReminderDto, ReportSpan, WeeklyReportDto } from '../types';
@@ -282,7 +283,10 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const openReminder = reminderCard.card === null ? null : shownReminders.find(reminder => reminderKey(reminder) === reminderCard.card?.ref) ?? null;
   const markPick = (ref: string, value: PickMark | null) => {
     if (value !== null) setClosedHere(current => new Set(current).add(ref));
-    mark(ref, value);
+    mark(ref, value).catch((cause: unknown) => {
+      setClosedHere(current => new Set([...current].filter(each => each !== ref)));
+      say(`Couldn’t save it. ${errorMessage(cause)}`);
+    });
   };
   const pickDay = (day: string) => {
     setOpened(day === cursor && opened === day ? null : day);

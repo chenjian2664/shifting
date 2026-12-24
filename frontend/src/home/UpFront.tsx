@@ -782,7 +782,8 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const progressTip = [`${handled} of today’s ${picks.length} picks handled`, done > 0 && `${done} done`, tomorrow > 0 && `${tomorrow} tomorrow`,
     running > 0 && `${running} running`].filter(Boolean).join(' · ');
   // The pick an action just left.
-  const [leftPick] = shownHolds(holds.filter(each => each.key.startsWith('pick:')), now).sort((left, right) => (right.doneAt ?? right.at) - (left.doneAt ?? left.at));
+  const pickHolds = holds.filter(each => each.key.startsWith('pick:'));
+  const [leftPick] = shownHolds(pickHolds.filter(each => each.phase !== 'failed'), now).sort((left, right) => (right.doneAt ?? right.at) - (left.doneAt ?? left.at));
   const date = agenda === null ? dayText(new Date().toISOString().slice(0, 10)) : dayText(agenda.day);
   const pick = (next: UpFrontTab) => {
     stepped();
@@ -906,6 +907,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
               onStay={() => pick('today')} onGo={() => setState(current => ({ ...current, back: null, tab: null }))} />
           )}
           <Today today={today} picks={picks} tasks={tasks} now={now} hold={hold} heldOf={heldOf} ran={ran} recap={recap} rate={rate} work={work}
+            actionOf={item => pickHolds.find(each => each.key === `pick:${item.ref}` && (each.phase === 'held' || ran(each.key)))} failed={pickHolds.findLast(each => each.phase === 'failed')} failedOf={failedOf}
             heldRow={leftPick === undefined ? null : <HeldRow key={leftPick.key} held={leftPick} onToggle={() => toggle(leftPick.key)} />} date={date} quiet={count === 0} onWeek={() => pick('week')} onDecide={() => pick('decide')} onPlan={() => setSheet(true)} />
         </>}
         {tab === 'updates' && failedUpdate && <FailTile why={failedOf(`${UPDATE_START}${failedUpdate.key}`) ?? 'Task could not start'}
@@ -1149,10 +1151,9 @@ function DecisionCard({ card, today, onHold, onPart, failed, acting }: {
   );
 }
 
-/** An action that ran, in the past tense, fading after a while, or still running once its hold ended; a click opens what it answered. */
+/** An action on a pick that ran, in the past tense, fading after a while, or still running once its hold ended; a click opens what it answered. */
 function HeldRow({ held, onToggle }: { held: Held; onToggle: () => void }) {
   const waiting = held.phase === 'running';
-  const failed = held.phase === 'failed';
   const Icon = waiting ? Clock : held.icon;
   // Returning to the tab resumes the row's animation at its current age.
   const style = useMemo(() => ({
@@ -1160,13 +1161,11 @@ function HeldRow({ held, onToggle }: { held: Held; onToggle: () => void }) {
     '--linger-delay': `${held.doneAt === null ? 0 : -Math.max(0, Date.now() - held.doneAt)}ms`,
   }) as CSSProperties, [held.doneAt]);
   return (
-    <div className={`upfront-held${waiting ? ' is-running' : ' is-sent'}${held.open ? ' is-open' : ''}${failed ? ' is-failed' : ''}`} role="status" style={style}>
+    <div className={`upfront-held${waiting ? ' is-running' : ' is-sent'}${held.open ? ' is-open' : ''}`} role="status" style={style}>
       <button type="button" className="upfront-held__row" disabled={waiting} onClick={onToggle} aria-expanded={waiting ? undefined : held.open}
         title={waiting ? undefined : held.open ? 'Fold' : 'See what you chose and what it links to'}>
-        <Icon size={14} className={`upfront-held__icon${failed ? ' is-danger' : waiting ? '' : ` is-${held.tone ?? 'success'}`}`} aria-hidden="true" />
-        <span className="upfront-held__outcome" title={failed ? held.error ?? undefined : waiting ? held.pending : held.done}>
-          {failed ? held.stopped === true ? held.error : `Couldn’t finish: ${held.pending.replace(/…$/, '')}` : waiting ? held.pending : held.done}
-        </span>
+        <Icon size={14} className={`upfront-held__icon${waiting ? '' : ` is-${held.tone ?? 'success'}`}`} aria-hidden="true" />
+        <span className="upfront-held__outcome" title={waiting ? held.pending : held.done}>{waiting ? held.pending : held.done}</span>
         <span className="upfront-held__verdict">{held.verdict}</span>
         <span className="upfront-held__key">{held.itemKey}</span>
         <span className="upfront__spacer" />
@@ -1177,7 +1176,7 @@ function HeldRow({ held, onToggle }: { held: Held; onToggle: () => void }) {
         </>}
       </button>
       {held.open && <HeldDetail verdict={held.verdict} options={held.options} chosen={held.chosen} recommended={held.recommended}
-        by={[failed ? held.error || 'Action failed' : held.done, held.by].join(' · ')} refs={held.refs ?? []} />}
+        by={[held.done, held.by].join(' · ')} refs={held.refs ?? []} />}
     </div>
   );
 }
@@ -1527,7 +1526,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
       { id: 'less', label: 'Not interested', icon: <CircleMinus size={14} aria-hidden="true" />, hint: 'out for a year', run: () => held(NOT_INTERESTED, async () => {
         // First, or its result would come up as a card of its own for a moment.
         if (review !== undefined) await dropReview(review);
-        today.mark(item.ref, 'LESS');
+        await today.mark(item.ref, 'LESS');
       }) },
     ]} />
     {why !== null && history !== null && <RuleHistoryPanel history={history} anchor={why} onClose={() => setWhy(null)} />}

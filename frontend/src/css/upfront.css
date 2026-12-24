@@ -195,7 +195,6 @@
 .upfront-held__icon { flex: none; color: var(--muted-foreground); }
 .upfront-held__icon.is-success { color: var(--success-text); }
 .upfront-held__icon.is-link { color: var(--brand-text); }
-.upfront-held__icon.is-danger { color: var(--destructive); }
 .upfront-held__outcome { max-width: 55%; min-width: 0; flex: 0 0 auto; overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 .upfront-held__verdict { min-width: 0; flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upfront-held__key { min-width: 0; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }

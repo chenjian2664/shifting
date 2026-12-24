@@ -1630,11 +1630,12 @@ async function enterTalk(host: HTMLElement): Promise<void> {
  * @param enabled whether the Assistant can be messaged
  * @param login who the user is
  * @param pulls which request of each pull request reaches the user
+ * @param refuses whether a mark on a pick is not saved
  */
 function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, question = true, loading = false, week = { did: [], quiet: [], answering: [] }, notices = [], items = AGENDA.items,
   running = [], work = [], recap = null, lately = null, attention = [], results = {}, enabled = true, login = null,
-  pulls = async () => [] }: {
-  pulls?: Bridge['pullDecisions'];
+  pulls = async () => [], refuses = () => false }: {
+  pulls?: Bridge['pullDecisions']; refuses?: () => boolean;
   /** With the panel's Finished beside the window. */
   enabled?: boolean; login?: string | null; waiting?: WaitingDto[]; id?: string; reads?: Record<string, EventReadDto>; question?: boolean; loading?: boolean; week?: AssistantWeekDto;
   notices?: AppNotice[]; items?: AgendaDto['items']; running?: RunningTask[]; work?: WorkItem[]; recap?: RecapDto | null; lately?: LatelyDto | null;
@@ -1660,7 +1661,7 @@ function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, que
     saveDecisionEvents: async () => {}, decisionTimelines: async () => [], decisionTimeline: async () => [], pullDecisions: pulls,
     ...lately === null ? {} : { getLately: async () => lately }, fixAgendaItem: async () => AGENDA, gotItPick: async () => AGENDA, commentPr: async () => ({}), assistantFinished: async () => week,
     markAssistantDecisionWrong: async (target: unknown) => { wrongs.push(target); } } as unknown as Bridge;
-  let today: TodayAgenda = { agenda: loading ? null : { ...AGENDA, items, waiting, reads }, error: null, mark: (...args) => { marks.push(args); }, gotIt: () => {}, start: async () => {},
+  let today: TodayAgenda = { agenda: loading ? null : { ...AGENDA, items, waiting, reads }, unread: null, mark: async (...args) => { if (refuses()) throw new Error('the helper did not answer'); marks.push(args); }, gotIt: async () => {}, start: async () => {},
     hold: async (...args) => {
       held.push(args);
       if (args[0].startsWith('notice:') && today.agenda !== null) {
@@ -1668,7 +1669,7 @@ function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, que
         draw();
       }
     },
-    reload: () => {} };
+    reload: async () => {} };
   const fixture = createFixtureRoot('main');
   fixture.host.className = 'home-main';
   fixture.host.style.cssText = 'padding: 28px; max-width: 760px;';
@@ -2813,6 +2814,52 @@ async function handsOneDecisionOver(): Promise<void> {
     assert(question() !== null && question()?.textContent?.includes('has your answer') === true, `The question says so before it goes: ${question()?.textContent ?? shown()}`);
     await until(() => question() === null, 'Then the next one takes its place');
     assert(stage() === 'arriving', `And takes no press for a moment: ${stage()}`);
+  }
+  finally { view.dispose(); timers.restore(); Date.now = clock; }
+}
+
+/**
+ * A mark on a pick counts only once it is saved. One that is not brings its pick back to the front with the reason and Try again, and the count
+ * goes back. Not interested on a card of Decide does the same.
+ */
+async function bringsBackAPickThatWasNotSaved(): Promise<void> {
+  const clock = Date.now;
+  let now = clock(), refuse = true;
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  const view = upFrontFixture({ question: false, waiting: [QUEUE_MENTION], refuses: () => refuse });
+  const tab = (name: string) => element<HTMLButtonElement>(`.upfront__tab.is-${name}`, view.host, `The window has the ${name} tab`);
+  const pick = () => element<HTMLElement>('.home-today', view.host, 'Today shows its pick');
+  const title = () => pick().querySelector('.home-today__title')?.textContent;
+  const count = () => `${tab('today').textContent} ${pick().querySelector('.home-today__count')?.textContent}`;
+  const run = () => { now += HOLD_MS; return timers.tick(); };
+  try {
+    await until(() => view.host.querySelector('.upfront-pick') !== null, 'Decide has a card');
+    element<HTMLButtonElement>('.upfront-pick [aria-label="More"]', view.host).click();
+    await settle();
+    [...document.querySelectorAll<HTMLButtonElement>('.atn-menu .slate-menu__item')].find(each => each.querySelector('.slate-menu__label')?.textContent === 'Not interested')?.click();
+    await settle();
+    assert(run() === 1, 'Not interested runs after its hold');
+    await until(() => view.host.querySelector('.upfront-pick .home-fail p')?.textContent === 'Couldn’t finish “Not interested”: the helper did not answer', 'The card stays and says why');
+
+    tab('today').click();
+    await settle();
+    const [first, before] = [title(), count()];
+    buttonIn(pick(), 'Tomorrow')?.click();
+    await settle();
+    assert(run() === 1, 'Tomorrow runs after its hold');
+    await until(() => pick().querySelector('.home-fail p')?.textContent === 'Couldn’t finish “Setting aside”: the helper did not answer', 'It comes back with the reason');
+    assert(title() === first && count() === before && acting(pick()) === null && !buttonsOff(pick()) && view.host.querySelector('.upfront-held') === null,
+      `It leads, the count has gone back, and no row says that it is set aside: ${title()} ${count()}`);
+
+    refuse = false;
+    buttonIn(element('.home-fail', pick()), 'Try again')?.click();
+    await settle();
+    assert(acting(pick()) === 'Setting aside5sUndo' && pick().querySelector('.home-fail') === null, `Try again waits with Undo once more: ${acting(pick())}`);
+    assert(run() === 1, 'And runs');
+    await until(() => view.marks.length === 1 && title() !== first, 'Saved, it makes way for the next');
+    assert(JSON.stringify(view.marks) === `[["${AGENDA.items.find(each => each.title === first)?.ref}","TOMORROW"]]` && count() !== before && view.host.querySelector('.upfront-held')?.textContent?.startsWith('Tomorrow') === true,
+      `And only then says so: ${count()}`);
   }
   finally { view.dispose(); timers.restore(); Date.now = clock; }
 }
@@ -5328,7 +5375,7 @@ async function switchesWeekToGrowth(): Promise<void> {
   const view = mount(VIEW, 0, [], [], undefined, undefined, WEEK_READS);
   const home = createFixtureRoot('main');
   home.host.className = 'home-main';
-  const today: TodayAgenda = { agenda: { ...AGENDA, items: [], waiting: [] }, error: null, mark: () => {}, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {} };
+  const today: TodayAgenda = { agenda: { ...AGENDA, items: [], waiting: [] }, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
   const tab = (name: string) => [...home.host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.startsWith(name));
   const show = (name: string) => buttonIn(home.host.querySelector('.home-week [role="radiogroup"]'), name)?.click();
   const side = () => home.host.querySelector('.home-week__side')?.getAttribute('aria-label') ?? null;
@@ -5371,8 +5418,8 @@ async function foldsFinishedIntoUpdates(): Promise<void> {
   const home = createFixtureRoot('main');
   home.host.className = 'home-main';
   const done = { ...AGENDA.items[0], status: 'done' as const, doneAt: new Date().toISOString(), doneText: 'Done' };
-  const today = (items: AgendaItemDto[]): TodayAgenda => ({ agenda: { ...AGENDA, items, waiting: [] }, error: null, mark: () => {}, gotIt: () => {}, start: async () => {},
-    hold: async () => {}, reload: () => {} });
+  const today = (items: AgendaItemDto[]): TodayAgenda => ({ agenda: { ...AGENDA, items, waiting: [] }, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {},
+    hold: async () => {}, reload: async () => {} });
   const render = (items: AgendaItemDto[]) => flushSync(() => home.root.render(<AskProvider enabled viewer={null}><div className="mw-home">
     <UpFront notices={[]} today={today(items)} recap={null} rate={() => {}} work={[]} />
   </div></AskProvider>));
@@ -5631,7 +5678,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['keeps a private talk private', keepsAPrivateTalkPrivate], ['submits the review with its note', submitsTheReviewWithItsNote],
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
-    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['hands one decision over to the next', handsOneDecisionOver], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
+    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['hands one decision over to the next', handsOneDecisionOver], ['brings back a pick that was not saved', bringsBackAPickThatWasNotSaved], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
     ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['asks where the user just did it', asksWhereTheUserJustDidIt],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],

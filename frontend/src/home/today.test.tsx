@@ -40,8 +40,8 @@ function agenda(extra: Partial<AgendaDto> = {}): AgendaDto {
   return { day: '2026-10-16', generatedAt: '2026-10-16T09:02:00Z', items: [], calendar: null, stepUp: null, lesson: null, lessons: {}, stories: {}, reads: {}, ...extra };
 }
 
-function render(value: AgendaDto, scope: 'global' | 'workspace' = 'global', error: string | null = null): string {
-  const today: TodayAgenda = { agenda: value, error, mark: () => {}, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {} };
+function render(value: AgendaDto, scope: 'global' | 'workspace' = 'global'): string {
+  const today: TodayAgenda = { agenda: value, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
   return renderToStaticMarkup(<TodayList today={today} scope={scope} />);
 }
 
@@ -229,7 +229,7 @@ describe('the workspace composer', () => {
       item('work:w22', 'open', { action: 'start', reason: 'unfinished', title: 'Expose snapshot id', why: 'Next in Snapshot metadata' }),
       item('pr:owner/repository#31390', 'done', { title: 'Fix the checks' }),
     ] });
-    const today: TodayAgenda = { agenda: value, error: null, mark: () => {}, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {} };
+    const today: TodayAgenda = { agenda: value, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
     const html = renderToStaticMarkup(
       <AgentHomeView repository="owner/repository" workspaceId="ws1" laneId="codex" providers={[]} tasks={[]} models={[]} selection={null} draft=""
         blocker={null} onDraftChange={() => {}} onSelectProvider={() => {}} onSelectModel={() => {}} onCreate={() => {}} onOpenTask={() => {}}

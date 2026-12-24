@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, CircleMinus, FlaskConical, LockOpen, Map as MapIcon, Sparkle, SlidersHorizontal, Sun, Users, type LucideIcon } from 'lucide-react';
+import { AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, CircleMinus, FlaskConical, LockOpen, Map as MapIcon, Minus, Sparkle, SlidersHorizontal, Sun, Users, type LucideIcon } from 'lucide-react';
 import { Button, Spinner } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { ActingButtons, StatePill } from '../assistant/Cards';
@@ -26,7 +26,7 @@ import { useAsk, useCardAsk, type CardAsk } from './askInCard';
 import { cardAgents } from './cardAgents';
 import { useFold } from './foldState';
 import { Fold, Folds } from './Folds';
-import { actingOf, useShowsHold, type Acting, type Held, type Hold, type HoldWords } from './hold';
+import { actingOf, again, useShowsHold, type Acting, type Held, type Hold, type HoldWords } from './hold';
 import { CardHead, FailTile, type CardKind } from './HomeCard';
 import { TicketFolds } from './KindFacts';
 import { MoreMenu } from './MoreMenu';
@@ -92,16 +92,22 @@ const TODAY: CardKind = { label: 'Today', icon: Sun };
  * Today as one card: on the left the pick it leads with, why it is here and what it is; on the right the longer work it belongs to, with
  * what is behind and what comes after. A pick keeps its place while its action waits out its hold.
  */
-export function Today({ today, picks, tasks, now, hold, heldOf, heldRow, ran, recap, rate, work, date, quiet, onWeek, onDecide, onPlan }: {
+export function Today({ today, picks, tasks, now, hold, heldOf, actionOf, heldRow, ran, failed, failedOf, recap, rate, work, date, quiet, onWeek, onDecide, onPlan }: {
   today: TodayAgenda;
   picks: AgendaItemDto[];
   tasks: RunningTask[];
   now: number;
   hold: Hold;
   heldOf: (key: string) => Held | null;
+  /** The action on a pick, from the click until a read shows what became of it. */
+  actionOf: (item: AgendaItemDto) => Held | undefined;
   /** The pick an action just left, with its Undo. */
   heldRow: ReactNode;
   ran: (key: string) => boolean;
+  /** The pick's action that failed last, which brings the pick to the front. */
+  failed: Held | undefined;
+  /** Why an action failed. */
+  failedOf: (key: string) => string | undefined;
   recap: RecapDto | null;
   rate: (worth: boolean | null) => void;
   work: WorkItem[];
@@ -119,6 +125,13 @@ export function Today({ today, picks, tasks, now, hold, heldOf, heldRow, ran, re
   const [aiming, setAiming] = useState<{ area: string | null } | null>(null);
   const busy = (item: AgendaItemDto) => pullTask(tasks, item.target)?.status === 'RUNNING';
   const { open, handled } = todayProgress(picks, ran, busy);
+  // Once: from then on the user picks what leads.
+  const failedAt = failed === undefined ? null : `${failed.key}:${failed.at}`;
+  const [led, setLed] = useState<string | null>(null);
+  if (failedAt !== led) {
+    setLed(failedAt);
+    if (failed !== undefined) setHeadRef(failed.key.slice('pick:'.length));
+  }
   // A task waiting on the user keeps its pick in front.
   const head = todayHead(open, item => heldOf(`pick:${item.ref}`) !== null, headRef, busy);
   const done = picks.filter(item => item.status === 'done').length;
@@ -139,14 +152,14 @@ export function Today({ today, picks, tasks, now, hold, heldOf, heldRow, ran, re
   );
   const aim = aiming !== null && <AimDialog area={aiming.area} onClose={() => setAiming(null)} />;
   const side = (picks.length > 0 || groups.length > 0) && (
-    <Plan groups={groups} offers={offers} onAim={area => setAiming({ area })} picks={picks} head={head} word={item => heldOf(`pick:${item.ref}`)?.pending ?? null} tasks={tasks} ran={ran} onHead={item => setHeadRef(item.ref)} />
+    <Plan groups={groups} offers={offers} onAim={area => setAiming({ area })} picks={picks} head={head} actionOf={actionOf} tasks={tasks} onHead={item => setHeadRef(item.ref)} />
   );
   if (head !== undefined) {
     const held = heldOf(`pick:${head.ref}`);
     return <>
       {aim}
       <PickHead key={head.ref} item={head} group={groups.find(group => group.picks.includes(head.ref))} about={about[head.ref]} today={today} hold={hold} cardHead={cardHead} heldRow={heldRow} plan={side}
-        acting={held === null ? undefined : actingOf(held)} />
+        acting={held === null ? undefined : actingOf(held)} failed={failedOf(`pick:${head.ref}`)} />
     </>;
   }
   return (
@@ -174,7 +187,7 @@ const GAINS: Record<PickGainDto['kind'], LucideIcon> = { PLAN: MapIcon, UNBLOCKS
 const NO_NOTES: PickReadDto['notes'] = [];
 
 /** The pick Today leads with: what it is, why it is here, what it changes with its long parts folded, and its buttons. */
-function PickHead({ item, group, about, today, hold, acting, cardHead, heldRow, plan }: {
+function PickHead({ item, group, about, today, hold, acting, failed, cardHead, heldRow, plan }: {
   item: AgendaItemDto;
   /** The longer work it is a piece of. */
   group: PlanGroupDto | undefined;
@@ -183,6 +196,8 @@ function PickHead({ item, group, about, today, hold, acting, cardHead, heldRow, 
   hold: Hold;
   /** The pick's action while it waits out its hold, in place of the buttons. */
   acting?: Acting;
+  /** Why its last action failed. */
+  failed?: string;
   /** The card's header, with Back while the user asks. */
   cardHead: (back?: ReactNode) => ReactNode;
   heldRow: ReactNode;
@@ -218,6 +233,7 @@ function PickHead({ item, group, about, today, hold, acting, cardHead, heldRow, 
         <div className="home-today__pick" role="group" aria-label={item.title}>
           {heldRow}
           {step.refusal !== null && <FailTile why={step.refusal} onRetry={primary} />}
+          {failed !== undefined && <FailTile why={failed} onRetry={() => again(`pick:${item.ref}`)} />}
           <div className="home-today__top">
             <h2 className="home-today__title"><button type="button" className="pick-open" title={`${key} · Open it here`} onClick={() => openTarget(item.target)}>{item.title}</button></h2>
             <div className="decision-card__facts home-today__facts"><ItemFacts target={item.target} text={key} author={item.author} viewer={viewer?.login} onOpen={() => openTarget(item.target)} /></div>
@@ -243,14 +259,14 @@ function PickHead({ item, group, about, today, hold, acting, cardHead, heldRow, 
           <footer className="home-today__foot">
             <ActingButtons acting={acting}>
               <Button size="sm" type="button" disabled={step.starting || step.rerunning} title={step.title} onClick={primary}><Step size={16} aria-hidden="true" />{step.label}</Button>
-              <Button variant="ghost" size="sm" type="button" title="Set aside until tomorrow" onClick={() => held(PICK_WORDS.tomorrow, async () => today.mark(item.ref, 'TOMORROW'))}>
+              <Button variant="ghost" size="sm" type="button" title="Set aside until tomorrow" onClick={() => held(PICK_WORDS.tomorrow, () => today.mark(item.ref, 'TOMORROW'))}>
                 <AlarmClock size={16} aria-hidden="true" />Tomorrow
               </Button>
               <MoreMenu options={[
                 { id: 'done', label: 'Done', icon: <Check size={14} aria-hidden="true" />, hint: 'leaves today',
-                  run: () => held(PICK_WORDS.done, async () => today.mark(item.ref, 'DONE')) },
+                  run: () => held(PICK_WORDS.done, () => today.mark(item.ref, 'DONE')) },
                 { id: 'less', label: 'Less like this', icon: <CircleMinus size={14} aria-hidden="true" />, hint: 'fewer like it',
-                  run: () => held(PICK_WORDS.less, async () => today.mark(item.ref, 'LESS')) },
+                  run: () => held(PICK_WORDS.less, () => today.mark(item.ref, 'LESS')) },
               ]} />
               <span className="upfront__spacer" />
               {!step.opens && (
@@ -367,8 +383,8 @@ function CriteriaWork({ item, target, talk }: { item: string; target: AgendaTarg
 }
 
 type PlanState = { groups: PlanGroupDto[]; offers: AreaOfferDto[]; onAim: (area: string | null) => void; picks: AgendaItemDto[]; head: AgendaItemDto | undefined; tasks: RunningTask[];
-  /** What a pick's held action is about to do. */
-  word: (item: AgendaItemDto) => string | null; ran: (key: string) => boolean; onHead: (item: AgendaItemDto) => void };
+  /** The action on a pick, from the click until a read shows what became of it. */
+  actionOf: (item: AgendaItemDto) => Held | undefined; onHead: (item: AgendaItemDto) => void };
 
 /**
  * The longer work beside the pick: each group with how far it is, the last thing finished, today's picks and what comes next, then the picks
@@ -412,20 +428,22 @@ function Plan({ groups, offers, onAim, ...state }: PlanState) {
   );
 }
 
+/** How a pick the user put away stands in the plan. */
+const MARKS: Record<keyof typeof PICK_WORDS, LucideIcon> = { done: Check, tomorrow: AlarmClock, less: Minus };
+
 /** One of today's picks in the plan. An open one takes the card; one already answered opens on its own page. */
-function PickStep({ item, head, tasks, word, ran, onHead }: { item: AgendaItemDto } & Omit<PlanState, 'groups' | 'picks' | 'offers' | 'onAim'>) {
+function PickStep({ item, head, tasks, actionOf, onHead }: { item: AgendaItemDto } & Omit<PlanState, 'groups' | 'picks' | 'offers' | 'onAim'>) {
   const task = pullTask(tasks, item.target);
-  const on = item === head;
-  const sent = ran(`pick:${item.ref}`);
-  const running = item.status === 'open' && (task?.status === 'RUNNING' || sent);
-  const said = item.status === 'done' ? 'Done' : item.status === 'tomorrow' ? 'Tomorrow' : item.status === 'less' ? 'Less like this'
-    : task !== undefined ? workState(task) : on ? null : word(item);
-  const Icon = item.status === 'done' ? Check : Sun;
+  const on = item === head, action = actionOf(item);
+  // The user's own mark shows at once, before the list is read again.
+  const mark = (Object.keys(MARKS) as (keyof typeof MARKS)[]).find(each => item.status === 'open' ? action !== undefined && action.phase !== 'held' && action.done === PICK_WORDS[each].done : item.status === each);
+  const said = mark !== undefined ? PICK_WORDS[mark].done : task !== undefined ? workState(task) : on || action === undefined ? null : action.phase === 'done' ? action.done : action.pending;
+  const Icon = mark === undefined ? Sun : MARKS[mark];
   return (
     <li><button type="button" className={`home-plan__step is-now${on ? ' is-on' : ''}`} aria-current={on ? 'true' : undefined}
       title={`${pickKey(item.target, 'global', item.where)} · ${item.status === 'open' ? 'Show it here' : 'Open it here'}`}
       onClick={() => { if (item.status === 'open') onHead(item); else openTarget(item.target); }}>
-      <i className="home-plan__node">{running ? <Spinner /> : <Icon aria-hidden="true" />}</i><span>{item.title}</span>{said !== null && <small>{said}</small>}
+      <i className="home-plan__node">{mark === undefined && task?.status === 'RUNNING' ? <Spinner /> : <Icon aria-hidden="true" />}</i><span>{item.title}</span>{said !== null && <small>{said}</small>}
     </button></li>
   );
 }

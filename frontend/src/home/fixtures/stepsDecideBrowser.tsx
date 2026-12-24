@@ -40,7 +40,7 @@ const OTHER = { ...waitingSteps(FAILED), key: 'PULL:8:41', number: 41, title: 'S
 const TODAY: TodayAgenda = {
   agenda: { day: '2026-12-10', generatedAt: '2026-12-10T09:00:00Z', items: [], waiting: [], stepUp: null, lesson: null, lessons: {}, stories: {}, reads: {},
     calendar: { state: 'used', busyHours: 0, allDay: false, busy: [], free: [] } },
-  error: null, mark: () => {}, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {},
+  unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {},
 };
 
 type Answer = Bridge['answerWaitingStep'];

@@ -31,10 +31,11 @@ import { reviewRunning, reviewStatus } from '../pulls/agent-review/model';
 import type { AgendaAction, AgendaDto, AgendaItemDto, AgendaTargetDto, EventReadDto, KeptLessonDto, StoryLinkDto } from '../types';
 import { workspaceAgentTaskRoute, workspaceReviewTaskRoute } from '../workspaces/model';
 import { areaFolder, calendarFact, dayText, doneText, handled, pickKey, shortKey, showsToday, waitedText, type TodayScope } from './today';
-import type { TodayAgenda } from './useTodayAgenda';
+import type { PickMark, TodayAgenda } from './useTodayAgenda';
 import { DoneCard, EffortTicks, StretchMarker, effortTip, showsAsCard, stretchOf, subjectOf } from './DoneCard';
 import { PickNote, REASONS, pickHistory } from './PickParts';
 import { useStoredPullRequest } from '../pulls/PullRequestStateIcon';
+import { useAsyncAction } from '../useAsyncAction';
 import { AccountPullRequestScope, WorkspacePullRequestScope } from '../pulls/PullRequestWorkspace';
 import RepoAvatar from '../RepoAvatar';
 import PicksSheet from './PicksSheet';
@@ -142,7 +143,10 @@ export default function TodayList({ today, scope, onOpen = openTarget, variant =
   /** Folds the whole list to an icon; the page that holds it draws the icon. */
   onFoldAway?: () => void;
 }): React.JSX.Element | null {
-  const { agenda, error, mark, gotIt, start, reload } = today;
+  const { agenda, start, reload } = today;
+  const { error, run } = useAsyncAction();
+  const mark = (ref: string, value: PickMark | null) => run(() => today.mark(ref, value));
+  const gotIt = (ref: string) => run(() => today.gotIt(ref));
   const [sheet, setSheet] = useState(false);
   // The pick the user opened; once it is handled, the first one still open takes its place.
   const [current, setCurrent] = useState<string | null>(null);

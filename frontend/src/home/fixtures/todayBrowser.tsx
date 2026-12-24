@@ -81,7 +81,7 @@ const ATTENTION: AttentionItem[] = [34, 48].map(number => pullRequestItem(pr({
   author: 'riley', createdAt: '2026-10-10T00:00:00Z', updatedAt: '2026-10-15T00:00:00Z',
 }), 'assigned', 'ws1'));
 
-type Mounted = { host: HTMLElement; marks: [string, string | null][]; starts: string[]; opened: string[]; render: (agenda: AgendaDto) => void; dispose: () => void };
+type Mounted = { host: HTMLElement; marks: [string, string | null][]; starts: string[]; opened: string[]; render: (agenda: AgendaDto) => void; /** From now on no mark is saved. */ refuse: () => void; dispose: () => void };
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 30));
 
@@ -94,14 +94,15 @@ function mount(scope: TodayScope, agenda: AgendaDto = AGENDA, start: TodayAgenda
   const marks: [string, string | null][] = [];
   const starts: string[] = [];
   const opened: string[] = [];
+  let refusing = false;
   const bridge = window as unknown as { bridge: Record<string, unknown> };
   bridge.bridge = { ...bridge.bridge, ...startItemFixture('ws1'), openedPick: async (ref: string) => { opened.push(ref); },
     findStoredPullRequest: async (repo: string, number: number) => pr({ id: number, repo, number, draft: number === 57 }), onPullRequestsSynced: () => () => {},
     getWorkspace: async () => ({ hostingServer: { provider: 'GITHUB' } }) };
   const render = (value: AgendaDto) => {
     const today: TodayAgenda = {
-      agenda: scope === 'workspace' ? { ...value, items: value.items.filter(item => item.workspaceId === 'ws1') } : value, error: null,
-      mark: (ref, mark) => { marks.push([ref, mark]); }, gotIt: () => {}, start: (ref, choice) => { starts.push(ref); return start(ref, choice); }, hold: async () => {}, reload: () => {},
+      agenda: scope === 'workspace' ? { ...value, items: value.items.filter(item => item.workspaceId === 'ws1') } : value, unread: null,
+      mark: async (ref, mark) => { if (refusing) throw new Error('The helper did not answer.'); marks.push([ref, mark]); }, gotIt: async () => {}, start: (ref, choice) => { starts.push(ref); return start(ref, choice); }, hold: async () => {}, reload: async () => {},
     };
     flushSync(() => root.render(<>
       <TodayList today={today} scope={scope} />
@@ -109,7 +110,7 @@ function mount(scope: TodayScope, agenda: AgendaDto = AGENDA, start: TodayAgenda
     </>));
   };
   render(agenda);
-  return { host, marks, starts, opened, render, dispose: () => { flushSync(() => root.unmount()); host.remove(); } };
+  return { host, marks, starts, opened, render, refuse: () => { refusing = true; }, dispose: () => { flushSync(() => root.unmount()); host.remove(); } };
 }
 
 const button = (host: HTMLElement, label: string) => findButton(label, host);
@@ -208,6 +209,10 @@ async function marksWithoutOpening(): Promise<void> {
     button(line, 'Undo').click();
     assert(JSON.stringify(view.marks) === JSON.stringify([['pr:owner/gateway#612', 'TOMORROW'], ['pr:owner/repo#41', 'LESS'], ['pr:owner/gateway#612', null]]),
       `Marks must reach the list: ${JSON.stringify(view.marks)}`);
+    view.refuse();
+    button(show(view.host, ITEMS[2].ref), 'Tomorrow').click();
+    await settle();
+    assert(view.host.querySelector('.today-line')?.textContent === 'The helper did not answer.' && view.marks.length === 3, 'One that is not saved says why');
   }
   finally { view.dispose(); }
 }
@@ -590,8 +595,8 @@ export function workspaceTodayFits(minimumWidth: number, besidePage: boolean): P
     document.body.append(host);
     const root = createRoot(host);
     const today: TodayAgenda = {
-      agenda: { ...AGENDA, items: [{ ...ITEMS[0], action: 'review' }, ...ITEMS.slice(2)] }, error: null,
-      mark: () => {}, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {},
+      agenda: { ...AGENDA, items: [{ ...ITEMS[0], action: 'review' }, ...ITEMS.slice(2)] }, unread: null,
+      mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {},
     };
     try {
       flushSync(() => root.render(<AgentHomeView repository="owner/repo" workspaceId="ws1" laneId="codex" providers={[]} tasks={[]} models={[]}

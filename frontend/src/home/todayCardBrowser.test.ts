@@ -46,6 +46,6 @@ it('draws the pick with the plan beside it in Chromium', async () => {
       }
     `,
   });
-  expect(results).toHaveLength(9);
+  expect(results).toHaveLength(10);
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
 }, deadline(SCREENSHOTS ? 120_000 : 30_000));

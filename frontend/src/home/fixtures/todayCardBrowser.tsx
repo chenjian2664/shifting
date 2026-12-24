@@ -23,7 +23,8 @@ import { resetDeclined } from '../Aims';
 import { forgetCached } from '../../dataCache';
 import { AskProvider } from '../askInCard';
 import { resetFolds } from '../foldState';
-import { Today } from '../TodayCard';
+import type { Held } from '../hold';
+import { PICK_WORDS, Today } from '../TodayCard';
 import type { TodayAgenda } from '../useTodayAgenda';
 
 const DAY = 86_400_000;
@@ -93,7 +94,7 @@ const ABOUT: PlanDto['picks'] = {
   [PIECE.ref]: { written: null, gains: [{ kind: 'UNBLOCKS', text: '2 more pieces wait for it' }, { kind: 'PLAN', text: '6 of 8 pieces done after this' }] },
 };
 
-function mount({ agenda = AGENDA, plan = [AIM, EPIC], offers = [], about = {}, tasks = [], recap = null, width = 912 }: { agenda?: AgendaDto; plan?: PlanGroupDto[]; offers?: AreaOfferDto[]; about?: PlanDto['picks']; tasks?: RunningTask[]; recap?: RecapDto | null; width?: number } = {}): View {
+function mount({ agenda = AGENDA, plan = [AIM, EPIC], offers = [], about = {}, tasks = [], recap = null, width = 912, actions = {} }: { agenda?: AgendaDto; plan?: PlanGroupDto[]; offers?: AreaOfferDto[]; about?: PlanDto['picks']; tasks?: RunningTask[]; recap?: RecapDto | null; width?: number; actions?: Record<string, Held> } = {}): View {
   localStorage.removeItem('shifting.home-folds');
   localStorage.removeItem('shifting.aims-declined');
   resetFolds();
@@ -124,10 +125,10 @@ function mount({ agenda = AGENDA, plan = [AIM, EPIC], offers = [], about = {}, t
     findStoredActivity: async () => [timelineActivity({ actor: 'kenji-mori', eventType: 'commented', timestamp: ago(2), body: 'Does this still hold when one side is empty?', remoteId: 1 })],
     listWorkItems: async () => [{ id: 'merge', acceptanceCriteria: '- A run over 10,000 partitions stays under its memory limit\n- A stopped run continues at the next partition' }],
   } as unknown as Bridge;
-  const today: TodayAgenda = { agenda, error: null, mark: (ref, mark) => { marks.push([ref, mark]); }, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {} };
+  const today: TodayAgenda = { agenda, unread: null, mark: async (ref, mark) => { marks.push([ref, mark]); }, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
   flushSync(() => root.render(<AskProvider enabled viewer={{ login: 'you', avatarUrl: null }}>
     <section className="upfront"><div className="upfront__stack"><div className="upfront__body is-today">
-      <Today today={today} picks={agenda.items} tasks={tasks} now={Date.now()} hold={(key, words) => { held.push(`${key} ${words.pending}`); }} heldOf={() => null} heldRow={null} ran={() => false}
+      <Today today={today} picks={agenda.items} tasks={tasks} now={Date.now()} hold={(key, words) => { held.push(`${key} ${words.pending}`); }} heldOf={() => null} heldRow={null} ran={() => false} actionOf={item => actions[item.ref]} failed={undefined} failedOf={() => undefined}
         recap={recap} rate={worth => { rated.push(worth); }} work={[]} date="Wed 23 Dec" quiet={false} onWeek={() => {}} onDecide={() => {}} onPlan={() => {}} />
     </div></div></section>
   </AskProvider>));
@@ -177,6 +178,25 @@ async function aStepTakesTheCard(): Promise<void> {
     assert(parts.length === 8 && parts[5] === `${PIECE.title}Today` && parts[6] === 'Allow writes during a runNext', `The bar opens its pieces: ${parts.join(', ')}`);
   }
   finally { view.dispose(); }
+}
+
+/** Only work that runs turns: what the user puts away shows how at once, before the list is read again. */
+async function showsHowAPickWasPutAway(): Promise<void> {
+  const act = (item: AgendaItemDto, words: Pick<Held, 'pending' | 'done' | 'icon' | 'tone'>, phase: Held['phase']): Record<string, Held> => ({ [item.ref]: { ...words, key: `pick:${item.ref}`, verdict: item.title, itemKey: '', by: '', at: Date.now(),
+    phase, doneAt: phase === 'done' ? Date.now() : null, error: null, open: false } });
+  const mark = (view: View, item: AgendaItemDto) => { const { firstElementChild: svg } = element('.home-plan__node', step(view.host, item.title)); return `${[...svg?.classList ?? []].filter(each => /^lucide-/.test(each) || each === 'slate-spinner').join()} ${step(view.host, item.title).querySelector('small')?.textContent ?? ''}`.trim(); };
+  const running = [{ kind: 'REVIEW', targetId: 'review-1', workspaceId: 'ws1', repository: 'owner/mirror', pullRequestNumber: MIRROR.target.number, status: 'RUNNING', startedAt: ago(0) } as unknown as RunningTask];
+  const view = mount({ tasks: running, actions: { ...act(SORT, PICK_WORDS.tomorrow, 'running'), ...act(PIECE, PICK_WORDS.less, 'done') } });
+  const read = mount({ agenda: { ...AGENDA, items: [{ ...SORT, status: 'tomorrow' }, { ...PIECE, status: 'less' }, MIRROR, DONE] }, actions: act(MIRROR, PICK_WORDS.done, 'held') });
+  try {
+    await until(() => view.host.querySelector('.home-plan__bar') !== null && read.host.querySelector('.home-plan__bar') !== null, 'The plans arrive');
+    assert(mark(view, SORT) === 'lucide-alarm-clock Tomorrow', `One set aside has a clock while it is saved: ${mark(view, SORT)}`);
+    assert(mark(view, PIECE) === 'lucide-minus Less like this', `One with less like it a minus: ${mark(view, PIECE)}`);
+    assert(mark(view, MIRROR) === 'slate-spinner Reviewing', `Only the review that runs turns: ${mark(view, MIRROR)}`);
+    assert(mark(read, SORT) === 'lucide-alarm-clock Tomorrow' && mark(read, PIECE) === 'lucide-minus Less like this', `The read changes nothing about it: ${mark(read, SORT)} ${mark(read, PIECE)}`);
+    assert(!mark(read, MIRROR).includes('check'), `One that still waits with Undo is not done yet: ${mark(read, MIRROR)}`);
+  }
+  finally { view.dispose(); read.dispose(); }
 }
 
 async function saysWhyAndWhereToStartOnceWritten(): Promise<void> {
@@ -314,6 +334,7 @@ async function offersThePicksAreaAsOneMoreAim(): Promise<void> {
 export const run = () => runScenarios([
   ['leads with the pick and its plan', leadsWithThePickAndItsPlan],
   ['a step takes the card', aStepTakesTheCard],
+  ['shows how a pick was put away', showsHowAPickWasPutAway],
   ['folds hold the long parts', foldsHoldTheLongParts],
   ['fits a narrow window', fitsANarrowWindow],
   ['stands alone without a plan', standsAloneWithoutAPlan],
