@@ -16,6 +16,7 @@ import { MOST_NAME, MOST_PEOPLE, type ChatAction, type ChatGroup, type ChatState
 import { plural } from '@shifting/ui/displayText';
 import { Button } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
+import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import { useChat, useChatAct } from './chatStore';
 import { chatLinks, itemKey, topicAbout } from './links';
@@ -27,23 +28,26 @@ import '../css/confirm-dialog.css';
 export function ChatDialog({ title, confirm, onConfirm, busy = false, error, onClose, children }: {
   title: string;
   confirm: string;
-  /** Null until there's enough to do it. */
-  onConfirm: (() => void) | null;
+  /** Null until there's enough to do it; the dialog waits for the promise it gives. */
+  onConfirm: (() => unknown) | null;
+  /** It waits for more than that. */
   busy?: boolean;
   error: string | null;
   onClose: () => void;
   children: ReactNode;
 }) {
   const dialog = useModalDialog();
-  const submit = (event: FormEvent) => { event.preventDefault(); if (!busy) onConfirm?.(); };
-  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog chat-share" aria-label={title} aria-busy={busy} onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); }} onKeyDown={event => event.stopPropagation()}>
+  const { busy: going, run } = useAsyncAction();
+  const waits = busy || going;
+  const submit = (event: FormEvent) => { event.preventDefault(); if (!waits) void run(async () => { await onConfirm?.(); }); };
+  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog chat-share" aria-label={title} aria-busy={waits} onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!waits) onClose(); }} onKeyDown={event => event.stopPropagation()}>
     <form onSubmit={submit}>
       <h2 className="sh-confirm-dialog__title">{title}</h2>
       {children}
       {error !== null && <p className="dialog-error" role="alert">{error}</p>}
       <div className="sh-confirm-dialog__actions">
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button type="submit" size="sm" pending={busy} disabled={onConfirm === null && !busy}>{confirm}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={waits} onClick={onClose}>Cancel</Button>
+        <Button type="submit" size="sm" pending={waits} disabled={onConfirm === null && !waits}>{confirm}</Button>
       </div>
     </form>
   </dialog>;
@@ -73,7 +77,7 @@ function useMaking(find: (state: ChatState, id: string) => string | undefined, o
     error: error ?? (late ? 'The server didn’t make it. You can start 30 chats, groups and topics a day.' : null),
     make: (action: Extract<ChatAction, { kind: 'newGroup' | 'newTopic' }>) => {
       setLate(false);
-      void act(action).then(went => setAsked(went ? action.id : null));
+      return act(action).then(went => setAsked(went ? action.id : null));
     },
   };
 }
@@ -118,7 +122,7 @@ export function AddPeople({ group, onClose }: { group: ChatGroup; onClose: () =>
   const [picked, setPicked] = useState<number[]>([]);
   const { act, error } = useChatAct();
   return <ChatDialog title={`Add people to ${group.name}`} confirm={picked.length === 0 ? 'Add' : `Add ${plural(picked.length, 'person', 'people')}`} error={error} onClose={onClose}
-    onConfirm={picked.length === 0 ? null : () => void act({ kind: 'addPeople', group: group.id, githubIDs: picked }).then(went => { if (went) onClose(); })}>
+    onConfirm={picked.length === 0 ? null : () => act({ kind: 'addPeople', group: group.id, githubIDs: picked }).then(went => { if (went) onClose(); })}>
     <FriendPicker picked={picked} most={MOST_PEOPLE - group.people.length} onPick={setPicked} without={group.people.map(each => each.github)} />
     <span className="chat-muted chat-small">You can add your friends. They can read what was written before.</span>
   </ChatDialog>;
@@ -148,7 +152,7 @@ export function NewTopic({ group, onClose }: { group: ChatGroup; onClose: () => 
     const made = all.conversations[id] ?? topicsOf(all, group).find(topic => topic.topic?.name.toLowerCase() === asked.current?.toLowerCase());
     return made && routeOf(made);
   }, onClose);
-  const start = (name: string) => {
+  const start = (name: string): Promise<void> | void => {
     const about = topicAbout(name);
     const known = named(name) ?? (about === null ? undefined : topicsOf(state, group).find(topic => {
       const other = topicAbout(topic.topic?.name ?? '');
@@ -160,12 +164,12 @@ export function NewTopic({ group, onClose }: { group: ChatGroup; onClose: () => 
       return;
     }
     asked.current = name;
-    make({ kind: 'newTopic', id: crypto.randomUUID(), group: group.id, name });
+    return make({ kind: 'newTopic', id: crypto.randomUUID(), group: group.id, name });
   };
   const words = cleaned(pasted === undefined ? typed : `${pasted.owner}/${pasted.repo}#${pasted.number}`);
   return <ChatDialog title="New topic" confirm="Start topic" busy={busy} error={error} onClose={onClose} onConfirm={words === '' ? null : () => start(words)}>
     <input type="text" className="sh-input" aria-label="A pull request, an issue or a subject" placeholder="A pull request, an issue or a subject" maxLength={MOST_NAME} value={typed} onChange={event => setTyped(event.target.value)} />
-    <div className="chat-share__people">{shown.map(item => <button key={item.ref} type="button" className="chat-pick" disabled={busy} onClick={() => start(cleaned(`${item.where}${item.number} ${item.title}`.slice(0, MOST_NAME)))}>
+    <div className="chat-share__people">{shown.map(item => <button key={item.ref} type="button" className="chat-pick" disabled={busy} onClick={() => void start(cleaned(`${item.where}${item.number} ${item.title}`.slice(0, MOST_NAME)))}>
       {itemIcon(item)}<span className="chat-two"><span className="chat-cut">{item.title}</span><span className="chat-muted chat-small chat-cut">{item.where}{item.number}</span></span></button>)}
       {shown.length === 0 && <p className="chat-muted">{typed.trim() === '' ? 'Pull requests and issues you can pick show here.' : 'Enter starts a topic with these words.'}</p>}</div>
   </ChatDialog>;

@@ -15,7 +15,7 @@ import { useState, type ReactNode } from 'react';
 import { Ban, Ellipsis, ExternalLink, Flag } from 'lucide-react';
 import type { ChatRequest } from '@shifting/remote/contracts';
 import { ago } from '@shifting/ui/relativeTime';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
 import { AskedDialog, type Asked } from './AskedDialog';
@@ -62,8 +62,8 @@ export default function Requests() {
         <h2>Friend requests <span className="chat-muted">{incoming.length}</span></h2>
         {incoming.map(({ id, person: { github, shared }, note, askedAt, offensive }) => box(id, github, [inCommon(shared), ago(askedAt)],
           note !== undefined && <Covered why={keptWords(state.people, { members: [] }, { id, from: github, text: note, sentAt: askedAt, offensive })}><p className="chat-note">{note}</p></Covered>, <>
-            <Button type="button" size="sm" onClick={() => void act({ kind: 'answer', request: id, choice: 'accept' })}>Accept</Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => void act({ kind: 'answer', request: id, choice: 'decline' })}>Decline</Button>
+            <WaitButton size="sm" onClick={() => act({ kind: 'answer', request: id, choice: 'accept' })}>Accept</WaitButton>
+            <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'answer', request: id, choice: 'decline' })}>Decline</WaitButton>
             {more({ person: github })}</>))}
       </div>}
       {messages.length > 0 && <div className="chat-group">
@@ -81,7 +81,7 @@ export default function Requests() {
         <h2>Sent <span className="chat-muted">{outgoing.length}</span></h2>
         {outgoing.map(request => box(request.id, request.person.github, [inCommon(request.person.shared), ago(request.askedAt)],
           request.note !== undefined && <p className="chat-note">{request.note}</p>,
-          <Button type="button" variant="outline" size="sm" onClick={() => void act({ kind: 'cancel', request: request.id })}>Cancel request</Button>))}
+          <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'cancel', request: request.id })}>Cancel request</WaitButton>))}
       </div>}
     </section>
     {chosen !== undefined && <aside className="chat-side" aria-label={chosen.login}>

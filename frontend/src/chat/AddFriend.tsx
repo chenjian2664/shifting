@@ -14,10 +14,11 @@
 import { useEffect, useState } from 'react';
 import { MessageSquare, X } from 'lucide-react';
 import { MOST_NOTE, type ChatState, type RemoteGitHubUser, type RemoteServerStatus } from '@shifting/remote/contracts';
-import { Button, Textarea } from '@shifting/ui/slate';
+import { Button, Textarea, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { nameOf } from '../cloudServer';
 import { settingsRoute } from '../settings/routes';
+import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import { useChat, useChatAct } from './chatStore';
 import { chatRoute, cleaned, inCommon, peopleHere, typedLogin } from './model';
@@ -87,6 +88,7 @@ export default function AddFriend({ onClose }: { onClose: () => void }) {
 /** Where you stand with the person picked, and the next step from there. */
 function Standing({ pick, state, server, act, onClose }: { pick: Pick; state: ChatState; server: RemoteServerStatus | null; act: ReturnType<typeof useChatAct>['act']; onClose: () => void }) {
   const [note, setNote] = useState('');
+  const { busy, run } = useAsyncAction();
   const { id, login } = pick.github;
   const open = (route: string) => { onClose(); window.location.hash = route; };
   const mine = state.people?.outgoing.find(request => request.person.github.id === id);
@@ -103,20 +105,20 @@ function Standing({ pick, state, server, act, onClose }: { pick: Pick; state: Ch
   if (theirs !== undefined) return <>
     <p className="chat-muted">{login} asked to be friends.</p>
     {theirs.note !== undefined && <p className="chat-note">{theirs.note}</p>}
-    <div className="chat-add__foot"><Button type="button" variant="outline" onClick={() => void act({ kind: 'answer', request: theirs.id, choice: 'decline' })}>Decline</Button>
-      <Button type="button" onClick={() => void act({ kind: 'answer', request: theirs.id, choice: 'accept' })}>Accept</Button></div>
+    <div className="chat-add__foot"><WaitButton variant="outline" onClick={() => act({ kind: 'answer', request: theirs.id, choice: 'decline' })}>Decline</WaitButton>
+      <WaitButton onClick={() => act({ kind: 'answer', request: theirs.id, choice: 'accept' })}>Accept</WaitButton></div>
   </>;
   if (mine !== undefined) return <>
     <p className="chat-muted">Request sent. You can message each other once {login} accepts.</p>
     {mine.note !== undefined && <p className="chat-note">{mine.note}</p>}
-    <div className="chat-add__foot"><Button type="button" variant="outline" onClick={() => void act({ kind: 'cancel', request: mine.id })}>Cancel request</Button></div>
+    <div className="chat-add__foot"><WaitButton variant="outline" onClick={() => act({ kind: 'cancel', request: mine.id })}>Cancel request</WaitButton></div>
   </>;
   if (pick.askable === false) return <p className="chat-muted">{login} takes requests only from people who share a repository with them.</p>;
   const words = cleaned(note);
-  return <form className="chat-add__ask" onSubmit={event => { event.preventDefault(); void act({ kind: 'ask', githubID: id, ...(words === '' ? {} : { note: words }) }); }}>
+  return <form className="chat-add__ask" onSubmit={event => { event.preventDefault(); void run(() => act({ kind: 'ask', githubID: id, ...(words === '' ? {} : { note: words }) })); }}>
     <label htmlFor="chat-ask-note">Note</label>
     <Textarea id="chat-ask-note" rows={3} maxLength={MOST_NOTE} value={note} onChange={event => setNote(event.target.value)} />
     <span className="chat-muted chat-small">{login} sees your GitHub profile and this note.</span>
-    <div className="chat-add__foot"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit">Send request</Button></div>
+    <div className="chat-add__foot"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" pending={busy}>Send request</Button></div>
   </form>;
 }

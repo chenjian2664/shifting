@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { pageName, type RemoteServerStatus } from '@shifting/remote/contracts';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { cloudServer, nameOf } from '../cloudServer';
 import { usePoll } from '../resources/live';
 import { settingsRoute } from '../settings/routes';
@@ -81,7 +81,7 @@ function Suspended() {
   const contact = useChat(state => state.people?.contact);
   return <div className="chat-none">
     <p>An admin suspended your account.{contact !== undefined && ` If that’s a mistake, write to ${contact}.`}</p>
-    <Button type="button" variant="outline" onClick={() => void window.bridge.retryRemoteServer().catch(() => undefined)}>Try again</Button>
+    <WaitButton variant="outline" onClick={() => window.bridge.retryRemoteServer()}>Try again</WaitButton>
   </div>;
 }
 

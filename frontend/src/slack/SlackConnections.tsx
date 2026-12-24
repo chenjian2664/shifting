@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner, WaitButton } from '@shifting/ui/slate';
 import { AlertTriangle, Check, LogOut } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { McpLaneDto, ModelSettingsDto, SlackAgentDto, SlackWorkspaceDto } from '../types';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { errorMessage } from '../errorMessage';
@@ -103,10 +103,11 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
   const [codexFailures, setCodexFailures] = useState<Record<string, string>>({});
   const [codexReading, setCodexReading] = useState<string[]>([]);
 
+  const read = useCallback(() => window.bridge.getSlack().then(next => { setError(null); publishSlackView(next); }, failure => setError(errorMessage(failure))), []);
   useEffect(() => {
-    window.bridge.getSlack().then(publishSlackView, failure => setError(errorMessage(failure)));
+    void read();
     window.bridge.getModelSettings().then(setModels, () => {});
-  }, []);
+  }, [read]);
 
   // Each workspace's sign-in is its own agent's: check each pair once, as it first appears.
   const pairs = view?.workspaces.filter(workspace => workspace.agent.claude).map(workspace => `${workspace.serverId} ${workspace.agent.laneId}`).join(',') ?? '';
@@ -150,7 +151,7 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
     });
   }
 
-  if (view === null) return error === null ? null : <div className="setw-error" role="alert">{error}</div>;
+  if (view === null) return error === null ? <Loading>Loading Slack…</Loading> : <Failure title="Couldn’t load Slack" why={error} onRetry={read} />;
 
   const step = async (work: () => Promise<void>) => {
     setError(null);
@@ -234,9 +235,9 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
                 : `Messages uses ${view.laneLabel}. Slack works with Claude or Codex accounts, so choose one for Messages first.`}</div>
             </div>
             <div className="setw-row-controls">
-              {view.claude && <Button type="button" size="sm" className="setw-btn" disabled={busy} onClick={() => void add()}>Add Slack</Button>}
-              {canAddCodex && <Button type="button" size="sm" variant={view.claude ? 'outline' : 'default'} className="setw-btn" disabled={busy}
-                onClick={() => void addCodex(nextCodex.value)}>Add with Codex</Button>}
+              {view.claude && <WaitButton size="sm" className="setw-btn" busy={busy} onClick={add}>Add Slack</WaitButton>}
+              {canAddCodex && <WaitButton size="sm" variant={view.claude ? 'outline' : 'default'} className="setw-btn" busy={busy}
+                onClick={() => addCodex(nextCodex.value)}>Add with Codex</WaitButton>}
               {!view.claude && !canAddCodex && <Button type="button" size="sm" variant="outline" className="setw-btn" onClick={onOpenModels}>Open Models</Button>}
             </div>
           </div>
@@ -255,9 +256,9 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
           <Fragment key={workspace.serverId}>
             <div className="setw-section">
               <span className="setw-section-title">{name}</span>
-              {canAdd && <Button type="button" size="sm" variant="outline" className="setw-btn" disabled={busy} onClick={() => void add()}>Add Slack workspace</Button>}
-              {index === 0 && canAddCodex && <Button type="button" size="sm" variant="outline" className="setw-btn" disabled={busy}
-                onClick={() => void addCodex(nextCodex.value)}>Add with Codex</Button>}
+              {canAdd && <WaitButton size="sm" variant="outline" className="setw-btn" busy={busy} onClick={add}>Add Slack workspace</WaitButton>}
+              {index === 0 && canAddCodex && <WaitButton size="sm" variant="outline" className="setw-btn" busy={busy}
+                onClick={() => addCodex(nextCodex.value)}>Add with Codex</WaitButton>}
             </div>
             <SettingsCard>
               <div className="setw-row">
@@ -272,11 +273,11 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
                 </div>
                 <div className="setw-row-controls">
                   {row.actions.map((action, actionIndex) => (
-                    <Button key={action} type="button" size="sm" className="setw-btn" disabled={busy}
+                    <WaitButton key={action} size="sm" className="setw-btn" busy={busy}
                       variant={action === 'Sign out' || action === 'Remove' ? 'ghost' : actionIndex === 0 && !row.signedIn ? 'default' : 'outline'}
-                      onClick={() => void run(action, workspace)}>
+                      onClick={() => run(action, workspace)}>
                       {action === 'Sign out' && <LogOut size={14} aria-hidden="true" />}{action}
-                    </Button>
+                    </WaitButton>
                   ))}
                 </div>
               </div>

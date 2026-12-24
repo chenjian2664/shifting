@@ -14,7 +14,7 @@
 import { useEffect } from 'react';
 import { Link, ShieldCheck, UsersRound } from 'lucide-react';
 import { plural, shortDate } from '@shifting/ui/displayText';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Loading, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { useChat, useChatAct } from './chatStore';
 import { BackToChats, ChatPane } from './DirectChat';
@@ -52,7 +52,7 @@ export default function JoinGroup({ code }: { code: string }) {
           <div className="chat-facts"><ShieldCheck size={14} aria-hidden="true" />{invite.admins.length === 1 ? 'Admin' : 'Admins'}: {invite.admins.map(each => each.login).join(', ')}</div>
           <div className="chat-facts"><Link size={14} aria-hidden="true" />Link works until {shortDate(invite.expiresAt)}</div>
           <div className="chat-request__actions">
-            <Button type="button" onClick={() => void act({ kind: 'join', code })}>Join group</Button>
+            <WaitButton onClick={() => act({ kind: 'join', code })}>Join group</WaitButton>
             <Button type="button" variant="ghost" onClick={() => { window.location.hash = '#/chats'; }}>Not now</Button>
           </div>
         </article>

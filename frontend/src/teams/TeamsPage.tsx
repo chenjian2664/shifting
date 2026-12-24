@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import StarButton from '../starred/StarButton';
-import { Button, Loading, RefreshMark } from '@shifting/ui/slate';
+import { Button, Failure, Loading, RefreshMark } from '@shifting/ui/slate';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, LockKeyhole, Pencil, Plus, TriangleAlert, UserPlus, Users, X } from 'lucide-react';
 import Avatar from '../Avatar';
@@ -300,11 +300,7 @@ export default function TeamsPage() {
   </>;
 
   if (directory === null) return <div className="cir-page">
-    {directoryError && !loading ? <div className="cir-empty" role="alert">
-      <h2>Circles are unavailable</h2>
-      <p>{directoryError}</p>
-      <Button variant="outline" size="sm" className="sh-button" type="button" onClick={() => { void refreshTeams(); }}>Try again</Button>
-    </div> : directories?.length === 0 ? <div className="cir-empty">
+    {directoryError && !loading ? <Failure title="Couldn’t load your circles" why={directoryError} onRetry={refreshTeams} /> : directories?.length === 0 ? <div className="cir-empty">
       <h2>No account signed in</h2>
       <p>Connect an account to follow people in Circles.</p>
       <div className="cir-empty__actions">
@@ -443,10 +439,7 @@ export default function TeamsPage() {
             <Button variant="ghost" size="sm" type="button" className="sh-button sh-button--ghost" onClick={() => setPopover('coverage')}>Details</Button>
             <Button variant="ghost" size="icon-sm" type="button" className="cir-iconbtn" aria-label="Dismiss" title="Dismiss" onClick={activity.dismissRefreshError}><X size={14} aria-hidden="true" /></Button>
           </div>}
-          {activity.error && <div className="cir-banner" role="alert">
-            <TriangleAlert size={16} aria-hidden="true" /><span className="cir-banner__text">{activity.error}</span>
-            <Button variant="outline" size="sm" type="button" onClick={() => { void activity.reload(); }}>Retry</Button>
-          </div>}
+          {activity.error && <Failure line={tab === 'needs' || activity.snapshot !== null} title="Couldn’t load activity" why={activity.error} onRetry={activity.reload} />}
           {attention.error && tab === 'needs' && <div className="cir-banner is-quiet" role="status">{attention.error}</div>}
           {tab === 'needs' ? <NeedsYou needs={needs} circles={circles} allMemberLogins={logins} viewerLogin={viewerLogin} showCircle={circle === null}
             handled={attention.handled} setHandled={attention.setHandled} notify={notify} onPerson={setInspect} onActivity={() => setTab('activity')} emptyScope={emptyScope} />
@@ -550,7 +543,7 @@ function CoveragePopover({ coverage, refreshError, refreshing, onRefresh, onClos
       Private repositories are collected only when watched and accessible to this account.</p>
     {errors.length > 0 && <div className="cir-coverage__errors">{errors.map((text, index) => <span key={index}>{text}</span>)}</div>}
     <div className="cir-coverage__actions">
-      <Button size="sm" type="button" disabled={refreshing} onClick={onRefresh}>{refreshing ? 'Refreshing…' : 'Refresh now'}</Button>
+      <Button size="sm" type="button" pending={refreshing} onClick={onRefresh}>Refresh now</Button>
       <Button variant="ghost" size="sm" type="button" onClick={onClose}>Close</Button>
     </div>
   </div>;

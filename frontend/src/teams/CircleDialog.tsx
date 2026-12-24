@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, CircleAlert, TriangleAlert, X } from 'lucide-react';
 import Avatar from '../Avatar';
@@ -266,10 +266,7 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
       {onDelete && <Button variant="ghost" size="sm" type="button" className="sh-button sh-button--ghost cir-danger" disabled={busy} onClick={onDelete}>Delete circle</Button>}
       <span className="cir-spacer" />
       <Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={onCancel}>Cancel</Button>
-      <Button size="sm" type="button" className="sh-button sh-button--primary" disabled={busy} onClick={save}>
-        {busy && <Spinner />}
-        {busy ? circle === null ? 'Creating…' : 'Saving…' : circle === null ? 'Create circle' : 'Save changes'}
-      </Button>
+      <Button size="sm" type="button" className="sh-button sh-button--primary" pending={busy} onClick={save}>{circle === null ? 'Create circle' : 'Save changes'}</Button>
     </div>
   </dialog>;
 }

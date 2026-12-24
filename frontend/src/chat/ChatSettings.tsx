@@ -14,7 +14,7 @@
 import { useState } from 'react';
 import { Images, ShieldCheck } from 'lucide-react';
 import { pageName, type ChatPrivacy, type RemoteServerStatus } from '@shifting/remote/contracts';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { cloudServer } from '../cloudServer';
 import { errorMessage } from '../errorMessage';
@@ -58,7 +58,7 @@ export default function ChatSettings() {
         {status !== null && <ServerRow status={status}><Button type="button" variant="outline" size="sm" onClick={() => open(settingsRoute('remote-server'))}>
           {status.admin === true ? 'Invites and people' : pageName(cloudServer())}</Button></ServerRow>}
         {github !== undefined && <div className="chat-server"><Avatar login={github.login} size={32} /><span className="chat-two"><span>{github.login}</span><span className="chat-muted chat-small">{status?.email}</span></span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => void window.bridge.turnChat(false).then(() => setFailure(null), reason => setFailure(errorMessage(reason)))}>Turn off chat</Button></div>}
+          <WaitButton variant="ghost" size="sm" onClick={() => window.bridge.turnChat(false).then(() => setFailure(null), reason => setFailure(errorMessage(reason)))}>Turn off chat</WaitButton></div>}
         <div className="chat-server"><span className="chat-tile is-square"><ShieldCheck size={16} aria-hidden="true" /></span>
           <span className="chat-two"><span>Rules</span><span className="chat-muted chat-small">No insults, threats, hate, sexual content or spam. Admins can suspend your account.</span></span>
           {contact !== undefined && <Button type="button" variant="outline" size="sm" onClick={() => void window.bridge.openExternal(`mailto:${contact}`).catch(reason => setFailure(errorMessage(reason)))}>Email the admins</Button>}</div>

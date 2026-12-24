@@ -16,7 +16,7 @@ import { Ban, ChevronRight, ExternalLink, Flag, UserPlus, Users } from 'lucide-r
 import type { ChatFile, ChatJudged, ChatReport } from '@shifting/remote/contracts';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { AskedDialog, type Asked } from './AskedDialog';
 import { useChat, useChatAct } from './chatStore';
@@ -79,7 +79,7 @@ export default function Reports() {
             {report.subject === 'message' && <Button type="button" variant="outline" size="sm" onClick={() => setAsked({ title: `Delete this message from ${report.about.login}?`, body: 'It goes for everyone.', confirm: 'Delete',
               action: { kind: 'judge', report: report.id, verdict: 'delete' } })}>Delete message</Button>}
             {canSuspend(report) && suspend(report)}
-            <Button type="button" variant="ghost" size="sm" onClick={() => void act({ kind: 'judge', report: report.id, verdict: 'dismiss' })}>Dismiss</Button>
+            <WaitButton variant="ghost" size="sm" onClick={() => act({ kind: 'judge', report: report.id, verdict: 'dismiss' })}>Dismiss</WaitButton>
           </div>
         </article>)}
       </div>}
@@ -90,7 +90,7 @@ export default function Reports() {
           <span className="chat-two"><span>{report.about.login} <span className="chat-muted">· {report.by.id === you ? 'you' : report.by.login} {DID[report.verdict]} {day(report.at, now)}</span></span></span>
           {/* The newest about someone says what can still be done about them. */}
           {done.findIndex(each => each.about.id === report.about.id) !== index ? null
-            : report.suspended ? <Button type="button" variant="outline" size="sm" onClick={() => void act({ kind: 'judge', report: report.id, verdict: 'letIn' })}>Let back in</Button>
+            : report.suspended ? <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'judge', report: report.id, verdict: 'letIn' })}>Let back in</WaitButton>
               : report.verdict === 'delete' && canSuspend(report) && suspend(report)}
         </div>)}
       </div>}

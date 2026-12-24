@@ -50,9 +50,8 @@ function ShareToChat({ href, what, onSent, onClose }: { href: string; what: stri
   ...friendsWithout(state, typed).map(({ github }) => ({ key: String(github.id), name: github.login, group: false, route: chatRoute(github), githubID: github.id }))];
   const to = targets.find(each => each.key === picked);
   const words = cleaned(note);
-  return <ChatDialog title="Share to chat" confirm="Send" error={error} onClose={onClose} onConfirm={to === undefined ? null : () => {
-    void act({ kind: 'send', id: crypto.randomUUID(), conversation: to.conversation, githubID: to.githubID, text: words === '' ? href : `${words}\n\n${href}` }).then(went => { if (went) onSent(to); });
-  }}>
+  return <ChatDialog title="Share to chat" confirm="Send" error={error} onClose={onClose} onConfirm={to === undefined ? null : () =>
+    act({ kind: 'send', id: crypto.randomUUID(), conversation: to.conversation, githubID: to.githubID, text: words === '' ? href : `${words}\n\n${href}` }).then(went => { if (went) onSent(to); })}>
     <p className="chat-muted chat-cut" title={what}>{what}</p>
     <input className="sh-input" aria-label="Find a person or a group" placeholder="Find a person or a group" value={typed} onChange={event => setTyped(event.target.value)} />
     <div className="chat-share__people">{targets.map(each => <button key={each.key} type="button" className="chat-pick" aria-pressed={each.key === picked} onClick={() => setPicked(each.key)}>

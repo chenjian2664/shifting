@@ -45,7 +45,7 @@ const CODEX: SlackAgentDto = { laneId: 'codex', label: 'Codex', model: 'gpt-6', 
 
 type Calls = { added: number; signIns: string[]; agents: unknown[][]; removed: number; codex: unknown[]; codexReady: boolean };
 
-function mount(start: SlackViewDto) {
+function mount(start: SlackViewDto, more: Partial<Bridge> = {}) {
   let view = start;
   const calls: Calls = { added: 0, signIns: [], agents: [], removed: 0, codex: [], codexReady: false };
   const change = (next: SlackViewDto) => { view = next; return Promise.resolve(next); };
@@ -74,6 +74,7 @@ function mount(start: SlackViewDto) {
         : { laneId: agent.configId, label: 'Claude · Work', model: agent.model, modelLabel: 'Sonnet', explicit: true, claude: true } }));
     },
     removeSlack: () => { calls.removed++; return change({ ...view, workspaces: [] }); },
+    ...more,
   } as unknown as Bridge;
   const { host, root, dispose } = createFixtureRoot();
   flushSync(() => root.render(<SlackConnections onOpenModels={() => {}} />));
@@ -84,6 +85,14 @@ let current: { dispose: () => void } | null = null;
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([
+    ['Slack that can’t be read says so, and is read again', async () => {
+      let down = true;
+      const { host } = current = mount(VIEW, { getSlack: async () => { if (down) throw new Error('The backend is starting'); return VIEW; } });
+      await until(() => host.textContent?.startsWith('Couldn’t load SlackThe backend is starting') === true, 'It says why');
+      down = false;
+      button('Try again', host).click();
+      await until(() => host.textContent?.includes('Slack is not added') === true, 'Try again reads it');
+    }],
     ['Add Slack makes the first workspace and starts its sign-in', async () => {
       const { host, calls } = current = mount(VIEW);
       await until(() => host.textContent?.includes('Slack is not added') === true, 'Slack starts out not added');

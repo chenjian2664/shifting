@@ -16,7 +16,7 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { AppPage } from '../../AppSidebar';
 import { RailPlaces } from '../../RailPlaces';
-import { assert, changeInput, settle, element as requiredElement, runScenarios } from '../../fixtures/harness';
+import { assert, changeInput, settle, element as requiredElement, runScenarios, until } from '../../fixtures/harness';
 import { pr } from '../../pulls/fixtures/pullRequest';
 import { loadHandled, saveHandled } from '../../home/attention';
 import type { Bridge, HostingServerDto, PullRequestDto, RepositoryIssueSnapshotDto, WorkspaceDto } from '../../types';
@@ -450,6 +450,28 @@ async function refreshFailure() {
   assert(button('Refresh activity').ariaDisabled !== 'true' && button('Try again') !== null, 'Retry must stay available');
 }
 
+async function failedReads() {
+  await mount();
+  await openTab('Activity');
+  const { getTeams, getTeamActivity } = window.bridge;
+  const before = document.querySelector('.cir-feed')?.textContent;
+  window.bridge.getTeamActivity = async () => { throw new Error('The backend is busy'); };
+  await click('90d');
+  assert(document.querySelector('.slate-state.is-line')?.textContent?.startsWith('Couldn’t load activityThe backend is busy') === true, 'A period that could not be read must say so');
+  assert(before !== undefined && document.querySelector('.cir-feed')?.textContent === before, 'Over what was shown');
+  window.bridge.getTeamActivity = getTeamActivity;
+  await click('Try again');
+  assert(document.querySelector('.slate-state') === null, 'Read again, it is gone');
+
+  window.bridge.getTeams = async () => { throw new Error('The backend is starting'); };
+  window.dispatchEvent(new Event(GITHUB_ACCOUNT_CHANGED));
+  await settled();
+  assert(document.querySelector('.slate-state')?.textContent?.startsWith('Couldn’t load your circlesThe backend is starting') === true, 'Circles that could not be read must say why');
+  window.bridge.getTeams = getTeams;
+  await click('Try again');
+  await until(() => document.querySelector('.cir-feed') !== null || document.querySelector('.cir-needs, .cir-body') !== null, 'Try again must bring them back');
+}
+
 async function accountSwitchDuringRefresh() {
   const f = await mount();
   await switcher('Trusted OSS');
@@ -526,7 +548,7 @@ async function homeNavigation() {
 }
 
 export async function run() {
-  const scenarios = { firstUse, saveFailure, membersAndUndo, activityWording, insightsDrill, personPanel, needsYou, refreshFailure,
+  const scenarios = { firstUse, saveFailure, membersAndUndo, activityWording, insightsDrill, personPanel, needsYou, refreshFailure, failedReads,
     accountSwitchDuringRefresh, accountChoice, rememberedView, avatarChoice, homeNavigation };
   const results = await runScenarios(Object.entries(scenarios), dispose);
   return results;

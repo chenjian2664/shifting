@@ -57,6 +57,8 @@ const ITEMS: Record<string, ComposerItemDto[]> = { PR: [{ ref: 'pr:harbor/mirror
   { ref: 'pr:harbor/mirror#482', title: 'Cap the retry wait at 30 seconds', number: '#482', where: 'harbor/mirror', at: '2026-12-22T07:00:00Z' }], ISSUE: [] };
 
 const did: ChatAction[] = [];
+/** What handing over the next things asked for waits for. */
+let handed: Promise<void> = Promise.resolve();
 const posted: unknown[][] = [];
 let hear: (update: ChatUpdate) => void = () => undefined;
 let updates = 1;
@@ -84,7 +86,7 @@ export async function run(): Promise<{ passed: true }> {
   Date.now = () => NOON;
   document.hasFocus = () => true;
   const bridge: Record<string, unknown> = {
-    getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { did.push(action); },
+    getChat: async () => ({ number: 1, state: STATE }), onChat: (callback: typeof hear) => { hear = callback; return () => undefined; }, chat: async (action: ChatAction) => { did.push(action); await handed; },
     fetchPullRequestDetailByRef: async (_repo: string, asked: number) => { if (asked !== 482) throw new Error('Not Found'); return pull(); },
     refreshPullRequestDetailByRef: async () => ({ full: true, detail: pull(), status: null }),
     replyToReviewComment: async (...args: unknown[]) => { posted.push(args); if (posted.length === 2) throw new Error(REFUSED); return pull('Something older', String(args[3])); },
@@ -250,7 +252,16 @@ export async function group(): Promise<void> {
 }
 
 export async function join(): Promise<void> {
-  flushSync(() => { element<HTMLFormElement>('.chat-share form').requestSubmit(); });
+  const slow = Promise.withResolvers<void>();
+  handed = slow.promise;
+  for (let press = 0; press < 2; press++) {
+    flushSync(() => { element<HTMLFormElement>('.chat-share form').requestSubmit(); });
+    await settle();
+  }
+  assert(did.filter(action => action.kind === 'newGroup').length === 1 && textButton('Make group').ariaBusy === 'true', 'A second Enter makes no second group');
+  handed = Promise.resolve();
+  slow.resolve();
+  await settle();
   const asked = last('newGroup');
   assert(asked?.name === 'Retry budgets' && asked.githubIDs.join() === String(KIM.id), `The new group: ${JSON.stringify(asked)}`);
   textButton('Cancel').click();

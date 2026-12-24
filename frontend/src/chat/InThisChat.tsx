@@ -14,7 +14,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { Download, Folder, ImageOff, Link, MessageSquare } from 'lucide-react';
 import { hiddenBy, type ChatConversation, type ChatFileList, type ChatSharedFile } from '@shifting/remote/contracts';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { openGitHubReference, openWebLink } from '../githubReference';
 import { checkTotals } from '../pulls/MergeBox';
 import { CheckCounts } from '../pulls/PrChips';
@@ -98,7 +98,7 @@ function FileRow({ shared: { file, from, sentAt }, who }: { shared: ChatSharedFi
 function More({ list: { which, in: place, page, files, count }, shown, all, onAll }: { list: ChatFileList; shown: number; all: boolean; onAll: (all: boolean) => void }) {
   const { act } = useChatAct();
   return <>
-    {all && files.length < count && <Button type="button" variant="ghost" size="sm" onClick={() => void act({ kind: 'listFiles', which, in: place, page: page + 1 })}>Show more</Button>}
+    {all && files.length < count && <WaitButton variant="ghost" size="sm" onClick={() => act({ kind: 'listFiles', which, in: place, page: page + 1 })}>Show more</WaitButton>}
     {count > shown && <Button type="button" variant="ghost" size="sm" aria-expanded={all} onClick={() => onAll(!all)}>{all ? 'Show fewer' : `Show all ${count}`}</Button>}
   </>;
 }

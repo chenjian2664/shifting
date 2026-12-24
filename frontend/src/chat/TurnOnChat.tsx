@@ -15,7 +15,7 @@ import { useRef, useState, type ReactNode, type Ref } from 'react';
 import { MessageSquare, MessagesSquare, UserPlus } from 'lucide-react';
 import { RemoteHostProvider, RemoteServerContents, ServerUnread, useRemoteServer, waitsForBrowser, type RemoteHost } from '@shifting/remote/renderer';
 import { pageName, SERVICE_NAME, type ChatWho } from '@shifting/remote/contracts';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { CloudAdds, turnOnGuide, Waiting } from '../CloudCard';
 import { cloudServer, nameOf } from '../cloudServer';
@@ -147,10 +147,10 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
             <Button type="button" variant="ghost" size="sm" onClick={() => { setAsked(null); void window.bridge.cancelGitHub(); }}>Cancel</Button></div>
           : asked !== null ? <><p className="chat-error" role="alert">{asked.taken} already has an account on this server.</p>
             <p className="chat-muted">Is it yours? Sign out here, then sign in with GitHub to use it.</p>
-            <div className="chat-request__actions"><Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => { setAsked(null); void act.leave(); }}>Sign out</Button>
+            <div className="chat-request__actions"><WaitButton variant="outline" size="sm" busy={busy} onClick={() => act.leave().then(left => { if (left) setAsked(null); })}>Sign out</WaitButton>
               <Button type="button" variant="ghost" size="sm" onClick={connect}>Try another GitHub account</Button></div></>
           : <div className="chat-request__actions">
-            <Button type="button" disabled={turning} onClick={nameless ? connect : turnOn}>
+            <Button type="button" pending={turning} onClick={nameless ? connect : turnOn}>
               {nameless && <span className="chat-on__mark" aria-hidden="true"><HostMark gitlab={false} size={16} muted /></span>}{nameless ? 'Connect GitHub and turn on chat' : 'Turn on chat'}</Button>
             {!first && <Button type="button" variant="ghost" onClick={() => window.history.back()}>Not now</Button>}
           </div>}

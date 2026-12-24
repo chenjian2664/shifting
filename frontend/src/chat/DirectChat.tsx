@@ -14,7 +14,7 @@
 import { useState, type ReactNode } from 'react';
 import { Ban, Bell, BellOff, ChevronLeft, Ellipsis, ExternalLink, EyeOff, Flag, Pin, PinOff, Search, UserMinus } from 'lucide-react';
 import type { ChatAction, RemoteGitHubUser } from '@shifting/remote/contracts';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { RowMenu, type OpenRowMenu, type RowMenuItem } from '../WorkRowMenu';
 import { AskedDialog, type Asked } from './AskedDialog';
@@ -71,7 +71,7 @@ export default function DirectChat({ githubID }: { githubID: number }) {
     </header>
     {error !== null && <p className="chat-error chat-head__error" role="alert">{error}</p>}
     <Talk key={githubID} name={login} conversation={conversation} githubID={githubID} empty={coming ?? `No messages with ${login} yet.`} deleting={`It goes for ${login} too.`}
-      instead={blocked ? <div className="chat-note chat-note--row">You blocked {login}.<Button type="button" variant="outline" size="sm" onClick={() => void act({ kind: 'unblock', githubID })}>Unblock</Button></div>
+      instead={blocked ? <div className="chat-note chat-note--row">You blocked {login}.<WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'unblock', githubID })}>Unblock</WaitButton></div>
         : conversation?.status === 'request' ? <div className="chat-note chat-note--row"><span>{login} isn’t a friend. They don’t know you’ve seen this until you accept.</span><RequestButtons id={conversation.id} act={act} /></div>
           : conversation?.status === 'waiting' ? <p className="chat-note">You can write more once {login} accepts your message.</p> : undefined} />
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
@@ -124,7 +124,7 @@ export function ChatPane({ label, children }: { label: string; children: ReactNo
 
 export function RequestButtons({ id, act }: { id: string; act: (action: ChatAction) => Promise<boolean> }) {
   return <>
-    <Button type="button" size="sm" onClick={() => void act({ kind: 'accept', conversation: id })}>Accept</Button>
-    <Button type="button" variant="outline" size="sm" onClick={() => void act({ kind: 'hide', conversation: id })}>Delete</Button>
+    <WaitButton size="sm" onClick={() => act({ kind: 'accept', conversation: id })}>Accept</WaitButton>
+    <WaitButton variant="outline" size="sm" onClick={() => act({ kind: 'hide', conversation: id })}>Delete</WaitButton>
   </>;
 }

@@ -37,7 +37,7 @@ export function ReportDialog({ reported: { person, message }, onClose }: { repor
   const blocked = people?.blocked.some(each => each.github.id === person.id) === true;
   const note = cleaned(typed);
   return <ChatDialog title={message === undefined ? `Report ${person.login}` : 'Report this message'} confirm="Send report" error={error} onClose={onClose} onConfirm={reason === undefined ? null
-    : () => void act({ kind: 'report', ...(message === undefined ? { githubID: person.id } : { message: message.id }), reason, ...(note === '' ? {} : { note }), block: block && !blocked })
+    : () => act({ kind: 'report', ...(message === undefined ? { githubID: person.id } : { message: message.id }), reason, ...(note === '' ? {} : { note }), block: block && !blocked })
       .then(went => {
         if (!went) return;
         onClose();
