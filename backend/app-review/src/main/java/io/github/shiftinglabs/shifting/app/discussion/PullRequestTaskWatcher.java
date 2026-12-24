@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
@@ -39,8 +40,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.Objects.requireNonNull;
@@ -53,6 +52,7 @@ import static java.util.Objects.requireNonNull;
 public class PullRequestTaskWatcher
 {
     private static final Logger log = LoggerFactory.getLogger(PullRequestTaskWatcher.class);
+    private static final String FAILURE = "Pull request follow-up could not run";
     private static final Duration WITHOUT_PULL_REQUEST = Duration.ofDays(7);
     private static final Duration WITH_OPEN_PULL_REQUEST = Duration.ofDays(14);
     private static final Duration WITH_ENDED_PULL_REQUESTS = Duration.ofDays(1);
@@ -67,7 +67,7 @@ public class PullRequestTaskWatcher
     private final PrDetailStore details;
     private final TaskArchiveHold hold;
     private final Clock clock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("pull-request-followup-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("pull-request-followup", log);
 
     public PullRequestTaskWatcher(
             AgentTaskStore tasks,
@@ -97,21 +97,21 @@ public class PullRequestTaskWatcher
     @Scheduled(initialDelayString = "PT1H", fixedDelayString = "PT1H")
     public void sweepIdleTasks()
     {
-        executor.execute(() -> pass(false));
+        worker.run(FAILURE, () -> pass(false));
     }
 
     /** The event arrives on the scheduler or an HTTP thread, so the pass runs on the watcher's own thread. */
     @EventListener
     public void onPullRequestsRefreshed(PullRequestsRefreshed event)
     {
-        executor.execute(() -> pass(true));
+        worker.run(FAILURE, () -> pass(true));
     }
 
     /** A detail refresh can be the first to observe the terminal state of a pull request. */
     @EventListener
     public void onDetailRefreshed(PullRequestDetailRefreshed event)
     {
-        executor.execute(() -> afterDetailRefresh(event.repo(), event.number()));
+        worker.run(FAILURE, () -> afterDetailRefresh(event.repo(), event.number()));
     }
 
     void afterDetailRefresh(String repo, int number)
@@ -179,6 +179,6 @@ public class PullRequestTaskWatcher
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 }

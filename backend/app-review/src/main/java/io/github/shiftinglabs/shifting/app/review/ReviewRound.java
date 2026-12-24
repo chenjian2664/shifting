@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentServingGate;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
@@ -35,8 +36,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
@@ -63,7 +62,7 @@ public class ReviewRound
     private final AgentTurnService turns;
     private final AgentTurnStore turnStore;
     private final AgentServingGate gate;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("review-round-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("review-round", log);
 
     public ReviewRound(AppSettingsStore settings, AgentReviewStore reviews, AgentReviewService reviewService, AgentTaskStore tasks, AgentTurnService turns,
             AgentTurnStore turnStore, AgentServingGate gate)
@@ -131,7 +130,7 @@ public class ReviewRound
         if (!gate.isReady()) {
             return;
         }
-        executor.execute(() -> tasks.listLive().stream()
+        worker.run("Review rounds could not be checked", () -> tasks.listLive().stream()
                 .filter(task -> task.interactive() && task.state() == TaskState.OPEN && task.workspaceId().filter(this::reviewerOn).isPresent())
                 .forEach(task -> {
                     try {
@@ -232,7 +231,7 @@ public class ReviewRound
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 
     enum Stage

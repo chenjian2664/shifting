@@ -53,11 +53,13 @@ import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentSkillService;
 import io.github.shiftinglabs.shifting.app.service.settings.SetupSettingsService;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick.Kind;
 import io.github.shiftinglabs.shifting.core.domain.DelegatedPick.Pick;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.store.DelegatedPickStore;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -76,8 +78,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -170,7 +170,7 @@ public class AssistantDecisions
     private final SetupSettingsService setup;
     private final ObjectMapper mapper;
     private final Clock clock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("assistant-decisions-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("assistant-decisions", log);
 
     public AssistantDecisions(AgentTaskStore tasks, AgentTurnStore turns, TaskLogStore logs, AgentApprovalStore approvals, DelegatedPickStore picks,
             AgentApprovalService approvalService, AgentTurnService turnService, AppNoticeService notices, LaneAgents lanes, TextOnlyHelper textOnly,
@@ -203,17 +203,20 @@ public class AssistantDecisions
         if (level(kind(request.providerRequest())) == Level.ACT) {
             notices.hold(request.id());
         }
-        executor.execute(() -> {
+        worker.run("Could not read card " + request.id() + " for the user", () -> {
             try {
                 decide(request);
-            }
-            catch (RuntimeException failure) {
-                log.warn("Could not read card {} for the user", request.id(), failure);
             }
             finally {
                 notices.release(request.id());
             }
         });
+    }
+
+    @PreDestroy
+    public void close()
+    {
+        worker.close();
     }
 
     void decide(ApprovalRequest request)
@@ -242,12 +245,9 @@ public class AssistantDecisions
                 return;
             }
             notices.holdQuestion(turn.id());
-            executor.execute(() -> {
+            worker.run("Could not read the question of turn " + turn.id() + " for the user", () -> {
                 try {
                     answer(completion.task().id(), turn.id(), question.orElseThrow());
-                }
-                catch (RuntimeException failure) {
-                    log.warn("Could not read the question of turn {} for the user", turn.id(), failure);
                 }
                 finally {
                     notices.releaseQuestion(turn.id());
@@ -609,7 +609,7 @@ public class AssistantDecisions
     }
 
     // The one card read in a turn Shifting started: the description edit in the turn that went on with the Assistant's own answer to update
-    // the task's pull request, which carries out that same decision. The one executor thread saves that answer before it reads the card.
+    // the task's pull request, which carries out that same decision. The one worker thread saves that answer before it reads the card.
     private boolean carriesOutAnswer(AgentTurn turn, Kind kind)
     {
         String key = turn.idempotencyKey();

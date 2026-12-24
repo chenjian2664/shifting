@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixStore;
@@ -52,8 +53,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -95,7 +94,7 @@ public class ReviewFixService
     private final PullRequestService pullRequests;
     private final CommentWordsService words;
     private final Clock clock;
-    private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("review-fix-", 0).factory());
+    private final BackgroundWorker worker = new BackgroundWorker("review-fix", log);
     private volatile int lastCalls;
 
     public ReviewFixService(AgentTaskStore tasks, AgentServingGate gate, AgentTurnService turns, AgentTurnStore turnStore, TaskPullRequestOwnership ownership,
@@ -125,7 +124,7 @@ public class ReviewFixService
         if (!gate.isReady()) {
             return;
         }
-        executor.execute(() -> tasks.listLive().stream()
+        worker.run("Review fixes could not be checked", () -> tasks.listLive().stream()
                 .filter(ReviewFixService::fixesReviews)
                 .forEach(task -> {
                     try {
@@ -225,7 +224,7 @@ public class ReviewFixService
         if (!gate.isReady()) {
             return;
         }
-        executor.execute(this::postDueReplies);
+        worker.run("Held replies could not be posted", this::postDueReplies);
     }
 
     void postDueReplies()
@@ -534,7 +533,7 @@ public class ReviewFixService
     @PreDestroy
     public void close()
     {
-        executor.shutdownNow();
+        worker.close();
     }
 
     public record ReviewFixSummary(int waiting, int fixed, int declined, int needsYou) {}
