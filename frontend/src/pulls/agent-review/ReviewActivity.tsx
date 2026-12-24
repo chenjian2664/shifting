@@ -199,6 +199,7 @@ export default function ReviewActivity({
       {review.state !== 'CLOSED' && !recovery && (
         <ConversationComposer
           value={composer} onChange={onCompose} onSend={send} onStop={onStop} onSteer={steer} onQueue={onQueue}
+          stopping={review.activeTurn?.cancellationRequestedAt != null}
           running={running} sending={busy} disabled={busy || connection === 'connecting'}
           sendEnabled={ready && !running && review.task.mutationClaim === null}
           steerEnabled={ready && running && review.task.steering && review.activeTurn?.state === 'RUNNING'}

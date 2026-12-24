@@ -1986,11 +1986,12 @@
   .ask-bar:not(.is-focused) .ask-bar__field { justify-content: center; padding: 0; }
   .ask-bar:not(.is-focused) :is(.ask-bar__hint, kbd) { display: none; }
 }
+@keyframes ask-mark-in { 0% { opacity: 0; transform: scale(0.72); } 65% { opacity: 1; transform: scale(1.12); } }
 @media (prefers-reduced-motion: no-preference) {
   /* It narrows to its mark and widens back as tasks come and go, and the mark pops in as it lands. */
   .ask-bar, .ask-bar:not(.is-focused) > .ask-bar__island { transition: width 300ms var(--island-spring); }
   @container style(--ask-rest: 32px) {
-    .ask-bar:not(.is-focused) .ask-bar__mark { animation: agt-icon-pop 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .ask-bar:not(.is-focused) .ask-bar__mark { animation: ask-mark-in 0.42s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   }
 }
 

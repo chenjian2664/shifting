@@ -14,7 +14,7 @@
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
-import { assert, changeInput, element, headerChoice, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, element, headerChoice, settle, until } from '../../fixtures/harness';
 import { LayerCovered } from '../../Zoom';
 import ReviewActivity from '../../pulls/agent-review/ReviewActivity';
 import { reviewDraftFixture, reviewFixture } from '../../pulls/agent-review/fixtures/review';
@@ -151,7 +151,7 @@ async function exercise(surface: 'task' | 'review', verifyCaching: boolean) {
     const ended = { ...latest, state: 'FAILED', endedAt: '2026-09-06T16:04:00Z' };
     flushSync(() => update({ turn: ended, turns: { ...turns, latest: ended } }));
     await settle();
-    assert(payloadReads > 0 && host.querySelector('[data-history-anchor="latest"] .agt-turn__label')?.textContent?.includes('Interrupted') === true,
+    assert(payloadReads > 0 && host.querySelector('[data-history-anchor="latest"] .agt-turn__label')?.textContent?.includes('Failed') === true,
       `${surface}: durable turn changes must update the projected outcome`);
     return { name: surface, draftPayloadReads, sendPayloadReads, inputMilliseconds, sendMilliseconds };
   }
@@ -592,7 +592,7 @@ export async function firstMessageStop(): Promise<string> {
       await until(() => stops.length === 1, `${name}: Stop must reach the backend`);
       assert(stops[0] === `${first.taskId} ${first.idempotencyKey}`, `${name}: Stop must name its own start`);
       if (reached) {
-        await until(() => host.querySelector('.agt-starting [role="status"]')?.textContent === 'Stopping' && stop()?.disabled === true, `${name}: the page must say it is stopping`);
+        await until(() => host.querySelector('.agt-starting [role="status"]')?.textContent === 'Stopping' && button('Stopping…', host).disabled, `${name}: the page must say it is stopping`);
         answer.resolve(previewTask('workspace-1', first.taskId));
         await until(() => opened === first.taskId, `${name}: a task whose agent has the message must open`);
         const handed: string[] = [];

@@ -58,6 +58,11 @@ testBrowserScenarios([
     },
   },
   {
+    name: 'keeps a task at work calm under the user in Chromium',
+    expected: 1, timeout: 30_000,
+    fixture: { prefix: 'shifting-live-task-', entry: 'src/agents/fixtures/liveTaskBrowser.tsx', global: 'LiveTaskTests', styles: true, charset: true, width: 900, height: 700 },
+  },
+  {
     name: 'switches between the pull requests around a task in a narrow panel',
     expected: 1, timeout: 30_000,
     fixture: { prefix: 'shifting-related-prs-',

@@ -1029,7 +1029,6 @@ describe('agent task detail', () => {
 
   it('turns off transcript motion when reduced motion is requested', () => {
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
-    expect(css).toContain('.agt-icon.is-outcome > svg');
   });
 
   it('fills one button, Send in the line while idle and Steer beside Stop under it while a turn runs', () => {

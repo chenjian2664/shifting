@@ -923,7 +923,11 @@ export default function AgentReviewTab({
           onSend={() => { void message('TURN'); }}
           onSteer={() => { void message('STEER'); }}
           onQueue={() => { void message('QUEUE'); }}
-          onStop={() => { void stop(); }}
+          onStop={() => {
+            // Stop shows at the press; the reply, or the read after a failure, says what became of it.
+            if (review.activeTurn !== null) onReviewChange({ ...review, activeTurn: { ...review.activeTurn, cancellationRequestedAt: new Date().toISOString() } });
+            void stop();
+          }}
           onDecide={(approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>) => {
             void run_(async () => {
               await window.bridge.resolveAgentReviewApproval(review.id, approvalId, decision, answers);

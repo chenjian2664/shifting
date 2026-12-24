@@ -178,7 +178,7 @@ describe.each(['Home', 'Tasks'])('first-message feedback on %s', (surface) => {
     const stop = /<button[^>]*aria-label="Stop starting this task"[^>]*>/;
     expect(render(starting({ phase: 'REPOSITORY' })).match(stop)?.[0]).not.toContain('disabled');
     const markup = render(starting({ phase: 'SIGN_IN', stopping: true }));
-    expect(markup.match(stop)?.[0]).toContain('disabled');
+    expect(markup).toMatch(/<button[^>]*disabled[^>]*aria-label="Stopping…"|<button[^>]*aria-label="Stopping…"[^>]*disabled/);
     expect(markup).toMatch(/role="status"[^>]*>Stopping</);
     expect(markup).not.toContain('task-bar__asks');
     expect(render(starting({ trouble: { label: 'The task did not start', note: 'No', over: true } }))).not.toMatch(stop);

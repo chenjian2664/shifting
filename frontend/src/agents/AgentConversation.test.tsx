@@ -60,7 +60,7 @@ describe('subagent outcomes in the parent turn footer', () => {
   it('shows the current failed-child count even when the completed parent log is folded', () => {
     const html = markup(failures);
     expect(html).toContain('2 subagents failed');
-    expect(html).toContain('class="agt-icon is-ok is-outcome"');
+    expect(html).toContain('class="agt-icon is-ok"');
     expect(markup([...failures, { kind: 'agents', id: 'restart', phase: 'started', threadIds: ['child-1'] }])).toContain('1 subagent failed');
   });
 

@@ -704,6 +704,7 @@ export function AgentTaskBody({
               running={status === 'running'} sending={state.sending}
               stopLabel={automationActive ? 'Stop automation' : undefined}
               stopTitle={automationActive ? 'Stops automation and keeps this task open after its agents stop' : undefined}
+              stopping={state.turn?.cancellationRequestedAt != null}
               disabled={status === 'closing' || state.connection === 'connecting' || (state.sending && !attaching)}
               sendEnabled={routedToCi ? ciUnavailable === null && ciPollingError === null && !ciSubmissionBlocked : canSend(state, text) && !submissionBlocked}
               steerEnabled={!routedToCi && canSteer(state, text) && !steerImageBlocked} queueEnabled={!routedToCi && canQueue(state, text) && !queueImageBlocked && !submissionBlocked}

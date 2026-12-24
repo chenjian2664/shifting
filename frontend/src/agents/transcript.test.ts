@@ -22,6 +22,7 @@ import {
   briefed,
   currentPlan,
   formatDuration,
+  memberFailed,
   projectAgents,
   projectTranscript,
   rememberedMemory,
@@ -336,6 +337,22 @@ describe('projecting the transcript', () => {
     expect(formatDuration(3_720_000)).toBe('1h 02m');
   });
 
+  it('counts a step as failed, but not a search that found nothing', () => {
+    const exits = (exitCode: number, state: string, ...actions: string[]) => {
+      const [turn] = projectTranscript([event('command', { state, argv: ['run'], output: '', exitCode, truncated: false, cwd: null, durationMs: null, description: null,
+        actions: actions.map(kind => ({ kind, name: null, path: null, query: null })) })]);
+      const block = turn.blocks[0];
+      return block.kind === 'activity' && memberFailed(block.members[0]);
+    };
+    expect(exits(1, 'FAILED', 'SEARCH')).toBe(false);
+    expect(exits(1, 'FAILED', 'READ', 'SEARCH')).toBe(false);
+    expect(exits(2, 'FAILED', 'SEARCH')).toBe(true);
+    // The last command gives the line its exit code.
+    expect(exits(1, 'FAILED', 'SEARCH', 'OTHER')).toBe(true);
+    expect(exits(1, 'COMPLETED')).toBe(true);
+    expect(exits(0, 'COMPLETED')).toBe(false);
+  });
+
   it('keeps a child out of its parent transcript and shows it as a chip instead', () => {
     const events = [
       event('assistant_message', { messageKind: 'ANSWER', phase: 'PARTIAL', text: 'Delegating.' }, { itemId: 'm-1' }),
@@ -571,7 +588,7 @@ describe('bounded transcript windows', () => {
     ];
     const failed: AgentTurnDto = { ...completedTurn, state: 'FAILED', terminalReason: 'Attachment demo.png is not a supported task-owned attachment' };
     const turn = projectTranscript(events, null, { [TURN]: failed }, false)[0];
-    expect(turn.outcome).toBe('interrupted');
+    expect(turn.outcome).toBe('failed');
     expect(turn.blocks.filter(block => block.kind === 'error')).toMatchObject([
       { kind: 'error', message: 'Attachment demo.png is not a supported task-owned attachment', retryable: false },
     ]);
@@ -580,6 +597,23 @@ describe('bounded transcript windows', () => {
     // A sign-in failure has its own recovery card.
     expect(projectTranscript(events, null, { [TURN]: { ...failed, failureKind: 'AUTHENTICATION_REQUIRED' } }, false)[0].blocks
       .some(block => block.kind === 'error')).toBe(false);
+  });
+
+  it('tells a turn the user stopped from one that failed or was cut off', () => {
+    const start = event('lifecycle', { phase: 'TURN_STARTED', message: 'Turn started' }, { at: '2026-08-20T10:00:00Z' });
+    const ends = (phase: string, message: string, durable?: string) => {
+      const turns: Record<string, AgentTurnDto> = durable === undefined ? {}
+        : { [TURN]: { ...completedTurn, state: durable, startedAt: '2026-08-20T10:00:00Z', endedAt: '2026-08-20T10:00:12Z' } };
+      const [turn] = projectTranscript([start, event('lifecycle', { phase, message }, { at: '2026-08-20T10:00:12Z' })], null, turns);
+      return [turnLabel(turn, 0, false), turn.blocks.some(block => block.kind === 'error')];
+    };
+    // The log's last line is there before the turn's own record, and says the same.
+    for (const durable of [undefined, 'CANCELLED']) expect(ends('TURN_COMPLETED', 'Turn cancelled: Cancelled by the user', durable)).toEqual(['Turn 1 · Stopped after 12s', false]);
+    expect(ends('TURN_COMPLETED', 'Turn failed: The provider stopped')).toEqual(['Turn 1 · Failed after 12s', false]);
+    expect(ends('TURN_COMPLETED', 'Turn completed', 'INTERRUPTED')).toEqual(['Turn 1 · Interrupted after 12s', false]);
+    // Artifacts keeps no record beside its log, and ends a stopped answer as an interrupted one.
+    expect(ends('INTERRUPTED', 'Stopped')).toEqual(['Turn 1 · Stopped after 12s', false]);
+    expect(ends('INTERRUPTED', 'Stopped when Shifting closed')).toEqual(['Turn 1 · Interrupted after 12s', true]);
   });
 
   it('keeps historical progress neutral while another page holds the actual command outcome', () => {

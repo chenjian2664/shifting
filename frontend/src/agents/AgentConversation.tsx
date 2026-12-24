@@ -16,7 +16,7 @@ import { clock, plural } from '@shifting/ui/displayText';
 import type { BotName } from '../BotFace';
 import type { JiraTaskSource } from '../jira/contracts';
 import { JiraIcon } from '@shifting/jira/renderer';
-import { BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
+import { BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleStop,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
 import hljs from 'highlight.js/lib/common';
 import React,{ useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { Chevron } from '../Chevron';
@@ -60,7 +60,7 @@ import { WorkItemPrompt, type TaskWorkItem } from './WorkItemPrompt';
 import { WriteCard, writeAsked } from './WriteCard';
 import { WorkingLabel } from '../NavRow';
 import { InstructionCard, type Instruction, type ReviewRequest, type ReviewRequestTarget } from './InstructionCard';
-import { agentDisplayName,activitySummary,formatDuration,itemKey,projectTranscript,rememberedMemory,turnElapsedMs,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type CommandAction,type CommandMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
+import { agentDisplayName,activitySummary,formatDuration,itemKey,memberFailed,projectTranscript,rememberedMemory,turnElapsedMs,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type CommandAction,type CommandMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
 
 /** Answers accompany a question tool's allow; every other approval sends the decision alone. */
 export type ApprovalDecider = (approvalId: string, decision: AgentApprovalDecision, answers?: Record<string, string>) => void;
@@ -129,8 +129,7 @@ function memberState(member: ActivityMember): 'running' | 'ok' | 'failed' | 'unk
   if (member.kind === 'file') return 'ok';
   if (member.state === 'UNKNOWN') return 'unknown';
   if (member.state === 'STARTED' || member.state === 'PROGRESS') return 'running';
-  if (member.state === 'FAILED') return 'failed';
-  return member.kind === 'command' && member.exitCode !== null && member.exitCode !== 0 ? 'failed' : 'ok';
+  return memberFailed(member) ? 'failed' : 'ok';
 }
 
 function currentActivity(members: ActivityMember[]): ActivityMember | undefined {
@@ -343,7 +342,7 @@ function CommandCells({ member, chevron = false }: {
       )}
       {chevron && <Chevron size={12} />}
       {member.exitCode !== null && (
-        <span className={`agt-exit ${member.exitCode === 0 ? 'is-ok' : 'is-failed'}`}>exit {member.exitCode}</span>
+        <span className={`agt-exit${member.exitCode === 0 ? ' is-ok' : memberFailed(member) ? ' is-failed' : ''}`}>exit {member.exitCode}</span>
       )}
     </>
   );
@@ -451,6 +450,7 @@ function ActivityView({ block, expanded, onToggle }: {
 }): React.JSX.Element {
   const current = currentActivity(block.members);
   const label = current === undefined ? activitySummary(block.members) : runningActivityLabel(current);
+  const failed = current === undefined ? block.members.filter(memberFailed).length : 0;
   // What the agent remembered stays in sight while the group is folded, so Undo is one click away.
   const remembered = block.members.flatMap((member) => {
     const memory = member.kind === 'tool' ? rememberedMemory(member) : null;
@@ -458,9 +458,9 @@ function ActivityView({ block, expanded, onToggle }: {
   });
   return (
     <div className={`agt-act${current === undefined ? '' : ' is-running'}`}>
-      <button type="button" className="agt-act__fold" aria-expanded={expanded} onClick={onToggle} title={label}>
+      <button type="button" className="agt-act__fold" aria-expanded={expanded} onClick={onToggle} title={failed === 0 ? label : `${label} · ${failed} failed`}>
         <Chevron open={expanded} />
-        <span>{label}</span>
+        <span>{label}{failed > 0 && <span className="agt-act__failed"> · {failed} failed</span>}</span>
       </button>
       {expanded && <div className="agt-act__body"><MemberRows members={block.members} /></div>}
       {!expanded && remembered.length > 0 && <div className="agt-act__body">{remembered.map(item => <RememberedRow key={item.key} memory={item.memory} />)}</div>}
@@ -700,7 +700,8 @@ function ApprovalView({ block, onDecide }: {
         : OUTCOME_LABELS[block.outcome] ?? block.outcome;
     return (
       <div className="agt-appr-done" role="group" aria-label={`Approval: ${block.title}`}>
-        <Glyph icon={allowed ? ShieldCheck : ShieldX} className={`${allowed ? 'is-ok' : 'is-failed'} is-outcome`} />
+        {/* A denial is the user's own choice, so it isn't red. */}
+        <Glyph icon={allowed ? ShieldCheck : ShieldX} className={allowed ? 'is-ok' : 'is-pending'} />
         <span>{outcome} —</span>
         {/* The tool input is only readable as a question once it is one. */}
         <span className={questions.length > 0 ? undefined : 'agt-mono'}>
@@ -826,12 +827,20 @@ export function BlockView({ block, repository, activityChoice, agentLabels, onTo
   }
 }
 
+const TURN_MARKS: Record<NonNullable<TranscriptTurn['outcome']>, { icon: LucideIcon; className: string }> = {
+  completed: { icon: CircleCheck, className: 'is-ok' }, stopped: { icon: CircleStop, className: 'is-pending' },
+  failed: { icon: CircleX, className: 'is-failed' }, interrupted: { icon: CircleX, className: 'is-failed' },
+};
+
 /** The line under an answer: what the turn ran with and what it used, from the durable turn and its usage event. */
-function TurnFooter({ turn, durable, models }: {
+function TurnFooter({ turn, durable, models, watched }: {
   turn: TranscriptTurn;
   durable: AgentTurnDto | undefined;
   models: ModelOptionDto[];
+  /** It ended in front of the user, so its line arrives; lines from before are simply there. */
+  watched: boolean;
 }): React.JSX.Element {
+  const [arrives, setArrives] = useState(watched);
   const [referenceOpen, setReferenceOpen] = useState(false);
   const failedAgents = new Set<string>();
   for (const block of turn.blocks) {
@@ -841,9 +850,11 @@ function TurnFooter({ turn, durable, models }: {
       else failedAgents.delete(threadId);
     }
   }
-  const parts = [turn.ordinal > 0 ? `Turn ${turn.ordinal}` : 'Turn'];
   const elapsed = turnElapsedMs(turn, 0);
-  if (elapsed !== null) parts.push(formatDuration(elapsed));
+  const took = elapsed === null ? null : formatDuration(elapsed);
+  const name = turn.ordinal > 0 ? `Turn ${turn.ordinal}` : 'Turn';
+  // A stop is told with the turn's name: after a steer the head above counts from the steer, and this line from the start.
+  const parts = turn.outcome === 'stopped' ? [took === null ? `${name} stopped` : `${name} stopped after ${took}`] : took === null ? [name] : [name, took];
   if (durable?.settings) {
     parts.push(`${modelName(models, durable.settings.model)}${durable.settings.effort === null ? '' : ` ${durable.settings.effort}`}`);
     const tier = serviceTierName(models, durable.settings.model, durable.settings.serviceTier);
@@ -861,8 +872,8 @@ function TurnFooter({ turn, durable, models }: {
     .filter(part => part !== '').join(' · ');
   return (
     <>
-      <div className="agt-usage">
-        <Glyph icon={turn.outcome === 'interrupted' ? CircleX : CircleCheck} className={`${turn.outcome === 'interrupted' ? 'is-failed' : 'is-ok'} is-outcome`} />
+      <div className={`agt-usage${arrives ? ' is-new' : ''}`} onAnimationEnd={() => setArrives(false)}>
+        <Glyph {...TURN_MARKS[turn.outcome ?? 'completed']} />
         <span>{parts.join(' · ')}</span>
         {failedAgents.size > 0 && <><Glyph icon={TriangleAlert} className="is-warn" /><span className="agt-chip is-warn">{plural(failedAgents.size, 'subagent')} failed</span></>}
         {reference !== '' && <button type="button" className="agt-usage__reference" aria-expanded={referenceOpen}
@@ -926,6 +937,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
 }): React.JSX.Element {
   const asking = (block: TurnBlock): boolean => block.kind === 'approval' && block.actionable && block.outcome === null;
   const [wrong, markWrong] = useWrongMark();
+  const [watched] = useState(turn.endedAt === null);
   const waiting = turn.blocks.some(asking);
   const running = turn.startedAt !== null && turn.endedAt === null;
   const live = running && !waiting;
@@ -1087,7 +1099,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
           />
         </div>
       )}
-      {turn.endedAt !== null && <TurnFooter turn={turn} durable={durable} models={models} />}
+      {turn.endedAt !== null && <TurnFooter turn={turn} durable={durable} models={models} watched={watched} />}
       {children}
     </section>
   );
@@ -1500,7 +1512,7 @@ export function ConversationComposer({
   composerRef, onPaste, connection, closing = false, mentions = false, onOpenMcp, routedToCi = false, ciMessageHint,
   placeholder,
   steerTitle = 'Sends into the running turn now', queueTitle = 'Runs after this turn finishes',
-  stopLabel = 'Stop this turn', stopTitle = 'Interrupts the running turn and waits for its work to stop', turnControls = true,
+  stopLabel = 'Stop this turn', stopTitle = 'Interrupts the running turn and waits for its work to stop', stopping = false, turnControls = true,
 }: {
   value: string;
   onChange: (text: string) => void;
@@ -1547,6 +1559,8 @@ export function ConversationComposer({
   queueTitle?: string;
   stopLabel?: string;
   stopTitle?: string;
+  /** Stop was pressed, and the turn has not ended yet. */
+  stopping?: boolean;
   /** The model, attachment, steer and queue controls; off for a conversation that has none of them. */
   turnControls?: boolean;
 }): React.JSX.Element {
@@ -1674,7 +1688,7 @@ export function ConversationComposer({
               <ListEnd size={16} aria-hidden="true" /><span className="agt-compose__word is-last">Run next</span></button>
           </>}
           {/* A development turn reads as running during its baseline capture, before it can be stopped cleanly. */}
-          <StopButton variant="thin" label={stopLabel} title={stopTitle} disabled={sending} onStop={onStop} />
+          <StopButton variant="thin" label={stopLabel} title={stopTitle} disabled={sending} stopping={stopping} onStop={onStop} />
         </>}
         add={turnControls && <AttachButton title={attachTitle} enabled={attachEnabled && !sending && !disabled && !closing} onAttach={onAttach} />}
         end={turnControls && <ComposerModelControls models={models} model={model} effort={effort} serviceTier={serviceTier} provider={provider}

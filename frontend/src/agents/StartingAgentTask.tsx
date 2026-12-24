@@ -218,7 +218,7 @@ export function StartingAgentTask({ start, given = null, draft, images = [], lan
             onChange={event => onEarlyChange({ ...early, draft: event.target.value })} onSubmit={lineUp} submitEnabled={early.draft.trim() !== ''}
             submitContent={<><ListEnd size={14} aria-hidden="true" />Run next</>} submitLabel="Run next" submitTitle="Runs after the first turn finishes"
             trailingActions={!trouble?.over && <StopButton variant="thin" label="Stop starting this task" title="Stops the start and brings your message back"
-              disabled={stopping} onStop={onStop} />}
+              stopping={stopping} onStop={onStop} />}
             end={<ComposerModelControls models={models} model={selection?.model ?? null} effort={selection?.effort} serviceTier={selection?.serviceTier}
               disabled modelLabel="Model and effort" />} />
         </div>

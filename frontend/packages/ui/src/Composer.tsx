@@ -164,15 +164,17 @@ export function ThinComposer({ className = '', destination, field, notice, end, 
 }
 
 /** Stops what is being written: the filled button of a fat composer, or a named one under a thin one's line. */
-export function StopButton({ variant, label, title = label, disabled = false, onStop }: {
+export function StopButton({ variant, label, title = label, disabled = false, stopping = false, onStop }: {
   variant: ComposerProps['variant'];
   label: string;
   title?: string;
   disabled?: boolean;
+  /** It was pressed, and the work is on its way to a stop. */
+  stopping?: boolean;
   onStop: () => void;
 }) {
-  return <button type="button" className={`${variant === 'fat' ? 'agt-send' : 'agt-compose__chip'} is-stop`} aria-label={label} title={title} disabled={disabled} onClick={onStop}>
-    <span className="agt-stop-square" aria-hidden="true" />{variant === 'thin' && <span className="agt-compose__word is-last">Stop</span>}</button>;
+  return <button type="button" className={`${variant === 'fat' ? 'agt-send' : 'agt-compose__chip'} is-stop`} aria-label={stopping ? 'Stopping…' : label} title={title} disabled={disabled || stopping} onClick={onStop}>
+    <span className="agt-stop-square" aria-hidden="true" />{variant === 'thin' && <span className="agt-compose__word is-last">{stopping ? 'Stopping…' : 'Stop'}</span>}</button>;
 }
 
 export function ComposerAttachments({ items, disabled, onRemove }: {

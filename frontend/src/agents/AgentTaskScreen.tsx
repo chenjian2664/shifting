@@ -156,6 +156,8 @@ export default function AgentTaskScreen({
   const [providerChecking, setProviderChecking] = useState(false);
   const [confirmation, setConfirmation] = useState<TaskConfirmation | null>(null);
   const [confirming, setConfirming] = useState(false);
+  /** The turn Stop was pressed on, until that failed. */
+  const [stoppingTurn, setStoppingTurn] = useState<string | null>(null);
   /** A question the screen asks in its own dialog before running the action it holds. */
   const [ask, setAsk] = useState<{ title: string; body: React.ReactNode; label: string; act: () => void } | null>(null);
   const confirmationRequestRef = useRef(0);
@@ -1197,7 +1199,9 @@ export default function AgentTaskScreen({
 
   const cancel = () => run(async () => {
     if (state.turn === null) return;
-    const turn = await live().cancelAgentTurn(state.turn.id);
+    setStoppingTurn(state.turn.id);
+    composerRef.current?.focus();
+    const turn = await live().cancelAgentTurn(state.turn.id).catch((failure: unknown) => { setStoppingTurn(null); throw failure; });
     attentionAction('update');
     applyTurn(turn);
     try {
@@ -1323,6 +1327,10 @@ export default function AgentTaskScreen({
     ...approval, title: `CI Autofix · ${approval.title}`,
   })))], [pendingApprovals, currentCiApprovals?.approvals]);
 
+  // Stop shows at the press. The reply, and then the end of the turn, only confirm it.
+  const shown = state.turn !== null && state.turn.id === stoppingTurn && state.turn.cancellationRequestedAt === null
+    ? { ...state, turn: { ...state.turn, cancellationRequestedAt: state.turn.createdAt } } : state;
+
   return (<>
     {signingIn !== null && (
       <ProviderSignInDialog
@@ -1336,7 +1344,7 @@ export default function AgentTaskScreen({
       />
     )}
     <AgentTaskBody
-      state={state}
+      state={shown}
       attentionStatus={attentionStatus}
       headerAction={headerAction}
       submissionBlocked={automationBlocked}

@@ -1027,19 +1027,6 @@ summary.agt-starting__line { cursor: pointer; }
   50% { opacity: 0.35; }
 }
 
-@keyframes agt-icon-pop {
-  0% { opacity: 0; transform: scale(0.72); }
-  65% { opacity: 1; transform: scale(1.12); }
-  100% { opacity: 1; transform: scale(1); }
-}
-
-@keyframes agt-icon-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-2px); }
-  55% { transform: translateX(2px); }
-  78% { transform: translateX(-1px); }
-}
-
 .agt-state.is-waiting {
   color: var(--warning-text);
   background: var(--warning-subtle);
@@ -1085,14 +1072,6 @@ summary.agt-starting__line { cursor: pointer; }
 
 .agt-icon.is-warn {
   color: var(--warning-text);
-}
-
-.agt-icon.is-outcome.is-ok > svg {
-  animation: agt-icon-pop 0.42s cubic-bezier(.2, .8, .2, 1) both;
-}
-
-.agt-icon.is-outcome.is-failed > svg {
-  animation: agt-icon-shake 0.36s ease-out both;
 }
 
 .agt-stamp {
@@ -1418,6 +1397,9 @@ summary.agt-starting__line { cursor: pointer; }
   white-space: nowrap;
 }
 
+/* The folded line stays a lighter gray; only what failed in it has the text's own color. */
+.agt-act__failed { color: var(--foreground); }
+
 .agt-act__row {
   display: flex;
   align-items: center;
@@ -1722,6 +1704,11 @@ summary.agt-starting__line { cursor: pointer; }
   color: var(--muted-foreground);
   flex-wrap: wrap;
 }
+
+/* The line under a turn that ends in front of the user fades in where the live line was, which stood a little taller. */
+.agt-usage.is-new { animation: agt-usage-in var(--motion-move); }
+@keyframes agt-usage-in { from { padding-bottom: 10px; opacity: 0; } 64% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .agt-usage.is-new { animation: appear var(--fade-in); } }
 
 /* The turn's receipt of what reached the agent as reference data, folded under the stats line. */
 .agt-usage__reference {
@@ -3343,7 +3330,6 @@ button.agt-item-source:focus-visible { border-radius: var(--radius-sm); }
 @media (prefers-reduced-motion: reduce) {
   .agt-skeleton__bar,
   .agt-skeleton__block,
-  .agt-icon.is-outcome > svg,
   .agt-selbar {
     animation: none;
   }

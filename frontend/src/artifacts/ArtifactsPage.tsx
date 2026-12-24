@@ -218,7 +218,10 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
     } };
   const scroll = useConversationHistory(events, null, history);
   const current = working && after === null ? turns.at(-1) : undefined;
-  const activeTurn = current?.turnId != null ? { id: current.turnId, state: 'RUNNING', cancellationRequestedAt: null as string | null } : null;
+  /** The turn Stop was pressed on, until that failed. */
+  const [stoppingTurn, setStoppingTurn] = useState<string | null>(null);
+  const stopping = current?.turnId != null && current.turnId === stoppingTurn;
+  const activeTurn = current?.turnId != null ? { id: current.turnId, state: 'RUNNING', cancellationRequestedAt: stopping ? current.startedAt : null } : null;
   const pages = view?.pages ?? [];
   const offers = view?.offers ?? [];
   // A new save shows at once; until the next one the panel stays on what the user picked.
@@ -258,7 +261,10 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const decide: ApprovalDecider = (approvalId, decision, answers) => {
     act(window.bridge.answerArtifactQuestion(workspaceId, artifactId, approvalId, decision !== 'DENY', answers ?? {})).catch(() => {});
   };
-  const stop = () => { window.bridge.stopArtifact(workspaceId, artifactId).catch(failure => { if (live.current) setNotice(errorMessage(failure)); }); };
+  const stop = () => {
+    setStoppingTurn(current?.turnId ?? null);
+    window.bridge.stopArtifact(workspaceId, artifactId).catch(failure => { setStoppingTurn(null); setNotice(errorMessage(failure)); });
+  };
   // A discarded story leaves the list, so the conversation closes behind it.
   const decideStory = (keep: boolean) => { act(window.bridge.decideArtifactStory(workspaceId, artifactId, keep)).then(() => { if (!keep) onBack(); }, () => {}); };
 
@@ -298,7 +304,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
         <ConversationComposer value={draft} onChange={setDraft} onSend={submit} onStop={stop} onSteer={() => {}} onQueue={() => {}}
           running={working} sending={pending !== null} disabled={false} sendEnabled={draft.trim() !== '' && !working && pending === null}
           steerEnabled={false} queueEnabled={false} models={[]} model={null} connection="open" placeholder="Reply, or ask for a change…"
-          stopLabel="Stop" stopTitle="Stops the answer; what it said or saved stays" turnControls={false} />
+          stopLabel="Stop" stopTitle="Stops the answer; what it said or saved stays" stopping={stopping} turnControls={false} />
       </AgentConversation>
     </div>
     {split && <>

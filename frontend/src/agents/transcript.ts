@@ -174,8 +174,17 @@ export type TranscriptTurn = {
   answer: { id: string; anchorId?: string; text: string; complete: boolean; historical?: boolean } | null;
   startedAt: string | null;
   endedAt: string | null;
-  outcome: 'completed' | 'interrupted' | null;
+  /** Done, stopped by the user, failed, or cut off when the agent itself went away. */
+  outcome: 'completed' | 'stopped' | 'failed' | 'interrupted' | null;
 };
+
+/** How a durable turn ended; any other end cut it off. */
+const ENDINGS: Record<string, TranscriptTurn['outcome']> = { COMPLETED: 'completed', CANCELLED: 'stopped', FAILED: 'failed' };
+
+/** The log ends a stopped or a failed turn with the same phase as a finished one, and says which it was in its words. */
+function endingOf(message: string): TranscriptTurn['outcome'] {
+  return message.startsWith('Turn cancelled: ') ? 'stopped' : message.startsWith('Turn failed: ') ? 'failed' : 'completed';
+}
 
 /**
  * A turn's key for fold choices, React and history anchors. A projection holds at most one turn
@@ -557,15 +566,23 @@ class TurnBuilder {
       case 'TURN_COMPLETED':
       case 'AGENT_COMPLETED':
         this.turn.endedAt = event.occurredAt;
-        this.turn.outcome = 'completed';
+        this.turn.outcome = endingOf(event.payload.message);
         break;
       case 'AGENT_FAILED':
+        this.turn.endedAt = event.occurredAt;
+        this.turn.outcome = 'failed';
+        break;
       case 'AGENT_STOPPED':
         this.turn.endedAt = event.occurredAt;
-        this.turn.outcome = 'interrupted';
+        this.turn.outcome = 'stopped';
         break;
       case 'INTERRUPTED':
         this.turn.endedAt = event.occurredAt;
+        // Stop ends an answer in Artifacts with this phase too, and the user knows why.
+        if (event.payload.message === 'Stopped') {
+          this.turn.outcome = 'stopped';
+          break;
+        }
         this.turn.outcome = 'interrupted';
         this.turn.blocks.push({ kind: 'error', id: event.eventId, code: 'INTERRUPTED', message: event.payload.message, retryable: false });
         break;
@@ -630,7 +647,7 @@ export function projectTranscript(
     if (durable !== undefined && agentThread === null) {
       turn.startedAt = durable.startedAt ?? turn.startedAt;
       turn.endedAt = durable.endedAt ?? turn.endedAt;
-      if (durable.endedAt !== null) turn.outcome = durable.state === 'COMPLETED' ? 'completed' : 'interrupted';
+      if (durable.endedAt !== null) turn.outcome = ENDINGS[durable.state] ?? 'interrupted';
       // A turn that fails before its agent reports anything has no error event; its durable reason is the only account of why.
       // A sign-in failure has its own recovery card.
       if (durable.state === 'FAILED' && durable.terminalReason !== null && durable.failureKind !== 'AUTHENTICATION_REQUIRED'
@@ -752,7 +769,9 @@ export function settleFinalTurn(turn: TranscriptTurn, terminalAt: string | null,
   return withHistoricalActivity({ ...turn, endedAt: terminalAt, outcome: completed ? 'completed' : 'interrupted' });
 }
 
-/** "Working for 38s", "Worked for 4m 51s", "Interrupted after 12s"; null for running work with no start yet. */
+const ENDED = { stopped: 'Stopped', failed: 'Failed', interrupted: 'Interrupted' };
+
+/** "Working for 38s", "Worked for 4m 51s", "Stopped after 12s"; null for running work with no start yet. */
 export function turnStatus(turn: TranscriptTurn, now: number, waitingOnUser: boolean): string | null {
   const elapsed = turnElapsedMs(turn, now);
   const duration = elapsed === null ? null : formatDuration(elapsed);
@@ -760,11 +779,11 @@ export function turnStatus(turn: TranscriptTurn, now: number, waitingOnUser: boo
     if (waitingOnUser) return 'Waiting on you';
     return duration === null ? null : `Working for ${duration}`;
   }
-  if (turn.outcome === 'interrupted') return duration === null ? 'Interrupted' : `Interrupted after ${duration}`;
+  if (turn.outcome !== null && turn.outcome !== 'completed') return duration === null ? ENDED[turn.outcome] : `${ENDED[turn.outcome]} after ${duration}`;
   return duration === null ? 'Done' : `Worked for ${duration}`;
 }
 
-/** "Turn 1 · Working for 38s", "Turn 1 · Worked for 4m 51s", "Turn 2 · Interrupted after 12s". */
+/** "Turn 1 · Working for 38s", "Turn 1 · Worked for 4m 51s", "Turn 2 · Stopped after 12s". */
 export function turnLabel(turn: TranscriptTurn, now: number, waitingOnUser: boolean): string {
   const label = turn.ordinal > 0 ? `Turn ${turn.ordinal}` : 'Turn';
   const status = turnStatus(turn, now, waitingOnUser);
