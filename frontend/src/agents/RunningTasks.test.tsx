@@ -125,7 +125,7 @@ describe('Working sidebar', () => {
     // Only a working agent moves: a task that waits for CI holds still and says how far its checks are, unless a review takes the count's room.
     const waiting = { ...opened, ciWait: { passed: 5, total: 15 } };
     const still = nav([waiting]);
-    expect(still).not.toMatch(/slate-shimmer|slate-spin/);
+    expect(still).not.toMatch(/slate-shimmer|slate-spinner/);
     expect(row(still, 'task:one')).toMatch(/^data-id="task:one" class="slate-wchip" title="Dev · Fix the connector · Waiting for CI, 5 of 15 passed"/);
     expect(row(still, 'task:one')).toContain('stroke-dasharray="33 100"');
     expect(row(still, 'task:one')).toContain('<span class="slate-wchip-count">5/15</span>');

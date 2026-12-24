@@ -13,7 +13,7 @@
  */
 
 import type { MouseEvent, ReactNode } from 'react';
-import { LoaderCircle } from 'lucide-react';
+import { Spinner } from './slate/spinner';
 import './cards.css';
 
 export type CardTone = 'blue' | 'amber' | 'red' | 'green' | 'neutral' | 'orange' | 'purple';
@@ -78,7 +78,7 @@ export function Pill({ tone = 'neutral', outline = false, spinning = false, clas
 }): React.JSX.Element {
   return (
     <span className={`pill ${outline ? 'is-outline' : `is-${tone}`} ${className}`.trim()} title={title}>
-      {spinning && <span className="sh-spinner is-spinning"><LoaderCircle className="agt-spin" aria-hidden="true" /></span>}
+      {spinning && <Spinner size={12} />}
       {children}
     </span>
   );

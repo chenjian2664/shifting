@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useRef, useState, type ReactNode } from 'react';
 import { getCached, setCached } from '../dataCache';
-import { ArrowUp, Check, ChevronRight, CodeXml, LoaderCircle, MessageCircleQuestion } from 'lucide-react';
+import { ArrowUp, Check, ChevronRight, CodeXml, MessageCircleQuestion } from 'lucide-react';
 import Avatar from '../Avatar';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { ANSWERING_ELSEWHERE, isSummaryRequest, parseCommentSummary, type CommentSummaryDto, type TalkAgent, type TalkOfferDto, type TaskDiscussionDto } from '../agents/discussions/contracts';
@@ -536,7 +536,7 @@ export function PrivateThreadForward({ threads, threadKey, author, avatarUrl, ti
           )}
           {answering !== undefined && (
             <LocalCardMessage timestamp={null} author={nameOf(answering)} avatar={<ProviderAvatar id={answering.providerLane} />}>
-              <p className="pr-private-answering"><span className="sh-spinner is-spinning"><LoaderCircle className="pr-task-spinner" size={14} aria-hidden="true" /></span> {nameOf(answering)} is answering…</p>
+              <p className="pr-private-answering"><Spinner /> {nameOf(answering)} is answering…</p>
             </LocalCardMessage>
           )}
         </LocalCard>

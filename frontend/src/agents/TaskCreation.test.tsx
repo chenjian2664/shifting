@@ -134,7 +134,7 @@ describe.each(['Home', 'Tasks'])('first-message feedback on %s', (surface) => {
     expect(markup).toContain('class="agt-user__bubble"');
     expect(markup).toContain('<div>Review this screenshot</div>');
     expect(markup).toContain('src="blob:preview" alt="failure.png"');
-    expect(markup).toMatch(/class="task-bar__spin" role="img" aria-label="Working"/);
+    expect(markup).toMatch(/<header class="task-bar"><span class="slate-spinner" role="img" aria-label="Working">/);
     expect(markup).toMatch(/<h1 class="task-bar__title is-provisional"[^>]*>Review this screenshot</);
     expect(markup).toMatch(/role="status"[^>]*>Starting</);
     expect(markup).toContain('5.6 Sol');
@@ -192,7 +192,7 @@ describe.each(['Home', 'Tasks'])('first-message feedback on %s', (surface) => {
     expect(markup).toMatch(/role="alert">Git could not reach the remote</);
     expect(markup).toContain('>Try again</button>');
     expect(markup).toContain('>Edit message</button>');
-    expect(markup).not.toContain('task-bar__spin');
+    expect(markup).not.toContain('slate-spinner');
     expect(markup).not.toContain('<details');
     const agent = render({ ...starting({ trouble: { ...over, agent: true }, onRetry: undefined }), busy: false });
     expect(agent).toContain('>Pick another agent</button>');

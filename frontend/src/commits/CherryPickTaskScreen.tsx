@@ -12,13 +12,13 @@
  * limitations under the License.
  */
 import { moveTab } from '../tabNavigation';
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { Check, CircleAlert, CornerDownRight, Plus, RotateCw, X } from 'lucide-react';
 import { useEffect, useMemo, useReducer, useState, type ReactNode } from 'react';
 import { Pill } from '@shifting/ui/cards';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { AgentConversation, ConversationComposer, Spinner, useConversationHistory, type ConversationHistory } from '../agents/AgentConversation';
+import { AgentConversation, ConversationComposer, useConversationHistory, type ConversationHistory } from '../agents/AgentConversation';
 import TaskPaneDivider from '../agents/TaskPaneDivider';
 import TaskHeader from '../agents/TaskHeader';
 import { executionTitle } from '../agents/taskList';
@@ -275,7 +275,7 @@ function PanelHead({ execution, rounds, pull, waits, held, busy, tab, onTab, onA
         <span className="cpt-head__route" title={`${source}${execution.repository} · ${execution.targetBranch} · ${execution.workBranch}`}>
           {source}{repoName(execution.repository)} · {execution.targetBranch} · {execution.workBranch}
         </span>
-        {drift !== null && <span className="cpt-drift">{rebasing && <span className="cpt-drift__spin" aria-hidden="true" />}{drift}</span>}
+        {drift !== null && <span className="cpt-drift">{rebasing && <Spinner size={12} />}{drift}</span>}
       </div>
       <div className="cpt-actions">
         {waits === 'squash' && <button type="button" className="cpt-primary" disabled={busy} onClick={onApprove}>Approve squash</button>}

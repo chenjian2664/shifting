@@ -4489,7 +4489,7 @@ async function sendsThePickedAnswerAfterItsUndo(): Promise<void> {
     await settle();
     const line = element<HTMLElement>('.home-plan__step:not(.is-on)', aside.host, 'The reviewed pick waits beside the card');
     assert(element<HTMLElement>('.home-today__pick', aside.host, 'Today shows a card').getAttribute('aria-label') === AGENDA.items[0].title
-      && line.textContent === `${AGENDA.items[1].title}Reviewing` && line.querySelector('.is-spinning') !== null,
+      && line.textContent === `${AGENDA.items[1].title}Reviewing` && line.querySelector('.slate-spinner') !== null,
       `The next pick leads while the review runs: ${aside.host.textContent}`);
     const tab = element<HTMLButtonElement>('.upfront__tab.is-today', aside.host, 'The Today tab counts what is handled');
     assert(tab.title === '2 of today’s 3 picks handled · 1 tomorrow · 1 running' && tab.querySelector('.upfront__tab-count')?.textContent === '2/3'

@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useMemo } from 'react';
-import { CircleCheck, LoaderCircle, MessageSquare } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { CircleCheck, MessageSquare } from 'lucide-react';
 import { plural } from '@shifting/ui/displayText';
 import { useStoredActivity } from '../home/storedThreads';
 import { handledCount, sinceReview, type Review } from './model';
@@ -25,7 +26,7 @@ export default function ReviewMark({ review, viewer }: { review: Review; viewer:
   const handled = handledCount(comments);
   return <>
     {comments.length > 0 && <span className="rv-mark" title={`${handled} of your ${plural(comments.length, 'comment')} acted on`}><CircleCheck size={14} aria-hidden="true" />{handled}/{comments.length}</span>}
-    {review.reading ? <span className="rv-mark" role="img" aria-label="Your reviewer is reading it" title="Your reviewer is reading it"><LoaderCircle size={14} className="agt-spin" aria-hidden="true" /></span>
+    {review.reading ? <span className="rv-mark" title="Your reviewer is reading it"><Spinner label="Your reviewer is reading it" /></span>
       : review.ready !== null && <span className="rv-mark" title={review.ready === 0 ? 'Your reviewer found nothing to comment on' : `${plural(review.ready, 'comment')} ready to check`}>
         <MessageSquare size={14} aria-hidden="true" />{review.ready}</span>}
   </>;

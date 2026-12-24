@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { ArrowLeft, Check, ChevronRight, CircleAlert, LoaderCircle, LockKeyhole, MessageCircleQuestion, PencilLine, RotateCcw, Sparkle } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { ArrowLeft, Check, ChevronRight, CircleAlert, LockKeyhole, MessageCircleQuestion, PencilLine, RotateCcw, Sparkle } from 'lucide-react';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ThinComposer } from '../../Composer';
 import { forgetCached, getCached, setCached } from '../../dataCache';
@@ -201,7 +201,7 @@ export function ChapterText({ reading, chapter, player, counts, state, failure, 
         <Idea key={cue.id} reading={reading} player={player} index={index} lead={index === 0} />)}
       <div className="pg-end">{across ? <Figure reading={reading} player={player} counts={counts} part={0} /> : <PrintedCode reading={reading} player={player} />}</div>
     </> : state === 'writing' ? <>
-      <div className="pg-writing" role="status"><LoaderCircle className="pg-spin" /><span>Writing this chapter…</span>
+      <div className="pg-writing" role="status"><Spinner size={16} /><span>Writing this chapter…</span>
         {onStop && <button type="button" className="pg-link" onClick={onStop}>Stop</button>}</div>
       <div className="pg-bones" aria-hidden="true"><i style={{ width: '96%' }} /><i style={{ width: '88%' }} /><i style={{ width: '60%' }} /></div>
     </> : <>

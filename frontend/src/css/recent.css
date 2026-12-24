@@ -346,16 +346,6 @@
 }
 .rc-foot.is-end { padding-bottom: 0; }
 
-.rc-spin {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--border);
-  border-top-color: var(--foreground);
-  border-radius: 50%;
-  display: inline-block;
-  animation: sh-spin 1s linear infinite;
-}
-
 .rc-empty {
   display: flex;
   align-items: center;

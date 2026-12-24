@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { ThinComposer } from '@shifting/ui/Composer';
-import { ArrowLeft, Ellipsis, LoaderCircle, Mail, Send, Trash2, UsersRound, X, XCircle } from 'lucide-react';
+import { ArrowLeft, Ellipsis, Mail, Send, Trash2, UsersRound, X, XCircle } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 import { display, draftTitle, fullTime, type Draft } from './mailFormat';
 
@@ -136,7 +136,7 @@ export default function MailComposer({ draft, from, send, onChange, onReview, on
     <div className="gw-pane-foot">
       <span className="gw-cap gw-grow">Sends from {from} to {count} {count === 1 ? 'person' : 'people'}</span>
       <Button variant="outline" size="sm" type="button" disabled={busy} onClick={onEdit}>Edit</Button>
-      {busy ? <Button size="sm" type="button" disabled><LoaderCircle className="gw-spin" aria-hidden="true" />Sending</Button>
+      {busy ? <Button size="sm" type="button" disabled><Spinner />Sending</Button>
         : <Button size="sm" type="button" onClick={onSend}><Send aria-hidden="true" />{send.state === 'failed' ? 'Try again' : 'Send'}</Button>}
     </div>
   </section>;

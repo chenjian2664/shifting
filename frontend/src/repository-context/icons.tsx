@@ -22,7 +22,3 @@ export function Icon({ name, size = 16, className }: { name: IconName; size?: nu
   const Glyph = ICONS[name];
   return <Glyph size={size} className={className} aria-hidden="true" />;
 }
-
-export function Spinner({ size = 14 }: { size?: number }) {
-  return <span className="rcp-spin" aria-hidden="true" style={{ width: size, height: size }} />;
-}

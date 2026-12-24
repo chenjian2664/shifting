@@ -13,7 +13,8 @@
  */
 
 import { SettingsCard, SettingsRow } from '@shifting/ui/settings';
-import { ArrowUpRight, BellRing, Bot, CircleX, Clock, Cloud, LoaderCircle, MessagesSquare, Server } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { ArrowUpRight, BellRing, Bot, CircleX, Clock, Cloud, MessagesSquare, Server } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { SERVICE_NAME, type RemoteAccount, type RemoteInvitation, type RemoteServerStatus } from '../contracts';
 import { useRemoteHost } from './host';
@@ -75,7 +76,7 @@ export function StartCard({ service, happened, busy, onSignIn, onCancel, onOwn }
   const ours = service === SERVICE_NAME;
   return <>
     <SettingsCard footer={ours ? <Foot><span>{SERVICE_NEEDS}</span></Foot> : undefined}>
-      {onCancel !== undefined ? <TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={service} sub="Waiting for your browser…" live>
+      {onCancel !== undefined ? <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={service} sub="Waiting for your browser…" live>
         <Outline onClick={onSignIn}>Open again</Outline><Outline onClick={onCancel}>Cancel</Outline>
       </TileRow> : <TileRow tile={happened === null ? <Tile><Cloud {...icon} /></Tile>
         : <Tile tone={happened.tone}>{happened.tone === 'bad' ? <CircleX {...icon} /> : <Clock {...icon} />}</Tile>} title={service}
@@ -115,7 +116,7 @@ export function WaitingCard({ service, page, status, busy, onCancel, onConfirm, 
   return <SettingsCard footer={devices === undefined ? undefined : <Foot>
     <span>Lost all your devices? Start over with only this Mac.</span><Outline disabled={busy} onClick={onStartOver}>Start over</Outline>
   </Foot>}>
-    <TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={service} sub={`Signed in as ${email}`}><Outline disabled={busy} onClick={onCancel}>Cancel</Outline></TileRow>
+    <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={service} sub={`Signed in as ${email}`}><Outline disabled={busy} onClick={onCancel}>Cancel</Outline></TileRow>
     {one === undefined
       ? <SettingsRow title={`Approve this Mac on ${devices === undefined || devices.length === 0 ? 'one of your devices' : listed(devices, 'disjunction')}`}
         subtitle={`On a Mac, open Settings → ${page}. On an iPhone, open Shifting. This page moves on by itself.`} />

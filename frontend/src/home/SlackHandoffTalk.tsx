@@ -13,8 +13,8 @@
  */
 
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button } from '@shifting/ui/slate';
-import { Bot, Check, Circle, CircleAlert, CircleStop, ExternalLink, LoaderCircle, Lock, MessageCircleQuestion, Sparkle, type LucideIcon } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { Bot, Check, Circle, CircleAlert, CircleStop, ExternalLink, Lock, MessageCircleQuestion, Sparkle, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { PendingApprovalCard } from '../agents/AgentConversation';
 import { renderMarkdown } from '../agents/markdown';
@@ -53,32 +53,32 @@ export function handoffChip(handoff: SlackHandoffDto, now: number): string {
     .filter(Boolean).join(' · ');
 }
 
-/** The fold's one line: who has the question now, and how far it is. */
-export function handoffLine(handoff: SlackHandoffDto | null, handingOff: boolean, now: number): { icon: LucideIcon; tone: string; spin: boolean; text: string } {
-  if (handingOff || handoff === null) return { icon: LoaderCircle, tone: 'is-ai', spin: true, text: 'Assistant, handing off · now' };
+/** The fold's one line: who has the question now, and how far it is; a null icon is a spinner. */
+export function handoffLine(handoff: SlackHandoffDto | null, handingOff: boolean, now: number): { icon: LucideIcon | null; tone: string; text: string } {
+  if (handingOff || handoff === null) return { icon: null, tone: 'is-ai', text: 'Assistant, handing off · now' };
   const took = relativeTime(handoff.at, { suffix: false, now: handoff.endedAt === null ? now : Date.parse(handoff.endedAt) });
   const done = handoff.steps.filter(step => step.state === 'COMPLETED').length;
   switch (handoff.status) {
-    case 'STARTING': return { icon: LoaderCircle, tone: 'is-info', spin: true, text: `Dev agent, starting · ${took}` };
-    case 'RUNNING': return { icon: LoaderCircle, tone: 'is-info', spin: true,
+    case 'STARTING': return { icon: null, tone: 'is-info', text: `Dev agent, starting · ${took}` };
+    case 'RUNNING': return { icon: null, tone: 'is-info',
       text: handoff.steps.length === 0 ? `Dev agent, running · ${took}` : `Dev agent, running · ${done} of ${handoff.steps.length} · ${took}` };
-    case 'NEEDS_YOU': return { icon: MessageCircleQuestion, tone: 'is-warning', spin: false, text: `Dev agent asks · ${took}` };
-    case 'ANSWERED': return { icon: Check, tone: 'is-good', spin: false, text: `Dev agent answered · ${took}` };
-    case 'STOPPED': return { icon: CircleStop, tone: '', spin: false, text: 'Stopped by you' };
-    case 'FAILED': return { icon: CircleAlert, tone: 'is-error', spin: false, text: handoff.steps.length === 0 ? 'Couldn’t start' : 'Dev agent stopped working' };
+    case 'NEEDS_YOU': return { icon: MessageCircleQuestion, tone: 'is-warning', text: `Dev agent asks · ${took}` };
+    case 'ANSWERED': return { icon: Check, tone: 'is-good', text: `Dev agent answered · ${took}` };
+    case 'STOPPED': return { icon: CircleStop, tone: '', text: 'Stopped by you' };
+    case 'FAILED': return { icon: CircleAlert, tone: 'is-error', text: handoff.steps.length === 0 ? 'Couldn’t start' : 'Dev agent stopped working' };
   }
 }
 
 function Chip({ handoff, now }: { handoff: SlackHandoffDto; now: number }) {
   const took = relativeTime(handoff.at, { suffix: false, now });
-  const chip: Record<SlackHandoffDto['status'], [LucideIcon, string, string] | null> = {
-    STARTING: [LoaderCircle, 'is-info', 'Starting'], RUNNING: [LoaderCircle, 'is-info', `Running · ${took}`], NEEDS_YOU: [MessageCircleQuestion, 'is-warning', 'Needs you'],
+  const chip: Record<SlackHandoffDto['status'], [LucideIcon | null, string, string] | null> = {
+    STARTING: [null, 'is-info', 'Starting'], RUNNING: [null, 'is-info', `Running · ${took}`], NEEDS_YOU: [MessageCircleQuestion, 'is-warning', 'Needs you'],
     STOPPED: [CircleStop, '', 'Stopped'], FAILED: [CircleAlert, 'is-error', 'Couldn’t start'], ANSWERED: null,
   };
   const shown = chip[handoff.status];
   if (shown === null) return null;
   const [Icon, tone, words] = shown;
-  return <span className={`slack-chip ${tone}`}><Icon size={14} className={Icon === LoaderCircle ? 'agt-spin' : undefined} aria-hidden="true" />{words}</span>;
+  return <span className={`slack-chip ${tone}`}>{Icon === null ? <Spinner /> : <Icon size={14} aria-hidden="true" />}{words}</span>;
 }
 
 /** The task's question that waits on the user, answered here through the task's own approval route. */
@@ -109,7 +109,7 @@ function Steps({ handoff }: { handoff: SlackHandoffDto }) {
     return (
       <ol className="slack-steps">
         <li><Check size={14} className="is-good" aria-hidden="true" /><span>Task created</span></li>
-        <li><LoaderCircle size={14} className="is-info agt-spin" aria-hidden="true" /><span>Starting the dev agent</span></li>
+        <li><Spinner className="is-info" /><span>Starting the dev agent</span></li>
       </ol>
     );
   }
@@ -122,7 +122,7 @@ function Steps({ handoff }: { handoff: SlackHandoffDto }) {
           <li key={index} className={item.state === 'PENDING' ? 'is-pending' : undefined}>
             {item.state === 'COMPLETED' ? <Check size={14} className="is-good" aria-hidden="true" />
               : waiting ? <MessageCircleQuestion size={14} className="is-warning" aria-hidden="true" />
-              : item.state === 'IN_PROGRESS' ? <LoaderCircle size={14} className="is-info agt-spin" aria-hidden="true" />
+              : item.state === 'IN_PROGRESS' ? <Spinner className="is-info" />
               : <Circle size={14} aria-hidden="true" />}
             <span className="slack-steps__step">{step}</span>
             {(result !== null || waiting) && <span className="slack-cap slack-steps__result">{waiting ? 'waiting for you' : result}</span>}
@@ -209,7 +209,7 @@ export function SlackHandoffTalk({ card, asker, handoff, messages, handingOff, n
   return (
     <Folds>
       <Fold item={card} name="conversations" label="Conversations" count={1}
-        hint={<span className={`slack-talk-line ${line.tone}`}><line.icon size={14} className={line.spin ? 'agt-spin' : undefined} aria-hidden="true" />{line.text}</span>}>
+        hint={<span className={`slack-talk-line ${line.tone}`}>{line.icon === null ? <Spinner /> : <line.icon size={14} aria-hidden="true" />}{line.text}</span>}>
         {() => (
           <section className="slack-private" aria-label="Assistant and dev agent, only you see this">
             <header className="slack-private__head">
@@ -220,7 +220,7 @@ export function SlackHandoffTalk({ card, asker, handoff, messages, handingOff, n
             {mine.map(message => <p key={message.id} className="slack-bubble">{message.text}</p>)}
             {handingOff && handoff === null && (
               <div className="slack-handing" role="status" aria-live="polite">
-                <LoaderCircle size={14} className="is-ai agt-spin" aria-hidden="true" /><span>Handing off</span>
+                <Spinner className="is-ai" /><span>Handing off</span>
                 <span className="slack-cap">picking an agent and writing its brief</span>
               </div>
             )}

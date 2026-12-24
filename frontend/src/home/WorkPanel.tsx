@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CodeXml, ExternalLink, Loader, Maximize2, X } from 'lucide-react';
+import { CodeXml, ExternalLink, Maximize2, X } from 'lucide-react';
 import { JiraTypeIcon } from '@shifting/jira/renderer';
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { ApprovalCard, NoticeCard } from '../assistant/Cards';
 import { SmallCard, focusAnswer, useShownBeside } from '../assistant/SmallCard';
@@ -68,7 +68,7 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
   const issue = !byPull && item.source === 'issue' ? item.target : null;
   const asks = item.decision !== null && <AgentAsks notice={item.decision} />;
   const running = item.running !== null && item.decision === null && (
-    <Section title={<><span className="slate-spin"><Loader aria-hidden="true" /></span>{item.running.agent}</>}><div className="slate-shimmer">{item.running.text}</div></Section>
+    <Section title={<><Spinner size={16} />{item.running.agent}</>}><div className="slate-shimmer">{item.running.text}</div></Section>
   );
   const next = doing !== null && <div className="mw-panel__step">{doing}</div>;
   const work = <>

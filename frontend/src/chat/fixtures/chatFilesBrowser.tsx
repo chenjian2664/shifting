@@ -200,7 +200,7 @@ async function photo(name: string): Promise<File> {
 const carrying = (...each: File[]) => { const all = new DataTransfer(); for (const one of each) all.items.add(one); return all; };
 const field = () => element<HTMLTextAreaElement>('.chat-pane .agt-compose__input');
 const waiting = () => [...document.querySelectorAll('.chat-pane .agt-draft')].map(each => `${each.querySelector('img') === null ? '' : 'picture '}${each.getAttribute('title')}`);
-const ready = (count: number) => until(() => document.querySelectorAll('.chat-pane .agt-draft').length === count && document.querySelector('.agt-draft .is-spinning') === null, `${count} ready`);
+const ready = (count: number) => until(() => document.querySelectorAll('.chat-pane .agt-draft').length === count && document.querySelector('.agt-draft .slate-spinner') === null, `${count} ready`);
 
 export async function add(): Promise<void> {
   await go(`#/chats/${KENJI.id}`);

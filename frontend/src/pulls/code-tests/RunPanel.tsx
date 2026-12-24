@@ -13,6 +13,7 @@
  */
 import BotFace from '../../BotFace';
 import { moveTab } from '../../tabNavigation';
+import { Spinner } from '@shifting/ui/slate';
 import {
   ChevronDown,
   ChevronRight,
@@ -21,7 +22,6 @@ import {
   CircleMinus,
   CircleX,
   Clock,
-  LoaderCircle,
   Play,
   Square,
   UserRound,
@@ -61,7 +61,7 @@ const MIN_LOG_WIDTH = 220;
 function StatusIcon({ run }: { run: LocalRunDto }) {
   const tone = statusTone(run.status);
   const label = statusLabel(run.status);
-  if (tone === 'running') return <span className="sh-spinner is-spinning"><LoaderCircle className="ct-spin ct-status is-running" size={14} aria-label={label} /></span>;
+  if (tone === 'running') return <Spinner className="ct-status is-running" label={label} />;
   if (tone === 'pass') return <CircleCheck className="ct-status is-pass" size={14} aria-label={label} />;
   if (tone === 'fail') return <CircleX className="ct-status is-fail" size={14} aria-label={label} />;
   return <CircleHelp className="ct-status is-neutral" size={14} aria-label={label} />;

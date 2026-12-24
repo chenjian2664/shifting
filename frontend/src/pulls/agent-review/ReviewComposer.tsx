@@ -11,9 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useRef, useState, type ReactNode } from 'react';
-import { LoaderCircle } from 'lucide-react';
 import type { SuggestionBase } from '../MarkdownBody';
 import MarkdownEditor from '../MarkdownEditor';
 import BetterWordsButton from '../BetterWordsButton';
@@ -117,7 +116,7 @@ export default function ReviewComposer({
       {outgoing === null ? <>
         {primary}
         {waitingReason !== null && <span className="agr-composer__waiting" role="status" aria-label={waitingReason} title={waitingReason}>
-          <span className="sh-spinner is-spinning"><LoaderCircle className="pr-task-spinner" size={14} aria-hidden="true" /></span>
+          <Spinner />
         </span>}
         {cancel}{extra}
       </> : <>{cancel}{extra}{primary}</>}

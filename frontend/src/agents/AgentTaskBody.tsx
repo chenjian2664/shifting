@@ -13,6 +13,7 @@
  */
 
 import McpServerPicker from './McpServerPicker';
+import { Spinner } from '@shifting/ui/slate';
 import { Archive, ArchiveRestore, CircleCheck, CodeXml, FileDiff, Pin, PinOff, SquarePen } from 'lucide-react';
 import React, { useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import '../css/agents.css';
@@ -32,7 +33,6 @@ import {
   ConversationQueue,
   modelName,
   serviceTierName,
-  Spinner,
   useConversationHistory,
   type ApprovalDecider,
   type AttachmentPreview
@@ -591,7 +591,7 @@ export function AgentTaskBody({
       {/* Only connection states needing attention take space in the conversation. */}
       {((state.connection !== 'open' && state.connection !== 'connecting') || state.gap) && (
         <div className={`agt-conn is-${state.connection}`}>
-          {state.connection === 'reconnecting' && <Spinner warn />}
+          {state.connection === 'reconnecting' && <Spinner />}
           {connectionText(state)}
           {state.gap ? ' — waiting for a missing event' : ''}
         </div>

@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Prose } from '@shifting/ui/slate';
+import { Button, Prose, Spinner } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
-import { CodeXml, ExternalLink, Flag, Link, ListChecks, LoaderCircle, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
+import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { PageInTab, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { StartItemDialog } from '../agents/StartItemDialog';
@@ -643,7 +643,7 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
           {timelineLoading && (timeline.length === 0
             // A first read has no activity to append to, so the pane shows the shape it is about to fill.
             ? <SkeletonTimeline label="Loading activity…" />
-            : <div className="pr-event issues-activity-loading"><span className="issues-event-marker"><span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span></span><span>Loading activity…</span></div>)}
+            : <div className="pr-event issues-activity-loading"><span className="issues-event-marker"><Spinner /></span><span>Loading activity…</span></div>)}
         </section>
         {!readOnly && <DiscussionComposer betterWords viewer={viewer} workspaceId={workspaceId}
           candidates={candidates} repository={repository} quotedReply={quotedReply} closeLabel="Close issue"

@@ -303,7 +303,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(view.host.querySelector('[role="status"]')?.textContent?.includes('Loading recent') === true, 'The initial request needs an initial-loading status');
     await view.resolve(0, dayPage(today, 20, yesterday));
     assert(view.stream.scrollHeight > view.stream.clientHeight + 120, 'The first page must overflow the viewport');
-    assert(view.requestCount() === 1 && view.host.querySelector('.rc-spin') === null, 'An idle page with a cursor must not show a spinner or fetch earlier days');
+    assert(view.requestCount() === 1 && view.host.querySelector('.slate-spinner') === null, 'An idle page with a cursor must not show a spinner or fetch earlier days');
     view.stream.scrollTop = view.stream.scrollHeight;
     for (let index = 0; index < 3; index++) view.stream.dispatchEvent(new Event('scroll'));
     await settle();
@@ -313,7 +313,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await settle();
     view.stream.dispatchEvent(new Event('scroll'));
     await settle();
-    assert(view.requestCount() === 2 && view.host.querySelector('.rc-spin') === null, 'A failed page must not spin or automatically retry');
+    assert(view.requestCount() === 2 && view.host.querySelector('.slate-spinner') === null, 'A failed page must not spin or automatically retry');
     assert(view.host.querySelector('[role="alert"]') !== null && view.host.querySelectorAll('.rc-row').length === 20, 'A page error must preserve existing rows');
     await view.click('Retry');
     assert(view.requestCount() === 3 && view.requests[2].query.cursor === yesterday, 'Retry must request the failed cursor once');
@@ -366,7 +366,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const selected = [...view.host.querySelectorAll('button')].find(item => item.textContent?.trim() === 'PRs');
     assert(selected?.getAttribute('aria-selected') === 'true', 'Returning must retain the selected filter');
     assert(view.host.querySelectorAll('.rc-row').length === 40 && view.stream.scrollTop === 220, 'Returning must immediately retain all loaded rows and scroll position');
-    assert(view.host.querySelector('.rc-spin') === null, 'Returning to a loaded page must refresh without a loading footer');
+    assert(view.host.querySelector('.slate-spinner') === null, 'Returning to a loaded page must refresh without a loading footer');
     assert(view.requestCount() === 4 && view.requests[3].query.types?.[0] === 'PULL_REQUEST', 'Return refresh must use the retained filter');
     await view.resolve(3, dayPage(today, 20, yesterday));
     assert(view.requestCount() === 5 && view.requests[4].query.cursor === yesterday, 'Refresh must include the previously loaded older day');
@@ -380,14 +380,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.activate(true);
     view.requests[5].reject(new Error('fetch failed'));
     await settle();
-    assert(view.requestCount() === 6 && view.host.querySelectorAll('.rc-row').length === 40 && view.host.querySelector('.rc-spin') === null, 'A failed quiet refresh must retain rows without looping');
+    assert(view.requestCount() === 6 && view.host.querySelectorAll('.rc-row').length === 40 && view.host.querySelector('.slate-spinner') === null, 'A failed quiet refresh must retain rows without looping');
     await view.click('Retry');
     assert(view.requestCount() === 7 && view.requests[6].query.cursor === undefined, 'Retry must restart the quiet refresh instead of appending another page');
     await view.resolve(6, dayPage(today, 20, yesterday));
     assert(view.requestCount() === 8 && view.requests[7].query.cursor === yesterday, 'Retry must revalidate older loaded days too');
     view.requests[7].reject(new Error('fetch failed'));
     await settle();
-    assert(view.host.querySelectorAll('.rc-row').length === 40 && view.host.querySelector('.rc-spin') === null, 'A failed older-day refresh must leave the complete previous snapshot visible');
+    assert(view.host.querySelectorAll('.rc-row').length === 40 && view.host.querySelector('.slate-spinner') === null, 'A failed older-day refresh must leave the complete previous snapshot visible');
     await view.activate(false);
     await view.activate(true);
     assert(view.requestCount() === 9, 'The next visit must retry a failed quiet refresh');
@@ -405,7 +405,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await view.activate(true);
     assert(view.requestCount() === 2, 'Returning during a quiet refresh must reuse it');
     await view.resolve(1, dayPage(today, 20, yesterday));
-    assert(view.requestCount() === 2 && view.host.querySelector('.rc-spin') === null, 'Completing a one-day refresh must not load unseen days');
+    assert(view.requestCount() === 2 && view.host.querySelector('.slate-spinner') === null, 'Completing a one-day refresh must not load unseen days');
   });
   await check('clearing history invalidates retained and pending rows and preserves a loaded empty result', async view => {
     await view.resolve(0, dayPage(today));
@@ -423,7 +423,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(view.host.textContent?.includes('No activity in the last 7 days.') === true, 'An empty response should show the empty state');
     await view.activate(false);
     await view.activate(true);
-    assert(view.requestCount() === 4 && view.host.querySelector('.rc-spin') === null, 'A previously loaded empty result must also revalidate quietly');
+    assert(view.requestCount() === 4 && view.host.querySelector('.slate-spinner') === null, 'A previously loaded empty result must also revalidate quietly');
     assert(view.host.textContent?.includes('No activity in the last 7 days.') === true, 'Returning to an empty result must retain its empty state');
     assert(view.host.querySelector('.rc-note a')?.getAttribute('href') === '#/calendar', 'Calendar stays available during a quiet refresh');
     await view.click('Last 7 days');

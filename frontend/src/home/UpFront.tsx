@@ -14,12 +14,12 @@
 import { plural } from '@shifting/ui/displayText';
 import BotFace from '../BotFace';
 import { moveTab } from '../tabNavigation';
-import { Button, TimelineQuote } from '@shifting/ui/slate';
+import { Button, Spinner, TimelineQuote } from '@shifting/ui/slate';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlarmClock, ArrowRight, ArrowUpRight, AtSign, Bell, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleArrowRight, CircleCheck, CircleDot, CircleMinus,
-  CirclePause, CircleX, Clock, Eye, EyeOff, FileDiff, FileSearch, FileText, GitMerge, GitPullRequest, GitPullRequestDraft, Info, Link, ListChecks, ListTodo, LoaderCircle,
+  CirclePause, CircleX, Clock, Eye, EyeOff, FileDiff, FileSearch, FileText, GitMerge, GitPullRequest, GitPullRequestDraft, Info, Link, ListChecks, ListTodo,
   MessageCircleQuestion, MessageSquareReply, MessagesSquare, PackageCheck, RotateCcw, Scale, Send, ShieldAlert, Sparkle, SquareKanban, TriangleAlert, Undo2, Wrench,
   type LucideIcon } from 'lucide-react';
 import { useRunningTasks } from '../agents/RunningTasks';
@@ -832,7 +832,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
         const tip = handedOff.map(card => card.handoff === null ? '' : `${card.handoff.title}: ${handoffChip(card.handoff, clock)}`).join('\n');
         return (
           <button type="button" className="upfront__handoff" title={`${tip}\nOpens its Slack card`} onClick={() => openHandoff(first.key)}>
-            <LoaderCircle size={14} className="agt-spin" aria-hidden="true" /><BotFace who="dev" size={16} /><span className="upfront__handoff-text">{words}</span>
+            <Spinner /><BotFace who="dev" size={16} /><span className="upfront__handoff-text">{words}</span>
           </button>
         );
       })()}

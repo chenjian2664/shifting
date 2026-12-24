@@ -13,8 +13,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LoaderCircle, Lock, MessageCircleReply, Undo2 } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Lock, MessageCircleReply, Undo2 } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
 import BotFace from '../BotFace';
 import Composer from '../Composer';
 import { SharePanel, ShareButton, sharedIds, useTalkOffer } from '../agents/SharedTalk';
@@ -233,7 +233,7 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
         <CommentHeading viewer={ask.viewer}>You</CommentHeading>
         <MarkdownBody body={text} repository={target.repo ?? undefined} />
         <div className="thread-desk__held" role="status">
-          <LoaderCircle size={16} className="card-thread__spin" aria-hidden="true" />{held.phase === 'held' ? 'Posts in 5 seconds' : 'Posting'}
+          <Spinner size={16} />{held.phase === 'held' ? 'Posts in 5 seconds' : 'Posting'}
           {held.phase === 'held' && <Button variant="outline" size="sm" type="button" onClick={held.undo}><Undo2 aria-hidden="true" />Undo</Button>}
         </div>
       </> : <>

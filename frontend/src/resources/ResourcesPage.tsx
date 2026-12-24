@@ -14,9 +14,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Braces, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDot, CirclePause, Clock, Code, Cpu, Eye, Folder, FolderOpen, Globe, HardDrive, Radio,
-  LoaderCircle, MemoryStick, Server, Square, SquareTerminal, Trash2, TriangleAlert, AppWindow, Bot, Terminal,
+  MemoryStick, Server, Square, SquareTerminal, Trash2, TriangleAlert, AppWindow, Bot, Terminal,
 } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { OldWorkspaceFolderDto } from '../types';
 import type { ResourceDiskDto, ResourcePeriod, ResourceTaskDto, ResourceTasksDto } from './contracts';
@@ -329,7 +329,7 @@ function cleanupIcon(id: Cleanup['id']): ReactNode {
 
 function stateIcon(row: Row): { className: string; label: string; icon: ReactNode } {
   switch (row.state) {
-    case 'RUNNING': return { className: 'is-run', label: 'Running', icon: <LoaderCircle size={14} aria-hidden="true" /> };
+    case 'RUNNING': return { className: 'is-run', label: 'Running', icon: <Spinner /> };
     case 'WAITING': return { className: 'is-wait', label: 'Waiting for you', icon: <CircleAlert size={14} aria-hidden="true" /> };
     case 'BLOCKED': return { className: 'is-wait', label: 'Blocked until recovery', icon: <TriangleAlert size={14} aria-hidden="true" /> };
     case 'OPEN': return { className: 'is-idle', label: 'Open, not running', icon: <CirclePause size={14} aria-hidden="true" /> };

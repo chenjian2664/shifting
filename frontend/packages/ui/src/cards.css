@@ -119,11 +119,6 @@
   white-space: nowrap;
 }
 
-.pill .agt-spin {
-  width: 11px;
-  height: 11px;
-}
-
 .pill.is-blue { color: var(--info-text); background: var(--info-subtle); }
 .pill.is-amber { color: var(--warning-text); background: var(--warning-subtle); }
 .pill.is-red { color: var(--destructive); background: var(--destructive-subtle); }

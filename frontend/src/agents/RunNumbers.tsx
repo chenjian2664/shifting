@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { ArrowDown, ArrowUp, LoaderCircle } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useHoverPopover } from '../ReferenceCard';
 import { useNow } from '../useNow';
@@ -38,7 +39,7 @@ export default function RunNumbers({ startedAt, usage, model }: { startedAt: str
   ];
   return <span className="work-live-host" {...host}>
     <button type="button" className="work-live" aria-label="This run" aria-haspopup="dialog" aria-expanded={open} disabled={rows.length === 0} onClick={toggle}>
-      <span><LoaderCircle className="work-live__spin" aria-hidden="true" />{startedAt !== null && formatDuration(now - Date.parse(startedAt))}</span>
+      <span><Spinner />{startedAt !== null && formatDuration(now - Date.parse(startedAt))}</span>
       {usage !== null && <>
         <span title="Tokens in"><ArrowUp aria-hidden="true" />{tokenCount(usage.inputTokens)}</span>
         <span title="Tokens out"><ArrowDown aria-hidden="true" />{tokenCount(usage.outputTokens)}</span>

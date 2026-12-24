@@ -426,7 +426,6 @@ describe('a finding about the whole pull request', () => {
 
 describe('styles', () => {
   const css = readFileSync(resolve(process.cwd(), 'src/css/review-summary.css'), 'utf8');
-  const shared = readFileSync(resolve(process.cwd(), 'src/css/agent-review.css'), 'utf8');
 
   function declarations(selector: string): string[] {
     const start = css.indexOf(`\n${selector} {`);
@@ -461,9 +460,5 @@ describe('styles', () => {
     expect(declarations('.rh .sm-menu')).toContain('max-width: calc(100% - 20px)');
     expect(declarations('.rh .sm-menu')).toContain('overflow-y: auto');
     expect(declarations('.rh .sm-menu-host')).toEqual(['position: static']);
-  });
-
-  it('stops the spinner for a reader who asked for less motion', () => {
-    expect(shared).toContain('@media (prefers-reduced-motion: reduce) { .agr-spinner { animation: none; } }');
   });
 });

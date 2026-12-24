@@ -13,7 +13,8 @@
  */
 
 import React, { useEffect, useMemo, useReducer, useRef } from 'react';
-import { LoaderCircle, X } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { X } from 'lucide-react';
 import { getCached, setCached } from '../dataCache';
 import { pollVisible } from '../ide/pollVisible';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -66,7 +67,7 @@ export function TaskCard({ ref, task, events, providers, width, active = false, 
   const meta = `${providerName}${model === '' ? '' : ` · ${model}`}`;
   const pillNode = (
     <span className={`agt-state ${pill.className}`}>
-      {pill.spinning && <span className="sh-spinner is-spinning"><LoaderCircle className="agt-spin" aria-hidden="true" /></span>}
+      {pill.spinning && <Spinner size={12} />}
       {pill.label}
     </span>
   );

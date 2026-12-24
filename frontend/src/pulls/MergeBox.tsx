@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleSlash, CircleX, Clock3, ExternalLink, FileText, GitMerge,
-  ListOrdered, LoaderCircle, RotateCw } from 'lucide-react';
+  ListOrdered, RotateCw } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { clock, plural } from '@shifting/ui/displayText';
@@ -314,7 +314,7 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
         <Button variant="outline" size="sm" type="button" className="sh-btn" disabled title="Resolve the review comments first">{mergeQueueLabel(mergeQueue)}</Button>
         <span className="merge-box__grow merge-box__note">{action.count} unresolved comment{action.count === 1 ? '' : 's'}</span>
       </>}
-      {action.kind === 'loading' && <><span className="sh-spinner is-spinning"><LoaderCircle className="merge-box__mark agt-spin" aria-hidden="true" /></span><span className="merge-box__grow merge-box__quiet">Checking merge settings…</span></>}
+      {action.kind === 'loading' && <><Spinner className="merge-box__mark" size={16} /><span className="merge-box__grow merge-box__quiet">Checking merge settings…</span></>}
       {action.kind === 'unavailable' && <>
         <span className="merge-box__grow merge-box__quiet" title="GitHub didn't return this repository's merge settings">Merge settings unavailable</span>
         <button type="button" className="merge-box__icon" title="Try again" aria-label="Try again" onClick={() => setModeAttempt(value => value + 1)}><RotateCw aria-hidden="true" /></button>
@@ -322,7 +322,7 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
       {action.kind === 'when-ready' && <Button size="sm" type="button" className="merge-box__go" disabled={busy || scheduling !== null}
         title="Use GitHub auto-merge if available. Otherwise Shifting waits for checks to pass before queuing or rebasing and merging this commit."
         onClick={() => { void merge('when-ready'); }}>
-        {scheduling === 'sending' ? <><span className="sh-spinner is-spinning"><LoaderCircle size={12} aria-hidden="true" /></span>{action.queue ? 'Enqueuing…' : 'Turning on auto-merge…'}</>
+        {scheduling === 'sending' ? <><Spinner size={12} />{action.queue ? 'Enqueuing…' : 'Turning on auto-merge…'}</>
           : scheduling ? <><Check aria-hidden="true" />{scheduling === 'queued' ? 'Queued' : 'Auto-merge on'}</>
             : 'Merge when ready'}
       </Button>}
@@ -526,7 +526,7 @@ function CheckRow({ pr, check }: { pr: PullRequestDto; check: CheckRun }) {
         <button type="button" aria-expanded={expanded} aria-controls={logId} disabled={loading || jobId === null}
           title={jobId === null ? 'Inline logs are available for jobs' : logLabel} aria-label={logLabel}
           onClick={() => { void toggleLog(); }}>
-          {loading ? <span className="sh-spinner is-spinning"><LoaderCircle className="agt-spin" aria-hidden="true" /></span> : error ? <RotateCw aria-hidden="true" /> : <FileText aria-hidden="true" />}
+          {loading ? <Spinner /> : error ? <RotateCw aria-hidden="true" /> : <FileText aria-hidden="true" />}
         </button>
         <button type="button" disabled={browserUrl === null} title="Open in browser" aria-label="Open in browser" onClick={() => { void openBrowser(); }}>
           <ExternalLink aria-hidden="true" />

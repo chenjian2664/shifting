@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { ArrowRight, ArrowUpRight, Check, ChevronRight, RotateCcw, Target, ThumbsDown, ThumbsUp, Undo2, Video, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import Avatar from '../Avatar';
@@ -29,7 +29,6 @@ import {
 import { ReminderPill, reminderKey, remindersOn } from './Reminders';
 import { MedalLines } from './DayMedals';
 import { useGhosts } from './offers';
-import { Spinner } from './ReportSheet';
 import type { DayMedal } from './timeline';
 
 export type DayViewProps = {

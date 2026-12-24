@@ -278,7 +278,7 @@ async function startsATask() {
     await settle();
     button('Start a task').click();
     await settle();
-    assert(button('Start a task').disabled && button('Start a task').querySelector('.ask-spin') !== null, 'While the pages are read the button shows it');
+    assert(button('Start a task').disabled && button('Start a task').querySelector('.slate-spinner') !== null, 'While the pages are read the button shows it');
     button('Start a task').click();
     slow.resolve(false);
     await until(() => !button('Start a task').disabled, 'The button is back when nothing could start');

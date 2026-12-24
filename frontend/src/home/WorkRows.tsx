@@ -12,26 +12,26 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CodeXml, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Loader, Ticket,
+import { ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CodeXml, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Ticket,
   type LucideIcon } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import Avatar from '../Avatar';
 import { WORK_GROUPS, type WorkGroup, type WorkPr, type WorkRow } from './work';
 import type { RowStep } from './workSteps';
 
-/** One mark and one color for each group, wherever it shows. */
-const GROUP_MARKS: Record<WorkGroup, [LucideIcon, string]> = {
-  needs: [Circle, 'needs'], run: [Loader, 'run'], ready: [CircleCheck, 'open'], review: [GitPullRequest, 'open'], draft: [GitPullRequestDraft, 'draft'],
+/** One mark and one color for each group, wherever it shows; a null icon is a spinner. */
+const GROUP_MARKS: Record<WorkGroup, [LucideIcon | null, string]> = {
+  needs: [Circle, 'needs'], run: [null, 'run'], ready: [CircleCheck, 'open'], review: [GitPullRequest, 'open'], draft: [GitPullRequestDraft, 'draft'],
   nopr: [CircleDashed, 'quiet'], merged: [GitMerge, 'merged'], closed: [GitPullRequestClosed, 'closed'],
 };
 
 /** A group with its mark. */
 export type GroupView = { id: WorkGroup; name: string; mark: ReactNode };
 
-export function Mark({ icon: Icon, tone, label }: { icon: LucideIcon; tone: string; label?: string }) {
-  const icon = <Icon size={16} role={label === undefined ? undefined : 'img'} aria-label={label} aria-hidden={label === undefined || undefined} />;
-  return <span className={`mw-mark is-${tone}`}>{tone === 'run' ? <span className="slate-spin">{icon}</span> : icon}</span>;
+export function Mark({ icon: Icon, tone, label }: { icon: LucideIcon | null; tone: string; label?: string }) {
+  return <span className={`mw-mark is-${tone}`}>{Icon === null ? <Spinner size={16} label={label} />
+    : <Icon size={16} role={label === undefined ? undefined : 'img'} aria-label={label} aria-hidden={label === undefined || undefined} />}</span>;
 }
 
 export const GROUPS: GroupView[] = WORK_GROUPS.map(({ id, name }) => ({ id, name, mark: <Mark icon={GROUP_MARKS[id][0]} tone={GROUP_MARKS[id][1]} /> }));

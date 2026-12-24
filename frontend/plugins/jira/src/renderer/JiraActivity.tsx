@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button, SegmentedControl, Timeline, TimelineItem, TimelineMore } from '@shifting/ui/slate';
+import { Button, SegmentedControl, Spinner, Timeline, TimelineItem, TimelineMore } from '@shifting/ui/slate';
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
-import { CalendarDays, CircleX, GitCommitHorizontal, LoaderCircle, Pencil, Plus, Reply, UserRound } from 'lucide-react';
+import { CalendarDays, CircleX, GitCommitHorizontal, Pencil, Plus, Reply, UserRound } from 'lucide-react';
 import { ThinComposer } from '@shifting/ui/Composer';
 import { ago } from '@shifting/ui/relativeTime';
 import type { JiraComment, JiraLocation, JiraStatus } from '../contracts';
@@ -105,7 +105,7 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
       <Button variant="ghost" size="sm" type="button" onClick={() => { store.discard(at, each.key); setDraft(each.body); box.current?.focus(); }}>Edit</Button>
       <Button variant="ghost" size="sm" type="button" onClick={() => store.discard(at, each.key)}>Discard</Button></div>}
   </div>;
-  const state = (each: JiraSending) => each.error === null ? <span className="jira-said__sending"><span className="slate-spin"><LoaderCircle size={12} aria-hidden="true" /></span>Sending</span> : 'not sent';
+  const state = (each: JiraSending) => each.error === null ? <span className="jira-said__sending"><Spinner size={12} />Sending</span> : 'not sent';
   const said = (value: JiraComment, threadId: string, parentId: string) => edit?.id === value.id
     ? <form className="jira-said__edit" onKeyDown={event => leave(event, () => { if (!edit.saving) setEdit(null); })} onSubmit={event => { event.preventDefault(); void saveEdit(); }}>
       <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={editBox} disabled={edit.saving || disabled} aria-label="Edit comment" autoFocus value={edit.body} onValue={body => setEdit({ ...edit, body })} />}

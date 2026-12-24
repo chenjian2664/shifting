@@ -664,14 +664,14 @@ button.decision-card__repo:hover { text-decoration: underline; text-underline-of
 
 /* Preserve the action labels as the pane narrows. Icon-only menus keep their glyph. */
 @container upfront (width < 460px) {
-  :is(.assistant-actions.is-sheet, .is-sheet > .upfront-pick__foot) :is(.upfront-button, .assistant-button, .assistant-text-button)[data-variant="ghost"][data-size="sm"]:not([aria-label]) > :is(svg, .slate-spin) { display: none; }
+  :is(.assistant-actions.is-sheet, .is-sheet > .upfront-pick__foot) :is(.upfront-button, .assistant-button, .assistant-text-button)[data-variant="ghost"][data-size="sm"]:not([aria-label]) > :is(svg, .slate-spinner) { display: none; }
 }
 
 /* A Slack question an agent works on, out of the queue until it needs the user; a click brings its card back. */
 .upfront__handoff { display: inline-flex; min-width: 0; height: var(--control-height-sm); align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--control-radius);
   background: transparent; color: var(--foreground); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
 .upfront__handoff:hover { background: var(--hover); }
-.upfront__handoff > .agt-spin { flex: none; color: var(--info-text); }
+.upfront__handoff > .slate-spinner { color: var(--info-text); }
 .upfront__handoff > svg { flex: none; }
 .upfront__handoff-text { min-width: 0; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .upfront__handoff + .upfront__position { padding-left: var(--space-2); border-left: 1px solid var(--border); }

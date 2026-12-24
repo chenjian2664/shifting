@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { BookDashed, BookMarked, ChevronRight, TriangleAlert } from 'lucide-react';
 import { shortPath } from '../pulls/agent-review/model';
-import { Icon, Spinner } from '../repository-context/icons';
+import { Icon } from '../repository-context/icons';
 import { plural, shortDate } from '../repository-context/model';
 import { age } from './model';
 import { raised, replayFiles, replayRunning, totals, type ReplayCommentDto, type ReplayDto, type ReplayFindingDto, type ReplaySideDto } from './replays';

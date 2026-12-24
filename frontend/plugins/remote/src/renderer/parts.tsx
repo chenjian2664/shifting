@@ -25,10 +25,8 @@ export const icon = { size: 16, strokeWidth: 1.7, 'aria-hidden': true } as const
 /** What a server knows of whoever is on it. */
 export const SEEN = 'Your email, your GitHub username, your devices’ names, which devices talk, when, and how big each message is. It can’t read them, except your chats with people, if you turn chat on.';
 
-export function Tile({ tone, spin, children }: { tone?: 'good' | 'warning' | 'bad'; spin?: boolean; children: ReactNode }) {
-  return <span className={`setw-tile${tone === undefined ? '' : ` is-${tone}`}`} aria-hidden="true">
-    {spin === true ? <span className="sh-spinner is-spinning">{children}</span> : children}
-  </span>;
+export function Tile({ tone, children }: { tone?: 'good' | 'warning' | 'bad'; children: ReactNode }) {
+  return <span className={`setw-tile${tone === undefined ? '' : ` is-${tone}`}`} aria-hidden="true">{children}</span>;
 }
 
 /** A quiet word on where something stands, as high as the line it's in. */

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { Activity, Check, ChevronDown, Link2, MessageSquare, MoreHorizontal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { LocalNote, MenuButton, SEVERITIES, SeverityTile, Tile, type Severity, type TileTone } from './parts';
@@ -29,7 +29,7 @@ export type ReviewPanel = 'ask' | 'activity' | 'evidence';
 
 export function StateTile({ state }: { state: ReviewHeadState }) {
   return <Tile tone={state.tone}>
-    {state.icon === null ? <span className="agr-spinner" aria-hidden="true" /> : <state.icon size={12} aria-hidden="true" />}
+    {state.icon === null ? <Spinner size={12} /> : <state.icon size={12} aria-hidden="true" />}
   </Tile>;
 }
 

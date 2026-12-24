@@ -13,7 +13,8 @@
  */
 import { useContext, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent,
   type ReactNode } from 'react';
-import { ArrowLeft, AtSign, Bot, Check, Copy, FileText, GitPullRequest, Globe, History, ListChecks, Loader, Lock, MessageSquare, Play, Plug, Power,
+import { Spinner } from '@shifting/ui/slate';
+import { ArrowLeft, AtSign, Bot, Check, Copy, FileText, GitPullRequest, Globe, History, ListChecks, Lock, MessageSquare, Play, Plug, Power,
   Quote, Search, Settings, SquarePen, TriangleAlert, X } from 'lucide-react';
 import BotFace from './BotFace';
 import { renderMarkdown } from './agents/markdown';
@@ -368,7 +369,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                   ];
                   // The words stay in this box until the task's has them; with more typed meanwhile, all of them stay.
                   void startTask('words', [draft.trim(), asked].filter(Boolean).join('\n\n'), pages).then(started => { if (started && unsent?.draft === draft) unsent = null; });
-                }}>{starting === 'words' ? <Loader size={16} className="ask-spin" aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}Start a task</button>}
+                }}>{starting === 'words' ? <Spinner /> : <Play size={16} aria-hidden="true" />}Start a task</button>}
               </Composer>
             </div>
           </>}
@@ -483,7 +484,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
               browserNotes: { conversationId: conversation, questionId: original.id, replyId: item.id },
             }))}><Bot size={14} aria-hidden="true" />Start task for {ticket.key}</button>
             : <button type="button" className="sh-button" disabled={starting !== null} onClick={() => onStartTask(item.id, draft, pages())}>
-              {starting === item.id ? <Loader size={14} className="ask-spin" aria-hidden="true" /> : <Bot size={14} aria-hidden="true" />}Start a task with this</button>}
+              {starting === item.id ? <Spinner /> : <Bot size={14} aria-hidden="true" />}Start a task with this</button>}
           <button type="button" className="sh-button sh-button--ghost" onClick={() => void navigator.clipboard.writeText(item.text).then(() => setCopied(item.id), () => {})}>
             {copied === item.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied === item.id ? 'Copied' : 'Copy'}</button>
         </div>
@@ -502,7 +503,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
     {running && <div className="ask-answer"><BotFace who="assistant" /><div className="ask-who">Assistant</div>
       <div className="ask-steps" role="status">
         {steps.map(step => <span key={step} className="ask-step"><Check size={14} className="ask-ok" aria-hidden="true" />{step}</span>)}
-        <span className="ask-step"><Loader size={14} className="ask-spin" aria-hidden="true" />{log.at(-1)?.kind === 'WRITING' ? 'Writing the answer' : 'Thinking'}
+        <span className="ask-step"><Spinner />{log.at(-1)?.kind === 'WRITING' ? 'Writing the answer' : 'Thinking'}
           {/* The conversation is read every second while a reply runs, which redraws this too. */}
           {asked !== undefined && <span className="ask-time" aria-hidden="true">{stopwatch(Math.max(0, Math.floor((Date.now() - Date.parse(asked.at)) / 1000)))}</span>}</span>
       </div>
@@ -511,7 +512,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
 }
 
 const LOG_ICONS: Partial<Record<AssistantLogLineDto['kind'], ReactNode>> = {
-  CALLING: <Loader size={12} className="ask-spin" aria-label="Running" />, CALLED: <Check size={12} className="ask-ok" aria-label="Done" />,
+  CALLING: <Spinner size={12} label="Running" />, CALLED: <Check size={12} className="ask-ok" aria-label="Done" />,
   FAILED: <X size={12} className="ask-bad" aria-label="Failed" />,
 };
 

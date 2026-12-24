@@ -13,8 +13,8 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, EyeOff, Files, GitBranch, GitCommitHorizontal,
-  GitPullRequest, Loader, Lock, MessageSquareReply, Pencil, RefreshCw, Send, TriangleAlert, Upload, Wrench, X, type LucideIcon } from 'lucide-react';
-import { Button, Choice, ChoiceGroup, CodeRef, DiffStat, TimelineQuote } from '@shifting/ui/slate';
+  GitPullRequest, Lock, MessageSquareReply, Pencil, RefreshCw, Send, TriangleAlert, Upload, Wrench, X, type LucideIcon } from 'lucide-react';
+import { Button, Choice, ChoiceGroup, CodeRef, DiffStat, Spinner, TimelineQuote } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { plainLine, renderMarkdown } from '../agents/markdown';
@@ -137,18 +137,17 @@ function OwnReply({ to, value, disabled, onChange }: { to: string; value: string
 const FilesStat = ({ files }: { files: readonly AnswerChangeDto[] }) =>
   <DiffStat additions={files.reduce((sum, file) => sum + file.additions, 0)} deletions={files.reduce((sum, file) => sum + file.deletions, 0)} bar={false} />;
 
-/** One line that opens to more, with where it is at its end. */
-function Row({ icon, tip, tone, text, opened = text, under, aside, children }: {
-  icon: LucideIcon; tip: string; tone?: 'good' | 'running'; text: ReactNode; /** What it says while open, when what it opens to has `text` in full. */ opened?: ReactNode;
+/** One line that opens to more, with where it is at its end; a null icon is a spinner. */
+function Row({ icon: Icon, tip, tone, text, opened = text, under, aside, children }: {
+  icon: LucideIcon | null; tip: string; tone?: 'good'; text: ReactNode; /** What it says while open, when what it opens to has `text` in full. */ opened?: ReactNode;
   under?: ReactNode; aside?: ReactNode;
   /** Without it, the row opens to nothing. */
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const Icon = icon;
   const Chevron = open ? ChevronUp : ChevronDown;
   const body = <>
-    <span className={`answer-row__icon${tone === undefined ? '' : ` is-${tone}`}`} role="img" aria-label={tip} title={tip}><Icon size={16} aria-hidden="true" /></span>
+    <span className={`answer-row__icon${tone === undefined ? '' : ` is-${tone}`}`} role="img" aria-label={tip} title={tip}>{Icon === null ? <Spinner size={16} /> : <Icon size={16} aria-hidden="true" />}</span>
     <span className="answer-row__words"><span className="answer-row__comment">{open ? opened : text}</span>{!open && under}</span>
     {aside !== undefined && <span className="answer-row__place">{aside}</span>}
   </>;
@@ -176,7 +175,7 @@ function AskForChange({ busy, disabled, onAsk }: { /** The agent is at something
 /** What the agent mended, in its own words, with the code it changed for it. */
 function FixRow({ fix, files, busy, disabled, onAsk }: { fix: AnswerFixDto; files: readonly AnswerChangeDto[]; busy: boolean; disabled: boolean; onAsk: (said: string) => void }) {
   const { wrong, mended } = CHORES[fix.chore];
-  if (!fix.ready) return <Row icon={Loader} tip="Being fixed" tone="running" text={wrong} under={<span className="answer-row__note">Being fixed, ready in a few minutes</span>} />;
+  if (!fix.ready) return <Row icon={null} tip="Being fixed" text={wrong} under={<span className="answer-row__note">Being fixed, ready in a few minutes</span>} />;
   return <Row icon={CircleCheck} tip="Fixed" tone="good" text={fix.said === null ? mended : headWords(plainLine(fix.said))} aside={files.length === 0 ? undefined : <FilesStat files={files} />}>
     {files.map(file => <ChangedCode key={file.path} change={file} />)}
     <AskForChange busy={busy} disabled={disabled} onAsk={onAsk} />
@@ -203,7 +202,7 @@ function AnswerRow({ answer, repo, passed, several, busy, reply, disabled, onRep
   const text = <>{several && <>{who}: </>}{headWords(commentLine(answer.comment))}</>;
   const aside = <>{where !== null && <code>{where}</code>}{answer.change !== null && <DiffStat additions={answer.change.additions} deletions={answer.change.deletions} bar={false} />}</>;
   if (!answer.ready) {
-    return <Row icon={Loader} tip="Being answered" tone="running" text={text} aside={aside} under={<span className="answer-row__note">Being answered, ready in a few minutes</span>} />;
+    return <Row icon={null} tip="Being answered" text={text} aside={aside} under={<span className="answer-row__note">Being answered, ready in a few minutes</span>} />;
   }
   return <Row icon={answer.changed ? CircleCheck : MessageSquareReply} tip={answer.changed ? 'Changed' : 'Answered without a change'} tone={answer.changed ? 'good' : undefined} text={text} aside={aside}
     opened={<>{who} commented{answer.at !== null && ` ${ago(answer.at)}`}</>}

@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, CircleMinus, FlaskConical, Loader, LockOpen, Map as MapIcon, Sparkle, SlidersHorizontal, Sun, Users, type LucideIcon } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, CircleMinus, FlaskConical, LockOpen, Map as MapIcon, Sparkle, SlidersHorizontal, Sun, Users, type LucideIcon } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { HoldStatus, StatePill } from '../assistant/Cards';
 import { RuleSource } from '../cards/RuleSource';
@@ -424,12 +424,12 @@ function PickStep({ item, head, tasks, word, ran, onHead }: { item: AgendaItemDt
   const running = item.status === 'open' && (task?.status === 'RUNNING' || sent);
   const said = item.status === 'done' ? 'Done' : item.status === 'tomorrow' ? 'Tomorrow' : item.status === 'less' ? 'Less like this'
     : task !== undefined ? workState(task) : on ? null : word(item);
-  const Icon = item.status === 'done' ? Check : running ? Loader : Sun;
+  const Icon = item.status === 'done' ? Check : Sun;
   return (
     <li><button type="button" className={`home-plan__step is-now${on ? ' is-on' : ''}`} aria-current={on ? 'true' : undefined}
       title={`${pickKey(item.target, 'global', item.where)} · ${item.status === 'open' ? 'Show it here' : 'Open it here'}`}
       onClick={() => { if (item.status === 'open') onHead(item); else openTarget(item.target); }}>
-      <i className={`home-plan__node${running ? ' is-spinning' : ''}`}><Icon aria-hidden="true" /></i><span>{item.title}</span>{said !== null && <small>{said}</small>}
+      <i className="home-plan__node">{running ? <Spinner /> : <Icon aria-hidden="true" />}</i><span>{item.title}</span>{said !== null && <small>{said}</small>}
     </button></li>
   );
 }

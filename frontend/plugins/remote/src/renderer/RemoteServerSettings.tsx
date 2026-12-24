@@ -13,8 +13,8 @@
  */
 
 import { SettingsCard, SettingsRow } from '@shifting/ui/settings';
-import { Button } from '@shifting/ui/slate';
-import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, LoaderCircle, Mail, Server, TriangleAlert, User } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, Mail, Server, TriangleAlert, User } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteAccount, type RemoteChoice, type RemoteDevice, type RemoteGitHubUser, type RemoteInvitation,
@@ -548,9 +548,9 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
   else if (status.state === 'connecting') {
     const left = status.nextTryAt === undefined ? 0 : Math.ceil((status.nextTryAt - now) / 1000);
     body = !retrying && status.nextTryAt === undefined
-      ? <SettingsCard><TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={shown} sub="Connecting…" live>{remove}</TileRow></SettingsCard>
+      ? <SettingsCard><TileRow tile={<Tile><Spinner size={16} /></Tile>} title={shown} sub="Connecting…" live>{remove}</TileRow></SettingsCard>
       : <SettingsCard footer={onICloud}>
-        <TileRow tile={left > 0 ? <Tile tone="warning">{mark}</Tile> : <Tile tone="warning" spin><LoaderCircle {...icon} /></Tile>} title={shown}
+        <TileRow tile={left > 0 ? <Tile tone="warning">{mark}</Tile> : <Tile tone="warning"><Spinner size={16} /></Tile>} title={shown}
           sub={left > 0 ? `Can’t reach it · trying again in ${left} s` : 'Can’t reach it · trying now'} live>
           <Outline disabled={busy || left <= 0} onClick={() => void act.retry()}>Try now</Outline>{remove}
         </TileRow>
@@ -566,7 +566,7 @@ export function RemoteServerContents({ status, now, macName, busy, error = null,
     const one = comparisons.at(0);
     const confirm = (digits: string) => void act.confirm(digits);
     body = <SettingsCard footer={<Foot><span>Requests last 24 hours. This page moves on by itself once you approve.</span></Foot>}>
-      <TileRow tile={<Tile spin><LoaderCircle {...icon} /></Tile>} title={shown} sub={`Waiting for you to approve it on ${one === undefined ? 'one of your devices' : listed(comparisons.map(({ name }) => name), 'disjunction')}`} live>
+      <TileRow tile={<Tile><Spinner size={16} /></Tile>} title={shown} sub={`Waiting for you to approve it on ${one === undefined ? 'one of your devices' : listed(comparisons.map(({ name }) => name), 'disjunction')}`} live>
         <Outline disabled={busy} onClick={() => void act.leave()}>Cancel request</Outline>
       </TileRow>
       {comparisons.length > 1 ? <SeveralDigits comparisons={comparisons} busy={busy} onConfirm={confirm} />

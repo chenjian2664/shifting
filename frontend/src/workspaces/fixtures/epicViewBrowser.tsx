@@ -131,7 +131,7 @@ export async function run(): Promise<boolean> {
       JSON.stringify(['Cache table metadata', 'Invalidate on DDL', 'Coordinator broadcast', 'Benchmark warm cache']), 'Open and done work in the Epic\'s order; dropped and other Epics\' work apart');
     assert(element('.epic-view__dropped > summary').textContent === '1 dropped', 'Dropped work folds away');
     assert(document.querySelector('.epic-view__found') === null && document.querySelector('.epic-row__upstream') === null, 'Without children read there is no strip');
-    assert(row('Invalidate on DDL').querySelector('.pill')?.textContent === 'running' && row('Invalidate on DDL').querySelector('.epic-state.agt-spin') !== null, 'A running task spins');
+    assert(row('Invalidate on DDL').querySelector('.pill')?.textContent === 'running' && row('Invalidate on DDL').querySelector('.epic-state.slate-spinner') !== null, 'A running task spins');
     assert(row('Invalidate on DDL').querySelector('.card-key')?.textContent === '#24931', 'Work from an issue names it');
     assert(row('Benchmark warm cache').querySelector('.card-key') === null, 'Work without a source shows no reference');
     assert(row('Benchmark warm cache').querySelector('.card-local') !== null && row('Invalidate on DDL').querySelector('.card-local') === null,

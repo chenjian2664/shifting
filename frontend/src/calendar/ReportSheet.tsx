@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, CircleCheck, CloudUpload, Copy, Eye, Pencil, RotateCcw, Sparkle, X } from 'lucide-react';
 import Avatar from '../Avatar';
@@ -22,11 +22,6 @@ import { moveTab } from '../tabNavigation';
 import type { WeeklyReportDto } from '../types';
 import { reportBlocks, savedAt, summaryChanged, type Block, type Segment } from './report';
 import '../css/calendar.css';
-
-/** The spinning ring the design draws while the Assistant writes. */
-export function Spinner(): React.JSX.Element {
-  return <span className="cal-spinner" aria-hidden="true" />;
-}
 
 export function ReportCopyButton({ text, quiet = false }: { text: string; quiet?: boolean }) {
   const [feedback, setFeedback] = useState<{ text: string; copied: boolean } | null>(null);
@@ -159,7 +154,7 @@ export function BlockView({ block, onTryAgain }: { block: Block; onTryAgain: () 
     case 'drafting': return (
       <div className="cal-report__skel">
         <span style={{ width: '96%' }} /><span style={{ width: '88%' }} /><span style={{ width: '54%' }} />
-        <span className="cal-report__writing"><Spinner />Writing the summary. You can leave this page; it keeps going.</span>
+        <span className="cal-report__writing"><Spinner size={12} />Writing the summary. You can leave this page; it keeps going.</span>
       </div>
     );
     case 'no-model': return (

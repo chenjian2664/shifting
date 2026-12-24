@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { Check, CircleDashed, CircleQuestionMark, CircleX, ListEnd } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type JSX, type ReactNode } from 'react';
 import { Chevron } from '../Chevron';
@@ -19,7 +19,7 @@ import Composer, { StopButton } from '../Composer';
 import { laneLabel } from '../settings/model';
 import type { AgentTaskDto, AgentTaskStartupPhase, ModelOptionDto, ModelProviderDto } from '../types';
 import { useNow } from '../useNow';
-import { ConversationQueue, Glyph, Spinner } from './AgentConversation';
+import { ConversationQueue, Glyph } from './AgentConversation';
 import type { DraftImage, TaskModelSelection } from './AgentTasksView';
 import ComposerModelControls from './ComposerModelControls';
 import { shownPicks } from './composerPicks';
@@ -153,7 +153,7 @@ function StartLine({ start: { phase, trouble, stopping, onRetry, onEdit }, provi
       </summary>
       <ol className="agt-plan__steps agt-starting__steps" aria-label="Steps">
         {steps.map(step => <li key={step.phase} className={`agt-plan__step is-${step.state}`}>
-          {step.state === 'in-progress' ? <span className="agt-icon is-running"><Spinner /></span>
+          {step.state === 'in-progress' ? <span className="agt-icon"><Spinner size={16} /></span>
             : <Glyph icon={step.state === 'completed' ? Check : CircleDashed} className={step.state === 'completed' ? 'is-ok' : 'is-pending'} />}
           <span className="agt-plan__text">{step.label}</span>
           {step.state !== 'pending' && <span className="agt-starting__time">{took(step.phase)}</span>}

@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowUpRight, Check, ChevronDown, LoaderCircle, Pin, PinOff, Search, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, Pin, PinOff, Search, X } from 'lucide-react';
 import { shortDate } from '@shifting/ui/displayText';
 import { jiraIssueKey, type JiraChange, type JiraChoice, type JiraIssue, type JiraIssueDetail, type JiraLocation, type JiraSprint, type JiraTicketField, type JiraUser } from '../contracts';
 import { useJiraHost } from './host';
@@ -91,7 +91,7 @@ export function JiraFieldControl({ at, issue: listed, field: own, bare = false, 
       <FieldValue field={field} detail={detail} issue={issue} bare={bare} />
       {was !== null && was !== '' && <s>{was}</s>}
       {field.control === 'JIRA' && <ArrowUpRight size={14} aria-hidden="true" />}
-      {sending.has(field.id) ? <span className="slate-spin"><LoaderCircle size={14} aria-hidden="true" /></span> : saved.has(field.id) && <Check size={14} className="jira-value__saved" aria-label="Saved" />}
+      {sending.has(field.id) ? <Spinner /> : saved.has(field.id) && <Check size={14} className="jira-value__saved" aria-label="Saved" />}
     </button>
     {open && <Popover label={name} className="jira-field-menu" onClose={close}><FieldMenu at={at} field={field} detail={detail} issue={issue} onChange={values => { change(values); if (!SEVERAL.has(field.control)) close(); }} /></Popover>}
   </div>;

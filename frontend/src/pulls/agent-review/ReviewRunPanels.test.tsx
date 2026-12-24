@@ -39,7 +39,7 @@ describe('the Activity and Evidence tabs', () => {
     const running = runningReviewFixture();
     const run: ReviewRunDto = { ...running.runs[0], steps: [], evidence: reviewFixture().findings[0].evidence };
     const html = panels({ ...running, runs: [run] });
-    expect(html).toMatch(/<li class="is-active" aria-current="step"><span class="agr-run__dot"><span class="agr-spinner"[^>]*><\/span><\/span><strong>Investigation<\/strong><span>5 commits · \d+ files?<\/span>/);
+    expect(html).toMatch(/<li class="is-active" aria-current="step"><span class="agr-run__dot"><span class="slate-spinner".*?<\/svg><\/span><\/span><\/span><strong>Investigation<\/strong><span>5 commits · \d+ files?<\/span>/);
     expect(html).not.toContain('Scope <strong>');
     expect(html).toContain('No actions yet.');
     // Evidence links on finding cards open a reference by this id.

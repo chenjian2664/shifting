@@ -21,7 +21,6 @@
 .sh-button.backport-chain__action { height: 30px; padding: 0 var(--space-2-5) 0 var(--space-2); gap: var(--space-1); border-radius: var(--radius-md); box-shadow: none; font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); }
 .sh-button.backport-chain__action svg { width: 12px; height: 12px; }
 .backport-chain .pill svg { width: 12px; height: 12px; }
-.backport-chain .agt-spin { color: inherit; }
 .backport-chain > .cmt-error { margin: 0 var(--space-3) var(--space-3); }
 
 /* Each repository is a node on one rail; dashed while the chain waits or is stopped. */

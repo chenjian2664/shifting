@@ -383,7 +383,7 @@ async function stopPreservesTask(): Promise<{ name: string; error?: string }[]> 
       if (attempt === 0) {
         assert(host.textContent?.includes('Could not verify shutdown') === true, 'An unresolved shutdown must remain blocked');
         assert(host.textContent?.includes('Follow the process diagnostic') === true, 'The backend diagnostic must remain visible');
-        assert(host.querySelector('.agt-recovery .agt-spin') === null && host.querySelector('.work-live') === null, 'Blocked shutdown must not claim background progress');
+        assert(host.querySelector('.agt-recovery .slate-spinner') === null && host.querySelector('.work-live') === null, 'Blocked shutdown must not claim background progress');
         assert(host.querySelector('textarea') === null, 'Unverified writers must block new work');
       }
     }

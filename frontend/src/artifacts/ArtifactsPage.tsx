@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { ArrowLeft, BookOpen, Clock, FileText, Files, LoaderCircle, MessagesSquare, TriangleAlert } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { ArrowLeft, BookOpen, Clock, FileText, Files, MessagesSquare, TriangleAlert } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useFocusBreakSurface } from '../focus/background';
 import { AgentConversation, ConversationComposer, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
@@ -110,7 +110,7 @@ function ConversationList({ workspaceId, onOpen }: { workspaceId: string; onOpen
                 {artifact.story?.state === 'DRAFT' && <span className="artifacts-row__draft" title="A story Shifting drafted from your finished work; open it to keep or discard it">
                   Draft
                 </span>}
-                {artifact.working && <span className="artifacts-row__working" title="Answering"><span className="sh-spinner is-spinning"><LoaderCircle size={14} className="artifacts-spin" aria-label="Answering" /></span></span>}
+                {artifact.working && <span className="artifacts-row__working" title="Answering"><Spinner label="Answering" /></span>}
                 {pages > 0 && <span className="artifacts-row__pages" title={pages === 1 ? '1 page' : `${pages} pages`}><Files size={14} aria-hidden="true" />{pages}</span>}
                 <span className="artifacts-row__age">{ago(artifact.updatedAt)}</span>
               </button>)}
@@ -361,7 +361,7 @@ function PagePanel({ workspaceId, artifactId, pages, page, title, since }: {
           <span className="artifacts-panel__title"><FileText size={16} aria-hidden="true" /><span>{title}</span></span>
         </header>
         <div className="artifacts-panel__placeholder" role="status">
-          <span className="sh-spinner is-spinning"><LoaderCircle size={14} className="artifacts-spin is-accent" aria-hidden="true" /></span>Writing the page…<Elapsed since={since} />
+          <Spinner />Writing the page…<Elapsed since={since} />
         </div>
       </>}
   </section>;

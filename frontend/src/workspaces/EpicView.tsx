@@ -14,7 +14,8 @@
 
 import { useAgentAvailability } from '../agents/availability';
 import React, { useCallback, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LoaderCircle, LockKeyhole, Play, Plus,
+import { Spinner } from '@shifting/ui/slate';
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
   RotateCcw, Search, Sparkle, SquareTerminal, X } from 'lucide-react';
 import { StoryButton } from '../artifacts/StoryButton';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -359,7 +360,7 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
           <div className="epic-view__proposals-head">
             <span className="epic-view__proposals-title">
               <Sparkle size={14} aria-hidden="true" />{record.breakingDown ? 'Suggesting work…' : `Suggested · ${proposals.length}`}
-              {record.breakingDown && <span className="sh-spinner is-spinning"><LoaderCircle size={14} className="agt-spin" aria-hidden="true" /></span>}
+              {record.breakingDown && <Spinner />}
             </span>
             <span className="epic-view__proposals-sub">
               {record.breakingDown ? `Reading ${sourceName} and the work already here` : 'Nothing joins the Epic until you accept it. Accepted work is created as Local.'}
@@ -601,6 +602,6 @@ function StateIcon({ item, running }: { item: WorkItemDto; running: boolean }): 
   const props = { size: 15, strokeWidth: 1.9, 'aria-hidden': true } as const;
   if (item.state === 'DONE') return <CircleCheck className="epic-state is-done" {...props} />;
   if (item.state === 'DROPPED') return <CircleSlash className="epic-state is-dropped" {...props} />;
-  if (item.state === 'WORKING') return running ? <span className="sh-spinner is-spinning"><LoaderCircle className="epic-state is-working agt-spin" {...props} /></span> : <CircleDotDashed className="epic-state is-working" {...props} />;
+  if (item.state === 'WORKING') return running ? <Spinner className="epic-state is-working" size={16} /> : <CircleDotDashed className="epic-state is-working" {...props} />;
   return <Circle className="epic-state is-planned" {...props} />;
 }

@@ -25,9 +25,6 @@
 
 .rcp-spacer { flex: 1; }
 .rcp-sep { color: var(--muted-foreground); }
-.rcp-spin { display: inline-block; flex: none; border: 2px solid var(--border); border-top-color: var(--foreground); border-radius: 50%; box-sizing: border-box;
-  animation: sh-spin 1s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .rcp-spin { animation-duration: 3s; } }
 
 .rcp-tone--gray { --tone-fg: var(--muted-foreground); --tone-bg: var(--muted); }
 .rcp-tone--green { --tone-fg: var(--success-text); --tone-bg: var(--success-subtle); }

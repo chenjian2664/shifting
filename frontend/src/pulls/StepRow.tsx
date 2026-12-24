@@ -13,8 +13,8 @@
  */
 import { JiraIcon } from '@shifting/jira/renderer';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button, RowLink, TimelineQuote } from '@shifting/ui/slate';
-import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, LoaderCircle, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
+import { Button, RowLink, Spinner, TimelineQuote } from '@shifting/ui/slate';
+import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import BotFace from '../BotFace';
 import { openWebLink, zoomReference } from '../githubReference';
@@ -128,7 +128,7 @@ export const whyItAsks = ({ detail, moment, since, updatedAt }: Pick<PullStep, '
 const done = <Verdict passed label="Done" />;
 const warning = { icon: <TriangleAlert aria-hidden="true" />, tone: 'warning' as const };
 const unknown = { icon: <CircleQuestionMark aria-hidden="true" />, tone: 'warning' as const };
-const working = <span className="sh-spinner is-spinning"><LoaderCircle size={16} aria-hidden="true" /></span>;
+const working = <Spinner size={16} />;
 
 /** A row of a list that can open to change it. */
 export type Changeable = {

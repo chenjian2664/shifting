@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Check, CircleAlert, LoaderCircle, TriangleAlert, X } from 'lucide-react';
+import { Check, CircleAlert, TriangleAlert, X } from 'lucide-react';
 import Avatar from '../Avatar';
 import { useModalDialog } from '../useModalDialog';
 import { errorMessage } from '../errorMessage';
@@ -267,7 +267,7 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
       <span className="cir-spacer" />
       <Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={onCancel}>Cancel</Button>
       <Button size="sm" type="button" className="sh-button sh-button--primary" disabled={busy} onClick={save}>
-        {busy && <span className="sh-spinner is-spinning"><LoaderCircle size={14} className="sh-confirm-dialog__spinner" aria-hidden="true" /></span>}
+        {busy && <Spinner />}
         {busy ? circle === null ? 'Creating…' : 'Saving…' : circle === null ? 'Create circle' : 'Save changes'}
       </Button>
     </div>

@@ -153,7 +153,7 @@ describe('the Today section', () => {
     const running = one({ action: 'mark_ready', running: 'Its checks are running.' });
     expect(running).toContain('>Open</button>');
     expect(running).toContain('title="Its checks are running."');
-    expect(running.match(/assistant-state__spin/g)).toHaveLength(1);
+    expect(running.match(/slate-spinner/g)).toHaveLength(1);
   });
 
   it('keeps a pick done or set aside as one line where it stood, with Up next under the pick it followed', () => {

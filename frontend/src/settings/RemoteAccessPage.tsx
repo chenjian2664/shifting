@@ -13,8 +13,8 @@
  */
 import type { RemoteServerStatus } from '@shifting/remote/contracts';
 import { LostPhone, RemoteHostProvider, RemoveDevice, mayRemove } from '@shifting/remote/renderer';
-import { Button } from '@shifting/ui/slate';
-import { Cloud, LoaderCircle, Server, Smartphone, TriangleAlert, Wifi } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { Cloud, Server, Smartphone, TriangleAlert, Wifi } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CompanionView } from '../companion/contracts';
 import { errorMessage } from '../errorMessage';
@@ -117,7 +117,7 @@ export function RemoteAccessContents({ value, busy, name, setName, copied, now, 
           onBlur={rename} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) rename(); }} />
       </SettingsRow>
       <SettingsRow title="iCloud connection" subtitle={connecting ? <span className="setw-link-note">
-        <span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden /></span>
+        <Spinner />
         {value.lastSyncedAt === null ? 'Connecting to iCloud. The first sync can take a while.' : 'Connecting to iCloud…'}
       </span> : value.lastSyncedAt === null ? 'No successful sync yet.'
         : <span className="setw-link-note"><span className="setw-dot is-ok" />Connected · last sync {new Date(value.lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}>

@@ -13,7 +13,8 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronLeft, LoaderCircle, MessageSquare, Sparkle, SquarePen } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { ChevronLeft, MessageSquare, Sparkle, SquarePen } from 'lucide-react';
 import RoleModel from '../agents/RoleModel';
 import Composer from '../Composer';
 import { AboutChip, type About } from '../ContextChip';
@@ -111,7 +112,7 @@ export function AssistantColumn({ conversation, chat, sending, history, onHistor
             : conversations.map(each => (
               <button key={each.id} type="button" className="cal-history__row" aria-current={each.id === conversation ? 'true' : undefined}
                 onClick={() => open(each.id)}>
-                {each.running ? <LoaderCircle size={14} className="cal-history__spin" aria-label="Working" /> : <MessageSquare size={14} aria-hidden="true" />}
+                {each.running ? <Spinner label="Working" /> : <MessageSquare size={14} aria-hidden="true" />}
                 <span className="cal-cut">{each.title}</span>
                 <span className="cal-small cal-muted">{conversationWhen(each.updatedAt)}</span>
               </button>

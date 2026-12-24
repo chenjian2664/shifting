@@ -11,11 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useState, type ReactNode } from 'react';
 import {
   Ban, Check, CheckCheck, CircleCheck, CircleDashed, CircleOff, CircleX, FileDiff, Flag, GitCommitVertical, GitMerge, GitPullRequestClosed, LayoutGrid, List,
-  ListTodo, LoaderCircle, MessageSquare, ThumbsUp, TriangleAlert,
+  ListTodo, MessageSquare, ThumbsUp, TriangleAlert,
 } from 'lucide-react';
 import { Card, CardAge, Clickable, IconButton, Pill, SourceIcon } from '../cards/Card';
 import type { AttentionSource } from '../home/attention';
@@ -41,7 +41,7 @@ const CHECKS: Record<string, { icon: ReactNode; title: string }> = {
 };
 
 const PHASES: Record<string, { icon: ReactNode; title: string }> = {
-  running: { icon: <span className="assistant-spinner" />, title: 'Running' },
+  running: { icon: <Spinner size={12} />, title: 'Running' },
   waiting: { icon: <span className="assistant-dot" />, title: 'Waiting for your answer' },
   blocked: { icon: <span className="assistant-dot" />, title: 'Blocked' },
   completed: { icon: <CircleCheck size={14} aria-hidden="true" />, title: 'Completed' },
@@ -200,7 +200,7 @@ function ItemCard({ id, row, onOpen, onComplete, onPull }: { id: string; row: As
         <div className="assistant-item-card__foot" role="group" aria-label={`Actions for ${row.title}`}>
           {actions.map(action => (
             <CardButton key={action.text} text={busy === action.text ? action.busy : action.text} label={action.label} title={action.title}
-              icon={busy === action.text ? <span className="sh-spinner is-spinning"><LoaderCircle className="agt-spin" aria-hidden="true" /></span> : action.icon} danger={action.danger}
+              icon={busy === action.text ? <Spinner /> : action.icon} danger={action.danger}
               disabled={action.disabled === true || busy !== null} onClick={() => act(action)} />
           ))}
         </div>

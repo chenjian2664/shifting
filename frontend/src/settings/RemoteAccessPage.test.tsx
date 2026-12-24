@@ -102,11 +102,11 @@ it('says what iPhone access shares, the iCloud connection and the synced storage
 it('shows the iCloud sync that turning access on waits for', () => {
   const turningOn = render({ enabled: true, availability: 'connecting' }, 100, null, true);
   expect(turningOn).toContain('Connecting to iCloud. The first sync can take a while.');
-  expect(turningOn).toContain('sh-spinner is-spinning');
+  expect(turningOn).toContain('slate-spinner');
   expect(turningOn).toContain('You can create a code once iCloud connects.');
   expect(turningOn).not.toContain('No successful sync yet.');
   expect(render({ enabled: true, availability: 'connecting', lastSyncedAt: 1 }, 100, null, true)).toContain('Connecting to iCloud…');
   const ready = render({ enabled: true, availability: 'ready', lastSyncedAt: 1 });
-  expect(ready).not.toContain('sh-spinner');
+  expect(ready).not.toContain('slate-spinner');
   expect(ready).toContain('A code can pair one phone.');
 });

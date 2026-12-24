@@ -488,9 +488,8 @@
 .browser-rail__icon img { width: 16px; height: 16px; object-fit: contain; border-radius: var(--radius-sm); }
 /* A nearly white icon sits on a fixed dark tile, which shows it in both themes. */
 .browser-rail__icon img.is-light { padding: var(--space-0-5); background: var(--stage); }
-.browser-rail__loading { position: absolute; inset: -3px; border: 2px solid var(--border); border-top-color: color-mix(in oklab, var(--info) 40%, transparent); border-radius: 50%; animation: sh-spin 1s linear infinite; }
-
-@media (prefers-reduced-motion: reduce) { .browser-rail__loading { animation: none; } }
+/* A ring around the page's icon, with room for it. */
+.browser-rail__loading { position: absolute; inset: -5px; color: var(--muted-foreground); }
 .browser-rail__label { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; text-align: left; }
 /* A sleeping page has freed its memory and loads again when picked. Only its name fades: the folded column shows just the icon,
    and a pinned page sleeps most of the time. */

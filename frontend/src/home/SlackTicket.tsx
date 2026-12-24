@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
-import { LoaderCircle, Play } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
@@ -116,7 +116,7 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
       {error !== null && <p className="slack-reply-note is-error" role="alert">{error}</p>}
       <div className="slack-task__actions">
         <Button variant="outline" size="sm" type="submit" className="upfront-button" disabled={!ready}>
-          {busy ? <span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span> : <SourceIcon source="jira" size={14} />}
+          {busy ? <Spinner /> : <SourceIcon source="jira" size={14} />}
           {busy ? 'Creating' : 'Create in Jira'}
         </Button>
         <Button variant="ghost" size="sm" type="button" className="upfront-button" disabled={busy} onClick={onDiscard}>Discard</Button>

@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useEffect, useId, useRef, useState } from 'react';
-import { LoaderCircle, LockKeyhole, Search, X } from 'lucide-react';
+import { LockKeyhole, Search, X } from 'lucide-react';
 import Composer from '../Composer';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import type { EpicDraftDto, EpicDraftMessage, UnifiedWorkItem } from '../workitems/contracts';
@@ -215,7 +215,7 @@ function Talk({ workspaceId, busy, onCreate, onEdit }: {
             </div>
           );
         })}
-        {waiting && <div className="create-epic__message is-agent is-waiting" role="status"><span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span>Thinking…</div>}
+        {waiting && <div className="create-epic__message is-agent is-waiting" role="status"><Spinner />Thinking…</div>}
         {unanswered && (
           <div className="create-epic__retry" role={failure === null ? undefined : 'alert'}>
             <span>{failure ?? 'No reply yet.'}</span>

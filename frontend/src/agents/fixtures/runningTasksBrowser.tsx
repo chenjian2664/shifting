@@ -371,7 +371,7 @@ export async function run() {
   // A task that only waits for CI holds still. Its count gives way before the pull request's number does.
   snapshot = [{ ...task, pullRequestNumber: 812, ciWait: { passed: 12, total: 14 } }]; await refresh();
   const waits = rowOf('task:one');
-  assert(waits?.querySelector('.slate-ring-passed') != null && host.querySelector('.slate-spin, .slate-shimmer') === null, 'Waiting for CI shows a still ring');
+  assert(waits?.querySelector('.slate-ring-passed') != null && host.querySelector('.slate-spinner, .slate-shimmer') === null, 'Waiting for CI shows a still ring');
   const count = element('.slate-wchip-count', waits ?? host);
   const meta = element('.slate-witem-meta', host);
   const number = [...meta.children].find(each => each.textContent === '#812');

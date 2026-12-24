@@ -235,7 +235,7 @@ describe('the queue behind a running turn', () => {
     const markup = body({ turn: turn('RUNNING'), queue: [queued('q-1', 'STARTING', 'Starting now', { turnId: 'turn-2' })] });
 
     expect(markup).toContain('>Starting<');
-    expect(markup).toMatch(/class="[^"]*agt-spin[^"]*"/);
+    expect(markup).toContain('slate-spinner');
     expect(markup).not.toContain('aria-label="Remove from queue"');
     expect(markup).not.toContain('aria-label="Edit queued message"');
     expect(markup).not.toContain('>Discard<');
@@ -367,7 +367,7 @@ describe('historical activity presentation', () => {
     expect(html).toContain('Checking the build');
     expect(html).toContain('Worked for 8m 00s');
     expect(html).not.toContain('>Working<');
-    expect(html).not.toContain('agt-spin');
+    expect(html).not.toContain('slate-spinner');
     expect(html).not.toContain('is-working');
     expect(html).not.toContain('exit 0');
   });
@@ -376,14 +376,14 @@ describe('historical activity presentation', () => {
     const html = markup(false, 'newer');
     expect(html).toContain('Compiling source files');
     expect(html).not.toContain('agt-act is-running');
-    expect(html).not.toContain('agt-icon is-running');
+    expect(html).not.toContain('<span class="agt-icon"><span class="slate-spinner"');
     expect(html).not.toContain('>Running mvn verify<');
   });
 
   it('still shows current command progress and streamed text at the latest running turn', () => {
     const html = markup(false, null);
     expect(html).toContain('agt-act is-running');
-    expect(html).toContain('agt-icon is-running');
+    expect(html).toContain('<span class="agt-icon"><span class="slate-spinner"');
     expect(html).toContain('is-working');
     expect(html).toContain('>Running mvn verify<');
   });
@@ -714,7 +714,7 @@ describe('CI automation presentation', () => {
     expect(html).toContain('Waiting for CI</span>');
     // At rest the header shows no run.
     expect(html).not.toContain('work-live');
-    expect(html).not.toContain('agt-spin');
+    expect(html).not.toContain('slate-spinner');
     expect(html).not.toContain('agt-stop-square');
     expect(html).not.toContain('>Steer<');
     expect(html).not.toContain('>Run next<');

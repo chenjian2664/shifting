@@ -81,8 +81,7 @@
 .slate-wstatus[data-status='needs-you'] i { background: var(--label-amber); }
 .slate-wstatus[data-status='unseen'] i { background: var(--label-blue); }
 .slate-wstatus[data-status='failed'] i { background: var(--destructive); }
-.slate-wstatus svg { width: 13px; height: 13px; color: var(--muted-foreground); }
-.slate-wstatus > .slate-ring { width: 14px; height: 14px; }
+.slate-wstatus > .slate-spinner { color: var(--muted-foreground); }
 .slate-ring { flex: none; fill: none; stroke: color-mix(in oklch, var(--muted-foreground) 38%, transparent); stroke-width: 2.25; }
 .slate-ring-passed { stroke: var(--success-text); }
 .slate-witem-more { position: absolute; top: 5px; right: var(--space-1); display: inline-flex; width: 24px; height: 22px; align-items: center; justify-content: center; padding: 0; border: 0;

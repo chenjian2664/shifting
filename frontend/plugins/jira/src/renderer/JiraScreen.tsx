@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, Columns3, List, LoaderCircle, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, Columns3, List, RefreshCw, Search } from 'lucide-react';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
 import { Card, Clickable } from '@shifting/ui/cards';
 import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail, type JiraIssuePage } from '../contracts';
@@ -190,7 +190,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
           <GroupHead label={group.label} tone={group.tone} count={group.issues.length} />
           <div className="jira-list__rows">{group.issues.map(row)}</div>
         </section>)}</div>}
-      {shown.length === 0 && <div className="jira-empty">{loading ? <><span className="sh-spinner is-spinning"><LoaderCircle size={16} /></span> Loading tickets…</>
+      {shown.length === 0 && <div className="jira-empty">{loading ? <><Spinner size={16} /> Loading tickets…</>
         : page.issues.length === 0 && error !== null ? 'Tickets could not be loaded. Refresh tickets to try again.' : 'No tickets match these filters.'}</div>}
     </div>
     {launch && <JiraLaunch issue={launch.issue} onChanged={detail => { update(detail, false); launch.onChanged?.(detail); }} onClose={() => setLaunch(null)} />}

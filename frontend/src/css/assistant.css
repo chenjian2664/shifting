@@ -77,18 +77,6 @@
   background: var(--assistant-gold);
 }
 
-.assistant-spinner {
-  display: block;
-  width: 12px;
-  height: 12px;
-  box-sizing: border-box;
-  flex: none;
-  border: 1.8px solid var(--border);
-  border-top-color: color-mix(in oklab, var(--info) 40%, transparent);
-  border-radius: 50%;
-  animation: sh-spin 1s linear infinite;
-}
-
 /*
  * A card, its content the full width: a line led by its kind's tinted badge and what it is about, then the verdict, its evidence and
  * what the card adds; its actions sit in a footer of their own. Nothing inside a card is bold.
@@ -543,11 +531,6 @@
 .assistant-state.is-danger { background: var(--destructive-subtle); color: var(--destructive); }
 .assistant-state.is-muted { background: var(--muted); color: var(--foreground); }
 .assistant-state.is-purple { background: var(--merged-subtle); color: var(--merged-text); }
-.assistant-state__spin { display: inline-flex; flex: none; animation: sh-spin 1.6s linear infinite; }
-
-@media (prefers-reduced-motion: reduce) {
-  .assistant-state__spin { animation: none; }
-}
 
 .assistant-timer { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--warning-text); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .assistant-timer.is-urgent { color: var(--destructive); }
@@ -1538,12 +1521,6 @@
   line-height: 20px;
 }
 
-.assistant-zoom__status > svg { animation: sh-spin 1.6s linear infinite; }
-
-@media (prefers-reduced-motion: reduce) {
-  .assistant-zoom__status > svg { animation: none; }
-}
-
 .medal-moment { line-height: normal; }
 
 .assistant-talk { line-height: 20px; }
@@ -1725,14 +1702,8 @@
 .assistant-page__row-icon { display: grid; width: 20px; flex: none; place-items: center; color: var(--muted-foreground); }
 .assistant-page__row-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-page__row-time { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.assistant-page__task-icon.is-working > svg,
-.assistant-page .is-spinning { animation: sh-spin 1.6s linear infinite; }
 /* A narrow window keeps the conversation; the started tasks still have their receipts in it. */
 @media (max-width: 900px) { .assistant-page__side { display: none; } }
-@media (prefers-reduced-motion: reduce) {
-  .assistant-page__task-icon.is-working > svg,
-  .assistant-page .is-spinning { animation: none; }
-}
 
 /* The Assistant's bar and its task pills, at the window's top right over every page and layer. A page's top bar ends before the room they
    rest in, which the pills measure for themselves. ⌘J or a click lifts the bar out of its spot to the top middle, as an island holding its
@@ -1903,14 +1874,12 @@
 .ask-bar__section { display: flex; flex: none; height: 32px; align-items: center; padding: 0 0 0 var(--space-2-5); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .ask-bar__section > button { height: 24px; margin-left: auto; padding: 0 var(--space-2-5); border: 0; border-radius: var(--radius-sm); background: none; color: var(--action-foreground); font: inherit; cursor: pointer; }
 .ask-bar__choice { display: flex; width: 100%; height: 36px; flex: none; align-items: center; gap: var(--space-2-5); padding: 0 var(--space-2-5); border: 0; border-radius: var(--radius-md); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.ask-bar__choice > svg { flex: none; color: var(--muted-foreground); }
+.ask-bar__choice > :is(svg, .slate-spinner) { flex: none; color: var(--muted-foreground); }
 .ask-bar__choice:hover, .ask-bar__section > button:hover { background: var(--hover); color: var(--foreground); }
 .ask-bar__choice.is-chosen { background: var(--selection-fill); }
 :is(.ask-bar__choice, .ask-bar__section > button):focus-visible { outline-offset: -2px; }
 .ask-bar__choice-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-bar__choice-meta { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.ask-bar .is-spinning { animation: sh-spin 1.6s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .ask-bar .is-spinning { animation: none; } }
 
 /* Under the field, the @ and / lists drop down instead of rising off the window's top. */
 .ask-bar .agt-mentions { position: static; width: 100%; max-width: none; box-sizing: border-box; border: 0; border-radius: 0; background: transparent; box-shadow: none; }

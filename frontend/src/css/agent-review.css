@@ -29,18 +29,6 @@
 
 .agr-spacer { flex: 1; }
 
-.agr-spinner {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  flex: none;
-  border: 2px solid var(--border);
-  border-top-color: color-mix(in oklab, var(--info) 40%, transparent);
-  border-radius: 50%;
-  animation: sh-spin 1s linear infinite;
-}
-@media (prefers-reduced-motion: reduce) { .agr-spinner { animation: none; } }
-
 .agr-action {
   display: inline-flex;
   align-items: center;
@@ -160,8 +148,8 @@
 .agr-run__actions > li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2-5); border-top: 1px solid var(--border); padding: var(--space-1) 0; }
 .agr-run__actions > li > .agt-icon { width: 22px; height: 22px; border-radius: var(--radius-sm); background: var(--muted); }
 .agr-run__actions > li > .agt-icon svg { width: 14px; height: 14px; }
-.agr-run__actions > li > .agr-spinner { justify-self: center; }
-.agr-run__actions > li > span:not(.agt-icon, .agr-spinner) { overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
+.agr-run__actions > li > .slate-spinner { justify-self: center; }
+.agr-run__actions > li > span:not(.agt-icon, .slate-spinner) { overflow: hidden; color: var(--foreground); text-overflow: ellipsis; white-space: nowrap; }
 .agr-run__actions time { color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
 .agr-run__actions > .is-live > time { color: var(--info-text); }
 .agr-run__more { align-self: flex-start; margin-top: calc(-1 * var(--space-2)); font-size: var(--font-size-sm); }

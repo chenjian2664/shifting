@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Ban, CircleCheck, CircleDashed, CircleX, Download, LoaderCircle, LogIn, Orbit } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { Ban, CircleCheck, CircleDashed, CircleX, Download, LogIn, Orbit } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { McpLaneDto, McpLaneState, McpServerDto } from '../types';
 import { errorMessage } from '../errorMessage';
@@ -26,12 +27,13 @@ export type LaneAction = 'Sign in' | 'Cancel' | 'Reconnect' | 'Sign out';
 export type LaneRow = { kind: LaneKind; word: string; say: string; detail: string | null; tools: string[]; action: LaneAction | null };
 
 const TONE: Record<LaneKind, string> = {
-  connected: 'is-ok', signin: 'is-warn', waiting: 'is-idle is-spin', failed: 'is-bad', unsupported: 'is-idle', unknown: 'is-idle', unavailable: 'is-idle', checking: 'is-idle is-spin',
+  connected: 'is-ok', signin: 'is-warn', waiting: 'is-idle', failed: 'is-bad', unsupported: 'is-idle', unknown: 'is-idle', unavailable: 'is-idle', checking: 'is-idle',
 };
 
 export function LaneIcon({ kind, size = 16 }: { kind: LaneKind; size?: number }) {
-  const Icon = { connected: CircleCheck, signin: LogIn, waiting: LoaderCircle, failed: CircleX, unsupported: Ban, unknown: CircleDashed, unavailable: Download, checking: LoaderCircle }[kind];
-  return <Icon size={size} className={`mcp-icon ${TONE[kind]}`} aria-hidden="true" />;
+  const Icon = { connected: CircleCheck, signin: LogIn, waiting: null, failed: CircleX, unsupported: Ban, unknown: CircleDashed, unavailable: Download, checking: null }[kind];
+  const className = `mcp-icon ${TONE[kind]}`;
+  return Icon === null ? <Spinner size={size} className={className} /> : <Icon size={size} className={className} aria-hidden="true" />;
 }
 
 /** The agent's own mark; Antigravity has no logo of its own here. */

@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 
-import { Button, Textarea } from '@shifting/ui/slate';
-import { AlignLeft, Check, CircleHelp, Clock, LoaderCircle, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
+import { Button, Spinner, Textarea } from '@shifting/ui/slate';
+import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
 import { clockOf, instant, isoDay, shiftDay, when } from './calendarFormat';
@@ -159,7 +159,7 @@ function EventPopover({ open, detail, error, review, writing, writeError, onClos
       <h3>{event.title || '(no title)'}</h3>
       <div className="gw-prow"><Clock aria-hidden="true" /><span>{when(event)}</span></div>
       {error && <p className="gw-sm gw-bad gw-wrap" role="alert">{error}</p>}
-      {!detail && !error && <p className="gw-cap"><LoaderCircle className="gw-spin" aria-hidden="true" />Reading the event</p>}
+      {!detail && !error && <p className="gw-cap"><Spinner />Reading the event</p>}
       {detail?.video && <div className="gw-prow"><Video aria-hidden="true" /><span className="gw-min">
         <button type="button" className="gw-link" onClick={() => { if (detail.video) void host.openExternal(detail.video); }}>Join the video call</button>
         <span className="gw-cap gw-cut gw-block">{detail.video.replace(/^https:\/\//, '')}</span></span></div>}
@@ -196,14 +196,14 @@ function EventPopover({ open, detail, error, review, writing, writeError, onClos
         <span className="gw-stack-2"><span>Reply {REPLY_WORD[review.reply]} to {event.title || 'this event'}</span>
           <span className="gw-sub">{detail.organizer.name || detail.organizer.email || 'The organiser'} sees your reply. Other guests see it in the guest list.</span></span></div>
       <div className="gw-pop-buttons"><Button variant="outline" size="sm" type="button" disabled={writing} onClick={() => onReview(null)}>Cancel</Button>
-        <Button size="sm" type="button" disabled={writing} onClick={() => onReply(review.reply)}>{writing && <LoaderCircle className="gw-spin" aria-hidden="true" />}Send reply</Button></div>
+        <Button size="sm" type="button" disabled={writing} onClick={() => onReply(review.reply)}>{writing && <Spinner />}Send reply</Button></div>
     </div>}
     {review?.kind === 'delete' && <div className="gw-pop-foot gw-pop-review">
       <div className="gw-line gw-top"><span className="gw-tile is-bad"><Trash2 aria-hidden="true" /></span>
         <span className="gw-stack-2"><span>Delete {event.title || 'this event'}?</span>
           <span className="gw-sub">{when(event)}.{others > 0 ? ` Google doesn't email your ${others === 1 ? 'guest' : `${others} guests`} about it.` : ''}</span></span></div>
       <div className="gw-pop-buttons"><Button variant="outline" size="sm" type="button" disabled={writing} onClick={() => onReview(null)}>Cancel</Button>
-        <Button variant="destructive" size="sm" type="button" disabled={writing} onClick={onDelete}>{writing && <LoaderCircle className="gw-spin" aria-hidden="true" />}Yes, delete event</Button></div>
+        <Button variant="destructive" size="sm" type="button" disabled={writing} onClick={onDelete}>{writing && <Spinner />}Yes, delete event</Button></div>
     </div>}
     {!review && detail && (invite ? <div className="gw-pop-foot">
       <span className="gw-muted">Going?</span>
@@ -273,7 +273,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
       <div className="gw-dialog-foot">
         {dialog.review ? <>
           <Button variant="outline" size="sm" type="button" disabled={dialog.saving} onClick={() => onChange({ ...dialog, review: false, error: null })}>Edit</Button>
-          <Button size="sm" type="submit" disabled={dialog.saving}>{dialog.saving && <LoaderCircle className="gw-spin" aria-hidden="true" />}
+          <Button size="sm" type="submit" disabled={dialog.saving}>{dialog.saving && <Spinner />}
             {editing ? 'Save' : form.guests.length ? 'Save and invite' : 'Save'}</Button>
         </> : <>
           <Button variant="ghost" size="sm" type="button" className="gw-quiet" onClick={onClose}>Cancel</Button>

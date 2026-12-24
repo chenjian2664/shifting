@@ -16,10 +16,11 @@
 // task's history folded so the question stays on screen. Ported from the design system's bundle with the same class names and markup.
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from 'cn';
-import { CircleCheck, CircleX, FileCode, FilePen, FileText, FlaskConical, History, Loader, MessageSquare, MessageSquareText, Search,
+import { CircleCheck, CircleX, FileCode, FilePen, FileText, FlaskConical, History, MessageSquare, MessageSquareText, Search,
   SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
 import { plural } from '../displayText';
 import { DiffStat, MorePill, TimelineGroup, TimelineMore } from './activity';
+import { Spinner } from './spinner';
 import './question.css';
 
 /** A file and line range: the last two path segments, the full path on hover. */
@@ -57,7 +58,7 @@ const LATEST_STEPS = 5;
 function Entry({ line, showTime }: { line: ContextLogLine; showTime: boolean }) {
   const [Icon, mono] = KIND[line.kind] ?? TOOL;
   const running = line.status === 'running';
-  const icon = running ? <span className="slate-spin"><Loader /></span> : line.status === 'failed' ? <CircleX /> : line.status === 'ok' ? <CircleCheck /> : <Icon />;
+  const icon = running ? <Spinner /> : line.status === 'failed' ? <CircleX /> : line.status === 'ok' ? <CircleCheck /> : <Icon />;
   const body = line.kind === 'message' ? <span className="slate-qctx-msg">{line.text}</span>
     : mono ? <code className={running ? 'slate-shimmer' : undefined}>{line.text}</code>
       : <span className={cn('slate-qctx-logtext', running && 'slate-shimmer')}>{line.text}</span>;

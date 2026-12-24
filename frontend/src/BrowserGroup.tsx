@@ -13,9 +13,9 @@
  */
 import { moveTab } from './tabNavigation';
 import { useEffect, useState, type DragEvent } from 'react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { ChevronDown, Columns2, Ellipsis, EyeOff, FolderPlus, Layers, LoaderCircle, LogIn, Pencil, Plus, Radio, Trash2 } from 'lucide-react';
+import { ChevronDown, Columns2, Ellipsis, EyeOff, FolderPlus, Layers, LogIn, Pencil, Plus, Radio, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from './ConfirmDialog';
 import { PageIcon } from './BrowserTiles';
 import { MenuItem, TypeItems } from './PageMenu';
@@ -70,7 +70,7 @@ function PageMark({ tab }: { tab: InAppBrowserTab }) {
 function StateIcon({ state }: { state: GroupPageState }) {
   const props = { size: 14, role: 'img', 'aria-label': STATE_LABEL[state] } as const;
   return <span className={`group-state is-${state}`} title={STATE_LABEL[state]}>
-    {state === 'live' ? <Radio {...props} /> : state === 'loading' ? <span className="sh-spinner is-spinning"><LoaderCircle {...props} /></span>
+    {state === 'live' ? <Radio {...props} /> : state === 'loading' ? <Spinner label={STATE_LABEL.loading} />
       : state === 'signed-out' ? <LogIn {...props} /> : <EyeOff {...props} />}
   </span>;
 }

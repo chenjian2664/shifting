@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, ArrowUpToLine, Clock, CornerDownRight, Crosshair, FileText, Globe, LoaderCircle, MessageSquare, MessageSquareText, PanelTop, Play, Sparkle, SquarePen, X } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { ArrowUpRight, ArrowUpToLine, Clock, CornerDownRight, Crosshair, FileText, Globe, MessageSquare, MessageSquareText, PanelTop, Play, Sparkle, SquarePen, X } from 'lucide-react';
 import { IconButton } from '../cards/Card';
 import Composer, { StopButton } from '../Composer';
 import { AboutChip, ContextChip, withAbout, type About } from '../ContextChip';
@@ -505,11 +506,11 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
             <div className="ask-bar__section"><span>{target !== null ? `Do with ${target.label}` : typed === '' ? 'Recent' : 'Continue a conversation'}</span>
               {target === null && <button type="button" onClick={() => leave(() => onPage(CONVERSATIONS_ROUTE))}>All conversations</button>}</div>
             {choices.map((choice, index) => {
-              const Icon = choice.kind === 'verb' ? INTENTS[choice.verb.intent].icon : choice.summary.running ? LoaderCircle : MessageSquare;
+              const Icon = choice.kind === 'verb' ? INTENTS[choice.verb.intent].icon : MessageSquare;
               return (
                 <button key={choice.kind === 'verb' ? choice.verb.words : choice.summary.id} type="button" className={`ask-bar__choice${index === chosen ? ' is-chosen' : ''}`}
                   aria-current={index === chosen} onMouseDown={event => event.preventDefault()} onClick={() => choose(choice)}>
-                  <Icon size={16} className={choice.kind === 'conversation' && choice.summary.running ? 'is-spinning' : undefined} aria-hidden="true" />
+                  {choice.kind === 'conversation' && choice.summary.running ? <Spinner size={16} /> : <Icon size={16} aria-hidden="true" />}
                   <span className="ask-bar__choice-title">{choice.kind === 'verb' ? verbText(choice.verb, typed) : choice.summary.title}</span>
                   <span className="ask-bar__choice-meta">{choice.kind === 'verb' ? INTENTS[choice.verb.intent].name
                     : `${choice.summary.running ? 'Working · ' : ''}${conversationWhen(choice.summary.updatedAt)}`}</span>
@@ -524,7 +525,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
             <header className="ask-bar__head">
               <Sparkle size={14} className="ask-bar__mark" aria-hidden="true" />
               <span className="ask-bar__title" title={title}>{title}</span>
-              {busy && <span className="assistant-zoom__status"><LoaderCircle size={12} aria-hidden="true" />Running</span>}
+              {busy && <span className="assistant-zoom__status"><Spinner size={12} />Running</span>}
               <IconButton label="Close the answer" title="Close (Esc)" onClick={() => putAway(true)}><X size={14} aria-hidden="true" /></IconButton>
             </header>
             <div ref={scroller} className="ask-bar__scroll">

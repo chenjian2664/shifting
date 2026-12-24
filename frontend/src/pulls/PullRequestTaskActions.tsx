@@ -13,7 +13,8 @@
  */
 import { useAgentAvailability } from '../agents/availability';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CodeXml, Eye, LoaderCircle, RefreshCw } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { CodeXml, Eye, RefreshCw } from 'lucide-react';
 import type { PageTarget } from '../workListOpening';
 import { errorMessage } from '../errorMessage';
 import { say } from '../said';
@@ -101,7 +102,7 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
     : workspaceId === undefined ? 'Add a workspace for this repository to use agent tasks' : null;
   const kinds = (['development', 'review'] as const).filter(kind => kind === 'development' ? availability.development && !existingTask : availability.review && review === null);
   const icon = (kind: 'development' | 'review') => busy === kind
-    ? <span className="sh-spinner is-spinning"><LoaderCircle className="pr-task-spinner" size={16} aria-hidden="true" /></span>
+    ? <Spinner size={16} />
     : kind === 'development' ? <CodeXml aria-hidden="true" /> : <Eye aria-hidden="true" />;
   return {
     choices: !accepting || loading ? [] : kinds.map(kind => ({ id: kind, label: kind === 'development' ? 'Start development' : 'Start a review', icon: icon(kind),

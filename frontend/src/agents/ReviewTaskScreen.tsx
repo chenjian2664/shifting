@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { Pin, PinOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import PullsScreen from '../pulls/PullsScreen';
@@ -71,7 +71,7 @@ export default function ReviewTaskScreen({ workspaceId, reviewId, onBack, header
   if (review === null || pin === null) return <section className="agt-screen" aria-label="Review task">
     <TaskHeader title="WorkBench" onBack={onBack} actions={headerAction} />
     <div className="agr-workspace-status" role={error === null ? 'status' : 'alert'}>
-      {error === null && <span className="agr-spinner" aria-hidden="true" />}
+      {error === null && <Spinner />}
       <span>{error ?? 'Loading review task…'}</span>
       {error !== null && <Button variant="outline" size="sm" type="button" className="agt-action" onClick={() => setRetry(value => value + 1)}>Retry</Button>}
     </div>

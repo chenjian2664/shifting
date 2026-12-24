@@ -1024,8 +1024,6 @@ describe('agent task detail', () => {
   it('turns off transcript motion when reduced motion is requested', () => {
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
     expect(css).toContain('.agt-icon.is-outcome > svg');
-    expect(readFileSync(resolve(process.cwd(), 'src/css/base.css'), 'utf8'))
-      .toMatch(/@media \(prefers-reduced-motion: reduce\)[^]*?\.sh-spinner\.is-spinning[^]*?animation: none/);
   });
 
   it('fills one button, Send in the line while idle and Steer beside Stop under it while a turn runs', () => {
@@ -1231,7 +1229,7 @@ describe('agent task detail', () => {
     expect(markup).not.toContain('agt-compose');
     expect(markup).not.toContain('Retry last message');
     expect(markup).toContain('Shutdown blocked');
-    expect(markup).not.toContain('agt-spin');
+    expect(markup).not.toContain('slate-spinner');
     expect(markup).not.toContain('agt-state__dot');
   });
 
@@ -1261,7 +1259,7 @@ describe('agent task detail', () => {
     expect(blocked).toContain('Could not verify shutdown');
     expect(blocked).toContain('Stop automation…');
     expect(blocked).not.toContain('agt-compose');
-    expect(blocked).not.toContain('agt-spin');
+    expect(blocked).not.toContain('slate-spinner');
     expect(blocked).not.toContain('Retry last message');
 
     const released = body(preserved);
@@ -1355,7 +1353,7 @@ describe('agent task detail', () => {
     const running = header(events.slice(0, 2));
     expect(running).toContain('Working for');
     expect(running).toContain('is-working');
-    expect(running).not.toContain('sh-spinner');
+    expect(running).not.toContain('slate-spinner');
     const waiting = header(events.slice(0, -1));
     expect(waiting).toContain('Waiting on you');
     expect(waiting).not.toContain('is-working');

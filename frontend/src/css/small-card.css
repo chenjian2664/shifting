@@ -14,7 +14,7 @@
 
 /* Who it is from and since when; what became of it; or where else it is asked. */
 .small-card__line { display: flex; min-width: 0; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
-.small-card__line > span:not(.small-card__end, .slate-spin) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.small-card__line > span:not(.small-card__end, .slate-spinner) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .small-card__line svg { width: 16px; height: 16px; flex: none; }
 .small-card__line > .small-card__end { flex: none; margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; }
 .small-card__who, .small-card__beside { color: var(--foreground); }

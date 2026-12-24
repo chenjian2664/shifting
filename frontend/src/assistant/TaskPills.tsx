@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, LoaderCircle, TriangleAlert, X } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleHelp, TriangleAlert, X } from 'lucide-react';
 import AssistantNotes from '../agents/AssistantNotes';
 import type { RunningTask } from '../agents/runningTaskModel';
 import { taskTarget, useRunningTasks } from '../agents/RunningTasks';
@@ -52,7 +53,7 @@ const STATE_WORDS: Record<PillState, string> = { working: 'Working', waiting: 'W
 
 function StateIcon({ state, size = 14 }: { state: PillState; size?: number }) {
   switch (state) {
-    case 'working': return <LoaderCircle size={size} className="is-spinning" aria-hidden="true" />;
+    case 'working': return <Spinner size={size} />;
     case 'waiting': return <CircleHelp size={size} aria-hidden="true" />;
     case 'done': return <Check size={size} aria-hidden="true" />;
     case 'failed': return <TriangleAlert size={size} aria-hidden="true" />;

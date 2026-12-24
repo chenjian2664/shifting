@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useState } from 'react';
-import { ChevronDown, LoaderCircle } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { jiraIssueLocation, type JiraField, type JiraIssue } from '../contracts';
 import { useJiraHost } from './host';
 import { JiraStatusMark, MenuItem, Popover, StatusPill } from './parts';
@@ -47,7 +47,7 @@ export function JiraStatusButton({ issue: listed, disabled = false, boxed = fals
   return <div className={`jira-anchor${boxed ? ' is-boxed' : ''}`}>
     <button type="button" className="jira-status-button" title={`${issue.status.name}: move ${issue.key} in Jira`} aria-label={`Change status, ${issue.status.name}`} aria-haspopup="dialog" aria-expanded={open}
       aria-busy={sending.has(STATUS) || undefined} disabled={disabled} onClick={() => show(!open)}>
-      <JiraStatusMark issue={issue} /><span>{issue.status.name}</span>{sending.has(STATUS) ? <span className="slate-spin"><LoaderCircle size={12} aria-hidden="true" /></span> : <ChevronDown size={12} aria-hidden="true" />}</button>
+      <JiraStatusMark issue={issue} /><span>{issue.status.name}</span>{sending.has(STATUS) ? <Spinner size={12} /> : <ChevronDown size={12} aria-hidden="true" />}</button>
     {open && <Popover label="Change status" className="jira-status-menu" onClose={() => show(false)}>{transition
       ? <form className="jira-transition-form" onSubmit={event => { event.preventDefault(); const payload = transitionPayload(transition.fields, fields); show(false); store.move(at, transition, payload); }}>
         <div className="jira-menu__title">Jira asks before {transition.to.name}</div>

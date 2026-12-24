@@ -458,7 +458,7 @@ async function rerunsChecksAndOpensFromItsTitle(): Promise<void> {
     await settle();
     assert(none.length === 0 && JSON.stringify(reruns) === JSON.stringify([['owner/repo', 70, 'ws1']]), `Rerun checks reruns them without opening: ${JSON.stringify(reruns)}`);
     const runs = element<HTMLElement>('[title="Its checks are rerunning."]', card, 'A Running badge says what runs');
-    assert(runs.querySelector('.assistant-state__spin') !== null && rerun.disabled, 'The Running badge spins while its checks rerun');
+    assert(runs.querySelector('.slate-spinner') !== null && rerun.disabled, 'The Running badge spins while its checks rerun');
   }
   finally { view.dispose(); }
 }
@@ -490,7 +490,7 @@ async function reviewStartsFromItsPick(): Promise<void> {
     await settle();
     assert(JSON.stringify(started) === JSON.stringify([['ws1', 'owner/repo', 34]]) && updated.length === 0, `Re-review starts the review of its pull request: ${JSON.stringify(started)}`);
     const pills = () => [...card().querySelectorAll('.assistant-state')].map(pill => pill.textContent);
-    assert(card().classList.contains('is-working') && pills().includes('Reviewing') && card().querySelector('.assistant-state__spin') !== null
+    assert(card().classList.contains('is-working') && pills().includes('Reviewing') && card().querySelector('.slate-spinner') !== null
       && getComputedStyle(card()).backgroundColor !== plain, `The card works at once: amber and a spinning Reviewing pill: ${card().className}`);
 
     running = [reviewTask('RUNNING')];

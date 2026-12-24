@@ -51,7 +51,7 @@ describe('the agent review on a development task Summary', () => {
   it('shows the running pass and Stop while the reviewer works, with no panel opened for it', () => {
     const review: AgentReviewDto = { ...runningReviewFixture(), number: null };
     const html = section(state(review));
-    expect(html).toMatch(/<span class="sm-tile is-info"><span class="agr-spinner"[^>]*><\/span><\/span><span class="sm-ell">Reviewing<\/span><span class="sm-dim sm-small sm-ell">pass 3 of 3<\/span>/);
+    expect(html).toMatch(/<span class="sm-tile is-info"><span class="slate-spinner".*?<\/svg><\/span><\/span><\/span><span class="sm-ell">Reviewing<\/span><span class="sm-dim sm-small sm-ell">pass 3 of 3<\/span>/);
     expect(html).toContain('Stop</button>');
     expect(html).toContain('1 provisional');
     expect(html).not.toContain('aria-label="Review activity"');

@@ -134,8 +134,6 @@ button.cal-plan__title:hover { text-decoration: underline; }
 .cal-report__li a { font-size: var(--font-size-sm); }
 .cal-person { display: inline-flex; align-items: center; gap: var(--space-1); vertical-align: -3px; }
 .cal-report__li .cal-person { color: var(--cal-text2); }
-.cal-spinner { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; box-sizing: border-box;
-  animation: sh-spin 0.8s linear infinite; }
 @keyframes cal-pulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
 
 /* The frame: a header over the calendars, the view, and the day beside it. */
@@ -528,10 +526,10 @@ button.cal-tl__work { cursor: pointer; }
 .cal-history__row { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; padding: var(--space-2); border: 0; border-radius: var(--radius-md); background: transparent;
   color: var(--foreground); font: inherit; text-align: left; cursor: pointer; }
 .cal-history__row > .cal-cut { flex: 1; }
-.cal-history__row > svg { flex: none; color: var(--cal-text2); }
+.cal-history__row > :is(svg, .slate-spinner) { flex: none; color: var(--cal-text2); }
 .cal-history__row:hover { background: var(--hover); }
 .cal-history__row[aria-current="true"] { background: var(--selection-fill); }
-.cal-quiet[aria-busy="true"] > svg, .cal-history__spin { animation: sh-spin 1s linear infinite; }
+.cal-quiet[aria-busy="true"] > svg { animation: sh-spin 1s linear infinite; }
 .cal-history__note { padding: var(--space-2); font-size: var(--font-size-sm); line-height: 16px; color: var(--cal-text2); }
 .cal-chip { display: inline-flex; flex: none; align-items: center; gap: var(--space-1-5); height: var(--control-height-sm); padding: 0 var(--space-2-5); border: 1px solid var(--cal-border); border-radius: var(--control-radius);
   background: var(--cal-bg); color: var(--foreground); font: var(--control-font); text-align: center; white-space: nowrap; cursor: pointer; }
@@ -548,5 +546,5 @@ button.cal-tl__work { cursor: pointer; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cal-quiet[aria-busy="true"] > svg, .cal-history__spin, .cal-spinner, .cal-report__skel > span:not(.cal-report__writing) { animation: none; }
+  .cal-quiet[aria-busy="true"] > svg, .cal-report__skel > span:not(.cal-report__writing) { animation: none; }
 }

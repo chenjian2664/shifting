@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ExternalLink, LoaderCircle, Plus } from 'lucide-react';
+import { CirclePause, ExternalLink, Plus } from 'lucide-react';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
 import JiraIcon from './JiraIcon';
 import { jiraAccountLabel, jiraSiteDomain, notifyJiraChanged, type JiraConnection, type JiraTokenRequest } from '../contracts';
@@ -147,7 +147,7 @@ function JiraAccountCard({ connection, sites, busy, onChanged, onReconnect, onRe
       </SettingsRow>
       {sites && connection.sites.length > 0 && <div className="jira-account__sites" aria-label={`Sites for ${jiraAccountLabel(connection)}`}>{connection.sites.map(site => <div key={site.id}><strong>{site.name}</strong><span>{jiraSiteDomain(site)}</span></div>)}</div>}
       {pending && <div className="jira-account__pending">
-        <p><LoaderCircle size={14} aria-hidden="true" />{paused ? 'Automatic checking paused. Finish sign-in in your browser, then check its status.' : 'Finish sign-in in your browser. This account will update automatically.'}</p>
+        <p>{paused ? <CirclePause size={14} aria-hidden="true" /> : <Spinner />}{paused ? 'Automatic checking paused. Finish sign-in in your browser, then check its status.' : 'Finish sign-in in your browser. This account will update automatically.'}</p>
         {connection.pairingCode && <div className="jira-account__pairing"><span>Enter this code on the sign-in page</span><strong>{connection.pairingCode}</strong><CopyLinkButton value={connection.pairingCode} label="pairing code" /></div>}
         <div className="jira-account__actions">{connection.authorizationUrl && <Button variant="outline" type="button" className="setw-btn" onClick={() => { void host.openExternal(connection.authorizationUrl ?? '').catch(cause => setPollError(message(cause))); }}>Reopen sign-in <ExternalLink size={14} /></Button>}{paused && <Button variant="outline" type="button" className="setw-btn" disabled={checking || busy} onClick={() => { void check(); }}>Check status</Button>}</div>
       </div>}

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useState } from 'react';
+import { Spinner } from '@shifting/ui/slate';
 import { Bookmark, Globe, History } from 'lucide-react';
 import type { BrowserSpace } from './types';
 import { host } from './webAddress';
@@ -71,7 +72,7 @@ export function PageIcon({ tab }: { tab: { favicon: string | null; url?: string;
         ? <img src={tab.favicon} alt="" referrerPolicy="no-referrer" className={tab.favicon === lightUrl ? 'is-light' : undefined}
           onLoad={() => { const src = tab.favicon; if (src !== null) checkLight(src, () => setLightUrl(src)); }} onError={() => setFailedUrl(tab.favicon)} />
         : tab.url && /^https?:/.test(tab.url) ? <SiteTile url={tab.url} /> : <Globe size={16} />}
-      {tab.loading && <span className="browser-rail__loading" />}
+      {tab.loading && <Spinner className="browser-rail__loading" size={26} />}
     </span>
   );
 }

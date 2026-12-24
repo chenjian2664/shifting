@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { ChevronLeft, ChevronRight, LoaderCircle, X } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import GitLabWorkspaceSetup from './hosting/GitLabWorkspaceSetup';
 import { Segmented } from './settings/primitives';
@@ -134,7 +134,7 @@ export function WatchRepositoryConfirmation({ preview, topology, ready, adding, 
       <div className="modal-preview__actions">
         {adding && (
           <div className="modal__progress" role="status">
-            <span className="sh-spinner is-spinning"><LoaderCircle size={16} className="modal__spinner" aria-hidden="true" /></span>
+            <Spinner size={16} />
             <span>{preview.forkRequired ? `Creating ${fullName(preview.pushRepository)} and saving your workspace…` : 'Saving your workspace…'}</span>
           </div>
         )}
@@ -330,7 +330,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
               <div className="modal__loading" role="status">
                 {selectedRepositoryName && <div className="modal__loading-repo">{selectedRepositoryName}</div>}
                 <div className="modal__progress">
-                  <span className="sh-spinner is-spinning"><LoaderCircle size={16} className="modal__spinner" aria-hidden="true" /></span>
+                  <Spinner size={16} />
                   <span>Checking repository routing…</span>
                 </div>
               </div>

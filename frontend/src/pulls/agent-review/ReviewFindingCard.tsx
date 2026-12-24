@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useReviewDraft } from '../ReviewDrafts';
 import { useProviderName } from '../PullRequestWorkspace';
 import { useRef, useState, type ReactNode } from 'react';
@@ -347,7 +347,7 @@ export default function ReviewFindingCard({
             `Evidence · ${finding.evidence.length} ${finding.evidence.length === 1 ? 'reference' : 'references'}`, <Link2 size={14} aria-hidden="true" />)}
           {finding.memories.length > 0 && toggle(String(finding.memories.length), memoryOpen, () => setMemoryOpen(value => !value),
             `${finding.memories.length} ${finding.memories.length === 1 ? 'rule' : 'rules'} from repository memory`, <Database size={14} aria-hidden="true" />)}
-          {responding && <span className="fc__note" role="status"><span className="agr-spinner" aria-hidden="true" /> Agent responding</span>}
+          {responding && <span className="fc__note" role="status"><Spinner size={12} /> Agent responding</span>}
           {fixSent && <span className="fc__note" role="status">Sent to developer</span>}
           {copied && <span className="fc__note" role="status">Copied</span>}
           <span className="sm-gap" />

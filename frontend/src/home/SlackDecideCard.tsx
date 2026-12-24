@@ -13,8 +13,8 @@
  */
 import { plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button, Composer, Message, MessageList, MessageMore, SyncStatus } from '@shifting/ui/slate';
-import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen, Hash, LoaderCircle, Lock, MessageSquare, Reply, Send, Sparkle, Users } from 'lucide-react';
+import { Button, Composer, Message, MessageList, MessageMore, Spinner, SyncStatus } from '@shifting/ui/slate';
+import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen, Hash, Lock, MessageSquare, Reply, Send, Sparkle, Users } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedDto, SlackTicketDraftDto } from '../types';
 import { errorMessage } from '../errorMessage';
@@ -469,7 +469,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
       <div className="upfront-pick__main">
         {catchUp && (summary !== null && 'text' in summary ? <AiSummary>{summary.text}</AiSummary>
           : <div className="home-summary" role="status">
-            <span className="home-summary__label">{summary === null ? <span className="slate-spin"><LoaderCircle size={14} aria-hidden="true" /></span> : <Sparkle size={14} aria-hidden="true" />}
+            <span className="home-summary__label">{summary === null ? <Spinner /> : <Sparkle size={14} aria-hidden="true" />}
               {summary === null ? 'Summarizing' : 'No summary'}</span>
             {summary !== null && <p className="slack-cap">{summary.failed}</p>}
           </div>)}
@@ -481,13 +481,13 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
             answerActions={<>
               <Button variant="outline" size="sm" type="button" className="upfront-button" disabled={drafting} title="Drafts your reply from the answer; Send posts it"
                 onClick={() => void replyFromAnswer()}>
-                {drafting ? <span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span> : <Reply size={14} aria-hidden="true" />}
+                {drafting ? <Spinner /> : <Reply size={14} aria-hidden="true" />}
                 {drafting ? 'Drafting' : 'Use as reply'}
               </Button>
               {handoff?.ticket == null && ticketDraft === null && (
                 <Button variant="ghost" size="sm" type="button" className="upfront-button" disabled={draftingTicket} title="Drafts a ticket from the answer; Create makes it"
                   onClick={() => void draftTicket()}>
-                  {draftingTicket ? <span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span> : <SourceIcon source="jira" size={14} />}
+                  {draftingTicket ? <Spinner /> : <SourceIcon source="jira" size={14} />}
                   {draftingTicket ? 'Drafting' : 'Draft Jira ticket'}
                 </Button>
               )}
@@ -559,7 +559,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
           {!assistant && <Button variant="ghost" size="sm" type="button" className="upfront-button slack-polish-button" disabled={polishing !== null}
             title={words === '' ? 'Drafts a reply from the thread for you to change; Send posts it'
               : 'Better words for your reply; the last line can say how, such as “more formal”'} onClick={() => void polishNow()}>
-            {polishing !== null ? <span className="slate-spin"><LoaderCircle size={14} aria-hidden="true" /></span> : <Sparkle size={14} aria-hidden="true" />}
+            {polishing !== null ? <Spinner /> : <Sparkle size={14} aria-hidden="true" />}
             {polishing !== null ? polishing.blank ? 'Drafting' : 'Polishing' : words === '' ? 'Draft reply' : 'Polish'}
           </Button>}
           {polishing?.ask != null && <span className="slack-cap">{polishing.ask}</span>}

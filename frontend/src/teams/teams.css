@@ -17,9 +17,6 @@
   color: var(--foreground); font: inherit; font-size: var(--ui-font-size); white-space: nowrap; cursor: pointer; }
 .cir-link:hover { background: var(--hover); }
 
-.cir-spinner { flex: none; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--border); border-top-color: color-mix(in oklab, var(--info) 40%, transparent); border-radius: 50%;
-  animation: sh-spin 0.8s linear infinite; }
-
 /* A circle's avatar: a plain block of a palette color, as a rounded square or a circle. */
 .cir-avatar { flex: none; display: inline-block; width: 24px; height: 24px; border-radius: var(--radius-sm); }
 .cir-avatar.is-dot { width: 10px; height: 10px; border-radius: var(--radius-sm); }
@@ -378,7 +375,7 @@
 @keyframes cir-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .cir-spinner, .cir-skeleton__row, .cir-popover, .cir-person { animation: none; }
+  .cir-skeleton__row, .cir-popover, .cir-person { animation: none; }
 }
 /* The panel is already a raised surface: its lists divide with a hairline instead of a second box. */
 .cir-person .item-list { border-width: 1px 0 0; border-radius: 0; }

@@ -143,7 +143,7 @@ export async function run() {
   createRoot(picks).render(<Picker />);
   await settle();
   button('MCP servers, 1 selected', picks).click();
-  await until(() => picks.querySelector('.agt-mcp-state .is-spin') === null && picks.querySelector('.agt-mcp-pick') !== null, 'The picker asks the task\'s account');
+  await until(() => picks.querySelector('.agt-mcp-state .slate-spinner') === null && picks.querySelector('.agt-mcp-pick') !== null, 'The picker asks the task\'s account');
   const picker = element('[aria-label="MCP servers for this task"]', picks);
   assert(scope === workspace.id, 'The picker asks for the current repository');
   assert(picker.textContent?.includes('Codex') && picker.textContent.includes('12 tools'), 'The picker names the account and its tools');

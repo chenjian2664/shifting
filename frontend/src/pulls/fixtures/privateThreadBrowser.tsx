@@ -165,7 +165,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const middle = (node: Element) => { const { top, height } = node.getBoundingClientRect(); return Math.round(top + height / 2); };
       const waiting = host.querySelector<HTMLElement>('.agr-composer .agt-compose__row .agr-composer__waiting');
       const reply = button(host, 'Reply');
-      assert(waiting !== null && waiting.textContent === '' && waiting.querySelector('.pr-task-spinner') !== null
+      assert(waiting !== null && waiting.textContent === '' && waiting.querySelector('.slate-spinner') !== null
         && waiting.getAttribute('aria-label') === 'Wait for the agent’s answer', 'Waiting must use an accessible running icon in the action row');
       assert(host.querySelector('.agr-composer .pull-diff-review__status') === null
         && middle(waiting) === middle(reply),

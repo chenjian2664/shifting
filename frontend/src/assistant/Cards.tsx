@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, TimelineItem, WorkLineage } from '@shifting/ui/slate';
+import { Button, Spinner, TimelineItem, WorkLineage } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, LoaderCircle, MessageCircle,
+  Activity, AlarmClock, ArrowDown, ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, Circle, CircleArrowUp, CircleCheck, CircleDot, CirclePause, CircleQuestionMark, Clock, Eye, EyeOff, FileDiff, FolderPen, GitCommitHorizontal, GitPullRequest, Globe, ListChecks, ListTodo, MessageCircle,
   MessageCircleQuestion, MessageSquareReply, Search, Send, ShieldAlert, ShieldCheck, ShieldOff, Sparkle, Square, SquareTerminal, Terminal, TriangleAlert, Undo2, Upload, X, XCircle,
   type LucideIcon,
 } from 'lucide-react';
@@ -397,7 +397,7 @@ export function HoldStatus({ label, left, onUndo }: Holding) {
 export function ActingButtons({ acting, children }: { acting?: Acting; children: ReactNode }) {
   return <>
     {acting !== undefined && <span className="card-acting" role="status">
-      <span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span>{acting.label}
+      <Spinner />{acting.label}
       {/* It takes the place of the button that was clicked, so the second click of a double click must not take the answer back. */}
       {acting.left !== null && <button type="button" className="hold-status__undo" title="Take it back before anything happens" onClick={({ detail }) => { if (detail < 2) acting.onUndo(); }}>
         <Undo2 size={14} aria-hidden="true" />Undo {acting.left}s
@@ -431,7 +431,7 @@ export function OfferForm({ className = 'assistant-draft', label, head, children
         {onNotNow && <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} onClick={onNotNow}>Not now</Button>}
         {/* Secondary: a conversation stacks offers, and only one filled action may share a screen. is-primary stays: ⌘↵ finds it. */}
         <Button variant="secondary" size="sm" type="submit" className="assistant-button is-primary" aria-busy={busy} disabled={busy || !ready}>
-          {busy && <span className="sh-spinner is-spinning"><LoaderCircle className="agt-spin" size={12} aria-hidden="true" /></span>}
+          {busy && <Spinner />}
           {busy ? saving : save}
         </Button>
       </div>
@@ -780,7 +780,7 @@ export const settleCard = (receipt: Omit<Receipt, 'at'>): void => settle({ ...re
 /** A card's kind as a badge tinted by it; a spinner leads it while the work runs. */
 export function StatePill({ text, urgent = false, tone = 'warn', spinning = false }: { text: string; urgent?: boolean; tone?: Tone; spinning?: boolean }) {
   return <span className={`assistant-state${urgent ? ' is-danger' : tone === 'warn' ? '' : ` is-${tone}`}`}>
-    {spinning && <span className="assistant-state__spin"><LoaderCircle size={12} aria-hidden="true" /></span>}{text}
+    {spinning && <Spinner size={12} />}{text}
   </span>;
 }
 

@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { CircleCheck, Globe, History, LoaderCircle, MessageCircleQuestion, Search, SquarePen, TriangleAlert } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { CircleCheck, Globe, History, MessageCircleQuestion, Search, SquarePen, TriangleAlert } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import BotFace from '../BotFace';
 import { AttachButton } from '../agents/AddWork';
@@ -108,7 +109,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
       <header className="assistant-page__head">
         <BotFace who="assistant" />
         <h1 className="assistant-page__title" title={title}>{title}</h1>
-        {busy && <span className="assistant-zoom__status"><LoaderCircle size={12} aria-hidden="true" />Running</span>}
+        {busy && <span className="assistant-zoom__status"><Spinner size={12} />Running</span>}
         <span className="assistant-spacer" />
         <a className="assistant-page__link" href={CONVERSATIONS_ROUTE}><History size={14} aria-hidden="true" />All conversations</a>
         <IconButton label="New conversation" title="New conversation (⌘N)" onClick={startNew}><SquarePen size={16} aria-hidden="true" /></IconButton>
@@ -180,7 +181,7 @@ const quotedTitle = (line: string): string => /“(.+)”/.exec(line)?.[1] ?? li
 
 /** Where a started task stands: still listed as running or waiting, or done once it has left that list. */
 function taskState(task: RunningTask | undefined): { kind: 'working' | 'waiting' | 'failed' | 'done'; label: string; icon: ReactNode } {
-  if (task?.status === 'RUNNING') return { kind: 'working', label: 'Working', icon: <LoaderCircle size={14} /> };
+  if (task?.status === 'RUNNING') return { kind: 'working', label: 'Working', icon: <Spinner /> };
   if (task?.status === 'WAITING' || task?.status === 'BLOCKED') return { kind: 'waiting', label: 'Waiting on you', icon: <MessageCircleQuestion size={14} /> };
   if (task?.status === 'FAILED') return { kind: 'failed', label: 'Failed', icon: <TriangleAlert size={14} /> };
   return { kind: 'done', label: 'Done', icon: <CircleCheck size={14} /> };
@@ -234,7 +235,7 @@ function ConversationList() {
               {group.rows.map(each => (
                 <a key={each.id} className="assistant-page__row" href={conversationRoute(each.id)} title={each.title}>
                   <span className="assistant-page__row-icon" aria-hidden="true">
-                    {each.running ? <LoaderCircle size={14} className="is-spinning" /> : each.page != null ? <Globe size={14} /> : <History size={14} />}
+                    {each.running ? <Spinner /> : each.page != null ? <Globe size={14} /> : <History size={14} />}
                   </span>
                   <span className="assistant-page__row-title">{each.title}</span>
                   <span className="assistant-page__row-time">{each.running ? 'Running' : relativeTime(each.updatedAt, { suffix: false })}</span>

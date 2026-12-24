@@ -16,7 +16,7 @@ import { clock, plural } from '@shifting/ui/displayText';
 import type { BotName } from '../BotFace';
 import type { JiraTaskSource } from '../jira/contracts';
 import { JiraIcon } from '@shifting/jira/renderer';
-import { BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,LoaderCircle,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
+import { BookMarked,BookOpen,Check,ChevronsDownUp,CircleAlert,CircleDot,CircleCheck,CircleDashed,CircleEllipsis,CircleX,CornerDownRight,FilePenLine,FolderOpen,GitPullRequest,Globe,Hand,Image,ListChecks,ListEnd,ListPlus,MessageSquare,Pencil,Search,ShieldCheck,ShieldX,Sparkle,SquareTerminal,Trash2,TriangleAlert,Wrench,type LucideIcon } from 'lucide-react';
 import hljs from 'highlight.js/lib/common';
 import React,{ useCallback,useEffect,useId,useLayoutEffect,useMemo,useRef,useState } from 'react';
 import { Chevron } from '../Chevron';
@@ -34,7 +34,7 @@ import StartedWith from './StartedWith';
 import { errorMessage } from '../errorMessage';
 import { useTimeLeft } from '../useNow';
 import { stepTime } from '../home/today';
-import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Textarea, type ContextLogLine } from '@shifting/ui/slate';
+import { Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, Textarea, type ContextLogLine } from '@shifting/ui/slate';
 import { MEMORY_CHANGED } from '../memory/model';
 import type { AgentIssueSourceDto,AgentApprovalDecision,AgentAttachmentDto,AgentPendingApprovalDto,AgentQueuedInputDto,AgentStreamConnectionState,AgentTurnDto,AssistantSuggestionDto,ModelOptionDto,ModelProviderDto } from '../types';
 import { AgentMark } from './AgentMark';
@@ -119,10 +119,6 @@ export function stamp(iso: string, now: number): string {
     && at.getMonth() === today.getMonth() && at.getDate() === today.getDate();
   const day = sameDay ? 'Today' : at.toLocaleDateString([], { month: 'short', day: 'numeric' });
   return `${day} ${clock(iso)}`;
-}
-
-export function Spinner({ warn = false }: { warn?: boolean } = {}): React.JSX.Element {
-  return <span className="sh-spinner is-spinning"><LoaderCircle className={`agt-spin${warn ? ' is-warn' : ''}`} aria-hidden="true" /></span>;
 }
 
 export function Glyph({ icon: Icon, className = '' }: { icon: LucideIcon; className?: string }): React.JSX.Element {
@@ -220,7 +216,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
 /** Activity type is the primary icon; a live/failing state temporarily overrides it. */
 export function ActivityIcon({ member, action }: { member: ActivityMember; action?: CommandAction['kind'] }): React.JSX.Element {
   const state = memberState(member);
-  if (state === 'running') return <span className="agt-icon is-running"><Spinner /></span>;
+  if (state === 'running') return <span className="agt-icon"><Spinner size={16} /></span>;
   if (state === 'failed') return <Glyph icon={CircleX} className="is-failed" />;
   if (member.kind === 'command') return <Glyph icon={ACTION_ICONS[action ?? 'OTHER']} />;
   if (member.kind === 'file') return <Glyph icon={FilePenLine} />;
@@ -486,7 +482,7 @@ export function PlanSteps({ steps, historical = false, repository }: { steps: Pl
         const running = step.state === 'IN_PROGRESS' && !historical;
         return <div className={`agt-plan__step is-${step.state.toLowerCase().replace('_', '-')}`} key={index}>
           {running
-            ? <span className="agt-icon is-running"><Spinner /></span>
+            ? <span className="agt-icon"><Spinner size={16} /></span>
             : <Glyph icon={step.state === 'COMPLETED' ? Check : step.state === 'IN_PROGRESS' ? CircleEllipsis : CircleDashed} className={step.state === 'COMPLETED' ? 'is-ok' : 'is-pending'} />}
           <span className={`agt-plan__text${running ? ' slate-shimmer' : ''}`}>{linkIssueNumbers(step.text, repository)}</span>
         </div>;
@@ -1147,7 +1143,7 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
             {(state in QUEUE_LABELS || state === 'UNKNOWN') && (
               <span className="agt-queue__pill" title={input.pauseReason ?? undefined}>{QUEUE_LABELS[state] ?? 'Waiting'}</span>
             )}
-            {state === 'STARTING' && <Spinner />}
+            {state === 'STARTING' && <Spinner className="agt-muted" />}
             <span className="agt-queue__text" title={input.preview}>
               {input.preview}
               {state === 'UNCERTAIN' && <span className="agt-muted"> — never re-sends by itself</span>}

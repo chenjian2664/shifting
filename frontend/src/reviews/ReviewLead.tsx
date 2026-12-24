@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Bell, BellRing, Check, CircleCheck, Clock, CornerDownRight, Eye, FileCode, FileDiff, GitCommitHorizontal, LoaderCircle, MessageSquareReply, type LucideIcon } from 'lucide-react';
-import { Button, TimelineCommits } from '@shifting/ui/slate';
+import { Bell, BellRing, Check, CircleCheck, Clock, CornerDownRight, Eye, FileCode, FileDiff, GitCommitHorizontal, MessageSquareReply, type LucideIcon } from 'lucide-react';
+import { Button, Spinner, TimelineCommits } from '@shifting/ui/slate';
 import { plural, shortSha } from '@shifting/ui/displayText';
 import { parseUnifiedDiff } from '../diffParse';
 import { PersonName } from '../home/HomeCard';
@@ -109,7 +109,7 @@ function Ready({ reading, failed, page }: { reading: boolean; failed: string | n
         const lines = findingLines(finding);
         if (lines !== null) onNavigate({ path: lines.path, side: lines.side, startLine: lines.startLine, endLine: lines.endLine, findingId: finding.id, token: Date.now() });
       }} />}
-    {busy ? <p className="rv-note" role="status"><LoaderCircle size={14} className="agt-spin" aria-hidden="true" />Your reviewer is still reading this one. You can start without it.</p>
+    {busy ? <p className="rv-note" role="status"><Spinner />Your reviewer is still reading this one. You can start without it.</p>
       : failed !== null ? <p className="rv-note" role="alert">Your reviewer could not start. {failed}</p>
         : state?.status === 'failed' ? <p className="rv-note" role="alert">Your reviewer could not finish. {state.detail}</p>
           : state?.status === 'nofindings' && open.length === 0 && <p className="rv-note"><CircleCheck size={14} aria-hidden="true" />Your reviewer read it and found nothing to comment on.</p>}

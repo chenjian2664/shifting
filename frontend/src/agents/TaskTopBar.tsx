@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { CircleQuestionMark, LoaderCircle, ListChecks, MessagesSquare, Network, Plus, X } from 'lucide-react';
-import { Button, WorkStatus } from '@shifting/ui/slate';
+import { CircleQuestionMark, ListChecks, MessagesSquare, Network, Plus, X } from 'lucide-react';
+import { Button, Spinner, WorkStatus } from '@shifting/ui/slate';
 import { useCallback, useState, type ReactNode } from 'react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { errorMessage } from '../errorMessage';
@@ -34,7 +34,7 @@ export function TaskBar({ title, status, marks, menu = [], star, onClose, action
   actions?: ReactNode;
 }): React.JSX.Element {
   return <header className="task-bar">
-    {status === 'running' ? <span className="task-bar__spin" role="img" aria-label="Working"><LoaderCircle aria-hidden="true" /></span>
+    {status === 'running' ? <Spinner size={16} label="Working" />
       : status === 'needs-you' ? <CircleQuestionMark className="task-bar__asks" role="img" aria-label="Needs you" /> : <ListChecks aria-hidden="true" />}
     {title}
     {marks}

@@ -18,9 +18,10 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent
 import { cn } from 'cn';
 import { DropdownMenu } from 'radix-ui';
 import { ArrowRight, ArrowUpRight, ChevronDown, Circle, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
-  GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Loader, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
+  GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
   Wrench, X, type LucideIcon } from 'lucide-react';
 import { Button } from './button';
+import { Spinner } from './spinner';
 import './activity.css';
 import './work.css';
 
@@ -89,7 +90,7 @@ export function WorkStatus({ status, checks, label, className }: { status?: Work
   if (!status) return <span className={cn('slate-wstatus', className)} aria-hidden="true" />;
   const text = label ?? labelOf(status, checks);
   return <span className={cn('slate-wstatus', className)} data-status={status} role="img" aria-label={text} title={text}>
-    {status === 'running' ? <span className="slate-spin"><Loader /></span> : status === 'waiting' ? <ChecksRing {...checks ?? { passed: 0, total: 0 }} /> : <i />}
+    {status === 'running' ? <Spinner /> : status === 'waiting' ? <ChecksRing {...checks ?? { passed: 0, total: 0 }} /> : <i />}
   </span>;
 }
 

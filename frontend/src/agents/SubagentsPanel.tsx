@@ -12,13 +12,13 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { clock, shortDate } from '@shifting/ui/displayText';
 import { ChevronLeft, CircleCheck, CircleStop, CircleX } from 'lucide-react';
 import { Chevron } from '../Chevron';
 import type { AgentChildSummaryDto } from '../types';
 import { AgentMark } from './AgentMark';
-import { BlockView, Glyph, Spinner, type ApprovalDecider } from './AgentConversation';
+import { BlockView, Glyph, type ApprovalDecider } from './AgentConversation';
 import { renderMarkdown } from './markdown';
 import { activeAgents, agentDisplayName, formatDuration, type AgentNode, type TranscriptTurn } from './transcript';
 
@@ -34,7 +34,7 @@ function AgentRow({ agent, now, onOpen }: { agent: AgentNode; now: number; onOpe
     <button type="button" className="agt-panel__row" onClick={onOpen} title="Open this agent">
       <AgentMark name={agent.label} />
       <span className="agt-panel__name"><span className="agt-panel__label">{agentDisplayName(agent.label)}</span></span>
-      {agent.status === 'running' ? <Spinner /> : <span className="agt-spacer" />}
+      {agent.status === 'running' ? <Spinner className="agt-muted" /> : <span className="agt-spacer" />}
       {agent.status === 'unknown' && <span className="agt-chip">historical activity</span>}
       {agent.status === 'failed' && <span className="agt-chip is-warn">failed</span>}
       {agent.status === 'stopped' && <span className="agt-chip">stopped</span>}
@@ -94,7 +94,7 @@ export default function SubagentsPanel({
           <AgentMark name={label} muted={agent === undefined} />
           <strong className={`agt-panel__label${agent === undefined ? ' is-muted' : ''}`}>{agentDisplayName(label)}</strong>
           {running
-            ? <Spinner />
+            ? <Spinner className="agt-muted" />
             : (
               <span className={`agt-panel__outcome${failed ? ' is-failed' : stopped ? '' : agent === undefined ? ' is-expired' : ' is-done'}`}>
                 {failed ? <CircleX aria-hidden="true" /> : stopped ? <CircleStop aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}

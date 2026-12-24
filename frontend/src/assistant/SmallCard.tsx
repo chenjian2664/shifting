@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { Check, CircleCheck, CircleQuestionMark, Loader, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { Check, CircleCheck, CircleQuestionMark, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { WaitingEdge, beyondAsk, headWords, type DecisionAsk } from '../home/HomeCard';
 import { HoldContext, actingOf, holdOver, useHoldScope, useHolds, type Held, type HoldScope } from '../home/hold';
 import type { AppNotice } from '../notices/contracts';
@@ -112,13 +113,12 @@ export function SmallAsk({ id, icon: Icon, tone, who, action, side, text, needs 
 }) {
   const { acting, failed } = useHoldScope() ?? {};
   const undo = acting?.left != null && <button type="button" className="slate-tl-link small-card__end" title="Take it back before anything happens" onClick={acting.onUndo}>Undo · {acting.left}s</button>;
-  const spinner = <span className="slate-spin"><Loader aria-hidden="true" /></span>;
   if (acting !== undefined && answered !== undefined) {
     return (
       <section className="small-card" data-card={id}>
         <div className="small-card__line"><CircleCheck className="is-good" aria-hidden="true" /><span><span className="small-card__who">You</span> {answered.own ? 'answered in your own words' : 'decided'}</span>{undo}</div>
         <div className="small-card__words"><p>{headWords(text)}</p><p>{answered.answer}</p></div>
-        <div className="small-card__line" role="status">{spinner}<span>{acting.left === null ? `Sending it to ${who}` : `${who} gets your answer in ${acting.left}s`}</span></div>
+        <div className="small-card__line" role="status"><Spinner size={16} /><span>{acting.left === null ? `Sending it to ${who}` : `${who} gets your answer in ${acting.left}s`}</span></div>
       </section>
     );
   }
@@ -136,7 +136,7 @@ export function SmallAsk({ id, icon: Icon, tone, who, action, side, text, needs 
       <div className="small-card__words"><p>{headWords(text)}</p>{why !== '' && <p className="small-card__why">{headWords(why)}</p>}</div>
       {body}
       {failed !== undefined && <p className="small-card__fail" role="alert"><TriangleAlert aria-hidden="true" /><span>{failed}</span></p>}
-      {acting === undefined ? <>{children}{actions}</> : <div className="small-card__line" role="status">{spinner}<span>{acting.label}</span>{undo}</div>}
+      {acting === undefined ? <>{children}{actions}</> : <div className="small-card__line" role="status"><Spinner size={16} /><span>{acting.label}</span>{undo}</div>}
     </section>
   );
 }

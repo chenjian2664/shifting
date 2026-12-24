@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Spinner } from '@shifting/ui/slate';
 import { Check } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ActivityIcon, memberLabel } from '../../agents/AgentConversation';
@@ -135,7 +136,7 @@ export function ReviewActivityPanel({ review, run, now, activity, warnings, chil
     <ol className="agr-run__passes">
       {(newLines ? NEW_LINES_PASSES : PASSES).map(([label, hint], index) => <li key={label} className={`is-${passes[index]}`} aria-current={index === current ? 'step' : undefined}>
         <span className="agr-run__dot">{passes[index] === 'done' ? <Check size={12} aria-hidden="true" />
-          : index === current && running ? <span className="agr-spinner" aria-hidden="true" /> : index + 1}</span>
+          : index === current && running ? <Spinner size={12} /> : index + 1}</span>
         <strong>{label}</strong>
         <span>{index === 0 && current === 0 && !newLines ? `${plural(run.commits.length, 'commit')} · ${plural(run.changedFiles, 'file')}` : hint}</span>
       </li>)}
@@ -155,7 +156,7 @@ export function ReviewActivityPanel({ review, run, now, activity, warnings, chil
         const live = running && index === 0 && member.kind !== 'file' && (member.state === 'STARTED' || member.state === 'PROGRESS');
         const label = memberLabel(member);
         return <li key={member.id} className={live ? 'is-live' : undefined}>
-          {live ? <span className="agr-spinner" aria-hidden="true" /> : <ActivityIcon member={member} />}
+          {live ? <Spinner /> : <ActivityIcon member={member} />}
           <span title={label}>{label}</span>
           <time>{live ? 'now' : since(at, clock)}</time>
         </li>;

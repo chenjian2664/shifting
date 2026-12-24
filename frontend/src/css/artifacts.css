@@ -221,9 +221,6 @@
   color: var(--muted-foreground);
 }
 
-.artifacts-line__icon.is-accent,
-.artifacts-spin.is-accent { color: var(--muted-foreground); }
-
 .artifacts-line__icon.is-warn { color: var(--warning-text); }
 
 .artifacts-line__what {

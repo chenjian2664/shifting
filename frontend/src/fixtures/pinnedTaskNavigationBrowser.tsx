@@ -124,7 +124,8 @@ export async function run(): Promise<{ name: string }[]> {
     focus(false);
     assert(loops().every(state => state === 'paused'), 'Running work holds still while another app is in front');
     const late = element<HTMLElement>('.browser-workspace').appendChild(document.createElement('span'));
-    late.className = 'slate-spin';
+    late.className = 'slate-spinner';
+    late.append(document.createElement('span'));
     assert(loops().includes('running'), 'A spinner that appears behind another app starts to turn');
     await until(() => loops().every(state => state === 'paused'), 'A spinner that appears behind another app is held too');
     late.remove();

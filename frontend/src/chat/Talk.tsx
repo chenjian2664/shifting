@@ -12,10 +12,10 @@
  * limitations under the License.
  */
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ArrowDown, Check, Copy, Download, Ellipsis, Flag, ImagePlus, LoaderCircle, MessagesSquare, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
+import { ArrowDown, Check, Copy, Download, Ellipsis, Flag, ImagePlus, MessagesSquare, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { CHAT_PAGE, MOST_PINS, MOST_TEXT, NEWEST, type ChatConversation, type ChatFile, type ChatMessage, type ChatPin, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { badgeCount, clock, plural } from '@shifting/ui/displayText';
-import { Button, Message, MessageAction, MessageActions, MessageDivider, MessageList, Reaction, Reactions, SystemMessage, ThreadSummary } from '@shifting/ui/slate';
+import { Button, Message, MessageAction, MessageActions, MessageDivider, MessageList, Reaction, Reactions, Spinner, SystemMessage, ThreadSummary } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { AttachButton } from '../agents/AddWork';
 import Avatar from '../Avatar';
@@ -383,7 +383,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
 function Waiting({ files, label, onLeaveOut }: { files: readonly WaitingFile[]; label: string; onLeaveOut: (id: string) => void }) {
   return <div className="agt-drafts" aria-label={label}>
     {files.map(({ id, name, size, ready, url }) => <span key={id} className={`agt-draft${url === undefined ? ' chat-waiting' : ''}`} title={name}>
-      {url !== undefined ? <img src={url} alt={name} /> : <><span className="chat-file__icon">{ready === null ? <LoaderCircle size={16} className="is-spinning" aria-label="Getting it ready" /> : <FileIcon name={name} />}</span>
+      {url !== undefined ? <img src={url} alt={name} /> : <><span className="chat-file__icon">{ready === null ? <Spinner size={16} label="Getting it ready" /> : <FileIcon name={name} />}</span>
         <span className="chat-two"><FileName name={name} /><span className="chat-muted chat-small">{fileSize(size)}</span></span></>}
       <button type="button" className="agt-draft__remove" aria-label={`Leave out ${name}`} title="Leave it out" onClick={() => onLeaveOut(id)}><X aria-hidden="true" /></button>
     </span>)}

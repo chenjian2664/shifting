@@ -15,7 +15,7 @@
   position: absolute;
   inset: -6px;
   background: conic-gradient(color-mix(in oklab, var(--warning) 25%, transparent) 50%, var(--warning) 92%, color-mix(in oklab, var(--warning) 25%, transparent));
-  animation: sh-spin 1.6s linear infinite;
+  animation: sh-spin 1s linear infinite;
 }
 .agt-auto-chip.is-running::after {
   content: "";

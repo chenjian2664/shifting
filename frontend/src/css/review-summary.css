@@ -58,7 +58,6 @@
 .sm-tile.is-warn { background: var(--warning-subtle); color: var(--warning-text); }
 .sm-tile.is-orange { background: var(--warning-subtle); color: var(--warning-text); }
 .sm-tile.is-neutral { background: var(--muted); color: var(--foreground); }
-.sm-tile.is-sm > .agr-spinner { width: 8px; height: 8px; border-width: 1.5px; }
 .sm-muted { color: var(--muted-foreground); }
 .sm-dim { color: var(--muted-foreground); }
 .sm-small { font-size: var(--font-size-sm); }

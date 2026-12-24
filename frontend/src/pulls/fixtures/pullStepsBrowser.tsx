@@ -638,6 +638,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await until(() => types().textContent === 'No types to choose from', `There are none: ${types().textContent}`);
       button('Cancel', ticketForm).click();
     }, {}, { workItemJiraTypes: async () => [] })],
+    ['a step under way turns like every other wait', () => each({ ...none, steps: [step(NEXT, { state: 'STARTED' }), step(SLACK)] }, async ({ host, rows }) => {
+      assert(rows()[0] === 'Start “Limit by plan” | Doing it now' && host.querySelectorAll('.pull-step .slate-spinner').length === 1, `It has the spinner, and no other: ${rows().join(', ')}`);
+    }, { state: 'merged' })],
     ['a closed pull request with nothing planned shows nothing, and long words never widen the panel', async () => {
       const shown = showSteps(none, { state: 'closed' });
       try {

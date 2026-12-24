@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { Fragment, useContext, useState, type ComponentProps, type ReactNode } from 'react';
-import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, FolderPen, Loader, MessageCircleQuestion,
+import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, FolderPen, MessageCircleQuestion,
   MessageSquareText, RotateCcw, Sparkle, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
-import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, TimelineDecision, TimelineItem, type ContextLogLine, type ContextWords } from '@shifting/ui/slate';
+import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, Spinner, TimelineDecision, TimelineItem, type ContextLogLine, type ContextWords } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { TO_AGENT } from '../agents/pasted';
 import RepoAvatar from '../RepoAvatar';
@@ -120,7 +120,7 @@ export function DecisionNowItem({ now, asked, log = [], since }: { now: Decision
         <TimelineDecision question={now.question} answer={answered.answer}
           badge={answered.recommended ? <><Sparkle aria-hidden="true" />Recommended</> : undefined} />
       </TimelineItem>
-      <TimelineItem icon={<span className="slate-spin"><Loader /></span>} tone="running" actor={now.who}
+      <TimelineItem icon={<Spinner size={16} />} tone="running" actor={now.who}
         action={answered.left === null ? 'is working on your answer' : `gets your answer in ${answered.left}s`} />
     </>;
   }

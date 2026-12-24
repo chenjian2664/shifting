@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { Fragment, createContext, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, LoaderCircle, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
 import BotFace from '../BotFace';
 import { errorMessage } from '../errorMessage';
 import { renderMarkdown } from '../agents/markdown';
@@ -52,10 +52,10 @@ function shownItems(items: AssistantItemDto[], notices: AppNotice[]): AssistantI
  * One conversation's words, answers, receipts and reports, wherever it is read: the user's words, the Assistant's replies and cards, what
  * its actions did, and what the tasks it started raised. Links in a reply open where their item's work lives.
  */
-/** Work in progress as Slate draws it: a spinning loader and the running light across its word. */
+/** Work in progress as Slate draws it: a spinner and the running light across its word. */
 export function Working({ label, className = 'assistant-typing' }: { label: string; className?: string }) {
   return <span className={className} role="status">
-    <span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span><span className="slate-shimmer">{label}</span>
+    <Spinner /><span className="slate-shimmer">{label}</span>
   </span>;
 }
 

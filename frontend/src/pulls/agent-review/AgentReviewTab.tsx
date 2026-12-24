@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import {
   ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleHelp, Clock, Eye, GitCommitHorizontal, MessageSquare, PanelLeft, Pause, Pencil, Play, RefreshCw, Search, Square, X,
   type LucideIcon,
@@ -811,7 +811,7 @@ export default function AgentReviewTab({
       ...group.items.map(finding => place(finding)),
     ]),
     ...running && currentRun?.state === 'RUNNING' ? [<div key="working" className="sm-rows"><div className="sm-row" role="status">
-      <Tile tone="info" size="sm"><span className="agr-spinner" aria-hidden="true" /></Tile>
+      <Tile tone="info" size="sm"><Spinner size={12} /></Tile>
       <span className="sm-muted sm-ell sm-gap" style={{ fontSize: 12 }}>{progress?.phase ?? status?.detail ?? 'Reviewing'}</span>
       <span className="sm-skel" style={{ width: 80 }} />
     </div></div>] : [],

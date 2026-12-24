@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { BookOpen, Bot, Check, ChevronRight, FileText, GitPullRequest, Globe, Quote, Sprout, SquareTerminal, ThumbsDown, ThumbsUp, TriangleAlert, User, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -23,7 +23,7 @@ import '../css/repository-context.css';
 import { errorMessage } from '../errorMessage';
 import { RunLine, SpecCheckDrawer, SpecFinding, type SpecCheckActions, type SpecCheckData } from '../repository-context/ContextSpecCheck';
 import type { ContextBuildViewDto, ContextSpecCheckDto } from '../repository-context/contracts';
-import { Icon, Spinner } from '../repository-context/icons';
+import { Icon } from '../repository-context/icons';
 import { activeCheck, checkActive, checkProgress, modelLine, plural, shortDate, shortSha } from '../repository-context/model';
 import { CHECK_STATE, checkSummary, openFindings } from '../repository-context/specChecks';
 import type { AgentRuntimeStopImpactDto, ModelSettingsDto, WorkspaceDto } from '../types';
@@ -282,7 +282,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
               {label}{(counts[id] ?? 0) > 0 && <span className="mem-page-tab__count">{counts[id]}</span>}
               {((id === 'learn' && (run?.kind === 'HARVEST' || run?.kind === 'FOLD') && run.outcome === 'RUNNING') || (id === 'guidelines' && run?.kind === 'GUIDES' && run.outcome === 'RUNNING')
                 || (id === 'specs' && activeCheck(checks) !== null) || (id === 'replays' && replays.some(replayRunning)))
-                && <span aria-label="Running"><Spinner size={12} /></span>}
+                && <Spinner size={12} label="Running" />}
             </button>)}
           </div>
         </div>
@@ -297,7 +297,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
           {tab === 'learn' && <FoldCard page={page} data={data} busy={busy} onFold={fold} onStop={actions.stop}
             onUndo={id => change(() => window.bridge.undoMemoryFold(workspaceId, id), () => say('Undone · the rules are back'))} />}
           {tab === 'specs' && run !== null && run.kind === 'CHECK' && run.outcome === 'RUNNING' && <div className="rcp-status" role="status" aria-live="polite"><div className="rcp-status__row">
-            <span className="rcp-status__icon rcp-tone--blue"><Spinner size={14} /></span>
+            <span className="rcp-status__icon rcp-tone--blue"><Spinner /></span>
             <div className="rcp-status__main">
               <div className="rcp-status__headline">Checking {checks.find(check => check.id === run.checkId)?.directory ?? 'a directory'}</div>
               {activeCheck(checks) !== null && <div className="rcp-status__text">{checkProgress(activeCheck(checks) as ContextSpecCheckDto)}</div>}
@@ -577,7 +577,7 @@ export function LearnCard({ page, data, busy, onLearn, onSearch, onStop, onDelet
     <span className="mem-learn__icon"><GitPullRequest size={16} aria-hidden="true" /></span>
     <div className="mem-learn__main">
       {harvesting && run !== null ? <>
-        <div className="mem-learn__title"><Spinner size={14} />{last?.label ?? 'Learning'}{last !== null && ` · reading ${plural(last.threads, 'maintainer thread')} in ${plural(last.pulls, 'pull request')}`}</div>
+        <div className="mem-learn__title"><Spinner />{last?.label ?? 'Learning'}{last !== null && ` · reading ${plural(last.threads, 'maintainer thread')} in ${plural(last.pulls, 'pull request')}`}</div>
         <RunProgress run={run} busy={busy} onStop={onStop} />
       </> : <>
         <div className="mem-learn__title">Learn from pull requests</div>
@@ -615,7 +615,7 @@ export function FoldCard({ page, data, busy, onFold, onStop, onUndo }: {
     <span className="mem-learn__icon"><BookOpen size={16} aria-hidden="true" /></span>
     <div className="mem-learn__main">
       {folding && run !== null ? <>
-        <div className="mem-learn__title"><Spinner size={14} />Folding learned rules</div>
+        <div className="mem-learn__title"><Spinner />Folding learned rules</div>
         <RunProgress run={run} busy={busy} onStop={onStop} />
       </> : <>
         <div className="mem-learn__title">Fold learned rules</div>
@@ -728,7 +728,7 @@ export function GuidesCard({ page, data, busy, onRead, onStop, onDelete, onOpen 
     return <div className="mem-learn" role="group" aria-label="Read guides">
       <span className="mem-learn__icon"><BookOpen size={16} aria-hidden="true" /></span>
       <div className="mem-learn__main">
-        <div className="mem-learn__title"><Spinner size={14} />Reading {plural(last?.files.length ?? 0, 'guide file')}</div>
+        <div className="mem-learn__title"><Spinner />Reading {plural(last?.files.length ?? 0, 'guide file')}</div>
         <RunProgress run={run} busy={busy} onStop={onStop} />
       </div>
     </div>;

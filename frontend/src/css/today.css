@@ -356,12 +356,6 @@
 .pick-lesson__icon { flex: none; color: var(--warning-text); }
 .pick-lesson__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.pick-spin { animation: sh-spin 1.6s linear infinite; }
-
-@media (prefers-reduced-motion: reduce) {
-  .pick-spin { animation: none; }
-}
-
 .pick-refusal {
   display: flex;
   align-items: flex-start;

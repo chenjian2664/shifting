@@ -16,4 +16,5 @@
    the compositor, but redraws the page for every frame of a turning <svg>. */
 .slate-spinner { display: inline-grid; flex: none; overflow: clip; vertical-align: middle; }
 .slate-spinner > span { display: grid; animation: slate-spin 1s linear infinite; }
+@keyframes slate-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .slate-spinner > span { animation: none; } }

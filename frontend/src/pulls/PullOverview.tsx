@@ -13,9 +13,9 @@
  */
 import BotFace from '../BotFace';
 import { usePullRequestBridge, useHostingPresentation } from './PullRequestWorkspace';
-import { Button, Prose, Timeline as EventRail, TimelineCode, TimelineCommits, TimelineItem as EventItem, TimelineQuote, TimelineRefs, type TimelineTone } from '@shifting/ui/slate';
+import { Button, Prose, Spinner, Timeline as EventRail, TimelineCode, TimelineCommits, TimelineItem as EventItem, TimelineQuote, TimelineRefs, type TimelineTone } from '@shifting/ui/slate';
 import { MessageSquare, Check, CircleCheck, CircleDot, Copy, Ellipsis, Eye, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed,
-  Link, ListTree, LoaderCircle, MessageSquareShare, Milestone, Pencil, Quote, Tag, UserRound, type LucideIcon } from 'lucide-react';
+  Link, ListTree, MessageSquareShare, Milestone, Pencil, Quote, Tag, UserRound, type LucideIcon } from 'lucide-react';
 import { useShareToChat } from '../chat/ShareToChat';
 import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
@@ -730,7 +730,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     </footer>
   ) : drafting ? (
     <footer className="lrc__foot pr-thread-draft" role="status">
-      <span className="sh-spinner is-spinning"><LoaderCircle className="pr-task-spinner" size={14} aria-hidden="true" /></span> Agent is drafting a reply from your private thread…
+      <Spinner /> Agent is drafting a reply from your private thread…
     </footer>
   ) : replying ? (
     <footer className="lrc__foot is-composing">

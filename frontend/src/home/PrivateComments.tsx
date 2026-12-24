@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, FileSearch, Hourglass, Lightbulb, LoaderCircle, Lock, PenLine, SquareTerminal, type LucideIcon } from 'lucide-react';
 import { plural } from '@shifting/ui/displayText';
-import { MorePill } from '@shifting/ui/slate';
+import { MorePill, Spinner } from '@shifting/ui/slate';
 import { followAgentReview } from '../agents/agentConversations';
 import { projectTranscript, type TranscriptTurn } from '../agents/transcript';
 import { zoomReference } from '../githubReference';
@@ -86,7 +86,7 @@ function StepLine({ step, since, now }: { step: ReplyStep; since: number | null;
   const seconds = since === null ? null : Math.max(0, Math.floor((now - since) / 1000));
   return (
     <p className="private-reply" role="status">
-      {step.kind !== 'waiting' && <LoaderCircle size={14} className="card-thread__spin private-reply__spin" aria-hidden="true" />}
+      {step.kind !== 'waiting' && <Spinner className="private-reply__spin" />}
       <Icon size={14} aria-hidden="true" /><span className="private-reply__words">{stepWords(step)}</span>
       {seconds !== null && step.kind !== 'waiting' && <span className="private-reply__time">{seconds}s</span>}
     </p>

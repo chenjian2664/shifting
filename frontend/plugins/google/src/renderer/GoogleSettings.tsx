@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { Ban, Check, ChevronRight, LoaderCircle, Plug, Plus, RefreshCw, TriangleAlert, X, XCircle } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { Ban, Check, ChevronRight, Plug, Plus, RefreshCw, TriangleAlert, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { CONNECTOR_STEPS, type GoogleAccount, type GoogleSignIn } from '../contracts';
 import { useGoogleHost } from './host';
@@ -49,7 +49,7 @@ export default function GoogleSettings() {
     <section className="setw-card">
       <div className="setw-row">
         <span className={`gw-tile${connector.state === 'FAILED' ? ' is-bad' : ''}`}>
-          {connector.state === 'INSTALLING' ? <LoaderCircle className="gw-spin" aria-hidden="true" />
+          {connector.state === 'INSTALLING' ? <Spinner size={16} />
             : connector.state === 'FAILED' ? <XCircle aria-hidden="true" /> : <Plug aria-hidden="true" />}
         </span>
         <div className="setw-row-main">
@@ -100,7 +100,7 @@ export default function GoogleSettings() {
             <div className="setw-row-sub gw-cut">{account.email}</div>
             {account.state === 'BLOCKED' && account.problem && <Refusal words={account.problem} />}
           </div>
-          {waiting ? <><span className="gw-cap"><LoaderCircle className="gw-spin" aria-hidden="true" />Waiting for Google in your browser</span>{cancel}</> : <>
+          {waiting ? <><span className="gw-cap"><Spinner />Waiting for Google in your browser</span>{cancel}</> : <>
             {account.state === 'EXPIRED' && <span className="gw-tag is-warn" title="Google ended this sign-in. Reconnect to read mail and calendars again.">
               <TriangleAlert aria-hidden="true" />Expired</span>}
             {account.state === 'BLOCKED' && <span className="gw-tag is-warn" title="Google refused this account's data by policy."><Ban aria-hidden="true" />Blocked</span>}
@@ -111,7 +111,7 @@ export default function GoogleSettings() {
         </div>;
       })}
       {signingIn && signIn?.profile === null && <div className="setw-row">
-        <span className="gw-tile"><LoaderCircle className="gw-spin" aria-hidden="true" /></span>
+        <span className="gw-tile"><Spinner size={16} /></span>
         <div className="setw-row-main">
           <div>{signIn.state === 'WAITING' ? 'Waiting for Google in your browser' : 'Opening Google sign-in'}</div>
           <div className="setw-row-sub">Pick the account there; this row turns into it.</div>

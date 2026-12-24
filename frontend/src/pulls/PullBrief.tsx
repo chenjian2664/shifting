@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { clock, shortSha, stopwatch } from '@shifting/ui/displayText';
 import {
   Check, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleX, FileText, GitCommitHorizontal, List, ListChecks, Maximize2, MessageSquare, Minimize2, PanelBottom, PanelRight, Plus,
@@ -225,7 +225,7 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
               title={`Version ${page.version}, written from ${shortSha(page.commit)} at ${clock(page.writtenAt)}. Older versions stay.`}>
               v{page.version}{page === newest ? <span className="sm-mono sm-dim">{shortSha(page.commit)}</span> : ' · older'}<ChevronDown size={12} aria-hidden="true" />
             </button>
-            {writing ? <span className="sm-ib" role="status" aria-label={`Writing version ${next}`} title={`Writing v${next} · ${elapsed}`}><span className="agr-spinner" aria-hidden="true" /></span>
+            {writing ? <span className="sm-ib" role="status" aria-label={`Writing version ${next}`} title={`Writing v${next} · ${elapsed}`}><Spinner /></span>
               : behind && headSha !== null && newest !== null ? <>
                 <span className="sm-behind" title={`Written from ${shortSha(newest.commit)}. The ${noun} is now at ${shortSha(headSha)}.`}>
                   <GitCommitHorizontal size={12} aria-hidden="true" />Behind</span>
@@ -241,7 +241,7 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
             {reading ? <Minimize2 size={14} aria-hidden="true" /> : <Maximize2 size={14} aria-hidden="true" />}</button>}
         </>}
         {kind === 'writing' && <>
-          <Tile tone="info"><span className="agr-spinner" aria-hidden="true" /></Tile><span role="status">Writing brief</span>
+          <Tile tone="info"><Spinner size={12} /></Tile><span role="status">Writing brief</span>
           <span className="sm-dim sm-small" style={{ fontVariantNumeric: 'tabular-nums' }}>{elapsed}</span><span className="sm-gap" />{shown && rulesButton}
         </>}
         {kind === 'failed' && <>
@@ -284,7 +284,7 @@ export default function PullBrief({ workspaceId, repo, number, title = null, aut
     </section>}
     {exists && !shown && !stacked && <aside className="sm-rail" aria-label="Brief, collapsed">
       <button type="button" className="sm-ib" aria-label="Show the brief" title="Show the brief" onClick={() => setLayout('split')}><PanelRight size={14} aria-hidden="true" /></button>
-      {writing ? <Tile tone="info" title={`Writing brief · ${elapsed}`}><span className="agr-spinner" aria-hidden="true" /></Tile>
+      {writing ? <Tile tone="info" title={`Writing brief · ${elapsed}`}><Spinner size={12} /></Tile>
         : newest === null ? <Tile tone="bad" title="Couldn’t write the brief"><CircleAlert size={12} aria-hidden="true" /></Tile>
           : verdict === null ? <Tile tone="neutral" title={`Brief v${newest.version}`}><FileText size={12} aria-hidden="true" /></Tile>
             : <Tile tone={verdict === 'GOOD' ? 'ok' : 'bad'} title={`Brief v${newest.version} · ${verdict === 'GOOD' ? 'Good' : 'Not good'}`}>

@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LabelChip, nearestLabelColor } from '@shifting/ui/slate';
+import { LabelChip, nearestLabelColor, Spinner } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
-import { Bell, BellRing, Check, CircleDashed, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, LoaderCircle, MessageCircle, X } from 'lucide-react';
+import { Bell, BellRing, Check, CircleDashed, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, MessageCircle, X } from 'lucide-react';
 import type { PullRow } from './model';
 
 export default function PullRowItem({ row, wide, selected, monitoring = false, onPick, onMonitor }: {
@@ -26,7 +26,7 @@ export default function PullRowItem({ row, wide, selected, monitoring = false, o
 }) {
   const monitorLabel = row.kind === 'merged' ? 'Merged PRs cannot be monitored'
     : monitoring ? 'Saving PR monitoring…' : row.monitored ? 'Stop monitoring PR' : 'Monitor PR';
-  const MonitorIcon = monitoring ? LoaderCircle : row.monitored ? BellRing : Bell;
+  const MonitorIcon = row.monitored ? BellRing : Bell;
   return (
     <div className={`pull-card${wide ? ' pull-card--wide' : ''}`}>
       <button
@@ -47,7 +47,7 @@ export default function PullRowItem({ row, wide, selected, monitoring = false, o
         disabled={monitoring || row.kind === 'merged'}
         onClick={onMonitor}
       >
-        <span className={`sh-spinner${monitoring ? ' is-spinning' : ''}`}><MonitorIcon size={16} aria-hidden="true" /></span>
+        {monitoring ? <Spinner size={16} /> : <MonitorIcon size={16} aria-hidden="true" />}
       </button>
     </div>
   );

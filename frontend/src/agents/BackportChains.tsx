@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { Check, Clock, GitMerge, GitPullRequest, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
 import { Pill, type CardTone } from '@shifting/ui/cards';
@@ -20,7 +20,6 @@ import { LayerCovered } from '../Zoom';
 import type { BackportChainPrDto, BackportChainViewDto, BackportChainRouteDto, GitCommitDto } from '../types';
 import { workspaceAgentTaskRoute, workspaceCherryPickRoute, workspacePullRequestRoute } from '../workspaces/model';
 import SelectRangeDialog from '../commits/SelectRangeDialog';
-import { Spinner } from './AgentConversation';
 import '../css/linked-work.css';
 import { errorMessage } from '../errorMessage';
 import '../css/backport-chains.css';
@@ -54,7 +53,7 @@ type Status = 'waiting' | 'running' | 'stopped' | 'blocked' | 'done';
 const TONE: Record<Status, CardTone> = { waiting: 'neutral', running: 'blue', stopped: 'amber', blocked: 'red', done: 'green' };
 
 function StatusIcon({ status }: { status: Status }) {
-  if (status === 'running') return <Spinner />;
+  if (status === 'running') return <Spinner size={12} />;
   if (status === 'stopped') return <Pause fill="currentColor" stroke="none" aria-hidden="true" />;
   const Icon = { waiting: Clock, blocked: X, done: Check }[status];
   return <Icon aria-hidden="true" />;

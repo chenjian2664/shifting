@@ -961,10 +961,6 @@ summary.agt-starting__line { cursor: pointer; }
   white-space: nowrap;
 }
 
-.agt-spin.is-warn {
-  color: var(--warning-text);
-}
-
 .agt-recovery__actions {
   display: flex;
   flex-wrap: wrap;
@@ -1134,19 +1130,6 @@ summary.agt-starting__line { cursor: pointer; }
   78% { transform: translateX(-1px); }
 }
 
-.agt-spin {
-  width: 14px;
-  height: 14px;
-  flex: none;
-  color: var(--muted-foreground);
-}
-
-.agt-state .agt-spin {
-  width: 1em;
-  height: 1em;
-  color: inherit;
-}
-
 .agt-state.is-waiting {
   color: var(--warning-text);
   background: var(--warning-subtle);
@@ -1176,10 +1159,6 @@ summary.agt-starting__line { cursor: pointer; }
   width: 16px;
   height: 16px;
   transform-origin: center;
-}
-
-.agt-icon.is-running {
-  color: var(--info-text);
 }
 
 .agt-icon.is-ok {
@@ -1488,10 +1467,6 @@ summary.agt-starting__line { cursor: pointer; }
 /* Level with the first line of a step that wraps. */
 .agt-plan__step .agt-icon {
   margin-top: 3px;
-}
-
-.agt-plan__step .sh-spinner.is-spinning {
-  animation-duration: 2s;
 }
 
 .agt-plan__text {

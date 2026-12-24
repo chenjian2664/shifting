@@ -206,15 +206,6 @@
   white-space: nowrap;
 }
 
-.cpt-drift__spin {
-  width: 8px;
-  height: 8px;
-  border: 2px solid color-mix(in oklab, var(--merged) 40%, transparent);
-  border-top-color: var(--merged);
-  border-radius: 50%;
-  animation: sh-spin 0.8s linear infinite;
-}
-
 .cpt-actions {
   position: relative;
   display: flex;

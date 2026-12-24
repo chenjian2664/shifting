@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, CornerDownRight, LoaderCircle, MessagesSquare } from 'lucide-react';
+import { ChevronRight, CornerDownRight, MessagesSquare } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import BotFace, { type BotName } from '../BotFace';
 import { SharedCount } from '../agents/SharedTalk';
 import type { TalkAgent, TalkShareDto } from '../agents/discussions/contracts';
@@ -316,7 +316,7 @@ export function ThreadLine({ id, messages, waiting }: { id: string; messages: Th
   return (
     <button type="button" className="card-thread__fold" title="Show the conversation" onClick={() => ask.enter(id)}>
       {waiting === null ? <MessagesSquare size={14} className="card-thread__icon" aria-hidden="true" />
-        : <LoaderCircle size={14} className="card-thread__icon card-thread__spin" aria-hidden="true" />}
+        : <Spinner />}
       <span className="card-thread__count">{messages.length} {messages.length === 1 ? 'message' : 'messages'}</span>
       <span className="card-thread__last">{waiting !== null ? `${waiting.name} is working on it` : last === undefined ? ''
         : last.mine ? `You: ${askedWords(last.text).words}` : `${(last.from ?? ASSISTANT).name}: ${plainLine(last.text)}`}</span>
@@ -389,7 +389,7 @@ export function CardThread({ messages, waiting, only, label = 'Conversation', us
         );
       })}
       {waiting !== null && <Said who={waiting}>
-        <span className="card-thread__typing"><LoaderCircle size={16} className="card-thread__spin" aria-hidden="true" />Working on it</span>
+        <span className="card-thread__typing"><Spinner size={16} />Working on it</span>
       </Said>}
     </div>
   );

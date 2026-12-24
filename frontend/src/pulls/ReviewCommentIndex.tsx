@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { ChevronDown, ChevronUp, Loader } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from 'react';
 import { ago } from '@shifting/ui/relativeTime';
-import { AgentAvatar, Button } from '@shifting/ui/slate';
+import { AgentAvatar, Button, Spinner } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import Avatar from '../Avatar';
 import '../css/review-comment-index.css';
@@ -60,7 +60,7 @@ const IN_VIEW = 96;
 function Lead({ lead }: { lead: IndexedComment['lead'] }) {
   if ('finding' in lead) return <span className="review-comment-index__finding">{lead.finding}</span>;
   if ('login' in lead && !lead.bot) return <Avatar login={lead.login} avatarUrl={lead.avatarUrl} size={20} />;
-  return <AgentAvatar size={20} providerMark={null} icon={'answering' in lead && lead.answering ? <Loader className="is-turning" /> : undefined} />;
+  return <AgentAvatar size={20} providerMark={null} icon={'answering' in lead && lead.answering ? <Spinner /> : undefined} />;
 }
 
 /** Index the rendered conversations so filtering and nested review panels share the page's actual destinations. */

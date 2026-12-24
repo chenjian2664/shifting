@@ -109,8 +109,9 @@ button.home-plan__step:hover { background: var(--hover); }
 .is-past > .home-plan__node { background: var(--muted); color: var(--foreground); }
 .is-next > .home-plan__node { border: 1px dashed var(--muted-foreground); }
 .is-now > .home-plan__node { border: 1.5px solid var(--foreground); }
+/* A spinner is a ring already. */
+.is-now > .home-plan__node:has(> .slate-spinner) { border-color: transparent; }
 .is-on > .home-plan__node { border: 0; background: var(--foreground); color: var(--background); }
-.home-plan__node.is-spinning > svg { animation: sh-spin 1.6s linear infinite; }
 
 .home-plan__title { padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .home-plan__title:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -132,7 +133,6 @@ button.home-plan__step:hover { background: var(--hover); }
 .aim-parts > li:not(.is-add) > button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .setw-dialog-body .aim-parts input { width: 150px; height: 28px; padding: 0 var(--space-2-5); }
 .aim-parts__note { display: flex; align-items: center; gap: var(--space-1-5); margin: var(--space-3) 0 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
-.aim-spin { animation: sh-spin 1.6s linear infinite; }
 
 /* In a narrow window the plan follows the pick. */
 @container upfront (width < 620px) {
@@ -143,8 +143,4 @@ button.home-plan__step:hover { background: var(--hover); }
   .home-today__note { grid-row: 2; grid-column: 2 / -1; white-space: normal; }
   .home-today__note:empty { display: none; }
   :is(.home-today__free, .home-today__plan) { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :is(.home-plan__node.is-spinning > svg, .aim-spin) { animation: none; }
 }

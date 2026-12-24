@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LoaderCircle } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent } from 'react';
 import { dropFiles } from '../../assistant/MessageFiles';
 import { forgetCached, getCached } from '../../dataCache';
@@ -301,7 +301,7 @@ export default function GuideReader(props: Props) {
   return <div ref={reader} className="pg-reader" tabIndex={-1} onKeyDown={keyboard}>
     {problem !== null && pending?.action !== 'ask' && pending?.action !== 'teach' && <div className="pg-status is-alert" role="alert">{problem}
       <button type="button" className="pg-link" onClick={() => void session.read()}>Refresh</button></div>}
-    {working && !pending && view?.running && <div className="pg-status" role="status"><LoaderCircle className="pg-spin" />The guide is still working on the last step.
+    {working && !pending && view?.running && <div className="pg-status" role="status"><Spinner />The guide is still working on the last step.
       {stop && <button type="button" className="pg-link" onClick={stop}>Stop</button>}</div>}
     <div ref={desk} className="pg-desk">
       <GuideBook pages={leaves} page={page} still={reducedMotion} size={size} single={single} open onTurn={step}

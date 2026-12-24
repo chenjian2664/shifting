@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { ChevronLeft, ChevronRight, LoaderCircle, Sparkle } from 'lucide-react';
+import { Spinner } from '@shifting/ui/slate';
+import { ChevronLeft, ChevronRight, Sparkle } from 'lucide-react';
 import { IconButton } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import MarkdownEditor from '../pulls/MarkdownEditor';
@@ -106,7 +107,7 @@ function useBetterWords({ text, locked, load, onPick }: {
     button: (
       <button type="button" className="agt-compose__chip pr-better-words" aria-expanded={choosing} disabled={locked || working || text.trim() === ''}
         title="Other ways to say it, one of them the way you write here. Nothing is posted." onClick={choosing ? close : ask}>
-        {working ? <LoaderCircle size={14} className="card-thread__spin" aria-hidden="true" /> : <Sparkle size={14} aria-hidden="true" />}
+        {working ? <Spinner /> : <Sparkle size={14} aria-hidden="true" />}
         {choosing ? 'Keep mine' : working ? 'Finding words' : 'Better words'}
       </button>
     ),

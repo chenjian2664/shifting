@@ -12,8 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Bell, BellRing, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, Loader, MessageCircleQuestion, Undo2 } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { ArrowUpRight, Bell, BellRing, Check, ChevronDown, ChevronUp, CircleCheck, CircleDashed, CircleDot, CodeXml, MessageCircleQuestion, Undo2 } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import BotFace from '../BotFace';
 import { WrongDecision } from '../agents/AgentConversation';
@@ -262,7 +262,7 @@ function AnsweringRow({ row, now, onStopped }: { row: AssistantAnsweringDto; now
   return (
     <div role="listitem" className="handled__item">
       <div className="handled__row is-working">
-        <span className="handled__icon">{stopped ? <CircleDashed size={16} role="img" aria-label="Stopped" /> : <span className="slate-spin" role="img" aria-label="In progress"><Loader size={16} aria-hidden="true" /></span>}</span>
+        <span className="handled__icon">{stopped ? <CircleDashed size={16} role="img" aria-label="Stopped" /> : <Spinner size={16} label="In progress" />}</span>
         <span className="handled__title"><button type="button" className="handled__open" title={row.title} onClick={() => openTarget(row.target)}>{row.title}</button> <small>{where(row.key)}</small></span>
         <span className="handled__bell"><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={change}>{stopped ? 'Start again' : 'Stop'}</Button></span>
         <time dateTime={row.at} title={new Date(row.at).toLocaleString()}>{relativeTime(row.at, { now, suffix: false })}</time>

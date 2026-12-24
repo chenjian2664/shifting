@@ -11,12 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { shortDate } from '@shifting/ui/displayText';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
   AlarmClock, ArrowUpRight, Check, ChevronUp, CircleCheck, CircleHelp, Compass, CornerDownRight, Eye, GitMerge, GitPullRequestArrow, Info, Lightbulb,
-  LoaderCircle, MessageSquareReply, Minimize2, Play, RefreshCw, ThumbsDown, TriangleAlert, Undo2, UserRoundCheck, type LucideIcon,
+  MessageSquareReply, Minimize2, Play, RefreshCw, ThumbsDown, TriangleAlert, Undo2, UserRoundCheck, type LucideIcon,
 } from 'lucide-react';
 import { useRunningTasks } from '../agents/RunningTasks';
 import type { RunningTask } from '../agents/runningTaskModel';
@@ -413,7 +413,7 @@ export function PickCard({ item, scope, now, after, label, lesson, read, focused
         <ActionRow
           start={<>
             <Button size="sm" type="button" className="assistant-button is-primary" disabled={starting || rerunning} onClick={step.run} title={step.title}>
-              {starting ? <LoaderCircle size={14} className="pick-spin" aria-hidden="true" /> : <Primary size={14} aria-hidden="true" />}
+              {starting ? <Spinner /> : <Primary size={14} aria-hidden="true" />}
               {step.label}
             </Button>
             {(reviews || reruns) && (

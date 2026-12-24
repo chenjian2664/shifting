@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Spinner } from '@shifting/ui/slate';
 import { PullRequestWorkspaceProvider, readPullRequestViewer, useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
 import type { LucideIcon } from 'lucide-react';
@@ -1204,7 +1204,7 @@ function PullsContent({
           }}
           focusFindingId={null} onNavigateToChanges={navigateToChanges} />
           : <div className="agr-workspace-status" role={reviewError === null ? 'status' : 'alert'}>
-            {reviewError === null && <span className="agr-spinner" aria-hidden="true" />}
+            {reviewError === null && <Spinner />}
             <span>{reviewError ?? 'Loading review conversation…'}</span>
             {reviewError !== null && <Button variant="outline" size="sm" type="button" className="agt-action" onClick={retryReviewContext}>Retry</Button>}
           </div>}

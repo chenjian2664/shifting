@@ -35,9 +35,9 @@
 .review-comment-index__place.is-code { font-family: var(--font-mono); }
 .review-comment-index__rows .pull-comment-list__text { line-height: 20px; }
 .review-comment-index__finding { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; white-space: nowrap; }
+.review-comment-index__rows .slate-spinner svg { width: 12px; height: 12px; }
 .review-comment-index__here { margin-left: auto; color: var(--foreground); }
 @media (prefers-reduced-motion: no-preference) {
   .review-comment-index__list { animation: review-comment-index-in .12s ease-out; }
-  .review-comment-index__list .is-turning { animation: sh-spin 1s linear infinite; }
   @keyframes review-comment-index-in { from { opacity: 0; transform: translateX(-8px) scale(.95); } }
 }

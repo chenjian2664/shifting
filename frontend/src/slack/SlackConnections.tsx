@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { AlertTriangle, Check, LoaderCircle, LogOut } from 'lucide-react';
+import { Button, Spinner } from '@shifting/ui/slate';
+import { AlertTriangle, Check, LogOut } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { McpLaneDto, ModelSettingsDto, SlackAgentDto, SlackWorkspaceDto } from '../types';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -263,7 +263,7 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
               <div className="setw-row">
                 <span className={`slack-tile${row.tile === 'warn' ? ' is-warn' : ''}`}>
                   {row.tile === 'warn' ? <AlertTriangle size={16} aria-hidden="true" />
-                    : row.tile === 'busy' ? <span className="sh-spinner is-spinning"><LoaderCircle size={16} aria-hidden="true" /></span>
+                    : row.tile === 'busy' ? <Spinner size={16} />
                       : workspace.profile?.workspace ? <WorkspaceFace name={workspace.profile.workspace} /> : <SlackMark />}
                 </span>
                 <div className="setw-row-main">
