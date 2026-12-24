@@ -87,11 +87,15 @@ struct ChatFrameTests {
       "posted": .posted(uuid("12"), "https://github.com/example/harbor/pull/482#discussion_r2100000001"), "react": .react(uuid("11"), "👍", on: true), "read": .read(uuid("10"), number: 2),
       "removePerson": .removePerson(uuid("20"), 1005), "rename": .rename(uuid("20"), "Harbor"),
       "report": .report(lee, message: uuid("41"), .insult, note: "Second time this week.", block: true),
-      "send": .send(ChatOutgoing(id: uuid("12"), conversation: uuid("10"), text: "Looks good. Can we ship it in 1.8?", replyTo: uuid("11"))),
+      "send": .send(ChatOutgoing(id: uuid("12"), conversation: uuid("10"), text: "Looks good. Can we ship it in 1.8?", files: [
+        ChatFile(id: uuid("60"), name: "mirror-list.png", size: 184_320, picture: .init(width: 1600, height: 1000)),
+        ChatFile(id: uuid("61"), name: "ci-retry.log", size: 18432, words: .init(start: "10:41:07  sa-1  try 1  503  wait 0.2 s\n10:41:07  sa-1  try 2  503  wait 0.4 s", lines: 214)),
+      ], replyTo: uuid("11"))),
+      "pass": .pass, "listFiles": .listFiles(.init(which: .pictures, place: uuid("22")), page: 0), "dropFile": .dropFile(uuid("62")),
       "settings": .settings(ChatPrivacy(messages: .shared, requests: .anyone, findable: true, receipts: true, cover: true), ChatNotifications(direct: true, mentions: true, groups: false, showText: false)),
       "unblock": .unblock(1005), "unfriend": .unfriend(1003), "unlink": .unlink(uuid("20")),
     ]
-    let said: Set = ["found", "state", "conversation", "messages", "caughtUp", "group", "gone", "linked", "looked", "pins", "searched"]
+    let said: Set = ["found", "state", "conversation", "messages", "caughtUp", "group", "gone", "linked", "looked", "pins", "searched", "listedFiles", "passed"]
     let names = try FileManager.default.contentsOfDirectory(atPath: Self.examples.path).map { $0.replacing(".json", with: "") }
     // The Mac's chat alone says which repositories people share, and shows admins what's reported.
     let onMac: Set = ["repositories", "judge"]
@@ -340,7 +344,7 @@ struct ChatListTests {
     #expect(open.groups[harbor].map(open.topics)?.map(\.id) == [general, release, pull])
     // Muted, only what reaches you counts.
     #expect(held(muted: true).list(.groups, typed: "").first?.unread == 1 && held(muted: true).waiting == 1)
-    #expect([general, release].compactMap { open.conversations[$0] }.map(open.preview) == ["lee-example joined with a link from sam-example", "No messages yet"])
+    #expect([general, release].compactMap { open.conversations[$0] }.map { open.preview($0) } == ["lee-example joined with a link from sam-example", "No messages yet"])
     // Its topics aren't chats with someone, and the people in it can be written to.
     #expect(open.conversation(with: jane.id) == nil && open.person(1009)?.github.login == "max-example")
   }
@@ -497,16 +501,93 @@ struct ChatLinkTests {
   }
 }
 
+struct ChatSharedFilesTests {
+  private func file(_ number: Int, _ name: String = "chart.png") -> ChatFile {
+    ChatFile(id: id(number), name: name, size: 5000, picture: name.hasSuffix(".png") ? .init(width: 800, height: 600) : nil)
+  }
+
+  private func shared(_ number: Int, thread: UUID? = nil, under: Int? = nil, sentAt: Date = Date(timeIntervalSince1970: 1)) -> ChatSharedFile {
+    ChatSharedFile(file: file(number), conversation: talk, message: id(number + 100), number: number, thread: thread, under: under, from: sam, sentAt: Int64(sentAt.timeIntervalSince1970 * 1000))
+  }
+
+  @Test func addsEachPageOnceAndStartsAnewWithTheFirst() {
+    func page(_ page: Int, _ numbers: [Int]) -> ChatFrame {
+      .listedFiles(ChatFileList(which: .pictures, place: talk, page: page, files: numbers.map { shared($0) }, count: 5))
+    }
+    let key = ChatFileList.Key(which: .pictures, place: talk)
+    func held(_ state: ChatState) -> [Int]? {
+      state.files[key]?.files.map(\.number)
+    }
+    // One that came meanwhile moved the rest, so the last of the first page is on the second too.
+    let both = started.after(page(0, [9, 8]), page(1, [8, 7]))
+    #expect(held(both) == [9, 8, 7] && both.files[key]?.page == 1 && both.files[.init(which: .others, place: talk)] == nil)
+    #expect(held(both.after(page(3, [1]))) == [9, 8, 7] && held(both.after(page(0, [10, 9]))) == [10, 9])
+    // Nothing came after them, though the server counts more: a page asked for again and again wouldn't bring it.
+    #expect(ChatState().after(page(0, [5, 4]), page(1, [])).files[key]?.count == 2)
+  }
+
+  @Test func saysWhatFilesAreWhereAMessageHasNoRoomToShowThem() throws {
+    var both = message(61, from: jane, text: "Look at the numbers")
+    both.files = [file(1), file(2, "ci-retry.log")]
+    var alone = message(61, text: "")
+    alone.files = [file(1)]
+    #expect(both.words == "Look at the numbers" && alone.words == "Picture" && ChatRow.row(alone).words == "Picture")
+    let state = started.after(page([both]))
+    let chat = try #require(state.conversations[talk])
+    #expect(state.preview(chat) == "You: Picture and a file" && started.after(page([alone])).conversations[talk].map { state.preview($0) } == "Picture")
+    // On its way it's the chat's last already.
+    var sending = state
+    sending.outbox = [ChatOutgoing(conversation: talk, text: "", files: [file(3), file(4)])]
+    #expect(sending.list(.all, typed: "").first?.preview == "You: 2 pictures")
+    sending.outbox[0].unsent = true
+    #expect(sending.list(.all, typed: "").first?.preview == "You: Picture and a file")
+  }
+
+  @Test func leavesOneFileOutAndTheMessageWithItsLast() {
+    var state = ChatState()
+    state.outbox = [ChatOutgoing(id: id(1), conversation: talk, text: "", files: [file(1), file(2)]), ChatOutgoing(id: id(2), conversation: talk, text: "Words", files: [file(3)])]
+    state.leaveOut(id(1), of: id(1))
+    state.leaveOut(id(3), of: id(2))
+    #expect(state.outbox.map(\.files.count) == [1, 0])
+    state.leaveOut(id(2), of: id(1))
+    #expect(state.outbox.map(\.id) == [id(2)])
+  }
+
+  @Test func asksForAChatsFilesAgainOnlyAsSomeComeOrGo() {
+    var with = message(61)
+    with.files = [file(1)]
+    let one = started.after(page([with]))
+    #expect(started.changesOfFiles(talk) == 0 && one.changesOfFiles(talk) == 61 && one.after(page([message(62)])).changesOfFiles(talk) == 61)
+    #expect(one.after(page([message(61, change: 63, text: "", deleted: true)])).changesOfFiles(talk) == 64)
+  }
+
+  @Test func goesToTheMessageAFileIsIn() {
+    #expect(ChatJump(shared(4)).target(in: talk, under: nil) == .init(id: id(104), number: 4))
+    let inThread = ChatJump(shared(9, thread: id(5), under: 5))
+    #expect(inThread.target(in: talk, under: nil) == .init(id: id(5), number: 5) && inThread.target(in: talk, under: id(5)) == .init(id: id(109), number: 9))
+  }
+
+  @Test func putsFilesUnderWhenTheyCame() throws {
+    // A Thursday.
+    let now = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 15)))
+    let days = [0, 0, 1, 6, 40, 400]
+    let stretches = ChatFileStretch.of(days.enumerated().map { shared($0, sentAt: now.addingTimeInterval(Double(-$1) * 86400)) }, now: now)
+    #expect(stretches.map(\.name) == ["Today", "This week", "Last week", "November", "November 2025"] && stretches.map(\.files.count) == [2, 1, 1, 1, 1])
+  }
+}
+
 @MainActor
 struct ChatsTests {
   private let macID = DeviceIdentity(), phone = DeviceIdentity()
 
   /// Chat over a server the test scripts, turned on as the settings kept it.
-  private func connect(echo: Duration = .seconds(30)) async throws -> (chats: Chats, companion: CompanionServer, servers: Servers) {
+  private func connect(echo: Duration = .seconds(30), files: FileServer? = nil, folder: URL = .temporaryDirectory.appending(path: UUID().uuidString), background: BackgroundTime = BackgroundTime(begin: { _ in .invalid }, end: { _ in }))
+    async throws -> (chats: Chats, companion: CompanionServer, servers: Servers)
+  {
     let defaults = try #require(UserDefaults(suiteName: "chats-\(UUID())"))
     let servers = Servers()
     let companion = CompanionServer(socket: { _, _ in servers.make() })
-    let chats = Chats(server: companion, defaults: defaults, echo: echo)
+    let chats = Chats(server: companion, defaults: defaults, echo: echo, folder: folder, background: background) { files?.way }
     chats.turnOn(who: .anyone)
     let now = Int64(Date.now.timeIntervalSince1970 * 1000)
     let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: macID.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac",
@@ -630,6 +711,143 @@ struct ChatsTests {
     server.deliver(words(id(2), 2, from: jane))
     try await eventually { went }
     #expect(chats.state.outbox.isEmpty)
+  }
+
+  private static let withRoom = state.replacing(#""blocked":[]"#, with: #""blocked":[],"room":{"used":1000,"most":2000000}"#)
+  private static let passed = #"{"type":"chat","frame":{"kind":"passed","token":"pass-1"}}"#
+
+  private func coming(_ name: String, _ words: String) -> ChatComingFile {
+    ChatComingFile(name: name) { ChatPicked(name: name, bytes: Data(words.utf8)) }
+  }
+
+  /// Caught up with a server that takes files.
+  private func ready(_ chats: Chats, _ servers: Servers) async throws -> ScriptedServer {
+    try await eventually { servers.all.count == 1 }
+    try welcome(servers.all[0])
+    [Self.withRoom, Self.opened, Self.caughtUp].forEach(servers.all[0].deliver)
+    try await eventually { chats.state.caughtUp }
+    return servers.all[0]
+  }
+
+  @Test func sendsFilesBeforeTheirMessageAndTakesBackWhatItDrops() async throws {
+    let files = FileServer()
+    let (chats, _, servers) = try await connect(files: files)
+    let socket = try await ready(chats, servers)
+    #expect(chats.room(in: chats.state.conversations[talk], with: nil)?.most == 2_000_000 && chats.room(in: nil, with: lee) == nil)
+    let troubles = await chats.add([coming("ci-retry.log", "try 1\n"), coming("empty.txt", ""), coming("huge.txt", String(repeating: "word ", count: 400_000))], to: "talk")
+    #expect(troubles == [ChatFileTrouble(words: "empty.txt is empty."), ChatFileTrouble(words: "That’s more than the 2.0 MB you have left on this server.", room: true)])
+    #expect(chats.waiting["talk"]?.map(\.ready?.name) == ["ci-retry.log"])
+    #expect(await chats.add((0 ..< 11).map { coming("\($0).txt", "word") }, to: "other") == [.tooMany] && chats.waiting["other"]?.count == 10)
+
+    let mine = ChatOutgoing(id: id(2), conversation: talk, text: "", files: chats.takeWaiting("talk"))
+    chats.send(mine)
+    try await eventually { asked(socket).last == ChatAction.pass.line }
+    socket.deliver(Self.passed)
+    try await eventually { asked(socket).last == ChatAction.send(mine).line }
+    #expect(files[mine.files[0].id]?.bytes == Data("try 1\n".utf8) && chats.waiting["talk"] == nil)
+    socket.deliver(words(id(2), 2, from: jane))
+    try await eventually { chats.state.outbox.isEmpty }
+    #expect(chats.across.isEmpty)
+
+    // No room there: it says so, and once it's dropped the server hears it too.
+    files.change(most: 1)
+    let next = ChatOutgoing(id: id(3), conversation: talk, text: "", files: chats.takeWaiting("other"))
+    chats.send(next)
+    try await eventually { chats.state.outbox.first?.why == .room }
+    #expect(chats.state.outbox.first?.unsent == true && asked(socket).last == ChatAction.send(mine).line)
+    chats.discard(next.id)
+    #expect(chats.state.outbox.isEmpty && asked(socket).last == next.files.last.map { ChatAction.dropFile($0.id).line })
+  }
+
+  /// One that failed on its way isn't on its way any more, and once the server is another one, nothing meant for this one stays here.
+  @Test func leavesNothingBehindOfFilesThatDoNotGo() async throws {
+    let files = FileServer()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let (chats, companion, servers) = try await connect(files: files, folder: folder)
+    let socket = try await ready(chats, servers)
+    // The server starts each, then its disk is full.
+    files.change { $0.flatMap { $0 > 0 ? 507 : nil } }
+    _ = await chats.add([coming("one.log", "try 1\n")], to: "talk")
+    chats.send(ChatOutgoing(id: id(2), conversation: talk, text: "", files: chats.takeWaiting("talk")))
+    try await eventually { asked(socket).last == ChatAction.pass.line }
+    socket.deliver(Self.passed)
+    try await eventually { chats.state.outbox.first?.why == .disk }
+    #expect(chats.across.isEmpty)
+
+    _ = await chats.add([coming("two.log", "try 2\n")], to: "talk")
+    let kept = { (try? FileManager.default.contentsOfDirectory(atPath: folder.path).filter { UUID(uuidString: $0) != nil }) ?? [] }
+    #expect(kept().count == 2)
+    companion.start([:], grants: [], phone: phone, sealing: [])
+    try await eventually { chats.state.outbox.isEmpty && kept().isEmpty }
+    #expect(chats.waiting.isEmpty)
+  }
+
+  /// One that never heard of files drops a device that asks about them.
+  @Test func asksAnOlderServerNothingAboutFiles() async throws {
+    let (chats, _, servers) = try await connect(files: FileServer())
+    try await eventually { servers.all.count == 1 }
+    try welcome(servers.all[0])
+    [Self.state, Self.opened, Self.caughtUp].forEach(servers.all[0].deliver)
+    try await eventually { chats.state.caughtUp }
+    let before = asked(servers.all[0])
+    chats.list(.init(which: .mine))
+    #expect(chats.room(in: chats.state.conversations[talk], with: nil) == nil)
+    #expect(await (try? chats.open(ChatFile(id: id(1), name: "chart.png", size: 1))) == nil && asked(servers.all[0]) == before)
+  }
+
+  @Test func coversPicturesOfPeopleWhoAreNotFriendsUntilAsked() async throws {
+    let (chats, _, servers) = try await connect()
+    _ = try await ready(chats, servers)
+    #expect(chats.coversPictures(of: sam.id) && !chats.coversPictures(of: jane.id))
+    chats.showPictures(of: sam.id)
+    #expect(!chats.coversPictures(of: sam.id) && chats.coversPictures(of: lee.id))
+  }
+
+  /// iOS gives about half a minute after the app is left, and can close it any time after that.
+  @Test func whatHasNotGoneWhenTheAppIsLeftGoesTheNextTime() async throws {
+    let files = FileServer()
+    let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let expire = OSAllocatedUnfairLock<(@MainActor @Sendable () -> Void)?>(initialState: nil)
+    let ended = OSAllocatedUnfairLock(initialState: false)
+    let (chats, companion, servers) = try await connect(files: files, folder: folder, background: BackgroundTime(begin: { expired in
+      expire.withLock { $0 = expired }
+      return .invalid
+    }, end: { _ in ended.withLock { $0 = true } }))
+    let socket = try await ready(chats, servers)
+    // Nothing is on its way, so the connection closes at once.
+    var stopped = 0
+    chats.leave { stopped += 1 }
+    #expect(stopped == 1)
+    chats.comeBack()
+
+    files.change { _ in 0 }
+    _ = await chats.add([coming("ci-retry.log", "try 1\n")], to: "talk")
+    let mine = ChatOutgoing(id: id(2), conversation: talk, text: "Look", files: chats.takeWaiting("talk"))
+    chats.send(mine)
+    try await eventually { asked(socket).last == ChatAction.pass.line }
+    socket.deliver(Self.passed)
+    chats.leave {
+      stopped += 1
+      companion.stop()
+    }
+    try await eventually { expire.withLock { $0 != nil } }
+    #expect(stopped == 1)
+    expire.withLock(\.self)?()
+    try await eventually { ended.withLock(\.self) }
+    #expect(stopped == 2)
+
+    files.change()
+    let (later, _, others) = try await connect(files: files, folder: folder)
+    let next = try await ready(later, others)
+    try await eventually { asked(next).last == ChatAction.pass.line }
+    next.deliver(Self.passed)
+    try await eventually { asked(next).last == ChatAction.send(mine).line }
+    #expect(files[mine.files[0].id]?.bytes == Data("try 1\n".utf8))
+    let kept = folder.appending(path: "unsent.json").path
+    #expect(FileManager.default.fileExists(atPath: kept))
+    next.deliver(words(id(2), 2, from: jane))
+    try await eventually { later.state.outbox.isEmpty }
+    #expect(!FileManager.default.fileExists(atPath: kept))
   }
 
   /// The chat as its screen shows it, kept up with the messages that come.

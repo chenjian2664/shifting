@@ -45,6 +45,8 @@ struct ChatMessageRow: View {
   var lit = false
   /// Goes to the message it answers or pinned.
   var go: (ChatMessage) -> Void = { _ in }
+  /// Shows one of its files.
+  var look: (ChatFile) -> Void = { _ in }
   let hold: () -> Void
 
   /// As wide as the face, which grows with the text.
@@ -96,6 +98,10 @@ struct ChatMessageRow: View {
   private var message: some View {
     let side = mine ? HorizontalAlignment.trailing : .leading
     let sentAt = ChatTime.clock(row.sentAt)
+    let gone = row.message?.deleted == true || hidden != nil
+    let cards = gone ? [] : ChatCards.links(in: row.text)
+    let text = gone ? "" : ChatLink.without(commentsShown(cards), in: row.text)
+    let hasBubble = gone || quoted != nil || !text.isEmpty
     return HStack(alignment: .top, spacing: 12) {
       if mine {
         EmptyView()
@@ -115,7 +121,16 @@ struct ChatMessageRow: View {
               edited
             }
           }
-          bubble
+          if hasBubble || !row.files.isEmpty {
+            VStack(alignment: side, spacing: 6) {
+              if hasBubble {
+                bubble(text, cards, gone: gone)
+              }
+              if !gone {
+                ChatMessageFiles(row: row, mine: mine, first: !hasBubble, look: look, hold: held)
+              }
+            }
+          }
           if row.continued {
             edited
           }
@@ -140,11 +155,7 @@ struct ChatMessageRow: View {
     .padding(.top, row.continued ? 6 : 12)
     .background { Slate.warningSubtle.opacity(0.6).padding(.horizontal, -16).padding(.top, 4).padding(.bottom, -8).opacity(lit ? 1 : 0) }
     .contentShape(Rectangle())
-    .onLongPressGesture(minimumDuration: 0.4) {
-      guard row.message?.deleted == false, hidden == nil else { return }
-      UIImpactFeedbackGenerator(style: .light).impactOccurred()
-      hold()
-    }
+    .onLongPressGesture(minimumDuration: 0.4, perform: held)
     .accessibilityElement(children: .contain)
     .accessibilityActions {
       if hidden == nil {
@@ -153,37 +164,38 @@ struct ChatMessageRow: View {
     }
   }
 
+  private func held() {
+    guard row.message?.deleted == false, hidden == nil else { return }
+    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    hold()
+  }
+
   @ViewBuilder private var edited: some View {
     if row.message?.editedAt != nil, row.message?.deleted == false {
       Text("Edited").slateCaption()
     }
   }
 
-  /// The words with what they answer; none for a message that is only a link whose card shows.
-  @ViewBuilder private var bubble: some View {
-    let gone = row.message?.deleted == true || hidden != nil
-    let cards = gone ? [] : ChatCards.links(in: row.text)
-    let text = gone ? "" : ChatLink.without(commentsShown(cards), in: row.text)
-    if gone || quoted != nil || !text.isEmpty {
-      let shape = UnevenRoundedRectangle(topLeadingRadius: mine ? 14 : 4, bottomLeadingRadius: 14, bottomTrailingRadius: mine ? 4 : 14, topTrailingRadius: 14)
-      WidthFraction(fraction: typeSize.isAccessibilitySize ? 1 : 0.78, edge: mine ? .trailing : .leading) {
-        VStack(alignment: .leading, spacing: 4) {
-          if let hidden {
-            ChatKeptText(why: hidden) { shown = hidden }
-          } else if gone {
-            Text("Message deleted").slateText(.muted).foregroundStyle(Slate.mutedForeground)
-          } else if let quoted {
-            quote(quoted)
-          }
-          if !text.isEmpty {
-            MarkdownView(text: ChatLink.linked(text, named: named) { chats.github.url($0, store: store) }, size: 14, style: .conversation, tags: tags(cards), found: found).foregroundStyle(Slate.foreground)
-          }
+  /// The words with what they answer; none for a message that is only files, or a link whose card shows.
+  private func bubble(_ text: String, _ cards: [ChatLink], gone: Bool) -> some View {
+    let shape = UnevenRoundedRectangle(topLeadingRadius: mine ? 14 : 4, bottomLeadingRadius: 14, bottomTrailingRadius: mine ? 4 : 14, topTrailingRadius: 14)
+    return WidthFraction(fraction: typeSize.isAccessibilitySize ? 1 : 0.78, edge: mine ? .trailing : .leading) {
+      VStack(alignment: .leading, spacing: 4) {
+        if let hidden {
+          ChatKeptText(why: hidden) { shown = hidden }
+        } else if gone {
+          Text("Message deleted").slateText(.muted).foregroundStyle(Slate.mutedForeground)
+        } else if let quoted {
+          quote(quoted)
         }
-        .environment(\.inBubble, true)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(gone ? .clear : mine ? Slate.chatTint : Slate.muted, in: shape)
-        .overlay { shape.strokeBorder(gone ? Slate.border : .clear, lineWidth: 1) }
+        if !text.isEmpty {
+          MarkdownView(text: ChatLink.linked(text, named: named) { chats.github.url($0, store: store) }, size: 14, style: .conversation, tags: tags(cards), found: found).foregroundStyle(Slate.foreground)
+        }
       }
+      .environment(\.inBubble, true)
+      .padding(.horizontal, 12).padding(.vertical, 8)
+      .background(gone ? .clear : mine ? Slate.chatTint : Slate.muted, in: shape)
+      .overlay { shape.strokeBorder(gone ? Slate.border : .clear, lineWidth: 1) }
     }
   }
 
@@ -207,22 +219,28 @@ struct ChatMessageRow: View {
   }
 
   @ViewBuilder private func quote(_ quoted: ChatRow?) -> some View {
+    let picture = quoted.flatMap { quotedKept == nil && !chats.coversPictures(of: $0.from.id) ? $0.files.first { $0.picture != nil } : nil }
     if let message = quoted?.message {
-      Button { go(message) } label: { quote(message.from.login, quotedKept ?? message.words) }.buttonStyle(.plain)
+      Button { go(message) } label: { quote(message.from.login, quotedKept ?? message.words, picture) }.buttonStyle(.plain)
     } else {
-      quote(quoted?.from.login, quoted.map { ChatText.words($0.text) } ?? String(localized: "An earlier message"))
+      quote(quoted?.from.login, quoted?.words ?? String(localized: "An earlier message"), picture)
     }
   }
 
-  private func quote(_ who: String?, _ words: String) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      if let who {
-        Text(who).slateText(.caption).foregroundStyle(Slate.foreground)
+  private func quote(_ who: String?, _ words: String, _ picture: ChatFile?) -> some View {
+    HStack(spacing: 8) {
+      if let picture {
+        ChatPicture(file: picture).frame(width: 40, height: 32).clipShape(RoundedRectangle(cornerRadius: 5))
       }
-      Text(words).lineLimit(1)
+      VStack(alignment: .leading, spacing: 0) {
+        if let who {
+          Text(who).slateText(.caption).foregroundStyle(Slate.foreground)
+        }
+        Text(words).lineLimit(1)
+      }
     }
     .slateText(.caption.weight(.regular)).foregroundStyle(Slate.foreground)
-    .padding(.horizontal, 10).padding(.vertical, 6)
+    .padding(EdgeInsets(top: picture == nil ? 6 : 4, leading: picture == nil ? 10 : 4, bottom: picture == nil ? 6 : 4, trailing: 10))
     .background(Slate.bubbleFill, in: RoundedRectangle(cornerRadius: Slate.controlRadius))
     .accessibilityElement(children: .combine)
   }
@@ -277,15 +295,26 @@ struct ChatMessageRow: View {
   @ViewBuilder private var status: some View {
     if let outgoing = row.outgoing {
       if outgoing.unsent {
-        FlowRow(spacing: 12, lineSpacing: 0) {
-          HStack(spacing: 4) {
-            DesignIcon("circle-alert", size: 14)
-            Text("Not sent")
-          }
+        let why = HStack(spacing: 4) {
+          DesignIcon("circle-alert", size: 14)
+          Text(outgoing.why.map { "\(String(localized: "Not sent.")) \($0.words)" } ?? String(localized: "Not sent"))
+        }
+        let next = HStack(spacing: 12) {
           Button("Try again") { chats.sendAgain(outgoing) }.underline()
           Button("Discard") { chats.discard(outgoing.id) }.underline()
         }
-        .buttonStyle(.plain).slateText(.caption).foregroundStyle(Slate.destructive).frame(minHeight: 28)
+        .frame(minHeight: 28)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 12) {
+            why
+            next
+          }
+          VStack(alignment: .trailing, spacing: 0) {
+            why
+            next
+          }
+        }
+        .buttonStyle(.plain).slateText(.caption).foregroundStyle(Slate.destructive)
       } else {
         HStack(spacing: 4) {
           DesignIcon("clock", size: 14)
@@ -417,10 +446,13 @@ struct ChatMessageSheet: View {
           action(pin.on ? "pin-off" : "pin", pin.on ? String(localized: "Unpin message") : String(localized: "Pin message"), pin.turn)
         }
       }
-      action("copy", String(localized: "Copy text")) {
-        UIPasteboard.general.string = message.text
-        overlays.show(toast: String(localized: "Copied"))
+      if !message.text.isEmpty {
+        action("copy", String(localized: "Copy text")) {
+          UIPasteboard.general.string = message.text
+          overlays.show(toast: String(localized: "Copied"))
+        }
       }
+      files
       if chats.state.canReport(message.from.id, message: message.id), message.from.id != you {
         action("flag", String(localized: "Report message")) { overlays.sheet { ChatReportSheet(person: message.from, message: message) } }
       }
@@ -433,6 +465,17 @@ struct ChatMessageSheet: View {
                          actions: [.init(title: String(localized: "Delete"), destructive: true) { chats.act(.delete(message.id)) }])
         }
       }
+    }
+  }
+
+  /// Its pictures, once you may see them; each other file has a button of its own.
+  @ViewBuilder private var files: some View {
+    let pictures = chats.coversPictures(of: message.from.id) ? [] : (message.files ?? []).filter { $0.picture != nil }
+    if pictures.count == 1, let picture = pictures.first {
+      action("images", String(localized: "Copy picture")) { chats.copy(picture, overlays) }
+    }
+    if !pictures.isEmpty {
+      action("download", pictures.count == 1 ? String(localized: "Save to Photos") : String(localized: "Save all to Photos")) { chats.saveToPhotos(pictures, overlays) }
     }
   }
 

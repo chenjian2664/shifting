@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import AVFoundation
 import ShiftingSync
 import SwiftUI
 
@@ -106,6 +107,9 @@ private struct DirectChat: View {
     if let conversation {
       let id = conversation.id
       actions.append(.init(title: String(localized: "Search this chat"), icon: "search") { shell.push(ChatsRoute.search(id)) })
+      if chats.state.people?.room != nil {
+        actions.append(.init(title: String(localized: "Pictures and files"), icon: "images") { shell.push(ChatsRoute.files(id)) })
+      }
       if !conversation.pins.isEmpty {
         actions.append(.init(title: String(localized: "Pinned messages"), icon: "list") { shell.push(ChatsRoute.pins(id)) })
       }
@@ -206,6 +210,7 @@ struct ChatTalk<Header: View, Instead: View>: View {
   @State private var readTo: Int?
   /// The threads opened here, and the last message there was as each was: what's up to there isn't new any more.
   @State private var opened: [UUID: Int] = [:]
+  @State private var looking: ChatSharedFile?
 
   private var held: ChatThread? {
     under.map { conversation?.threads[$0.id] } ?? conversation?.log
@@ -326,6 +331,7 @@ struct ChatTalk<Header: View, Instead: View>: View {
     }
     .background(Slate.background)
     .toolbar(.hidden, for: .navigationBar)
+    .showsChatFile($looking, over: conversation?.id, thread: under?.id)
     .onAppear { visible = true }
     .onDisappear { visible = false }
     .task {
@@ -347,7 +353,7 @@ struct ChatTalk<Header: View, Instead: View>: View {
     }
     .onChange(of: reading, initial: true) { _, now in
       if let id = conversation?.id {
-        chats.shown = now ? id : chats.shown == id ? nil : chats.shown
+        chats.onScreen = now ? id : chats.onScreen == id ? nil : chats.onScreen
       }
       guard settled else { return }
       if !now {
@@ -510,7 +516,8 @@ struct ChatTalk<Header: View, Instead: View>: View {
                           newReply: replies.map { $0.lastNumber > max(readTo ?? .max, opened[row.id] ?? 0) && $0.people.first?.id != me.id } == true,
                           named: Set(people.map { $0.login.lowercased() }), canAct: conversation?.standing.status == .open,
                           openThread: canThread ? { openThread(row.id) } : nil, found: found?.id == row.id ? found?.query : nil, lit: lit && found?.id == row.id,
-                          go: { message in chats.jump = conversation.map { ChatJump(conversation: $0.id, to: message, in: under) } })
+                          go: { message in chats.jump = conversation.map { ChatJump(conversation: $0.id, to: message, in: under) } },
+                          look: { file in conversation.flatMap { row.shared(file, in: $0.id, under: under?.number) }.map { looking = $0 } })
     {
       guard let message = row.message else { return }
       overlays.sheet {
@@ -611,9 +618,21 @@ private struct ChatComposer: View {
   @State private var typed = ""
   @State private var focus = 0
   @State private var alsoOnGitHub = false
+  @State private var troubles: [ChatFileTrouble] = []
+  @State private var choosing = false
+  @State private var photographing = false
 
   private var key: String {
     under?.id.uuidString ?? (conversation?.topic == nil ? person.map { String($0.id) } : conversation?.id.uuidString) ?? ""
+  }
+
+  /// Nil where no file can go, as when a message is edited.
+  private var room: ChatRoom? {
+    answering?.edits == true ? nil : chats.room(in: conversation, with: person)
+  }
+
+  private var waiting: [ChatWaitingFile] {
+    room == nil ? [] : chats.waiting[key] ?? []
   }
 
   var body: some View {
@@ -623,7 +642,7 @@ private struct ChatComposer: View {
           VStack(alignment: .leading, spacing: 0) {
             Text(answering.edits ? String(localized: "Edit message") : answering.row.from.id == conversation?.me?.id ? String(localized: "Reply to yourself")
               : String(localized: "Reply to \(answering.row.from.login)")).slateText(.caption).foregroundStyle(Slate.foreground)
-            Text(ChatText.words(answering.row.text)).slateCaption().lineLimit(1)
+            Text(answering.row.words).slateCaption().lineLimit(1)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           SlateIconButton(icon: "x", size: 16, label: String(localized: "Cancel")) { self.answering = nil }
@@ -632,14 +651,36 @@ private struct ChatComposer: View {
       }
       suggestions
       if let review {
-        Toggle(isOn: $alsoOnGitHub) { Text("Also reply on GitHub, on \(review.item.repository)#\(String(review.item.number))").slateText(.muted).foregroundStyle(Slate.foreground) }
-          .toggleStyle(SlateToggleStyle()).padding(.horizontal, 24).padding(.top, 8)
-          .accessibilityHint("Posts the same words to this review thread on GitHub, as you")
+        Toggle(isOn: $alsoOnGitHub) {
+          Text(waiting.isEmpty ? String(localized: "Also reply on GitHub, on \(review.item.repository)#\(String(review.item.number))") : Self.withoutFiles(waiting)).slateText(.muted).foregroundStyle(Slate.foreground)
+        }
+        .toggleStyle(SlateToggleStyle()).padding(.horizontal, 24).padding(.top, 8)
+        .accessibilityHint("Posts the same words to this review thread on GitHub, as you")
       }
-      Composer(id: "chats:\(key)", prompt: prompt, draft: $draft, tools: tools, focus: focus, send: send)
+      ForEach(troubles, id: \.words) { trouble in
+        VStack(alignment: .leading, spacing: 0) {
+          Text(trouble.words).slateText(.muted).foregroundStyle(Slate.destructive).fixedSize(horizontal: false, vertical: true)
+          if trouble.room {
+            Button("See what you sent") {
+              troubles = []
+              overlays.sheet { ChatSentSheet() }
+            }
+            .buttonStyle(.plain).slateText(.ui).foregroundStyle(Slate.foreground)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 8)
+      }
+      Composer(id: "chats:\(key)", prompt: prompt, draft: $draft, more: room == nil ? nil : ("Add pictures or files", { openAdding() }),
+               over: waiting.isEmpty ? nil : (AnyView(ChatWaitingFiles(key: key) { troubles = [] }), waiting.allSatisfy { $0.ready != nil }), tools: tools, focus: focus, send: send)
     }
     .background(Slate.background)
     .overlay(alignment: .top) { SlateDivider() }
+    .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { chosen in
+      add(((try? chosen.get()) ?? []).map { file in ChatComingFile(name: file.lastPathComponent) { try ChatPicked(chosen: file) } })
+    }
+    .fullScreenCover(isPresented: $photographing) {
+      ChatCamera { photo in add([ChatComingFile(name: String(localized: "Photo")) { ChatPicked(name: "Photo.jpg", bytes: photo.jpegData(compressionQuality: 0.9) ?? Data()) }]) }.ignoresSafeArea()
+    }
     .onAppear { draft = chats.drafts[key] ?? "" }
     // Whoever wrote the message above can make it link another comment meanwhile.
     .onChange(of: review?.thread) { alsoOnGitHub = false }
@@ -667,6 +708,45 @@ private struct ChatComposer: View {
     [("hash", String(localized: "Link a pull request or issue"), { insert("#") })] + (people.isEmpty ? [] : [("at-sign", String(localized: "Mention someone"), { insert("@") })])
   }
 
+  /// GitHub lets no app add a file to a comment.
+  private static func withoutFiles(_ files: [ChatWaitingFile]) -> String {
+    switch (files.allSatisfy { $0.ready?.picture != nil }, files.count) {
+    case (true, 1): String(localized: "Also reply on GitHub, without the picture")
+    case (true, _): String(localized: "Also reply on GitHub, without the pictures")
+    case (false, 1): String(localized: "Also reply on GitHub, without the file")
+    case (false, _): String(localized: "Also reply on GitHub, without the files")
+    }
+  }
+
+  private func openAdding() {
+    guard waiting.count < ChatLimits.files else {
+      troubles = [.tooMany]
+      return
+    }
+    overlays.sheet {
+      ChatAddSheet(most: ChatLimits.files - waiting.count, camera: {
+        if [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video)) {
+          overlays.show(toast: String(localized: "Allow Shifting to use the camera in Settings first."))
+        } else {
+          photographing = true
+        }
+      }, files: { choosing = true }) { photos in
+        add(photos.map { photo in
+          ChatComingFile(name: String(localized: "Photo")) {
+            guard let picked = try await photo.loadTransferable(type: ChatPicked.self) else { throw CocoaError(.fileReadUnknown) }
+            return picked
+          }
+        })
+      }
+    }
+  }
+
+  private func add(_ files: [ChatComingFile]) {
+    let key = key
+    troubles = []
+    Task { troubles = await chats.add(files, to: key) }
+  }
+
   private func insert(_ mark: String) {
     draft += (draft.isEmpty || draft.last?.isWhitespace == true ? "" : " ") + mark
   }
@@ -692,7 +772,8 @@ private struct ChatComposer: View {
 
   private func send() {
     let text = ChatText.cleaned(draft)
-    guard !text.isEmpty else { return }
+    let files = waiting
+    guard !text.isEmpty || !files.isEmpty, files.allSatisfy({ $0.ready != nil }) else { return }
     // The server counts as Java does.
     guard text.utf16.count <= ChatLimits.text else {
       overlays.show(toast: String(localized: "Too long by \(text.utf16.count - ChatLimits.text) characters"))
@@ -704,8 +785,10 @@ private struct ChatComposer: View {
       }
       return
     }
-    let outgoing = ChatOutgoing(conversation: conversation?.id, person: conversation == nil ? person?.id : nil, text: text, replyTo: answering?.row.id, thread: under?.id)
-    if alsoOnGitHub, let review {
+    let outgoing = ChatOutgoing(conversation: conversation?.id, person: conversation == nil ? person?.id : nil, text: text, files: files.isEmpty ? [] : chats.takeWaiting(key), replyTo: answering?.row.id,
+                                thread: under?.id)
+    troubles = []
+    if alsoOnGitHub, !text.isEmpty, let review {
       chats.send(outgoing) { await chats.replyOnGitHub(outgoing.id) { try await review.reply(text) } }
     } else {
       chats.send(outgoing)

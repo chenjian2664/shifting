@@ -37,6 +37,14 @@ struct ChatSettingsPage: View {
         }
         if let people = state.people {
           Group {
+            if let room = people.room {
+              GroupedSection {
+                Button { overlays.sheet { ChatSentSheet() } } label: {
+                  GroupedRow(title: String(localized: "Pictures and files"), subtitle: String(localized: "You use \(ChatText.size(room.used)) of your \(ChatText.size(room.most))"), chevron: true)
+                }
+                .buttonStyle(.plain)
+              }
+            }
             privacy(people)
             notifications(people)
           }
@@ -84,7 +92,7 @@ struct ChatSettingsPage: View {
       toggle(String(localized: "Find me by GitHub username"), people.privacy.findable) { on in change { $0.privacy.findable = on } }
       toggle(String(localized: "Show when you’ve read a message"), people.privacy.receipts) { on in change { $0.privacy.receipts = on } }
       if let cover = people.privacy.cover {
-        toggle(String(localized: "Cover offensive messages"), note: String(localized: "From people who aren’t friends"), cover) { on in change { $0.privacy.cover = on } }
+        toggle(people.room == nil ? String(localized: "Cover offensive messages") : String(localized: "Cover pictures and offensive messages"), note: String(localized: "From people who aren’t friends"), cover) { on in change { $0.privacy.cover = on } }
       }
       if !people.blocked.isEmpty {
         Button { overlays.sheet { ChatBlockedSheet() } } label: { GroupedRow(title: String(localized: "Blocked"), value: "\(people.blocked.count)", chevron: true) }.buttonStyle(.plain)

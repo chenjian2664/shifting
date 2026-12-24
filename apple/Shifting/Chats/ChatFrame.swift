@@ -21,7 +21,7 @@ enum ChatWho: String, Codable, CaseIterable {
 }
 
 /// Who may message a person, who may ask to be their friend, whether a search finds them, whether others see what they've read, and
-/// whether offensive messages from people who aren't their friends are covered.
+/// whether pictures and offensive messages from people who aren't their friends are covered.
 struct ChatPrivacy: Codable, Equatable {
   var messages: ChatWho
   var requests: ChatWho
@@ -86,6 +86,78 @@ struct ChatPeople: Codable, Equatable {
   var admins: [Int64]?
   var contact: String?
   var reported: [ChatReported]?
+  /// The bytes your files take on the server, and the most they may. A server without it takes no files.
+  var room: ChatRoom?
+}
+
+struct ChatRoom: Codable, Equatable {
+  let used: Int
+  let most: Int
+}
+
+/// A file in a message. One that's a picture has a small one beside it on the server for the chat to show, and one that's words, such as a
+/// log, has the first of them here, and how many lines it has.
+struct ChatFile: Codable, Hashable, Identifiable {
+  struct Picture: Codable, Hashable {
+    let width: Int
+    let height: Int
+  }
+
+  struct Words: Codable, Hashable {
+    let start: String
+    let lines: Int
+  }
+
+  let id: UUID
+  let name: String
+  let size: Int
+  var picture: Picture?
+  var words: Words?
+}
+
+/// A file and the message it's in: for one in a `thread`, the message that thread is of and the number it's `under`. One of yours says whom
+/// or which group it went `to`.
+struct ChatSharedFile: Codable, Equatable, Identifiable {
+  let file: ChatFile
+  let conversation: UUID
+  let message: UUID
+  let number: Int
+  var thread: UUID?
+  var under: Int?
+  let from: GitHubUser
+  let sentAt: Int64
+  var to: String?
+
+  var id: UUID {
+    file.id
+  }
+}
+
+/// The pictures or the other files in a chat or all of a group's topics, the newest first, or all the files you sent, the largest first, up
+/// to its `page`; `count` is how many there are.
+struct ChatFileList: Codable, Equatable {
+  enum Which: String, Codable {
+    case pictures, others, mine
+  }
+
+  struct Key: Hashable {
+    let which: Which
+    var place: UUID?
+  }
+
+  let which: Which
+  var place: UUID?
+  let page: Int
+  var files: [ChatSharedFile]
+  var count: Int
+
+  var key: Key {
+    Key(which: which, place: place)
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case which, place = "in", page, files, count
+  }
 }
 
 /// A message as it stands: its place in the conversation, and the conversation's change that last touched it.
@@ -113,7 +185,9 @@ struct ChatMessage: Codable, Equatable, Identifiable {
   let number: Int
   let change: Int
   let from: GitHubUser
+  /// Empty where files say it all.
   let text: String
+  var files: [ChatFile]?
   /// Its words may be.
   var offensive: Bool?
   var replyTo: UUID?
@@ -268,9 +342,12 @@ enum ChatFrame: Decodable, Equatable {
   case looked(ChatLooked)
   case pins(ChatPins)
   case searched(ChatSearched)
+  case listedFiles(ChatFileList)
+  /// What this iPhone shows the server with each file it sends or gets.
+  case passed(String)
 
   private enum Key: CodingKey {
-    case kind, group
+    case kind, group, token
   }
 
   init(from decoder: any Decoder) throws {
@@ -287,6 +364,8 @@ enum ChatFrame: Decodable, Equatable {
     case "looked": self = try .looked(ChatLooked(from: decoder))
     case "pins": self = try .pins(ChatPins(from: decoder))
     case "searched": self = try .searched(ChatSearched(from: decoder))
+    case "listedFiles": self = try .listedFiles(ChatFileList(from: decoder))
+    case "passed": self = try .passed(values.decode(String.self, forKey: .token))
     case let kind: throw DecodingError.dataCorruptedError(forKey: .kind, in: values, debugDescription: "Chat doesn’t know \(kind)")
     }
   }
@@ -338,6 +417,10 @@ enum ChatAction: Equatable {
   case link(UUID, days: Int, uses: Int?)
   case unlink(UUID)
   case look(String), join(String)
+  case pass
+  case listFiles(ChatFileList.Key, page: Int)
+  /// Takes back a file of yours, and its message where nothing else is in it.
+  case dropFile(UUID)
 
   static func == (one: ChatAction, other: ChatAction) -> Bool {
     one.line == other.line
@@ -374,6 +457,7 @@ enum ChatAction: Equatable {
       ["kind": "report", "message": message?.uuidString, "githubID": message == nil ? person.id : nil, "reason": reason.rawValue, "note": note, "block": block]
     case let .send(message):
       ["kind": "send", "id": message.id.uuidString, "conversation": message.conversation?.uuidString, "githubID": message.person, "text": message.text,
+       "files": message.files.isEmpty ? nil : try? JSONSerialization.jsonObject(with: JSONEncoder().encode(message.files)),
        "replyTo": message.replyTo?.uuidString, "thread": message.thread?.uuidString]
     case let .edit(id, text): ["kind": "edit", "id": id.uuidString, "text": text]
     case let .delete(id): ["kind": "delete", "id": id.uuidString]
@@ -397,6 +481,9 @@ enum ChatAction: Equatable {
     case let .unlink(group): ["kind": "unlink", "group": group.uuidString]
     case let .look(code): ["kind": "look", "code": code]
     case let .join(code): ["kind": "join", "code": code]
+    case .pass: ["kind": "pass"]
+    case let .listFiles(list, page): ["kind": "listFiles", "which": list.which.rawValue, "in": list.place?.uuidString, "page": page]
+    case let .dropFile(id): ["kind": "dropFile", "id": id.uuidString]
     }
   }
 }
@@ -412,6 +499,14 @@ enum ChatLimits {
   /// In one conversation.
   static let pins = 50
   static let search = 100
+  /// In one message.
+  static let files = 10
+  static let file = 20 * 1024 * 1024
+  static let fileName = 255
+  /// Of a picture, in pixels; a longer one goes as any other file.
+  static let side = 100_000
+  /// Of what a file says, in its message.
+  static let start = 1000
   /// Messages in no thread come after every one asked for from here: the highest whole number JSON holds everywhere.
   static let newest = 9_007_199_254_740_991
 }

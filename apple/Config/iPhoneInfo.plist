@@ -46,6 +46,10 @@
 	<string>Connects directly to your paired Mac when you’re on the same Wi-Fi, so taps show their result right away.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Shifting uses the camera for photos you send in a chat.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Shifting saves pictures from a chat to your photos when you ask it to.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Shifting uses the microphone to turn your speech into a draft on this iPhone.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

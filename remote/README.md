@@ -168,12 +168,14 @@ a group, and its link lets others on the server join it. Everyone in a chat sees
 the messages pinned in it; the chats you pin are only yours. **Settings → Chat**
 says who may write to you, what notifies you, and turns chat off.
 
-- **Pictures and files** go into a message with the **+** beside it, by dropping
-  them on the chat, or by pasting: up to 20 MB each, 10 in a message. The server
-  keeps them, not sealed, as long as their message, and each person has 300 MB
-  for all of theirs. **Settings → Chat** shows what you sent and deletes any of
-  it for everyone. Where a picture or video was taken is left out of it before it
-  leaves your Mac. For more or less room, put it in megabytes in `.env` as
+- **Pictures and files** go into a message with the **+** beside it, and on the
+  Mac also by dropping them on the chat or by pasting: up to 20 MB each, 10 in a
+  message. The server keeps them, not sealed, as long as their message, and each
+  person has 300 MB for all of theirs, in 5,000 files at most. **Settings →
+  Chat** shows what you sent and deletes any of it for everyone. Where a picture
+  or video was taken is left out of it before it leaves your Mac or iPhone; one
+  it can't be left out of, such as a camera's raw photo, doesn't go. For more or
+  less room, put it in megabytes in `.env` as
   `SHIFTING_SERVER_MEGABYTES_PER_PERSON`, or 0 for no files at all; then run
   `docker compose up -d` again. The server takes no more once its disk has less
   than 1 GB left.
@@ -183,9 +185,11 @@ says who may write to you, what notifies you, and turns chat off.
   admins, who find it under **Reports** in their Chats on the Mac: a copy of the
   message and of up to 5 before it, their pictures made small, and who reported
   it. They delete the message, suspend whoever wrote it, or dismiss the report.
-  The copy goes once they have decided. After 90 days the rest goes too, or only who reported it while the
-  account is still suspended. Nobody is told that they were reported, and an
-  admin sees no report about themself.
+  The small pictures are made by the sender's app, so a program of someone's own
+  can send a harmless one beside a rude picture: ask whoever reported it if the
+  two don't fit. The copy goes once they have decided. After 90 days the rest
+  goes too, or only who reported it while the account is still suspended. Nobody
+  is told that they were reported, and an admin sees no report about themself.
 - **Suspend** keeps someone off the server on all their devices, until an admin
   lets them back in from the same page. On the server, that's
   `docker compose exec server shifting-server suspend them@example.com`, and

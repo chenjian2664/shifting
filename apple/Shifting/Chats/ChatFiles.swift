@@ -1,0 +1,350 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import Foundation
+
+/// Files to and from the Remote server: over HTTPS, beside chat's connection, and in pieces, so messages go on meanwhile and a lost
+/// line costs one piece. The Mac's `chatFiles.ts` does the same by the same rules.
+actor ChatFiles {
+  /// The server's address for files, and a session held to its key.
+  typealias Way = (address: URL, session: URLSession)
+
+  struct Refused: LocalizedError, Equatable {
+    let status: Int
+    /// Only too much is on its way for this person right now.
+    var soon = false
+
+    var errorDescription: String? {
+      status == 404 ? String(localized: "This file isn’t on the server any more.") : String(localized: "The server can’t do this now.")
+    }
+
+    /// Where its person can do something about it.
+    var why: ChatRefusal? {
+      switch status {
+      case 413: .room
+      case 507: .disk
+      case 429: soon ? nil : .day
+      default: nil
+      }
+    }
+  }
+
+  private static let piece = 256 * 1024
+  /// What a slow line still gets across in the time a server gives one request.
+  private static let least = 16000
+  private static let tries = 6
+  /// The server does 12 things at once for a person, on all their devices together.
+  private static let atOnce = 6
+
+  private let way: @MainActor @Sendable () -> Way?
+  /// Asks the server for a pass, which comes back as a frame; false when it can't now.
+  private let askPass: @MainActor @Sendable () -> Bool
+  private var opening: Task<(way: Way, token: String), any Error>?
+  private var pass: CheckedContinuation<String, any Error>?
+  /// Those of connections that ended. A request on a closed one would bring the app down, so they close once none is running.
+  private var old: [URLSession] = []
+  private var running = 0
+  private var waiting: [CheckedContinuation<Void, Never>] = []
+  /// The small pictures shown last, so a chat opened again shows them at once.
+  private let small = NSCache<NSUUID, NSData>()
+  /// Files that came, each under its own name for the apps they're handed to. Those opened first go once they take more than their room.
+  private let opened: URL
+  private let room: Int
+  private var here: [(id: UUID, size: Int)] = []
+  /// Files to send and their small pictures, which iOS doesn't clear away and which outlast this run of the app.
+  private let going: URL
+  /// Between two tries of the same, doubled each time.
+  private let pause: Duration
+
+  init(opened: URL = .temporaryDirectory.appending(path: "ChatFiles", directoryHint: .isDirectory), room: Int = 400 * 1024 * 1024, going: URL, pause: Duration = .milliseconds(250),
+       way: @escaping @MainActor @Sendable () -> Way?, askPass: @escaping @MainActor @Sendable () -> Bool)
+  {
+    self.opened = opened
+    self.room = room
+    self.going = going
+    self.pause = pause
+    self.way = way
+    self.askPass = askPass
+    small.totalCostLimit = 32 * 1024 * 1024
+    try? FileManager.default.removeItem(at: opened)
+  }
+
+  func passed(_ token: String) {
+    pass?.resume(returning: token)
+    pass = nil
+  }
+
+  /// A new connection may be to another server, which mustn't see this one's pass.
+  func startOver() {
+    pass?.resume(throwing: URLError(.networkConnectionLost))
+    pass = nil
+    opening?.cancel()
+    leaveOpened()
+  }
+
+  private func leaveOpened() {
+    if let opening {
+      Task {
+        if let session = try? await opening.value.way.session {
+          old.append(session)
+          closeOld()
+        }
+      }
+    }
+    opening = nil
+  }
+
+  private func closeOld() {
+    if running == 0 {
+      old.forEach { $0.finishTasksAndInvalidate() }
+      old = []
+    }
+  }
+
+  /// Someone else may turn chat on next.
+  func forget() {
+    startOver()
+    small.removeAllObjects()
+    here = []
+    try? FileManager.default.removeItem(at: opened)
+    try? FileManager.default.removeItem(at: going)
+  }
+
+  /// Keeps what goes to the server until its message is there.
+  func give(_ file: ChatFile, _ bytes: Data, small picture: Data?) throws {
+    try FileManager.default.createDirectory(at: folder(of: file.id), withIntermediateDirectories: true)
+    try bytes.write(to: folder(of: file.id).appending(path: Self.whole), options: .atomic)
+    try picture?.write(to: folder(of: file.id).appending(path: Self.little), options: .atomic)
+  }
+
+  /// The server has these now, or with `gone` nobody wants them any more.
+  func release(_ files: [ChatFile], gone: Bool = false) {
+    for file in files {
+      if !gone {
+        // To show here without asking for them again.
+        given(file.id).map { keep(file.id, $0) }
+        let place = place(of: file)
+        try? FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.moveItem(at: folder(of: file.id).appending(path: Self.whole), to: place)
+        hold(file)
+      }
+      try? FileManager.default.removeItem(at: folder(of: file.id))
+    }
+  }
+
+  /// What was to go when the app last closed and won't any more.
+  func drop(but wanted: Set<UUID>) {
+    for held in (try? FileManager.default.contentsOfDirectory(at: going, includingPropertiesForKeys: nil)) ?? [] where UUID(uuidString: held.lastPathComponent).map(wanted.contains) == false {
+      try? FileManager.default.removeItem(at: held)
+    }
+  }
+
+  private static let whole = "whole"
+  private static let little = "small"
+
+  private func folder(of id: UUID) -> URL {
+    going.appending(path: id.uuidString)
+  }
+
+  private func given(_ id: UUID) -> Data? {
+    try? Data(contentsOf: folder(of: id).appending(path: Self.little))
+  }
+
+  /// Makes room for a file on the server, and says how much of it is there from an earlier try.
+  func start(_ file: ChatFile) async throws -> Int {
+    try await tries { try await self.put(file, at: 0, Data()) }
+  }
+
+  /// Sends a file from where the server has it to, as `start` said, and its small picture; `there` hears how much has got there.
+  func send(_ file: ChatFile, from: Int, there: @MainActor @Sendable (Int) -> Void) async throws {
+    let bytes = try Data(contentsOf: folder(of: file.id).appending(path: Self.whole), options: .alwaysMapped)
+    var piece = Self.piece
+    var at = from
+    var still = 0
+    while at < file.size {
+      await there(at)
+      let next = try await tries {
+        try await self.put(file, at: at, bytes[at ..< min(at + piece, bytes.count)])
+      } again: { error in
+        // A slow line needs more time for a piece than it gets, and a proxy set up before files took smaller ones.
+        let smaller = piece > Self.least
+        piece = max(Self.least, piece / 4)
+        return Self.mayPass(error) || smaller && (error as? Refused)?.why == .room
+      }
+      still = next > at ? 0 : still + 1
+      guard still < Self.tries else { throw Refused(status: 0) }
+      at = next
+    }
+    if let picture = given(file.id) {
+      _ = try await tries { try await self.request("\(file.id.uuidString)/small", put: picture) }
+    }
+    await there(file.size)
+  }
+
+  func smallPicture(_ id: UUID) async throws -> Data {
+    if let held = small.object(forKey: id as NSUUID) as Data? ?? given(id) {
+      return held
+    }
+    let picture = try await tries { try await self.request("\(id.uuidString)/small") }
+    keep(id, picture)
+    return picture
+  }
+
+  /// A whole file, on this iPhone from now on; `there` hears how much has come.
+  func open(_ file: ChatFile, there: @MainActor @Sendable (Int) -> Void = { _ in }) async throws -> URL {
+    let place = place(of: file)
+    if FileManager.default.fileExists(atPath: place.path) {
+      hold(file)
+      return place
+    }
+    let part = opened.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data().write(to: part)
+    defer { try? FileManager.default.removeItem(at: part) }
+    let handle = try FileHandle(forWritingTo: part)
+    defer { try? handle.close() }
+    var at = 0
+    while at < file.size {
+      await there(at)
+      let bytes = try await tries { [at] in try await self.request("\(file.id.uuidString)?at=\(at)") }.prefix(file.size - at)
+      guard !bytes.isEmpty else { throw Refused(status: 0) }
+      try handle.write(contentsOf: bytes)
+      at += bytes.count
+    }
+    if !FileManager.default.fileExists(atPath: place.path) {
+      try FileManager.default.moveItem(at: part, to: place)
+    }
+    hold(file)
+    return place
+  }
+
+  /// This one is the last to go now.
+  private func hold(_ file: ChatFile) {
+    here.removeAll { $0.id == file.id }
+    here.append((file.id, file.size))
+    while here.count > 1, here.reduce(0, { $0 + $1.size }) > room {
+      try? FileManager.default.removeItem(at: opened.appending(path: here.removeFirst().id.uuidString))
+    }
+  }
+
+  /// The name comes from someone else, and mustn't lead anywhere but into this file's own folder.
+  private func place(of file: ChatFile) -> URL {
+    let name = file.name.replacing("/", with: "_")
+    return opened.appending(path: file.id.uuidString).appending(path: [".", ".."].contains(name) ? "file" : name)
+  }
+
+  private func keep(_ id: UUID, _ picture: Data) {
+    small.setObject(picture as NSData, forKey: id as NSUUID, cost: picture.count)
+  }
+
+  /// How much of the file is there now.
+  private func put(_ file: ChatFile, at: Int, _ body: Data) async throws -> Int {
+    let reply = try await request("\(file.id.uuidString)?size=\(file.size)&at=\(at)", put: body)
+    guard let there = Int(String(decoding: reply, as: UTF8.self)), (0 ... file.size).contains(there) else { throw URLError(.cannotParseResponse) }
+    return there
+  }
+
+  /// Anything but the server's clear no may go through next time.
+  private static func mayPass(_ error: any Error) -> Bool {
+    guard let refused = error as? Refused else { return true }
+    return refused.soon || refused.status >= 500 && refused.status != 507
+  }
+
+  /// Tries again after a wait, while `again` says it's worth it.
+  private func tries<T: Sendable>(_ work: () async throws -> T, again: (any Error) -> Bool = mayPass) async throws -> T {
+    var failed = 0
+    while true {
+      do {
+        return try await work()
+      } catch {
+        failed += 1
+        guard !Task.isCancelled, failed < Self.tries, again(error) else { throw error }
+        try await Task.sleep(for: pause * (1 << failed))
+      }
+    }
+  }
+
+  private func request(_ path: String, put body: Data? = nil) async throws -> Data {
+    if running == Self.atOnce {
+      await withCheckedContinuation { waiting.append($0) }
+    } else {
+      running += 1
+    }
+    defer {
+      if waiting.isEmpty {
+        running -= 1
+        closeOld()
+      } else {
+        waiting.removeFirst().resume()
+      }
+    }
+    var again = false
+    while true {
+      let (way, token) = try await opened()
+      guard let url = URL(string: path, relativeTo: way.address) else { throw URLError(.badURL) }
+      var request = URLRequest(url: url, timeoutInterval: 30)
+      request.httpMethod = body == nil ? "GET" : "PUT"
+      request.httpBody = body
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+      let (reply, response) = try await way.session.data(for: request)
+      let said = response as? HTTPURLResponse
+      let status = said?.statusCode ?? 0
+      if status == 200 {
+        return reply
+      }
+      guard status == 401, !again else { throw Refused(status: status, soon: status == 429 && said?.value(forHTTPHeaderField: "Retry-After") != nil) }
+      // A pass lasts an hour, or until the server starts again.
+      if try await opening?.value.token == token {
+        leaveOpened()
+      }
+      again = true
+    }
+  }
+
+  private func opened() async throws -> (way: Way, token: String) {
+    let task = opening ?? Task {
+      let late = Task {
+        try await Task.sleep(for: .seconds(10))
+        pass?.resume(throwing: URLError(.timedOut))
+        pass = nil
+      }
+      defer { late.cancel() }
+      let token = try await withCheckedThrowingContinuation { continuation in
+        // An earlier one may have been called off before it asked, and must not wait for good.
+        pass?.resume(throwing: URLError(.networkConnectionLost))
+        pass = continuation
+        Task {
+          if await !askPass() {
+            startOver()
+          }
+        }
+      }
+      guard let way = await way() else { throw URLError(.notConnectedToInternet) }
+      // Its pass was another connection's.
+      guard !Task.isCancelled else {
+        way.session.invalidateAndCancel()
+        throw URLError(.networkConnectionLost)
+      }
+      return (way, token)
+    }
+    opening = task
+    do {
+      return try await task.value
+    } catch {
+      if opening == task {
+        opening = nil
+      }
+      throw error
+    }
+  }
+}

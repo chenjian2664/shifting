@@ -628,10 +628,12 @@ struct SendButton: View {
   var label: LocalizedStringResource = "Send"
   /// A chat's box, whose button stays, faded, while there are no words.
   var stays = false
+  /// Whether what goes with the words can go now, even without them; nil when nothing does.
+  var others: Bool?
   let action: () -> Void
 
   var body: some View {
-    let empty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let empty = others.map { !$0 } ?? text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     if stays || !empty {
       Group {
         SlateSendButton(label: label, icon: stays ? "send" : "arrow-up", action: action).disabled(empty).padding(6)

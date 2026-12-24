@@ -109,8 +109,10 @@ final class Overlays {
     toast = shown
     toastTask?.cancel()
     if let duration, !Self.toastsStay {
+      // A long one takes longer to read.
+      let shows = max(duration, .seconds(Double(text.count) / 20)) * Self.shownFor
       toastTask = Task { [weak self] in
-        try? await Task.sleep(for: duration * Self.shownFor)
+        try? await Task.sleep(for: shows)
         guard !Task.isCancelled else { return }
         self?.toast = nil
       }
@@ -160,7 +162,7 @@ struct OverlayHost<Content: View>: View {
       if let toast = overlays.toast {
         HStack(spacing: 14) {
           HStack(spacing: 0) {
-            Text(toast.text).lineLimit(1)
+            Text(toast.text).lineLimit(toast.tail == nil && toast.action == nil ? nil : 1).multilineTextAlignment(.center)
             if let tail = toast.tail {
               Text(tail).fixedSize()
             }
@@ -179,7 +181,7 @@ struct OverlayHost<Content: View>: View {
           }
         }
         .slateText(.ui).foregroundStyle(Slate.primaryForeground)
-        .padding(.horizontal, 16).frame(minHeight: 40).background(Slate.primary, in: Capsule())
+        .padding(.horizontal, 16).padding(.vertical, 10).frame(minHeight: 40).background(Slate.primary, in: RoundedRectangle(cornerRadius: 20))
         .shadow(color: .black.opacity(0.1), radius: 3, y: 2)
         .padding(.horizontal, 16)
         .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 104)

@@ -111,6 +111,8 @@ struct RootView: View {
     }
     .onAppear { watchLeaving() }
     .background(TapOutsideEndsEditing())
+    // iOS's picker of pictures in a sheet would hide the clock, and keep it hidden until the next tap once the sheet is gone.
+    .statusBarHidden(false)
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in shell.keyboardVisible = true }
     .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in shell.keyboardVisible = false }
     // In server mode the Cloud host reads every repository with its own sign-in, so none waits on one here.
@@ -148,9 +150,11 @@ struct RootView: View {
         // The link is for the open app only. It closes here, not when the visit's refresh loop ends: a refresh can outlast
         // the app's stay in the background and end during the next visit.
         sync.link.leave()
-        sync.server.stop()
+        chats.leave { sync.server.stop() }
         background?.leave()
         Task { await sync.endSession() }
+      } else {
+        chats.comeBack()
       }
     }
     .task(id: scenePhase == .active && !store.isPreview) {

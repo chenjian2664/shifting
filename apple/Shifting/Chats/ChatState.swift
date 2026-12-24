@@ -14,16 +14,31 @@
 import Foundation
 import ShiftingSync
 
-/// Words of yours the server hasn't sent back yet, to a conversation or to a person you have none with; `unsent` once it should have.
-struct ChatOutgoing: Equatable, Identifiable {
+/// Why files didn't go: no room left for you, a full disk, or more in a day than the server takes.
+enum ChatRefusal: String, Codable {
+  case room, disk, day
+
+  var words: String {
+    switch self {
+    case .room: String(localized: "You have no room left on this server.")
+    case .disk: String(localized: "The server’s disk is nearly full.")
+    case .day: String(localized: "That’s more than the server takes from you in a day.")
+    }
+  }
+}
+
+/// A message of yours the server hasn't sent back yet, to a conversation or to a person you have none with; `unsent` once it should have.
+struct ChatOutgoing: Codable, Equatable, Identifiable {
   var id = UUID()
   var conversation: UUID?
   var person: Int64?
   let text: String
+  var files: [ChatFile] = []
   var replyTo: UUID?
   var thread: UUID?
   var sentAt = Date.now
   var unsent = false
+  var why: ChatRefusal?
 }
 
 struct ChatThread: Equatable {
@@ -115,6 +130,7 @@ struct ChatState: Equatable {
   /// The last search of every chat, and the last one within a chat or group.
   var searched: ChatSearched?
   var searchedWithin: ChatSearched?
+  var files: [ChatFileList.Key: ChatFileList] = [:]
 
   /// Each connection starts a run, after which the server says what was missed. A thread whose page the last one didn't bring is
   /// asked for again.
@@ -151,6 +167,8 @@ struct ChatState: Equatable {
       conversations[page.conversation]?.receive(page, catching: catching)
     case let .pins(pins): conversations[pins.conversation]?.pins = pins.pins
     case let .searched(page): take(page)
+    case let .listedFiles(page): take(page)
+    case .passed: break
     case let .group(group):
       groups[group.id] = group
       listedGroups.insert(group.id)
@@ -182,6 +200,28 @@ struct ChatState: Equatable {
     let known = Set(held.hits.map(\.message.id))
     self[keyPath: place] = page
     self[keyPath: place]?.hits = held.hits + page.hits.filter { !known.contains($0.message.id) }
+  }
+
+  /// As with a search.
+  private mutating func take(_ page: ChatFileList) {
+    let held = page.page == 0 ? [] : files[page.key]?.files ?? []
+    guard page.page == 0 || files[page.key]?.page == page.page - 1 else { return }
+    let known = Set(held.map(\.id))
+    files[page.key] = page
+    files[page.key]?.files = held + page.files.filter { !known.contains($0.id) }
+    // Past the last page there's no more to ask for, whatever came or went meanwhile.
+    if page.files.isEmpty {
+      files[page.key]?.count = held.count
+    }
+  }
+
+  /// Leaves one file out of a message that's on its way; a message left with nothing goes with its last one.
+  mutating func leaveOut(_ file: UUID, of message: UUID) {
+    guard let index = outbox.firstIndex(where: { $0.id == message }) else { return }
+    outbox[index].files.removeAll { $0.id == file }
+    if outbox[index].files.isEmpty, outbox[index].text.isEmpty {
+      outbox.remove(at: index)
+    }
   }
 
   /// The page before the first message held is on its way; for a thread not opened yet, its newest.

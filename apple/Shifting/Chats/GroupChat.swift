@@ -182,6 +182,9 @@ struct GroupPage: View {
         }
         GroupedSection {
           Button { shell.push(ChatsRoute.search(group.id)) } label: { GroupedRow(title: String(localized: "Search messages"), chevron: true) }.buttonStyle(.plain)
+          if chats.state.people?.room != nil {
+            Button { shell.push(ChatsRoute.files(group.id)) } label: { GroupedRow(title: String(localized: "Pictures and files"), chevron: true) }.buttonStyle(.plain)
+          }
           turn("Pin group", on: group.pinned) { .pinChat(group.id, $0) }
           turn("Mute group", on: group.muted) { .mute(group.id, $0) }
         }

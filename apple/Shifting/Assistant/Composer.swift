@@ -26,6 +26,8 @@ struct Composer: View {
   @Binding var draft: String
   /// "+" and what it does, when there is more to offer.
   var more: (label: LocalizedStringKey, action: () -> Void)?
+  /// What goes with the words of a chat, over them, and whether all of it can go now.
+  var over: (view: AnyView, ready: Bool)?
   /// A chat's # and @, on a line of their own under the words with Send, after which the field has the caret. The box then stands on
   /// the page's end instead of floating over it.
   var tools: [(icon: String, label: String, action: () -> Void)] = []
@@ -116,9 +118,11 @@ struct Composer: View {
   private func stacked(talking: Bool) -> some View {
     let shape = RoundedRectangle(cornerRadius: Slate.insetRadius)
     return VStack(alignment: .leading, spacing: 0) {
+      over?.view
       message(talking: talking)
       if !talking {
         HStack(spacing: 0) {
+          moreButton
           ForEach(tools, id: \.icon) { tool in
             Button {
               tool.action()
@@ -145,7 +149,7 @@ struct Composer: View {
         focused = false
         more.action()
       } label: {
-        DesignIcon("plus", size: 20).foregroundStyle(Slate.foreground).frame(width: 44, height: 44).contentShape(Rectangle())
+        DesignIcon("plus", size: tools.isEmpty ? 20 : 16).foregroundStyle(Slate.foreground).frame(width: tools.isEmpty ? 44 : 40, height: 44).contentShape(Rectangle())
       }
       .buttonStyle(.plain)
       .accessibilityLabel(more.label)
@@ -158,7 +162,7 @@ struct Composer: View {
       Button(action: stop.action) { DesignIcon("square", size: 16).foregroundStyle(Slate.foreground) }
         .buttonStyle(SlateButtonStyle(kind: .ghost, icon: true)).accessibilityLabel(stop.label)
     } else {
-      SendButton(text: draft, label: sendLabel, stays: !tools.isEmpty, action: send)
+      SendButton(text: draft, label: sendLabel, stays: !tools.isEmpty, others: over?.ready, action: send)
     }
   }
 
@@ -185,7 +189,7 @@ struct Composer: View {
         Color.clear.frame(height: 44)
       }
     }
-    .padding(.leading, 12)
+    .padding(.leading, 12).padding(.trailing, tools.isEmpty || talking ? 0 : 12)
     .frame(maxWidth: .infinity, alignment: .leading)
     .contentShape(Rectangle())
     // As the design has it, holding the message talks; a tap types. While typing, touches are the field's.

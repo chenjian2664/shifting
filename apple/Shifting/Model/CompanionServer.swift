@@ -99,6 +99,11 @@ final class CompanionServer {
     chatServer.flatMap { links[$0] }?.send(chat: line) ?? false
   }
 
+  /// Where chat's files go to and come from, beside its connection.
+  var chatFiles: ChatFiles.Way? {
+    chatServer.flatMap { links[$0] }?.files
+  }
+
   /// None of the servers has chat.
   var hasNoChat: Bool {
     chatServer.map(chatless.contains) ?? false

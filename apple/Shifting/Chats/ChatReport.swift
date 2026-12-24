@@ -30,10 +30,10 @@ struct ChatReportSheet: View {
     let blocked = people?.blocked.contains { $0.github.id == person.id } == true
     let note = ChatText.cleaned(typed)
     SheetTitle(text: message == nil ? String(localized: "Report \(person.login)") : String(localized: "Report this message"))
-    if let words = message?.text ?? asked {
+    if let words = message?.words ?? asked.map(ChatText.words) {
       VStack(alignment: .leading, spacing: 0) {
         Text(person.login).slateText(.ui).foregroundStyle(Slate.foreground)
-        Text(ChatText.words(words)).slateText(.muted).foregroundStyle(Slate.foreground).lineLimit(6)
+        Text(words).slateText(.muted).foregroundStyle(Slate.foreground).lineLimit(6)
       }
       .chatNote()
     }

@@ -56,6 +56,14 @@ struct ChatJump: Equatable {
     }
   }
 
+  init(_ shared: ChatSharedFile) {
+    conversation = shared.conversation
+    message = Place(id: shared.message, number: shared.number)
+    if let thread = shared.thread, let under = shared.under {
+      self.thread = Place(id: thread, number: under)
+    }
+  }
+
   /// What a chat looks for: the message, or in the topic of one in a thread the message that thread is under. Nil when it isn't there.
   func target(in conversation: UUID?, under: UUID?) -> Place? {
     guard conversation == self.conversation else { return nil }

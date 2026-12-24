@@ -37,8 +37,15 @@ final class Chats {
   var opening: ChatsRoute?
   /// A message to go to: the chat it's in takes it, once it's on screen.
   var jump: ChatJump?
+  /// What waits over the words, by who or what they're for, as the words not sent.
+  private(set) var waiting: [String: [ChatWaitingFile]] = [:]
+  /// How much of each file on its way has got across, sent or loaded, by its ID. Apart from `state`, so a chat isn't drawn again for each
+  /// piece.
+  private(set) var across: [UUID: Int] = [:]
+  /// The people whose pictures you asked to see, though they aren't your friends.
+  private var shown: Set<Int64>
   /// The chat on screen, which needs no banner.
-  @ObservationIgnored var shown: UUID?
+  @ObservationIgnored var onScreen: UUID?
   /// Says why something didn't go.
   @ObservationIgnored var say: (String) -> Void = { _ in }
 
@@ -57,14 +64,37 @@ final class Chats {
   @ObservationIgnored private var afterSent: [UUID: @MainActor () async -> Void] = [:]
   /// Words typed and not sent, by conversation or person, or by the thread they're for.
   @ObservationIgnored var drafts: [String: String] = [:]
+  /// The server said so since this connection began: an older one drops a device that asks about files.
+  @ObservationIgnored private var takesFiles = false
+  /// The messages whose files are on their way, each with the one going now and what stops it.
+  @ObservationIgnored private var sending: [UUID: (file: UUID, task: Task<Void, any Error>)] = [:]
+  @ObservationIgnored private var loading: [UUID: Task<URL, any Error>] = [:]
+  @ObservationIgnored private(set) lazy var files = ChatFiles(going: folder, way: { [server, ownWay] in ownWay?() ?? server.chatFiles },
+                                                              askPass: { [weak self] in self.map { $0.takesFiles && $0.server.send(chat: ChatAction.pass.line) } ?? false })
+  /// Stands in for the server's address in tests.
+  @ObservationIgnored private let ownWay: (@MainActor @Sendable () -> ChatFiles.Way?)?
+  /// What hasn't gone, for when iOS closes the app meanwhile.
+  @ObservationIgnored private let folder: URL
+  @ObservationIgnored private var isRestored = false
+  @ObservationIgnored private let background: BackgroundTime
+  @ObservationIgnored private var isAway = false
+  @ObservationIgnored private var finishing: Task<Void, Never>?
 
   private static let onKey = "chatOn"
+  private static let shownKey = "chatPicturesShown"
 
-  init(server: CompanionServer, defaults: UserDefaults = .standard, echo: Duration = .seconds(20), isIncluded: Bool = Chats.isInThisBuild) {
+  init(server: CompanionServer, defaults: UserDefaults = .standard, echo: Duration = .seconds(20), isIncluded: Bool = Chats.isInThisBuild,
+       folder: URL = .applicationSupportDirectory.appending(path: "Chats", directoryHint: .isDirectory), background: BackgroundTime = BackgroundTime(),
+       files: (@MainActor @Sendable () -> ChatFiles.Way?)? = nil)
+  {
+    self.folder = folder
+    self.background = background
     self.server = server
     self.defaults = defaults
     self.echo = echo
     self.isIncluded = isIncluded
+    ownWay = files
+    shown = Set((defaults.array(forKey: Self.shownKey) as? [Int] ?? []).map(Int64.init))
     isOn = isIncluded && defaults.bool(forKey: Self.onKey)
     server.onChat = { [weak self] in self?.take($0) }
     server.update(chat: isOn)
@@ -103,6 +133,7 @@ final class Chats {
 
   func turnOff() {
     turn(false)
+    Task { await files.forget() }
   }
 
   private func turn(_ on: Bool) {
@@ -126,8 +157,19 @@ final class Chats {
   func take(_ chat: HelperChat) {
     guard !isSample else { return }
     guard chat.state != .off else {
+      // Nothing here goes to another server, or to this one for someone else.
+      let left = state.outbox.flatMap(\.files) + waiting.values.joined().compactMap(\.ready)
       state = ChatState()
       run = nil
+      takesFiles = false
+      waiting = [:]
+      across = [:]
+      sending.values.forEach { $0.task.cancel() }
+      loading.values.forEach { $0.cancel() }
+      Task {
+        await files.startOver()
+        await files.release(left, gone: true)
+      }
       return
     }
     let link: ChatState.Link = switch chat.state {
@@ -146,6 +188,8 @@ final class Chats {
       }
       // One that dropped before it was asked what this iPhone missed starts over with the next connection.
       run = starts ? chat.run : nil
+      takesFiles = false
+      Task { await files.startOver() }
     }
     let unnamed = state.people == nil
     for line in chat.frames.split(separator: UInt8(ascii: "\n")) {
@@ -161,14 +205,27 @@ final class Chats {
     let before = state
     state.apply(frame)
     switch frame {
+    case let .state(people): takesFiles = people.room != nil
+    case let .passed(token): Task { await files.passed(token) }
     case let .messages(page):
       announce(before, page)
+      let there = before.outbox.filter { waiting in !waiting.files.isEmpty && !state.outbox.contains { $0.id == waiting.id } }.flatMap(\.files)
+      if !there.isEmpty {
+        there.forEach { across[$0.id] = nil }
+        Task { await files.release(there) }
+      }
+      // What was kept when the app was last left doesn't wait any more.
+      if state.outbox.count < before.outbox.count {
+        keepUnsent()
+      }
       for message in page.messages {
         if let next = afterSent.removeValue(forKey: message.id) {
           Task { await next() }
         }
       }
-    case .caughtUp: state.outbox.filter { !$0.unsent }.forEach(deliver)
+    case .caughtUp:
+      restore()
+      state.outbox.filter { !$0.unsent }.forEach(deliver)
     default: break
     }
   }
@@ -183,6 +240,104 @@ final class Chats {
       _ = server.send(chat: ChatAction.settings(privacy, people.notifications).line)
     }
     _ = server.send(chat: ChatAction.catchUp(state.conversations.values.filter { $0.change > 0 }.map { ($0.id, $0.change) }).line)
+  }
+
+  // MARK: Leaving the app
+
+  /// What hadn't gone when the app was left, and whose it was: it mustn't go to another server, or as someone else.
+  private struct Unsent: Codable {
+    let server: String?
+    let from: Int64?
+    let messages: [ChatOutgoing]
+  }
+
+  private static let reminder = "chat-unsent"
+
+  private var isOnItsWay: Bool {
+    !isSample && (!loading.isEmpty || state.outbox.contains { !$0.unsent })
+  }
+
+  /// The app left the screen. What's on its way goes on for as long as iOS lets it, about half a minute, and only then `stop` closes the
+  /// connection. What's left waits here for the next time, which a notification asks for.
+  func leave(_ stop: @escaping @MainActor () -> Void) {
+    isAway = true
+    guard finishing == nil else { return }
+    keepUnsent()
+    guard isOnItsWay else {
+      stop()
+      return
+    }
+    remind()
+    let going = Set(state.outbox.filter { !$0.unsent }.map(\.id))
+    finishing = Task {
+      let stay = background.begin { [weak self] in self?.finishing?.cancel() }
+      while isOnItsWay, !Task.isCancelled {
+        try? await Task.sleep(for: .milliseconds(200))
+      }
+      if isAway {
+        stop()
+        keepUnsent()
+      }
+      // One the server wouldn't take waits for its person as well.
+      if !isAway || !state.outbox.contains(where: { going.contains($0.id) }) {
+        forgetReminder()
+      }
+      finishing = nil
+      background.end(stay)
+    }
+  }
+
+  func comeBack() {
+    isAway = false
+    finishing?.cancel()
+    forgetReminder()
+  }
+
+  private func keepUnsent() {
+    // Until it caught up, what waits from last time isn't here yet.
+    guard isRestored, !isSample else { return }
+    let place = folder.appending(path: "unsent.json")
+    if state.outbox.isEmpty {
+      try? FileManager.default.removeItem(at: place)
+    } else {
+      try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try? JSONEncoder().encode(Unsent(server: host, from: me?.id, messages: state.outbox)).write(to: place, options: .atomic)
+    }
+  }
+
+  /// Takes what hadn't gone when iOS closed the app, but what the server has by now.
+  private func restore() {
+    guard !isRestored else { return }
+    isRestored = true
+    let kept = (try? Data(contentsOf: folder.appending(path: "unsent.json"))).flatMap { try? JSONDecoder().decode(Unsent.self, from: $0) }
+    if let kept, kept.server == host, kept.from == me?.id {
+      let known = Set(state.outbox.map(\.id) + state.conversations.values.flatMap(\.messages).map(\.id))
+      state.outbox.insert(contentsOf: kept.messages.filter { !known.contains($0.id) }, at: 0)
+    }
+    let wanted = Set(state.outbox.flatMap(\.files).map(\.id) + waiting.values.joined().map(\.id))
+    Task { await files.drop(but: wanted) }
+  }
+
+  /// Comes after iOS's time for this app is over, unless everything went or the app is open again by then.
+  private func remind() {
+    let going = state.outbox.filter { !$0.unsent }
+    guard let message = going.first else { return }
+    let name = message.conversation.flatMap { state.conversations[$0] }.map(state.place) ?? message.person.flatMap(state.person)?.github.login
+    let content = UNMutableNotificationContent()
+    content.title = String(localized: "Not sent yet")
+    content.body = if going.count == 1, let name {
+      String(localized: "Open Shifting to finish sending your message to \(name).")
+    } else {
+      String(localized: "Open Shifting to finish sending your messages.")
+    }
+    content.sound = .default
+    content.userInfo = message.conversation.map { ["chat": ["conversation": $0.uuidString]] } ?? [:]
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.reminder, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 40, repeats: false)))
+  }
+
+  private func forgetReminder() {
+    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.reminder])
+    UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.reminder])
   }
 
   // MARK: What you ask for
@@ -219,17 +374,89 @@ final class Chats {
   func sendAgain(_ message: ChatOutgoing) {
     var again = message
     again.unsent = false
+    again.why = nil
     again.sentAt = .now
     send(again)
   }
 
-  /// Takes a message that didn't go off the outbox.
+  /// Takes a message that didn't go off the outbox, and its files off the server.
   func discard(_ id: UUID) {
+    let files = outgoing(id)?.files ?? []
     state.outbox.removeAll { $0.id == id }
     afterSent[id] = nil
+    sending[id]?.task.cancel()
+    drop(files)
+  }
+
+  /// Leaves one file out of a message that's on its way.
+  func leaveOut(_ file: ChatFile, of id: UUID) {
+    state.leaveOut(file.id, of: id)
+    if sending[id]?.file == file.id {
+      sending[id]?.task.cancel()
+    }
+    drop([file])
+  }
+
+  private func drop(_ dropped: [ChatFile]) {
+    keepUnsent()
+    guard !dropped.isEmpty else { return }
+    for file in dropped {
+      across[file.id] = nil
+      if takesFiles {
+        _ = server.send(chat: ChatAction.dropFile(file.id).line)
+      }
+    }
+    Task { await files.release(dropped, gone: true) }
+  }
+
+  private func outgoing(_ id: UUID) -> ChatOutgoing? {
+    state.outbox.first { $0.id == id }
   }
 
   private func deliver(_ message: ChatOutgoing) {
+    if message.files.isEmpty {
+      post(message)
+    } else if sending[message.id] == nil {
+      Task { await sendFiles(message.id) }
+    }
+  }
+
+  /// Puts a message's files on the server, one after another, and then the message.
+  private func sendFiles(_ id: UUID) async {
+    guard sending[id] == nil else { return }
+    defer { sending[id] = nil }
+    do {
+      // Room is made for all of them first, so one too many shows before any has gone.
+      try await eachFile(of: id) { [self] in across[$0.id] = try await files.start($0) }
+      try await eachFile(of: id) { [self] file in
+        try await files.send(file, from: across[file.id] ?? 0) { [weak self] in self?.across[file.id] = $0 }
+      }
+    } catch {
+      // Not connected: they go on once this iPhone caught up.
+      if state.link == .connected, let index = state.outbox.firstIndex(where: { $0.id == id }) {
+        state.outbox[index].files.forEach { across[$0.id] = nil }
+        state.outbox[index].unsent = true
+        state.outbox[index].why = (error as? ChatFiles.Refused)?.why
+      }
+      return
+    }
+    outgoing(id).map(post)
+  }
+
+  /// One left out meanwhile isn't in the message any more, and the others go on without it.
+  private func eachFile(of id: UUID, _ work: @escaping @MainActor (ChatFile) async throws -> Void) async throws {
+    var done: Set<UUID> = []
+    while let file = outgoing(id)?.files.first(where: { !done.contains($0.id) }) {
+      done.insert(file.id)
+      let task = Task { try await work(file) }
+      sending[id] = (file.id, task)
+      do {
+        try await task.value
+      } catch where task.isCancelled {}
+    }
+  }
+
+  private func post(_ message: ChatOutgoing) {
     // Not connected: it goes once this iPhone caught up.
     guard server.send(chat: ChatAction.send(message).line) else { return }
     Task { [weak self, echo] in
@@ -276,6 +503,102 @@ final class Chats {
     }
   }
 
+  // MARK: Files
+
+  /// Whether files would reach a chat, and the room for them: a request holds words alone, and an older server takes none.
+  func room(in conversation: ChatConversation?, with person: GitHubUser?) -> ChatRoom? {
+    let arrives = conversation.map { $0.standing.status == .open } ?? (state.people?.friends.contains { $0.github.id == person?.id } == true)
+    return arrives ? state.people?.room : nil
+  }
+
+  /// Adds files to what waits for these words, and says which can't go and why. They show at once, since one may still have to come from
+  /// iCloud.
+  func add(_ picked: [ChatComingFile], to key: String) async -> [ChatFileTrouble] {
+    let fits = picked.prefix(ChatLimits.files - (waiting[key]?.count ?? 0))
+    var troubles = fits.count < picked.count ? [ChatFileTrouble.tooMany] : []
+    let added = fits.map { (file: ChatWaitingFile(name: $0.name), read: $0.read) }
+    waiting[key, default: []] += added.map(\.file)
+    // One after another: a photo takes a lot of memory while it's drawn.
+    for (file, read) in added where waits(file.id, key) {
+      do {
+        let ready = try await Task.detached { try await ChatFileNotes.prepare(file.id, read()) }.value
+        guard waits(file.id, key), let room = state.people?.room else { continue }
+        guard ready.file.size <= room.most - room.used - (waiting[key] ?? []).reduce(0, { $0 + ($1.ready?.size ?? 0) }) else {
+          // Full, or too full for one more.
+          throw ChatFileTrouble(words: Double(room.used) > 0.98 * Double(room.most) ? String(localized: "You’ve used your \(ChatText.size(room.most)) on this server.")
+            : String(localized: "That’s more than the \(ChatText.size(room.most - room.used)) you have left on this server."), room: true)
+        }
+        try await files.give(ready.file, ready.bytes, small: ready.small)
+        guard let index = waiting[key]?.firstIndex(where: { $0.id == file.id }) else {
+          await files.release([ready.file], gone: true)
+          continue
+        }
+        waiting[key]?[index].ready = ready.file
+      } catch {
+        waiting[key]?.removeAll { $0.id == file.id }
+        let trouble = error as? ChatFileTrouble ?? ChatFileTrouble(words: String(localized: "\(file.name) can’t be read. To send a folder, compress it first."))
+        // Said once, however many it's true of.
+        if !troubles.contains(trouble) {
+          troubles.append(trouble)
+        }
+      }
+    }
+    return troubles
+  }
+
+  private func waits(_ id: UUID, _ key: String) -> Bool {
+    waiting[key]?.contains { $0.id == id } == true
+  }
+
+  func leaveOut(waiting id: UUID, of key: String) {
+    let left = waiting[key]?.first { $0.id == id }?.ready
+    waiting[key]?.removeAll { $0.id == id }
+    if let left {
+      Task { await files.release([left], gone: true) }
+    }
+  }
+
+  /// Takes what waits for these words, to go with them.
+  func takeWaiting(_ key: String) -> [ChatFile] {
+    (waiting.removeValue(forKey: key) ?? []).compactMap(\.ready)
+  }
+
+  /// Asks for a page of a chat's pictures or files, or of what you sent; `state` has it once it comes.
+  func list(_ files: ChatFileList.Key, page: Int = 0) {
+    if takesFiles {
+      _ = server.send(chat: ChatAction.listFiles(files, page: page).line)
+    }
+  }
+
+  /// A whole file, on this iPhone from now on. `across` says how far it is.
+  func open(_ file: ChatFile) async throws -> URL {
+    let task = loading[file.id] ?? Task {
+      defer {
+        loading[file.id] = nil
+        across[file.id] = nil
+      }
+      return try await files.open(file) { [weak self] in self?.across[file.id] = $0 }
+    }
+    loading[file.id] = task
+    return try await task.value
+  }
+
+  func stopOpening(_ file: ChatFile) {
+    loading[file.id]?.cancel()
+  }
+
+  /// Whether someone's pictures wait until you ask to see them: always for people who aren't your friends, unless you said otherwise in
+  /// Settings.
+  func coversPictures(of person: Int64) -> Bool {
+    guard let people = state.people, people.privacy.cover != false, person != me?.id, !shown.contains(person) else { return false }
+    return !people.friends.contains { $0.github.id == person }
+  }
+
+  func showPictures(of person: Int64) {
+    shown.insert(person)
+    defaults.set(shown.map(Int.init), forKey: Self.shownKey)
+  }
+
   // MARK: Notifications
 
   /// The newest message to tell of: from the other in a direct conversation that isn't muted, or that they came with this person's
@@ -296,11 +619,12 @@ final class Chats {
 
   /// A banner for it, unless its chat is on screen; the server pushes only while chat isn't connected here.
   private func announce(_ before: ChatState, _ page: ChatPage) {
-    guard let message = Self.wanted(before, state, page), shown != page.conversation, let conversation = state.conversations[page.conversation] else { return }
+    guard let message = Self.wanted(before, state, page), onScreen != page.conversation, let conversation = state.conversations[page.conversation] else { return }
     let content = UNMutableNotificationContent()
     let group = conversation.topic.flatMap { state.groups[$0.group]?.name }
     content.title = group.map { String(localized: "\(message.from.login) in \($0)") } ?? message.from.login
-    content.body = message.event == .joined ? ChatMessage.came : state.people?.notifications.showText == true && state.kept(message, in: conversation) == nil ? String(message.text.prefix(500)) : String(localized: "New message")
+    let showsText = state.people?.notifications.showText == true && state.kept(message, in: conversation) == nil
+    content.body = message.event == .joined ? ChatMessage.came : showsText ? String((message.text.isEmpty ? message.words : message.text).prefix(500)) : String(localized: "New message")
     content.sound = .default
     content.threadIdentifier = page.conversation.uuidString.lowercased()
     content.userInfo = ["chat": ["conversation": page.conversation.uuidString, "message": message.id.uuidString]]
@@ -329,6 +653,19 @@ final class Chats {
   }
 }
 
+/// A file to add, known by its name until it's read.
+struct ChatComingFile: Sendable {
+  let name: String
+  let read: @Sendable () async throws -> ChatPicked
+}
+
+/// A file that waits over the words; it's `ready` once what goes is made.
+struct ChatWaitingFile: Identifiable, Equatable {
+  let id = UUID()
+  let name: String
+  var ready: ChatFile?
+}
+
 /// A page of the Chats tab.
 enum ChatsRoute: Hashable {
   /// A direct chat or a group's topic.
@@ -344,4 +681,6 @@ enum ChatsRoute: Hashable {
   case search(UUID)
   /// What's pinned in a direct chat or a topic.
   case pins(UUID)
+  /// The pictures and files in a direct chat, or in all of a group's topics.
+  case files(UUID)
 }

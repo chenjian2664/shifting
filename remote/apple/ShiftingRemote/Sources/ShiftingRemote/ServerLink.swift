@@ -305,6 +305,14 @@ public final class ServerLink: @unchecked Sendable {
     queue.sync { pin }
   }
 
+  #if canImport(Security)
+  /// Where chat's files go to and come from beside this connection, held to the same key.
+  public var files: (address: URL, session: URLSession)? {
+    let pin = currentPin
+    return URL(string: (pin == nil && Self.isLoopback(host) ? "http://" : "https://") + host + "/v1/files/").map { ($0, WebSocketTaskSocket.requests(pin: pin)) }
+  }
+  #endif
+
   /// Peers reachable through the server now.
   public var currentReach: Set<UUID> {
     queue.sync { reachable }

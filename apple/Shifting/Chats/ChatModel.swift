@@ -49,6 +49,8 @@ struct ListedChat: Identifiable {
   let name: String
   var group: ChatGroup?
   let latest: ChatConversation
+  /// What you're sending there now.
+  var going: ChatOutgoing?
   /// Its last words on one line, in a group with who said them.
   let preview: String
   let unread: Int
@@ -98,9 +100,9 @@ extension ChatConversation {
 }
 
 extension ChatMessage {
-  /// What it says on one line, without Markdown's marks.
+  /// What it says on one line, without Markdown's marks, or what its files are when it says nothing.
   var words: String {
-    deleted ? String(localized: "Message deleted") : ChatText.words(text)
+    deleted ? String(localized: "Message deleted") : text.isEmpty ? files.map(ChatText.inShort) ?? "" : ChatText.words(text)
   }
 
   /// That someone came to the server with your invite, where their name stands beside it.
@@ -174,14 +176,18 @@ extension ChatState {
     people?.admins?.contains { $0 != person } == true && people?.reported?.contains { $0.message == message } != true
   }
 
-  /// A chat's last words on one line, in a group with who said them.
-  func preview(_ conversation: ChatConversation) -> String {
+  /// A chat's last words on one line, in a group with who said them: those `going` there now, as files can take a while. What files are
+  /// says more there than what was said about them.
+  func preview(_ conversation: ChatConversation, going: ChatOutgoing? = nil) -> String {
+    if let going {
+      return String(localized: "You: \(going.files.isEmpty ? ChatText.words(going.text) : ChatText.inShort(going.files))")
+    }
     guard let last = conversation.messages.last else { return conversation.topic == nil ? "" : String(localized: "No messages yet") }
     if last.event != nil {
       let between = conversation.topic == nil
       return between && last.event == .joined && last.from.id != conversation.me?.id ? ChatMessage.came : last.eventText(you: conversation.me, between: between)
     }
-    let words = kept(last, in: conversation)?.words ?? last.words
+    let words = kept(last, in: conversation)?.words ?? (last.deleted ? nil : last.files.map(ChatText.inShort)) ?? last.words
     return last.from.id == conversation.me?.id ? String(localized: "You: \(words)") : conversation.topic == nil ? words : "\(last.from.login): \(words)"
   }
 
@@ -199,12 +205,16 @@ extension ChatState {
   func list(_ filter: ChatFilter, typed: String) -> [ListedChat] {
     let name = typed.trimmingCharacters(in: .whitespaces)
     let people = filter == .groups ? [] : direct.filter { $0.standing.status != .request }
-      .map { ListedChat(conversation: $0, name: $0.other?.login ?? "", latest: $0, preview: preview($0), unread: $0.standing.unread) }
+      .map { chat -> ListedChat in
+        let going = going(to: [chat])
+        return ListedChat(conversation: chat, name: chat.other?.login ?? "", latest: chat, going: going, preview: preview(chat, going: going), unread: chat.standing.unread)
+      }
     let grouped = filter == .people ? [] : groups.values.compactMap { group -> ListedChat? in
       let topics = topics(of: group)
       guard let general = topics.first, general.id == group.general else { return nil }
       let latest = topics.filter { !$0.messages.isEmpty }.max { $0.lastAt < $1.lastAt } ?? general
-      return ListedChat(conversation: general, name: group.name, group: group, latest: latest, preview: preview(latest), unread: topics.reduce(0) { $0 + $1.calls })
+      let going = going(to: topics)
+      return ListedChat(conversation: general, name: group.name, group: group, latest: latest, going: going, preview: preview(latest, going: going), unread: topics.reduce(0) { $0 + $1.calls })
     }
     return (people + grouped).compactMap { chat -> ListedChat? in
       guard filter != .unread || chat.unread > 0 else { return nil }
@@ -217,6 +227,28 @@ extension ChatState {
       return named
     }
     .sorted { ($0.latest.lastAt, $0.name) > ($1.latest.lastAt, $1.name) }
+  }
+
+  private func going(to conversations: [ChatConversation]) -> ChatOutgoing? {
+    outbox.last { waiting in !waiting.unsent && conversations.contains { $0.id == waiting.conversation } }
+  }
+
+  /// Where a chat's files are listed: a direct chat, or all of a group's topics.
+  func placeOfFiles(_ conversation: UUID) -> UUID {
+    conversations[conversation]?.topic?.group ?? conversation
+  }
+
+  /// Turns with each message there that has files or is deleted, after which its files are asked for again.
+  func changesOfFiles(_ place: UUID) -> Int {
+    conversations.values.filter { placeOfFiles($0.id) == place }.reduce(0) { sum, held in
+      sum + (held.messages.last { $0.deleted || $0.files != nil }?.change ?? 0) + held.messages.count(where: \.deleted)
+    }
+  }
+
+  /// A message by its ID, in a thread or not.
+  func message(_ id: UUID, in conversation: UUID) -> ChatMessage? {
+    let held = conversations[conversation]
+    return held?.message(id) ?? held?.threads.values.lazy.flatMap(\.messages).first { $0.id == id }
   }
 
   /// The chat a message is in: whom it's with, or the group and the topic.
@@ -259,6 +291,7 @@ struct ChatRow: Identifiable {
   let id: UUID
   let from: GitHubUser
   let text: String
+  var files: [ChatFile] = []
   let replyTo: UUID?
   let thread: UUID?
   let sentAt: Date
@@ -285,8 +318,18 @@ struct ChatRow: Identifiable {
     review == nil && message?.event == nil
   }
 
+  /// What it says on one line, without Markdown's marks, or what its files are when it says nothing.
+  var words: String {
+    text.isEmpty ? ChatText.inShort(files) : ChatText.words(text)
+  }
+
+  /// One of its files, as a chat's lists have it. `under` is the number of the message whose thread it's in.
+  func shared(_ file: ChatFile, in conversation: UUID, under: Int?) -> ChatSharedFile? {
+    message.map { ChatSharedFile(file: file, conversation: conversation, message: $0.id, number: $0.number, thread: $0.thread, under: $0.thread == nil ? nil : under, from: $0.from, sentAt: $0.sentAt) }
+  }
+
   static func row(_ message: ChatMessage) -> ChatRow {
-    ChatRow(id: message.id, from: message.from, text: message.text, replyTo: message.replyTo, thread: message.thread, sentAt: Date(milliseconds: message.sentAt), message: message, outgoing: nil)
+    ChatRow(id: message.id, from: message.from, text: message.text, files: message.files ?? [], replyTo: message.replyTo, thread: message.thread, sentAt: Date(milliseconds: message.sentAt), message: message, outgoing: nil)
   }
 
   /// `reviews` come in order of time, each before the first message after it.
@@ -300,7 +343,7 @@ struct ChatRow: Identifiable {
       happened = happened.dropFirst(earlier.count)
       rows += earlier + [message]
     }
-    rows += happened + outbox.map { ChatRow(id: $0.id, from: me, text: $0.text, replyTo: $0.replyTo, thread: $0.thread, sentAt: $0.sentAt, message: nil, outgoing: $0) }
+    rows += happened + outbox.map { ChatRow(id: $0.id, from: me, text: $0.text, files: $0.files, replyTo: $0.replyTo, thread: $0.thread, sentAt: $0.sentAt, message: nil, outgoing: $0) }
     var marked = false
     for index in rows.indices {
       let row = rows[index]
@@ -384,10 +427,9 @@ enum ChatText {
     count == 1 ? String(localized: "1 person") : String(localized: "\(count) people")
   }
 
-  /// Without what a paste may carry that the server turns away: control characters, but line breaks and tabs.
+  /// Without what a paste may carry that the server turns away.
   static func cleaned(_ text: String) -> String {
-    String(String.UnicodeScalarView(text.unicodeScalars.filter { $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control }))
-      .trimmingCharacters(in: .whitespacesAndNewlines)
+    withoutControls(text).trimmingCharacters(in: .whitespacesAndNewlines)
   }
 
   /// A GitHub username, as typed or from a profile's address.

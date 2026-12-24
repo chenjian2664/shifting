@@ -116,6 +116,11 @@ public final class WebSocketTaskSocket: ServerSocket, @unchecked Sendable {
   }
 
   #if canImport(Security)
+  /// A session for requests beside a connection, held to the same key. It keeps nothing on disk.
+  static func requests(pin: String?) -> URLSession {
+    URLSession(configuration: .ephemeral, delegate: pin.map(KeyCheck.init(pin:)), delegateQueue: nil)
+  }
+
   /// The SHA-256 of a certificate's key as X.509 SubjectPublicKeyInfo, in hex, as the server's setup line counts it.
   public static func keyHash(of certificate: SecCertificate) -> String? {
     // ponytail: P-256 keys only, as the launch script makes; parse the certificate's own key info if another kind is needed.

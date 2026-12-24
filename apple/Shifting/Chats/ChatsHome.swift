@@ -173,6 +173,7 @@ struct ChatsHome: View {
     case let .join(code): JoinPage(code: code)
     case let .search(id): ChatFindPage(id: id)
     case let .pins(id): ChatPinsPage(id: id)
+    case let .files(id): ChatFilesPage(id: id)
     }
   }
 }
@@ -191,7 +192,7 @@ extension ChatListRow where Face == ChatListFace {
   /// A chat, or the topic of it that has the words searched for.
   init(chat: ListedChat, query: String? = nil) {
     self.init(name: chat.name, preview: chat.named?.topic.map { ChatLink.topic($0.name)?.short ?? $0.name } ?? chat.preview, query: query,
-              time: chat.latest.messages.last.map { ChatTime.listed(Date(milliseconds: $0.sentAt)) }, unread: chat.unread, muted: chat.muted) { ChatListFace(chat: chat) }
+              time: (chat.going?.sentAt ?? chat.latest.messages.last.map { Date(milliseconds: $0.sentAt) }).map { ChatTime.listed($0) }, unread: chat.unread, muted: chat.muted) { ChatListFace(chat: chat) }
   }
 }
 
