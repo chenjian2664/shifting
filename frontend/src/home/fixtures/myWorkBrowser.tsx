@@ -147,11 +147,16 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
     },
     /** Lets every wait that is running now end. */
     pass: async () => { await settle(); skipped += HOLD_MS; assert(timers.tick() > 0, 'An action waits before it runs'); await settle(); },
+    /** Some time goes by on the page's clock. */
+    later: (ms: number) => { skipped += ms; },
     dispose: () => { window.removeEventListener(ZOOM_REFERENCE, onOpen); timers.restore(); Date.now = clock; view.dispose(); },
   };
 }
 
 const act = (each: HTMLElement) => element<HTMLButtonElement>('.mw-act', each, 'The row has its button');
+/** What a step's button does when it is pressed now; while its action waits or runs its first words only keep its room. */
+const offers = (step: HTMLButtonElement) => step.getAttribute('aria-label') ?? step.textContent;
+const stateOf = (each: HTMLElement) => element('.mw-row__state', each).textContent;
 const filter = (host: HTMLElement, name: string) => element<HTMLButtonElement>(`.mw-strip [aria-label^="${name}: "]`, host);
 /** The choices of one of the filters, with its menu left open. */
 async function choices(host: HTMLElement, name: string): Promise<HTMLButtonElement[]> {
@@ -264,21 +269,61 @@ async function mergesOnceAfterItsWait(): Promise<void> {
   const onRefresh = () => { refreshed++; };
   window.addEventListener('shifting:pr-attention-updated', onRefresh);
   try {
-    const merge = () => act(view.row(42));
+    const merge = () => act(view.row(42)), states = () => stateOf(view.row(42));
+    const box = merge().getBoundingClientRect(), same = () => { const { left, width } = merge().getBoundingClientRect(); return left === box.left && width === box.width; };
     merge().click();
     await settle();
-    assert(merge().textContent === 'Undo' && view.row(42).querySelector('.mw-row__state')?.textContent === 'Merging', 'A click waits, with Undo in its place');
+    assert(offers(merge()) === 'Undo' && states() === 'Merging in 5s' && same(), `A click waits, with Undo in the same box: ${offers(merge())} ${states()}`);
+    view.later(160);
+    merge().click();
+    await settle();
+    assert(offers(merge()) === 'Undo', 'The second press of a double click still means Merge');
     await takeBack(merge());
-    assert(merge().textContent === 'Merge' && calls.length === 0, 'Undo takes it back before anything is sent');
+    assert(offers(merge()) === 'Merge' && states() === 'Approved' && same() && calls.length === 0, `Undo takes it back before anything is sent: ${offers(merge())} ${states()}`);
     merge().click();
     await view.pass();
     await until(() => refreshed > 0, 'A merge refreshes the list');
     assert(JSON.stringify(mergeCalls(calls).map(call => call.args)) === '[[42,"owner/repository",42,"default","shown-head","workspace-1"]]', `The merge names the commit shown and the workspace: ${JSON.stringify(mergeCalls(calls))}`);
-    assert(merge().disabled && merge().textContent === 'Merge requested', 'It cannot be sent again');
+    assert(states() === 'Merged' && !merge().checkVisibility({ visibilityProperty: true }) && view.row(42).querySelector('.mw-row__state .lucide-check') !== null, `It says so, and nothing is left to press: ${states()}`);
     assert(calls.filter(call => call.operation === 'refresh').length === 2, 'The pull request is read again before and after');
     assert(view.opens() === 0 && view.host.querySelector('.mw-panel') === null, 'Merging opens nothing');
   }
   finally { window.removeEventListener('shifting:pr-attention-updated', onRefresh); view.dispose(); }
+}
+
+/**
+ * A merged row says so where it was for a moment, and longer while a hand is at work in the list. Then it goes, and the folded group it goes to lights up.
+ * The details say the same as the row all the way.
+ */
+async function followsAMergeToItsGroup(): Promise<void> {
+  const rows = [row(42, READY), row(43, { ...READY, updatedAt: ago(90) }), row(5, { state: 'merged', mergedAt: ago(5) })];
+  installBridge(rows, { merge: async number => { rows[0] = row(number, { state: 'merged', mergedAt: ago(0) }); } });
+  const view = await mount();
+  const { host } = view;
+  const listed = () => [...host.querySelectorAll('.mw-row:not([data-leaving]) .mw-row__ref')].map(each => each.textContent?.split('#')[1]).join();
+  const lit = () => element('[data-row="merged"]', host).getAnimations().some(each => (each.effect as KeyframeEffect).getKeyframes().some(frame => String(frame.backgroundColor ?? '').includes('--selection-fill')));
+  const move = () => view.row(43).dispatchEvent(new PointerEvent('pointermove', { bubbles: true }));
+  try {
+    await until(() => heads(host).join() === 'Ready to merge2,Merged11 this week', 'Two can be merged');
+    element<HTMLButtonElement>('.mw-row__hit', view.row(42)).click();
+    await until(() => host.querySelector('.mw-panel .mw-step') !== null, 'The details offer the step too');
+    const panel = () => element<HTMLElement>('.mw-panel__step', host);
+    button('Merge', panel()).click();
+    await settle();
+    assert(stateOf(view.row(42)) === 'Merging in 5s' && panel().querySelector('.mw-says')?.textContent === 'Merging in 5s' && offers(act(view.row(42))) === 'Undo', 'Pressed in the details, both say when it merges');
+    move();
+    await view.pass();
+    await until(() => stateOf(view.row(42)) === 'Merged' && host.querySelector('.mw-panel__step .mw-says')?.textContent === 'Merged', 'Both say that it did');
+    assert(heads(host)[0] === 'Ready to merge2' && listed() === '42,43', `The row keeps its place meanwhile: ${heads(host).join()}`);
+    move();
+    view.later(900);
+    await new Promise(resolve => setTimeout(resolve, 950));
+    assert(listed() === '42,43' && stateOf(view.row(42)) === 'Merged' && !lit(), `And for as long as the hand works in the list: ${listed()} ${stateOf(view.row(42))}`);
+    view.row(43).dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
+    await until(() => heads(host).join() === 'Ready to merge1,Merged22 this week', 'Then it goes to its group');
+    assert(listed() === '43' && lit(), `Which lights up: ${listed()}`);
+  }
+  finally { view.dispose(); }
 }
 
 async function refusesWhatChangedAndRetries(): Promise<void> {
@@ -290,7 +335,7 @@ async function refusesWhatChangedAndRetries(): Promise<void> {
   const merge = async (says: string) => {
     act(view.row(43)).click();
     await view.pass();
-    await until(() => told().includes(says), `The row says why: ${says}, not ${told()}`);
+    await until(() => told().startsWith(`Merging failed. ${says}`), `The row says why: ${says}`);
   };
   try {
     await merge('New commits arrived');
@@ -302,7 +347,7 @@ async function refusesWhatChangedAndRetries(): Promise<void> {
     reject = false;
     act(view.row(43)).click();
     await view.pass();
-    await until(() => act(view.row(43)).textContent === 'Merge requested', 'The same button tries again');
+    await until(() => stateOf(view.row(43)) === 'Merged', 'The same button tries again');
     assert(told() === '' && mergeCalls(calls).length === 2, 'The retry clears the refusal');
   }
   finally { view.dispose(); }
@@ -319,9 +364,9 @@ async function keepsEachPullsAccountAndRevision(): Promise<void> {
     act(view.row(44)).click();
     act(view.row(45)).click();
     await view.pass();
-    await until(() => act(view.row(44)).textContent === 'Merge requested', 'A branch with a queue reports the request');
+    await until(() => stateOf(view.row(44)) === 'Merge requested', 'A branch with a queue reports the request');
     assert(JSON.stringify(mergeCalls(calls).map(call => call.args)) === '[[44,"owner/repository",44,"when-ready","shown-head",{"accountId":7}]]', 'It goes through its own account');
-    await until(() => view.row(45).querySelector('[role="alert"]')?.textContent === 'Could not load the pull request', 'One without a known commit fails on its own row');
+    await until(() => view.row(45).querySelector('[role="alert"]')?.textContent === 'Merging failed. Could not load the pull request', 'One without a known commit fails on its own row');
     failed = false;
     act(view.row(45)).click();
     await view.pass();
@@ -497,7 +542,7 @@ async function movesTicketsFromTheList(): Promise<void> {
     assert(ticketStep(host, 'ENG-3').textContent === 'Move to Done', 'The step that ends it stands in its row');
     ticketStep(host, 'ENG-3').click();
     await settle();
-    assert(ticketStep(host, 'ENG-3').textContent === 'Undo', 'Moving to Done waits, with Undo');
+    assert(offers(ticketStep(host, 'ENG-3')) === 'Undo' && ticketRow(host, 'ENG-3').querySelector('.jira-news__step small')?.textContent === 'Moving to Done in 5s', 'Moving to Done waits, with Undo');
     await takeBack(ticketStep(host, 'ENG-3'));
     assert(calls.filter(call => call.operation === 'move').length === 2, 'Undo takes it back before Jira hears of it');
   }
@@ -934,16 +979,17 @@ async function startsAFixWithUndo(): Promise<void> {
     const checks = element<HTMLElement>('[aria-label="Checks"]', panel);
     button('Fix it', checks).click();
     await settle();
-    assert(act(view.row(1)).textContent === 'Undo' && button('Undo', checks) !== undefined, 'The fix in the details waits as the row’s own button');
-    await takeBack(button('Undo', checks));
+    const inChecks = element<HTMLButtonElement>('.mw-step', checks);
+    assert(offers(act(view.row(1))) === 'Undo' && offers(inChecks) === 'Undo' && checks.querySelector('.mw-says')?.textContent === 'Starting the fix in 5s', 'The fix in the details waits as the row’s own button');
+    await takeBack(inChecks);
     act(view.row(1)).click();
     await settle();
-    assert(act(view.row(1)).textContent === 'Undo' && view.row(1).querySelector('.mw-row__state')?.textContent === 'Starting the fix', 'It waits, with Undo in its place');
+    assert(offers(act(view.row(1))) === 'Undo' && stateOf(view.row(1)) === 'Starting the fix in 5s', 'It waits, with Undo in its place');
     await takeBack(act(view.row(1)));
     assert(act(view.row(1)).textContent === 'Fix it' && fixed.length === 0, 'Undo takes it back before anything happens');
     act(view.row(1)).click();
     await view.pass();
-    await until(() => act(view.row(1)).textContent === 'Fix started', `Then it says so: ${act(view.row(1)).textContent}`);
+    await until(() => stateOf(view.row(1)) === 'Fix started', 'Then it says so');
     assert(fixed.join() === 'pr:owner/repository#1', `It ran once: ${fixed.join()}`);
   }
   finally { view.dispose(); }
@@ -1518,6 +1564,7 @@ export function run() {
     ['groups and filters by status', groupsAndFiltersByStatus],
     ['filters by when it last changed', filtersByWhenItLastChanged],
     ['merges once after its wait, with Undo', mergesOnceAfterItsWait],
+    ['follows a merge to its group', followsAMergeToItsGroup],
     ['refuses what changed and retries', refusesWhatChangedAndRetries],
     ['keeps each pull request’s account and commit', keepsEachPullsAccountAndRevision],
     ['replies where it was asked', repliesWhereItWasAsked],

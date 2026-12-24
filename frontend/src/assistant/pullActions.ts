@@ -37,9 +37,9 @@ export async function approvePull(repo: string, number: number, head: string | n
 
 /**
  * Uses the merge sheet's guard after reading the provider again, bound to the head commit the card showed.
- * Queue branches schedule GitHub's merge when ready.
+ * Queue branches schedule GitHub's merge when ready. Resolves with what came of it: merged, or only asked for.
  */
-export async function mergePull(repo: string, number: number, head: string | null, route?: PullRequestRoute): Promise<void> {
+export async function mergePull(repo: string, number: number, head: string | null, route?: PullRequestRoute): Promise<string> {
   const bridge = route === undefined ? window.bridge : routedPullRequestBridge(window.bridge, route);
   const stored = await bridge.findStoredPullRequest(repo, number);
   if (stored === null) throw new Error('Shifting no longer holds this pull request.');
@@ -49,10 +49,11 @@ export async function mergePull(repo: string, number: number, head: string | nul
   const mergeQueue = detail.baseRef ? (await bridge.fetchMergeMode(repo, detail.baseRef)).mergeQueue : null;
   if (!detail.viewerCanWrite) throw new Error(`You can't merge into ${repo}; ask a maintainer to merge it.`);
   if (!mergeReady(detail, mergeQueue)) throw new Error('Not ready to merge. Open the pull request to see why.');
-  await bridge.mergePr(stored.id, repo, number, mergeQueue ? 'when-ready' : 'default', head);
+  const { merged } = await bridge.mergePr(stored.id, repo, number, mergeQueue ? 'when-ready' : 'default', head);
   // The stored timeline then holds the queue entry, so Decide's card for it leaves instead of asking to merge again. A refresh failure
   // must not turn an accepted merge into a retryable write.
   await bridge.refreshPullRequestDetailByRef(repo, number).catch(() => {});
+  return merged ? 'Merged' : 'Merge requested';
 }
 
 /** Closes as the pull request page's Close pull request does. */

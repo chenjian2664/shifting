@@ -14,10 +14,10 @@
 import { Eye, GitMerge, RotateCw, Wrench, type LucideIcon } from 'lucide-react';
 import { mergePull } from '../assistant/pullActions';
 import type { WaitingDto } from '../types';
-import type { HoldWords } from './hold';
+import type { HeldRun, HoldWords } from './hold';
 
 /** A step the user's own pull request waits on, as Decide's card and My work run it once its hold ends. */
-export type OwnStep = { label: string; icon: LucideIcon; title: string; words: HoldWords; run: () => Promise<void> };
+export type OwnStep = { label: string; icon: LucideIcon; title: string; words: HoldWords; run: HeldRun };
 
 const routeOf = (entry: WaitingDto) => entry.item.target.accountId != null ? { accountId: entry.item.target.accountId } : entry.item.target.workspaceId ?? undefined;
 
@@ -32,8 +32,9 @@ export function preparedStep(entry: WaitingDto, key: string, reload: () => void)
       run: async () => {
         // The head the card was drawn from: a merge that finds newer commits stops and says so.
         const stored = await window.bridge.fetchPullRequestDetailByRef(repo, number, route);
-        await mergePull(repo, number, stored.headSha, route);
+        const did = await mergePull(repo, number, stored.headSha, route);
         reload();
+        return did;
       } };
   }
   if (entry.item.action === 'mark_ready') {

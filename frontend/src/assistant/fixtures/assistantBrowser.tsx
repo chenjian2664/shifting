@@ -1903,7 +1903,7 @@ async function mergedOnHome() {
   buttonIn(element<HTMLElement>(`.upfront-pick[aria-label="${QUEUE_MERGE.item.title}"]`, view.host, 'Decide shows the approved change'), 'Merge')?.click();
   await settle();
   assert(tick() > 0, 'The merge runs after its hold');
-  await until(() => barNote(view.host) === 'Merge requested', `The merge went out: ${barNote(view.host)}`);
+  await until(() => barNote(view.host) === 'Merged', `The merge went out: ${barNote(view.host)}`);
   view.queue([QUEUE_CHANGES]);
   await handedOver(view.host, () => decision() === QUEUE_CHANGES.item.title, 'The next card leads');
   return { view, decision, tick, turned: () => turned.join(), stop: () => { timers.restore(); Date.now = clock; } };

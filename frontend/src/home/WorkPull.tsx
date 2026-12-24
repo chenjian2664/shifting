@@ -37,18 +37,11 @@ import { PullEventItem, PullParts } from './PullActivity';
 import { Files, Scoped } from './pullFiles';
 import { openTarget } from './TodayList';
 import { pullRouteOf, pullTarget, type RowStep } from './workSteps';
+import { Step } from './WorkStep';
 import { repoName, type WorkPr } from './work';
 import '../css/pulls.css';
 import '../css/home-cards.css';
 import '../css/decision-timeline.css';
-
-/** A step as its button, with what it waits for beside it. */
-export function StepButton({ step: { label, title, disabled, busy, says, run } }: { step: RowStep }) {
-  return <>
-    {says !== null && <span className="mw-quiet">{says}</span>}
-    <Button variant="outline" size="sm" type="button" title={title} disabled={disabled} aria-busy={busy || undefined} onClick={run}>{label}</Button>
-  </>;
-}
 
 /** Whether the list has heard of something the stored details have not. */
 const behind = (detail: PullRequestDetailDto, row: PullRequestDto | null): boolean => row !== null
@@ -135,7 +128,7 @@ function Pull(props: Props) {
   return <>
     {loaded !== null ? <Head {...loaded} /> : title !== null && <h2>{title}</h2>}
     {running}
-    {step !== null && loaded?.conflicts !== true && loaded?.failing !== true && <div className="mw-panel__step"><StepButton step={step} /></div>}
+    {step !== null && loaded?.conflicts !== true && loaded?.failing !== true && <div className="mw-panel__step"><Step step={step} /></div>}
     {loaded === null && (error === null ? <Loading className="p-0">Loading…</Loading>
       : <p className="mw-error" role="alert">{error} <Button variant="outline" size="sm" type="button" onClick={retry}>Try again</Button></p>)}
     {agentAsks}
@@ -231,7 +224,7 @@ function Conflicts({ pr, base, fix, target }: { pr: WorkPr; base: string } & Fix
   if (files?.length === 0) return null;
   return <section className="mw-stuck" aria-label="Conflicts">
     <div className="mw-stuck__head"><span className="mw-mark is-red"><CircleAlert size={16} aria-hidden="true" /></span><span>Conflicts with {base}</span>
-      {fix === null ? request.button : <StepButton step={fix} />}</div>
+      {fix === null ? request.button : <Step step={fix} />}</div>
     {files === null && error === null ? <Loading className="py-0 pr-0 pl-6 text-xs">Checking which files…</Loading> : <ConflictFileList {...conflicts} />}
     {request.said && <p className="mw-stuck__note">{request.said}</p>}
     {request.choice}
@@ -241,7 +234,7 @@ function Conflicts({ pr, base, fix, target }: { pr: WorkPr; base: string } & Fix
 
 function Checks({ pull, detail, fixes, fix, target, onRefresh }: { pull: PullRequestDto; detail: PullRequestDetailDto; fixes: boolean; onRefresh: () => Promise<void> } & FixProps) {
   const request = useTaskFix({ target: fixes && fix === null ? target : null, repo: pull.repo, number: pull.number, label: 'Fix', message: () => CHECKS_FIX_PROMPT, asks: CHECKS_FIX_PROMPT, keyPrefix: 'checks-fix:' });
-  return <PullChecks brief pr={pull} detail={detail} onRefresh={onRefresh} tools={fixes && (fix === null ? request.button : <StepButton step={fix} />)}>
+  return <PullChecks brief pr={pull} detail={detail} onRefresh={onRefresh} tools={fixes && (fix === null ? request.button : <Step step={fix} />)}>
     {request.said && <p className="mw-quiet">{request.said}</p>}
     {request.choice}
     {request.error}

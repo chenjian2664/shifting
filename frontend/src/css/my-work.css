@@ -46,14 +46,14 @@
 .mw-mark.is-quiet { color: var(--muted-foreground); }
 
 .mw-cols { display: flex; flex: 1; min-height: 0; }
-.mw-list { flex: 1; min-width: 0; overflow: auto; padding: var(--space-1) var(--space-3) var(--space-6); container-type: inline-size; }
+.mw-list { position: relative; flex: 1; min-width: 0; overflow: auto; padding: var(--space-1) var(--space-3) var(--space-6); container-type: inline-size; }
 .mw-none { margin: 0; padding: var(--space-8) var(--space-4); color: var(--muted-foreground); text-align: center; }
 .mw-none > p { margin: 0 0 var(--space-2); }
 .mw-none > div { display: flex; justify-content: center; gap: var(--space-2); }
 .mw-elsewhere { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); }
 .mw-elsewhere > .mw-row__note { margin: 0; }
 .mw-group + .mw-group { margin-top: var(--space-2); }
-.mw-group__head { position: sticky; z-index: 2; top: calc(-1 * var(--space-1)); display: flex; align-items: center; gap: var(--space-2); width: 100%; height: 36px; padding: 0 var(--space-2); border: 0; background: var(--background);
+.mw-group__head { position: sticky; z-index: 3; top: calc(-1 * var(--space-1)); display: flex; align-items: center; gap: var(--space-2); width: 100%; height: 36px; padding: 0 var(--space-2); border: 0; background: var(--background);
   color: var(--foreground); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
 .mw-group__head > small { color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
 .mw-group__fold { color: var(--muted-foreground); }
@@ -88,7 +88,24 @@
 .mw-row__state.is-draft { color: var(--draft); }
 .mw-row__end { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
 .mw-row .mw-act { height: 28px; padding-inline: 10px; }
-.mw-row.is-calm:not(:hover, .is-on, :focus-within) .mw-act[title]:not([aria-busy], :disabled) { opacity: 0; }
+.mw-row.is-calm:not(:hover, .is-on, :focus-within) .mw-act:not([data-phase], :disabled) { opacity: 0; }
+/*
+ * A step keeps the box of its first words. What takes their place comes only once they are gone: Undo beside its ring, then the ring's spinner alone,
+ * which moves to the middle as Undo folds away. What it says beside it stands where the row's state did. The 400ms are TWICE_MS in pressedAway.ts.
+ */
+.mw-step { position: relative; }
+.mw-step__first { transition: opacity var(--motion-fast); }
+.mw-step[data-phase] > .mw-step__first { opacity: 0; transition: none; }
+.mw-step__now { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; animation: step-ready 400ms linear backwards; }
+.mw-step__now > .slate-wait-mark { width: 12px; height: 12px; }
+.mw-step__now > :last-child { display: grid; grid-template-columns: 1fr; transition: grid-template-columns var(--motion-base), opacity var(--fade-out); }
+.mw-step__now > :last-child > span { min-width: 0; padding-left: var(--space-1); overflow: clip; }
+.mw-step[data-phase='running'] { cursor: progress; }
+.mw-step[data-phase='running'] > .mw-step__now > :last-child { grid-template-columns: 0fr; opacity: 0; }
+.mw-step[data-phase='done'] { visibility: hidden; }
+@keyframes step-ready { 0% { opacity: 0; } 35%, 80% { opacity: 0.5; } }
+.mw-says { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); vertical-align: top; animation: appear var(--fade-in); }
+.mw-says:has(> [data-phase='done']) { color: var(--success-text); }
 .mw-face { display: inline-flex; border-radius: 50%; box-shadow: 0 0 0 2px var(--background); }
 .mw-face + .mw-face { margin-left: calc(-1 * var(--space-1)); }
 .mw-row__others { margin-left: var(--space-1); color: var(--muted-foreground); font-size: var(--font-size-sm); }
@@ -115,7 +132,8 @@
 .mw-panel h2 { margin: 0; font-size: 16px; font-weight: var(--font-weight-medium); line-height: 24px; overflow-wrap: anywhere; text-wrap: pretty; }
 .mw-panel__links { margin-top: var(--space-2); }
 .mw-panel__links:empty { display: none; }
-.mw-panel__step { display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.mw-panel__step { display: flex; min-height: 28px; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
+.mw-panel__step > .mw-says { order: 1; }
 .mw-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .mw-link { padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; cursor: pointer; }
 .mw-link:hover { text-decoration: underline; }
@@ -129,8 +147,8 @@
 .mw-stuck { margin-top: var(--space-3); padding: var(--space-1-5) var(--space-1-5) var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .mw-stuck__head { display: flex; min-height: 28px; align-items: center; gap: var(--space-2); }
 .mw-stuck__head > [data-slot="button"] { margin-left: auto; }
-.mw-stuck__head > .mw-quiet { margin-left: auto; }
-.mw-stuck__head > .mw-quiet + [data-slot="button"] { margin-left: 0; }
+.mw-stuck__head > .mw-says { margin-left: auto; }
+.mw-stuck__head > .mw-says + [data-slot="button"] { margin-left: 0; }
 .mw-stuck__note { margin: 0; padding-left: var(--space-6); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .mw-stuck .merge-box__files { padding: 0; }
 .mw-stuck .merge-box__file { height: 24px; padding: var(--space-0-5) 0 0 var(--space-6); }
@@ -146,7 +164,7 @@
 .pull-details.is-inline .pull-details__row { min-height: 28px; }
 .pull-details.is-inline .pull-details__track { margin-top: var(--space-1); }
 :root .pull-details.is-inline .pull-details__tools > [data-size="sm"] { margin-right: var(--space-1-5); }
-.pull-details__tools > .mw-quiet { align-self: center; margin-right: var(--space-1); }
+.pull-details__tools > .mw-says { align-self: center; margin-right: var(--space-1); }
 .pull-details.is-inline .pull-details__more { line-height: 28px; }
 .pull-details.is-inline .pull-details__none { line-height: 24px; }
 /* Another kind of link stands as the issues beside it do: its name, then what it is. */

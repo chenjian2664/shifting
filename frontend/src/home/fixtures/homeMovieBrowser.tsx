@@ -143,7 +143,7 @@ window.bridge = new Proxy({
   refreshPullRequestDetailByRef: async () => {},
   fetchPullRequestDetailByRef: async () => DETAIL,
   fetchMergeMode: async () => ({ mergeQueue: false }),
-  mergePr: async () => { sent.push('merge'); without(MERGE.item.ref); },
+  mergePr: async () => { sent.push('merge'); without(MERGE.item.ref); return { merged: false, sha: null, queued: true, autoMergeEnabled: false, localQueued: false, message: '' }; },
   startAgendaItem: async (ref: string, _choice: unknown, _update?: boolean, words?: string) => {
     sent.push(ref);
     briefs.push(words);

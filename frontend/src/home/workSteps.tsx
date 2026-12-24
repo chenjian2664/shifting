@@ -11,23 +11,27 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useReducer, useState, type ReactNode } from 'react';
 import { CircleCheck, Eye, GitMerge, Play, type LucideIcon } from 'lucide-react';
 import { StartItemDialog } from '../agents/StartItemDialog';
 import { mergePull } from '../assistant/pullActions';
 import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail } from '../jira/contracts';
 import type { AgendaTargetDto } from '../types';
-import { WORK_HOLD, hold, holdOver, undo, usePageHolds, type HoldWords } from './hold';
+import { WORK_HOLD, actingOf, failedWords, hold, holdOver, isActing, usePageHolds, type Acting, type Held, type HeldRun, type HoldWords } from './hold';
 import { fixStep, nextStep, type OwnStep } from './ownSteps';
 import { routeOf } from './storedThreads';
 import { openTarget } from './TodayList';
 import type { TodayAgenda } from './useTodayAgenda';
 import type { WorkPr, WorkRow } from './work';
 
-/** A row's one button, and what the row says while its action waits, runs or has just run. One that `reads` only opens the row's details. */
-export type RowStep = { label: string; title: string; run: () => void; says: string | null; busy: boolean; disabled: boolean; error: string | null; reads?: true };
+/** A row's one button, and where its action stands once it is clicked. `key` names that action. One that `reads` only opens the row's details. */
+export type RowStep = { key: string; label: string; title: string; run: () => void; acting?: Acting; disabled: boolean; error: string | null; reads?: true };
 
-type Action = { label: string; title: string; words: HoldWords; begin: () => () => Promise<void> };
+type Action = { label: string; title: string; words: HoldWords; begin: () => HeldRun };
+
+/** How long a row says what became of it before it goes where it now belongs. */
+const TOLD_MS = 900;
+const START = 'Start task';
 
 export const pullTarget = (pr: WorkPr): AgendaTargetDto =>
   ({ kind: 'PULL', repo: pr.repo, number: pr.number, workspaceId: pr.workspaceId, accountId: pr.accountId, id: null, connectionId: null, cloudId: null });
@@ -61,6 +65,13 @@ async function shownHead(pr: WorkPr): Promise<string | null> {
   return full ? detail.headSha : null;
 }
 
+/** Why a row's last action did nothing, after what it was. A ticket's list says itself that Jira refused. */
+const whyOf = (held: Held | undefined, { item }: WorkRow): string | null => held?.phase !== 'failed' ? null
+  : item.ticket !== null ? held.error : [failedWords(held), held.error].filter(Boolean).join('. ');
+
+/** What every step of a row starts from. */
+export const idleStep = (row: WorkRow): Pick<RowStep, 'key' | 'disabled' | 'error'> => ({ key: `${WORK_HOLD}${row.key}`, disabled: false, error: null });
+
 /**
  * The next step of each row. What changes something waits five seconds with Undo on its own button; a reply, an answer or why it is stuck
  * opens the row's details instead.
@@ -74,9 +85,19 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   stepOf: (row: WorkRow) => RowStep | null;
   /** The agent's fix for a stuck pull request while Home offers one, whichever step its row leads with; both share one wait. */
   fixOf: (row: WorkRow) => RowStep | null;
+  /** A row's action waits or runs, or the row is still saying what it did: none of them changes places. */
+  telling: boolean;
   dialog: ReactNode;
 } {
   const holds = usePageHolds('work');
+  const [turn, draw] = useReducer((turns: number) => turns + 1, 0);
+  const until = Math.max(0, ...holds.map(({ phase, doneAt }) => phase === 'done' ? (doneAt ?? 0) + TOLD_MS : 0));
+  const saying = Date.now() < until;
+  useEffect(() => {
+    if (!saying) return undefined;
+    const timer = setTimeout(draw, until - Date.now());
+    return () => clearTimeout(timer);
+  }, [saying, until, turn]);
   const [starting, setStarting] = useState<{ row: WorkRow; key: string } | null>(null);
   const { reload } = today;
   const settled = useCallback(() => {
@@ -111,8 +132,16 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
     return own(entry === undefined ? null : nextStep(entry, name, reload));
   };
 
-  const idle = { says: null, busy: false, disabled: false, error: null };
+  /** Where a row's action stands, in the box of the button that started it. */
+  const actingStep = (row: WorkRow, held: Held | undefined): RowStep | null => {
+    const acting = held && actingOf(held);
+    return acting === undefined ? null : { ...idleStep(row), label: held?.button ?? acting.label, title: acting.label, acting, run: () => {} };
+  };
   const stepOf = (row: WorkRow): RowStep | null => {
+    const idle = idleStep(row);
+    // Until it has said what it did, whatever the row itself offers by now.
+    const now = actingStep(row, holds.find(({ key, doneAt }) => key === idle.key && (doneAt === null || Date.now() < doneAt + TOLD_MS)));
+    if (now !== null) return now;
     if (row.action === null) return null;
     if (row.action === 'reply') return { ...idle, label: 'Reply', title: 'Read it and reply', run: () => onDetails(row) };
     if (row.action === 'answer') return { ...idle, label: 'Answer', title: 'Read what the agent asks', run: () => onDetails(row) };
@@ -128,31 +157,23 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   };
   /** An action as the button of its row, or what the row already waits for or did in its place. */
   const offer = (row: WorkRow, action: Action | null): RowStep | null => {
-    const key = `${WORK_HOLD}${row.key}`;
-    const last = holds.find(each => each.key === key);
+    const idle = idleStep(row), { startKey } = row.item;
+    const last = holds.find(each => each.key === idle.key);
     const held = last !== undefined && holdOver(last, row.at) ? undefined : last;
-    if (row.action === 'start') {
-      const { startKey } = row.item;
-      if (startKey === null) return null;
-      if (held === undefined || held.phase === 'failed') {
-        return { ...idle, label: 'Start task', title: 'Have an agent work on it', error: held?.error ?? null, run: () => setStarting({ row, key: startKey }) };
-      }
-    }
-    if (held?.phase === 'held') return { ...idle, label: 'Undo', title: 'Take it back before anything happens', says: held.pending, run: () => undo(key) };
-    if (held !== undefined && held.phase !== 'failed') {
-      const running = held.phase === 'running';
-      return { ...idle, label: running ? `${held.pending}…` : held.done, title: running ? held.pending : held.done, busy: running, disabled: true, run: () => {} };
-    }
+    if (row.action === 'start' && startKey === null) return null;
+    const now = actingStep(row, held);
+    if (now !== null) return now;
+    if (row.action === 'start' && startKey !== null) return { ...idle, label: START, title: 'Have an agent work on it', error: whyOf(held, row), run: () => setStarting({ row, key: startKey }) };
     if (action === null) return null;
-    return { ...idle, label: action.label, title: action.title, error: held?.error ?? null, run: () => {
+    return { ...idle, label: action.label, title: action.title, error: whyOf(held, row), run: () => {
       const run = action.begin();
-      hold(key, action.words, { verdict: row.title, itemKey: row.ref, by: 'My work' }, async () => { await run(); settled(); });
+      hold(idle.key, action.words, { verdict: row.title, itemKey: row.ref, by: 'My work', button: action.label }, async () => { const did = await run(); settled(); return did; });
     } };
   };
 
-  return { stepOf, fixOf, dialog: starting !== null && <StartItemDialog itemRef={starting.key} title={starting.row.title} onCancel={() => setStarting(null)} onStart={choice => {
+  return { stepOf, fixOf, telling: saying || holds.some(isActing), dialog: starting !== null && <StartItemDialog itemRef={starting.key} title={starting.row.title} onCancel={() => setStarting(null)} onStart={choice => {
     const { row, key } = starting;
     setStarting(null);
-    hold(`${WORK_HOLD}${row.key}`, words('Starting task', 'Task started', Play), { verdict: row.title, itemKey: row.ref, by: 'My work' }, () => today.start(key, choice, true));
+    hold(idleStep(row).key, words('Starting task', 'Task started', Play), { verdict: row.title, itemKey: row.ref, by: 'My work', button: START }, () => today.start(key, choice, true));
   }} /> };
 }

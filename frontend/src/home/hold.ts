@@ -56,6 +56,8 @@ export type HoldSubject = {
   refs?: RefItem[];
   /** The events of the requests its card stood for, which its action settles too. */
   covers?: string[];
+  /** The words of the row's button that started it, whose box it keeps. */
+  button?: string;
 };
 
 export type Held = HoldWords & HoldSubject & {

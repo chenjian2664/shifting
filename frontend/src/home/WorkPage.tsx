@@ -13,6 +13,7 @@
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Search, X } from 'lucide-react';
+import { useStillRows } from '@shifting/ui/lists';
 import { Button, Loading } from '@shifting/ui/slate';
 import { JiraConnect, JiraList, JiraListBar, JiraListTools, JiraSignedOut, JiraTicketPanel, jiraHasTickets, useJiraStore, useJiraTickets, type JiraRow } from '@shifting/jira/renderer';
 import { errorMessage } from '../errorMessage';
@@ -31,7 +32,8 @@ import { WORK_GROUPS, pullPlace, repoName, workRow, workRows, type WorkGroup, ty
 import { DateFilter, EVERYTHING, RepositoryFilter, StatusFilter, changedWithin, type Narrow } from './WorkFilters';
 import WorkPanel from './WorkPanel';
 import { GROUPS, PullMark, WorkGroups } from './WorkRows';
-import { useWorkSteps, type RowStep } from './workSteps';
+import { idleStep, useWorkSteps, type RowStep } from './workSteps';
+import { StepButton, StepSays } from './WorkStep';
 
 const TABS: { id: WorkTab; name: string }[] = [
   { id: 'all', name: 'All' }, { id: 'pr', name: 'Pull requests' }, { id: 'issue', name: 'Issues' }, { id: 'jira', name: 'Jira' }, { id: 'local', name: 'Local' },
@@ -92,7 +94,7 @@ function Work({ github }: { github: boolean }) {
 
   const select = useCallback((key: string | null) => { setSelected(key); setAnswering(0); }, [setSelected]);
   const answer = (row: WorkRow) => { setSelected(row.key); setAnswering(times => times + 1); if (row.item.ticket !== null) tickets.look(row.item.ticket.id); };
-  const { stepOf, fixOf, dialog } = useWorkSteps({ today, onDetails: answer, onTicket: detail => store.replace(detail) });
+  const { stepOf, fixOf, telling, dialog } = useWorkSteps({ today, onDetails: answer, onTicket: detail => store.replace(detail) });
 
   useEffect(() => {
     const go = () => {
@@ -119,6 +121,10 @@ function Work({ github }: { github: boolean }) {
   const dated = within.days !== null || within.from !== '' || within.to !== '';
   const rows = all.filter(row => (needle === '' || needle.split(/\s+/).every(word => words(row).includes(word)))
     && (within.repo === '' || row.item.repos.includes(within.repo)) && (!dated || changedWithin(row.at, within)));
+  // Nothing changes places under the user's hand, nor while a row waits or says what it did.
+  const list = useRef<HTMLDivElement>(null), view = JSON.stringify([tab, needle, within]);
+  const still = useStillRows(list, GROUPS.map(({ id }) => ({ id, items: rows.filter(row => row.group === id) })), { keyOf: row => row.key, view, hold: telling || undefined })
+    .flatMap(({ id, items }) => items.map(row => ({ ...row, group: id })));
   // An issue closed in its details, or a ticket given to someone else, leaves the list with the next read; they stay until something else is picked.
   const last = useRef<WorkRow | null>(null);
   const open = all.find(row => row.key === selected) ?? (last.current?.key === selected && last.current.item.source !== 'pr' ? last.current : null);
@@ -147,7 +153,7 @@ function Work({ github }: { github: boolean }) {
   const ticketStep = (row: WorkRow, issue: JiraIssue): RowStep | null => {
     // Someone just wrote on it, so an answer comes before a start.
     if ((row.action === null || row.action === 'start') && tickets.newsOf(issue).some(change => change.kind === 'COMMENT')) {
-      return { label: 'Reply', title: 'Read it and reply', run: () => answer(row), says: null, busy: false, disabled: false, error: null };
+      return { ...idleStep(row), label: 'Reply', title: 'Read it and reply', run: () => answer(row) };
     }
     const step = stepOf(row);
     return step !== null && signedOut && row.action === 'done' ? { ...step, disabled: true, title: 'Sign in to Jira again first' } : step;
@@ -157,10 +163,9 @@ function Work({ github }: { github: boolean }) {
     if (issue === null) return [];
     const step = ticketStep(row, issue);
     return [{
-      key: row.key, issue, note: ticketNote(row), error: step?.error ?? null, quiet: row.action === 'start',
+      key: row.key, issue, note: ticketNote(row), error: step?.error ?? null, quiet: row.action === 'start' && step?.acting === undefined,
       ask: decision !== null ? { kind: 'agent', at: decision.occurredAt } : row.action === 'done' ? { kind: 'merged', at: row.pr?.row?.mergedAt ?? row.at } : null,
-      step: step === null ? null : <>{step.says !== null && <small>{step.says}</small>}
-        <Button variant="outline" size="sm" type="button" title={step.title} disabled={step.disabled} aria-busy={step.busy || undefined} onClick={step.run}>{step.label}</Button></>,
+      step: step === null ? null : <>{step.acting !== undefined && <small><StepSays acting={step.acting} /></small>}<StepButton step={step} /></>,
     }];
   });
   const panelTicket = (issue: JiraIssue): Parameters<typeof WorkPanel>[0]['ticket'] => own => (
@@ -218,7 +223,7 @@ function Work({ github }: { github: boolean }) {
       </div>
       {onJira && <JiraSignedOut tickets={tickets} />}
       <div className="mw-cols">
-        <div className="mw-list">
+        <div className="mw-list" ref={list}>
           {key !== null && !all.some(row => row.item.label === key) && (
             <div className="mw-elsewhere"><Button variant="ghost" size="sm" type="button" disabled={found.busy} aria-busy={found.busy || undefined} onClick={() => { void openKey(); }}><Search aria-hidden="true" />Find {key} in Jira</Button>
               {found.error !== null && <span className="mw-row__note is-error" role="alert">{found.error}</span>}</div>
@@ -227,7 +232,7 @@ function Work({ github }: { github: boolean }) {
             onSelect={row => { select(row.key === selected ? null : row.key); tickets.look(row.issue.id); }} onNote={(text, undo, keep) => setNote(now => ({ id: (now?.id ?? 0) + 1, text, undo, keep }))} />
             : all.length === 0 && (loading || unread !== null)
             ? unread === null ? <Loading className="px-4 py-8 text-center">Loading your work…</Loading> : <p className="mw-none" role="status">Couldn’t load your work. {unread}</p>
-            : <WorkGroups rows={rows} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null}
+            : <WorkGroups list={list} view={view} rows={still} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null}
               onSelect={row => select(row.key === selected ? null : row.key)} stepOf={stepOf} />}
         </div>
         {open !== null && <WorkPanel key={open.key} row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={() => select(null)} />}

@@ -31,9 +31,10 @@ import { openTarget } from './TodayList';
 import type { TodayAgenda } from './useTodayAgenda';
 import WorkIssue from './WorkIssue';
 import { PullMark, RowMark } from './WorkRows';
-import WorkPull, { StepButton } from './WorkPull';
+import WorkPull from './WorkPull';
 import { Said, WorkReply } from './WorkReply';
 import { pullRouteOf, pullTarget, type RowStep } from './workSteps';
+import { Step } from './WorkStep';
 import { pullPlace, repoName, type WorkPr, type WorkRow } from './work';
 
 export const rowTarget = (row: WorkRow): AgendaTargetDto => row.byPull && row.pr !== null ? pullTarget(row.pr) : row.item.target;
@@ -59,7 +60,7 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
   const others = item.prs.filter(each => each !== shown);
   // A pull request shows what stops it beside the button that fixes it, so its own part places that step.
   const stuck = shown !== null && row.action === 'fix';
-  const doing = step === null || row.action === 'reply' || row.action === 'answer' || stuck ? null : <StepButton step={step} />;
+  const doing = step === null || row.action === 'reply' || row.action === 'answer' || stuck ? null : <Step step={step} />;
   // A pull request that names its row heads the details itself, with all of it under the title.
   const named = shown !== null && byPull;
   const { task } = item;

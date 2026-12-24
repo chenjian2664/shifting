@@ -11,12 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ChevronDown, Circle, CircleCheck, CircleDashed, CircleDot, CodeXml, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Ticket,
   type LucideIcon } from 'lucide-react';
+import { useListMotion } from '@shifting/ui/lists';
 import { Button, Spinner } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import Avatar from '../Avatar';
+import { StepButton, StepSays } from './WorkStep';
 import { WORK_GROUPS, type WorkGroup, type WorkPr, type WorkRow } from './work';
 import type { RowStep } from './workSteps';
 
@@ -73,7 +75,11 @@ type RowProps = {
 };
 
 /** The groups of one tab. A group picked as the status shows alone; ended work is folded until it is asked for. */
-export function WorkGroups({ rows, groups, only, onOnly, finding, ...row }: RowProps & {
+export function WorkGroups({ list, view, rows, groups, only, onOnly, finding, ...row }: RowProps & {
+  /** What scrolls the groups. */
+  list: RefObject<HTMLElement | null>;
+  /** What the user looks at; another one is a new list, whose rows stand at once. */
+  view: string;
   rows: WorkRow[];
   groups: GroupView[];
   only: WorkGroup | null;
@@ -83,6 +89,18 @@ export function WorkGroups({ rows, groups, only, onOnly, finding, ...row }: RowP
 }) {
   const [folded, setFolded] = useState<ReadonlySet<WorkGroup>>(new Set(['merged', 'closed']));
   const [whole, setWhole] = useState<ReadonlySet<WorkGroup>>(new Set());
+  useListMotion(list, `${view} ${only}`);
+  // A row that goes into a folded group lights its heading for a moment, so the eye can follow it there.
+  const last = useRef({ view, rows });
+  useLayoutEffect(() => {
+    const { view: before, rows: were } = last.current;
+    last.current = { view, rows };
+    if (before !== view || were.length === 0) return;
+    for (const id of folded) {
+      const sizes = [were, rows].map(all => all.filter(each => each.group === id).length);
+      if (sizes[1] > sizes[0]) list.current?.querySelector(`[data-row="${id}"]`)?.animate([{ backgroundColor: 'var(--selection-fill)', borderRadius: 'var(--radius-md)' }, { borderRadius: 'var(--radius-md)' }], { duration: 700, easing: 'ease-out' });
+    }
+  }, [list, view, rows, folded]);
   const toggle = (set: ReadonlySet<WorkGroup>, id: WorkGroup) => new Set(set.has(id) ? [...set].filter(each => each !== id) : [...set, id]);
   const shown = groups.filter(group => (only === null || only === group.id) && rows.some(each => each.group === group.id));
   if (shown.length === 0) return <p className="mw-none" role="status">{finding ? 'Nothing matches.' : 'Nothing here right now.'}</p>;
@@ -94,7 +112,7 @@ export function WorkGroups({ rows, groups, only, onOnly, finding, ...row }: RowP
     const recent = group.id === 'merged' && !open ? own.filter(each => mergedWhen(each.at, new Date()) === 'This week').length : 0;
     return (
       <section key={group.id} className="mw-group" aria-label={group.name}>
-        <button type="button" className="mw-group__head" aria-expanded={open} title={only === null ? undefined : 'Show every group'}
+        <button type="button" className="mw-group__head" data-row={group.id} aria-expanded={open} title={only === null ? undefined : 'Show every group'}
           onClick={() => only === null ? setFolded(now => toggle(now, group.id)) : onOnly(null)}>
           <ChevronDown size={14} className={`mw-group__fold${open ? '' : ' is-folded'}`} aria-hidden="true" />
           {group.mark}<span>{group.name}</span><small>{own.length}</small>
@@ -102,8 +120,8 @@ export function WorkGroups({ rows, groups, only, onOnly, finding, ...row }: RowP
         </button>
         {open && (isEnd(group.id) ? <EndedRows rows={own} weeks={group.id === 'merged'} {...row} />
           : own.slice(0, cut).map(each => <Row key={each.key} row={each} {...row} />))}
-        {open && cut < own.length && <Button variant="ghost" size="sm" type="button" className="mw-more" onClick={() => setWhole(now => toggle(now, group.id))}>Show {own.length - cut} more</Button>}
-        {elsewhere.length > 0 && <p className="mw-foot">{elsewhere.length} more {elsewhere.length === 1 ? 'is' : 'are'} listed under {
+        {open && cut < own.length && <Button variant="ghost" size="sm" type="button" className="mw-more" data-row={`more ${group.id}`} onClick={() => setWhole(now => toggle(now, group.id))}>Show {own.length - cut} more</Button>}
+        {elsewhere.length > 0 && <p className="mw-foot" data-row={`foot ${group.id}`}>{elsewhere.length} more {elsewhere.length === 1 ? 'is' : 'are'} listed under {
           groups.filter(each => elsewhere.some(other => other.group === each.id)).map(each => each.name).join(' and ')}</p>}
       </section>
     );
@@ -126,7 +144,7 @@ function EndedRows({ rows, weeks, ...props }: RowProps & { rows: WorkRow[]; week
     {rows.slice(0, count).map((row, index) => {
       const when = weeks ? mergedWhen(row.at, now) : '';
       return <div key={row.key} className="mw-contents">
-        {when !== '' && (index === 0 || mergedWhen(rows[index - 1].at, now) !== when) && <h3 className="mw-week">{when}</h3>}
+        {when !== '' && (index === 0 || mergedWhen(rows[index - 1].at, now) !== when) && <h3 className="mw-week" data-row={`week ${when}`}>{when}</h3>}
         <Row row={row} {...props} />
       </div>;
     })}
@@ -138,6 +156,8 @@ function Row({ row, selected, onSelect, stepOf }: RowProps & { row: WorkRow }) {
   const { note, pr, state } = row;
   const step = stepOf(row);
   const error = step?.error ?? null;
+  // Merged, but kept where it was under the user's hand: it says so there.
+  const acting = step?.acting ?? (pr?.state === 'merged' && row.byPull && row.group !== 'merged' ? { phase: 'done' as const, label: state.text, at: 0 } : undefined);
   const people = step === null && pr?.state === 'open' ? pr.row?.requestedReviewers ?? [] : [];
   const on = selected === row.key;
   return (
@@ -149,11 +169,11 @@ function Row({ row, selected, onSelect, stepOf }: RowProps & { row: WorkRow }) {
         {error !== null ? <div className="mw-row__note is-error mw-cut" role="alert" title={error}>{error}</div>
           : note !== null && <div className="mw-row__note mw-cut" title={`${note.who} ${note.text}`}><span className="mw-row__who">{note.who}</span> <span className={note.live ? 'slate-shimmer' : undefined}>{note.text}</span></div>}
       </div>
-      <span className={`mw-row__state mw-cut is-${step?.says == null ? state.tone : 'neutral'}`} title={step?.says ?? state.text}>{step?.says ?? state.text}</span>
+      <span className={`mw-row__state mw-cut is-${acting === undefined ? state.tone : 'neutral'}`} title={acting?.label ?? state.text}>{acting === undefined ? state.text : <StepSays acting={acting} />}</span>
       <span className="mw-row__end">
         {people.slice(0, 3).map(login => <span key={login} className="mw-face" title={`${login} · review pending`}><Avatar login={login} size={20} /></span>)}
         {people.length > 3 && <span className="mw-row__others">+{people.length - 3}</span>}
-        {step !== null && <Button variant="outline" size="sm" type="button" className="mw-act" title={step.title} disabled={step.disabled} aria-busy={step.busy || undefined} onClick={step.run}>{step.label}</Button>}
+        {step !== null && <StepButton step={step} className="mw-act" />}
       </span>
       <time className="mw-row__age" dateTime={row.at} title={new Date(row.at).toLocaleString()}>{relativeTime(row.at, { suffix: false })}</time>
     </div>
