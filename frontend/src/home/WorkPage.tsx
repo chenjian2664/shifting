@@ -27,6 +27,7 @@ import '../css/upfront.css';
 import '../css/my-work.css';
 import { useKept } from './hold';
 import { useMyWork } from './useMyWork';
+import { rowUnder, stepRow, useKeptPlace } from './rowKeys';
 import { useTodayAgenda } from './useTodayAgenda';
 import { WORK_GROUPS, pullPlace, repoName, workRow, workRows, type WorkGroup, type WorkRow, type WorkTab } from './work';
 import { DateFilter, EVERYTHING, RepositoryFilter, StatusFilter, changedWithin, type Narrow } from './WorkFilters';
@@ -49,6 +50,9 @@ export function askedGroup(hash: string): WorkGroup | null {
 }
 
 const NOT_FOUND = { busy: false, error: null };
+
+/** While a key is held down only the row moves; the details follow this long after it stopped. */
+const REST_MS = 120;
 
 /** Set by someone who does not use Jira, until they connect it. */
 const JIRA_HIDDEN = 'shifting:my-work-jira-hidden';
@@ -79,6 +83,9 @@ function Work({ github }: { github: boolean }) {
   const [only, setOnly] = useKept<WorkGroup | null>(PAGE, 'only', null);
   const [narrow, setNarrow] = useKept<Narrow>(PAGE, 'narrow', EVERYTHING);
   const [selected, setSelected] = useKept<string | null>(PAGE, 'selected', null);
+  // The row whose details show; the keys can be past it for a moment.
+  const [shown, setShown] = useState(selected);
+  const rest = useRef<number>(undefined);
   // The words looked for; null while the find box is away.
   const [find, setFind] = useState<string | null>(null);
   const [answering, setAnswering] = useState(0);
@@ -92,8 +99,13 @@ function Work({ github }: { github: boolean }) {
   const [note, setNote] = useState<{ id: number; text: string; undo: () => void; keep: () => void } | null>(null);
   const [found, setFound] = useState<{ busy: boolean; error: string | null }>(NOT_FOUND);
 
-  const select = useCallback((key: string | null) => { setSelected(key); setAnswering(0); }, [setSelected]);
-  const answer = (row: WorkRow) => { setSelected(row.key); setAnswering(times => times + 1); if (row.item.ticket !== null) tickets.look(row.item.ticket.id); };
+  const select = useCallback((key: string | null, passing = false) => {
+    setSelected(key); setAnswering(0);
+    window.clearTimeout(rest.current);
+    if (passing) rest.current = window.setTimeout(() => setShown(key), REST_MS); else setShown(key);
+  }, [setSelected]);
+  // One more than the last time, so a row that is open already gets the caret again.
+  const answer = (row: WorkRow) => { select(row.key); setAnswering(answering + 1); };
   const { stepOf, fixOf, telling, dialog } = useWorkSteps({ today, onDetails: answer, onTicket: detail => store.replace(detail) });
 
   useEffect(() => {
@@ -127,8 +139,11 @@ function Work({ github }: { github: boolean }) {
     .flatMap(({ id, items }) => items.map(row => ({ ...row, group: id })));
   // An issue closed in its details, or a ticket given to someone else, leaves the list with the next read; they stay until something else is picked.
   const last = useRef<WorkRow | null>(null);
-  const open = all.find(row => row.key === selected) ?? (last.current?.key === selected && last.current.item.source !== 'pr' ? last.current : null);
+  const open = all.find(row => row.key === shown) ?? (last.current?.key === shown && last.current.item.source !== 'pr' ? last.current : null);
   last.current = open;
+  const ticketShown = open?.item.ticket?.id, { look } = tickets;
+  useEffect(() => { if (ticketShown !== undefined) look(ticketShown); }, [ticketShown, look]);
+  useKeptPlace(list);
   const looking = needle !== '' || within.repo !== '' || dated;
   const unread = (github ? attentionError ?? issueAttentionError : null) ?? jira.error;
 
@@ -175,18 +190,36 @@ function Work({ github }: { github: boolean }) {
   // Opening the box puts the caret in it; `/` also returns to one left open.
   const startFinding = useCallback(() => { setFind(now => now ?? ''); search.current?.focus(); }, []);
 
+  const detailed = open !== null;
+  /** The keyboard goes back to the row when it was in the details, or nowhere. */
+  const close = useCallback(() => {
+    const row = list.current === null ? null : rowUnder(list.current, document.body);
+    if (document.activeElement === document.body || document.activeElement?.closest('.mw-panel') != null) row?.querySelector('button')?.focus({ preventScroll: true });
+    select(null);
+  }, [select]);
+
   useEffect(() => {
     if (covered) return;
     const keys = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null);
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey && event.key !== 'Enter') return;
+      const target = event.target instanceof HTMLElement ? event.target : document.body, box = list.current;
+      const typing = target.isContentEditable || target.closest('input, textarea, select') !== null;
       if (event.key === '/' && !typing) { event.preventDefault(); startFinding(); }
       // Words being written stay; the next Escape closes the details.
-      else if (event.key === 'Escape' && open !== null) { if (typing) (event.target as HTMLElement).blur(); else select(null); }
+      else if (event.key === 'Escape' && detailed) { if (typing) target.blur(); else close(); }
+      else if (typing || box === null || target !== document.body && !box.contains(target)) return;
+      else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const to = stepRow(box, target, event.key === 'ArrowDown', detailed);
+        if (to === null) return;
+        event.preventDefault();
+        const key = all.find(row => row.key === to.dataset.row || to.dataset.ticket !== undefined && row.item.ticket?.key === to.dataset.ticket)?.key;
+        if (detailed && key !== undefined && key !== selected) select(key, event.repeat);
+      }
+      else if (event.key === 'Enter' && event.metaKey) rowUnder(box, target)?.querySelector<HTMLElement>('.mw-step')?.click();
     };
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [covered, open, select, startFinding]);
+  }, [covered, detailed, selected, all, select, close, startFinding]);
 
   return (
     <div className="mw-page">
@@ -228,14 +261,14 @@ function Work({ github }: { github: boolean }) {
             <div className="mw-elsewhere"><Button variant="ghost" size="sm" type="button" disabled={found.busy} aria-busy={found.busy || undefined} onClick={() => { void openKey(); }}><Search aria-hidden="true" />Find {key} in Jira</Button>
               {found.error !== null && <span className="mw-row__note is-error" role="alert">{found.error}</span>}</div>
           )}
-          {onJira ? <JiraList tickets={tickets} rows={ticketRows} selected={open?.key ?? null} finding={needle !== ''} doneOpen={doneOpen} onDone={setDoneOpen} disabled={signedOut}
-            onSelect={row => { select(row.key === selected ? null : row.key); tickets.look(row.issue.id); }} onNote={(text, undo, keep) => setNote(now => ({ id: (now?.id ?? 0) + 1, text, undo, keep }))} />
+          {onJira ? <JiraList tickets={tickets} rows={ticketRows} selected={selected} finding={needle !== ''} doneOpen={doneOpen} onDone={setDoneOpen} disabled={signedOut}
+            onSelect={row => select(row.key === selected ? null : row.key)} onNote={(text, undo, keep) => setNote(now => ({ id: (now?.id ?? 0) + 1, text, undo, keep }))} />
             : all.length === 0 && (loading || unread !== null)
             ? unread === null ? <Loading className="px-4 py-8 text-center">Loading your work…</Loading> : <p className="mw-none" role="status">Couldn’t load your work. {unread}</p>
-            : <WorkGroups list={list} view={view} rows={still} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null}
+            : <WorkGroups list={list} view={view} rows={still} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={selected}
               onSelect={row => select(row.key === selected ? null : row.key)} stepOf={stepOf} />}
         </div>
-        {open !== null && <WorkPanel key={open.key} row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={() => select(null)} />}
+        {open !== null && <WorkPanel row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={close} />}
       </div></>}
       {dialog}
       {note !== null && !covered && <Toast key={note.id} text={note.text} onUndo={() => { note.undo(); setNote(null); }} onDismiss={() => { note.keep(); setNote(null); }} />}

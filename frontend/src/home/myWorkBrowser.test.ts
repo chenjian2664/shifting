@@ -24,7 +24,7 @@ it('groups My work by status, acts with Undo, replies in place and moves Jira ti
     styles: true,
     width: 1200,
     height: 700,
-    timeoutMs: SCREENSHOTS ? 60_000 : undefined,
+    timeoutMs: SCREENSHOTS ? 60_000 : 40_000,
     body: `
       const results = await window.webContents.executeJavaScript('MyWorkTests.run()');
       const screenshots = process.env.SHIFTING_MY_WORK_SCREENSHOTS;
@@ -47,6 +47,6 @@ it('groups My work by status, acts with Undo, replies in place and moves Jira ti
       }
     `,
   });
-  expect(results).toHaveLength(27);
+  expect(results).toHaveLength(29);
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-}, deadline(SCREENSHOTS ? 70_000 : 30_000));
+}, deadline(SCREENSHOTS ? 70_000 : 50_000));

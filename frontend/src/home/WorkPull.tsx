@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Pencil } from 'lucide-react';
-import { Button, DiffStat, Loading, Timeline, TimelineMore, TimelineQuote } from '@shifting/ui/slate';
+import { DiffStat, Failure, Loading, Skeleton, Timeline, TimelineMore, TimelineQuote, useWaiting } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { CHECKS_FIX_PROMPT } from '../agents/taskFix';
@@ -32,6 +32,7 @@ import type { PullDetailUpdater } from '../pulls/pullDetail';
 import StatusMenu from '../StatusMenu';
 import type { PullRequestDetailDto, PullRequestDto, PullRequestTaskLink } from '../types';
 import { Fold, Folds } from './Folds';
+import { keepShown, useLastShown } from './lastShown';
 import { pullEvents } from './pullTimeline';
 import { PullEventItem, PullParts } from './PullActivity';
 import { Files, Scoped } from './pullFiles';
@@ -49,19 +50,23 @@ const behind = (detail: PullRequestDetailDto, row: PullRequestDto | null): boole
 
 /** The pull request's details as they are stored, read again from the host once when the list is ahead of them. Looking here is not reading it, so it stays unviewed. */
 function useDetail(pr: WorkPr) {
-  const [detail, setDetail] = useState<PullRequestDetailDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [again, setAgain] = useState(0);
-  // A read that left before a change here would take the change back, so it is dropped.
-  const changes = useRef(0);
   const { repo, number, workspaceId, accountId } = pr;
+  const name = `${workspaceId ?? accountId ?? ''} ${repo}#${number}`;
+  const [detail, setDetail] = useLastShown<PullRequestDetailDto>(name);
+  const [error, setError] = useState<string | null>(null);
+  // A read that left before a change here, or before a newer read, would take that back, so it is dropped.
+  const changes = useRef(0);
+  const read = useRef(async () => {});
   const version = pr.row?.updatedAt;
   useEffect(() => {
     let current = true;
-    const before = changes.current;
-    const show = (found: PullRequestDetailDto) => { if (current && changes.current === before) setDetail(found); };
-    setError(null);
-    void (async () => {
+    read.current = async () => {
+      const before = ++changes.current;
+      const show = (found: PullRequestDetailDto) => {
+        if (changes.current !== before) return;
+        if (current) { setDetail(found); setError(null); }
+        else keepShown(name, found);
+      };
       const route = pullRouteOf(pr);
       let stored: PullRequestDetailDto;
       try { stored = await window.bridge.fetchPullRequestDetailByRef(repo, number, route, true); }
@@ -69,15 +74,16 @@ function useDetail(pr: WorkPr) {
       show(stored);
       if (!current || !behind(stored, pr.row)) return;
       try {
-        const read = await window.bridge.refreshPullRequestDetailByRef(repo, number, undefined, undefined, route);
-        show(read.full ? read.detail : mergePullRequestDetailStatus(stored, read.status));
+        const latest = await window.bridge.refreshPullRequestDetailByRef(repo, number, undefined, undefined, route);
+        show(latest.full ? latest.detail : mergePullRequestDetailStatus(stored, latest.status));
       }
       catch { /* What is stored stays, and the whole page says why the host cannot be read. */ }
-    })();
+    };
+    void read.current();
     return () => { current = false; };
     // The pull request is rebuilt with every read of the list; these name it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repo, number, workspaceId, accountId, version, again]);
+  }, [repo, number, workspaceId, accountId, version]);
   const change = (next: (now: PullRequestDetailDto) => PullRequestDetailDto) => {
     changes.current++;
     setDetail(now => now === null ? now : next(now));
@@ -85,7 +91,7 @@ function useDetail(pr: WorkPr) {
   };
   return {
     detail, error,
-    retry: () => setAgain(value => value + 1),
+    retry: () => read.current(),
     replace: (next: PullRequestDetailDto) => change(() => next),
     update: ((_repo, _number, next) => change(next)) satisfies PullDetailUpdater,
     refresh: async () => {
@@ -123,18 +129,38 @@ export default function WorkPull(props: Props) {
 function Pull(props: Props) {
   const { pr, title, viewer, step, running, agentAsks } = props;
   const { detail, error, retry, ...changes } = useDetail(pr);
+  const reading = useWaiting(detail === null && error === null);
   const loaded = detail === null ? null : { ...props, ...changes, detail, ...standing(pr, detail, viewer) };
   // An agent's question keeps its place while the rest loads, so words being typed there stay.
   return <>
-    {loaded !== null ? <Head {...loaded} /> : title !== null && <h2>{title}</h2>}
+    {loaded !== null ? <Head {...loaded} /> : title !== null && <Known pr={pr} title={title} />}
     {running}
     {step !== null && loaded?.conflicts !== true && loaded?.failing !== true && <div className="mw-panel__step"><Step step={step} /></div>}
-    {loaded === null && (error === null ? <Loading className="p-0">Loading…</Loading>
-      : <p className="mw-error" role="alert">{error} <Button variant="outline" size="sm" type="button" onClick={retry}>Try again</Button></p>)}
+    {loaded === null && (error !== null ? <Failure line title="Couldn’t load the details" why={error} onRetry={retry} /> : reading && <DetailsGhost />)}
     {agentAsks}
     {loaded !== null && <Parts {...loaded} />}
   </>;
 }
+
+/** What the list knows of a pull request already, in the place its own facts take once its details are read. */
+function Known({ pr: { row }, title }: { pr: WorkPr; title: string }) {
+  if (row === null) return <div className="mw-title"><h2>{title}</h2></div>;
+  const state = displayState(row, null);
+  return <>
+    {/* With the room of its pencil, so the title breaks where it will. */}
+    <div className="mw-title"><h2>{title}</h2><DetailTool label="Edit title" icon={Pencil} inert /></div>
+    <div className="mw-facts is-known">
+      <StatusMenu current={STATUSES[state]} choices={state === 'Merged' ? [] : SETTABLE} busy onPick={() => {}} />
+      <span>{state === 'Merged' ? `Merged ${relativeTime(row.mergedAt ?? row.updatedAt, { style: 'long' })}` : `Opened ${relativeTime(row.createdAt, { style: 'long' })}`}</span>
+      <DiffStat additions={row.additions} deletions={row.deletions} bar={false} />
+    </div>
+  </>;
+}
+
+/** The shape of what the details will say, while a first read takes a moment. */
+export const DetailsGhost = () => <div className="mw-ghost" role="status" aria-label="Loading the details">
+  {[[92, 64], [44, 36], [30]].map((lines, part) => <div key={part}><Skeleton style={{ width: 56 }} />{lines.map(width => <Skeleton key={width} style={{ width: `${width}%` }} />)}</div>)}
+</div>;
 
 /** Where a pull request stands, whose it is, and what stops it. */
 function standing(pr: WorkPr, detail: PullRequestDetailDto, viewer: string | null) {

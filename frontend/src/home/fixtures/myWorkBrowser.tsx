@@ -32,6 +32,7 @@ import type { Issue } from '../../workspaces/IssueRow';
 import { ZoomAsPage } from '../../Zoom';
 import { resetFolds } from '../foldState';
 import { HOLD_MS, forgetHolds, forgetKept } from '../hold';
+import { forgetShown } from '../lastShown';
 import WorkPage from '../WorkPage';
 
 const ME: UserProfileDto = { login: 'morgan', name: 'Morgan', avatarUrl: '', htmlUrl: '', publicRepos: 1, followers: 0, following: 0, bio: null, location: null, company: null, email: null };
@@ -117,6 +118,7 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
   forgetCached('');
   forgetKept('my-work-page');
   forgetHolds();
+  forgetShown();
   if (!remembered) ['shifting:jira-site', 'shifting:jira-lists', 'shifting:jira-pins', 'shifting:my-work-jira-hidden'].forEach(key => localStorage.removeItem(key));
   window.location.hash = hash;
   const view = createFixtureRoot();
@@ -149,6 +151,8 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
     pass: async () => { await settle(); skipped += HOLD_MS; assert(timers.tick() > 0, 'An action waits before it runs'); await settle(); },
     /** Some time goes by on the page's clock. */
     later: (ms: number) => { skipped += ms; },
+    /** A row has said what its action did for as long as it does. */
+    told: async () => { skipped += 900; await new Promise(resolve => setTimeout(resolve, 950)); },
     dispose: () => { window.removeEventListener(ZOOM_REFERENCE, onOpen); timers.restore(); Date.now = clock; view.dispose(); },
   };
 }
@@ -316,12 +320,138 @@ async function followsAMergeToItsGroup(): Promise<void> {
     await until(() => stateOf(view.row(42)) === 'Merged' && host.querySelector('.mw-panel__step .mw-says')?.textContent === 'Merged', 'Both say that it did');
     assert(heads(host)[0] === 'Ready to merge2' && listed() === '42,43', `The row keeps its place meanwhile: ${heads(host).join()}`);
     move();
-    view.later(900);
-    await new Promise(resolve => setTimeout(resolve, 950));
+    await view.told();
     assert(listed() === '42,43' && stateOf(view.row(42)) === 'Merged' && !lit(), `And for as long as the hand works in the list: ${listed()} ${stateOf(view.row(42))}`);
     view.row(43).dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     await until(() => heads(host).join() === 'Ready to merge1,Merged22 this week', 'Then it goes to its group');
     assert(listed() === '43' && lit(), `Which lights up: ${listed()}`);
+  }
+  finally { view.dispose(); }
+}
+
+/** A key where the keyboard is, as long as nobody holds it down. */
+const key = (name: string, more: KeyboardEventInit = {}) => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...more })); };
+
+/** ↑ and ↓ go from row to row and the details follow. What the list knows and what was read before stand there at once. */
+async function goesDownTheListWithTheKeys(): Promise<void> {
+  const rows = [row(1, { latestActivity: said('riley', 'Can the wait stop at 30 seconds?', 1), additions: 214, deletions: 38 }), row(2, READY), row(3, READY), row(4, { additions: 12, deletions: 3 })];
+  installBridge(rows, { detail: number => ({ body: `What change ${number} is for.`, recentActivity: number === 1 ? [THREAD()] : [] }), merge: async number => { rows[number - 1] = row(number, { state: 'merged', mergedAt: ago(0) }); } });
+  const stored = window.bridge.fetchPullRequestDetailByRef;
+  let gate: PromiseWithResolvers<void> | null = null, refuse = false;
+  const reads: number[] = [];
+  window.bridge.fetchPullRequestDetailByRef = async (...args) => {
+    reads.push(args[1]);
+    await gate?.promise;
+    if (refuse) throw new Error('The helper on this Mac did not answer.');
+    return stored(...args);
+  };
+  const view = await mount();
+  const { host } = view;
+  const onRow = () => document.activeElement?.closest('.mw-row')?.querySelector('.mw-row__ref')?.textContent?.split('#')[1] ?? null;
+  const panel = () => element<HTMLElement>('.mw-panel', host);
+  const details = () => `${host.querySelector('.mw-panel h2')?.textContent}: ${host.querySelector('.mw-about')?.textContent ?? host.querySelector('.mw-ghost')?.getAttribute('aria-label') ?? ''}`;
+  try {
+    key('ArrowDown');
+    await settle();
+    assert(onRow() === '1' && host.querySelector('.mw-panel') === null, `The keys start at the first row, and open nothing: ${onRow()}`);
+    key('ArrowUp');
+    assert(onRow() === '1', 'They stay at the end of the list');
+    element<HTMLButtonElement>('.mw-row__hit', view.row(1)).click();
+    await until(() => details() === 'Change 1: What change 1 is for.', 'Its details open');
+    const frame = panel();
+
+    gate = Promise.withResolvers();
+    key('ArrowDown');
+    await settle();
+    assert(onRow() === '2' && panel() === frame && view.row(2).matches('.is-on') && !view.row(1).matches('.is-on'), `The next row, in the next group, has the keys and the fill: ${onRow()}`);
+    assert(details() === 'Change 2: ' && panel().querySelector('.mw-facts')?.textContent?.startsWith('Open') === true, `What the list knows is there at once, with nothing in the way: ${details()} ${panel().querySelector('.mw-facts')?.textContent}`);
+    await until(() => details() === 'Change 2: Loading the details', 'Quiet lines show where the text will be once it takes a moment');
+    key('ArrowUp');
+    await settle();
+    assert(details() === 'Change 1: What change 1 is for.' && reads.at(-1) === 1, `What was read before is there at once, and read again behind it: ${details()} ${reads.join()}`);
+    gate.resolve(); gate = null;
+    await settle();
+    key('ArrowDown');
+    await settle();
+    assert(details() === 'Change 2: What change 2 is for.', 'So is what arrived after the user went on');
+
+    // Held down, only the row moves until the key rests.
+    reads.length = 0;
+    key('ArrowDown', { repeat: true });
+    key('ArrowDown', { repeat: true });
+    await settle();
+    assert(onRow() === '4' && view.row(4).matches('.is-on') && details().startsWith('Change 2') && reads.length === 0, `The rows go by and the details wait: ${onRow()} ${details()} ${reads.join()}`);
+    await until(() => details() === 'Change 4: What change 4 is for.', 'They follow where it rests');
+    assert(reads.join() === '4', `Rows passed by are not read: ${reads.join()}`);
+
+    // ⌘↵ presses the row's own button, and the row that leaves gives the keys to the one that takes its place.
+    key('ArrowUp');
+    key('ArrowUp');
+    await settle();
+    key('Enter', { metaKey: true });
+    await settle();
+    assert(onRow() === '2' && stateOf(view.row(2)) === 'Merging in 5s', `The row's button was pressed: ${onRow()} ${stateOf(view.row(2))}`);
+    await view.pass();
+    await until(() => stateOf(view.row(2)) === 'Merged', 'It merges');
+    await view.told();
+    await until(() => heads(host).join() === 'Needs you1,Ready to merge1,In review1,Merged11 this week', 'And goes to its group');
+    await settle();
+    assert(onRow() === '3' && details().startsWith('Change 2'), `The keys are on the row that took its place, and the details stay on what was merged: ${onRow()} ${details()}`);
+    key('ArrowDown');
+    await settle();
+    assert(onRow() === '3' && details().startsWith('Change 3'), `The first press shows that one: ${onRow()} ${details()}`);
+
+    // Words being written keep the keys, and closing gives them back to the row.
+    refuse = true;
+    key('ArrowUp');
+    await until(() => host.querySelector('.mw-panel textarea') !== null, 'The first row asks for a reply');
+    element<HTMLTextAreaElement>('.mw-panel textarea', host).focus();
+    key('ArrowDown');
+    await settle();
+    assert(details().startsWith('Change 1') && document.activeElement?.tagName === 'TEXTAREA', 'In the reply the arrows move the caret');
+    key('Escape');
+    key('Escape');
+    await settle();
+    assert(host.querySelector('.mw-panel') === null && onRow() === '1', `Escape twice closes the details, back on the row: ${onRow()}`);
+
+    // A first read that fails says why, once, with a way on.
+    forgetShown();
+    key('ArrowDown');
+    document.activeElement?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await until(() => host.querySelector('.mw-panel [role="alert"]')?.textContent?.startsWith('Couldn’t load the details') === true, 'A read that fails says so');
+    assert(details() === 'Change 3: ' && panel().querySelector('.mw-facts')?.textContent?.startsWith('Open') === true, `What the list knows stays over it: ${details()}`);
+    refuse = false;
+    button('Try again', panel()).click();
+    await until(() => details() === 'Change 3: What change 3 is for.', 'Trying again reads it');
+  }
+  finally { view.dispose(); }
+}
+
+/** The Jira tab's list has the same keys, in the order it shows its tickets. */
+async function goesDownTheTicketsWithTheKeys(): Promise<void> {
+  installJira({ tickets: [ticket(1, 'Read nested types', TO_DO), ticket(2, 'Reduce metadata calls', IN_REVIEW), ticket(3, 'Keep column names', IN_PROGRESS)],
+    news: { 1: [change('COMMENT', 1, { actor: SAM, text: 'Should nulls match?' })] } });
+  const view = await mount('#/jira');
+  const { host } = view;
+  const on = () => document.activeElement?.closest<HTMLElement>('.jira-news__row')?.dataset.ticket ?? null;
+  const shown = () => host.querySelector('.mw-panel h2')?.textContent ?? null;
+  try {
+    await until(() => listed(host) === 'ENG-1,ENG-3,ENG-2', `What changed comes first, then by status: ${listed(host)}`);
+    key('ArrowDown');
+    await settle();
+    assert(on() === 'ENG-1' && shown() === null && host.querySelector('.jira-news__dot.is-on') !== null, `The keys start at the first ticket: ${on()}`);
+    ticketRow(host, 'ENG-1').querySelector<HTMLButtonElement>('.jira-news__hit')?.click();
+    await until(() => shown() === 'Read nested types' && host.querySelector('.jira-news__dot.is-on') === null, 'Its details open, and it is looked at');
+    key('ArrowDown');
+    await settle();
+    assert(on() === 'ENG-3' && shown() === 'Keep column names', `The next one in the next group: ${on()} ${shown()}`);
+    key('ArrowDown', { repeat: true });
+    await settle();
+    assert(on() === 'ENG-2' && shown() === 'Keep column names', 'Held down, the details wait');
+    await until(() => shown() === 'Reduce metadata calls', 'And follow');
+    key('Escape');
+    await settle();
+    assert(shown() === null && on() === 'ENG-2', `Escape closes them, and the keys stay on the ticket: ${on()}`);
   }
   finally { view.dispose(); }
 }
@@ -1565,6 +1695,8 @@ export function run() {
     ['filters by when it last changed', filtersByWhenItLastChanged],
     ['merges once after its wait, with Undo', mergesOnceAfterItsWait],
     ['follows a merge to its group', followsAMergeToItsGroup],
+    ['goes down the list with the keys', goesDownTheListWithTheKeys],
+    ['goes down the tickets with the keys', goesDownTheTicketsWithTheKeys],
     ['refuses what changed and retries', refusesWhatChangedAndRetries],
     ['keeps each pull request’s account and commit', keepsEachPullsAccountAndRevision],
     ['replies where it was asked', repliesWhereItWasAsked],

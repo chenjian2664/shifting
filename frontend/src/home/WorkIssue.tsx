@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading, useWaiting } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { errorMessage } from '../errorMessage';
 import { DetailNone, DetailSection } from '../pulls/DetailSection';
@@ -27,9 +27,10 @@ import { CLOSED_STATUS, IssueStatus, statusCloses, storedStatus } from '../works
 import { detailIsBehind, issueActivities, IssueEvents, loadWorkspaceIssueDetail, previewedIssue } from '../workspaces/WorkspaceIssuesScreen';
 import { issueAttentionKey } from './attention';
 import { Fold, Folds } from './Folds';
+import { useLastShown } from './lastShown';
 import { Scoped } from './pullFiles';
 import { recordAttentionAction } from './useAttentionVisit';
-import { AboutText, EVENTS_SHOWN } from './WorkPull';
+import { AboutText, DetailsGhost, EVENTS_SHOWN } from './WorkPull';
 import { Said, WorkReply } from './WorkReply';
 import '../css/pulls.css';
 import '../css/issues.css';
@@ -48,41 +49,46 @@ async function readIssue(repo: string, number: number, workspaceId: string | nul
 
 /** The issue and its events as they are stored, read again from the server once when the issue is ahead of them. */
 function useIssue(repo: string, number: number, workspaceId: string | null, version: string) {
-  const [read, setRead] = useState<Read | null>(null);
-  const [detail, setDetail] = useState<WorkspaceIssueDetailDto | null>(null);
+  const name = `${workspaceId ?? ''} ${repo}#${number}`;
+  const [read, setRead] = useLastShown<Read>(`issue ${name}`);
+  const [detail, setDetail] = useLastShown<WorkspaceIssueDetailDto>(`issue detail ${name}`);
   const [error, setError] = useState<string | null>(null);
-  const [again, setAgain] = useState({ fresh: false });
-  // A read that left before a change here would take the change back, so it is dropped; each change reads again.
+  // A read that left before a change here, or before a newer read, would take that back, so it is dropped; each change reads again.
   const changes = useRef(0);
+  const load = useRef(async (_fresh: boolean) => {});
   useEffect(() => {
     let current = true;
-    const before = changes.current;
-    const dropped = () => !current || changes.current !== before;
-    setError(null);
-    void (async () => {
+    load.current = async fresh => {
+      const before = ++changes.current;
+      const dropped = () => !current || changes.current !== before;
       try {
         const found = await readIssue(repo, number, workspaceId);
         if (dropped()) return;
         setRead(found);
-        if (workspaceId === null) return;
-        const stored = await loadWorkspaceIssueDetail(window.bridge, workspaceId, number, again.fresh);
-        if (dropped()) return;
-        setDetail(stored);
-        if (again.fresh || !detailIsBehind(stored, found.issue.updatedAt)) return;
-        const latest = await window.bridge.refreshWorkspaceIssueDetail(workspaceId, number);
-        if (!dropped()) setDetail(latest);
+        if (workspaceId !== null) {
+          const stored = await loadWorkspaceIssueDetail(window.bridge, workspaceId, number, fresh);
+          if (dropped()) return;
+          setDetail(stored);
+          if (!fresh && detailIsBehind(stored, found.issue.updatedAt)) {
+            const latest = await window.bridge.refreshWorkspaceIssueDetail(workspaceId, number);
+            if (dropped()) return;
+            setDetail(latest);
+          }
+        }
+        setError(null);
       }
       catch (cause) { if (current) setError(errorMessage(cause)); }
-    })();
+    };
+    void load.current(false);
     return () => { current = false; };
-  }, [repo, number, workspaceId, version, again]);
+  }, [repo, number, workspaceId, version, setRead, setDetail]);
   const change = (next: { issue?: Partial<Issue>; standing?: IssueStandingDto; event?: WorkspaceIssueTimelineEventDto }) => {
     changes.current++;
     if (next.issue !== undefined) setRead(now => now === null ? now : { ...now, issue: { ...now.issue, ...next.issue } });
     setDetail(now => now === null ? now : { ...now, standing: next.standing ?? now.standing, timeline: next.event === undefined ? now.timeline : [...now.timeline, next.event] });
-    setAgain({ fresh: false });
+    void load.current(false);
   };
-  return { read, detail, error, change, reload: (fresh: boolean) => setAgain({ fresh }) };
+  return { read, detail, error, change, reload: (fresh: boolean) => load.current(fresh) };
 }
 
 type Props = {
@@ -112,6 +118,7 @@ function IssueParts({ repo, number, workspaceId, version, viewer, start, links, 
   const { read, detail, error, change, reload } = useIssue(repo, number, workspaceId, version);
   const [changing, setChanging] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const reading = useWaiting(read === null && error === null);
   const standing = detail?.standing ?? null;
   const status = standing?.status ?? (read?.closed === true ? CLOSED_STATUS : storedStatus(read?.issue.status));
   const closed = statusCloses(status);
@@ -136,8 +143,7 @@ function IssueParts({ repo, number, workspaceId, version, viewer, start, links, 
       {read !== null && <span>{read.issue.createdAt === '' ? `Updated ${relativeTime(read.issue.updatedAt, { style: 'long' })}` : `Opened ${relativeTime(read.issue.createdAt, { style: 'long' })}`}</span>}
     </div>
     {refused !== null && <p className="mw-error" role="alert">Could not update the issue. {refused}</p>}
-    {error !== null ? <p className="mw-error" role="alert">{error} <Button variant="outline" size="sm" type="button" onClick={() => reload(false)}>Try again</Button></p>
-      : read === null && <Loading className="p-0">Loading…</Loading>}
+    {error !== null ? <Failure line title={read === null ? 'Couldn’t load the issue' : 'Couldn’t load all of it'} why={error} onRetry={() => reload(false)} /> : read === null && reading && <DetailsGhost />}
     {children}
     {read !== null && <Parts {...{ repo, number, workspaceId, viewer, links, listed, onSent, detail, change, reload, setRefused }} {...read} />}
   </>;

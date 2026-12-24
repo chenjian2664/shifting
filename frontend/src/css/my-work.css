@@ -64,7 +64,7 @@
 .mw-page .mw-more { height: 28px; margin: var(--space-0-5) 0 0 50px; padding: 0 var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 400; }
 
 .mw-row { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) 176px 112px 60px; align-items: center; column-gap: var(--space-2); min-height: 36px; box-sizing: border-box;
-  padding: var(--space-1-5) var(--space-2) var(--space-1-5) 30px; border-radius: var(--radius-md); }
+  padding: var(--space-1-5) var(--space-2) var(--space-1-5) 30px; border-radius: var(--radius-md); scroll-margin-block: 36px var(--space-2); }
 .mw-row:hover { background: var(--hover); }
 .mw-row.is-on { background: var(--selection-fill); }
 /* The whole row picks it; only its own controls sit above that. */
@@ -124,20 +124,25 @@
   .mw-row > .mw-row__age { grid-area: 1 / 3; align-self: start; justify-self: end; }
 }
 
-/* The details beside the list */
-.mw-panel { display: flex; flex: none; flex-direction: column; width: 432px; box-sizing: border-box; border-left: 1px solid var(--border); }
+/* The details beside the list. Their frame stays while the rows change in it. */
+.mw-panel { display: flex; flex: none; flex-direction: column; width: 432px; box-sizing: border-box; border-left: 1px solid var(--border); animation: appear var(--fade-in); }
 .mw-panel__bar { display: flex; flex: none; align-items: center; gap: var(--space-1); height: 44px; padding: 0 var(--space-2) 0 var(--space-4); color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .mw-panel__bar > .mw-cut { margin-right: auto; }
-.mw-panel__body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-4) var(--space-4); }
+.mw-panel__body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-4) var(--space-4); scrollbar-gutter: stable; }
 .mw-panel h2 { margin: 0; font-size: 16px; font-weight: var(--font-weight-medium); line-height: 24px; overflow-wrap: anywhere; text-wrap: pretty; }
 .mw-panel__links { margin-top: var(--space-2); }
 .mw-panel__links:empty { display: none; }
 .mw-panel__step { display: flex; min-height: 28px; align-items: center; gap: var(--space-2); margin-top: var(--space-2); }
 .mw-panel__step > .mw-says { order: 1; }
 .mw-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.mw-facts.is-known button:disabled { opacity: 1; }
+/* The shape of what they will say, while a first read takes a moment. */
+.mw-ghost { animation: appear var(--fade-in); }
+.mw-ghost > div { display: grid; gap: var(--space-2-5); margin-top: var(--space-3); padding: var(--space-3) 0 var(--space-1); border-top: 1px solid var(--border); }
+.mw-ghost [data-slot='skeleton'] { height: 12px; }
 .mw-link { padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; cursor: pointer; }
 .mw-link:hover { text-decoration: underline; }
-.mw-title { display: flex; align-items: flex-start; }
+.mw-title { display: flex; min-height: 28px; align-items: flex-start; }
 .mw-title > h2 { flex: 1; min-width: 0; }
 :root .mw-title > [data-slot="button"] { width: 24px; height: 24px; flex: none; color: var(--muted-foreground); opacity: 0; }
 :root :is(.mw-title:hover, .mw-title:focus-within) > [data-slot="button"] { opacity: 1; }
@@ -198,6 +203,8 @@
 .mw-line.is-link:hover { background: var(--hover); }
 
 .mw-page :is(.mw-group__head, .mw-row__hit, .mw-line.is-link):focus-visible { outline-offset: -2px; }
+/* The row whose details show is marked by its fill, also while the arrow keys take it along. */
+.mw-page .is-on > :is(.mw-row__hit, .jira-news__hit):focus-visible { outline-color: transparent; }
 
 @container my-work (max-width: 960px) {
   .mw-panel { width: 360px; }

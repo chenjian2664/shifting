@@ -90,7 +90,7 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
         </> : <Button variant="ghost" size="sm" type="button" title="Open the whole page" onClick={() => openTarget(rowTarget(row))}><Maximize2 aria-hidden="true" />Open</Button>}
         <Button variant="ghost" size="icon-sm" type="button" aria-label="Close the details" title="Close (Esc)" onClick={onClose}><X aria-hidden="true" /></Button>
       </div>
-      <div className="mw-panel__body">
+      <div key={row.key} className="mw-panel__body">
         {!named && <h2>{row.title}</h2>}
         {(ownTicket !== null || shown === null) && asks}
         {!named && running}
