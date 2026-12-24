@@ -624,6 +624,27 @@ class TestDefaultAgentCompletionService
     }
 
     @Test
+    void saysWhatOnlyTheUserCanEndBeforeAnythingThatGoesWithTheTaskIsGone()
+    {
+        AgentTask owner = stores.find(taskId).orElseThrow();
+        TaskId reviewer = TaskId.random();
+        stores.insert(created(reviewer, false, "Reviewer", TitleSource.USER, owner.laneId(), owner.taskWorktree().orElseThrow(), owner.defaults(), NOW));
+        DefaultAgentCompletionService service = service(Clock.fixed(NOW, ZoneOffset.UTC));
+        assertThatThrownBy(() -> service.requireDeletable(taskId, ImmutableSet.of())).isInstanceOf(AgentConflictException.class).hasMessageContaining("End the review");
+        service.requireDeletable(taskId, ImmutableSet.of(reviewer));
+
+        stores.insert(AgentTurn.accepted(TurnId.random(), taskId, "request-1", turnSettings(), NOW));
+        assertThatThrownBy(() -> service.requireDeletable(taskId, ImmutableSet.of(reviewer))).isInstanceOf(AgentConflictException.class).hasMessageContaining("active turn");
+        service.requireDeletable(TaskId.random(), ImmutableSet.of());
+
+        TaskId tested = TaskId.random();
+        stores.insert(managedTask(tested, "Tested").claimWorktreeMutation(new WorktreeMutationClaim(WorktreeMutationClaim.Kind.LOCAL_RUN, "run", NOW), NOW));
+        assertThatThrownBy(() -> service.requireDeletable(tested, ImmutableSet.of())).isInstanceOf(AgentConflictException.class)
+                .hasMessage("A run is using this working copy; the task cannot be deleted yet");
+        assertThat(resourceDeletions).isZero();
+    }
+
+    @Test
     void takesALastLookOnceNothingRefusesTheDeleteAndBeforeAnythingIsGone()
     {
         TaskId claimed = TaskId.random();

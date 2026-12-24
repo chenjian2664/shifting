@@ -165,6 +165,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -2297,6 +2298,13 @@ class TestCiAutofixService
             assertThat(ownership.authorized(store.run)).isFalse();
             return null;
         }).when(completionService).delete(taskId);
+
+        // Until the user ends its review, the task stays with all that belongs to it.
+        doThrow(new AgentConflictException("End the review first")).when(completionService).requireDeletable(parent.id(), ImmutableSet.of(taskId));
+        assertThatThrownBy(() -> service.deleteDevelopment(parent.id())).hasMessage("End the review first");
+        assertThat(store.run.status()).isNotEqualTo(Status.FINISHED);
+        verify(completionService, never()).delete(any());
+        doNothing().when(completionService).requireDeletable(parent.id(), ImmutableSet.of(taskId));
 
         service.deleteDevelopment(parent.id());
 

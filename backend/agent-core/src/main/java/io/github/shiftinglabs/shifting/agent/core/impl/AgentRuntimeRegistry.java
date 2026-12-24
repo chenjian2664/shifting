@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.agent.core.impl;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
@@ -114,7 +115,12 @@ public final class AgentRuntimeRegistry
 
     void requireNoWorktreeBorrowers(AgentTask task)
     {
-        if (task.ownsWorktree() && sharedTasks(task).stream().anyMatch(other -> !other.state().terminal())) {
+        requireNoWorktreeBorrowers(task, ImmutableSet.of());
+    }
+
+    void requireNoWorktreeBorrowers(AgentTask task, Set<TaskId> going)
+    {
+        if (task.ownsWorktree() && sharedTasks(task).stream().anyMatch(other -> !other.state().terminal() && !going.contains(other.id()))) {
             throw new AgentConflictException("End the review before removing the development working copy");
         }
     }

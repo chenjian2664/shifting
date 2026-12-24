@@ -468,6 +468,34 @@ public final class DefaultAgentCompletionService
         }
     }
 
+    @Override
+    public void requireDeletable(TaskId taskId, Set<TaskId> going)
+    {
+        taskStore.find(taskId).ifPresent(task -> {
+            runtimeRegistry.requireNoWorktreeBorrowers(task, going);
+            requireNoTurn(taskId);
+            requireNoClaim(task);
+            taskStore.requireDeletable(taskId);
+        });
+    }
+
+    private void requireNoTurn(TaskId taskId)
+    {
+        turnStore.findActive(taskId).ifPresent(turn -> {
+            throw new AgentConflictException("Task has an active turn; stop it before deleting: " + turn.id());
+        });
+    }
+
+    private static void requireNoClaim(AgentTask task)
+    {
+        // A recovery claim is not a writer: it holds a worktree whose launch could not be shown
+        // stopped, and a task wearing one is otherwise stuck for good. Deleting closes the session
+        // and forces the checkout out, which is what the claim is waiting for.
+        task.worktreeMutationClaim().filter(claim -> claim.kind() != WorktreeMutationClaim.Kind.RECOVERY).ifPresent(claim -> {
+            throw new AgentConflictException(claim.conflictMessage() + "; the task cannot be deleted yet");
+        });
+    }
+
     /** False once there is nothing left to delete; refuses a task whose work may still be moving. */
     private boolean deletable(TaskId taskId)
     {
@@ -480,17 +508,8 @@ public final class DefaultAgentCompletionService
         if (found.orElseThrow().ownsWorktree()) {
             runtimeRegistry.checkBranchAdmission(found.orElseThrow());
         }
-        turnStore.findActive(taskId).ifPresent(turn -> {
-            throw new AgentConflictException("Task has an active turn; stop it before deleting: " + turn.id());
-        });
-        // A recovery claim is not a writer: it holds a worktree whose launch could not be shown
-        // stopped, and a task wearing one is otherwise stuck for good. Deleting closes the session
-        // and forces the checkout out, which is what the claim is waiting for.
-        found.orElseThrow().worktreeMutationClaim()
-                .filter(claim -> claim.kind() != WorktreeMutationClaim.Kind.RECOVERY)
-                .ifPresent(claim -> {
-                    throw new AgentConflictException("Task worktree is claimed by " + claim.kind() + "; it cannot be deleted yet");
-                });
+        requireNoTurn(taskId);
+        requireNoClaim(found.orElseThrow());
         return true;
     }
 

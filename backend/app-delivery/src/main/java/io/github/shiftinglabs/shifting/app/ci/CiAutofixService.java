@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.ci;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.util.concurrent.Striped;
 import io.github.shiftinglabs.shifting.agent.core.AgentCompletionService;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
@@ -110,6 +111,7 @@ import java.util.function.Predicate;
 import static com.google.common.base.Ascii.truncate;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks.requireReady;
@@ -603,13 +605,15 @@ public class CiAutofixService
     }
 
     /**
-     * Discards the development task's repair tasks once its runs are stopped and their writers verified stopped. Retains CI run
-     * history and all remote results.
+     * Discards the development task's repair tasks once its runs are stopped and their writers verified stopped, unless the task itself cannot
+     * be deleted now. Retains CI run history and all remote results.
      */
     public void deleteDevelopment(TaskId parentTaskId)
     {
+        List<TaskId> repairs = ownership.repairTasks(parentTaskId).stream().map(AgentTask::id).collect(toImmutableList());
+        completionService.requireDeletable(parentTaskId, ImmutableSet.copyOf(repairs));
         stopDevelopment(parentTaskId);
-        ownership.repairTasks(parentTaskId).forEach(repair -> completionService.delete(repair.id()));
+        repairs.forEach(completionService::delete);
     }
 
     private Optional<AgentTask> findChild(TaskId taskId)

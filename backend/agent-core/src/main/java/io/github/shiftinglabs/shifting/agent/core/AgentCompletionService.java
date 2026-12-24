@@ -103,6 +103,15 @@ public interface AgentCompletionService
     void delete(TaskId taskId);
 
     /**
+     * Refuses a delete that only the user can clear the way for: they stop a turn, or end a review of the task's checkout or a rebase. To be
+     * asked before anything that goes with the task is stopped or deleted.
+     *
+     * @param going the tasks that go with it
+     * @throws AgentConflictException with the reason
+     */
+    void requireDeletable(TaskId taskId, Set<TaskId> going);
+
+    /**
      * Removes a task as {@link #delete(TaskId)} does, after a last look at it.
      *
      * @param lastLook runs once nothing refuses the delete any more and nothing is gone yet; when it fails, the task stays whole. What it gives
