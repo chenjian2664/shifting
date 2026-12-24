@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.AreaNaming;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.store.ActivityStore;
 import io.github.shiftinglabs.shifting.core.store.AgendaStore;
 import io.github.shiftinglabs.shifting.core.store.AreaNamingStore;
@@ -185,7 +186,7 @@ public class AreaNamer
         Set<String> own = profile.areas().stream().map(AreaProfile.Area::key).collect(toImmutableSet());
         Map<String, List<String>> titles = new LinkedHashMap<>();
         pullRequests.findAttentionCandidates().stream()
-                .filter(pr -> pr.mergedAt() == null && pr.closedAt() == null && (pr.state() == null || "open".equalsIgnoreCase(pr.state())))
+                .filter(PullRequest::open)
                 .filter(pr -> !pr.draft() && !pr.mine(viewer))
                 .forEach(pr -> titles.computeIfAbsent(profiles.areaOf(pr.repo(), pr.id(), pr.title(), profile), ignored -> new ArrayList<>()).add(pr.title()));
         return titles.entrySet().stream()

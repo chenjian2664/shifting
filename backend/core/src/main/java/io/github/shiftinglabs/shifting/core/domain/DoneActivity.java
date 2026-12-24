@@ -20,10 +20,8 @@ import java.util.List;
 /**
  * What the viewer finished in a span of days, newest first.
  *
- * @param complete false when part of GitHub could not be read, so the list may miss pull requests, reviews or issues
- */
-/**
  * @param commits the commits GitHub credits the user with in the span, by day and repository
+ * @param complete false when part of GitHub could not be read, so the list may miss pull requests, reviews or issues
  */
 public record DoneActivity(List<DoneItem> items, List<CommitDay> commits, boolean complete)
 {

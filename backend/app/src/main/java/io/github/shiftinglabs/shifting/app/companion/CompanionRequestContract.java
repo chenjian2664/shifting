@@ -228,11 +228,6 @@ public final class CompanionRequestContract
     }
 
     /**
-     * Starts the work item's task at the revision and source the phone showed.
-     *
-     * @param prompt the user's own first message; empty sends the item's usual one
-     */
-    /**
      * Links a pull request or task to a work item, or unlinks it, at the revision the phone showed.
      *
      * @param link PULL_REQUEST or TASK
@@ -329,7 +324,6 @@ public final class CompanionRequestContract
         }
     }
 
-    /** Makes a change on an issue of the workspace's repository with this computer's own sign-in. */
     /** A phone's choice of how the account's phones read and write; this Mac keeps the newest. */
     public record ChooseFlow(CompanionHttpContract.Flow flow)
             implements Operation
@@ -340,6 +334,7 @@ public final class CompanionRequestContract
         }
     }
 
+    /** Makes a change on an issue of the workspace's repository with this computer's own sign-in. */
     public record ChangeIssue(@JsonProperty("workspaceID") String workspaceId, int number, IssueChange change)
             implements Operation
     {
@@ -493,6 +488,11 @@ public final class CompanionRequestContract
         }
     }
 
+    /**
+     * Starts the work item's task at the revision and source the phone showed.
+     *
+     * @param prompt the user's own first message; empty sends the item's usual one
+     */
     public record StartWorkItem(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("workItemID") String workItemId,
             @JsonProperty(value = "expectedRevision", required = true) long expectedRevision, CompanionWorkItemContract.Source source, Optional<String> prompt)
             implements Operation

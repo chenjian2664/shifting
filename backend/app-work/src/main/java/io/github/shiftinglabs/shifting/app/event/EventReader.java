@@ -264,7 +264,7 @@ public class EventReader
     {
         Optional<String> login = Optional.of(viewer);
         List<PullRequest> open = pullRequests.storedCandidates().stream()
-                .filter(pr -> pr.mergedAt() == null && pr.closedAt() == null && (pr.state() == null || "open".equalsIgnoreCase(pr.state())))
+                .filter(PullRequest::open)
                 .collect(toImmutableList());
         Set<Long> mentioned = pullRequests.findMentioned(open);
         List<PullRequest> involved = open.stream()

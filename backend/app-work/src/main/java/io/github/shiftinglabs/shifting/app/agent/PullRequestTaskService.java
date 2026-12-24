@@ -55,11 +55,10 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /** Imports a PR into the existing interactive task service; someone else's PR needs the user's confirmation. */
@@ -192,7 +191,7 @@ public class PullRequestTaskService
             String message = initialContext(detail, head, base);
             // A crash between task insertion and association insertion must not provision a second worktree on retry.
             String continuation = existing.map(task -> ":after:" + task.id()).orElse("");
-            TaskId id = TaskId.valueOf(UUID.nameUUIDFromBytes(("assigned-pr:" + workspaceId + ":" + repository + "#" + number + continuation).getBytes(UTF_8)).toString());
+            TaskId id = TaskId.valueOf(stableId("assigned-pr:" + workspaceId + ":" + repository + "#" + number + continuation).toString());
             DevelopmentAutomation saved = settings.developmentAutomation();
             DevelopmentAutomation automation = new DevelopmentAutomation(saved.autoCommit(), launch.flatMap(Launch::automation).orElse(saved.level()), saved.ciLaneId());
             AgentTaskDefaults taskDefaults = new AgentTaskDefaults(Optional.of(model), effort, AgentPermissionPolicy.AUTO)

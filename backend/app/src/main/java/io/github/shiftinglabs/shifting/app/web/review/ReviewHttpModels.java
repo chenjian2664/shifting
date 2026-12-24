@@ -396,8 +396,12 @@ final class ReviewHttpModels
 
     record PublishResponse(DraftResponse draft, List<String> publishedItemIds, Optional<String> uncertainReason) {}
 
-    /** A review start; {@code commits} are the consecutive commits, oldest first, its first run covers, and absent or empty means the whole pull request. */
-    /** {@code focus} is the user's own words on what the review should look at. */
+    /**
+     * A review start.
+     *
+     * @param commits the consecutive commits, oldest first, that its first run covers; absent or empty means the whole pull request
+     * @param focus the user's own words on what the review should look at
+     */
     record StartRequest(String workspaceId, String repo, Integer number, Optional<List<String>> commits, Optional<ConfigurationRequest> configuration,
             Optional<String> focus)
     {
@@ -439,8 +443,9 @@ final class ReviewHttpModels
         }
     }
 
-    /** A free-form message to the review agent: TURN starts one, STEER joins the running one, QUEUE runs next. */
     /**
+     * A free-form message to the review agent: TURN starts one, STEER joins the running one, QUEUE runs next.
+     *
      * @param turnId the running turn a STEER is for, as the user saw it
      */
     record MessageRequest(String message, Optional<String> delivery, String turnId) {}

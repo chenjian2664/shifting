@@ -35,15 +35,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 
 import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.MESSAGE_PREFIX;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /** Confirms committed local acceptances from their original keys. Missing or evicted history is never evidence of non-execution. */
@@ -135,7 +134,7 @@ public class CompanionRequestReconciler
                     }
                     for (AssistantAction action : completed) {
                         String identity = "assistant\n" + found.message().id() + "\n" + action.operation() + "\n" + action.target() + "\n" + action.words();
-                        actions.computeIfPresent(CompanionRequestLedger.actionHash("assistant:" + UUID.nameUUIDFromBytes(identity.getBytes(StandardCharsets.UTF_8))),
+                        actions.computeIfPresent(CompanionRequestLedger.actionHash("assistant:" + stableId(identity)),
                                 (ignored, previous) -> "completed");
                     }
                     CompanionRequest updated = actions.equals(old.actions()) ? old : old.actions(actions, clock.millis());
@@ -161,7 +160,7 @@ public class CompanionRequestReconciler
 
     private Optional<AgentTask> task(String key)
     {
-        TaskId id = new TaskId(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)));
+        TaskId id = new TaskId(stableId(key));
         return turns.findByIdempotencyKey(id, key).filter(turn -> turn.taskId().equals(id)).flatMap(ignored -> tasks.find(id));
     }
 

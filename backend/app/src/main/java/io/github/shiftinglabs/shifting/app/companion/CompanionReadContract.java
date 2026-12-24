@@ -85,13 +85,9 @@ public final class CompanionReadContract
     public record ReviewSummary(String id, String state, String taskID, long updatedAt, Optional<String> observedHead, boolean active, Optional<String> runState) {}
 
     /**
-     * One private review finding as the phone's card shows it.
-     *
-     * @param code the first line of code the finding is about, trimmed
-     */
-    /**
      * A finding as the phone's PR page shows it.
      *
+     * @param code the first line of code the finding is about, trimmed
      * @param revision what an ask answers, and {@code version} what a dismissal guards
      * @param draft where it stands in the user's review draft: {@code included}, {@code sending}, {@code posted} or {@code uncertain}
      * @param messages the user's questions about it and the reviewer's answers, the latest last

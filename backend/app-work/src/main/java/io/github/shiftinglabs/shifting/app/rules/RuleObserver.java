@@ -334,7 +334,7 @@ public class RuleObserver
     private List<Happened> happened(RuleDefinition.Event event, Supplier<List<PullRequest>> candidates, Function<PullRequest, Optional<String>> viewers, Instant now)
     {
         Optional<String> viewer = credentials.cachedLogin();
-        Supplier<Stream<PullRequest>> open = () -> candidates.get().stream().filter(RuleObserver::open);
+        Supplier<Stream<PullRequest>> open = () -> candidates.get().stream().filter(PullRequest::open);
         return switch (event) {
             // Once per round of review, known by your last review: a request is stamped again whenever a sync finds it again.
             case REVIEW_REQUESTED -> open.get().filter(pr -> pr.reviewRequestedAt() != null && awaitsReview(pr, viewers.apply(pr).or(() -> viewer)))
@@ -598,11 +598,6 @@ public class RuleObserver
     private static boolean after(Instant action, RuleRun run)
     {
         return action != null && action.isAfter(run.occurredAt());
-    }
-
-    private static boolean open(PullRequest pr)
-    {
-        return pr.mergedAt() == null && pr.closedAt() == null && (pr.state() == null || pr.state().equalsIgnoreCase("open"));
     }
 
     private static String repository(Workspace workspace)

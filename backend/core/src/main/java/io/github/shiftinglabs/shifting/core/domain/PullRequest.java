@@ -100,6 +100,12 @@ public record PullRequest(
         return viewer.map(login -> login.equalsIgnoreCase(author)).orElse(origin == Origin.AUTHORED);
     }
 
+    /** Neither merged nor closed. */
+    public boolean open()
+    {
+        return mergedAt == null && closedAt == null && "open".equalsIgnoreCase(state);
+    }
+
     /** Whether the provider blocks merging it, such as for a missing approval or a failing required check. */
     public boolean mergeBlocked()
     {

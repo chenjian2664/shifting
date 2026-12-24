@@ -23,9 +23,8 @@ import com.google.common.collect.ImmutableList;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /** The input of a {@link ProviderApprovalRequest#QUESTION_TOOL} card, which its {@code detail} holds. */
@@ -65,7 +64,7 @@ public record QuestionToolInput(List<Question> questions)
         /** The id an answer from the phone names this question by; the same text always has the same id. */
         public String id()
         {
-            return UUID.nameUUIDFromBytes(question.getBytes(UTF_8)).toString();
+            return stableId(question).toString();
         }
     }
 

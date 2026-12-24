@@ -379,7 +379,6 @@ class AssistantRules
         return values.stream().map(key).collect(joining(" or "));
     }
 
-    /** What the tool tells the assistant came of an offer. */
     /** The user's own work since {@code since}, newest first, and the rules they saved. */
     record History(Instant since, List<Count> counts, List<Review> reviews, List<Started> tasks, List<Merged> merged, List<Saved> rules) {}
 

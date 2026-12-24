@@ -190,8 +190,10 @@ public class CompanionRequestService
         }
     }
 
-    /** The Home answer a request carries; a request that can't be read runs as any other, and its run settles it. */
-    /** The requests that must run in order share a lane: one Home card's answers, or one pull request's review draft. */
+    /**
+     * The requests that must run in order share a lane: one Home card's answers, or one pull request's review draft. A request that can't be
+     * read runs as any other, and its run settles it.
+     */
     private Optional<String> lane(CompanionRequest value)
     {
         try {

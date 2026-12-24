@@ -45,7 +45,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,7 +59,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
@@ -68,6 +66,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingUrls.checkRepositoryPath;
 import static java.util.Objects.requireNonNull;
 
@@ -352,7 +351,7 @@ public class AgendaService
     {
         LocalDate day = today();
         requireStart(day, ref, update);
-        TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(("agenda\n" + day + "\n" + ref).getBytes(StandardCharsets.UTF_8)));
+        TaskId taskId = new TaskId(stableId("agenda\n" + day + "\n" + ref));
         String key = "agenda:" + taskId.value();
         if (choice.isPresent()) {
             starts.startConfigured(ref, choice.orElseThrow(), taskId, key, words);

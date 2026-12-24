@@ -49,14 +49,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.function.UnaryOperator;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.text;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -160,7 +159,7 @@ public class CompanionWorkDrafts
         checkArgument(current.state() != State.DRAFTING, "The draft is still being written");
         Destination destination = draft.destination().orElse(current.destination());
         checkArgument(destination != Destination.JIRA || jira.isPresent(), "Choose a Jira site, project and work type");
-        String itemId = UUID.nameUUIDFromBytes(("phone-work\n" + id).getBytes(UTF_8)).toString();
+        String itemId = stableId("phone-work\n" + id).toString();
         WorkItemView view = items.find(itemId).map(work::view)
                 .orElseGet(() -> work.create(workspaceId, itemId, draft.title(), WorkItem.Kind.DEVELOP, draft.description(), WorkItem.CompletionRule.MERGED_DELIVERY));
         boolean published = view.links().stream().anyMatch(link -> link.kind() == GoalItemKind.ISSUE || link.kind() == GoalItemKind.JIRA);

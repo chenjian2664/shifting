@@ -269,10 +269,6 @@ public class GitCommandRunner
                 .collect(toImmutableList());
     }
 
-    /**
-     * Returns the requested {@code --git-path} markers that currently exist, in request order,
-     * or empty when Git cannot say where they live. Callers must treat empty as unsafe.
-     */
     /** The SHA a successful {@code ls-remote} names for {@code ref}, when its whole reply is that one ref with a full SHA. */
     public static Optional<String> remoteSha(Result result, String ref)
     {
@@ -281,6 +277,10 @@ public class GitCommandRunner
         return clear ? Optional.of(fields[0]) : Optional.empty();
     }
 
+    /**
+     * Returns the requested {@code --git-path} markers that currently exist, in request order,
+     * or empty when Git cannot say where they live. Callers must treat empty as unsafe.
+     */
     public Optional<Set<String>> openMarkers(Path worktree, List<String> markers)
     {
         List<Path> paths = gitPaths(worktree, markers);

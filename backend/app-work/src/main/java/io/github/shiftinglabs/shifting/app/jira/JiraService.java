@@ -50,7 +50,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
@@ -59,7 +58,7 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /** Application workflows and scheduling around the independently compiled Jira connector. */
@@ -185,7 +184,7 @@ public class JiraService
             if (tasks.findBySource(source.cloudId(), source.issueId()).filter(current -> current.taskId().equals(taskId)).isEmpty()) {
                 return null;
             }
-            String operationId = UUID.nameUUIDFromBytes((source.identity() + "\n" + url).getBytes(UTF_8)).toString();
+            String operationId = stableId(source.identity() + "\n" + url).toString();
             String key = "development-comment." + operationId;
             if (!cache.read(key, PullRequestComment.class).map(PullRequestComment::completed).orElse(false)) {
                 String body = "I opened a PR to address this issue. Work is still in progress, and I’m waiting for review.\n" + url;

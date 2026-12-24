@@ -88,7 +88,6 @@ public record ReviewFixReply(
     }
 
     /** A changed answer is held again from the start, so the user always sees what goes out. */
-
     public ReviewFixReply answered(String body, boolean fixed)
     {
         return toBuilder().reply(Optional.of(body)).fixed(fixed).postAt(Optional.empty()).failure(Optional.empty()).build();

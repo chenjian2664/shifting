@@ -25,8 +25,6 @@ import static java.util.Objects.requireNonNull;
  * @param start an RFC 3339 time with its offset, or an ISO date for an all-day event
  * @param end the same, exclusive
  * @param attendees guests' emails; Google invites them by email when the event is created
- */
-/**
  * @param meet whether a new event gets a Google Meet link
  */
 public record GoogleEventDraft(String calendarId, String title, String start, String end, boolean allDay, List<String> attendees, String description, boolean meet)

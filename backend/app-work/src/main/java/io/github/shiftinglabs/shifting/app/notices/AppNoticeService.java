@@ -81,7 +81,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
@@ -90,8 +89,8 @@ import static io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin.K
 import static io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin.Kind.REFINE_SUMMARY;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.QUESTION_TOOL;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.lineExcerpt;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.review.ReviewFinding.SEVERITIES;
-import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -718,7 +717,7 @@ public class AppNoticeService
         String findings = reviews.listFindings(review.id()).stream()
                 .map(finding -> finding.id() + ":" + finding.version() + ":" + finding.state() + ":" + finding.outdated()).sorted().collect(joining(";"));
         String source = findings + ":" + origin.authorization().orElseThrow() + ":" + origin.key();
-        String id = "review-result:" + run.id() + ":" + run.version() + ":" + UUID.nameUUIDFromBytes(source.getBytes(UTF_8));
+        String id = "review-result:" + run.id() + ":" + run.version() + ":" + stableId(source);
         return Optional.of(notice(task, Optional.of(review), overview, latest, id, AppNotice.Kind.TURN_FINISHED, found(review, run), run.endedAt().orElseThrow()));
     }
 

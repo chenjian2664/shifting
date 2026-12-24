@@ -422,6 +422,7 @@ class TestEventReader
         when(pr.id()).thenReturn(id);
         when(pr.repo()).thenReturn("owner/repo");
         when(pr.number()).thenReturn(number);
+        when(pr.open()).thenReturn(true);
         when(pr.activityAt()).thenReturn(T2);
         return pr;
     }

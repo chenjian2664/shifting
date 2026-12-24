@@ -20,10 +20,8 @@ import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import org.springframework.stereotype.Service;
 
-import java.util.UUID;
-
 import static com.google.common.base.Preconditions.checkArgument;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 @Service
@@ -67,6 +65,6 @@ public class SpecWorkItems
     public static String identity(String workspaceId, String directory, ContextSpecCheck.Candidate candidate)
     {
         String evidence = "spec-work:" + workspaceId + ":" + directory + ":" + candidate.specUrl() + "\n" + candidate.rule() + "\n" + candidate.code();
-        return UUID.nameUUIDFromBytes(evidence.getBytes(UTF_8)).toString();
+        return stableId(evidence).toString();
     }
 }

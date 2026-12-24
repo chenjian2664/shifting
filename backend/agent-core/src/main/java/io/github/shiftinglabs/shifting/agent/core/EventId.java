@@ -13,10 +13,10 @@
  */
 package io.github.shiftinglabs.shifting.agent.core;
 
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 public record EventId(UUID value)
@@ -44,7 +44,7 @@ public record EventId(UUID value)
         requireNonNull(providerItemId, "providerItemId is null");
         checkText(providerItemId, "providerItemId");
         String key = "shifting-development-result:" + taskId + ":" + turnId + ":" + providerItemId;
-        return new EventId(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)));
+        return new EventId(stableId(key));
     }
 
     /** Stable identity for the user-message event coupled to one steer delivery. */
@@ -52,7 +52,7 @@ public record EventId(UUID value)
     {
         requireNonNull(deliveryId, "deliveryId is null");
         String key = "shifting-agent-steer-message-v2:" + deliveryId;
-        return new EventId(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)));
+        return new EventId(stableId(key));
     }
 
     @Override

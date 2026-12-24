@@ -35,7 +35,7 @@ import java.util.UUID;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static java.nio.charset.StandardCharsets.UTF_8;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -153,7 +153,7 @@ public class WorkItemCloser
      */
     static String closeOperation(String identity, Optional<String> comment)
     {
-        return UUID.nameUUIDFromBytes(("close\n" + identity + "\n" + comment.orElse("")).getBytes(UTF_8)).toString();
+        return stableId("close\n" + identity + "\n" + comment.orElse("")).toString();
     }
 
     private static String comment(WorkItemView item)

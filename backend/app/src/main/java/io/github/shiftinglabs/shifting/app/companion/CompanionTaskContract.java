@@ -83,13 +83,9 @@ public final class CompanionTaskContract
     public record CurrentRequest(String kind, String text, boolean truncated) {}
 
     /**
-     * The latest result, with the proof its card shows.
-     *
-     * @param checks the linked pull request's checks; lines and commits are the task's own changes since it started
-     */
-    /**
      * A task's latest result, with the facts the phone's result card shows instead of its text.
      *
+     * @param checks the linked pull request's checks; lines and commits are the task's own changes since it started
      * @param pullRequest the pull request the task opened, or the one a review task reviewed
      * @param turns the turns someone asked for, not the Mac's own follow-up passes
      * @param findings a review task's standing findings
