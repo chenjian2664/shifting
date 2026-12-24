@@ -22,7 +22,7 @@ import type { StoredThread } from '../../home/storedThreads';
 import { EMPTY_TIMELINE_PAYLOAD } from '../../pulls/model';
 import { dropWords } from '../../home/commentWords';
 import { resetFolds } from '../../home/foldState';
-import { HOLD_MS, LINGER_MS } from '../../home/hold';
+import { HOLD_MS, LINGER_MS, forgetHolds } from '../../home/hold';
 import { forgetReminder } from '../../reviews/useReviews';
 import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/useTodayAgenda';
 import '../../index.css';
@@ -1642,6 +1642,7 @@ function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, que
   window.localStorage.removeItem('shifting.home-folds');
   resetFolds();
   forgetDecideCard();
+  forgetHolds();
   forgetReminder();
   forgetCached('seed:pull-decisions');
   const asked = { ...notice(id, 'QUESTION', 'task-up', 'Rename the retry setting'), pullRequest: 'owner/repository#58',

@@ -36,6 +36,7 @@ import { APPROVAL_NOTICE, RULE_NOTICE, noticeLabel, toldFinish, type AppNotice }
 import type {
   AgendaItemDto, AgendaTargetDto, AssistantWeekDto, EventReadDto, HomeDecisionDto, MedalKind, PullDecisionDto, PullRequestDto, RecapDto, SlackCardDto, WaitingDto } from '../types';
 import { pollVisible } from '../ide/pollVisible';
+import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
 import { useNow } from '../useNow';
 import { isOwnWork, type WorkItem } from './work';
@@ -58,8 +59,8 @@ import { ruleCase, ruleJob, ruleWords, starterQuestion } from '../rules/ruleWord
 import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
-import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, Stopped, actingOf, holdState, shownHolds, undoSeconds, useHolds, useKept, type Acting, type Held, type HoldScope, type HoldSubject, type HoldWords,
-  type PartHold } from './hold';
+import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, undoSeconds, useKept, usePageHolds, type Acting, type Held,
+  type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
 import WeekCard from './WeekCard';
 import UpdatesCard, { happened } from './Updates';
 import { fixStep, preparedStep } from './ownSteps';
@@ -392,22 +393,27 @@ function submittedReviewRows(cards: WaitingCard[], now: number): FinishedDecisio
 const DECISIONS_EVENT = 'shifting:home-decisions';
 
 /**
- * Puts each action this Home ran into the Mac's shared log of the last day's decisions, once, picks included so the phone can say where they
- * were handled. Finished, in the panel, reads them back.
+ * Lets an action from Home wait with Undo, and puts what became of it into the Mac's shared log of the last day's decisions, wherever the user is
+ * by then; picks too, so the phone can say where they were handled. Finished, in the panel, reads them back.
  */
-function useRecordDecisions(holds: Held[]): void {
-  const logged = useRef(new Set<string>());
-  useEffect(() => {
-    const ran = holds.filter(each => (each.phase === 'done' || each.phase === 'failed' && each.stopped !== true) && !logged.current.has(`${each.key}:${each.at}`));
-    if (ran.length === 0) return;
-    ran.forEach(each => logged.current.add(`${each.key}:${each.at}`));
-    void Promise.allSettled(ran.map(each => window.bridge.recordHomeDecision({
-      card: each.key, outcome: each.done.slice(0, 400), tone: each.tone === 'muted' ? 'neutral' : each.tone === 'link' ? 'info' : 'success', verdict: each.verdict, key: each.itemKey,
-      options: each.options ?? [], chosen: each.chosen ?? null, failed: each.error,
-      detail: JSON.stringify({ by: each.by, pending: each.pending, recommended: each.recommended ?? null, refs: each.refs ?? [] } satisfies RowDetail),
-    }))).then(() => window.dispatchEvent(new Event(DECISIONS_EVENT)));
-  }, [holds]);
-}
+const holdLogged: Hold = (key, words, subject, run) => startHold(key, words, subject, async () => {
+  const log = (outcome: string, failed: string | null) => {
+    void window.bridge.recordHomeDecision({
+      card: key, outcome: outcome.slice(0, 400), tone: words.tone === 'muted' ? 'neutral' : words.tone === 'link' ? 'info' : 'success', verdict: subject.verdict, key: subject.itemKey,
+      options: subject.options ?? [], chosen: subject.chosen ?? null, failed,
+      detail: JSON.stringify({ by: subject.by, pending: words.pending, recommended: subject.recommended ?? null, refs: subject.refs ?? [] } satisfies RowDetail),
+    }).catch(() => {}).then(() => window.dispatchEvent(new Event(DECISIONS_EVENT)));
+  };
+  try {
+    const did = await run();
+    log(did ?? words.done, null);
+    return did;
+  }
+  catch (cause) {
+    if (!(cause instanceof Stopped)) log(words.done, errorMessage(cause));
+    throw cause;
+  }
+});
 
 /** The last day's decisions from the Mac's shared log, which the phone's Finished lists too; Finished lists decisions only, not picks. */
 function useDecisions(): FinishedDecision[] {
@@ -501,25 +507,28 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   tabsHost?: HTMLElement | null;
 }) {
   const { cards, tasks, ready } = useDecisionCards(notices);
-  const { holds, hold: holdAction, undo, toggle, heldOf, ran } = useHolds();
+  const holds = usePageHolds('home');
+  /** A pick's own action while it waits: the pick stays in Today's card and says so. */
+  const heldOf = useCallback((key: string) => holds.find(held => held.key === key && held.phase === 'held') ?? null, [holds]);
+  /** Whether a card's action is running or finished it for good. Deferred cards follow their saved hold once the action runs. */
+  const ran = useCallback((key: string) => holds.some(held => held.key === key && (held.phase === 'running' || held.phase === 'done' && held.returns !== true)), [holds]);
   const { id: askId, writing, viewer, move: moveAsk, leave: leaveAsk } = useAsk();
   // A card whose own action waits or runs stays on screen with its buttons off until the action ends.
-  const busyOf = useCallback((key: string) => holds.find(each => each.key === key && (each.phase === 'held' || each.phase === 'running')) ?? null, [holds]);
+  const busyOf = useCallback((key: string) => holds.find(held => held.key === key && isActing(held)) ?? null, [holds]);
   // Resolving the card being asked about ends the asking; a card whose action waits or runs takes no second action.
   // The events of the requests each card stands for, which its own action settles too.
   const covers = useRef<ReadonlyMap<string, string[]>>(new Map());
-  const hold = useCallback<typeof holdAction>((key, words, subject, run) => {
+  const hold = useCallback<Hold>((key, words, subject, run) => {
     if (busyOf(key) !== null) return;
     moveAsk({ type: 'resolve', key });
-    holdAction(key, words, { ...subject, covers: covers.current.get(key) }, run);
-  }, [moveAsk, holdAction, busyOf]);
+    holdLogged(key, words, { ...subject, covers: covers.current.get(key) }, run);
+  }, [moveAsk, busyOf]);
   // What the user asks about, or holds words for, stays on screen.
   const engaged = askId ?? writing;
   const asking = engaged?.startsWith('pick:') === true;
   const [state, setState] = useState<WindowState>(INITIAL_WINDOW);
   const [sheet, setSheet] = useState(false);
   const [update, setUpdate] = useState<AttentionItem | null>(null);
-  useRecordDecisions(holds);
   // Updates marked read and waiting out their holds, one row or all at once: they are gone until each runs or is undone.
   const [marking, setMarking] = useState<readonly { key: string; items: readonly string[] }[]>([]);
   const markingNow = useMemo(() => {
@@ -580,7 +589,9 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const counted = (card: QueueCard | undefined) => card !== undefined && sourcesOf(card).some(source => !isFyi(source) && busyOf(source.key) === null);
   const count = natural.filter(counted).length;
   const fyi = natural.filter(card => isFyi(card) && sourcesOf(card).some(source => busyOf(source.key) === null)).length;
-  const tab = shownTab(state, count);
+  // The last decision waits or runs, clicked here, on its task's own card or before Home was left: Decide stays open on it.
+  const deciding = count === 0 && natural.some(card => sourcesOf(card).some(source => !isFyi(source) && busyOf(source.key) !== null));
+  const tab = shownTab(deciding ? { ...state, settling: true } : state, count);
   // Next steps past the card on screen: it waits behind the others until they have had their turn.
   const [passed, setPassed] = useState<readonly string[]>([]);
   const ordered = steppedQueue(natural, passed);
@@ -674,6 +685,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   }, [count, now, loaded, asking]);
 
   // Keep Decide open through the last decision's Undo window and until its action and the visible rows have finished.
+  useEffect(() => { if (deciding) setState(current => current.settling ? current : { ...current, settling: true }); }, [deciding]);
   useEffect(() => {
     if (!state.settling) return;
     if (count > 0) {
@@ -694,30 +706,19 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     const timer = window.setTimeout(() => setState(current => ({ ...current, tab: current.tab === 'decide' ? null : current.tab })), 1400);
     return () => window.clearTimeout(timer);
   }, [empty]);
-  const settle = useCallback(() => {
-    if (count !== 1) return;
-    setState(current => ({ ...current, settling: true }));
-  }, [count]);
-  const holdCard = useCallback((card: NoticeItem, refs: RefItem[]): HoldScope['hold'] => (words, run, subject) => {
-    hold(card.key, words, { ...holdSubject(card, refs), ...subject }, run);
-    settle();
-  }, [hold, settle]);
+  const holdCard = useCallback((card: NoticeItem, refs: RefItem[]): HoldScope['hold'] => (words, run, subject) =>
+    hold(card.key, words, { ...holdSubject(card, refs), ...subject }, run), [hold]);
   // A part's action leaves its card open, so it neither ends the asking nor counts as deciding the card.
   const holdPart = (card: string, about: HoldSubject) => (name: string): PartHold => {
     const key = `${card}:${name}`;
     const held = holds.find(each => each.key === key);
     return {
-      hold: (words, subject, run) => { if (held?.phase !== 'held' && held?.phase !== 'running') holdAction(key, words, { ...about, ...subject }, run); },
+      hold: (words, subject, run) => holdLogged(key, words, { ...about, ...subject }, run),
       undo: () => undo(key),
       phase: held === undefined || held.phase === 'done' ? null : held.phase,
       ...held?.phase === 'failed' ? { failed: held.error ?? undefined, failedAt: held.doneAt ?? undefined } : {},
     };
   };
-  const holdItem = useCallback<typeof holdAction>((key, words, subject, run) => {
-    hold(key, words, subject, run);
-    settle();
-  }, [hold, settle]);
-
   // ⌘↵ sends the open decision's primary, or a question's picked answer, outside any text field.
   const head = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -874,14 +875,14 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       {next !== undefined && <UpNext card={next} position={counted(next) ? `${Math.min(before + (counted(queue[0]) ? 2 : 1), count)} of ${count}` : null} onClick={stepNext} />}
       <div className={`upfront__body is-${tab}`} ref={head}>
         {tab === 'decide' && saveFailed && <div className="home-fold__note" role="status">Couldn’t save some timeline entries.</div>}
-        {tab === 'decide' && <Decide queue={queue} now={now} settling={state.settling || decisionInProgress} failedOf={failedOf} acting={acting} onHold={holdCard} onPart={holdPart} onHoldItem={holdItem}
+        {tab === 'decide' && <Decide queue={queue} now={now} settling={state.settling || decisionInProgress} failedOf={failedOf} acting={acting} onHold={holdCard} onPart={holdPart} onHoldItem={hold}
           onStep={answerStep} today={today} attention={attention} reviews={reviews.asked} openPicks={picks.length - handled} onTab={pick} />}
         {tab === 'today' && <>
           {state.back !== null && queue[0] !== undefined && (
             <BackBanner back={state.back} verdict={cardVerdict(queue[0])} now={now}
               onStay={() => pick('today')} onGo={() => setState(current => ({ ...current, back: null, tab: null }))} />
           )}
-          <Today today={today} picks={picks} tasks={tasks} now={now} hold={hold} undo={undo} heldOf={heldOf} ran={ran} recap={recap} rate={rate} work={work}
+          <Today today={today} picks={picks} tasks={tasks} now={now} hold={hold} heldOf={heldOf} ran={ran} recap={recap} rate={rate} work={work}
             heldRow={leftPick === undefined ? null : <HeldRow key={leftPick.key} held={leftPick} onToggle={() => toggle(leftPick.key)} />} date={date} quiet={count === 0} onWeek={() => pick('week')} onDecide={() => pick('decide')} onPlan={() => setSheet(true)} />
         </>}
         {tab === 'updates' && failedUpdate && <FailTile why={failedOf(`${UPDATE_START}${failedUpdate.key}`) ?? 'Task could not start'}
@@ -1004,7 +1005,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   acting: (key: string) => Acting | undefined;
   onHold: (card: NoticeItem, refs: RefItem[]) => HoldScope['hold'];
   onPart: OnPart;
-  onHoldItem: ReturnType<typeof useHolds>['hold'];
+  onHoldItem: Hold;
   onStep: OnStepAnswer;
   today: TodayAgenda;
   attention: readonly AttentionItem[];
@@ -1284,7 +1285,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   card: AgendaCard & QueueCard;
   today: TodayAgenda;
   now: number;
-  hold: ReturnType<typeof useHolds>['hold'];
+  hold: Hold;
   onPart: OnPart;
   /** Why its last action failed, which brought it back. */
   failed?: string;

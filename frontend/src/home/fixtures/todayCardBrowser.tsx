@@ -127,7 +127,7 @@ function mount({ agenda = AGENDA, plan = [AIM, EPIC], offers = [], about = {}, t
   const today: TodayAgenda = { agenda, error: null, mark: (ref, mark) => { marks.push([ref, mark]); }, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {} };
   flushSync(() => root.render(<AskProvider enabled viewer={{ login: 'you', avatarUrl: null }}>
     <section className="upfront"><div className="upfront__stack"><div className="upfront__body is-today">
-      <Today today={today} picks={agenda.items} tasks={tasks} now={Date.now()} hold={(key, words) => { held.push(`${key} ${words.pending}`); }} undo={() => {}} heldOf={() => null} heldRow={null} ran={() => false}
+      <Today today={today} picks={agenda.items} tasks={tasks} now={Date.now()} hold={(key, words) => { held.push(`${key} ${words.pending}`); }} heldOf={() => null} heldRow={null} ran={() => false}
         recap={recap} rate={worth => { rated.push(worth); }} work={[]} date="Wed 23 Dec" quiet={false} onWeek={() => {}} onDecide={() => {}} onPlan={() => {}} />
     </div></div></section>
   </AskProvider>));

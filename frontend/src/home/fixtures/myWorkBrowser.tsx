@@ -31,7 +31,7 @@ import type { AgentTaskDto, AuthoredIssueDto, Bridge, IssueStandingDto, IssueSta
 import type { Issue } from '../../workspaces/IssueRow';
 import { ZoomAsPage } from '../../Zoom';
 import { resetFolds } from '../foldState';
-import { HOLD_MS, forgetKept } from '../hold';
+import { HOLD_MS, forgetHolds, forgetKept } from '../hold';
 import WorkPage from '../WorkPage';
 
 const ME: UserProfileDto = { login: 'morgan', name: 'Morgan', avatarUrl: '', htmlUrl: '', publicRepos: 1, followers: 0, following: 0, bio: null, location: null, company: null, email: null };
@@ -116,6 +116,7 @@ const mergeCalls = (calls: ReturnType<typeof installBridge>) => calls.filter(cal
 async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) {
   forgetCached('');
   forgetKept('my-work-page');
+  forgetHolds();
   if (!remembered) ['shifting:jira-site', 'shifting:jira-lists', 'shifting:jira-pins', 'shifting:my-work-jira-hidden'].forEach(key => localStorage.removeItem(key));
   window.location.hash = hash;
   const view = createFixtureRoot();

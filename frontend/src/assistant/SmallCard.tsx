@@ -15,13 +15,13 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { Spinner } from '@shifting/ui/slate';
 import { Check, CircleCheck, CircleQuestionMark, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { WaitingEdge, beyondAsk, headWords, type DecisionAsk } from '../home/HomeCard';
-import { HoldContext, actingOf, holdOver, useHoldScope, useHolds, type Held, type HoldScope } from '../home/hold';
+import { HoldContext, actingOf, hold, holdOver, undo, useHoldScope, useHolds, type Held, type HoldScope } from '../home/hold';
 import type { AppNotice } from '../notices/contracts';
 import { useNow } from '../useNow';
 import { inDecision } from './results';
 import '../css/small-card.css';
 
-type Shared = ReturnType<typeof useHolds> & {
+type Shared = {
   /** The notice whose question the details beside My work show. */
   beside: string | null;
   setBeside: (id: string | null) => void;
@@ -29,11 +29,10 @@ type Shared = ReturnType<typeof useHolds> & {
 
 const SmallCardsContext = createContext<Shared | null>(null);
 
-/** What every small card of the window shares. It outlives them, so an answer still goes out when its card closes before Undo runs out. */
+/** What every small card of the window shares. */
 export function SmallCards({ children }: { children: ReactNode }) {
-  const holds = useHolds();
   const [beside, setBeside] = useState<string | null>(null);
-  return <SmallCardsContext.Provider value={{ ...holds, beside, setBeside }}>{children}</SmallCardsContext.Provider>;
+  return <SmallCardsContext.Provider value={{ beside, setBeside }}>{children}</SmallCardsContext.Provider>;
 }
 
 function useSmallCards(): Shared {
@@ -48,20 +47,19 @@ const heldFor = (holds: readonly Held[], { id, occurredAt }: AppNotice): Held | 
 
 /** For what else shows that a notice waits: the action taken on it, and the notice the details beside My work show. */
 export function useActions(): { heldFor: (notice: AppNotice | null) => Held | undefined; beside: string | null } {
-  const { holds, beside } = useSmallCards();
+  const holds = useHolds(), { beside } = useSmallCards();
   return { heldFor: notice => notice === null ? undefined : heldFor(holds, notice), beside };
 }
 
 /** A notice's own action off Home, and the scope its card's buttons act in: what the user clicks waits five seconds with Undo, as on Home. */
 export function useNoticeHold(notice: AppNotice): { held: Held | undefined; scope: HoldScope } {
-  const { holds, hold, undo } = useSmallCards();
-  const held = heldFor(holds, notice);
+  const held = heldFor(useHolds(), notice);
   const now = useNow(held?.phase === 'held');
   const acting = held === undefined || held.phase === 'failed' || held.phase === 'done' ? undefined : actingOf(held, now, undo);
   return { held, scope: {
     acting, fyi: !inDecision(notice), failed: held?.phase === 'failed' ? held.error ?? undefined : undefined,
     clear: () => void window.bridge.removeAppNotice(notice.id, true),
-    hold: (words, run, subject) => { if (acting === undefined) hold(notice.id, words, { verdict: notice.title, itemKey: notice.id, by: '', ...subject }, run); },
+    hold: (words, run, subject) => hold(notice.id, words, { verdict: notice.title, itemKey: notice.id, by: '', ...subject }, run),
   } };
 }
 
@@ -84,9 +82,9 @@ export function useShownBeside(id: string | null): void {
 
 /** A task's question on its own card, unless the details beside My work already ask it. */
 export function UnlessBeside({ notice, onAnswer, children }: { notice: AppNotice; onAnswer: () => void; children: ReactNode }) {
-  const { holds, beside } = useSmallCards();
+  const { beside } = useSmallCards();
+  const answered = heldFor(useHolds(), notice);
   if (beside !== notice.id) return <>{children}</>;
-  const answered = heldFor(holds, notice);
   return <p className="small-card__line small-card__beside">
     <CircleQuestionMark className="is-needs" aria-hidden="true" />
     {answered === undefined || answered.phase === 'failed'

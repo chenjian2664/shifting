@@ -26,7 +26,7 @@ import { useAsk, useCardAsk, type CardAsk } from './askInCard';
 import { cardAgents } from './cardAgents';
 import { useFold } from './foldState';
 import { Fold, Folds } from './Folds';
-import { undoSeconds, type Held, type HoldWords, type Holding, type useHolds } from './hold';
+import { undo, undoSeconds, type Held, type HoldWords, type Hold, type Holding } from './hold';
 import { CardHead, FailTile, type CardKind } from './HomeCard';
 import { TicketFolds } from './KindFacts';
 import { MoreMenu } from './MoreMenu';
@@ -96,13 +96,12 @@ const TODAY: CardKind = { label: 'Today', icon: Sun };
  * Today as one card: on the left the pick it leads with, why it is here and what it is; on the right the longer work it belongs to, with
  * what is behind and what comes after. A pick keeps its place while its action waits out its hold.
  */
-export function Today({ today, picks, tasks, now, hold, undo, heldOf, heldRow, ran, recap, rate, work, date, quiet, onWeek, onDecide, onPlan }: {
+export function Today({ today, picks, tasks, now, hold, heldOf, heldRow, ran, recap, rate, work, date, quiet, onWeek, onDecide, onPlan }: {
   today: TodayAgenda;
   picks: AgendaItemDto[];
   tasks: RunningTask[];
   now: number;
-  hold: ReturnType<typeof useHolds>['hold'];
-  undo: (key: string) => void;
+  hold: Hold;
   heldOf: (key: string) => Held | null;
   /** The pick an action just left, with its Undo. */
   heldRow: ReactNode;
@@ -185,7 +184,7 @@ function PickHead({ item, group, about, today, hold, holding, cardHead, heldRow,
   group: PlanGroupDto | undefined;
   about: PlanDto['picks'][string];
   today: TodayAgenda;
-  hold: ReturnType<typeof useHolds>['hold'];
+  hold: Hold;
   /** The pick's action while it waits out its hold, in place of the buttons. */
   holding?: Holding;
   /** The card's header, with Back while the user asks. */

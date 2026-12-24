@@ -11,13 +11,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { CardAsk } from './askInCard';
 import type { PinnedRequest } from './DecisionTimeline';
 import type { DecisionNow } from './HomeCard';
 import type { RefItem } from './RefChips';
 import type { PointTarget } from '../assistant/pointTargets';
+import { errorMessage } from '../errorMessage';
+import { createListeners } from '../listeners';
 import type { DecisionEventDto, PullDecisionDto } from '../types';
 
 /** Every action from Home's Up front window waits this long, with Undo, before it does anything. */
@@ -63,6 +65,8 @@ export type Held = HoldWords & HoldSubject & {
   stopped?: boolean;
   /** The row is open, so it stays until folded again. */
   open: boolean;
+  /** Its page was left after it ended. It says nothing there any more, whose cards and rows then stand as the reads say. */
+  past?: boolean;
 };
 
 /** What an action throws when it stops itself before it does anything, with the whole of what to tell the user. */
@@ -117,59 +121,73 @@ export function forgetKept(card: string): void {
   for (const key of [...kept.keys()]) if (key.startsWith(`${card}\n`)) kept.delete(key);
 }
 
-/** Holds of one window: each action waits HOLD_MS, then runs; Undo inside the hold cancels it with no side effect. */
-export function useHolds(): {
-  holds: Held[];
-  hold: (key: string, words: HoldWords, subject: HoldSubject, run: HeldRun) => void;
-  undo: (key: string) => void;
-  toggle: (key: string) => void;
-  /** A card's own action while it waits out its hold: the card stays at the head of its queue and says so. */
-  heldOf: (key: string) => Held | null;
-  /** Whether a card's action is running or finished it for good. Deferred cards follow their saved hold once the action runs. */
-  ran: (key: string) => boolean;
-} {
-  const [holds, setHolds] = useState<Held[]>([]);
-  // The action of each hold still waiting; it leaves when it runs or is undone.
-  const runs = useRef(new Map<string, HeldRun>());
-  const patch = useCallback((key: string, change: (held: Held) => Held | null) => setHolds(current => current.flatMap(held => {
-    if (held.key !== key) return [held];
-    const next = change(held);
-    return next === null ? [] : [next];
-  })), []);
-  // Leaving the page is not Undo: what waits there still runs at its time.
-  const left = useRef(false);
-  useEffect(() => {
-    left.current = false;
-    return () => { left.current = true; };
-  }, []);
-  // Timers follow the holds rather than the clicks: a hot reload re-runs this effect but keeps the holds, and must not strand one.
-  useEffect(() => {
-    const timers = holds.filter(held => held.phase === 'held').map(({ key, at }) => setTimeout(() => {
-      const run = runs.current.get(key);
-      if (run === undefined) return;
-      runs.current.delete(key);
-      patch(key, held => ({ ...held, phase: 'running' }));
-      void run().then(
-        did => { forgetKept(key); patch(key, held => ({ ...held, done: did ?? held.done, phase: 'done', doneAt: Date.now() })); },
-        (cause: unknown) => patch(key, held => ({ ...held, phase: 'failed', doneAt: Date.now(), error: cause instanceof Error ? cause.message : String(cause),
-          stopped: cause instanceof Stopped })));
-    }, at + HOLD_MS - Date.now()));
-    return () => { if (!left.current) timers.forEach(timer => clearTimeout(timer)); };
-  }, [holds, patch]);
-  const hold = useCallback((key: string, words: HoldWords, subject: HoldSubject, run: HeldRun) => {
-    runs.current.set(key, run);
-    setHolds(current => [...current.filter(held => held.key !== key),
-      { ...words, ...subject, key, at: Date.now(), phase: 'held', doneAt: null, error: null, open: false }]);
-  }, []);
-  const undo = useCallback((key: string) => {
-    if (!runs.current.delete(key)) return;
-    patch(key, () => null);
-  }, [patch]);
-  // Folding an open row starts its linger again, so it does not vanish the moment it closes.
-  const toggle = useCallback((key: string) => patch(key, held => held.open ? { ...held, open: false, doneAt: held.doneAt === null ? null : Date.now() } : { ...held, open: true }), [patch]);
-  const heldOf = useCallback((key: string) => holds.find(held => held.key === key && held.phase === 'held') ?? null, [holds]);
-  const ran = useCallback((key: string) => holds.some(held => held.key === key && (held.phase === 'running' || held.phase === 'done' && held.returns !== true)), [holds]);
-  return { holds, hold, undo, toggle, heldOf, ran };
+/**
+ * What waits in this window on the user's own click, runs, or has ended, whichever page it was clicked on. There is one list, so a look at another
+ * page takes away no Undo, and the same thing can't be asked for twice. It is held in memory: what still waits when Shifting quits has done
+ * nothing, and its card asks again.
+ */
+let list: readonly Held[] = [];
+/** What each of them does, until it is done or taken back. */
+const runs = new Map<string, { run: HeldRun; timer: ReturnType<typeof setTimeout> }>();
+const { subscribe, notify } = createListeners();
+const read = () => list;
+const set = (next: readonly Held[]) => { list = next; notify(); };
+const patch = (key: string, change: Partial<Held>) => set(list.map(held => held.key === key ? { ...held, ...change } : held));
+
+/** Whether an action still waits or runs, so its card or its row stays as it is. */
+export const isActing = ({ phase }: Held): boolean => phase === 'held' || phase === 'running';
+
+export type Hold = (key: string, words: HoldWords, subject: HoldSubject, run: HeldRun) => void;
+
+/** Lets an action wait HOLD_MS with Undo, then runs it. One that waits or runs already goes on as it is. */
+export const hold: Hold = (key, words, subject, run) => {
+  if (list.some(held => held.key === key && isActing(held))) return;
+  runs.set(key, { run, timer: setTimeout(() => { void start(key, run); }, HOLD_MS) });
+  set([...list.filter(held => held.key !== key), { ...words, ...subject, key, at: Date.now(), phase: 'held', doneAt: null, error: null, open: false }]);
+};
+
+async function start(key: string, run: HeldRun): Promise<void> {
+  patch(key, { phase: 'running' });
+  try {
+    const did = await run();
+    runs.delete(key);
+    forgetKept(key);
+    patch(key, { phase: 'done', doneAt: Date.now(), ...did !== undefined && { done: did } });
+  }
+  catch (cause) { patch(key, { phase: 'failed', doneAt: Date.now(), error: errorMessage(cause), stopped: cause instanceof Stopped }); }
+}
+
+/** Takes back an action that still waits, before it did anything. */
+export function undo(key: string): void {
+  if (list.find(held => held.key === key)?.phase !== 'held') return;
+  clearTimeout(runs.get(key)?.timer);
+  runs.delete(key);
+  set(list.filter(held => held.key !== key));
+}
+
+/** Opens a row of what an action did, or folds it. Folding starts its linger again, so it does not vanish the moment it closes. */
+export const toggle = (key: string): void =>
+  set(list.map(held => held.key !== key ? held : { ...held, open: !held.open, doneAt: held.open && held.doneAt !== null ? Date.now() : held.doneAt }));
+
+/** For tests: nothing waits, and nothing has ended. */
+export function forgetHolds(): void {
+  runs.forEach(({ timer }) => clearTimeout(timer));
+  runs.clear();
+  set([]);
+}
+
+export const useHolds = (): readonly Held[] => useSyncExternalStore(subscribe, read, read);
+
+/** Leads the key of what waits on My work. Everything else that waits belongs on Home. */
+export const WORK_HOLD = 'work:';
+type HoldPage = 'home' | 'work';
+const pageOf = (key: string): HoldPage => key.startsWith(WORK_HOLD) ? 'work' : 'home';
+
+/** One page's own actions: what waits or runs, and what has ended since the page was last left. */
+export function usePageHolds(page: HoldPage): readonly Held[] {
+  const holds = useHolds();
+  useEffect(() => () => set(list.map(held => pageOf(held.key) === page && held.doneAt !== null ? { ...held, past: true } : held)), [page]);
+  return useMemo(() => holds.filter(({ key, past }) => pageOf(key) === page && !past), [holds, page]);
 }
 
 /** An action on one part of a card, such as posting one of its comments. It waits with Undo like any other, and its card stays. */

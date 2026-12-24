@@ -17,7 +17,7 @@ import { StartItemDialog } from '../agents/StartItemDialog';
 import { mergePull } from '../assistant/pullActions';
 import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail } from '../jira/contracts';
 import type { AgendaTargetDto } from '../types';
-import { holdOver, useHolds, type HoldWords } from './hold';
+import { WORK_HOLD, hold, holdOver, undo, usePageHolds, type HoldWords } from './hold';
 import { fixStep, nextStep, type OwnStep } from './ownSteps';
 import { routeOf } from './storedThreads';
 import { openTarget } from './TodayList';
@@ -76,7 +76,7 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   fixOf: (row: WorkRow) => RowStep | null;
   dialog: ReactNode;
 } {
-  const { holds, hold, undo } = useHolds();
+  const holds = usePageHolds('work');
   const [starting, setStarting] = useState<{ row: WorkRow; key: string } | null>(null);
   const { reload } = today;
   const settled = useCallback(() => {
@@ -128,7 +128,7 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   };
   /** An action as the button of its row, or what the row already waits for or did in its place. */
   const offer = (row: WorkRow, action: Action | null): RowStep | null => {
-    const key = `work:${row.key}`;
+    const key = `${WORK_HOLD}${row.key}`;
     const last = holds.find(each => each.key === key);
     const held = last !== undefined && holdOver(last, row.at) ? undefined : last;
     if (row.action === 'start') {
@@ -153,6 +153,6 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   return { stepOf, fixOf, dialog: starting !== null && <StartItemDialog itemRef={starting.key} title={starting.row.title} onCancel={() => setStarting(null)} onStart={choice => {
     const { row, key } = starting;
     setStarting(null);
-    hold(`work:${row.key}`, words('Starting task', 'Task started', Play), { verdict: row.title, itemKey: row.ref, by: 'My work' }, () => today.start(key, choice, true));
+    hold(`${WORK_HOLD}${row.key}`, words('Starting task', 'Task started', Play), { verdict: row.title, itemKey: row.ref, by: 'My work' }, () => today.start(key, choice, true));
   }} /> };
 }
