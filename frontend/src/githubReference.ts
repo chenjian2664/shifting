@@ -138,7 +138,7 @@ export function zoomReference(target: ZoomedReference): void {
   window.dispatchEvent(new CustomEvent(ZOOM_REFERENCE, { detail: target }));
 }
 
-/** Activity opens a stored PR over Home; every other target stays a web page. */
+/** Activity opens a stored PR over Home; every other target opens as any link does. */
 export async function openActivityLink(href: string): Promise<void> {
   const reference = parseGitHubReference(href);
   const stored = reference === null ? null : await window.bridge
@@ -164,21 +164,25 @@ export async function openGitHubReference(reference: GitHubReference, preview?: 
 }
 
 /**
- * A github.com pull request link from a web page or another app: Shifting's own page when it has the pull request
- * stored or GitHub returns it, else GitHub's page.
+ * A github.com pull request or issue link from a web page or another app: Shifting's own page when it can show it,
+ * else GitHub's page.
  */
-export async function openPullRequestLink(url: string, showWebPage: () => Promise<void>, keepPage = false): Promise<void> {
+export async function openGitHubLink(url: string, showWebPage: () => Promise<void>, keepPage = false): Promise<void> {
   const link = new URL(url);
   link.pathname = link.pathname.replace(/\/(?:files|commits|checks)\/?$/, '');
   const reference = parseGitHubReference(link.href);
-  if (reference === null || reference.kind !== 'pull') return showWebPage();
+  if (reference === null) return showWebPage();
+  const { number } = reference;
   const repo = `${reference.owner}/${reference.repo}`;
-  const stored = await window.bridge.findStoredPullRequest(repo, reference.number).catch((): null => null);
-  const found = stored !== null || (await resolveGitHubReference(reference).catch((): null => null))?.kind === 'pull';
-  if (!found) return showWebPage();
-  // A page beside the app stays; the pull request opens on the app's side.
+  const stored = reference.kind === 'issue' ? null : await window.bridge.findStoredPullRequest(repo, number).catch((): null => null);
+  const found = stored !== null ? null : await resolveGitHubReference(reference).catch((): null => null);
+  const target: ZoomedReference | null = stored !== null ? { kind: 'pull', repo: stored.repo, number }
+    : found?.kind === 'pull' ? { kind: 'pull', repo, number }
+      : found?.kind === 'issue' && found.workspaceId !== null ? { kind: 'issue', repo, number, workspaceId: found.workspaceId } : null;
+  if (target === null) return showWebPage();
+  // A page beside the app stays; the pull request or issue opens on the app's side.
   if (!keepPage) await window.bridge.hideInAppBrowser();
-  zoomReference({ kind: 'pull', repo: stored?.repo ?? repo, number: reference.number });
+  zoomReference(target);
 }
 
 /**

@@ -445,7 +445,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     const showTask = () => { if (link !== null) { bringIssue(repository, issue.number); openTask(link); } };
     const start = link !== null || closed || readOnly || issue.isEpic || !availability.any ? undefined : () => setStartingIssue(issue);
     const menu: WorkChoice[] = [
-      { id: 'open', label: `Open on ${provider}`, icon: <ExternalLink aria-hidden="true" />, hint: '', run: () => { void window.bridge.openInAppBrowser(issue.htmlUrl); } },
+      { id: 'open', label: `Open on ${provider}`, icon: <ExternalLink aria-hidden="true" />, hint: '', run: () => { void window.bridge.openInAppBrowser(issue.htmlUrl, undefined, true); } },
       { id: 'copy', label: 'Copy link', icon: <Link aria-hidden="true" />, hint: '', run: () => { void navigator.clipboard.writeText(issue.htmlUrl); } },
       { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
         run: () => setPinned({ key: pinKey, title: issue.title, reference: `${repository} #${issue.number}`, target: { kind: 'issue', repo: repository, number: issue.number, workspaceId } }, !pinned) },

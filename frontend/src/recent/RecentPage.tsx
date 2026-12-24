@@ -482,7 +482,7 @@ export function Row({ row, change, link = null, me = null, open, onToggle, onOpe
             {url && (
               <Button variant="ghost" size="icon-sm" type="button" aria-label="Open in browser" title="Open in browser" onClick={event => {
                 event.stopPropagation();
-                void window.bridge.openInAppBrowser(url);
+                void window.bridge.openInAppBrowser(url, undefined, true);
               }}><ArrowUpRight size={14} aria-hidden="true" /></Button>
             )}
           </span>

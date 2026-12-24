@@ -83,7 +83,7 @@ export function SitePanel({ tab, spaces, run, onClose, onSettings }: {
     </div>
     {spaces.length > 1 && space && <div className="site-panel__row">
       <SpaceTile space={space} spaces={spaces} /><span className="site-panel__label">{space.name} space</span>
-      {others.map(other => <button key={other.id} type="button" className="site-panel__link" onClick={() => { onClose(); run(window.bridge.openInAppBrowser(tab.url, other.id)); }}>
+      {others.map(other => <button key={other.id} type="button" className="site-panel__link" onClick={() => { onClose(); run(window.bridge.openInAppBrowser(tab.url, other.id, true)); }}>
         Open in {other.name}</button>)}
     </div>}
     <div className="site-panel__section">Permissions</div>

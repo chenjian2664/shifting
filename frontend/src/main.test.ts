@@ -198,6 +198,22 @@ it('imports login-shell tool directories before constructing Gemini setup', asyn
   expect(paths).toEqual(['/Users/me/.nvm/bin:/usr/bin:/bin']);
 });
 
+it('tells the web pages which github.com repositories are watched', async () => {
+  await startMain();
+  const { BrowserTabs } = await import('./browserTabs');
+  let watched: unknown;
+  vi.spyOn(BrowserTabs.prototype, 'page').mockImplementation(function (this: InstanceType<typeof BrowserTabs>) {
+    watched = this.watched;
+    return { url: 'https://example.com/', partition: 'persist:inapp-browser' };
+  });
+  const workspaces = [{ webBaseUrl: 'https://github.com', monitoredOwner: 'Owner', monitoredRepo: 'Repo' }, { webBaseUrl: 'https://gitlab.example.com', monitoredOwner: 'group', monitoredRepo: 'project' }]
+    .map(({ webBaseUrl, ...workspace }) => ({ ...workspace, hostingServer: { webBaseUrl } }));
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(workspaces)));
+  expect(await desktop.handlers.get('workspaces:list')?.({})).toEqual(workspaces);
+  await desktop.handlers.get('inapp:popout')?.({}, 'page-id');
+  expect(watched).toEqual(new Set(['owner/repo']));
+});
+
 it('denies browser permissions before opening a remote popout', async () => {
   await startMain();
   const { BrowserTabs } = await import('./browserTabs');

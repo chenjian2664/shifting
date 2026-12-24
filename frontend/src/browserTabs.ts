@@ -47,7 +47,7 @@ type Tab = {
   reopen?: ClosedPage | null;
   /** A video or other element of the page is full screen, so the page fills the window. */
   fullScreen?: boolean;
-  /** Opened to show GitHub's own page, so its pull request links stay web pages. */
+  /** Opened to show GitHub's own page, so its pull request and issue links stay web pages. */
   githubWeb?: boolean;
   /** When the page was last in front. */
   usedAt: number;
@@ -60,14 +60,15 @@ type Tab = {
 };
 
 /**
- * A github.com pull request page, also on its files, commits or checks tab, which Shifting shows itself. A link to a
- * comment (with a #fragment) stays a web page.
+ * A github.com page Shifting shows itself: a pull request, also on its files, commits or checks tab, or an issue of a
+ * `watched` repository. A link to a comment (with a #fragment) stays a web page.
  */
-export function pullRequestLink(url: string): boolean {
+export function gitHubLink(url: string, watched: ReadonlySet<string>): boolean {
   try {
     const { protocol, hostname, pathname, hash } = new URL(url);
-    return protocol === 'https:' && ['github.com', 'www.github.com'].includes(hostname.toLowerCase()) && !hash
-      && /^\/[^/]+\/[^/]+\/pull\/[1-9]\d*(?:\/(?:files|commits|checks))?\/?$/.test(pathname);
+    if (protocol !== 'https:' || !['github.com', 'www.github.com'].includes(hostname.toLowerCase()) || hash) return false;
+    const issue = /^\/([^/]+\/[^/]+)\/issues\/[1-9]\d*\/?$/.exec(pathname);
+    return issue !== null ? watched.has(issue[1].toLowerCase()) : /^\/[^/]+\/[^/]+\/pull\/[1-9]\d*(?:\/(?:files|commits|checks))?\/?$/.test(pathname);
   }
   catch { return false; }
 }
@@ -502,6 +503,8 @@ export class BrowserTabs {
   readonly passwords = new BrowserPasswords(() => path.join(path.dirname(this.storagePath()), 'browser-passwords.json'));
   /** Shifting Passwords, the small app that reads another browser's Keychain key and asks for Touch ID or the Mac's password. */
   keyHelper: string | null = null;
+  /** The github.com repositories the app watches, as lower-case owner/repo; only their issues have a page in it. */
+  watched: ReadonlySet<string> = new Set();
   readonly bookmarks = new BrowserBookmarks(() => path.join(path.dirname(this.storagePath()), 'browser-bookmarks.json'));
   private readonly passkeyAnswers = new Map<string, (credentialId: string | null) => void>();
   private readonly loginAnswers = new Map<string, (answer: { username?: string; password?: string; save?: boolean; loginId?: string }) => void | Promise<void>>();
@@ -1259,11 +1262,11 @@ export class BrowserTabs {
 
   /**
    * Opens a link in the given space, else in the one Settings picks for links, else in the last space used. A pull
-   * request link goes to Shifting's own page unless `web` asks for GitHub's.
+   * request or issue link goes to Shifting's own page unless `web` asks for GitHub's.
    */
   open(address: unknown, space?: unknown, web?: unknown): void {
     const url = normalizeWebAddress(address);
-    if (web !== true && pullRequestLink(url)) return this.sendPull(url, null);
+    if (web !== true && gitHubLink(url, this.watched)) return this.sendGitHubLink(url, null);
     this.restore();
     const spaceId = this.space(space, this.spaces.linksSpace());
     const existing = [...this.tabs.values()].find(tab => tab.state.url === url && tab.state.spaceId === spaceId && !tab.state.private);
@@ -1284,10 +1287,18 @@ export class BrowserTabs {
     this.emit();
   }
 
-  /** The app decides whether it can show the pull request; if not, it opens the link again as a web page. */
-  private sendPull(url: string, tabId: string | null): void {
+  /** The app decides whether it can show the pull request or issue; if not, it opens the link again as a web page. */
+  private sendGitHubLink(url: string, tabId: string | null): void {
     const window = this.window();
-    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('inapp:pull', { url, tabId });
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send('inapp:github-link', { url, tabId });
+  }
+
+  /** Whether a page's move to `url` goes to the app instead. GitHub also repeats a page's own address once it has loaded. */
+  private leavesPage(tab: Tab, url: string, from: string): boolean {
+    if (tab.githubWeb || !gitHubLink(url, this.watched)) return false;
+    const path = URL.canParse(from) ? new URL(from).pathname : '';
+    // The form for a new issue moves to the issue it made; going back to the form would invite a second one.
+    return path !== new URL(url).pathname && !/\/issues\/new(?:\/|$)/.test(path);
   }
 
   /** A New page in a space, or in a group, where it uses the group's sign-ins but stays out of it until it is added. */
@@ -1785,7 +1796,7 @@ export class BrowserTabs {
     const url = normalizeWebAddress(address);
     const tab = this.requireTab(id);
     if (web === true) tab.githubWeb = true;
-    else if (!tab.githubWeb && pullRequestLink(url)) return this.sendPull(url, id);
+    else if (!tab.githubWeb && gitHubLink(url, this.watched)) return this.sendGitHubLink(url, id);
     if (!tab.view || tab.view.webContents.isDestroyed()) this.createView(tab);
     await this.load(tab, url);
   }
@@ -2171,17 +2182,18 @@ export class BrowserTabs {
     contents.on('did-redirect-navigation', (_event, url, _inPlace, mainFrame) => {
       if (mainFrame && url.startsWith('https:') && url !== this.upgrades.get(contents.id)?.https) this.answered(contents.id);
     });
-    contents.on('did-navigate-in-page', committed);
-    // A pull request link on a page goes to Shifting's page instead of GitHub's.
+    // A pull request or issue link on a page goes to Shifting's page instead of GitHub's.
     contents.on('will-navigate', event => {
-      if (!current() || tab.githubWeb || !pullRequestLink(event.url)) return;
+      if (!current() || !this.leavesPage(tab, event.url, tab.committedUrl)) return;
       event.preventDefault();
-      this.sendPull(event.url, tab.state.id);
+      this.sendGitHubLink(event.url, tab.state.id);
     });
     // GitHub moves between its pages without loading one, so that move is caught after it happens and undone.
     contents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
-      if (!current() || !isMainFrame || tab.githubWeb || !pullRequestLink(url)) return;
-      this.sendPull(url, tab.state.id);
+      const from = tab.committedUrl;
+      committed();
+      if (!current() || !isMainFrame || !this.leavesPage(tab, url, from)) return;
+      this.sendGitHubLink(url, tab.state.id);
       if (contents.navigationHistory.canGoBack()) contents.navigationHistory.goBack();
     });
     contents.on('did-start-loading', update);
@@ -2325,7 +2337,7 @@ export class BrowserTabs {
         return { action: 'deny' };
       }
       const typed = this.inGroup(tab) || PAGE_TYPES[tab.state.type].live;
-      if (!tab.githubWeb && pullRequestLink(url)) this.sendPull(url, null);
+      if (!tab.githubWeb && gitHubLink(url, this.watched)) this.sendGitHubLink(url, null);
       // Chromium supplies tab dispositions for modified clicks and target="_blank".
       else if ((disposition === 'background-tab' || disposition === 'foreground-tab') && typed) return this.linkFromTyped(tab, url);
       else if (disposition === 'background-tab' || disposition === 'foreground-tab') this.addTab(url, disposition === 'background-tab', tab.state.spaceId, false, tab.state.private === true);

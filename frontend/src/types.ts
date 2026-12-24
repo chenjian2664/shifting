@@ -3107,8 +3107,8 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   captureFocusBreakBackground: () => Promise<FocusBreakBackground[]>;
   /** Opens a link in the given space, else in the space Settings picks for links. */
   openInAppBrowser: (url: string, spaceId?: string, asWebPage?: boolean) => Promise<void>;
-  /** A github.com pull request link a page or another app opened; `tabId` is the page it was opened from. */
-  onInAppBrowserPull: (callback: (link: { url: string; tabId: string | null }) => void) => () => void;
+  /** A github.com pull request or issue link a page or another app opened; `tabId` is the page it was opened from. */
+  onInAppBrowserGitHubLink: (callback: (link: { url: string; tabId: string | null }) => void) => () => void;
   /** A New page in a space, or in a group, which keeps it only once it is added. */
   newInAppBrowserPage: (spaceId?: string) => Promise<void>;
   newPrivateInAppBrowserPage: () => Promise<void>;

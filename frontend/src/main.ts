@@ -2754,7 +2754,12 @@ function registerIpc(): void {
     const path = `/api/jira/connections/${encodeURIComponent(location.connectionId)}/sites/${encodeURIComponent(location.cloudId)}/issues/${encodeURIComponent(location.issueId)}/local-children`;
     return backendJson(`${backendBase()}${path}`, jsonInit('POST', { id, title, description })).then(parseWorkItem);
   });
-  ipcMain.handle('workspaces:list', sharedRead(() => backendJson(`${backendBase()}/api/workspaces`)));
+  ipcMain.handle('workspaces:list', sharedRead(async () => {
+    const workspaces = await backendJson<WorkspaceDto[]>(`${backendBase()}/api/workspaces`);
+    browserTabs.watched = new Set(workspaces.filter(workspace => workspace.hostingServer.webBaseUrl === 'https://github.com')
+      .map(workspace => `${workspace.monitoredOwner}/${workspace.monitoredRepo}`.toLowerCase()));
+    return workspaces;
+  }));
   ipcMain.handle('workspaces:list-retired', () => backendJson(`${backendBase()}/api/workspaces/retired`));
   ipcMain.handle('workspaces:get', (_event, workspaceId: string) =>
     backendJson(workspaceUrl(workspaceId)));

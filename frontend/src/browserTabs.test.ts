@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { BrowserWindow } from 'electron';
 import { EventEmitter } from 'node:events';
-import { BrowserTabs, browserBounds, cutPageText, limitBrowserPermissions, pageFileName, pageKey, pullRequestLink, refusePageCalls, registerBrowserTabIpc, siteTitle, turnOnPasskeys } from './browserTabs';
+import { BrowserTabs, browserBounds, cutPageText, gitHubLink, limitBrowserPermissions, pageFileName, pageKey, refusePageCalls, registerBrowserTabIpc, siteTitle, turnOnPasskeys } from './browserTabs';
 
 const electron = vi.hoisted(() => ({
   views: [] as unknown[], handlers: new Map<string, (...args: unknown[]) => unknown>(), appForProtocol: vi.fn(), showMessageBox: vi.fn(), showMessageBoxSync: vi.fn(),
@@ -1331,7 +1331,7 @@ it('opens no window or page the user did not just click or type for, one per cli
     vi.advanceTimersByTime(5_001);
     expect(request(signIn)).toEqual({ action: 'deny' });
     expect(tabs.getState().tabs).toHaveLength(1);
-    expect(sender.send.mock.calls.filter(([channel]) => channel === 'inapp:pull')).toEqual([]);
+    expect(sender.send.mock.calls.filter(([channel]) => channel === 'inapp:github-link')).toEqual([]);
     // The address bar offers the last one blocked; a click on it opens that address as a page in the same space.
     const [source] = tabs.getState().tabs;
     expect(source.blockedPopup).toBe('https://accounts.example.com/sign-in');
@@ -1715,15 +1715,39 @@ it('fills the window with a page\'s full-screen video and leaves full screen wit
   expect(view(0).setBounds).toHaveBeenLastCalledWith(bounds);
 });
 
-it('knows github.com pull request pages, but not a link to one of their comments', () => {
-  expect(['https://github.com/o/r/pull/1', 'https://www.github.com/o/r/pull/12/files', 'https://github.com/o/r/pull/3/checks/', 'https://github.com/o/r/pull/4?w=1']
-    .map(pullRequestLink)).toEqual([true, true, true, true]);
+it('knows github.com pull request pages and issues of watched repositories, but not a link to one of their comments', () => {
+  const shown = (url: string) => gitHubLink(url, new Set(['o/r']));
+  expect(['https://github.com/o/r/pull/1', 'https://www.github.com/o/r/pull/12/files', 'https://github.com/o/r/pull/3/checks/', 'https://github.com/o/r/pull/4?w=1',
+    'https://github.com/other/repo/pull/5', 'https://github.com/O/R/issues/6'].map(shown)).toEqual([true, true, true, true, true, true]);
   expect(['https://github.com/o/r/pull/1#discussion_r5', 'http://github.com/o/r/pull/1', 'https://github.example.com/o/r/pull/1', 'https://github.com/o/r/pull/0',
-    'https://github.com/o/r/issues/1', 'https://github.com/o/r/pull/1/commits/abc'].map(pullRequestLink)).toEqual([false, false, false, false, false, false]);
+    'https://github.com/other/repo/issues/1', 'https://github.com/o/r/issues/1#issuecomment-5', 'https://github.com/o/r/issues/new', 'https://github.com/o/r/pull/1/commits/abc'].map(shown))
+    .toEqual([false, false, false, false, false, false, false, false]);
+});
+
+it('keeps an issue page open while GitHub repeats its address, and the form for a new issue after it made one', () => {
+  const links = () => sender.send.mock.calls.filter(([channel]) => channel === 'inapp:github-link').map(([, link]) => link.url);
+  tabs.watched = new Set(['o/r']);
+  open('https://github.com/o/r/issues');
+  const contents = view(0).webContents;
+  const at = (url: string) => { contents.url = url; contents.emit('did-navigate', {}, url); };
+  const move = (url: string) => { contents.url = url; contents.emit('did-navigate-in-page', {}, url, true); };
+  at('https://github.com/o/r/issues/1#issuecomment-5');
+  move('https://github.com/o/r/issues/1');
+  at('https://github.com/o/r/pull/2');
+  move('https://github.com/o/r/pull/2');
+  at('https://github.com/o/r/issues/new?template=bug.md');
+  move('https://github.com/o/r/issues/3');
+  expect(links()).toEqual([]);
+  expect(contents.navigationHistory.goBack).not.toHaveBeenCalled();
+  move('https://github.com/other/repo/issues/4');
+  expect(links()).toEqual([]);
+  move('https://github.com/o/r/issues/5');
+  expect(links()).toEqual(['https://github.com/o/r/issues/5']);
+  expect(contents.navigationHistory.goBack).toHaveBeenCalledOnce();
 });
 
 it('sends pull request links to the app, unless a page was opened to show GitHub\'s own', async () => {
-  const pulls = () => sender.send.mock.calls.filter(([channel]) => channel === 'inapp:pull').map(([, link]) => link);
+  const pulls = () => sender.send.mock.calls.filter(([channel]) => channel === 'inapp:github-link').map(([, link]) => link);
   tabs.open('https://github.com/o/r/pull/1');
   expect(tabs.getState().tabs).toHaveLength(0);
   expect(pulls()).toEqual([{ url: 'https://github.com/o/r/pull/1', tabId: null }]);

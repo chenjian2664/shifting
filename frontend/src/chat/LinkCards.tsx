@@ -83,7 +83,7 @@ function CommentCard({ link, detail, payload, comment, onOpen }: { link: ItemLin
     code={lines.length > 0 && <div className="chat-embed__code"><CodeExcerpt path={payload.path} lines={lines} /></div>}
     controls={<footer className="lrc__foot">
       <button type="button" className="lrc__action" onClick={onOpen}>Open pull request</button>
-      <button type="button" className="lrc__action" onClick={() => void window.bridge.openInAppBrowser(link.href)}>Open on GitHub</button>
+      <button type="button" className="lrc__action" onClick={() => void window.bridge.openInAppBrowser(link.href, undefined, true)}>Open on GitHub</button>
     </footer>}>
     <ReviewThreadMessage timestamp={comment.timestamp} author={<UserAvatar login={comment.actor ?? 'github'} avatarUrl={comment.actorAvatarUrl} size={20} showLogin />}>
       <MarkdownBody body={comment.body ?? ''} repository={`${link.reference.owner}/${link.reference.repo}`} suggestion={reviewThreadSuggestion(payload)} />

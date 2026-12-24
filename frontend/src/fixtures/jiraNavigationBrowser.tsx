@@ -67,7 +67,7 @@ export async function run(): Promise<{ name: string }[]> {
       browser = { ...browser, tabs: [...browser.tabs, tab], activeTabId: tab.id };
       browserChanged(browser);
     },
-    onInAppBrowserPull: () => () => {},
+    onInAppBrowserGitHubLink: () => () => {},
     onInAppBrowserState: callback => { browserChanged = callback; return () => { browserChanged = () => {}; }; },
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     onWindowState: () => () => {},

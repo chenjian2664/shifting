@@ -172,7 +172,7 @@ it('protects real page drafts, searches native page content and creates empty pa
           await tabs.navigate(prPage, 'https://fixture.test/links');
           const prContents = await until(() => webContents.getAllWebContents().find(entry => entry.getURL() === 'https://fixture.test/links' && !entry.isLoading()), 'the page with a pull request link');
           await prContents.executeJavaScript("const link = document.querySelector('a'); link.href = 'https://github.com/owner/repo/pull/7'; link.click(); true", true);
-          await until(() => messages.some(message => message.channel === 'inapp:pull' && message.args[0].url === 'https://github.com/owner/repo/pull/7'), 'the pull request link reaching the app');
+          await until(() => messages.some(message => message.channel === 'inapp:github-link' && message.args[0].url === 'https://github.com/owner/repo/pull/7'), 'the pull request link reaching the app');
           await new Promise(resolve => setTimeout(resolve, 200));
           assert.equal(prContents.getURL(), 'https://fixture.test/links');
           tabs.close(prPage);

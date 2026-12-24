@@ -91,7 +91,7 @@ export default function PageMenu({ tab, spaces, run, onFind, onDownloads, onSett
     <MenuItem icon={<Columns2 size={14} />} label={beside ? 'Show over the app' : 'Show beside the app'} disabled={!beside && !besideFits}
       onSelect={pick(() => onBeside(!beside))} />
     {others.map(space => <MenuItem key={space.id} icon={<SpaceTile space={space} spaces={spaces} />} label={`Open in ${space.name}`} disabled={!web}
-      onSelect={pick(() => window.bridge.openInAppBrowser(tab.url, space.id))} />)}
+      onSelect={pick(() => window.bridge.openInAppBrowser(tab.url, space.id, true))} />)}
     {browsers !== null && browsers.length > 0 && <div className="page-menu__heading" role="presentation">Open in another browser</div>}
     {browsers?.map(browser => <MenuItem key={browser.path} icon={<ExternalLink size={14} />} label={browser.name} disabled={!web}
       onSelect={pick(() => window.bridge.openInOtherBrowser(tab.url, browser.path))} />)}

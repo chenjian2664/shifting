@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cacheJiraLinks, openActivityLink, openPullRequestLink, openGitHubReference, openWebLink, parseGitHubReference, pullRequestFromRoute, pullRequestRoute, resolveGitHubReference, ZOOM_REFERENCE } from './githubReference';
+import { cacheJiraLinks, openActivityLink, openGitHubLink, openGitHubReference, openWebLink, parseGitHubReference, pullRequestFromRoute, pullRequestRoute, resolveGitHubReference, ZOOM_REFERENCE } from './githubReference';
 import { jiraTicketLink } from './jira/contracts';
 
 const issuePreview = {
@@ -289,12 +289,14 @@ describe('Jira ticket links', () => {
   });
 });
 
-describe('pull request links from web pages and other apps', () => {
-  const stub = (stored: unknown, detail: unknown) => {
+describe('pull request and issue links from web pages and other apps', () => {
+  const stub = (stored: unknown, detail: unknown, issue: unknown = null) => {
     const bridge = {
       findStoredPullRequest: vi.fn(async () => stored),
+      listWorkspaces: vi.fn(async () => [{ id: 'workspace', monitoredOwner: 'owner', monitoredRepo: 'repo' }]),
+      fetchWorkspaceIssue: vi.fn(async (): Promise<unknown> => null),
       fetchPullRequestDetailByRef: vi.fn(async () => { if (detail === null) throw new Error('Not found'); return detail; }),
-      fetchGitHubIssuePreview: vi.fn(async () => { throw new Error('Not found'); }),
+      fetchGitHubIssuePreview: vi.fn(async () => { if (issue === null) throw new Error('Not found'); return issue; }),
       hideInAppBrowser: vi.fn(async () => {}),
     };
     const dispatchEvent = vi.fn();
@@ -304,7 +306,7 @@ describe('pull request links from web pages and other apps', () => {
 
   it('shows a stored pull request on Shifting\'s page without asking GitHub, also from its files tab', async () => {
     const { bridge, dispatchEvent, web } = stub({ repo: 'Owner/Repo', number: 7 }, null);
-    await openPullRequestLink('https://github.com/owner/repo/pull/7/files?w=1', web);
+    await openGitHubLink('https://github.com/owner/repo/pull/7/files?w=1', web);
     expect(bridge.findStoredPullRequest).toHaveBeenCalledWith('owner/repo', 7);
     expect(bridge.fetchPullRequestDetailByRef).not.toHaveBeenCalled();
     expect(bridge.hideInAppBrowser).toHaveBeenCalledOnce();
@@ -314,18 +316,43 @@ describe('pull request links from web pages and other apps', () => {
 
   it('keeps a page beside the app open while the pull request opens on the app side', async () => {
     const { bridge, dispatchEvent, web } = stub({ repo: 'owner/repo', number: 7 }, null);
-    await openPullRequestLink('https://github.com/owner/repo/pull/7', web, true);
+    await openGitHubLink('https://github.com/owner/repo/pull/7', web, true);
     expect(bridge.hideInAppBrowser).not.toHaveBeenCalled();
     expect(zoomed(dispatchEvent)).toEqual([{ kind: 'pull', repo: 'owner/repo', number: 7 }]);
   });
 
   it('asks GitHub for one not stored, and shows GitHub\'s page when Shifting can\'t read it', async () => {
     const found = stub(null, { repo: 'owner/repo', number: 8 });
-    await openPullRequestLink('https://github.com/owner/repo/pull/8', found.web);
+    await openGitHubLink('https://github.com/owner/repo/pull/8', found.web);
     expect(zoomed(found.dispatchEvent)).toEqual([{ kind: 'pull', repo: 'owner/repo', number: 8 }]);
     const missing = stub(null, null);
-    await openPullRequestLink('https://github.com/private/repo/pull/9', missing.web);
+    await openGitHubLink('https://github.com/private/repo/pull/9', missing.web);
     expect(missing.web).toHaveBeenCalledOnce();
     expect(missing.bridge.hideInAppBrowser).not.toHaveBeenCalled();
+  });
+
+  it('shows an issue of a watched repository on Shifting\'s page, and any other on GitHub\'s', async () => {
+    const issue = { number: 5, title: 'Search is slow', pullRequest: false };
+    const watching = stub(null, null, issue);
+    await openGitHubLink('https://github.com/Owner/Repo/issues/5', watching.web);
+    expect(watching.bridge.findStoredPullRequest).not.toHaveBeenCalled();
+    expect(watching.bridge.hideInAppBrowser).toHaveBeenCalledOnce();
+    expect(zoomed(watching.dispatchEvent)).toEqual([{ kind: 'issue', repo: 'Owner/Repo', number: 5, workspaceId: 'workspace' }]);
+    const other = stub(null, null, issue);
+    await openGitHubLink('https://github.com/other/repo/issues/5', other.web);
+    expect(other.web).toHaveBeenCalledOnce();
+    expect(zoomed(other.dispatchEvent)).toEqual([]);
+    const gone = stub(null, null);
+    await openGitHubLink('https://github.com/owner/repo/issues/6', gone.web);
+    expect(gone.web).toHaveBeenCalledOnce();
+  });
+
+  it('opens a pull request from its issue address, and an issue from its pull request address', async () => {
+    const pull = stub(null, { repo: 'owner/repo', number: 8 }, { number: 8, pullRequest: true });
+    await openGitHubLink('https://github.com/owner/repo/issues/8', pull.web);
+    expect(zoomed(pull.dispatchEvent)).toEqual([{ kind: 'pull', repo: 'owner/repo', number: 8 }]);
+    const issue = stub(null, null, { number: 5, pullRequest: false });
+    await openGitHubLink('https://github.com/owner/repo/pull/5', issue.web);
+    expect(zoomed(issue.dispatchEvent)).toEqual([{ kind: 'issue', repo: 'owner/repo', number: 5, workspaceId: 'workspace' }]);
   });
 });

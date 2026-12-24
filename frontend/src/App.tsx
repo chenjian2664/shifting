@@ -43,7 +43,7 @@ import { GITHUB_ACCOUNT_CHANGED } from './teams/useTeams';
 import { reloadHandled } from './home/attention';
 import { loadPinned } from './home/pinned';
 import { openArtifact } from './artifacts/ArtifactsPage';
-import { openPullRequestLink, pullRequestFromRoute, pullRequestRoute, zoomReference, ZOOM_REFERENCE, type ZoomedReference } from './githubReference';
+import { openGitHubLink, pullRequestFromRoute, pullRequestRoute, zoomReference, ZOOM_REFERENCE, type ZoomedReference } from './githubReference';
 import InAppBrowser from './InAppBrowser';
 import { BesideEdge, besideFits, besideWidth, readBeside, readBesideWidth, saveBeside, useWindowWidth } from './PageBeside';
 import LogoLoading from './LogoLoading';
@@ -228,8 +228,8 @@ function AppContent() {
     setBrowserError(null);
     void action.catch(cause => setBrowserError(cause instanceof Error ? cause.message : 'Unable to update web pages.'));
   }, []);
-  // A pull request link from a page or another app opens Shifting's pull request page when it can.
-  useEffect(() => window.bridge.onInAppBrowserPull(({ url, tabId }) => browserAction(openPullRequestLink(url,
+  // A pull request or issue link from a page or another app opens Shifting's own page when it can.
+  useEffect(() => window.bridge.onInAppBrowserGitHubLink(({ url, tabId }) => browserAction(openGitHubLink(url,
     () => tabId === null ? window.bridge.openInAppBrowser(url, undefined, true) : window.bridge.inAppNavigate(tabId, url, true), besideNow.current))), [browserAction]);
   // An empty group opens a New page in it, to find the first page to add.
   const openGroup = useCallback((groupId: string) => {

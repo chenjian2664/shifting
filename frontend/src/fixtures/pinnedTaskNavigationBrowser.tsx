@@ -44,7 +44,7 @@ export async function run(): Promise<{ name: string }[]> {
     listHostingAccounts: async () => [],
     hasPat: async () => true,
     getInAppBrowserState: async () => ({ tabs: [], activeTabId: null, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null }),
-    onInAppBrowserPull: () => () => {},
+    onInAppBrowserGitHubLink: () => () => {},
     onInAppBrowserState: () => () => {},
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     onWindowState: listener => { windowChanged = listener; return () => {}; },

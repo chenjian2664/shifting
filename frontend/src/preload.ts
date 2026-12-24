@@ -459,7 +459,7 @@ const bridge: Bridge = {
   inAppPopOut: invoke('inapp:popout'),
   onInAppBrowserState: callback => subscribe('inapp:state', callback),
   onInAppBrowserFind: callback => subscribe('inapp:find', callback),
-  onInAppBrowserPull: callback => subscribe('inapp:pull', callback),
+  onInAppBrowserGitHubLink: callback => subscribe('inapp:github-link', callback),
 
   controlWindow: invoke('window:control'),
   getWindowState: invoke('window:state'),

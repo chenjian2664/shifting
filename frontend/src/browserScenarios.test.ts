@@ -161,7 +161,7 @@ testBrowserScenarios([
   },
   {
     name: 'aligns page headers and draws the most recently opened layer on top in the running app',
-    expected: 6, timeout: 30_000,
+    expected: 7, timeout: 30_000,
     fixture: {
       prefix: 'shifting-zoom-over-jira-',
       entry: 'src/fixtures/zoomOverJiraBrowser.tsx',

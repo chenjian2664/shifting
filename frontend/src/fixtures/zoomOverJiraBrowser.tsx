@@ -56,6 +56,7 @@ const opened: string[] = [];
 const lookups: string[] = [];
 const posted: string[] = [];
 let toggleAssistant: () => void = () => {};
+let clickGitHubLink: Parameters<Bridge['onInAppBrowserGitHubLink']>[0] = () => {};
 
 /** The Jira page's own ticket sits in the page; a ticket opened from a link or a row is a layer beside it. */
 const ticketLayer = () => [...document.querySelectorAll<HTMLDialogElement>('dialog.jira-detail')].find(dialog => dialog.closest('.app-shell') === null) ?? null;
@@ -76,7 +77,7 @@ function installBridge(overrides: Partial<Bridge> = {}) {
     listHostingAccounts: async () => [],
     hasPat: async () => true,
     getInAppBrowserState: async () => browser,
-    onInAppBrowserPull: () => () => {},
+    onInAppBrowserGitHubLink: listener => { clickGitHubLink = listener; return () => { clickGitHubLink = () => {}; }; },
     onInAppBrowserState: (listener: (state: InAppBrowserState) => void) => { showBrowser = listener; return () => {}; },
     getWindowState: async () => ({ fullScreen: false, focused: true }),
     onWindowState: () => () => {},
@@ -313,6 +314,17 @@ async function expandedIssueBesideWorkList(): Promise<void> {
   }, { getWindowState: async () => ({ fullScreen: true, focused: true }) });
 }
 
+async function issueLinkOnAPage(): Promise<void> {
+  await withApp('#/home', async () => {
+    await window.bridge.openInAppBrowser('https://example.com/');
+    await until(() => document.querySelector('.inapp-browser') !== null, 'A page opens over the app');
+    clickGitHubLink({ url: issue.htmlUrl, tabId: 'jira' });
+    await until(() => document.querySelector('.issues-detail.zoom-card h1')?.textContent?.includes(issue.title) === true, 'The issue opens in the app');
+    assert(document.querySelector('.inapp-browser') === null && onTop(element('.issues-detail.zoom-card h1')), 'The page makes room for the issue');
+    assert(opened.length === 1, 'GitHub\'s own page stays closed');
+  });
+}
+
 async function pageBesideTheApp(): Promise<void> {
   await withApp('#/home', async () => {
     await until(() => document.querySelector('main.app-content') !== null, 'The app shows');
@@ -514,6 +526,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['the bar takes the caret above a Jira ticket', assistantOverTicket],
     ['Local Epic cards and task links retain the underlying layers', localWorkAndTasksOverEpic],
     ['an expanded issue follows the work list with and without a docked browser', expandedIssueBesideWorkList],
+    ['an issue link on a page opens the issue in the app', issueLinkOnAPage],
     ['a page shows beside the app, which stays live, and goes back over it', pageBesideTheApp],
     ['page headers stay aligned and clear of the window buttons when the work list folds and unfolds', pageHeaders],
   ]);
