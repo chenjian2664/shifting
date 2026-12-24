@@ -17,8 +17,9 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEventHandler, type MouseEvent, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { DropdownMenu } from 'radix-ui';
-import { ArrowRight, ArrowUpRight, ChevronDown, Circle, CircleDot, CodeXml, Ellipsis, Eye, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, GitPullRequestClosed,
-  GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Loader, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, User, Wrench, X, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, Circle, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
+  GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Loader, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
+  Wrench, X, type LucideIcon } from 'lucide-react';
 import { Button } from './button';
 import './activity.css';
 import './work.css';
@@ -50,9 +51,9 @@ export interface WorkItemData {
 }
 
 export interface WorkLineageNode {
-  kind: 'issue' | 'jira' | 'slack' | 'assistant' | 'workitem' | 'pr' | 'task' | 'person'; label?: string; title?: string; href?: string;
+  kind: 'issue' | 'jira' | 'slack' | 'assistant' | 'workitem' | 'epic' | 'pr' | 'task' | 'person' | 'page' | /** Anything else. */ 'link'; label?: string; title?: string; href?: string;
   /** Opens it inside the app, in place of following `href`. */ onOpen?: () => void;
-  state?: PullState; current?: boolean; initials?: string; preview?: { status?: string; title?: string; body?: string; meta?: string; opens?: string };
+  /** Of a pull request or an issue; its icon stays neutral until it is known. */ state?: PullState; current?: boolean; initials?: string; preview?: { status?: string; title?: string; body?: string; meta?: string; opens?: string };
 }
 
 const RANK: Record<WorkStatusValue, number> = { 'needs-you': 5, failed: 4, unseen: 3, running: 2, waiting: 1 };
@@ -122,18 +123,26 @@ const OTHER: Record<Exclude<WorkItemData['kind'], 'pr'>, [LucideIcon, string]> =
 };
 /** The icon of each kind of thing that starts work. */
 export const WORK_INPUT_ICONS: Partial<Record<WorkLineageNode['kind'], LucideIcon>> = {
-  issue: CircleDot, jira: Ticket, slack: Hash, assistant: Sparkle, workitem: SquareKanban, pr: GitPullRequest, person: User,
+  issue: CircleDot, jira: Ticket, slack: Hash, assistant: Sparkle, workitem: SquareKanban, epic: Flag, pr: GitPullRequest, person: User, page: FileText,
 };
 
 type RowLinkProps = { href?: string; onSelect?: () => void; className: string; title?: string; current?: boolean; children: ReactNode; 'aria-describedby'?: string; 'aria-label'?: string;
   'data-id'?: string; 'data-count'?: string;
   'data-current'?: string; onFocus?: FocusEventHandler<HTMLElement>; onBlur?: FocusEventHandler<HTMLElement>; onKeyDown?: KeyboardEventHandler<HTMLElement> };
 
-// A row follows `href` when it has one; otherwise it is a button for `onSelect`, so the app can navigate without anchors.
-function RowLink({ href, onSelect, current = false, ...props }: RowLinkProps) {
+/**
+ * A row follows `href` when it has one; otherwise it is a button for `onSelect`, so the app can navigate without anchors. One with neither opens
+ * nothing and is only its words.
+ */
+export function RowLink({ href, onSelect, current = false, ...props }: RowLinkProps) {
   const shared = { ...props, 'aria-current': current ? 'page' as const : undefined };
-  return href === undefined ? <button type="button" {...shared} onClick={onSelect} />
-    : <a href={href} {...shared} onClick={onSelect === undefined ? undefined : event => { event.preventDefault(); onSelect(); }} />;
+  if (href === undefined) return onSelect === undefined ? <span {...shared} /> : <button type="button" {...shared} onClick={onSelect} />;
+  return <a href={href} {...shared} onClick={onSelect === undefined ? undefined : event => {
+    // A page that already took the click, as a task does for its own pull request, keeps it.
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    onSelect();
+  }} />;
 }
 
 /** A task of the item's own: hover names it, a click opens it. `count` is how many checks passed, beside the ring where the row has room. */
@@ -328,12 +337,32 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
 }
 
 const KIND_NAME: Record<WorkLineageNode['kind'], string> = {
-  issue: 'Issue', jira: 'Jira', slack: 'Slack', assistant: 'Home', workitem: 'Work item', pr: 'Pull request', task: 'Task', person: 'Person',
+  issue: 'Issue', jira: 'Jira', slack: 'Slack', assistant: 'Home', workitem: 'Work item', epic: 'Epic', pr: 'Pull request', task: 'Task', person: 'Person', page: 'Page', link: 'Link',
 };
+
+function iconOf({ kind, state }: Pick<WorkLineageNode, 'kind' | 'state'>): [LucideIcon, string?] {
+  if (kind === 'pr' && state !== undefined) return PR[state];
+  if (kind === 'issue' && state !== undefined) return state === 'closed' ? [CircleCheck, 'merged'] : [CircleDot, 'success'];
+  return [kind === 'task' ? ListChecks : WORK_INPUT_ICONS[kind] ?? LinkIcon];
+}
+
+/** The icon of what a chip names, for a line that names it without the chip. */
+export function LineageIcon({ node }: { node: Pick<WorkLineageNode, 'kind' | 'state'> }) {
+  const [Icon, tone] = iconOf(node);
+  return <span className="slate-lin-icon" data-tone={tone}><Icon aria-hidden="true" /></span>;
+}
+
+/** A name that is cut keeps the number it ends in. */
+function LineageName({ label }: { label: string }) {
+  const number = /[#!]\d+$/.exec(label)?.[0] ?? '';
+  return <span className="slate-lin-name"><span>{label.slice(0, label.length - number.length)}</span>{number}</span>;
+}
+
 // One lineage card open at a time, across every lineage on the page.
 const openCard: { close: { current: () => void } | null } = { close: null };
 
-function LineageChip({ node, hereLabel }: { node: WorkLineageNode; hereLabel?: string }) {
+/** One thing work came from or led to: a click opens it, and hovering or focusing it shows a preview first. */
+export function LineageChip({ node, hereLabel }: { node: WorkLineageNode; hereLabel?: string }) {
   const current = node.current === true;
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<'start' | 'end'>('start');
@@ -342,10 +371,9 @@ function LineageChip({ node, hereLabel }: { node: WorkLineageNode; hereLabel?: s
   const closeMe = useRef(() => { clearTimeout(timer.current); setOpen(false); });
   const id = useId();
   useEffect(() => () => clearTimeout(timer.current), []);
-  const [Icon, tone]: [LucideIcon, string?] = node.kind === 'pr' ? PR[node.state ?? 'open'] : [node.kind === 'task' ? ListChecks : WORK_INPUT_ICONS[node.kind] ?? LinkIcon];
-  const lead = node.kind === 'person' ? <span className="slate-lin-avatar">{node.initials || (node.label || '?').slice(0, 2)}</span>
-    : <span className="slate-lin-icon" data-tone={tone}><Icon /></span>;
+  const lead = node.kind === 'person' ? <span className="slate-lin-avatar">{node.initials || (node.label || '?').slice(0, 2)}</span> : <LineageIcon node={node} />;
   const preview = node.preview;
+  const opens = node.href !== undefined || node.onOpen !== undefined;
   const show = () => {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
@@ -361,7 +389,7 @@ function LineageChip({ node, hereLabel }: { node: WorkLineageNode; hereLabel?: s
     aria-describedby={preview !== undefined && open ? id : undefined} onFocus={preview === undefined ? undefined : show} onBlur={preview === undefined ? undefined : hide}
     onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
     {lead}
-    {node.label && <span className={node.title ? 'slate-lin-key' : 'slate-lin-name'}>{node.label}</span>}
+    {node.label && (node.title ? <span className="slate-lin-key">{node.label}</span> : <LineageName label={node.label} />)}
     {node.title && <span className="slate-lin-title">{node.title}</span>}
     {current && <span className="slate-lin-here">{hereLabel ?? 'this page'}</span>}
   </RowLink>;
@@ -373,7 +401,7 @@ function LineageChip({ node, hereLabel }: { node: WorkLineageNode; hereLabel?: s
       <p className="slate-lin-card-title">{preview.title || node.title || node.label}</p>
       {preview.body && <p className="slate-lin-card-body">{preview.body}</p>}
       {preview.meta && <p className="slate-lin-card-meta">{preview.meta}</p>}
-      <p className="slate-lin-card-foot">{current ? 'You’re on this page' : preview.opens || 'Click to open'}{!current && <ArrowUpRight />}</p>
+      {(current || opens) && <p className="slate-lin-card-foot">{current ? 'You’re on this page' : preview.opens || 'Click to open'}{!current && <ArrowUpRight />}</p>}
     </div>}
   </span>;
 }
@@ -399,4 +427,36 @@ export function WorkLineage({ inputs = [], work, outputs = [], variant = 'full',
       {cell(outputLabel ?? 'Output', outputs, 'Nothing yet')}
     </div>
   </div>;
+}
+
+/**
+ * Lineage as one quiet row that opens in place: what work came from as chips, what they led to after arrows, what needs a look, and a fold at its
+ * end. The label and each arrow stay with what follows them where the row wraps. `oneLine` never wraps: a chip that does not fit whole is out of
+ * sight, and the body has it.
+ */
+export function LineageRow({ label, chips = [], more, steps = [], warning, fold, open, onOpenChange, oneLine = false, children, className, ...props }: {
+  label?: string; chips?: WorkLineageNode[]; /** How many the chips leave out, which a press shows in the body. */ more?: { count: number; title: string };
+  /** What they led to, in order. */ steps?: ReactNode[]; warning?: { text: string; title: string };
+  /** Its words, or none for its arrow alone, which the title then names. */ fold: { label?: string; icon?: ReactNode; title: string };
+  open: boolean; onOpenChange: (open: boolean) => void; oneLine?: boolean; /** What it opens to. */ children: ReactNode; 'aria-label': string; className?: string }) {
+  const body = useId();
+  const toggle = () => onOpenChange(!open);
+  const lead = label !== undefined && <span className="slate-lin-label">{label}</span>;
+  return <section data-slot="lineage-row" className={cn('slate-lin-row', className)} {...props}>
+    <div className="slate-lin-row-line">
+      {/* The keyboard brings a chip that is out of sight into it; once it moves on, the first ones are back. */}
+      <div className="slate-lin-row-items" data-one-line={oneLine ? '' : undefined}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.scrollTop = 0; }}>
+        {chips.length === 0 && lead}
+        {chips.map((node, index) => <span key={index} className="slate-lin-row-item">{index === 0 && lead}<LineageChip node={node} /></span>)}
+        {more !== undefined && <button type="button" className="slate-lin-row-more" title={more.title} aria-label={more.title} onClick={toggle}>+{more.count}</button>}
+        {steps.map((step, index) => <span key={index} className="slate-lin-row-item">{(index > 0 || chips.length > 0) && <ArrowRight className="slate-lin-row-arrow" aria-hidden="true" />}
+          <span className="slate-lin-row-step">{step}</span></span>)}
+      </div>
+      {warning !== undefined && <span className="slate-lin-row-warning" title={warning.title}><TriangleAlert aria-hidden="true" /><span>{warning.text}</span></span>}
+      <button type="button" className="slate-lin-row-fold" title={fold.title} aria-label={fold.label === undefined ? fold.title : undefined} aria-expanded={open}
+        aria-controls={open ? body : undefined} onClick={toggle}>{fold.icon}{fold.label !== undefined && <span>{fold.label}</span>}<ChevronDown size={14} aria-hidden="true" /></button>
+    </div>
+    {open && <div id={body} className="slate-lin-row-body">{children}</div>}
+  </section>;
 }

@@ -55,7 +55,9 @@ import type {
   ReviewRoundSummaryDto,
   RuleAuthorization,
   TokenUsageDto,
+  TurnStartDto,
   UsageAccountDto,
+  WorkRefDto,
 } from '../types';
 
 const AGENT_PROVIDER_UNAVAILABLE_MARKER = 'AGENT_PROVIDER_UNAVAILABLE:';
@@ -486,7 +488,25 @@ export function parseAgentTurn(value: unknown, path = 'turn'): AgentTurnDto {
         const memory = object(value, `${path}.memories[${index}]`);
         return { id: text(memory.id, `${path}.memories[${index}].id`), line: text(memory.line, `${path}.memories[${index}].line`) };
       }),
+    start: turnStart(source.start),
   };
+}
+
+const fields = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null ? value as Record<string, unknown> : {};
+
+/** What the user is told a turn began with. Nothing acts on it, so a part that cannot be read is left out and the turn still shows. */
+function turnStart(value: unknown): TurnStartDto | null {
+  if (value == null) return null;
+  const source = fields(value);
+  const refs = (part: unknown): WorkRefDto[] => (Array.isArray(part) ? part : []).flatMap(entry => {
+    const ref = fields(entry);
+    const { kind, name } = ref;
+    const words = (word: unknown): string => optionalText(word) ?? '';
+    return typeof kind !== 'string' || typeof name !== 'string' ? [] : [{ kind, name, title: words(ref.title), facts: words(ref.facts), state: words(ref.state),
+      address: optionalText(ref.address), workspaceId: optionalText(ref.workspaceId) }];
+  });
+  return { from: refs(source.from), links: refs(source.links), more: Math.max(0, optionalCount(source.more) ?? 0), earlier: refs(source.earlier), unread: refs(source.unread),
+    again: source.again === true };
 }
 
 /** Narrows a provider capability shape before it can decide which renderer controls exist. */

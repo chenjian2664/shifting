@@ -149,13 +149,14 @@
 .slate-lineage-inline .slate-lin-chip { max-width: 320px; margin-left: 0; padding: 0 var(--space-1); }
 .slate-lin-chip:hover { background: var(--muted); }
 .slate-lin-chip:focus-visible { box-shadow: 0 0 0 2px color-mix(in oklch, var(--ring) 60%, transparent); }
-.slate-lin-chip[data-current] { cursor: default; }
+.slate-lin-chip[data-current], span.slate-lin-chip { cursor: default; }
 .slate-lin-icon { display: flex; flex-shrink: 0; color: var(--muted-foreground); }
 .slate-lin-icon svg { width: 14px; height: 14px; }
 .slate-lin-avatar { display: inline-flex; width: 16px; height: 16px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: var(--radius-full); background: var(--muted);
   color: var(--foreground); font-size: 8px; line-height: 1; }
 .slate-lin-key { flex-shrink: 0; white-space: nowrap; }
-.slate-lin-name, .slate-lin-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slate-lin-name { display: flex; min-width: 0; white-space: nowrap; }
+.slate-lin-name > span, .slate-lin-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 .slate-lin-title { color: var(--muted-foreground); }
 .slate-lin-here { flex-shrink: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 
@@ -176,4 +177,35 @@
   font-size: var(--font-size-sm); line-height: 16px; }
 .slate-lin-card-foot svg { width: 12px; height: 12px; }
 
-@media (prefers-reduced-motion: reduce) { .slate-wnav-gchev { transition: none; } }
+/* A lineage as one quiet row that opens in place. A chip's own padding hangs outside its place, so everything in the row stands 10px apart. */
+.slate-lin-row { position: relative; min-width: 0; border-radius: var(--radius-lg); background: color-mix(in oklch, var(--muted) 55%, transparent); color: var(--foreground);
+  font-size: var(--ui-font-size); line-height: 20px; }
+.slate-lin-row-line { display: flex; align-items: flex-start; gap: var(--space-1-5); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3); }
+.slate-lin-row-items { display: flex; min-width: 0; min-height: 28px; flex: 1; flex-wrap: wrap; align-items: center; column-gap: var(--space-2-5); padding-right: var(--space-1-5); }
+/* Each of its lines is 28px, so the ones after the first stay whole below its edge. */
+.slate-lin-row-items[data-one-line] { height: 28px; overflow: hidden; }
+.slate-lin-row-item { display: flex; min-width: 0; max-width: 100%; height: 28px; align-items: center; gap: var(--space-2-5); white-space: nowrap; }
+.slate-lin-row .slate-lin-label { flex: none; font-size: inherit; line-height: inherit; }
+.slate-lin-row-arrow { width: 14px; height: 14px; flex: none; color: var(--muted-foreground); }
+.slate-lin-row-step { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1-5); }
+.slate-lin-row-step > :where(span:not(.slate-lin-wrap)) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.slate-lin-row .slate-lin-chip { max-width: 240px; margin: 0 calc(-1 * var(--space-1-5)); font-size: inherit; scroll-margin: var(--space-0-5); }
+.slate-lin-row-more, .slate-lin-row-fold { display: inline-flex; flex: none; align-items: center; border: 0; border-radius: var(--radius-sm); background: none; font: inherit; cursor: pointer; }
+.slate-lin-row-more { height: 24px; margin: 0 calc(-1 * var(--space-1-5)); padding: 0 var(--space-1-5); color: var(--muted-foreground); }
+.slate-lin-row-more:hover { background: var(--muted); color: var(--foreground); }
+.slate-lin-row-fold { min-width: 28px; height: 28px; justify-content: center; gap: var(--space-1-5); padding: 0 var(--space-1-5); color: inherit; }
+.slate-lin-row-fold:hover { background: var(--muted); }
+/* A ring as wide as the line leaves room for, so one line does not cut it. */
+.slate-lin-row :is(.slate-lin-chip, .slate-lin-row-more, .slate-lin-row-fold):focus-visible { outline: 2px solid var(--ring); outline-offset: 0; box-shadow: none; }
+.slate-lin-row-fold > svg { flex: none; color: var(--muted-foreground); }
+.slate-lin-row-fold > svg:last-child { transition: transform .15s ease-out; }
+.slate-lin-row-fold[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
+.slate-lin-row-warning { display: inline-flex; min-width: 0; max-width: 50%; height: 28px; align-items: center; gap: var(--space-1-5); color: var(--warning-text); white-space: nowrap; }
+.slate-lin-row-warning > svg { width: 14px; height: 14px; flex: none; }
+.slate-lin-row-warning > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.slate-lin-row-body { margin: 0 var(--space-3); padding: var(--space-2-5) 0 var(--space-3); border-top: 1px solid var(--border); }
+/* Its cards hang from the row, not from the line that leaves chips out of sight, and end where the row does. */
+.slate-lin-row .slate-lin-wrap { position: static; anchor-name: --slate-lin-chip; anchor-scope: --slate-lin-chip; }
+.slate-lin-row .slate-lin-card { position-anchor: --slate-lin-chip; top: calc(anchor(bottom) + var(--space-1-5)); right: auto; left: max(0px, min(anchor(left) - var(--space-1-5), 100% - 300px)); }
+
+@media (prefers-reduced-motion: reduce) { .slate-wnav-gchev, .slate-lin-row-fold > svg:last-child { transition: none; } }

@@ -16,6 +16,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AgentProviderStatus, AgentQueuedInputDto, AgentTaskDto, AgentTurnDto, ModelOptionDto } from '../types';
 import { runBrowserFixture, deadline } from '../fixtures/browserFixture';
+import { TURN_START } from '../fixtures/workRefs';
 import { latestStep, memberLabel, TurnView } from './AgentConversation';
 import { draftPullRequestRequest } from './DevelopmentFacts';
 import { ciActivity, ciAutofixRequest, ciMessage, ciMessageUnavailable } from './ciAutofix';
@@ -64,6 +65,25 @@ describe('subagent outcomes in the parent turn footer', () => {
 
   it.each(['started', 'finished', 'stopped'] as const)('clears failures when each child later reports %s', phase => {
     expect(markup([...failures, { kind: 'agents', id: 'recovered', phase, threadIds: ['child-1', 'child-2'] }])).not.toContain('subagent');
+  });
+});
+
+describe('what a turn started with', () => {
+  const say = (id: string, text: string, blocksBefore?: number) => ({ id, text, attachments: [], delivery: blocksBefore === undefined ? 'TURN' as const : 'STEER' as const, at: '2026-08-20T10:00:00Z', blocksBefore });
+  const html = (props: Partial<Parameters<typeof TurnView>[0]> = {}) => renderToStaticMarkup(<TurnView first={false} open={false} now={0} models={[]} durableTurns={{ 'turn-1': agentTurn('COMPLETED', { start: TURN_START }) }}
+    turn={{ turnId: 'turn-1', ordinal: 0, blocks: [{ kind: 'text', id: 'said', role: 'commentary', text: 'On it.', complete: true }], answer: null, startedAt: '2026-08-20T10:00:01Z', endedAt: '2026-08-20T10:01:00Z', outcome: 'completed',
+      users: [say('asked', 'Fix the upload limit'), say('added', 'Also in the docs', 1)] }} activityChoice={{}} previews={{}} agentLabels={{}} onToggle={() => {}} onToggleActivity={() => {}} {...props} />);
+
+  it('stands once between the message and the turn, also while its steps are folded', () => {
+    const places = ['Fix the upload limit</div>', 'data-slot="lineage-row"', 'class="agt-turn__head"', 'Also in the docs</div>'].map(part => html().indexOf(part));
+    expect(places).toEqual([...places].sort((left, right) => left - right));
+    expect(places).not.toContain(-1);
+    expect(html().match(/data-slot="lineage-row"/g)).toHaveLength(1);
+  });
+
+  it('is the task’s alone: a review, an older turn and a picture of the task have none', () => {
+    const others: Parameters<typeof html>[0][] = [{ agent: 'reviewer' }, { durableTurns: { 'turn-1': agentTurn('COMPLETED', { start: null }) } }, { durableTurns: {} }];
+    for (const props of others) expect(html(props)).not.toContain('data-slot="lineage-row"');
   });
 });
 

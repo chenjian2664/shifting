@@ -29,6 +29,7 @@ import { findingFixRequest } from '../pulls/local-review/conversation';
 import { commentFixRequest, conflictFixRequest, reviewFixRequest, slackHandoffRequest } from './taskFix';
 import { linkIssueNumbers } from '../pulls/MarkdownBody';
 import PickedText from './PickedText';
+import StartedWith from './StartedWith';
 import { errorMessage } from '../errorMessage';
 import { useTimeLeft } from '../useNow';
 import { stepTime } from '../home/today';
@@ -1045,6 +1046,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
         const status = sectionIndex === 0 ? turnLabel(span, now, current && waiting) : turnStatus(span, now, current && waiting) ?? 'Working';
         return <React.Fragment key={section.from}>
           {section.users.map(([user, index]) => renderUser(user, index))}
+          {sectionIndex === 0 && agent === 'dev' && durable?.start != null && <StartedWith start={durable.start} repository={repository} />}
           {(!current || hasLog) && (
             <button type="button" className="agt-turn__head" aria-expanded={sectionOpen}
               onClick={current ? onToggle : () => setEarlierOpen(choice => ({ ...choice, [section.from]: !sectionOpen }))} title="Show or hide this turn's log">

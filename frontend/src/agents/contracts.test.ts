@@ -202,6 +202,7 @@ describe('agent contract parsing', () => {
     expect(parseAgentTurn({ ...fixture.turn, memories: [{ id: 'm12', line: 'Document every new table property. (PR #31201 @alice)' }] }).memories)
       .toEqual([{ id: 'm12', line: 'Document every new table property. (PR #31201 @alice)' }]);
     expect(() => parseAgentTurn({ ...fixture.turn, memories: [{ id: 'm12' }] })).toThrow(/memories\[0\]\.line/);
+    expect([parseAgentTurn(fixture.turn).start, parseAgentTurn({ ...fixture.turn, start: null }).start]).toEqual([null, null]);
 
     // A turn that ran with an image names it the way the backend does: a reference, not a bare id.
     const reference = { id: 'attachment-1', name: 'red-square.png', mediaType: 'image/png' };
@@ -209,6 +210,15 @@ describe('agent contract parsing', () => {
     expect(withImage.settings?.attachments).toEqual([reference]);
     expect(() => parseAgentTurn({ ...fixture.turn, settings: { ...fixture.turn.settings, attachments: ['attachment-1'] } }))
       .toThrow(/attachments\[0\]/);
+  });
+
+  it('reads what a turn started with, and never fails the turn for a part it cannot read', () => {
+    const ticket = { kind: 'jira', name: 'DEMO-7', title: 'Uploads fail', facts: 'In progress', state: '', address: 'https://demo.atlassian.net/browse/DEMO-7', workspaceId: null };
+    const start = { from: [ticket], links: [{ ...ticket, kind: 'board', name: 'board:1' }], more: 81, earlier: [], unread: [], again: true };
+    expect(parseAgentTurn({ ...fixture.turn, start: { ...start, internalPath: '/private' } }).start).toEqual(start);
+    const broken = { from: [ticket, null, 'DEMO-7', { kind: 'jira' }, { kind: 'jira', name: 'DEMO-8', title: 7 }], links: 'none', more: -1, unread: null };
+    expect(parseAgentTurn({ ...fixture.turn, start: broken }).start).toEqual({ from: [ticket, { ...ticket, name: 'DEMO-8', title: '', facts: '', address: null }], links: [], more: 0, earlier: [], unread: [], again: false });
+    expect(parseAgentTurn({ ...fixture.turn, start: 'DEMO-7' }).start).toEqual({ from: [], links: [], more: 0, earlier: [], unread: [], again: false });
   });
 
   it('retains the requested service tier on defaults and turn snapshots', () => {

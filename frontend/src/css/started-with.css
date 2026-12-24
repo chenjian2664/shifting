@@ -1,0 +1,24 @@
+/* What a message came with, one line under it that opens to a row for each thing. */
+.started-with { margin-top: var(--space-3); }
+.started-with__list { display: grid; gap: var(--space-3); container-type: inline-size; }
+.started-with__list h4 { display: flex; gap: var(--space-1-5); margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); line-height: 16px; }
+.started-with__list ul { display: grid; margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.started-with__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2); padding: var(--space-1) 0; }
+.started-with__icon, .started-with__row > .slate-lin-icon { width: 14px; height: 20px; align-items: center; }
+.started-with__icon { color: var(--muted-foreground); }
+.started-with__icon.is-warning { color: var(--warning-text); }
+.started-with__name { display: flex; min-width: 0; gap: var(--space-2); padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--foreground); font: inherit; text-align: left; text-decoration: none; }
+.started-with__name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The title gives way before the name does. */
+.started-with__name > .started-with__title { flex: 1 1 0; }
+.started-with__title { color: var(--muted-foreground); }
+/* Why something could not be read shows whole. */
+.started-with__name.is-unread > span { white-space: normal; overflow-wrap: anywhere; }
+:is(a, button).started-with__name { cursor: pointer; }
+:is(a, button).started-with__name:hover > :first-child { text-decoration: underline; text-underline-offset: 3px; }
+.started-with__name:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.started-with__facts { min-width: 0; max-width: 300px; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
+:root .started-with__row > [data-slot="button"] { margin: calc(-1 * var(--space-0-5)) 0; font-weight: var(--font-weight-regular); }
+@container (max-width: 480px) {
+  .started-with__facts { max-width: none; grid-row: 2; grid-column: 2 / -1; line-height: 16px; overflow-wrap: anywhere; white-space: normal; }
+}
