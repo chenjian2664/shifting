@@ -98,6 +98,11 @@ the investigation turn and gives it everything in one request:
 - where to read the frozen change from Git objects, because the working files
   may hold the investigation's temporary experiments;
 - the pull request title and description, except for a local change or a replay;
+- what the change was asked to do, as its page `origin`, when Shifting keeps it:
+  how each task before the pull request was started, and what it came from. A read
+  goes on without that page when it cannot be read, and a replay has none. The
+  assignment's `words` lens asks whether the change does what was asked, since a
+  lead always names one of the six lenses;
 - the text of the repository memories that match the changed paths, without
   recipes, and after the first twenty the rest that are `asked often`. A reader
   has no memory tool, so a title alone would reach nothing.
@@ -198,10 +203,11 @@ revise or withdraw a finding until the run ends.
    the user's own that the change still does not do is a lead.
 2. When the read ends, its leads become the run's candidates, and the checker
    takes them in batches. Its assignment adds
-   `agent-skills/shifting-review-check-alone.md`, the same earlier comments and the
-   repository's rules, because its verdict is final. `review_check_candidate` then
-   asks for the `reason` of a rejection, and for an `aside` when the claim holds or
-   when reading cannot settle it, as described for `review_finish` below.
+   `agent-skills/shifting-review-check-alone.md`, the same earlier comments, the
+   repository's rules and, as `request`, what the change was asked to do, because
+   its verdict is final. `review_check_candidate` then asks for the `reason` of a
+   rejection, and for an `aside` when the claim holds or when reading cannot settle
+   it, as described for `review_finish` below.
 3. When no candidate waits, [ReviewNewLinesReport](ReviewNewLinesReport.java)
    writes the report a validation would and accepts the run. It selects every
    finding the checker supported, the most severe first. A candidate whose check

@@ -707,10 +707,12 @@ Tasks at work show as pills beside the bar: **Working**, **Waiting on you**, or
 its newest steps, **Stop**, a reply box, and the notes the Assistant gave it.
 What you answer or approve there waits five seconds with **Undo**. If My work
 already shows the same question, **Answer it** takes you to it. In a narrow
-window the pills fold into one count, joined to the bar. A task the Assistant starts reads
-its notes first, but only your words can ask it to push or comment. What waits
-on you is in **Decide** on [Home](#workspaces), one card at a time, and each
-action there waits five seconds with **Undo**.
+window the pills fold into one count, joined to the bar. A task the Assistant
+starts reads its notes first, but only your words can ask it to push or comment.
+When the conversation has read something that the task's repository may not use,
+such as a page of a website you limited, the task starts with your words alone.
+What waits on you is in **Decide** on [Home](#workspaces), one card at a time,
+and each action there waits five seconds with **Undo**.
 
 ### Work on a review comment
 
@@ -1503,14 +1505,22 @@ Sites, your network and your internet provider can still see what you visit.
 **Attach picture to a task…**, in the page menu or the page's right-click menu,
 holds the page still so you can drag a box over the part you mean; drag past the
 bottom edge and it scrolls, up to three screens. **Return** takes what's on
-screen and **Esc** cancels. **Attach page text to a task** takes the whole page's
-text instead, for docs, tickets and logs; for all of a long CI log, open its raw
-view and attach that page's text. Either goes to the task you can see, beside or
-under the page, or to a new task in the workspace you used last, and the menu
-names it first. It waits in the composer as a chip, and nothing is sent until you
-press Send; click a text chip to read the text. Text over 8,000 characters is
-saved as a file in the task's folder, which git ignores, and the agent reads the
-parts it needs. Sign-in pages are never read.
+screen and **Esc** cancels. **Attach page text to a task** takes the page's text
+and its links instead, for docs, tickets and logs; for all of a long CI log,
+open its raw view and attach that page's text. Either goes to the task you can
+see, beside or under the page, or to a new task in the workspace you used last
+that may have the page, and the menu names it first. It waits in the composer as
+a chip, and nothing is sent until you press Send; click a page's chip to read
+its text and links. Text over 8,000 characters is saved as a file in the task's
+folder, which git ignores, and the agent reads the parts it needs. Sign-in pages
+are never read.
+
+When a site marks the main part of a page and most of the page's words are in
+it, only that part's text goes, without the site's menu. The links are the ones
+the page shows outside the site's menu, header, footer and toolbars. The chip
+says how many there are. The message lists up to 100 of them, issues, pull
+requests and tickets first. A link to a sign-in page stays out, and one-time
+codes and tokens are taken out of the addresses.
 
 The link button at the end of the address copies it. When a page is zoomed, its
 zoom shows there too; click it to go back to your default, which you set under
@@ -2198,6 +2208,10 @@ details lists those around its task: those of tasks it started or that started
 it, those its messages mention, and ones you add with **+**. Links stay in
 Shifting; nothing is written to GitHub.
 
+When a task has read something that the related repository may not use, such as
+a ticket from a Jira site you limited, its request waits on the card. Read it,
+then press **Start task**, or leave it.
+
 1. In **Commits → History**, pick upstream commits or a merged PR.
 2. Choose **Cherry-pick**, check the **Dry run**, then **Start cherry-pick**.
    This lets Shifting push a work branch, open a draft PR, and fix CI.
@@ -2479,12 +2493,13 @@ repository. They search every stored open issue, not only the ones on screen.
    agent received.
 3. Under **Linked pull requests and tasks**, **Link** adds pull requests and
    tasks from any repository; the **×** on a row removes it.
-4. **When to close** decides what happens once the work is done and linked
-   pull requests and tasks finish. **Ask me first** puts a card in Decide.
-   **Close automatically** moves the ticket to Done or closes the issue.
-   Closing every PR without a merge leaves the source open unless you
-   explicitly include unmerged PRs. That option closes only the source.
-   The local work item still needs a merge or your acceptance.
+4. **When to close** decides what happens once the work is done and linked pull
+   requests and tasks finish. **Ask me first** puts a card in Decide. **Close
+   automatically** moves the ticket to Done or closes the issue. Closing every
+   PR without a merge leaves the source open unless you explicitly include
+   unmerged PRs. That option closes only the source. The local work item still
+   needs a merge or your acceptance. When you start again on finished work, that
+   round may close its issue or ticket once more, for its own pull requests.
 5. **Push to remote…** publishes a local item as an issue or a Jira ticket.
 
 **Link work item** in an item's **Context** references other work.
@@ -2502,6 +2517,12 @@ and pull requests, type, milestone and Epic. On a narrow page the main ones are
 under the title. Linking a pull request adds **Closes #123** to that pull
 request's description; linking a work item stays in Shifting. **Start task** opens
 the task with the issue in a tab beside it.
+
+Once the task has ended, or its pull requests are merged or closed and nothing
+of it runs or waits, **Start task** is back and makes the next task, on a new
+branch. Finished work opens again with it. The details keep the last task, with
+how it ended, such as "#40 merged yesterday"; click it to open it. On a narrow
+page **Open the last task** is in the header's **⋯** menu.
 
 <a id="epics"></a>
 
@@ -2642,6 +2663,14 @@ GitLab activity comes from your watched GitLab projects.
    in the dialog. Canceling the dialog or closing the composer before sending
    leaves the ticket unassigned.
 
+To keep a site's tickets out of some repositories, open **Settings →
+Integrations → Jira → Sites**, press **Edit** on the site, choose **Chosen** and
+tick the repositories that may use them. A task elsewhere can't start on such a
+ticket or open it, and is told only that it is not allowed in that repository.
+The settings name the open tasks that already have something from the site,
+because it stays in their conversation. Your own pages still show every ticket,
+and what you type yourself is never held back.
+
 <a id="jira-tickets"></a>
 
 ### Follow your Jira tickets
@@ -2683,14 +2712,15 @@ in progress and waiting for review. In **Start task**, you can turn this off or
 request a separate comment when the PR merges or closes. Repeated pushes do not add
 duplicate comments.
 
-In Ask or the linked development task, try “What changed in the replies?
-Check the log and screenshot.” Both can read the description, fields,
-comments and replies available to your Jira account, including details
-collapsed on the page. They can also read directly related tickets on the
-same site and inspect attachments up to 16 MiB. UTF-8 logs can be read in
-parts. Screenshots need an image-capable model and have a 10 MiB limit.
-Parquet previews show the schema, available first row group statistics and
-up to five sample rows for small, flat files.
+In Ask or a development task, try “What changed in the replies? Check the log
+and screenshot.” Both can read the description, fields, comments and replies
+available to your Jira account, including details collapsed on the page. Ask can
+also read directly related tickets on the same site; a development task can open
+any ticket, issue or pull request that the ticket leads to. Both can inspect
+attachments up to 16 MiB. UTF-8 logs can be read in parts. Screenshots need an
+image-capable model and have a 10 MiB limit. Parquet previews show the schema,
+available first row group statistics and up to five sample rows for small, flat
+files.
 
 In the linked development task, ask which status changes are available.
 “Mark this Jira ticket Done” can run immediately when there’s one way to reach
@@ -2712,10 +2742,14 @@ With several Jira sites connected, give the ticket’s full link. If you have
 several accounts on the same site, use the ticket’s linked task. That task
 can comment on and move only its original ticket, using its original account.
 
+Once the ticket's task has ended, or its pull requests are merged or closed and
+nothing of it runs or waits, **Start task** is back and makes the next task.
+**Work on it** on the ticket's page says how the last one ended and opens it.
+
 On the ticket's page, choose **… → Unlink the task** to release the ticket for a
-fresh attempt. The old task keeps its conversation, checkout, PR and saved ticket
-context. It no longer counts as this ticket’s task, and its future PRs no longer
-post to this ticket. Then choose **Start task** again.
+fresh attempt before that. The old task keeps its conversation, checkout, PR and
+saved ticket context. It no longer counts as this ticket’s task, and its future
+PRs no longer post to this ticket. Then choose **Start task** again.
 
 **Open in Jira** handles anything Shifting doesn’t.
 
