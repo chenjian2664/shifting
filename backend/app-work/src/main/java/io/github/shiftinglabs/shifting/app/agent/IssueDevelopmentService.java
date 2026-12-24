@@ -31,7 +31,6 @@ import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
-import io.github.shiftinglabs.shifting.core.domain.Failures;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.IssueEpic;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
@@ -55,11 +54,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Lock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
@@ -72,6 +75,7 @@ import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.function.Function.identity;
 
 /** Source-local admission for ordinary interactive tasks; execution stays in the existing task service. */
@@ -79,6 +83,8 @@ import static java.util.function.Function.identity;
 public class IssueDevelopmentService
 {
     private static final Logger log = LoggerFactory.getLogger(IssueDevelopmentService.class);
+    /** How long a start waits for what was said on its ticket. */
+    private static final Duration DISCUSSION = Duration.ofSeconds(5);
     private static final List<String> ISSUE_TABLES = ImmutableList.of("hosting_issue_rows", "hosting_issue_sync", "watched_repo_workspaces");
     // What says that a task is over; its turns and queued messages write its own row too.
     private static final List<String> TASK_TABLES = ImmutableList.of("issue_task", "agent_task", "pull_requests", "pull_request_task", "work_link");
@@ -358,6 +364,7 @@ public class IssueDevelopmentService
             Function<JiraIssueSource, AgentTask> create, Runnable beforeTransition, boolean requireObservedVersion)
     {
         workspace(workspaceId);
+        readDiscussion(workspaceId, taskId, input, DISCUSSION);
         return JiraIssueLocks.withLock(input.cloudId(), input.issueId(), () -> {
             Optional<JiraIssueTask> linked = jiraSources.findBySource(input.cloudId(), input.issueId());
             if (linked.isPresent()) {
@@ -369,8 +376,7 @@ public class IssueDevelopmentService
                     return resumed.orElseThrow();
                 }
             }
-            requireRunnable(jira.issue(input.connectionId(), input.cloudId(), input.issueId()), input, workspaceId);
-            workItems.requireStartable(workspaceId, WorkItemLink.jiraIdentity(input.cloudId(), input.issueId()));
+            requireStartable(input, workspaceId);
             JiraIssue fresh = jira.refreshIssue(input.connectionId(), input.cloudId(), input.issueId());
             requireRunnable(fresh, input, workspaceId);
             checkArgument(!requireObservedVersion || fresh.updatedAt().equals(input.updatedAt()), "Jira issue changed; refresh before starting development");
@@ -381,22 +387,41 @@ public class IssueDevelopmentService
                 fresh = requireObservedVersion ? jira.startDevelopment(fresh, beforeTransition) : jira.startDevelopment(fresh);
                 requireRunnable(fresh, input, workspaceId);
             }
-            else {
-                readDiscussion(input);
-            }
             return create.apply(new JiraIssueSource(input.connectionId(), fresh.cloudId(), fresh.id(), fresh.key(), fresh.url(), fresh.title(), fresh.body(), fresh.updatedAt()));
         });
     }
 
-    /** Saves what was said on the ticket and what it links to, which its agent starts with. A start that moves the ticket reads that anyway. */
-    private void readDiscussion(JiraSourceInput input)
+    /**
+     * Saves what was said on the ticket and what it links to, which the agent of a new task starts with. A start that moves the ticket reads that
+     * anyway, and one that opens or repeats its task needs none of it. The save takes the ticket's lock, so this runs before the start takes it,
+     * and what is late is saved once the start is through.
+     */
+    void readDiscussion(String workspaceId, TaskId taskId, JiraSourceInput input, Duration wait)
     {
-        try {
-            jira.detail(input.connectionId(), input.cloudId(), input.issueId(), true);
+        Optional<String> current = jiraSources.findBySource(input.cloudId(), input.issueId()).map(JiraIssueTask::taskId);
+        if (current.filter(previous -> !another(taskId, input.replaces(), previous) || !ownership.over(previous)).isPresent()) {
+            return;
         }
-        catch (RuntimeException failure) {
-            Failures.rethrowIfInterrupted(failure);
-            log.debug("Comments and links of {} not read: {}", input.key(), failure.toString());
+        FutureTask<Void> read = new FutureTask<>(() -> {
+            if (!"new".equalsIgnoreCase(requireStartable(input, workspaceId).status().category())) {
+                jira.detail(input.connectionId(), input.cloudId(), input.issueId(), true);
+            }
+            return null;
+        });
+        Thread.ofVirtual().name("jira-discussion").start(read);
+        try {
+            read.get(wait.toMillis(), MILLISECONDS);
+        }
+        catch (TimeoutException late) {
+            log.debug("Comments and links of {} are still being read", input.key());
+        }
+        catch (ExecutionException failure) {
+            // Where the ticket cannot be started, the start itself says why.
+            log.debug("Comments and links of {} not read: {}", input.key(), failure.getCause().toString());
+        }
+        catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Stopped while reading " + input.key(), stopped);
         }
     }
 
@@ -416,6 +441,15 @@ public class IssueDevelopmentService
         requireRunnable(cached, new JiraSourceInput(source.connectionId(), source.cloudId(), source.issueId(), source.key(), source.title(), source.body(),
                 source.updatedAt(), Optional.empty()), workspaceId);
         checkArgument(cached.updatedAt().equals(source.updatedAt()), "Jira issue changed before task admission");
+    }
+
+    /** The ticket as it is saved, when it and its work can get a new task. */
+    private JiraIssue requireStartable(JiraSourceInput input, String workspaceId)
+    {
+        JiraIssue saved = jira.issue(input.connectionId(), input.cloudId(), input.issueId());
+        requireRunnable(saved, input, workspaceId);
+        workItems.requireStartable(workspaceId, WorkItemLink.jiraIdentity(input.cloudId(), input.issueId()));
+        return saved;
     }
 
     private void requireRunnable(JiraIssue issue, JiraSourceInput input, String workspaceId)
@@ -463,8 +497,7 @@ public class IssueDevelopmentService
     private Optional<AgentTask> resume(String workspaceId, TaskId taskId, Optional<String> replaces, String instructions,
             Attempt previous, BooleanSupplier reopenOnly, Supplier<AgentTask> retry)
     {
-        boolean another = replaces.filter(previous.taskId()::equals).isPresent() && !previous.taskId().equals(taskId.toString());
-        if (!another) {
+        if (!another(taskId, replaces, previous.taskId())) {
             if (!previous.taskId().equals(taskId.toString()) || reopenOnly.getAsBoolean()) {
                 return Optional.of(tasks.getInteractive(previous.workspaceId(), TaskId.valueOf(previous.taskId())));
             }
@@ -482,6 +515,12 @@ public class IssueDevelopmentService
             throw new AgentConflictException("The " + previous.subject() + "'s task has not ended. Continue it, or end it before starting another attempt.");
         }
         return Optional.empty();
+    }
+
+    /** Whether a start asks for another attempt than the source's current one, which it names. Any other start opens or repeats that one. */
+    private static boolean another(TaskId taskId, Optional<String> replaces, String current)
+    {
+        return replaces.filter(current::equals).isPresent() && !current.equals(taskId.toString());
     }
 
     private record Attempt(String taskId, String workspaceId, Optional<String> instructions, String subject) {}

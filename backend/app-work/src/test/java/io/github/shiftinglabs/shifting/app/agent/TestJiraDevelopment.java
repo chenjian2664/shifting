@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -55,11 +56,14 @@ import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -149,6 +153,7 @@ class TestJiraDevelopment
     {
         JiraIssue todo = issue(SOURCE.title(), false, "new", NOW);
         JiraIssue working = issue(SOURCE.title(), false, "indeterminate", NOW.plusSeconds(1));
+        when(jira.issue("connection", "cloud", "10001")).thenReturn(todo);
         when(jira.refreshIssue("connection", "cloud", "10001")).thenReturn(todo);
         when(jira.startDevelopment(todo)).thenReturn(working);
         assertThat(service.start("workspace", taskId, INPUT, "Implement", accepted -> {
@@ -156,17 +161,68 @@ class TestJiraDevelopment
             assertThat(accepted.updatedAt()).isEqualTo(working.updatedAt());
             return task;
         }, () -> {}, false)).isSameAs(task);
+        // The move reads what was said on the ticket.
+        verify(jira, never()).detail(anyString(), anyString(), anyString(), anyBoolean());
     }
 
     @Test
-    void readsWhatWasSaidOnATicketInProgressAndStartsWhenThatFails()
+    void readsWhatWasSaidOnATicketInProgressWhileItsLockIsFreeAndStartsWhenThatFails()
     {
-        when(jira.detail("connection", "cloud", "10001", true)).thenThrow(new IllegalStateException("Jira is down"));
+        AtomicBoolean read = new AtomicBoolean();
+        when(jira.detail("connection", "cloud", "10001", true)).thenAnswer(_ -> {
+            // Its save runs on this thread, so it would still wait when the task is made if the start held the ticket's lock.
+            read.set(JiraIssueLocks.withLock("cloud", "10001", () -> true));
+            return null;
+        }).thenThrow(new IllegalStateException("Jira is down"));
 
         assertThat(service.start("workspace", taskId, INPUT, "Implement", accepted -> {
-            verify(jira).detail("connection", "cloud", "10001", true);
+            assertThat(read).as("the new task starts with it").isTrue();
             return task;
         }, () -> {}, false)).isSameAs(task);
+
+        assertThat(service.start("workspace", taskId, INPUT, "Implement", accepted -> task, () -> {}, false)).isSameAs(task);
+        verify(jira, times(2)).detail("connection", "cloud", "10001", true);
+    }
+
+    @Test
+    void aSlowTicketDoesNotHoldTheStartAndIsSavedLater()
+            throws InterruptedException
+    {
+        CountDownLatch answer = new CountDownLatch(1);
+        CountDownLatch saved = new CountDownLatch(1);
+        when(jira.detail("connection", "cloud", "10001", true)).thenAnswer(_ -> {
+            answer.await();
+            JiraIssueLocks.withLock("cloud", "10001", () -> {
+                saved.countDown();
+                return true;
+            });
+            return null;
+        });
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> service.readDiscussion("workspace", taskId, INPUT, Duration.ofMillis(20)));
+
+        assertThat(saved.getCount()).isOne();
+        answer.countDown();
+        assertThat(saved.await(5, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void onlyAStartThatMakesANewTaskReadsWhatWasSaid()
+    {
+        service.persistTask(task, SOURCE, "Implement");
+        JiraSourceInput another = new JiraSourceInput("connection", "cloud", "10001", "APP-7", SOURCE.title(), SOURCE.body(), NOW, Optional.of(taskId.toString()));
+
+        // One repeats its request, one opens the ticket's task, and one would replace a task that goes on.
+        service.readDiscussion("workspace", taskId, INPUT, Duration.ofSeconds(5));
+        service.readDiscussion("workspace", TaskId.random(), INPUT, Duration.ofSeconds(5));
+        service.readDiscussion("workspace", TaskId.random(), another, Duration.ofSeconds(5));
+        verifyNoInteractions(jira);
+
+        when(ownership.over(taskId.toString())).thenReturn(true);
+        service.readDiscussion("another-workspace", TaskId.random(), another, Duration.ofSeconds(5));
+        verify(jira, never()).detail(anyString(), anyString(), anyString(), anyBoolean());
+        service.readDiscussion("workspace", TaskId.random(), another, Duration.ofSeconds(5));
+        verify(jira).detail("connection", "cloud", "10001", true);
     }
 
     @Test
