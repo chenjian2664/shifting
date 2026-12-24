@@ -20,14 +20,15 @@
 
 .zoom-card.zoom-card {
   /* Keep narrow split views usable by sizing the gutter from the remaining width. */
-  margin: max(5vh, var(--window-row-height, var(--space-10))) clamp(var(--space-3), (100% - var(--zoom-left) - var(--zoom-right) - 320px) * .05, var(--space-16)) 5vh;
+  margin: calc(max(5vh, var(--window-row-height, var(--space-10))) + var(--zoom-step, 0px)) clamp(var(--space-3), (100% - var(--zoom-left) - var(--zoom-right) - 320px) * .05, var(--space-16)) calc(5vh - var(--zoom-step, 0px));
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
-  background: var(--popover);
+  background: var(--background);
   box-shadow: var(--shadow-xl);
 }
+.zoom-card:focus-visible { outline: none; }
 
 .zoom-card.zoom-card.is-full {
   margin: 0;
@@ -39,6 +40,7 @@
 .zoom-scrim {
   top: var(--window-row-height);
   background: var(--scrim);
+  transition: background-color var(--fade-in), display 100ms allow-discrete;
 }
 /* The page under a card keeps its top bar in that light row, where its title and buttons read as the card's.
    A plain strip hides them; it stays a window handle and lets clicks fall to the inert page, as the row did. */
@@ -52,4 +54,42 @@
   background: var(--background);
   pointer-events: none;
   -webkit-app-region: drag;
+  transition: opacity var(--fade-in);
 }
+.zoom-scrim:is([hidden], .zoom-layer[data-kept] *) { background-color: transparent; transition-duration: 100ms; pointer-events: none; }
+.zoom-scrim:is([hidden], .zoom-layer[data-kept] *)::before { opacity: 0; transition-duration: 100ms; }
+@starting-style {
+  .zoom-scrim { background-color: transparent; }
+  .zoom-scrim::before { opacity: 0; }
+}
+
+/* A card over the page (ZoomLayers.tsx) rises into place and leaves without moving. A sheet of its own color lies over its words as it comes and
+   goes, so two pages of text never lie over each other. All of it are transitions: opened again on its way out, it goes back from where it is. */
+.zoom-layer .zoom-card:not(.is-page) { transition: opacity 50ms ease-out, translate var(--motion-move); }
+.zoom-layer .zoom-card:not(.is-page)::after {
+  content: '';
+  position: absolute;
+  z-index: 100;
+  inset: 0;
+  background-color: var(--background);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 60ms ease-out 40ms, background-color var(--fade-in);
+}
+@starting-style {
+  .zoom-layer .zoom-card:not(.is-page) { opacity: 0; translate: 0 12px; }
+  .zoom-layer .zoom-card:not(.is-page)::after { opacity: 1; }
+}
+/* What React hides, the card itself and what is drawn into it from elsewhere, is gone once that is over. */
+.zoom-layer[data-kept] [style*='display: none'] { transition: display 100ms allow-discrete; }
+.zoom-layer[data-kept] .zoom-card:not(.is-page) { opacity: 0; transition: opacity 60ms ease-out 40ms; }
+.zoom-layer[data-kept] .zoom-card:not(.is-page)::after { opacity: 1; transition: opacity 50ms ease-out; }
+/* What macOS draws in a card stands where the card does, and neither rises nor fades with it. */
+.zoom-layer:has([data-native-view]) :is(.zoom-layer__card, .zoom-card) { transition: none; }
+
+/* Of cards that lie on each other the first dims the page for all, though each still takes a press beside it. Each lies a step lower, so the edge
+   of the one under it shows, in the shade and without its words. One in full screen is a page to the card on it. */
+.zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer { --zoom-step: var(--space-3); }
+.zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer { --zoom-step: var(--space-6); }
+.zoom-layer:not([data-kept]):has(.zoom-card:not(.is-full)) ~ .zoom-layer .zoom-scrim { background-color: transparent; }
+.zoom-layer[data-under] .zoom-card:not(.is-full)::after { background-color: color-mix(in oklab, rgb(0 0 0) 16%, var(--background)); opacity: 1; transition: opacity 60ms ease-out, background-color var(--fade-in); }

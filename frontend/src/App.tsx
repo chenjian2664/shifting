@@ -101,7 +101,8 @@ import { EPIC_START } from './workspaces/epics';
 import WorkspaceShell from './workspaces/WorkspaceShell';
 import WorkspaceBar from './workspaces/WorkspaceBar';
 import WorkspaceItemLayer from './workspaces/WorkspaceItemLayer';
-import { BackLeaves, KeptPage, LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
+import { KeptPage, LayerCovered, LEAVE_PAGE, PageView, ZoomAsPage } from './Zoom';
+import { ZoomLayers } from './ZoomLayers';
 import { OPEN_AS_PAGE, openFromWorkList, type PageTarget } from './workListOpening';
 import { readPageOpening } from './pageOpening';
 import { AGENDA_CHANGED } from './home/useTodayAgenda';
@@ -1330,17 +1331,7 @@ function AppContent() {
       </ZoomAsPage.Provider>
     </div>
     </LayerCovered.Provider>
-      {layers.map((layer, index) => {
-        const key = layerKey(layer);
-        const covered = index < layers.length - 1;
-        return (
-          <LayerCovered.Provider key={key} value={layersCovered || covered}>
-            <div style={{ display: 'contents' }} inert={covered || appCovered}>
-              <BackLeaves.Provider value={!appCovered && !covered}>{layerView(layer, () => closeLayer(key))}</BackLeaves.Provider>
-            </div>
-          </LayerCovered.Provider>
-        );
-      })}
+      <ZoomLayers layers={layers} covered={layersCovered} behind={appCovered}>{layer => layerView(layer, () => closeLayer(layerKey(layer)))}</ZoomLayers>
       </PageView.Provider>
       {starredOpen && starred !== null && status === 'ready' && (
         <StarredBox key={starredPending === null ? 'starred' : starKey(starredPending.target)} list={starred} pending={starredPending} onOpen={openStarred}

@@ -39,7 +39,8 @@ import UserAvatar from '../UserAvatar';
 import { useModalDialog } from '../useModalDialog';
 import { useResizablePane } from '../useResizablePane';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
-import { KeptPage, useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { KeptPage, useKeyboardIn, useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { resizeCard } from '../resizeCard';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
 import AgentReviewTab, { type ReviewNavigationTarget } from './agent-review/AgentReviewTab';
@@ -453,7 +454,7 @@ function PullsContent({
     if (closePane === undefined) {
       const pr = selectedPullRequest.current?.pr;
       if (pr !== undefined) void completeAttentionVisit(pullRequestAttentionKey(pr));
-      setDetailZoomed(false);
+      resizeCard(overlayRef.current?.querySelector<HTMLElement>('.pull-detail.is-zoomed') ?? null, () => setDetailZoomed(false));
     }
     else closePane();
   }, [closePane]);
@@ -498,14 +499,7 @@ function PullsContent({
   viewerLoginRef.current = viewerLogin;
   listContext.current = { workspaceId: scopedWorkspaceId, page };
 
-  useEffect(() => {
-    if (!overlay) return;
-    const previousFocus = document.activeElement;
-    overlayRef.current?.focus();
-    return () => {
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-    };
-  }, [overlay]);
+  useKeyboardIn(overlayRef, overlay);
 
   useEffect(() => {
     let cancelled = false;
@@ -1077,7 +1071,8 @@ function PullsContent({
   const work = usePullWork({ developerTask, review, actions: nextTask.shown ? { ...taskActions, choices: nextTask.choices } : taskActions, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
     ...reviewWorkspace === undefined ? {} : { reviewOpen: talkShown, onShowReview: () => setTalkOpen(true) } });
   const actions = reviewWorkspace !== undefined ? reviewWorkspace.actions : zoomLayer ? !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />
-    : <Button variant="ghost" size="icon-sm" type="button" title="Open larger · Esc returns" aria-label="Zoom pull request details" onClick={() => setDetailZoomed(true)}><Maximize2 aria-hidden="true" /></Button>;
+    : <Button variant="ghost" size="icon-sm" type="button" title="Open larger · Esc returns" aria-label="Zoom pull request details"
+      onClick={event => resizeCard(event.currentTarget.closest<HTMLElement>('.pull-detail'), () => setDetailZoomed(true))}><Maximize2 aria-hidden="true" /></Button>;
   const header = selectedPr === null ? null : <PullRequestHeader key={`${selectedPr.repo.toLowerCase()}#${selectedPr.number}`} pr={selectedPr} detail={detail} workspaceId={scopedWorkspaceId}
     beside={beside} compact={scrolled || detailTab !== 'overview'} heading={detailTab === 'overview' ? heading : null}
     threads={privateThreadsChoice} refreshing={detailLoading} onRefresh={refresh} onDetailUpdate={updateSelectedDetail}
@@ -1211,10 +1206,10 @@ function PullsContent({
 
       {reviewWorkspace !== undefined && talkShown && paneShown && <TaskPaneDivider pane={reviewPane} />}
 
-      {zoomLayer && !zoom.full && <ZoomScrim onClose={zoom.close} />}
+      {reviewWorkspace === undefined && <ZoomScrim onClose={zoom.close} hidden={!zoomLayer} />}
 
       {selectedPr === null && (singlePullRequest || paneShown) && (
-        <section className={`pull-detail${overlay ? zoomClass : ''}${reviewWorkspace === undefined ? '' : ' agt-panel'}`}
+        <section key="detail" className={`pull-detail${overlay ? zoomClass : ''}${reviewWorkspace === undefined ? '' : ' agt-panel'}`}
           style={singlePullRequest
             ? reviewWorkspace === undefined ? undefined : { width: reviewPane.width }
             : { width: detailPane.width ?? DETAIL_DEFAULT }}>
@@ -1229,7 +1224,7 @@ function PullsContent({
       )}
 
       {paneShown && selectedPr !== null && (
-        <section className={`pull-detail${zoomLayer ? zoomClass : reviewWorkspace === undefined ? '' : ` agt-panel${talkShown ? '' : ' is-alone'}`}`}
+        <section key="detail" className={`pull-detail${zoomLayer ? zoomClass : reviewWorkspace === undefined ? '' : ` agt-panel${talkShown ? '' : ' is-alone'}`}`}
           onScrollCapture={onScrollCapture}
           style={zoomLayer || !talkShown ? undefined : { width: reviewWorkspace === undefined ? detailPane.width ?? DETAIL_DEFAULT : reviewPane.width }}>
           {reviewWorkspace === undefined && <div className="pull-detail__resize" role="separator" aria-orientation="vertical"

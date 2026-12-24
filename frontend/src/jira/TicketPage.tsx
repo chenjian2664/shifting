@@ -32,7 +32,7 @@ import WorkHeader, { useHeading, type WorkChoice } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
 import { copied } from '../said';
 import { EpicBadge } from '../workspaces/IssueRow';
-import { LayerCovered, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { LayerCovered, useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { JiraLaunch, JiraWorkspaceDialog, canDevelop, useEpic, useEpicMark, useTicketActivity } from './JiraHost';
 import { notifyJiraChanged, type JiraIssue, type JiraIssueDetail, type JiraLocation } from './contracts';
 import '../css/ticket-page.css';
@@ -83,11 +83,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const workShown = epic.available && showWork;
 
   useEffect(() => { void store.look(at); }, [at, store]);
-  useEffect(() => {
-    const before = document.activeElement;
-    root.current?.focus();
-    return () => { if (before instanceof HTMLElement && before.isConnected) before.focus(); };
-  }, []);
+  useKeyboardIn(root);
   useUsedName(issue === null ? null : `jira:${at.cloudId}:${at.issueId}`, { type: 'JIRA', title: issue?.title ?? '', subtitle: issue?.key ?? null });
   // Left with its start dialog open, the ticket comes back without it: drawn again, the dialog would start its task again.
   useEffect(() => () => setLaunch(null), []);
@@ -105,11 +101,11 @@ export default function TicketPage({ location, start = false, draft, replaces, s
 
   const card = `pull-detail ${zoom.cardClass}`;
   const frame = (content: React.ReactNode) => <div ref={root} className="pulls-page pulls-page--overlay ticket-page" role="dialog" data-navigation-layer aria-label={issue === null ? 'Ticket' : `Ticket ${issue.key}`} tabIndex={-1}>
-    {!zoom.full && <ZoomScrim onClose={zoom.close} />}{content}</div>;
+    <ZoomScrim onClose={zoom.close} />{content}</div>;
   if (issue === null) {
-    return frame(<section className={card}><div className="pull-detail__body">{error !== null && !loading
+    return frame(<><section className={card}><div className="pull-detail__body">{error !== null && !loading
       ? <div className="pull-detail__error" role="alert">Could not load this ticket. {error} <Button variant="outline" size="sm" type="button" onClick={() => { void store.read(at); }}>Try again</Button></div>
-      : <Loading>Loading…</Loading>}</div></section>);
+      : <Loading>Loading…</Loading>}</div></section></>);
   }
 
   const { task } = issue;

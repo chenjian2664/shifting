@@ -15,7 +15,7 @@ import { Button, Loading, Prose, Spinner } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff, RefreshCw } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { PageInTab, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { PageInTab, useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { StartItemDialog } from '../agents/StartItemDialog';
 import TaskEnd from '../agents/TaskEnd';
 import '../css/issues.css';
@@ -298,14 +298,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
     finally { setChangingStatus(false); }
   };
 
-  useEffect(() => {
-    if (!overlay) return;
-    const previousFocus = document.activeElement;
-    overlayRef.current?.focus();
-    return () => {
-      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-    };
-  }, [overlay]);
+  useKeyboardIn(overlayRef, overlay);
 
   const loadedWorkspace = useRef<string | null>(null);
   useEffect(() => {
@@ -515,10 +508,10 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       data-navigation-layer={overlay ? true : undefined}
       aria-label={overlay ? `Issue ${repository} #${initialIssueNumber}` : undefined}
       tabIndex={overlay ? -1 : undefined}>
-      {overlay && !zoom.full && <ZoomScrim onClose={zoom.close} />}
+      {overlay && <ZoomScrim onClose={zoom.close} />}
 
       {selected === null && (
-        <section className={`pull-detail issues-detail${overlay ? ` ${zoom.cardClass}` : ''}`}>
+        <section key="detail" className={`pull-detail issues-detail${overlay ? ` ${zoom.cardClass}` : ''}`}>
           <div className="pull-detail__body">
             {error
               ? <div className="pull-detail__error" role="alert">{error}</div>
@@ -528,7 +521,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
       )}
 
       {selected && (
-        <section className={`pull-detail issues-detail${overlay ? ` ${zoom.cardClass}` : ''}`} onScrollCapture={onScrollCapture}>
+        <section key="detail" className={`pull-detail issues-detail${overlay ? ` ${zoom.cardClass}` : ''}`} onScrollCapture={onScrollCapture}>
           {header(selected)}
           {detailError && !workShown && (
             <div className="pull-detail__error" role="alert">

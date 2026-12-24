@@ -388,7 +388,8 @@ export async function run(): Promise<{ name: string }[]> {
 
     await go(4, '#/recent');
     const reference = { repo: 'team/project', number: 7 };
-    const pullLayers = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Pull request team/project #7"]')];
+    // Without a card on its way out.
+    const pullLayers = () => [...document.querySelectorAll<HTMLElement>('[aria-label="Pull request team/project #7"]:not([data-kept] *)')];
     notificationOpens({ ...reference, accountId: 11 });
     await until(() => pullLayers()[0]?.textContent?.includes('Account 11 request') === true, 'First account preview did not load');
     notificationOpens({ ...reference, accountId: 22 });

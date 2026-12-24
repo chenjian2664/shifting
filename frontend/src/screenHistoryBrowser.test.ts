@@ -14,7 +14,10 @@
 import { expect, it } from 'vitest';
 import { runBrowserFixture, deadline } from './fixtures/browserFixture';
 
-const fixture = { prefix: 'shifting-screen-history-', entry: 'src/fixtures/screenHistoryBrowser.tsx', global: 'ScreenHistoryTests', styles: true, width: 1460, height: 800 };
+const fixture = { prefix: 'shifting-screen-history-', entry: 'src/fixtures/screenHistoryBrowser.tsx', global: 'ScreenHistoryTests', styles: true, width: 1460, height: 800,
+  // A hidden window has no focus of its own, and its page hears of none.
+  setup: `window.webContents.debugger.attach();
+    window.webContents.once('dom-ready', () => window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }));` };
 
 it('goes back and forward through pages, cards, places and web pages in one history', async () => {
   const results = await runBrowserFixture<{ name: string }[]>(fixture);

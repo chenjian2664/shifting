@@ -15,7 +15,7 @@
 import { createRoot } from 'react-dom/client';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { prDetail } from '../../pulls/fixtures/pullRequest';
-import { assert, changeInput, press, settle, until, element } from '../../fixtures/harness';
+import { arrived, assert, changeInput, press, settle, until, element } from '../../fixtures/harness';
 import type { Bridge } from '../../types';
 import type { EpicRecordDto, HostingProviderName, IssueCard, IssueCardPage, WorkDraftReply, WorkDraftRequest, WorkItemDto, UnifiedWorkItem, WorkItemContextLink } from '../contracts';
 import type { JiraConnection } from '../../jira/contracts';
@@ -514,7 +514,7 @@ export async function localEpicScrolling() {
     await until(() => document.querySelector('.zoom-card .epic-proposal__text') !== null, 'The local Epic opens in its modal');
     element<HTMLButtonElement>('.epic-proposal__text').click(); await settle();
     await checkScroll('Modal');
-    element<HTMLButtonElement>('[aria-label="Enter full screen"]').click(); await settle();
+    element<HTMLButtonElement>('[aria-label="Enter full screen"]').click(); await arrived(element('.zoom-card'));
     element<HTMLElement>('.pull-detail__body').scrollTop = 0;
     await settle();
     await checkScroll('Full screen');

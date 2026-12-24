@@ -12,10 +12,11 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { Activity, createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, createContext, memo, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Maximize2, Minimize2, X } from 'lucide-react';
 import type { ZoomedReference } from './githubReference';
 import { readPageOpening } from './pageOpening';
+import { resizeCard } from './resizeCard';
 import './css/zoom.css';
 
 /**
@@ -87,7 +88,6 @@ export function useZoom(onClose: () => void, open = true): ZoomControls & { card
   const covered = useContext(LayerCovered);
   const page = useContext(ZoomAsPage);
   const full = page || (picked ?? readPageOpening() === 'fullscreen');
-  const close = useCallback(() => { setPicked(null); onClose(); }, [onClose]);
   useEffect(() => {
     // A layer closed from outside, such as by the route, must not reopen at the size picked before.
     if (!open) { setPicked(null); return; }
@@ -99,17 +99,38 @@ export function useZoom(onClose: () => void, open = true): ZoomControls & { card
       // A dialog over the card closes itself, and its key still arrives here.
       if (document.querySelector('dialog:modal') !== null) return;
       event.preventDefault();
-      close();
+      onClose();
     };
     window.addEventListener('keydown', leave);
     return () => window.removeEventListener('keydown', leave);
-  }, [close, covered, open, page]);
-  return { full, close, toggle: () => setPicked(!full), cardClass: `zoom-card${page ? ' is-full is-page' : full ? ' is-full' : ''}` };
+  }, [covered, onClose, open, page]);
+  return { full, close: onClose, toggle: () => setPicked(!full), cardClass: `zoom-card${page ? ' is-full is-page' : full ? ' is-full' : ''}` };
 }
 
-/** The backdrop that dims the page under a card; full screen covers that page itself. */
-export function ZoomScrim({ onClose }: { onClose: () => void }) {
-  return <div className="zoom-scrim" data-dismiss="" onMouseDown={onClose} />;
+/** The backdrop that dims the page under a card, also one in full screen, which grows over it. `hidden` while the card is a pane of its page; a page has none. */
+export function ZoomScrim({ onClose, hidden }: { onClose: () => void; hidden?: boolean }) {
+  return !useContext(ZoomAsPage) && <div className="zoom-scrim" data-dismiss="" hidden={hidden} onMouseDown={onClose} />;
+}
+
+/**
+ * Takes the keyboard into a card or a page while it is `open`, and gives it back to what had it. One that was put away and comes back has the
+ * caret in the words it was left in.
+ */
+export function useKeyboardIn(root: RefObject<HTMLElement | null>, open = true): void {
+  const words = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const page = root.current;
+    if (!open || page === null) return undefined;
+    const before = document.activeElement, left = words.current;
+    left?.focus({ preventScroll: true });
+    if (left === null || document.activeElement !== left) page.focus();
+    const follow = ({ target }: FocusEvent) => { words.current = target instanceof HTMLElement && target.matches('input, textarea, [contenteditable]') ? target : null; };
+    page.addEventListener('focusin', follow);
+    return () => {
+      page.removeEventListener('focusin', follow);
+      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    };
+  }, [open, root]);
 }
 
 /** The layer's own controls, wearing the button chrome of whichever header bar draws them. */
@@ -124,7 +145,7 @@ export function ZoomActions({ full, toggle, close, label, className }: ZoomContr
       {!page && <Button variant="ghost" size="icon-sm" className={className} type="button"
         title={full ? 'Exit full screen' : 'Enter full screen'}
         aria-label={full ? 'Exit full screen' : 'Enter full screen'}
-        aria-pressed={full} onClick={toggle}>
+        aria-pressed={full} onClick={event => resizeCard(event.currentTarget.closest<HTMLElement>('.zoom-card'), toggle)}>
         {full
           ? <Minimize2 size={16} aria-hidden="true" />
           : <Maximize2 size={16} aria-hidden="true" />}

@@ -199,11 +199,14 @@ export async function runPlaces(): Promise<{ name: string }[]> {
     openPin(9); await at(9, 'The issue opens');
     await until(() => page()?.querySelector('textarea') != null, 'It takes a comment');
     const box = page()?.querySelector('textarea') as HTMLTextAreaElement;
-    changeInput(box, 'Not sent yet'); await settle();
+    changeInput(box, 'Not sent yet'); box.focus(); await settle();
     back(); await at(8, 'Back leaves it');
     forward(); await at(9, 'Forward returns');
     await settle(); await settle();
     assert(box.isConnected && box.value === 'Not sent yet' && page()?.textContent?.includes(titles[9]) === true, 'Its unsent comment is still there');
+    assert(document.activeElement === box, `with the caret in it: ${document.activeElement?.className}`);
+    element('.work-head button', page()).focus(); back(); await at(8, 'Back once more'); forward(); await at(9, 'and Forward'); await settle();
+    assert(document.activeElement?.contains(page() as HTMLElement) === true, `Where nothing was being written the page itself has the keyboard: ${document.activeElement?.className}`);
     passed.push({ name: 'unsent text' });
 
     [...document.querySelectorAll<HTMLElement>('.app-sidebar *')].find(item => item.textContent === 'Explain the overflow check' && item.children.length === 0)?.click();

@@ -286,6 +286,7 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     const card = element('.issues-detail.zoom-card');
     button('Enter full screen', card).click();
     await until(() => card.classList.contains('is-full'), 'The issue expands');
+    await arrived(card);
 
     const check = (folded: boolean, right: number) => {
       const list = workList();
@@ -317,7 +318,7 @@ async function expandedIssueBesideWorkList(): Promise<void> {
     check(true, edge);
     toggle.click(); await workListArrived();
     check(false, edge);
-    button('Exit full screen', card).click(); await settle();
+    button('Exit full screen', card).click(); await arrived(card);
     assert(onTop(element('[aria-label="Filter work (/)"]')) && onTop(card) && onTop(button('Enter full screen', card)),
       'Restoring the floating card keeps the list and card controls usable');
   }, { getWindowState: async () => ({ fullScreen: true, focused: true }) });
@@ -485,8 +486,8 @@ async function localWorkAndTasksOverEpic(): Promise<void> {
     const linkedRow = rows.find(row => row.querySelector('.item-row__title > span')?.textContent === work.title);
     const unlinkedRow = rows.find(row => row.querySelector('.item-row__title > span')?.textContent === unlinked.title);
     assert(linkedRow !== undefined && unlinkedRow !== undefined, 'Both rows have titles');
-    const localLayer = () => document.querySelector<HTMLElement>('.zoom-card[aria-label="Local work item"]');
-    const taskLayer = () => document.querySelector<HTMLElement>('.zoom-card[aria-label="Task"]');
+    const localLayer = () => document.querySelector<HTMLElement>('.zoom-card[aria-label="Local work item"]:not([data-kept] *)');
+    const taskLayer = () => document.querySelector<HTMLElement>('.zoom-card[aria-label="Task"]:not([data-kept] *)');
     unlinkedRow.click();
     await until(() => localLayer()?.textContent?.includes(unlinked.title) ?? false, 'An unlinked card opens its own context');
     localLayer()?.querySelector<HTMLButtonElement>('[aria-label="Close work item"]')?.click(); await settle();

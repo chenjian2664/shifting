@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Loading } from '@shifting/ui/slate';
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import AgentTaskScreen from '../agents/AgentTaskScreen';
 import CherryPickTaskScreen from '../commits/CherryPickTaskScreen';
 import TaskHeader from '../agents/TaskHeader';
@@ -22,7 +22,7 @@ import { settingsRoute } from '../settings/routes';
 import type { WorkspaceDto } from '../types';
 import { LocalWorkItems } from '../workitems/WorkItemsScreen';
 import ReviewTaskScreen from '../agents/ReviewTaskScreen';
-import { useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { errorMessage } from '../errorMessage';
 
 type Target = Extract<ZoomedReference, { kind: 'work' | 'task' | 'review' | 'cherry-pick' }>;
@@ -41,6 +41,8 @@ export default function WorkspaceItemLayer({ target, onClose }: { target: Target
     return () => { active = false; };
   }, [target.workspaceId]);
   const page = useContext(ZoomAsPage);
+  const card = useRef<HTMLElement>(null);
+  useKeyboardIn(card, !page);
   // A task or review opened as the page shares its header with the pull request's page, which the window's Back leaves.
   const actions = page && (target.kind === 'task' || target.kind === 'review') ? undefined : <ZoomActions {...zoom} label={target.kind === 'work' ? 'work item' : NAMES[target.kind].toLowerCase()} className={target.kind === 'work' ? 'pull-detail__icon-action' : 'agt-headbtn'} />;
   const openPullRequest = (number: number) => {
@@ -48,8 +50,8 @@ export default function WorkspaceItemLayer({ target, onClose }: { target: Target
   };
   return <PullRequestWorkspaceProvider workspaceId={target.workspaceId} server={workspace?.hostingServer}
     repository={workspace === null ? undefined : `${workspace.monitoredOwner}/${workspace.monitoredRepo}`}>
-    {!zoom.full && <ZoomScrim onClose={zoom.close} />}
-    <section className={zoom.cardClass} role="dialog" data-navigation-layer aria-label={NAMES[target.kind]}>
+    <ZoomScrim onClose={zoom.close} />
+    <section ref={card} tabIndex={-1} className={zoom.cardClass} role="dialog" data-navigation-layer aria-label={NAMES[target.kind]}>
       {workspace === null ? <>
         {target.kind !== 'work' ? <TaskHeader topbar={target.kind === 'task'} actions={actions} />
           : <header className="pull-detail__header"><div className="pull-detail__toolbar"><div className="pull-detail__header-actions">{actions}</div></div></header>}

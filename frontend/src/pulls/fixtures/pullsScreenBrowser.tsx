@@ -43,7 +43,7 @@ import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/revi
 import '../../css/base.css';
 import '../../css/assistant.css';
 import '../../css/tailwind.css';
-import { assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, press, settle, showPage, textButton, until } from '../../fixtures/harness';
+import { arrived, assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, press, settle, showPage, textButton, until } from '../../fixtures/harness';
 import { loadHandled } from '../../home/attention';
 import { setCached } from '../../dataCache';
 import { ZOOM_REFERENCE } from '../../githubReference';
@@ -305,9 +305,9 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
     document.body.style.removeProperty('--browser-rail-width');
     const full = fixtureElement<HTMLButtonElement>('[aria-label="Enter full screen"]', host, 'The zoom layer must offer full screen');
     full.click();
-    await settle();
-    assert(host.querySelector('.pull-detail.zoom-card.is-full') !== null && host.querySelector('.zoom-scrim') === null,
-      'Full screen must drop the card and its backdrop');
+    await arrived(zoomed);
+    assert(host.querySelector('.pull-detail.zoom-card.is-full') !== null && !dimmed(600, 10) && !dimmed(window.innerWidth - 4, 300),
+      'Full screen must cover the page and the backdrop');
     assert(host.querySelector('[aria-label="Exit full screen"]') !== null
       && host.querySelector('[aria-label="Close pull request details"]') !== null,
     'Full screen must keep both the way back to the card and the way out');
