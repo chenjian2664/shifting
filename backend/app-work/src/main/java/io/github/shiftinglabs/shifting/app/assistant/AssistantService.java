@@ -594,7 +594,7 @@ public class AssistantService
         String name = RuleText.parse(text.orElseThrow()).name();
         rules.add(text.orElseThrow());
         append(AssistantItem.receipt(conversationId, clock.instant(), "Saved rule “" + name + "”",
-                saved(AssistantReceipt.Operation.SAVE_RULE, "Starts at Watch"), key));
+                saved(AssistantReceipt.Operation.SAVE_RULE, "Only watches at first"), key));
     }
 
     /**

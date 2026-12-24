@@ -21,8 +21,8 @@ const NAME = /^name:[ \t]*(\S.*)$/m;
 
 /**
  * A rule the assistant offered from the user's own work, with the data behind it. The user may change its text in place; Save rule
- * stores it at Watch, as Check rule reads it, and Not now leaves it unsaved. The assistant saves nothing; once answered, the receipt
- * says what became of it and the card goes.
+ * stores it as Check rule reads it, only watching at first, and Not now leaves it unsaved. The assistant saves nothing; once answered,
+ * the receipt says what became of it and the card goes.
  */
 export default function RuleOfferCard({ item, answered, onAnswered }: {
   item: AssistantItemDto;
@@ -48,7 +48,7 @@ export default function RuleOfferCard({ item, answered, onAnswered }: {
       </>}
       note={<>
         <Eye size={12} aria-hidden="true" />
-        <span className="assistant-draft__note" title="A new rule only records what it would have done, until its record lets it do more">Starts at Watch</span>
+        <span className="assistant-draft__note" title="It counts how often you do this by hand, and asks before it does it for you">Only watches at first</span>
       </>}>
       <textarea className="assistant-draft__body assistant-rule__text" aria-label="Rule" value={text} spellCheck={false} disabled={busy}
         onChange={event => setText(event.target.value)} />

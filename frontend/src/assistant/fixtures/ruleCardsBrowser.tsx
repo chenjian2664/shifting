@@ -154,7 +154,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       try {
         show(false);
         const text = fixture.host.textContent ?? '';
-        assert(text.includes('Review pull requests that touch storage') && text.includes('You reviewed 9 of the 11') && text.includes('Starts at Watch'),
+        assert(text.includes('Review pull requests that touch storage') && text.includes('You reviewed 9 of the 11') && text.includes('Only watches at first'),
           `The card names the rule and the data behind it: ${text}`);
         const box = element<HTMLTextAreaElement>('textarea', fixture.host);
         assert(box.value === STORAGE, 'The whole rule file shows, to change in place');

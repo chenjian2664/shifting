@@ -1359,7 +1359,7 @@ class TestAssistantConversation
         AssistantItem kept = store.items(C1).get(3);
         assertThat(kept.text()).isEqualTo("Saved rule “Review storage changes”");
         assertThat(kept.key()).contains("rule-offer:" + saved.id());
-        assertThat(kept.receipt()).contains(new AssistantReceipt(AssistantReceipt.Operation.SAVE_RULE, AssistantReceipt.Outcome.DONE, Optional.of("Starts at Watch"),
+        assertThat(kept.receipt()).contains(new AssistantReceipt(AssistantReceipt.Operation.SAVE_RULE, AssistantReceipt.Outcome.DONE, Optional.of("Only watches at first"),
                 Optional.empty(), Optional.of("settings/rules"), Optional.empty(), Optional.empty(), Optional.empty()));
         assertThat(store.items(C1).getLast().text()).isEqualTo("Not saved · “Backport fixes”");
         assertThat(store.items(C1).getLast().receipt().orElseThrow().outcome()).isEqualTo(AssistantReceipt.Outcome.REFUSED);
