@@ -56,7 +56,7 @@ it('offers a restart when a checked update is waiting', () => {
 });
 it('makes update failures readable and retryable, with the reason in the tip', () => {
   const row = markup({ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running.' });
-  expect(row).toContain('role="alert"'); expect(row).toContain('Retry v0.6.0'); expect(row).toContain('is-failed');
+  expect(row).toContain('role="status">Update failed. The download stopped. Shifting is still running.<'); expect(row).toContain('Retry v0.6.0'); expect(row).toContain('is-failed');
   expect(row).toContain('title="Update failed. Click to retry.\nThe download stopped. Shifting is still running."');
   expect(row).not.toContain('aria-disabled');
 });

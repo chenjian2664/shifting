@@ -43,7 +43,7 @@ export async function run() {
         assert(button.getAttribute('aria-label') === 'Downloading 37%' && arc.style.strokeDashoffset !== '',
           'The ring and label show how much has downloaded');
         flushSync(() => publish({ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running.' }));
-        assert(view.host.querySelector('[role="alert"]') && !button.hasAttribute('aria-disabled'), 'Failure exposes a retry');
+        assert(view.host.querySelector('[role="status"]')?.textContent === 'Update failed. The download stopped. Shifting is still running.' && !button.hasAttribute('aria-disabled'), 'Failure says why and exposes a retry');
         flushSync(() => publish({ status: 'restarting', version: '0.6.0' }));
         assert(button.getAttribute('aria-disabled') === 'true' && button.textContent?.includes('Restarting'), 'No second restart button appears');
         flushSync(() => publish({ status: 'idle' }));

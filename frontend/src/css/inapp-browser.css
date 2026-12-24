@@ -358,7 +358,7 @@
   padding: calc(var(--window-row-height) + var(--space-1)) var(--space-1) var(--space-1);
   color: var(--foreground);
   background: var(--sidebar);
-  transition: background-color var(--motion-move);
+  transition: width var(--motion-fast), box-shadow var(--motion-fast), background-color var(--motion-move);
 }
 /* The edge starts under the window row, so no line runs through its buttons when they reach past the folded column. */
 .browser-rail::after { content: ''; position: absolute; top: var(--window-row-height); right: 0; bottom: 0; width: var(--divider-width); background: var(--border); pointer-events: none; }
@@ -380,11 +380,16 @@
 .has-title-bar .browser-workspace.is-chats-only { --window-controls-end: 84px; }
 .browser-workspace.is-banded { --window-row-inset: calc(var(--window-controls-end) - var(--browser-rail-width)); }
 /* With the list hidden, the column is only icons beside the page, so it takes the page's colour and the window reads as one surface. */
-.browser-workspace.is-banded .browser-rail { background: var(--background); }
-/* Popped out from its foot, the column floats over the page in its own colour with every name, under the window row, and moves nothing. */
-.browser-workspace .browser-rail.is-peek { top: var(--window-row-height); width: 220px; padding-top: var(--space-1); z-index: 1102; box-shadow: var(--shadow-lg); }
+.browser-workspace.is-banded::before, .browser-workspace.is-banded .browser-rail { background: var(--background); }
+/* Popped out from its foot, the column floats over the page in its own colour with every name, under the window row, and moves nothing: the names
+   stand there at their full width, and the column's edge uncovers them from left to right and closes over them again. */
+.browser-rail.is-expanded { top: var(--window-row-height); padding-top: var(--space-1); z-index: 1102; overflow-x: clip; }
+.browser-rail.is-expanded > * { width: calc(220px - 2 * var(--space-1)); }
+.browser-rail.is-expanded::after { top: 0; }
+/* The corner behind the window's buttons keeps the column's colour meanwhile, under the buttons. */
+.browser-workspace::before { content: ''; position: fixed; top: 0; left: 0; width: var(--browser-rail-width); height: var(--window-row-height); background: var(--sidebar); transition: background-color var(--motion-move); }
+.browser-rail.is-peek { width: 220px; box-shadow: var(--shadow-lg); transition: width var(--motion-base), box-shadow var(--motion-base), background-color var(--motion-move); }
 .browser-rail__peek { color: var(--muted-foreground); }
-.browser-rail.is-peek::after { top: 0; }
 
 /* Only the first row shares space with the fixed window controls and Assistant.
    A page inside a workspace or a Work items tab already sits below that row. */
@@ -428,9 +433,13 @@
 .zoom-card.is-full .agt-screen-head.is-topbar { height: var(--window-row-height); min-height: var(--window-row-height); }
 .browser-rail button { font: inherit; color: inherit; border: 0; cursor: pointer; background: transparent; }
 .browser-rail button:focus-visible { outline-offset: -2px; }
-.browser-rail__action { display: flex; align-items: center; justify-content: center; gap: var(--space-3); min-height: 32px; border-radius: var(--left-nav-row-radius); flex-shrink: 0; }
-/* Named, every row in the column has the places' own padding, gap and type, so icons and names line up down the column. */
-.browser-rail.is-expanded :is(.browser-rail__action, .browser-rail__page) { justify-content: flex-start; gap: var(--left-nav-row-gap); padding: var(--left-nav-row-padding); font-size: var(--ui-font-size); }
+.browser-rail__action { display: flex; align-items: center; min-height: 32px; border-radius: var(--left-nav-row-radius); flex-shrink: 0; }
+/* Every row's icon stands in the middle of the folded column and its name 8px after it, so icons and names line up and no icon moves when the names come. */
+.browser-rail :is(.app-sidebar__item, .browser-rail__action, .browser-rail__page) { gap: var(--space-2); padding: 0 var(--space-2); font-size: var(--ui-font-size); }
+.browser-rail .app-sidebar__item { height: 34px; }
+.browser-rail .account-button { gap: 5px; padding-left: 5px; }
+.browser-rail :is(.browser-rail__new, .group-row .browser-rail__page) { gap: var(--space-1); padding: 0 var(--space-1); }
+.browser-rail .browser-rail__last .browser-rail__page { padding: 0 calc(var(--space-2) - 1px); }
 .browser-rail__action:hover, .browser-rail__row:hover { background: var(--hover); }
 /* The place or page in front is a solid grey tile, darker than hover, so it stands out on the column's grey and on white alike. */
 .browser-rail__action.is-active, .browser-rail__row.is-active, .browser-rail .app-sidebar__item.is-active { background: var(--selection-fill); color: var(--foreground); }
@@ -438,25 +447,26 @@
 .browser-rail__last { flex: none; padding: var(--space-1-5) 0; border-top: var(--divider-width) solid var(--border); }
 .browser-rail__last .browser-rail__page { position: relative; width: 100%; border: 1px solid var(--border); background: var(--background); box-shadow: var(--shadow-sm); }
 .browser-rail__last .browser-rail__page:hover { background-image: linear-gradient(var(--hover) 0 0); }
-.browser-rail__swap { position: absolute; right: -3px; bottom: -3px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--foreground); color: var(--background); }
-.browser-rail.is-expanded .browser-rail__swap { position: static; flex: none; margin-left: auto; }
+.browser-rail__swap { position: absolute; bottom: -3px; left: 19px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--foreground); color: var(--background); }
 .browser-rail__pages { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; padding-top: var(--space-1-5); border-top: var(--divider-width) solid var(--border); }
+/* A scroll bar would push the icons out of the folded column's middle. */
+.browser-rail:not(.is-expanded) .browser-rail__pages { scrollbar-width: none; }
 /* The app's places and tools use the sidebar's rows; folded, each is an icon with its name on hover. */
 .browser-rail .app-sidebar__nav { flex: none; gap: var(--space-0-5); padding: 0; }
 .browser-rail__places { padding-bottom: var(--space-1-5); }
-/* The places are only icons, so they draw full strength rather than the sidebar's grey. */
+/* The places are only icons, so they draw larger, and full strength rather than the sidebar's grey. */
+.browser-rail__places .app-sidebar__item { gap: 7px; padding: 0 7px; }
 .browser-rail__places .app-sidebar__item > span:first-child { width: 18px; flex-basis: 18px; color: var(--foreground); }
 .browser-rail__tools { padding-top: var(--space-1); border-top: var(--divider-width) solid var(--border); }
-.browser-rail:not(.is-expanded) :is(.app-sidebar__label, .app-sidebar__meta, .app-sidebar__fold, .app-sidebar__badge, .app-sidebar__update-meta, .app-sidebar__update-error) { display: none; }
+.browser-rail:not(.is-expanded) :is(.app-sidebar__label, .app-sidebar__meta, .app-sidebar__fold, .app-sidebar__badge, .app-sidebar__update-meta) { display: none; }
 /* A folded place still says how many wait, on its icon's corner. */
 .browser-rail:not(.is-expanded) .browser-rail__places .app-sidebar__item { position: relative; }
 .browser-rail:not(.is-expanded) .browser-rail__places .app-sidebar__badge { position: absolute; top: 0; right: 0; display: block; min-width: 16px; box-sizing: border-box; margin: 0; padding: 0 var(--space-1);
   background: var(--primary); color: var(--primary-foreground); font-size: 10px; line-height: 16px; text-align: center; }
-.browser-rail:not(.is-expanded) .app-sidebar__item { height: 34px; justify-content: center; gap: 0; padding: 0; }
 :is(.browser-rail__pages, .browser-rail__space) > hr { border: 0; border-top: var(--divider-width) solid var(--border); margin: var(--space-1-5) var(--space-1); }
 .browser-rail__group { position: relative; display: flex; flex-direction: column; gap: var(--space-1); }
 .browser-rail__row { display: flex; align-items: center; border-radius: var(--left-nav-row-radius); position: relative; min-height: 32px; }
-.browser-rail__page { min-width: 0; flex: 1; min-height: 32px; display: flex; align-items: center; justify-content: center; gap: var(--space-2-5); padding: var(--space-1-5); border-radius: var(--left-nav-row-radius); }
+.browser-rail__page { min-width: 0; flex: 1; min-height: 32px; display: flex; align-items: center; border-radius: var(--left-nav-row-radius); }
 .browser-rail__icon { position: relative; display: inline-flex; flex: 0 0 16px; width: 16px; height: 16px; align-items: center; justify-content: center; }
 .browser-rail__icon img { width: 16px; height: 16px; object-fit: contain; border-radius: var(--radius-sm); }
 /* A nearly white icon sits on a fixed dark tile, which shows it in both themes. */
@@ -483,12 +493,11 @@
 }
 .browser-rail__pin-zone.is-drop-end { border-color: var(--primary); }
 .browser-rail__space + .browser-rail__space { margin-top: var(--space-1-5); padding-top: var(--space-1-5); border-top: var(--divider-width) solid var(--border); }
-.browser-rail__space-head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding: 0 0 0 var(--space-3); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 500; }
-.browser-rail:not(.is-expanded) .browser-rail__space-head { justify-content: center; padding: 0; }
+.browser-rail__space-head { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; padding-left: var(--space-2); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 500; }
+.browser-rail__private .browser-rail__space-fold > .lucide { margin: 0 1px; }
 .browser-rail__space-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .browser-rail__space-head .browser-rail__space-new { opacity: 1; margin-right: var(--space-1); }
 .browser-rail__space-fold { display: flex; min-width: 0; min-height: 28px; flex: 1; align-items: center; gap: var(--space-2); padding: 0; border-radius: var(--radius-sm); font-weight: inherit; text-align: left; }
-.browser-rail:not(.is-expanded) .browser-rail__space-fold { flex: none; justify-content: center; }
 .browser-rail__space-count { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
 .space-tile {
   display: inline-grid; place-items: center; flex: 0 0 16px; width: 16px; height: 16px; border-radius: var(--radius-sm);
@@ -504,8 +513,10 @@
 .browser-rail__new { width: 100%; margin-top: var(--space-1); }
 .browser-rail__new .browser-rail__icon { flex: 0 0 24px; width: 24px; height: 24px; border: 1.5px dashed var(--muted-foreground); border-radius: calc(var(--radius-md) - 1px); color: var(--muted-foreground); }
 .browser-rail__empty { padding: var(--space-2) var(--space-3); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 1.6; }
-.browser-rail__error { display: flex; align-items: center; gap: var(--space-1-5); color: var(--destructive); padding: var(--space-1-5); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
+.browser-rail__error { display: flex; align-items: center; gap: var(--space-1-5); color: var(--destructive); padding: var(--space-1-5) var(--space-2); font-size: var(--font-size-sm); line-height: 16px; }
 .browser-rail__error svg { flex-shrink: 0; }
+/* On one line, or the rows above it would move up; its tip has the rest. */
+.browser-rail__error > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* These popovers portal outside the inert app surface. Beside a web page the app is in use, and so are they. */
 body:has(.inapp-browser-overlay:not(.is-beside)) :is(.atn-menu, .rule-history, .ref-card) { visibility: hidden; }

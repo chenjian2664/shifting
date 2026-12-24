@@ -16,7 +16,7 @@ import { useState, type CSSProperties } from 'react';
 import { WindowBar } from '../AppSidebar';
 import BrowserRail from '../BrowserRail';
 import type { BrowserGroup } from '../BrowserGroup';
-import { RailPlaces } from '../RailPlaces';
+import { RailPlaces, RailTools } from '../RailPlaces';
 import { ClientHostContext } from '../clientWindow';
 import Said from '../said';
 import { watchTips } from '../tips';
@@ -28,7 +28,7 @@ import { UpdateAction } from '../updates/UpdateButton';
 import type { AppUpdateState } from '../updates/contracts';
 import type { Bridge, BrowserPasswordImport, BrowserSpace, InAppBrowserState, InAppBrowserTab, SlackGroupWorkspaceDto } from '../types';
 import type { RemoteServerStatus } from '@shifting/remote/contracts';
-import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
+import { arrived, assert, button, changeInput, element, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import '../index.css';
 import '../css/assistant.css';
@@ -630,9 +630,12 @@ async function peekAndTips() {
     // A real pointer sends out then over; React reads entering from the element being left.
     out(button('Page a'), button('Show names'));
     await until(() => document.querySelector('.browser-rail.is-peek') !== null, 'Pointing at the column\'s foot pops its names out');
+    await arrived(rail());
     assert(rail().getBoundingClientRect().width === 220 && getComputedStyle(element('.app-sidebar__label', home)).display !== 'none',
       'Popped out, the column shows every name');
     assert(button('Page action').getBoundingClientRect().left === action.left, 'It floats over the page and moves nothing');
+    const { width, height, backgroundColor } = getComputedStyle(element('.browser-workspace'), '::before');
+    assert(width === '40px' && height === '40px' && backgroundColor === getComputedStyle(rail()).backgroundColor && rail().getBoundingClientRect().top === 40, 'The corner above it keeps its colour, under the window\'s buttons');
     over(button('Page a'), button('Hide names'));
     await until(() => document.querySelector('.slate-tip')?.textContent?.startsWith('Page a') === true, 'A name that shows has a tip too');
     assert(element('.slate-tip > div').textContent?.includes('to move') === true, `with what the name doesn't say: ${element('.slate-tip').textContent}`);
@@ -659,6 +662,87 @@ async function peekAndTips() {
     assert(element('.slate-tip > div').textContent === 'The download stopped. Shifting is still running.', 'The tip\'s second line says why');
   }
   finally { stop(); fixture.dispose(); }
+}
+
+/** The whole column, with something of every kind in it: no icon of it may move as the names come and go. */
+async function stillIcons() {
+  const slack = { id: 'g-slack', name: 'Slack', group: true as const };
+  const live = { ...page('acme', true, { spaceId: slack.id }), type: 'slack' as const };
+  const host = { deviceID: 'A3A3A3A3-0000-4000-8000-000000000001', name: 'Cloud host', kind: 'host' as const, joinedAt: 2, thisDevice: false, online: true };
+  window.bridge = new Proxy({
+    client: false, clientHost: null,
+    getRemoteServer: async () => ({ host: 'shifting.example.com', state: 'connected', account: { devices: [host] } }),
+    readAppUpdate: async () => ({ status: 'error', version: '0.6.0', message: 'The download stopped. Shifting is still running, and tries again by itself.' }),
+  }, { get: (target, key) => key in target ? target[key as keyof typeof target] : typeof key === 'string' && key.startsWith('on') ? () => () => {} : async () => { throw new Error(`No ${String(key)} here`); } }) as unknown as Bridge;
+  const fixture = createFixtureRoot();
+  const peeks: boolean[] = [];
+  function Host({ mine }: { mine: boolean }) {
+    const [peek, setPeek] = useState(false);
+    return <div className="browser-workspace" style={{ '--browser-rail-width': '40px', '--work-list-width': '0px' } as CSSProperties}>
+      <ClientHostContext.Provider value={mine ? { name: 'Cloud host', server: 'shifting.example.com', online: true } : null}>
+        <BrowserRail {...NO_GROUPS} state={{ tabs: [page('a', true), page('b', false, { audible: true }), page('c', false, { spaceId: 'personal', asleep: true }), page('d', false, { private: true })], activeTabId: 'b', spaces: [WORK, PERSONAL], linksSpace: null }}
+          last={{ key: 'c', here: false, at: '', kind: 'page', tab: page('c') }} groups={[{ space: slack, pages: [live], loose: [] }]} peek={peek} onPeek={open => { peeks.push(open); setPeek(open); }}
+          error="The page could not be opened, and this is a long reason why it could not be opened now."
+          places={<RailPlaces current="pulls" onNavigate={() => {}} githubConnected jiraConnected googleConnected />}
+          tools={<RailTools current={null} onNavigate={() => {}} githubConnected={false} />}
+          onClosePrivate={() => {}} onNewPage={() => {}} onSelect={() => {}} onClose={() => {}} onRename={() => {}} onMove={() => {}} onMute={() => {}} />
+      </ClientHostContext.Provider>
+    </div>;
+  }
+  const rail = () => element('.browser-rail');
+  const names = () => button(rail().classList.contains('is-peek') ? 'Hide names' : 'Show names');
+  /** Where each icon stands, by the row it is in. */
+  const icons = () => new Map([...rail().querySelectorAll('.app-sidebar__item > :first-child svg, .account-photo, .account-button svg, .browser-rail__icon, .space-tile, .cloud-mark, .browser-rail__peek > svg, .browser-rail__error > svg, .browser-rail__private .browser-rail__space-fold > svg, .browser-rail__swap')]
+    .filter(icon => icon.closest('.group-tile__mini') === null).map((icon, index) => { const { left, top, width, height } = icon.getBoundingClientRect(); return [`${index} ${icon.closest('button, [title]')?.ariaLabel ?? icon.closest('button, [title]')?.getAttribute('title') ?? ''}`, [left + width / 2, top + height / 2]] as const; }));
+  const pointer = (type: string, target: Element, from: Element | null) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, relatedTarget: from }));
+  const enter = () => pointer('pointerover', names(), document.body), leave = (to: Element = document.body) => pointer('pointerout', names(), to);
+  const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
+  const arrive = async () => { await settle(); rail().getAnimations().forEach(each => each.finish()); await settle(); };
+  try {
+    flushSync(() => fixture.root.render(<Host mine={false} />));
+    await until(() => document.querySelector('.cloud-mark') !== null && document.querySelector('.update-glyph') !== null, 'The column is all there');
+    const folded = icons();
+    assert(folded.size >= 20, `Every icon is measured: ${folded.size}`);
+    for (const [name, [x]] of folded) if (!name.includes('Switch to')) assert(Math.abs(x - 20) <= 0.5, `Folded, ${name} stands in the middle: ${x}`);
+
+    enter(); await wait(60); leave(button('Open a new web page')); await wait(200);
+    assert(peeks.length === 0, 'A pointer that only passes by opens nothing');
+    enter(); await wait(100);
+    assert(peeks.length === 0, 'Nor does one that has just come');
+    await until(() => peeks.join() === 'true' && rail().classList.contains('is-peek'), 'One that rests there brings the names');
+    const [way] = rail().getAnimations().filter(each => (each as CSSTransition).transitionProperty === 'width');
+    assert(way?.effect?.getComputedTiming().duration === 140, 'which the column uncovers in 140 ms');
+    way.pause(); way.currentTime = 40;
+    const width = rail().getBoundingClientRect().width;
+    assert(width > 60 && width < 210 && element('.browser-rail__pages').getBoundingClientRect().width === 212, `Half way, the names stand there and the edge is at ${width}`);
+    const same = (now: Map<string, readonly [number, number]>, when: string) => {
+      const moved = [...folded].flatMap(([name, [x, y]], index) => { const [left, top] = [...now.values()][index] ?? [0, 0]; return Math.abs(left - x) <= 0.5 && Math.abs(top - y) <= 0.5 ? [] : [`${name}: ${x},${y} to ${left},${top}`]; });
+      assert(now.size === folded.size && moved.length === 0, `${when} no icon moves: ${moved.join(' | ')}`);
+    };
+    same(icons(), 'On the way');
+    names().click(); await settle();
+    assert(peeks.join() === 'true,true', 'A press right after they came wanted them');
+    await arrive();
+    assert(rail().getBoundingClientRect().width === 220, 'The column is as wide as its names');
+    same(icons(), 'With the names');
+    leave(); await until(() => peeks.at(-1) === false, 'Leaving closes it');
+    assert(document.querySelector('.browser-rail__label') !== null && rail().classList.contains('is-expanded'), 'The names stay while it closes over them');
+    const closing = rail().getAnimations().find(each => (each as CSSTransition).transitionProperty === 'width');
+    assert(closing === undefined || Number(closing.effect?.getComputedTiming().duration) <= 80, 'in 80 ms at most');
+    await until(() => !rail().classList.contains('is-expanded'), 'Then they are gone');
+    same(icons(), 'Closed again');
+    names().click(); await arrive();
+    assert(rail().getBoundingClientRect().width === 220, 'A press opens it at once');
+    names().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await until(() => !rail().classList.contains('is-expanded'), 'Escape closes it');
+
+    // A Cloud host's own window has whose it is at the top.
+    flushSync(() => fixture.root.render(<Host mine />)); await settle();
+    const top = element('.browser-rail__places .cloud-mark, .cloud-host-card .cloud-mark').getBoundingClientRect().top, home = button('Home').getBoundingClientRect().top;
+    names().click(); await arrive();
+    assert(element('.browser-rail__places .cloud-mark, .cloud-host-card .cloud-mark').getBoundingClientRect().top === top && button('Home').getBoundingClientRect().top === home, 'Nor does a Cloud host’s mark or what is under it');
+  }
+  finally { fixture.dispose(); }
 }
 
 async function cloudHost() {
@@ -858,6 +942,7 @@ async function slackPagesSettings() {
 export const run = () => runScenarios([
   ['The window row keeps its buttons in one place, and a page\'s own bar moves up beside them when the list is hidden', windowRow],
   ['The column names an icon at once, and pops all its names out over the page from its foot', peekAndTips],
+  ['The names come once the pointer rests on the foot, and no icon moves as they do', stillIcons],
   ['A space folds to one line, keeps the page in front and remembers the fold', foldSpaces],
   ['Settings lists saved passwords, shows and copies them through main, deletes one and forgets a never-saved site', passwordsSettings],
   ['The password check-up counts reused, weak and leaked passwords, filters by them, and opens a change-password page', passwordCheckUp],

@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { ArrowLeftRight, ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, EyeOff, Pencil, Pin, Plus, TriangleAlert, Volume2, VolumeX, X } from 'lucide-react';
+import { afterMotion } from './afterMotion';
 import { useFolds } from './useFolds';
 import { useRenameDraft } from './renameDraft';
 import type { InAppBrowserState, InAppBrowserTab } from './types';
@@ -55,6 +56,9 @@ type Props = {
   onMoveToGroup: (id: string, groupId: string) => void;
   onMute: (id: string, muted: boolean) => void;
 };
+
+/** The pointer rests on the foot's button this long before the names come. A press in the moment after that wanted them, not to put them away. */
+const REST_MS = 150, OPENED_MS = 500;
 
 /** Where a dragged page would land. Pages stay in their space, whose session holds their sign-ins. */
 type Drop = { before: string | null; pinned: boolean; spaceId: string };
@@ -122,10 +126,14 @@ function LastUsed({ thing, expanded, onOpen }: { thing: UsedThing; expanded: boo
 
 export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside, onGroupError, peek, onPeek, error, last, onOpenLast, places, tools, onNewPage, onClosePrivate, onSelect, onPageMenu, onClose, onRename, onMove, onMoveToGroup, onMute }: Props) {
   const [dragging, setDragging] = useState<string | null>(null);
-  const expanded = peek;
+  const rail = useRef<HTMLDivElement>(null);
+  // The names are drawn until the column has closed over them.
+  const [expanded, setExpanded] = useState(peek);
+  if (peek && !expanded) setExpanded(true);
+  useEffect(() => peek || !expanded ? undefined : afterMotion(rail.current, () => setExpanded(false)), [peek, expanded]);
   const peekButton = useRef<HTMLButtonElement>(null);
-  const closing = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(closing.current), []);
+  const resting = useRef<number | undefined>(undefined), openedAt = useRef(-OPENED_MS), closing = useRef<number | undefined>(undefined);
+  useEffect(() => () => { window.clearTimeout(resting.current); window.clearTimeout(closing.current); }, []);
   const [folded, fold] = useFolds('shifting.web-spaces-folded');
   const dragged = state.tabs.find(tab => tab.id === dragging);
   const draggedSpace = dragged?.spaceId ?? null;
@@ -195,7 +203,7 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
       </div>}
     </>;
   };
-  return <div id="browser-rail" data-tips="beside" className={`browser-rail${peek ? ' is-expanded is-peek' : ''}`}
+  return <div id="browser-rail" ref={rail} data-tips="beside" className={`browser-rail${expanded ? ' is-expanded' : ''}${peek ? ' is-peek' : ''}`}
     onPointerEnter={() => window.clearTimeout(closing.current)}
     onPointerLeave={() => { if (peek) closing.current = window.setTimeout(() => onPeek(false), 200); }}
     onBlur={event => { if (peek && !event.currentTarget.contains(event.relatedTarget as Node | null)) onPeek(false); }}
@@ -228,9 +236,9 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
             <div className="browser-rail__space-head">
               <button type="button" className="browser-rail__space-fold" aria-expanded={open} onClick={() => fold(space.id)}
                 title={`${open ? 'Fold' : 'Show'} ${space.name}: its pages share its sign-ins`}>
-                {expanded && (open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />)}
                 <SpaceTile space={space} spaces={state.spaces} />
                 {expanded && <span className="browser-rail__space-name">{space.name}</span>}
+                {expanded && (open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />)}
                 {expanded && own.length > 0 && <span className="browser-rail__space-count">{own.length}</span>}
               </button>
               {expanded && <button type="button" className="browser-rail__tool browser-rail__space-new" onClick={() => onNewPage(space.id)}
@@ -256,7 +264,9 @@ export default function BrowserRail({ state, groups, onOpenGroup, onGroupBeside,
       {expanded && shared.length === 0 && privately.length === 0 && groups.length === 0 && <p className="browser-rail__empty">Open a page, then pin it here.</p>}
     </nav>
     <button type="button" ref={peekButton} className="browser-rail__action browser-rail__peek" aria-label={peek ? 'Hide names' : 'Show names'} aria-expanded={peek}
-      onPointerEnter={() => onPeek(true)} onClick={() => onPeek(!peek)}>
+      onPointerEnter={() => { resting.current = window.setTimeout(() => { openedAt.current = performance.now(); onPeek(true); }, REST_MS); }}
+      onPointerLeave={() => window.clearTimeout(resting.current)}
+      onClick={() => { window.clearTimeout(resting.current); onPeek(!peek || performance.now() - openedAt.current < OPENED_MS); }}>
       {peek ? <ChevronsLeft size={16} aria-hidden="true" /> : <ChevronsRight size={16} aria-hidden="true" />}
     </button>
     <button type="button" className="browser-rail__action browser-rail__new"

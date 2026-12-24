@@ -15,7 +15,6 @@
 /* You, at the foot of the left column: a 22px photo in the place of a 16px icon, with a dot when a sign-in needs you. */
 .account-button { position: relative; }
 .app-sidebar__item.account-button > span:first-child { position: relative; width: 22px; flex: 0 0 22px; }
-.browser-rail:not(.is-expanded) .account-button { padding-left: var(--space-1); }
 .account-photo { display: block; flex: none; overflow: hidden; border-radius: var(--radius-full); background: var(--secondary); box-shadow: inset 0 0 0 1px var(--border); }
 .account-dot { position: absolute; top: calc(-1 * var(--space-0-5)); right: calc(-1 * var(--space-0-5)); width: 9px; height: 9px; border-radius: var(--radius-full); background: var(--warning); box-shadow: 0 0 0 2px var(--sidebar); }
 

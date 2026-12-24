@@ -56,7 +56,7 @@ function view(state: Exclude<AppUpdateState, { status: 'idle' }>): View {
     case 'restarting': return { mark: 'restart', percent: 0, label: 'Restarting…', tip: 'Restarting…', name: 'Restarting…',
       said: 'Restarting to install the update.', busy: true };
     case 'error': return { mark: 'failed', percent: 0, label: `Retry ${v}`, tip: `Update failed. Click to retry.${state.message ? `\n${state.message}` : ''}`,
-      name: `Retry ${v}`, said: '', busy: false, tone: 'failed' };
+      name: `Retry ${v}`, said: `Update failed.${state.message ? ` ${state.message}` : ''}`, busy: false, tone: 'failed' };
   }
   if (percent === null) return { mark: 'verify', percent: 100, label: 'Verifying', tip: 'Checking the download…\nSize, checksum, then signature.',
     name: 'Verifying the download', said: 'Download complete. Checking it.', busy: true };
@@ -87,7 +87,6 @@ export function UpdateAction({ state, onClick }: { state: AppUpdateState; onClic
       {row.meta && <span className="app-sidebar__update-meta">{row.meta}</span>}
     </button>
     <span className="sr-only" role="status">{row.said}</span>
-    {state.status === 'error' && state.message && <p className="app-sidebar__update-error" role="alert">{state.message}</p>}
   </div>;
 }
 
