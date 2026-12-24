@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewEvidenceRequest;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
 import io.github.shiftinglabs.shifting.core.review.ReviewInvalidRequestException;
 import io.github.shiftinglabs.shifting.core.review.ReviewInvestigation;
+import io.github.shiftinglabs.shifting.core.review.ReviewPerspectiveAssessment.Perspective;
 import io.github.shiftinglabs.shifting.core.review.ReviewReadiness;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import io.github.shiftinglabs.shifting.core.review.ReviewStep;
@@ -327,9 +328,10 @@ final class ReviewReportWriter
     }
 
     /**
-     * Validation is the investigation's own session and undervalues what the others saw, so on its own it drops a claim that holds only when nobody
-     * else raised it. One that two readers said yes to becomes a finding, or is set aside once the selection is full, and one that only the second
-     * reader raised is set aside. Every such claim is named at once, since each refusal costs the agent a whole report.
+     * Validation is the investigation's own session and undervalues what the others saw, and people have asked for faults it called too small or
+     * out of reach. So on its own it drops a claim that holds only when nobody else raised it and it is about design. One that two readers said yes
+     * to becomes a finding, or is set aside once the selection is full, and every other one is set aside. All such claims are named at once, since
+     * each refusal costs the agent a whole report.
      */
     private static void requirePointsKept(List<ReviewCandidate> candidates, List<ReviewCandidateCheck> checks, List<ReviewCandidateValidation> validations, boolean full)
     {
@@ -339,11 +341,14 @@ final class ReviewReportWriter
             throw new ReviewInvalidRequestException("sameAs: candidates that only repeat each other lose the claim; assess one of them on its own");
         }
         SetMultimap<Integer, Reader> readers = ReviewValidationPolicy.readers(candidates, checks, sameAs);
+        Set<Integer> faults = candidates.stream().filter(candidate -> candidate.perspective() != Perspective.DESIGN)
+                .map(candidate -> ReviewValidationPolicy.original(candidate.number(), sameAs).orElseThrow()).collect(toImmutableSet());
         List<String> outvoted = new ArrayList<>();
         List<String> unseen = new ArrayList<>();
         for (ReviewCandidateValidation validation : validations) {
             Set<Reader> raised = readers.get(validation.candidate());
-            if (validation.reason().filter(Reason::holds).isEmpty() || raised.equals(ImmutableSet.of(Reader.INVESTIGATION))) {
+            boolean ownDesign = raised.equals(ImmutableSet.of(Reader.INVESTIGATION)) && !faults.contains(validation.candidate());
+            if (validation.reason().filter(Reason::holds).isEmpty() || ownDesign) {
                 continue;
             }
             if (raised.size() > 1 && !full) {

@@ -57,7 +57,12 @@ public final class ReviewTestData
 
     public static ReviewCandidate discoveryCandidate(int number, String hypothesis, Optional<String> carriedFindingId)
     {
-        return new ReviewCandidate(number, ReviewPerspectiveAssessment.Perspective.BEHAVIOR, "Parser ownership", hypothesis,
+        return discoveryCandidate(number, ReviewPerspectiveAssessment.Perspective.BEHAVIOR, hypothesis, carriedFindingId);
+    }
+
+    public static ReviewCandidate discoveryCandidate(int number, ReviewPerspectiveAssessment.Perspective perspective, String hypothesis, Optional<String> carriedFindingId)
+    {
+        return new ReviewCandidate(number, perspective, "Parser ownership", hypothesis,
                 ImmutableList.of("E1"), "Inspect the caller cleanup path", carriedFindingId, 1, "investigation-turn", Optional.empty());
     }
 

@@ -284,7 +284,8 @@ final class ReviewToolDefinitions
                         + "REJECTED gives one reason. " + FALLS + "REPEAT when another candidate says the same, named in sameAs, " + ALREADY_ASKED + HOLDS
                         + "A claim that holds is not yours alone to drop. Count who said yes to it or to a repeat of it: your investigation recorded it, "
                         + "the second reader listed it, or a check is SUPPORTED. With two of these, save it as a Low defect or a nit and report it SUPPORTED. "
-                        + "With only the second reader, give it an aside. Once " + ReviewValidation.MAX_SELECTED + " findings are selected, a claim with two gets an aside too. "
+                        + "With only the second reader, or only your investigation on a BEHAVIOR or INTERACTIONS candidate, give it an aside. "
+                        + "Once " + ReviewValidation.MAX_SELECTED + " findings are selected, a claim with two gets an aside too. "
                         + ASIDE
                         + "Each candidate's evidenceRefs allows at most " + MAX_EVIDENCE + " refs; SUPPORTED must include every ref cited by its saved finding. "
                         + "Use the same small decisive evidence set for the finding and its assessment. "

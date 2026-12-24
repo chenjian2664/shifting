@@ -201,8 +201,9 @@ discussions, resumed turns, and report repair.
    - Two of the three: save it as a Low defect or a Nit, and report it
      SUPPORTED. Once twenty findings are selected, set it aside instead.
    - Only the second reader: set it aside.
-   - Only your investigation: reject it, or set it aside when the user may want
-     it.
+   - Only your investigation: set a BEHAVIOR or INTERACTIONS candidate aside.
+     People have asked for faults that looked too small or out of reach here.
+     Reject a DESIGN one, or set it aside when the user may want it.
 
    review_finish refuses a report that drops more than this.
    A repository memory marked `asked often` is a rule this repository's

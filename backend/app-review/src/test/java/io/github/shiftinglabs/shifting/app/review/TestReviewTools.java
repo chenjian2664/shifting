@@ -91,7 +91,7 @@ import io.github.shiftinglabs.shifting.core.review.ReviewEvidence;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
 import io.github.shiftinglabs.shifting.core.review.ReviewInvestigation;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
-import io.github.shiftinglabs.shifting.core.review.ReviewPerspectiveAssessment;
+import io.github.shiftinglabs.shifting.core.review.ReviewPerspectiveAssessment.Perspective;
 import io.github.shiftinglabs.shifting.core.review.ReviewPublication;
 import io.github.shiftinglabs.shifting.core.review.ReviewReadiness;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
@@ -897,7 +897,7 @@ class TestReviewTools
     @Test
     void aClaimThatHoldsIsNotDroppedOnValidationsWordAlone()
     {
-        sealed(ImmutableList.of(discoveryCandidate(1, CANDIDATE), lead(2), lead(3), lead(4), discoveryCandidate(5, "Only the investigation saw this")), "4");
+        sealed(ImmutableList.of(discoveryCandidate(1, CANDIDATE), lead(2), lead(3), lead(4), onlyInvestigated(5, Perspective.DESIGN)), "4");
         readSource();
         Map<String, Object> aside = ImmutableMap.of("aside", ImmutableMap.of("comment", "One helper would do.", "why", "It saves two lines."));
         Map<String, Object> repeat = rejected(2, "REPEAT", ImmutableMap.of("sameAs", 1));
@@ -916,6 +916,29 @@ class TestReviewTools
         List<ReviewCandidateValidation> saved = store.findRun(RUN_ID).orElseThrow().currentStep().orElseThrow().validation().orElseThrow().candidates();
         assertThat(saved.get(1).sameAs()).contains(1);
         assertThat(saved.get(2).aside().orElseThrow().anchor()).isEmpty();
+    }
+
+    @Test
+    void aFaultOnlyTheInvestigationSawIsSetAside()
+    {
+        sealed(ImmutableList.of(onlyInvestigated(1, Perspective.BEHAVIOR), onlyInvestigated(2, Perspective.INTERACTIONS), onlyInvestigated(3, Perspective.DESIGN),
+                onlyInvestigated(4, Perspective.BEHAVIOR), lead(5)), "5");
+        readSource();
+        // The repeat tells what candidate 3 breaks, so it is no longer about design alone.
+        Map<String, Object> repeat = rejected(4, "REPEAT", ImmutableMap.of("sameAs", 3));
+        Map<String, Object> disproved = rejected(5, "WRONG", ImmutableMap.of());
+        assertThat(call("review_finish", finish("dropped", ImmutableList.of(rejected(1, "SMALL_COST", ImmutableMap.of()), rejected(2, "NOT_REACHABLE", ImmutableMap.of()),
+                rejected(3, "INTENDED", ImmutableMap.of()), repeat, disproved))).at("/error/message").asText())
+                .contains("The user has not seen candidates 1, 2, 3: give each an aside").doesNotContain("save each");
+
+        Map<String, Object> aside = ImmutableMap.of("aside", ImmutableMap.of("comment", "What if the id is missing?", "why", "Nothing writes such a file today."));
+        assertThat(call("review_finish", finish("shown", ImmutableList.of(rejected(1, "SMALL_COST", aside), rejected(2, "NOT_REACHABLE", aside),
+                rejected(3, "INTENDED", aside), repeat, disproved))).path("status").asText()).isEqualTo("accepted");
+    }
+
+    private static ReviewCandidate onlyInvestigated(int number, Perspective perspective)
+    {
+        return discoveryCandidate(number, perspective, "Only the investigation saw this", Optional.empty());
     }
 
     @Test
@@ -2346,10 +2369,10 @@ class TestReviewTools
     {
         store.updateRun(run(RUN_ID, 1, PATCH, false));
         readSource();
-        List<Map<String, Object>> perspectives = Arrays.stream(ReviewPerspectiveAssessment.Perspective.values())
+        List<Map<String, Object>> perspectives = Arrays.stream(Perspective.values())
                 .map(perspective -> ImmutableMap.<String, Object>of("perspective", perspective.name(), "question", "Does input respect caller ownership?",
                         "responsibilities", ImmutableList.of("Caller ownership"), "paths", ImmutableList.of(DIFF_PATH), "evidenceRefs", ImmutableList.of("E1"),
-                        "status", perspective == ReviewPerspectiveAssessment.Perspective.INTERACTIONS ? "BLOCKED" : "CHECKED",
+                        "status", perspective == Perspective.INTERACTIONS ? "BLOCKED" : "CHECKED",
                         "explanation", "The remote caller contract is unavailable"))
                 .collect(toImmutableList());
         assertThat(call("review_record_discovery", ImmutableMap.of("operationKey", "map", "changeMap", "Input ownership across callers",
@@ -3413,7 +3436,7 @@ class TestReviewTools
 
     private static List<Map<String, Object>> checkedPerspectives()
     {
-        return Arrays.stream(ReviewPerspectiveAssessment.Perspective.values())
+        return Arrays.stream(Perspective.values())
                 .map(perspective -> ImmutableMap.<String, Object>of("perspective", perspective.name(), "question", "How does input affect this responsibility?",
                         "responsibilities", ImmutableList.of("Input validation"), "paths", ImmutableList.of(DIFF_PATH), "evidenceRefs", ImmutableList.of("E1"),
                         "status", "CHECKED", "explanation", "Traced the changed input and its callers"))

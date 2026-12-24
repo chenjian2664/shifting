@@ -242,8 +242,10 @@ class TestReviewPrompts
     {
         assertThat(ReviewToolDefinitions.REJECTION_REASONS).allSatisfy(reason -> assertThat(ReviewPrompts.INSTRUCTION).contains("`" + reason + "`"));
         assertThat(ReviewPrompts.INSTRUCTION).contains("A claim that holds is not yours alone to drop", "Two of the three: save it as a Low defect or a Nit",
-                "Only the second reader: set it aside", "give its review_finish assessment an `aside`");
-        assertThat(ReviewPrompts.stepGuidance(run(VALIDATE))).contains("Give every rejection its reason", "when only the second reader did, set it aside");
+                "Only the second reader: set it aside", "Only your investigation: set a BEHAVIOR or INTERACTIONS candidate aside",
+                "give its review_finish assessment an `aside`");
+        assertThat(ReviewPrompts.stepGuidance(run(VALIDATE))).contains("Give every rejection its reason",
+                "when only the second reader did, or only this investigation on a BEHAVIOR or INTERACTIONS candidate, set it aside");
     }
 
     @Test

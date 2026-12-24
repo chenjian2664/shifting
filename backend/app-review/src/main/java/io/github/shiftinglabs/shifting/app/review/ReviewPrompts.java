@@ -221,7 +221,7 @@ final class ReviewPrompts
                     + "and a preference with no concrete cost is STYLE, but breaking a repository memory marked asked often is a concrete cost by itself. "
                     + "Give every rejection its reason, and say WRONG only with what disproves the claim. A claim that holds is not yours alone to drop: "
                     + "when two of this investigation, the second reader and a SUPPORTED check said yes to it or to a repeat of it, save it as a Low defect or a nit; "
-                    + "when only the second reader did, set it aside with the comment it would be. "
+                    + "when only the second reader did, or only this investigation on a BEHAVIOR or INTERACTIONS candidate, set it aside with the comment it would be. "
                     + "When more than a dozen wait, give read-only children the leads of a few files each "
                     + "to confirm or refute with path and line, then read the decisive lines yourself before each verdict. "
                     + "Try to disprove each claim. Save every supported finding draft; merge shared root causes without erasing candidates. "

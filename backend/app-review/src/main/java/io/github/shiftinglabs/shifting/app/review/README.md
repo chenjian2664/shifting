@@ -706,8 +706,10 @@ the investigation's own session and undervalues what the others saw. Three reade
 vote on it: the investigation and the second reader by raising it, also through a
 candidate that repeats it, and the checker by supporting it
 (`ReviewValidationPolicy.readers`). With two votes it becomes a Low defect or a
-nit. With only the second reader's it is set aside. With only the investigation's,
-validation may drop it.
+nit. With only the second reader's it is set aside, and so is one with only the
+investigation's that is about behavior or interactions: people have asked for
+faults that validation called too small or out of reach. A design point with only
+the investigation's vote may be dropped.
 
 A repository decides which small comments it wants. A memory is marked
 `asked often` when its sources span three or more pull requests and nobody
@@ -743,7 +745,7 @@ commit message or the PR text answers it. An unverified claim never becomes a
 question.
 
 Those are rules for the agent, and `review_finish` enforces two of them. It refuses
-a report that drops a claim the votes keep, naming every such candidate at once; a
+a report that drops a claim it must keep or show, naming every such candidate at once; a
 full selection has no room for one more finding, so a claim with two votes may then
 be set aside instead. It also refuses a selection that holds more than two questions
 (`ReviewToolDefinitions.MAX_SELECTED_QUESTIONS`) and names the count, so the reviewer
