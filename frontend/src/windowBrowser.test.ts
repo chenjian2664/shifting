@@ -16,12 +16,18 @@ import { testBrowserScenarios } from './fixtures/browserScenarios';
 const PRELOAD = `
   const { contextBridge, ipcRenderer } = require('electron');
   contextBridge.exposeInMainWorld('reduceMotion', on => ipcRenderer.invoke('test:motion', on));
+  contextBridge.exposeInMainWorld('movePointer', (x, y) => ipcRenderer.invoke('test:pointer', x, y));
+  contextBridge.exposeInMainWorld('pressPointer', () => ipcRenderer.invoke('test:press'));
 `;
 const SETUP = `
   window.webContents.debugger.attach();
   // A hidden window has no focus of its own, and its page hears of none.
   window.webContents.once('dom-ready', () => window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }));
   ipcMain.handle('test:motion', (_event, on) => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] }));
+  const drawn = () => window.webContents.executeJavaScript('new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))');
+  let at = { x: 0, y: 0 };
+  ipcMain.handle('test:pointer', async (event, x, y) => { at = { x: Math.round(x), y: Math.round(y) }; event.sender.sendInputEvent({ type: 'mouseMove', ...at }); await drawn(); });
+  ipcMain.handle('test:press', async event => { for (const type of ['mouseDown', 'mouseUp']) event.sender.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 }); await drawn(); });
 `;
 
 testBrowserScenarios([{
@@ -44,4 +50,9 @@ testBrowserScenarios([{
   expected: 3,
   timeout: 60_000,
   fixture: { prefix: 'shifting-find-bar-', entry: 'src/fixtures/findBarBrowser.tsx', global: 'FindBarTests', styles: true, width: 1460, height: 900, setup: SETUP, timeoutMs: 40_000 },
+}, {
+  name: 'shows one hover card at a time and closes it with a press elsewhere',
+  expected: 7,
+  timeout: 60_000,
+  fixture: { prefix: 'shifting-hover-cards-', entry: 'src/fixtures/hoverCardsBrowser.tsx', global: 'HoverCards', styles: true, width: 1000, height: 900, preload: PRELOAD, setup: SETUP, timeoutMs: 40_000 },
 }]);

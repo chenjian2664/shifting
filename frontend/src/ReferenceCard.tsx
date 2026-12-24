@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleDot, Copy, GitPullRequest, SquareCheck } from 'lucide-react';
 import Avatar from './Avatar';
@@ -20,6 +20,9 @@ import { JiraIcon } from '@shifting/jira/renderer';
 import RepoAvatar from './RepoAvatar';
 import { copied } from './said';
 import { ago } from '@shifting/ui/relativeTime';
+import { useHoverCard, type HoverCard } from '@shifting/ui/slate';
+
+export { useHoverCard, type HoverCard };
 
 /** The tallest a card opens; its anchor may leave less room, and then the description scrolls. */
 const CARD_MAX_HEIGHT = 720;
@@ -148,80 +151,6 @@ export function clampCardOrigin(
   };
 }
 
-export type HoverCard = {
-  /** The rectangle the open card is placed against; null while it is closed. */
-  anchor: DOMRect | null;
-  /** Set once the reader moves or resizes the card, which stops it closing on its own. */
-  pinned: boolean;
-  show: (element: Element, delay?: number) => void;
-  hide: (delay?: number) => void;
-  hold: () => void;
-  close: () => void;
-  pin: () => void;
-  /** Focus back on the element the card was opened from. */
-  restoreFocus: () => void;
-};
-
-/** How long the pointer stays off a hover card and its trigger before the card closes. */
-export const HOVER_CARD_CLOSE_MS = 1_500;
-
-/** The open and close timing every hover card shares, so no surface keeps its own pair of timers. */
-export function useHoverCard(openDelay = 350): HoverCard {
-  const showTimer = useRef(0);
-  const hideTimer = useRef(0);
-  const pinnedNow = useRef(false);
-  const trigger = useRef<Element | null>(null);
-  const [anchor, setAnchor] = useState<DOMRect | null>(null);
-  const [pinned, setPinned] = useState(false);
-
-  useEffect(() => () => {
-    window.clearTimeout(showTimer.current);
-    window.clearTimeout(hideTimer.current);
-  }, []);
-
-  const hold = useCallback(() => window.clearTimeout(hideTimer.current), []);
-  const close = useCallback(() => {
-    window.clearTimeout(showTimer.current);
-    window.clearTimeout(hideTimer.current);
-    pinnedNow.current = false;
-    setPinned(false);
-    setAnchor(null);
-  }, []);
-  const pin = useCallback(() => {
-    window.clearTimeout(hideTimer.current);
-    pinnedNow.current = true;
-    setPinned(true);
-  }, []);
-  const restoreFocus = useCallback(() => {
-    if (trigger.current instanceof HTMLElement) trigger.current.focus();
-  }, []);
-  const show = useCallback((element: Element, delay = openDelay) => {
-    window.clearTimeout(hideTimer.current);
-    window.clearTimeout(showTimer.current);
-    trigger.current = element;
-    const rect = element.getBoundingClientRect();
-    // A fresh hover opens a fresh card: whatever the reader did to the last one, including pinning it, is spent.
-    showTimer.current = window.setTimeout(() => {
-      pinnedNow.current = false;
-      setPinned(false);
-      // Measured again on opening, since the trigger may have grown meanwhile, such as a row unfolding its comment.
-      setAnchor(element.isConnected ? element.getBoundingClientRect() : rect);
-    }, delay);
-  }, [openDelay]);
-  const hide = useCallback((delay = HOVER_CARD_CLOSE_MS) => {
-    window.clearTimeout(showTimer.current);
-    window.clearTimeout(hideTimer.current);
-    // A card the reader moved or resized stays put; the pointer has to leave it to reach what it covered.
-    if (pinnedNow.current) return;
-    hideTimer.current = window.setTimeout(() => setAnchor(null), delay);
-  }, []);
-
-  return useMemo(
-    () => ({ anchor, pinned, show, hide, hold, close, pin, restoreFocus }),
-    [anchor, close, hide, hold, pin, pinned, restoreFocus, show],
-  );
-}
-
 /** A small popover that shows while its host is pointed at, and once pressed stays until it is pressed again or dismissed. */
 export function useHoverPopover(): { open: boolean; toggle: () => void; close: () => void; host: Pick<HTMLAttributes<HTMLElement>, 'onMouseEnter' | 'onMouseLeave'> } {
   const { anchor, show, hide, close: leave } = useHoverCard();
@@ -245,7 +174,7 @@ function defaultByline(item: ReferenceCardItem): string {
 
 /**
  * The hover card for one issue or pull request. The reader can drag it by its head and resize it
- * from the browser's own corner grip; either one pins it until Escape or a press outside.
+ * from the browser's own corner grip; either one pins it until Escape or a press elsewhere.
  */
 export default function ReferenceCard({ id, hover, item, body, actions }: {
   id?: string;
@@ -254,12 +183,11 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
   body: ReactNode;
   actions?: ReactNode;
 }) {
-  const card = useRef<HTMLDivElement>(null);
   const [moved, setMoved] = useState<CSSProperties | null>(null);
   const [sized, setSized] = useState<CSSProperties | null>(null);
   const [width, setWidth] = useState(500);
   const [height, setHeight] = useState(0);
-  const { anchor, pinned, close, hide, hold, pin, restoreFocus } = hover;
+  const { anchor, pinned, close, hide, hold, pin, restoreFocus, card } = hover;
 
   useLayoutEffect(() => {
     if (anchor === null || card.current === null) return;
@@ -273,7 +201,7 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [anchor]);
+  }, [anchor, card]);
 
   // Every fresh hover hands over a new rectangle, which drops whatever the reader did to the last card.
   useEffect(() => {
@@ -281,16 +209,16 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
     setSized(null);
   }, [anchor]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (anchor === null) return;
     const outside = (event: Event) => !(event.target instanceof Node) || !card.current?.contains(event.target);
     // A card left on a stale rectangle is worse than no card, but a moved card has left its anchor on purpose.
     const scrolled = (event: Event) => { if (!pinned && outside(event)) close(); };
     const resized = () => { if (!pinned) close(); };
-    const pressed = (event: PointerEvent) => { if (outside(event)) close(); };
     const escaped = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      // The card consumes the key; a reader inside it gets the trigger back rather than the document.
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // The card consumes the key, so what else is open stays; a reader inside it gets the trigger back rather than the document.
+      event.preventDefault();
       event.stopPropagation();
       if (card.current?.contains(document.activeElement)) restoreFocus();
       close();
@@ -298,14 +226,12 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
     window.addEventListener('scroll', scrolled, true);
     window.addEventListener('resize', resized);
     document.addEventListener('keydown', escaped);
-    if (pinned) window.addEventListener('pointerdown', pressed);
     return () => {
       window.removeEventListener('scroll', scrolled, true);
       window.removeEventListener('resize', resized);
       document.removeEventListener('keydown', escaped);
-      window.removeEventListener('pointerdown', pressed);
     };
-  }, [anchor, close, pinned, restoreFocus]);
+  }, [anchor, card, close, pinned, restoreFocus]);
 
   if (anchor === null) return null;
 
@@ -357,7 +283,7 @@ export default function ReferenceCard({ id, hover, item, body, actions }: {
 
   return createPortal(
     <div
-      ref={card}
+      ref={card as RefObject<HTMLDivElement | null>}
       id={id}
       className="ref-card slate-menu"
       data-soft="popover"

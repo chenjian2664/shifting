@@ -24,7 +24,7 @@ import { remotePullRequest } from '../pulls/model';
 import PullOverview from '../pulls/PullOverview';
 import { PullRequestWorkspaceProvider } from '../pulls/PullRequestWorkspace';
 import type { Bridge, TimelineEntry, TurnStartDto } from '../types';
-import { assert, button, element, runScenarios, settle, until } from './harness';
+import { arrived, assert, button, element, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
 import { LONG_START, MAIL, TURN_START, workRef } from './workRefs';
 import '../index.css';
@@ -123,7 +123,9 @@ async function reachable(names: string[]): Promise<void> {
     assert(outlineStyle === 'solid' && (line().dataset.oneLine === undefined || parseFloat(outlineWidth) + parseFloat(outlineOffset) <= 0), `One line cuts the ring of “${focused.textContent}”`);
     if (focused.matches('.slate-lin-chip')) {
       await until(() => focused.parentElement?.querySelector('.slate-lin-card') != null, `“${focused.textContent}” has no preview`);
-      const card = box(element('.slate-lin-card', focused.parentElement ?? undefined));
+      const preview = element('.slate-lin-card', focused.parentElement ?? undefined);
+      await arrived(preview);
+      const card = box(preview);
       assert(card.left >= box(strip()).left - 0.5 && card.right <= box(strip()).right + 0.5 && Math.abs(card.top - box(focused).bottom - 6) < 1, `The preview of “${focused.textContent}” hangs under it, between the line's ends`);
     }
   }

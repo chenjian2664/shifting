@@ -19,6 +19,7 @@ export * from './badge';
 export * from './button';
 export * from './chat';
 export * from './failure';
+export * from './hover-card';
 export * from './item';
 export * from './label-chip';
 export * from './prose';

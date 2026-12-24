@@ -29,7 +29,7 @@ export async function run(): Promise<boolean> {
   const anchor = new DOMRect(100, 700, 120, 20);
   const hover: HoverCard = {
     anchor, pinned: false,
-    show: () => {}, hide: () => {}, hold: () => {}, close: () => {}, pin: () => {}, restoreFocus: () => {},
+    show: () => {}, hide: () => {}, hold: () => {}, close: () => {}, pin: () => {}, restoreFocus: () => {}, card: { current: null },
   };
   const item: ReferenceCardItem = {
     type: 'issue', repo: 'owner/repository', number: 31252, title: 'Issue', author: null,

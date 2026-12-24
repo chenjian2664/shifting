@@ -11,12 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Loading } from '@shifting/ui/slate';
-import { createContext, useContext, useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { Loading, useHoverCard } from '@shifting/ui/slate';
+import { createContext, useContext, useEffect, useId, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import Avatar from './Avatar';
 import { useHostingPresentation } from './pulls/PullRequestWorkspace';
-import { HOVER_CARD_CLOSE_MS } from './ReferenceCard';
 import type { UserProfileDto } from './types';
 import { once } from './dataCache';
 
@@ -63,61 +62,33 @@ export default function UserAvatar({ login, avatarUrl, size = 20, showLogin = fa
   const github = server?.provider !== 'GITLAB';
   const profileUrl = `${server?.webBaseUrl ?? 'https://github.com'}/${encodeURIComponent(login)}`;
   const cardId = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const showTimer = useRef<number | null>(null);
-  const hideTimer = useRef<number | null>(null);
-  const mounted = useRef(true);
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<CSSProperties>({});
+  const { anchor, show, hide, hold, close, card } = useHoverCard(HOVER_DELAY_MS);
   const [profile, setProfile] = useState<UserProfileDto | null>(null);
-
-  const clearTimer = (timer: typeof showTimer) => {
-    if (timer.current !== null) window.clearTimeout(timer.current);
-    timer.current = null;
-  };
-  const show = (delay: number) => {
-    clearTimer(hideTimer);
-    clearTimer(showTimer);
-    showTimer.current = window.setTimeout(() => {
-      const rect = trigger.current?.getBoundingClientRect();
-      if (!rect) return;
-      setPosition(userCardPosition(rect));
-      setOpen(true);
-      if (github) void loadProfile(login).then(value => {
-        if (!mounted.current) return;
-        if (value === null) setOpen(false);
-        else setProfile(value);
-      });
-    }, delay);
-  };
-  const hide = (delay = HOVER_CARD_CLOSE_MS) => {
-    clearTimer(showTimer);
-    clearTimer(hideTimer);
-    hideTimer.current = window.setTimeout(() => setOpen(false), delay);
-  };
+  const position = anchor === null ? null : userCardPosition(anchor), open = position !== null;
 
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      clearTimer(showTimer);
-      clearTimer(hideTimer);
-    };
-  }, []);
+    if (!open || !github) return undefined;
+    let current = true;
+    void loadProfile(login).then(value => {
+      if (!current) return;
+      if (value === null) close();
+      else setProfile(value);
+    });
+    return () => { current = false; };
+  }, [close, github, login, open]);
 
   return <>
     <button
-      ref={trigger}
       type="button"
       className={inline ? 'user-name-trigger' : `user-avatar-trigger${showLogin ? ' user-avatar-trigger--with-login' : ''}`}
       aria-label={`Open ${login}'s ${github ? 'GitHub' : 'GitLab'} profile`}
       aria-describedby={open ? cardId : undefined}
-      onMouseEnter={() => show(HOVER_DELAY_MS)}
+      onMouseEnter={event => show(event.currentTarget)}
       onMouseLeave={() => hide()}
-      onFocus={() => show(0)}
+      onFocus={event => show(event.currentTarget, 0)}
       onBlur={() => hide()}
       onClick={() => {
-        hide(0);
+        close();
         void window.bridge.openInAppBrowser(profile?.htmlUrl ?? profileUrl);
       }}
     >
@@ -126,6 +97,7 @@ export default function UserAvatar({ login, avatarUrl, size = 20, showLogin = fa
     </button>
     {open && createPortal(
       <aside
+        ref={card}
         id={cardId}
         className="user-profile-card slate-menu"
         data-soft="popover"
@@ -134,9 +106,9 @@ export default function UserAvatar({ login, avatarUrl, size = 20, showLogin = fa
         aria-label={`${login} profile`}
         style={position}
         tabIndex={0}
-        onMouseEnter={() => clearTimer(hideTimer)}
+        onMouseEnter={hold}
         onMouseLeave={() => hide()}
-        onFocus={() => clearTimer(hideTimer)}
+        onFocus={hold}
         onBlur={() => hide()}
       >
         {!github

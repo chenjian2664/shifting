@@ -445,28 +445,29 @@ async function hoverCards(): Promise<void> {
     assert(rows.length === 4, 'Every item must list as a row');
     assert(issueReads.length === 0, 'Listing an issue must not read its text');
     // React reads enter and leave from mouseover and mouseout; a real pointer is not needed to rest on a row.
-    rows.forEach(row => row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })));
-    await settle();
-    assert(document.querySelector('.ref-card') === null, 'A hover card must wait for the pointer to rest two seconds');
-    assert(timers.tick() === 4, 'Each hover card must open after its 2000ms delay');
-    await settle();
-    const cards = [...document.querySelectorAll('.ref-card')];
-    const card = (label: string) => cards.find(candidate => candidate.getAttribute('aria-label') === label);
-    assert(card('Pull request preview')?.textContent?.includes(pull.title) === true
-      && card('Pull request preview')?.textContent?.includes('Retries the upload once before failing.') === true && reads.join() === 'octo/app#52',
-    'Resting on a pull request must show the description stored for it, read once and only for it');
-    assert(card('Issue preview')?.textContent?.includes('Reproduce the timeout first.') === true && issueReads.join() === 'ws-1#7',
-      'Resting on an issue must read its text, which the list leaves out, once');
-    assert(card('Jira ticket preview')?.textContent?.includes(jiraIssue.key) === true
-      && card('Jira ticket preview')?.textContent?.includes('Keep partition filters in the remote query.') === true,
-    'Resting on a ticket must show its description');
-    assert(card('Agent task preview')?.textContent?.includes('No messages yet.') === true, 'Resting on a task must show its last message');
+    const cards = new Map<string | null, string>();
+    for (const row of rows) {
+      row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      await settle();
+      assert(cards.size > 0 || document.querySelector('.ref-card') === null, 'A hover card must wait for the pointer to rest two seconds');
+      assert(timers.tick() === 1, 'Each hover card must open after its 2000ms delay');
+      await settle();
+      const [card, ...more] = document.querySelectorAll('.ref-card');
+      assert(card !== undefined && more.length === 0, 'and take the place of the one before');
+      cards.set(card.getAttribute('aria-label'), card.textContent ?? '');
+    }
+    const card = (label: string, ...texts: string[]) => texts.every(text => cards.get(label)?.includes(text) === true);
+    assert(card('Pull request preview', pull.title, 'Retries the upload once before failing.') && reads.join() === 'octo/app#52',
+      'Resting on a pull request must show the description stored for it, read once and only for it');
+    assert(card('Issue preview', 'Reproduce the timeout first.') && issueReads.join() === 'ws-1#7', 'Resting on an issue must read its text, which the list leaves out, once');
+    assert(card('Jira ticket preview', jiraIssue.key, 'Keep partition filters in the remote query.'), 'Resting on a ticket must show its description');
+    assert(card('Agent task preview', 'No messages yet.'), 'Resting on a task must show its last message');
     timers.restore();
     timers = controlTimers(1500);
-    rows.forEach(row => row.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })));
+    rows.at(-1)?.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
     await settle();
-    assert(document.querySelectorAll('.ref-card').length === 4, 'A hover card must stay open for a second and a half after the pointer leaves');
-    assert(timers.tick() === 4, 'Each hover card must close after its 1500ms delay');
+    assert(document.querySelectorAll('.ref-card').length === 1, 'A hover card must stay open for a second and a half after the pointer leaves');
+    assert(timers.tick() === 1, 'and close after that');
     await settle();
     assert(document.querySelector('.ref-card') === null, 'Leaving a row must close its hover card');
     assert(f.opens === 0 && Object.keys(loadHandled()).length === 0, 'Hovering must neither open nor handle an item');

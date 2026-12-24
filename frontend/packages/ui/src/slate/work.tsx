@@ -14,7 +14,7 @@
 
 // Slate's work navigation: work items with their status and repo marks, the nav that groups them, and where work comes from.
 // Ported from the design system's bundle with the same class names and markup.
-import { useEffect, useId, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEventHandler, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEventHandler, type MouseEvent, type ReactNode } from 'react';
 import { cn } from 'cn';
 import { ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
   GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
@@ -22,6 +22,7 @@ import { ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, CircleDot, C
 import { useListMotion, useStillRows } from '../lists';
 import { useMenu } from '../useMenu';
 import { Button } from './button';
+import { useHoverCard } from './hover-card';
 import { Spinner } from './spinner';
 import './activity.css';
 import './work.css';
@@ -130,7 +131,7 @@ export const WORK_INPUT_ICONS: Partial<Record<WorkLineageNode['kind'], LucideIco
 
 type RowLinkProps = { href?: string; onSelect?: () => void; className: string; title?: string; current?: boolean; children: ReactNode; 'aria-describedby'?: string; 'aria-label'?: string;
   'data-id'?: string; 'data-count'?: string;
-  'data-current'?: string; onFocus?: FocusEventHandler<HTMLElement>; onBlur?: FocusEventHandler<HTMLElement>; onKeyDown?: KeyboardEventHandler<HTMLElement> };
+  'data-current'?: string; onKeyDown?: KeyboardEventHandler<HTMLElement> };
 
 /**
  * A row follows `href` when it has one; otherwise it is a button for `onSelect`, so the app can navigate without anchors. One with neither opens
@@ -361,44 +362,26 @@ function LineageName({ label }: { label: string }) {
   return <span className="slate-lin-name"><span>{label.slice(0, label.length - number.length)}</span>{number}</span>;
 }
 
-// One lineage card open at a time, across every lineage on the page.
-const openCard: { close: { current: () => void } | null } = { close: null };
-
 /** One thing work came from or led to: a click opens it, and hovering or focusing it shows a preview first. */
 export function LineageChip({ node, hereLabel }: { node: WorkLineageNode; hereLabel?: string }) {
   const current = node.current === true;
-  const [open, setOpen] = useState(false);
-  const [side, setSide] = useState<'start' | 'end'>('start');
-  const timer = useRef(0);
-  const wrap = useRef<HTMLSpanElement>(null);
-  const closeMe = useRef(() => { clearTimeout(timer.current); setOpen(false); });
+  const { anchor, show, hide, close } = useHoverCard(250);
+  // It opens toward the left when its 300px would run past the window's right edge.
+  const open = anchor !== null, side = open && anchor.left + 300 > window.innerWidth - 8 ? 'end' : 'start';
   const id = useId();
-  useEffect(() => () => clearTimeout(timer.current), []);
   const lead = node.kind === 'person' ? <span className="slate-lin-avatar">{node.initials || (node.label || '?').slice(0, 2)}</span> : <LineageIcon node={node} />;
   const preview = node.preview;
   const opens = node.href !== undefined || node.onOpen !== undefined;
-  const show = () => {
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      // Open toward the left when a 300px card would run past the window's right edge.
-      if (wrap.current !== null) setSide(wrap.current.getBoundingClientRect().left + 300 > window.innerWidth - 8 ? 'end' : 'start');
-      if (openCard.close !== null && openCard.close !== closeMe) openCard.close.current();
-      openCard.close = closeMe;
-      setOpen(true);
-    }, 250);
-  };
-  const hide = () => { clearTimeout(timer.current); timer.current = window.setTimeout(() => setOpen(false), 120); };
   const chip = <RowLink href={node.href} onSelect={node.onOpen} className="slate-lin-chip" current={current} data-current={current ? '' : undefined}
-    aria-describedby={preview !== undefined && open ? id : undefined} onFocus={preview === undefined ? undefined : show} onBlur={preview === undefined ? undefined : hide}
-    onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+    aria-describedby={open ? id : undefined} onKeyDown={event => { if (event.key === 'Escape') close(); }}>
     {lead}
     {node.label && (node.title ? <span className="slate-lin-key">{node.label}</span> : <LineageName label={node.label} />)}
     {node.title && <span className="slate-lin-title">{node.title}</span>}
     {current && <span className="slate-lin-here">{hereLabel ?? 'this page'}</span>}
   </RowLink>;
   if (preview === undefined) return chip;
-  return <span ref={wrap} className="slate-lin-wrap" onMouseEnter={show} onMouseLeave={hide}>{chip}
-    {open && <div id={id} role="tooltip" className="slate-lin-card" data-side={side}>
+  return <span className="slate-lin-wrap" onMouseEnter={event => show(event.currentTarget)} onMouseLeave={() => hide(120)} onFocus={event => show(event.currentTarget)} onBlur={() => hide(120)}>{chip}
+    {open && <div id={id} role="tooltip" className="slate-lin-card" data-soft="popover" data-from={side === 'end' ? 'top right' : 'top left'} data-side={side}>
       <div className="slate-lin-card-head">{lead}<span>{node.title ? node.label : KIND_NAME[node.kind]}</span>
         {preview.status && <span className="slate-lin-card-status">{preview.status}</span>}</div>
       <p className="slate-lin-card-title">{preview.title || node.title || node.label}</p>
