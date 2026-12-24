@@ -22,7 +22,7 @@ export const ruleOf = (name: string, event: AgentRuleEvent, action: AgentRuleAct
 /** A rule Shifting ships as the backend lists it: it only watches, and nothing was counted yet. */
 const shipped = (id: string, rule: AgentRuleDefinitionDto): AgentRuleDto => ({
   id, version: 1, text: `---\nname: ${rule.name}\n---\n${rule.body}`, mode: 'OBSERVE', removed: false, saidNo: false, recordSince: '2026-11-03T08:00:00Z', since: '2026-11-03T08:00:00Z', rule,
-  builtIn: true, starter: ['ANSWER', 'FIX', 'RERUN'].includes(rule.action), found: false, able: true, inRow: 0, needed: rule.action === 'REVIEW' ? 10 : 5, lately: 0,
+  builtIn: true, starter: ['ANSWER', 'FIX', 'RERUN'].includes(rule.action), found: false, able: true, stopped: false, inRow: 0, needed: rule.action === 'REVIEW' ? 10 : 5, lately: 0,
 });
 
 /** The rules Shifting ships, by their job. */
@@ -48,9 +48,14 @@ const aboutRules = (about: string, title: string, message: string): AppNotice =>
 export const startNotice = (starters: AgentRuleDto[] = [BUILT_IN.answer, BUILT_IN.fix]): AppNotice => ({
   ...aboutRules('start', 'What Shifting can do for you', `${starters.map(({ rule }) => rule.name).join(', ')}. Do this for you from now on?`), starters });
 
-/** What Shifting asks once the user did a rule's job by hand, or pushed its fixes as they were, `times` in a row, the newest of them on `newest`, on Nov 4. */
+const ASKS: Record<AgentRuleStep, (times: number) => string> = {
+  TURN_ON: times => times === 0 ? 'Do this for you from now on?' : `You did this yourself ${times} times in a row. Do it for you from now on?`,
+  PUSH: times => `You pushed its last ${times} fixes as they were. Push them without asking from now on?`,
+  KEEP: times => `You did not use the last ${times} things it prepared, so it stopped. Go on with it?`,
+};
+
+/** What Shifting asks once the user did a rule's job by hand, pushed its fixes as they were, or did not use what it prepared, `times` in a row, the newest of them on `newest`, on Nov 4. */
 export const ruleNotice = (rule: AgentRuleDto, times: number, newest = { subject: 'acme/warehouse#4530', title: `Change ${times}` }, step: AgentRuleStep = 'TURN_ON'): AppNotice => ({
-  ...aboutRules(rule.id, rule.found ? `${rule.rule.name} in ${rule.rule.repositories[0]}` : rule.rule.name, step === 'PUSH' ? `You pushed its last ${times} fixes as they were. Push them without asking from now on?`
-    : times === 0 ? 'Do this for you from now on?' : `You did this yourself ${times} times in a row. Do it for you from now on?`),
-  ruleAsk: { rule: { ...rule, inRow: times }, step, cases: Array.from({ length: times }, (_, at) => ({ ...at === 0 ? newest : { subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}` },
-    occurredAt: new Date(Date.parse('2026-11-04T09:00:00Z') - at * 3_600_000).toISOString(), verdict: 'AGREED', suggestion: step === 'PUSH', authorization: null, outcome: null, skipped: null })) } });
+  ...aboutRules(rule.id, rule.found ? `${rule.rule.name} in ${rule.rule.repositories[0]}` : rule.rule.name, ASKS[step](times)),
+  ruleAsk: { rule: { ...rule, ...step === 'KEEP' ? { stopped: true } : { inRow: times } }, step, cases: Array.from({ length: times }, (_, at) => ({ ...at === 0 ? newest : { subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}` },
+    occurredAt: new Date(Date.parse('2026-11-04T09:00:00Z') - at * 3_600_000).toISOString(), verdict: step === 'KEEP' ? 'DISAGREED' : 'AGREED', suggestion: step !== 'TURN_ON', authorization: null, outcome: null, skipped: null })) } });

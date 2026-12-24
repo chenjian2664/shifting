@@ -446,13 +446,27 @@ public class RuleWork
                 || watched(pr).filter(workspace -> lineOwnership.touches(workspace, route, fresh.headSha(), fresh.baseRef(), matching)).isPresent());
     }
 
+    /**
+     * Answers to reviewers or a fix that a task holds for the user's click.
+     *
+     * @param id the comment or the chore that tells how it came out
+     */
+    public record Held(TaskId task, long id) {}
+
+    /** What the run prepared for the user's click. A fix that a task took over with a message holds nothing. */
+    public static Optional<Held> held(RuleRun run)
+    {
+        return run.work().filter(work -> work.startsWith(ANSWERS) || work.startsWith(FIX)).map(work -> work.split(":")).filter(parts -> parts.length == 3)
+                .map(parts -> new Held(TaskId.valueOf(parts[1]), Long.parseLong(parts[2])));
+    }
+
     /** The run as the user's handling of its work leaves it: decided, set aside with a reason, or unchanged while it waits. */
     public RuleRun judge(RuleRun run)
     {
         String work = run.work().orElseThrow();
-        if (work.startsWith(ANSWERS) || work.startsWith(FIX)) {
-            String[] held = work.split(":");
-            return judgeHeld(run, TaskId.valueOf(held[1]), Long.parseLong(held[2]));
+        Optional<Held> held = held(run);
+        if (held.isPresent()) {
+            return judgeHeld(run, held.orElseThrow());
         }
         return work.startsWith(REVIEW) ? judgeReview(run, work.substring(REVIEW.length())) : judgeTask(run, TaskId.valueOf(work.substring(TASK.length())));
     }
@@ -574,7 +588,7 @@ public class RuleWork
             return run.skip("Nothing to fix any more");
         }
         Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
-        RuleRun held = held(run, FIX, answers.mend(workspace.id(), pr, chore.orElseThrow(), run.occurredAt(), rule.rule().body(), run.authorization()));
+        RuleRun held = holding(run, FIX, answers.mend(workspace.id(), pr, chore.orElseThrow(), run.occurredAt(), rule.rule().body(), run.authorization()));
         return held.work().isPresent() && held.authorization().isPresent() ? held.finished(STARTED) : held;
     }
 
@@ -625,21 +639,23 @@ public class RuleWork
     {
         PullRequest pr = pullRequests.findById(pullRequestId(run)).orElseThrow(() -> new IllegalStateException(GONE));
         Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
-        return held(run, ANSWERS, answers.start(workspace.id(), pr, rule.rule().body()));
+        return holding(run, ANSWERS, answers.start(workspace.id(), pr, rule.rule().body()));
     }
 
     /** The run with the work an agent holds for the user, or why there is none. */
-    private static RuleRun held(RuleRun run, String kind, ReviewAnswers.Start start)
+    private static RuleRun holding(RuleRun run, String kind, ReviewAnswers.Start start)
     {
         return start.given().map(given -> run.started(kind + given.task() + ":" + given.commentId()).because(given.what()))
                 .orElseGet(() -> run.skip(start.skipped().orElseThrow()));
     }
 
     /** Agreed when the user sends what the agent prepared as it is; edited when they change it first; disagreed when they do not send it. */
-    private RuleRun judgeHeld(RuleRun run, TaskId taskId, long commentId)
+    private RuleRun judgeHeld(RuleRun run, Held held)
     {
-        return answers.outcome(taskId, commentId).map(outcome -> outcome.sent() ? run.decide(outcome.changed() ? EDITED : AGREED)
-                : outcome.declined() ? run.decide(DISAGREED) : run.skip(outcome.reason().orElseThrow())).orElse(run);
+        return answers.outcome(held.task(), held.id()).map(outcome -> outcome.sent() ? run.decide(outcome.changed() ? EDITED : AGREED)
+                : outcome.declined() ? run.decide(DISAGREED) : run.skip(outcome.reason().orElseThrow()))
+                // What it held went with its task.
+                .orElseGet(() -> tasks.find(held.task()).isPresent() ? run : run.skip("Its task was deleted"));
     }
 
     private RuleRun task(AgentRuleView rule, RuleRun run)

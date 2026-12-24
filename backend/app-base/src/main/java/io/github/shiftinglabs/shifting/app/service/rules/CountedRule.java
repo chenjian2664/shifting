@@ -29,4 +29,10 @@ record CountedRule(AgentRule rule, List<RuleRun> record, List<RuleRun> inRow)
         record = ImmutableList.copyOf(record);
         inRow = ImmutableList.copyOf(inRow);
     }
+
+    /** What the user did not use of its work, when that stopped it. */
+    List<RuleRun> unused()
+    {
+        return RuleCount.unused(rule, record);
+    }
 }

@@ -20,7 +20,7 @@ import { plural, shortDate } from '@shifting/ui/displayText';
 import type { BriefRulesDto, BuiltInRuleDto } from '../artifacts/contracts';
 import { errorMessage } from '../errorMessage';
 import AddRuleDialog, { changeStandards, FOLLOWERS, instructionName, RULE_EVENTS, RULE_KINDS, ruleLines, type RuleKind, type RuleWorkspace } from '../rules/AddRuleDialog';
-import { jobDoes, lookFirst, pushesFixes, ruleJob, ruleLabel, rulePlace, runAnswer } from '../rules/ruleWords';
+import { jobDoes, lookFirst, pushesFixes, ruleJob, ruleLabel, rulePlace, runAnswer, stoppedWords } from '../rules/ruleWords';
 import { useAsyncAction } from '../useAsyncAction';
 import type {
   AgentRuleAgreement, AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentRuleVerdict, AgentSkillDto, AgentSkillInput, AgentSkillScope, AssistantDecisionLevel,
@@ -198,10 +198,11 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
   const on = shows.filter(rule => rule.mode !== 'OBSERVE');
   const watched = shows.filter(rule => rule.mode === 'OBSERVE').toSorted((left, right) => near(right) - near(left));
   const gone = listed.filter(rule => !shows.includes(rule));
-  const says = (rule: AgentRuleDto) => rule.found ? <span className="setw-rule-place">Only in {rulePlace(rule)}{pushesFixes(rule) && ' · Pushes the fixes'}
+  const why = (rule: AgentRuleDto) => rule.stopped ? stoppedWords(rule) : null;
+  const says = (rule: AgentRuleDto) => rule.found ? <span className="setw-rule-place">{[`Only in ${rulePlace(rule)}`, why(rule)?.says ?? (pushesFixes(rule) ? 'Pushes the fixes' : '')].filter(part => part !== '').join(' · ')}
     <span title="Shifting found this in what you do"><Badge>Found in your work</Badge></span></span>
-    : rule.builtIn ? elsewhere(rule, on) ?? ruleJob(rule).does
-    : [RULE_EVENTS[rule.rule.event], filters(rule.rule), pushesFixes(rule) ? 'Pushes the fixes' : '', rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · ');
+    : why(rule)?.says ?? (rule.builtIn ? elsewhere(rule, on) ?? ruleJob(rule).does
+    : [RULE_EVENTS[rule.rule.event], filters(rule.rule), pushesFixes(rule) ? 'Pushes the fixes' : '', rule.able ? '' : 'Shifting can’t do this yet, it only counts'].filter(part => part !== '').join(' · '));
 
   const row = (rule: AgentRuleDto) => {
     const { id, version, rule: { name } } = rule;
@@ -215,9 +216,11 @@ export default function RulesPage({ rules, skills, workspaces, busy, error, onRu
     const { icon: Icon } = ruleJob(rule);
     const isOn = rule.mode !== 'OBSERVE';
     const turnOn = () => { if (lookFirst(rule)) setTurning(rule); else change(() => window.bridge.turnOnAgentRule(id, 'TURN_ON', version)); };
+    const stopped = why(rule);
     return <SettingsRow key={id} icon={<Icon size={16} aria-hidden="true" />} subtitle={says(rule)}
       title={<button type="button" className="setw-rule-open" aria-haspopup="dialog" onClick={() => edit(rule)}>{name}</button>}>
-      {isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
+      {stopped !== null ? <Button variant="outline" type="button" disabled={busy} onClick={() => change(() => window.bridge.turnOnAgentRule(id, 'KEEP', version))}>{stopped.keep}</Button>
+        : isOn ? <span className="setw-rule-far">{lately(rule)}</span> : <InRow rule={rule} />}
       {rule.able && <Toggle on={isOn} label={label} disabled={busy} onChange={next => { if (next) turnOn(); else change(() => window.bridge.watchAgentRule(id)); }} />}
       <Button variant="ghost" size="icon" type="button" aria-label={`Remove ${label}`} title="Remove this rule" disabled={busy}
         onClick={() => { setJustRemoved(ids => [...ids, id]); change(() => window.bridge.removeAgentRule(id)); }}><Trash2 aria-hidden="true" /></Button>

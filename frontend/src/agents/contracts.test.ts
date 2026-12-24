@@ -114,13 +114,13 @@ describe('rule authorization bridge contract', () => {
 
   it('retains the displayed revision and exact permission scope', () => {
     const rule = { id: 'build', version: 2, text: 'rule', mode: 'AUTO', removed: false, saidNo: false, recordSince: '2026-11-01T10:00:00Z', since: '2026-11-02T10:00:00Z', rule: definition,
-      builtIn: false, starter: false, found: true, able: true, inRow: 3, needed: 5, lately: 0 };
+      builtIn: false, starter: false, found: true, able: true, stopped: false, inRow: 3, needed: 5, lately: 0 };
     expect(parseAgentRules([rule])).toEqual([rule]);
     expect(parseAgentRules([{ ...rule, builtIn: true }])[0].builtIn).toBe(true);
     expect(() => parseAgentRules([{ ...rule, version: '2' }])).toThrow(/version/);
     expect(() => parseAgentRules([{ ...rule, removed: 'yes' }])).toThrow(/removed/);
     expect(() => parseAgentRules([{ ...rule, inRow: '3' }])).toThrow(/inRow/);
-    for (const step of ['TURN_ON', 'PUSH']) expect(parseAgentRuleAsk({ rule, step, cases: [] })).toEqual({ rule, step, cases: [] });
+    for (const step of ['TURN_ON', 'PUSH', 'KEEP']) expect(parseAgentRuleAsk({ rule, step, cases: [] })).toEqual({ rule, step, cases: [] });
     expect(() => parseAgentRuleAsk({ rule, step: 'MOVE_UP', cases: [] })).toThrow(/step/);
     expect(() => parseAgentRuleDefinition({ ...definition, hosts: '*' })).toThrow(/hosts/);
   });

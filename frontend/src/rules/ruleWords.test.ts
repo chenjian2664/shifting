@@ -14,7 +14,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentRuleDto, AgentRuleRunDto, AgentRuleStep } from '../types';
 import { BUILT_IN, foundIn, ruleNotice, ruleOf } from './fixtures/builtInRules';
-import { lookFirst, ruleJob, ruleWords, runAnswer } from './ruleWords';
+import { lookFirst, ruleJob, ruleWords, runAnswer, stoppedWords } from './ruleWords';
 
 const own = (event: Parameters<typeof ruleOf>[1], action: Parameters<typeof ruleOf>[2]) => ({ ...BUILT_IN.review, builtIn: false, rule: ruleOf('Mine', event, action, 'REVIEWED') });
 const asked = (rule: AgentRuleDto, times: number, step?: AgentRuleStep) => {
@@ -48,6 +48,20 @@ describe('What Shifting says about a rule', () => {
     }
     expect(asked(foundIn(BUILT_IN.fix, 'harbor/mirror'), 10, 'PUSH')).toMatchObject({ question: 'Push these fixes in harbor/mirror without asking from now on?',
       yes: 'From now on Shifting pushes these fixes in harbor/mirror without asking' });
+  });
+
+  it('asks whether one goes on that stopped, by what the user did not use, and says so where the rules are listed', () => {
+    const on = (rule: AgentRuleDto): AgentRuleDto => ({ ...rule, mode: 'SUGGEST' });
+    expect(asked(on(BUILT_IN.fix), 2, 'KEEP')).toMatchObject({ question: 'You didn’t push its last 2 fixes. Keep making them?', did: 'It stopped for now',
+      yes: '“Fix failing checks and conflicts” goes on', answers: { keep: 'Keep making them', stop: 'No, I’ll fix them' } });
+    expect(asked(on(BUILT_IN.fix), 2, 'KEEP')?.change).toBeUndefined();
+    expect([BUILT_IN.answer, BUILT_IN.review, BUILT_IN.issues, own('CHORE_WAITING', 'FIX')].map(rule => asked(on(rule), 2, 'KEEP')?.question)).toEqual([
+      'You didn’t send its last 2 answers. Keep preparing them?', 'You didn’t use its last 2 reviews. Keep preparing them?', 'You didn’t use its last 2 tasks. Keep starting them?',
+      'You didn’t push its last 2 fixes. Keep making them?']);
+    expect(asked(foundIn(BUILT_IN.fix, 'harbor/mirror'), 2, 'KEEP')?.yes).toBe('“Fix failing checks and conflicts in harbor/mirror” goes on');
+    expect(stoppedWords(BUILT_IN.answer)).toEqual({ says: 'It stopped. You didn’t send its last answers.', keep: 'Keep preparing them' });
+    // Those that act by themselves leave nothing to use or not.
+    expect([BUILT_IN.merge, BUILT_IN.rerun, BUILT_IN.check].map(rule => asked(rule, 2, 'KEEP'))).toEqual([null, null, null]);
   });
 
   it('has the user look first at a rule of their own that acts by itself, never at one of Shifting’s', () => {

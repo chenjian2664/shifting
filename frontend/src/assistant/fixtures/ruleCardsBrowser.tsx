@@ -126,6 +126,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       return [];
     },
     notNowAgentRule: async (id: string) => { calls.push(`not now ${id}`); return []; },
+    watchAgentRule: async (id: string) => { calls.push(`watch ${id}`); return Object.values(BUILT_IN); },
     dismissAgentRuleRun: async (id: string, key: string) => { calls.push(`dismiss ${id} ${key}`); return []; },
     removeAppNotice: async (id: string) => { calls.push(`remove ${id}`); },
     findStoredPullRequest: async () => null,
@@ -524,6 +525,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         button('Yes, from now on', card.host).click();
         await settle();
         assert(calls.at(-1) === 'on builtin-hand-off-chores PUSH 1' && card.cleared() === 2, `A yes hands over the push: ${calls.join(' | ')}`);
+      }
+      finally { card.dispose(); }
+    }],
+    ['asks whether a rule goes on that stopped, and shows what the user did not use', async () => {
+      const card = render(ruleNotice({ ...BUILT_IN.fix, mode: 'SUGGEST', needed: 10 }, 2, undefined, 'KEEP'));
+      try {
+        const text = card.host.textContent ?? '';
+        assert(text.includes('You didn’t push its last 2 fixes. Keep making them?') && !text.includes('From now on'), `It asks about its work, and a yes changes nothing: ${text}`);
+        button('It stopped for now', card.host).click();
+        await settle();
+        assert(card.host.querySelectorAll('.rule-ask__cases > li').length === 2, 'It shows the two the user did not push');
+        button('Keep making them', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'on builtin-hand-off-chores KEEP 1' && card.cleared() === 1, `It goes on as it was: ${calls.join(' | ')}`);
+        button('No, I’ll fix them', card.host).click();
+        await settle();
+        assert(calls.at(-1) === 'watch builtin-hand-off-chores' && card.cleared() === 2, `A no turns it off: ${calls.join(' | ')}`);
       }
       finally { card.dispose(); }
     }],

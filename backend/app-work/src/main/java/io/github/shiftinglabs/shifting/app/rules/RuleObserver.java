@@ -211,6 +211,8 @@ public class RuleObserver
     {
         Instant now = clock.instant();
         runs.deleteBefore(now.minus(KEPT));
+        // What the user made of earlier work comes first: a second one they did not use stops its rule before it starts another.
+        rules.kept().stream().filter(rule -> !rule.removed()).forEach(rule -> rules.record(rule.id()).forEach(run -> judge(rule, run, now)));
         // Running failed checks again comes before every other rule about them, which waits for what that comes to. Then a rule that does a job
         // comes before those that only watch for it, and one kept to a place before the wider ones.
         List<AgentRuleView> saved = rules.kept().stream().sorted(Comparator.comparing((AgentRuleView rule) -> !reruns(rule)).thenComparing(rule -> !rule.on())
@@ -242,7 +244,8 @@ public class RuleObserver
                     .map(run -> VERSION.matcher(run.key()).replaceFirst(":")).collect(toImmutableSet());
             boolean automatic = rule.mode() == AgentRule.Mode.AUTO;
             boolean suggests = rule.mode() == AgentRule.Mode.SUGGEST;
-            for (Happened event : events) {
+            // One that stopped starts nothing until the user says whether it goes on.
+            for (Happened event : rule.stopped() ? ImmutableList.<Happened>of() : events) {
                 String key = automatic ? AgentRuleService.automaticKey(event.key(), rule.version()) : event.key();
                 boolean seen = known.contains(key) || rule.on() && done.contains(event.key());
                 // An event first read after its time passed, as after a week away, would judge the rule by what nobody saw in time.
@@ -294,30 +297,35 @@ public class RuleObserver
                 work.start(rule, run);
             }
             for (RuleRun run : record) {
-                if (run.authorization().isPresent()) {
-                    if (!run.key().contains(":ready:") && !run.needsReconciliation() && run.starting() && !work.starting(run)) {
-                        work.start(rule, run);
-                    }
-                    continue;
-                }
-                if (run.verdict() != PENDING || run.suggestion() && run.skipped().isPresent()) {
-                    continue;
-                }
-                if (run.starting()) {
-                    // The start may have ended, and saved what came of it, after this pass read the record.
-                    if (!work.starting(run)) {
-                        runs.find(run.ruleId(), run.key()).filter(RuleRun::starting).ifPresent(left -> runs.save(left.skip("Shifting stopped before the work started")));
-                    }
-                    continue;
-                }
-                RuleRun judged = run.suggestion() ? work.judge(run) : agreed(rule.rule().agreement(), run) ? run.decide(AGREED) : run;
-                if (!judged.equals(run)) {
-                    settle(judged);
-                }
-                else if (now.isAfter(run.occurredAt().plus(within))) {
-                    settle(run.decide(DISAGREED));
+                if (run.authorization().isPresent() && !run.key().contains(":ready:") && !run.needsReconciliation() && run.starting() && !work.starting(run)) {
+                    work.start(rule, run);
                 }
             }
+        }
+    }
+
+    /** Settles a run once the user did what the rule would have done, once they used what it prepared or left it aside, or once its days are over. */
+    private void judge(AgentRuleView rule, RuleRun run, Instant now)
+    {
+        boolean held = RuleWork.held(run).isPresent();
+        // What a rule did by itself has nothing to judge. A fix that comes to the user after all, as when its tests fail, does.
+        if (run.verdict() != PENDING || run.authorization().isPresent() && !held || run.suggestion() && run.skipped().isPresent()) {
+            return;
+        }
+        if (run.starting()) {
+            // The start may have ended, and saved what came of it, after this pass read the record.
+            if (!work.starting(run)) {
+                runs.find(run.ruleId(), run.key()).filter(RuleRun::starting).ifPresent(left -> runs.save(left.skip("Shifting stopped before the work started")));
+            }
+            return;
+        }
+        RuleRun judged = run.suggestion() ? work.judge(run) : agreed(rule.rule().agreement(), run) ? run.decide(AGREED) : run;
+        if (!judged.equals(run)) {
+            settle(judged);
+        }
+        // What waits for a click can be sent as long as it waits, so no time decides it.
+        else if (!held && now.isAfter(run.occurredAt().plus(Duration.ofDays(rule.rule().withinDays())))) {
+            settle(run.decide(DISAGREED));
         }
     }
 

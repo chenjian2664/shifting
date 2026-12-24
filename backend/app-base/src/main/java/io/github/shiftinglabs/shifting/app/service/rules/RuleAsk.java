@@ -40,6 +40,8 @@ public record RuleAsk(AgentRuleView rule, Step step, List<RuleRun> cases)
         /** The rule is one to start with, or the user did its job by hand often enough in a row: whether Shifting does it from now on. */
         TURN_ON,
         /** The user pushed what it prepared as it was often enough in a row, so it is asked whether Shifting pushes it from now on. */
-        PUSH
+        PUSH,
+        /** The user did not use the last things it prepared, so it stopped, and is asked whether it goes on as it was. */
+        KEEP
     }
 }

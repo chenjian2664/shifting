@@ -133,23 +133,27 @@ public class AgentRuleService
                 : views(rules).stream().filter(rule -> undecided.contains(rule.id())).collect(toImmutableList());
     }
 
-    /** Whether the user decided about a rule in the last day, in which Shifting asks nothing more about any. */
+    /** Whether the user decided about a rule in the last day, in which Shifting asks for nothing more. */
     private static boolean askedLately(List<AgentRule> rules, Instant now)
     {
         return rules.stream().flatMap(rule -> rule.decidedAt().stream()).anyMatch(at -> at.isAfter(now.minus(BETWEEN_ASKS)));
     }
 
-    /** What to ask the user about what they do by hand and what they make of prepared work, the one that waits longest first. */
+    /**
+     * What to ask the user about what they do by hand and what they make of prepared work, the one that waits longest first. Before these, on
+     * any day, come the rules that stopped, since their work stands still.
+     */
     public synchronized List<RuleAsk> asks()
     {
         Instant now = clock.instant();
         List<AgentRule> rules = saved();
-        if (askedLately(rules, now)) {
-            return ImmutableList.of();
-        }
-        return count(rules).all().flatMap(rule -> next(rule.rule()).map(step -> new RuleAsk(AgentRuleView.of(rule, now), step, rule.inRow())).stream())
+        List<CountedRule> counted = count(rules).all().collect(toImmutableList());
+        Stream<RuleAsk> stopped = counted.stream().filter(rule -> !rule.unused().isEmpty())
+                .map(rule -> new RuleAsk(AgentRuleView.of(rule, now), RuleAsk.Step.KEEP, rule.unused()));
+        Stream<RuleAsk> further = counted.stream().flatMap(rule -> next(rule.rule()).map(step -> new RuleAsk(AgentRuleView.of(rule, now), step, rule.inRow())).stream())
                 .filter(ask -> ask.rule().inRow() >= ask.rule().needed())
-                .sorted(Comparator.comparing(ask -> RuleCount.reached(ask.cases(), ask.rule().needed()))).collect(toImmutableList());
+                .sorted(Comparator.comparing(ask -> RuleCount.reached(ask.cases(), ask.rule().needed())));
+        return (askedLately(rules, now) ? stopped : Stream.concat(stopped, further)).collect(toImmutableList());
     }
 
     /** What a yes to the next question about the rule would do; empty where there is nothing more to hand over. */
@@ -164,7 +168,7 @@ public class AgentRuleService
         };
     }
 
-    /** The user has the rule do its job from now on, or also push what it prepares, as the version they looked at says it. */
+    /** The user has the rule do its job from now on, also push what it prepares, or go on after it stopped, as the version they looked at says it. */
     public synchronized List<AgentRuleView> turnOn(String id, RuleAsk.Step step, long expectedVersion)
     {
         return replace(id, rule -> {
@@ -175,6 +179,10 @@ public class AgentRuleService
                 case PUSH -> {
                     checkArgument(definition.action() == RuleDefinition.Action.FIX, "This rule prepares nothing to push");
                     yield AgentRule.Mode.AUTO;
+                }
+                case KEEP -> {
+                    checkArgument(rule.mode() != AgentRule.Mode.OBSERVE, "This rule is off");
+                    yield rule.mode();
                 }
             }, clock.instant());
         });
@@ -192,10 +200,11 @@ public class AgentRuleService
         return replace(id, rule -> rule.declined(clock.instant()));
     }
 
-    /** The current authorization, checked immediately before an action accepts the rule's scope. */
+    /** The current authorization, checked immediately before an action accepts the rule's scope. One that stopped has none. */
     public synchronized Optional<RuleAuthorization> authorization(String id, long expectedVersion)
     {
         return saved().stream().filter(rule -> rule.id().equals(id) && rule.version() == expectedVersion && rule.mode() == AgentRule.Mode.AUTO && !rule.removed())
+                .filter(rule -> RuleCount.unused(rule, runs.findByRule(id)).isEmpty())
                 .map(rule -> new RuleAuthorization(rule.id(), RuleText.parse(rule.text()).name(), rule.version())).findFirst();
     }
 

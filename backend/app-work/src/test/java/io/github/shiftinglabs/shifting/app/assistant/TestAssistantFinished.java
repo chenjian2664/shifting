@@ -134,8 +134,8 @@ class TestAssistantFinished
                 tuple("Rename the retry setting", "owner/repo", "Answered “Rebase onto the fix”. You asked to push once the tests pass.", "Decide for me", true, true),
                 tuple("Rename the retry setting", "owner/repo", "Allowed the push. You asked to push once the tests pass.", "Decide for me", true, false),
                 tuple("Importer crashes on empty files", "owner/repo#9", "Started a task. It waits for you to check it.", "Start on issues assigned to you", false, false),
-                tuple("Cache block reads", "owner/repo#4021", "Merged it.", "Merge approved pull requests", false, false),
-                tuple("Drop the old cache", "owner/repo#4020", "Merged it.", "Merge approved pull requests", false, false));
+                tuple("Cache block reads", "owner/repo#4021", "Merged for you, as you asked from now on.", "Merge approved pull requests", false, false),
+                tuple("Drop the old cache", "owner/repo#4020", "Merged for you, as you asked from now on.", "Merge approved pull requests", false, false));
         assertThat(did.get(1)).satisfies(push -> {
             assertThat(push.id()).isEqualTo("approval-push");
             assertThat(push.steps()).containsExactly(new Step(hoursAgo(3), "Allowed the push"));

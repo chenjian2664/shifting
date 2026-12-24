@@ -66,6 +66,7 @@ import io.github.shiftinglabs.shifting.app.service.epic.EpicNextWork;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRule;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.InMemoryRuleRunStore;
+import io.github.shiftinglabs.shifting.app.service.rules.RuleAsk;
 import io.github.shiftinglabs.shifting.app.service.rules.RuleDefinition;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -246,6 +247,20 @@ class TestAppNoticeService
         assertThat(service.alerts()).singleElement().satisfies(notice -> {
             assertThat(notice.taskId()).isEqualTo("rule:rule-1");
             assertThat(notice.message()).isEqualTo("You pushed its last 10 fixes as they were. Push them without asking from now on?");
+        });
+        String asked = service.alerts().getFirst().id();
+
+        // Then the user does not push the next two, so it stopped. That comes before what it could do more, and is another question.
+        for (int i = 11; i <= 12; i++) {
+            ruleRuns.save(RuleRun.suggested("rule-1", "pr:" + i + ":chore:failing:0", "acme/warehouse#" + i, "Change " + i, NOW.minusMillis(20 - i)).started("fix:task:" + i)
+                    .decide(RuleRun.Verdict.DISAGREED));
+        }
+        when(models.developmentReady()).thenReturn(true);
+        assertThat(service.alerts()).hasSize(2).first().satisfies(notice -> {
+            assertThat(notice.taskId()).isEqualTo("rule:rule-1");
+            assertThat(notice.id()).isNotEqualTo(asked);
+            assertThat(notice.message()).isEqualTo("You did not use the last 2 things it prepared, so it stopped. Go on with it?");
+            assertThat(notice.ruleAsk()).hasValueSatisfying(ask -> assertThat(ask.step()).isEqualTo(RuleAsk.Step.KEEP));
         });
     }
 

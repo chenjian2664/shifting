@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalScope;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
@@ -38,6 +39,7 @@ import static io.github.shiftinglabs.shifting.app.service.rules.TestRuleText.NET
 import static io.github.shiftinglabs.shifting.app.service.rules.TestRuleText.STORAGE_REVIEW;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
+import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.PENDING;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -421,6 +423,61 @@ class TestAgentRuleService
         assertThat(kept.removed()).isFalse();
         prepared(HAND_OFF_CHORES, (int) Duration.ofDays(3).toSeconds(), 10, AGREED);
         assertThat(service(LATER.plus(Duration.ofDays(5))).asks()).isEmpty();
+    }
+
+    @Test
+    void stopsARuleOnceTheUserDidNotUseTwoInARowUntilTheySayItGoesOn()
+    {
+        // The rules began two days before what follows.
+        service(SAVED).list();
+        AgentRuleService rules = service(SAVED.plusSeconds(1));
+        AgentRuleView on = view(rules.turnOn(HAND_OFF_CHORES, RuleAsk.Step.TURN_ON, 0), HAND_OFF_CHORES);
+        // One they changed first they did use, one that waits says nothing yet, and what they do by hand is no word about its work.
+        prepared(HAND_OFF_CHORES, 10, 1, DISAGREED);
+        prepared(HAND_OFF_CHORES, 11, 1, EDITED);
+        prepared(HAND_OFF_CHORES, 12, 1, DISAGREED);
+        prepared(HAND_OFF_CHORES, 13, 1, PENDING);
+        byHand(HAND_OFF_CHORES, 40, 2, DISAGREED);
+        assertThat(view(rules.list(), HAND_OFF_CHORES).on()).isTrue();
+        assertThat(rules.asks()).isEmpty();
+
+        // It asks at once, also on a day on which the user decided about a rule.
+        prepared(HAND_OFF_CHORES, 14, 1, DISAGREED);
+        assertThat(rules.asks()).singleElement().satisfies(ask -> {
+            assertThat(ask.step()).isEqualTo(RuleAsk.Step.KEEP);
+            assertThat(ask.cases()).extracting(RuleRun::subject).containsExactly("acme/warehouse#14", "acme/warehouse#12");
+            assertThat(ask.rule().stopped()).isTrue();
+            assertThat(ask.rule().on()).isFalse();
+            assertThat(ask.rule().mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        });
+
+        AgentRuleService later = service(LATER);
+        assertThatThrownBy(() -> later.turnOn(ANSWER_REVIEWERS, RuleAsk.Step.KEEP, 0)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("is off");
+        AgentRuleView kept = view(later.turnOn(HAND_OFF_CHORES, RuleAsk.Step.KEEP, on.version()), HAND_OFF_CHORES);
+        assertThat(kept.on()).isTrue();
+        assertThat(kept.mode()).isEqualTo(AgentRule.Mode.SUGGEST);
+        assertThat(later.asks()).isEmpty();
+    }
+
+    @Test
+    void aRuleThatPushesFixesMayNotWhileItIsStopped()
+    {
+        service(SAVED).list();
+        AgentRuleService rules = service(SAVED.plusSeconds(1));
+        AgentRuleView pushes = view(rules.turnOn(HAND_OFF_CHORES, RuleAsk.Step.PUSH, 0), HAND_OFF_CHORES);
+        RuleAuthorization leave = rules.authorization(HAND_OFF_CHORES, pushes.version()).orElseThrow();
+        for (int second = 10; second < 12; second++) {
+            assertThat(rules.authorization(HAND_OFF_CHORES, pushes.version())).isPresent();
+            // Its tests failed, so it came to the user after all.
+            runs.save(RuleRun.automatic(leave, "pr:" + second + ":rule:1:chore:failing:0", "acme/warehouse#" + second, "Change " + second, SAVED.plusSeconds(second))
+                    .started("fix:task:" + second).finished(RuleRun.Outcome.STARTED).decide(DISAGREED));
+        }
+        assertThat(rules.authorization(HAND_OFF_CHORES, pushes.version())).isEmpty();
+        assertThat(view(rules.list(), HAND_OFF_CHORES).acts()).isFalse();
+
+        AgentRuleView kept = view(service(LATER).turnOn(HAND_OFF_CHORES, RuleAsk.Step.KEEP, pushes.version()), HAND_OFF_CHORES);
+        assertThat(kept.acts()).isTrue();
+        assertThat(service(LATER).authorization(HAND_OFF_CHORES, kept.version())).isPresent();
     }
 
     @Test

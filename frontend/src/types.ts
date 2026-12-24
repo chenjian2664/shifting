@@ -2034,6 +2034,8 @@ export type AgentRuleDto = {
   found: boolean;
   /** Shifting can do its job, so it can be turned on. */
   able: boolean;
+  /** It is on but does nothing until the user says whether it goes on, since they did not use the last things it prepared. */
+  stopped: boolean;
   /** How often in a row the user did its job by hand since. */
   inRow: number;
   /** How often in a row it takes before Shifting asks. */
@@ -2064,7 +2066,7 @@ export type AgentRuleRunDto = {
 };
 
 /** What a yes to a question about a rule does: Shifting does its job from now on, or also pushes the fixes it prepares. */
-export type AgentRuleStep = 'TURN_ON' | 'PUSH';
+export type AgentRuleStep = 'TURN_ON' | 'PUSH' | 'KEEP';
 /** What Shifting asks about a rule, with the times it asks on, newest first. */
 export type AgentRuleAskDto = { rule: AgentRuleDto; step: AgentRuleStep; cases: AgentRuleRunDto[] };
 

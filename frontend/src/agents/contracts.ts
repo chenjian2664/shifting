@@ -674,7 +674,7 @@ const RULE_ACTIONS = ['REVIEW', 'TASK', 'REBASE', 'BACKPORT', 'ALLOW', 'MERGE', 
 const RULE_AGREEMENTS = ['REVIEWED', 'STARTED_TASK', 'UPDATED_BRANCH', 'OPENED_BACKPORT', 'ALLOWED', 'MERGED', 'ASKED_FOR_CHANGES', 'RERAN_CHECKS', 'SENT_ANSWERS'] as const;
 const RULE_MODES = ['OBSERVE', 'SUGGEST', 'AUTO'] as const;
 const RULE_VERDICTS = ['PENDING', 'AGREED', 'EDITED', 'DISAGREED'] as const;
-const RULE_STEPS = ['TURN_ON', 'PUSH'] as const;
+const RULE_STEPS = ['TURN_ON', 'PUSH', 'KEEP'] as const;
 
 export function parseAgentRuleDefinition(value: unknown, path = 'agentRule'): AgentRuleDefinitionDto {
   const source = object(value, path);
@@ -712,6 +712,7 @@ function parseAgentRule(value: unknown, path: string): AgentRuleDto {
     starter: flag(source.starter, `${path}.starter`),
     found: flag(source.found, `${path}.found`),
     able: flag(source.able, `${path}.able`),
+    stopped: flag(source.stopped, `${path}.stopped`),
     inRow: count(source.inRow, `${path}.inRow`),
     needed: count(source.needed, `${path}.needed`),
     lately: count(source.lately, `${path}.lately`),

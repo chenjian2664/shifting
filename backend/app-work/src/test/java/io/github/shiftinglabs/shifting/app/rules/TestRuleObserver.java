@@ -52,6 +52,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssuePage;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.RuleRun;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDiff;
@@ -621,7 +622,7 @@ class TestRuleObserver
         assertThat(prepared.suggestion()).isTrue();
         assertThat(prepared.authorization()).isEmpty();
         assertThat(prepared.key()).isEqualTo("pr:11:chore:failing:" + head.getEpochSecond());
-        runs.save(prepared.started("fix:task-1:1"));
+        runs.save(prepared.started("fix:" + TaskId.random() + ":1"));
 
         // The same failure is not mended a second time because the user handed the push over too; that of a later push is.
         rules.turnOn(id, RuleAsk.Step.PUSH, rules.list().getFirst().version());
@@ -904,6 +905,64 @@ class TestRuleObserver
         tick(Duration.ofDays(3));
         assertThat(rules.record(id)).filteredOn(run -> run.key().equals("pr:33:requested:0")).singleElement().extracting(RuleRun::verdict).isEqualTo(DISAGREED);
         verify(work, never()).start(any(), any());
+    }
+
+    @Test
+    void aSecondFixTheUserDidNotUseStopsItsRuleBeforeItStartsAnother()
+    {
+        String id = on("""
+                when: chore-waiting
+                does: fix
+                agrees-when: updated-branch
+                """);
+        when(work.starting(any())).thenReturn(true);
+        when(work.judge(any())).thenAnswer(call -> call.getArgument(0));
+        RuleRun first = RuleRun.suggested(id, "pr:31:chore:failing:0", "acme/warehouse#31", "Change 31", SAVED.plusSeconds(60)).started("fix:" + TaskId.random() + ":1");
+        RuleRun second = RuleRun.suggested(id, "pr:32:chore:failing:0", "acme/warehouse#32", "Change 32", SAVED.plusSeconds(61)).started("fix:" + TaskId.random() + ":2");
+        runs.save(first.decide(DISAGREED));
+        runs.save(second);
+        when(work.judge(second)).thenReturn(second.decide(DISAGREED));
+        failingSince(SAVED.plusSeconds(90));
+        candidates(own(11, "viewer", PullRequestDetail.CiStatus.FAILING, true, null, SAVED));
+
+        tick(Duration.ofMinutes(2));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).containsExactlyInAnyOrder(first.decide(DISAGREED), second.decide(DISAGREED));
+        verify(work, never()).start(any(), any());
+
+        // What came up in the meantime is not lost once they have it go on.
+        rules.turnOn(id, RuleAsk.Step.KEEP, rules.list().getFirst().version());
+        tick(Duration.ofMinutes(1));
+        verify(work, times(1)).start(any(), argThat(run -> run.subject().equals("acme/warehouse#11")));
+    }
+
+    @Test
+    void whatWaitsForAClickWaitsHoweverLongTheUserTakes()
+    {
+        String id = on("""
+                when: chore-waiting
+                does: fix
+                agrees-when: updated-branch
+                """);
+        rules.turnOn(id, RuleAsk.Step.PUSH, rules.list().getFirst().version());
+        RuleAuthorization leave = rules.authorization(id, rules.list().getFirst().version()).orElseThrow();
+        RuleRun waits = RuleRun.suggested(id, "pr:31:chore:failing:0", "acme/warehouse#31", "Change 31", SAVED.plusSeconds(60)).started("fix:" + TaskId.random() + ":1");
+        // One it was to push itself comes to the user when its tests fail, and one its task took over with a message never does.
+        RuleRun failed = RuleRun.automatic(leave, "pr:32:rule:2:chore:failing:0", "acme/warehouse#32", "Change 32", SAVED.plusSeconds(60))
+                .started("fix:" + TaskId.random() + ":2").finished(RuleRun.Outcome.STARTED);
+        RuleRun handedOver = RuleRun.automatic(leave, "pr:33:rule:2:chore:failing:0", "acme/warehouse#33", "Change 33", SAVED.plusSeconds(60))
+                .started("fix:" + TaskId.random()).finished(RuleRun.Outcome.STARTED);
+        ImmutableList.of(waits, failed, handedOver).forEach(runs::save);
+        when(work.judge(any())).thenAnswer(call -> call.getArgument(0));
+        candidates();
+
+        tick(Duration.ofDays(20));
+        assertThat(rules.record(id)).containsExactlyInAnyOrder(waits, failed, handedOver);
+
+        when(work.judge(waits)).thenReturn(waits.decide(AGREED));
+        when(work.judge(failed)).thenReturn(failed.decide(DISAGREED));
+        tick(Duration.ofMinutes(1));
+        assertThat(rules.record(id)).containsExactlyInAnyOrder(waits.decide(AGREED), failed.decide(DISAGREED), handedOver);
     }
 
     @Test

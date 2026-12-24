@@ -199,6 +199,8 @@ class TestReviewAnswersEndToEnd
     private E2eGitRepository repository;
     private PullRequestRef pr;
     private Instant written;
+    // The comment on the second file, which a reviewer who comes back to it writes anew.
+    private long newest;
     private boolean conflicts;
     // What the host was sent, by the comment that opens each thread.
     private final Map<Long, String> replies = new ConcurrentHashMap<>();
@@ -218,13 +220,16 @@ class TestReviewAnswersEndToEnd
             @Autowired WorkspacePaths paths)
     {
         agent.reset();
+        // A rule starts only so often in a day, and the tests share its record.
+        clock.advance(Duration.ofDays(1));
         // The saved sign-in, which nothing checks with the host.
         doAnswer(call -> hosting.storedRead(call.getArgument(0))).when(hosting).captureRead(anyString());
         doReturn(Optional.of("author")).when(hosting).viewerLogin(anyString());
         doReturn(new AgentModelSetting(AgentModelType.DEVELOPMENT, false, ScriptedAgent.LANE.value(), "Scripted", "scripted", "Scripted", Optional.empty()))
                 .when(models).agentModel(any(), any());
         doNothing().when(models).validateSelection(anyString(), anyString(), any(), any());
-        doReturn(ImmutableSet.of(RENAME, WHY)).when(reads).reviewCommentsByPushers(anyString(), anyInt());
+        newest = WHY;
+        doAnswer(_ -> ImmutableSet.of(RENAME, newest)).when(reads).reviewCommentsByPushers(anyString(), anyInt());
         doNothing().when(reads).warmDetail(any(PullRequestRead.class), any());
         doAnswer(call -> replies.put(call.getArgument(2), call.getArgument(3))).when(reads).replyToReviewComment(anyString(), anyInt(), anyLong(), anyString());
         doAnswer(call -> resolved.put(call.getArgument(2), call.getArgument(3))).when(reads).setReviewThreadResolved(anyString(), anyInt(), anyLong(), anyBoolean());
@@ -392,6 +397,44 @@ class TestReviewAnswersEndToEnd
         });
     }
 
+    @Test
+    void twoRoundsOfAnswersTheUserDoesNotSendStopTheRuleUntilTheyHaveItGoOn()
+            throws Exception
+    {
+        for (int round = 1; round <= 2; round++) {
+            agent.enqueueReported(pr, _ -> {}, report(new ReviewThreadReply(RENAME, "it is ours", false), new ReviewThreadReply(newest, "it is read at startup", false)));
+            prepared();
+            mvc.perform(post("/agent/tasks/{task}/answers/keep", task().orElseThrow().id()).param("workspaceId", fixture.workspaceId())
+                    .header(AgentController.SESSION_HEADER, SESSION)).andExpect(status().is2xxSuccessful());
+            int declined = round;
+            await(() -> {
+                observer.check();
+                return runs(RULE).stream().filter(run -> run.verdict() == RuleRun.Verdict.DISAGREED).count() == declined;
+            });
+            newest++;
+            written = clock.instant();
+            save(repository.initialHeadSha());
+        }
+
+        JsonNode question = ImmutableList.copyOf(listed()).stream().filter(notice -> notice.get("id").asText().startsWith("rule:" + RULE + ":")).collect(onlyElement());
+        assertThat(question.at("/ruleAsk/step").asText()).isEqualTo("KEEP");
+        assertThat(question.at("/ruleAsk/rule/stopped").asBoolean()).isTrue();
+        assertThat(question.at("/ruleAsk/cases")).hasSize(2);
+        // The reviewer came back once more, and nothing starts.
+        clock.advance(Duration.ofMinutes(6));
+        for (int look = 0; look < 10; look++) {
+            observer.check();
+            Thread.sleep(50);
+        }
+        assertThat(runs(RULE)).hasSize(2);
+        assertThat(replies).isEmpty();
+
+        agent.enqueueReported(pr, _ -> {}, report(new ReviewThreadReply(RENAME, "it is ours", false), new ReviewThreadReply(newest, "it is read at startup", false)));
+        rules.turnOn(RULE, RuleAsk.Step.valueOf(question.at("/ruleAsk/step").asText()), question.at("/ruleAsk/rule/version").asLong());
+        prepared();
+        assertThat(runs(RULE)).hasSize(3);
+    }
+
     /** Lets the reviewer fall quiet, and the minutes pass until the agent's answers are the user's to send. */
     private void prepared()
     {
@@ -416,7 +459,13 @@ class TestReviewAnswersEndToEnd
 
     private boolean judged(String rule, RuleRun.Verdict verdict)
     {
-        return rules.record(rule).stream().anyMatch(run -> run.subject().equals(pr.repoFullName() + "#" + pr.number()) && run.verdict() == verdict);
+        return runs(rule).stream().anyMatch(run -> run.verdict() == verdict);
+    }
+
+    /** What the rule recorded about this test's pull request. */
+    private List<RuleRun> runs(String rule)
+    {
+        return rules.record(rule).stream().filter(run -> run.subject().equals(pr.repoFullName() + "#" + pr.number())).toList();
     }
 
     private static void await(BooleanSupplier done)
@@ -454,10 +503,15 @@ class TestReviewAnswersEndToEnd
     private List<JsonNode> notices()
             throws Exception
     {
-        JsonNode listed = json.readTree(mvc.perform(get("/agent/notices").header(AgentController.SESSION_HEADER, SESSION)).andExpect(status().isOk())
-                .andReturn().getResponse().getContentAsByteArray());
         String id = task().orElseThrow().id().toString();
-        return ImmutableList.copyOf(listed).stream().filter(notice -> notice.get("taskId").asText().equals(id)).toList();
+        return ImmutableList.copyOf(listed()).stream().filter(notice -> notice.get("taskId").asText().equals(id)).toList();
+    }
+
+    private JsonNode listed()
+            throws Exception
+    {
+        return json.readTree(mvc.perform(get("/agent/notices").header(AgentController.SESSION_HEADER, SESSION)).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray());
     }
 
     private static DevelopmentResultReport report(ReviewThreadReply... answers)
@@ -486,7 +540,7 @@ class TestReviewAnswersEndToEnd
                         !conflicts, conflicts ? "dirty" : "clean", 1, 1, 1, 0, ImmutableList.of(), head, E2eGitRepository.HEAD_REF,
                         E2eGitRepository.BASE_REF),
                 ImmutableList.of(),
-                ImmutableList.of(comment(RENAME, "target.txt", "+target", "Say whose target it is."), comment(WHY, "last.txt", "+last", "Why does this file exist?")),
+                ImmutableList.of(comment(RENAME, "target.txt", "+target", "Say whose target it is."), comment(newest, "last.txt", "+last", "Why does this file exist?")),
                 ImmutableList.of(), ImmutableList.of(), false);
         // Read by the workspace's own account, so no read asks the host again.
         details.setCredentialScope(fixture.prId(), reads.prepareRead(fixture.workspaceId(), pr.repoFullName(), pr.number()).scope());

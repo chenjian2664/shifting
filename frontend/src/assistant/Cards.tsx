@@ -499,12 +499,12 @@ const HELD: Record<string, (label: string) => [string, string]> = {
   fix: () => ['Requesting fixes', 'Fix requested'], 're-review': () => ['Starting re-review', 'Re-review started'], 'fix-ci': () => ['Asking to fix CI', 'Fixing CI'],
   push: () => ['Asking to push', 'Asked to push'], close: () => ['Asking to close', 'Asked to close'], retry: () => ['Retrying', 'Retried'],
   'stop-telling': () => ['Turning this off', 'You will only be told when it needs you'], send: () => ['Sending your words', 'Sent your words'], 'move-up': () => ['Turning it on', 'Turned on'], keep: label => [`${label}…`, label], dismiss: () => ['Dismissing', 'Dismissed'],
-  'turn-on': () => ['Turning it on', 'Turned on'], 'not-now': () => ['Leaving it as it is', 'Nothing changed'],
+  'turn-on': () => ['Turning it on', 'Turned on'], 'turn-off': () => ['Turning it off', 'Turned off'], 'not-now': () => ['Leaving it as it is', 'Nothing changed'],
 };
 
 export const heldWords = (action: CardAction): HoldWords => {
   const [pending, done] = HELD[action.id]?.(action.label) ?? [`${action.label}…`, action.label];
-  return { pending, done, icon: action.id === 'dismiss' ? EyeOff : action.icon ?? Check, tone: ['dismiss', 'keep', 'not-now'].includes(action.id) ? 'muted' : 'success' };
+  return { pending, done, icon: action.id === 'dismiss' ? EyeOff : action.icon ?? Check, tone: ['dismiss', 'keep', 'not-now', 'turn-off'].includes(action.id) ? 'muted' : 'success' };
 };
 
 export const DISMISS_WORDS: HoldWords = { pending: 'Dismissing', done: 'Dismissed', icon: EyeOff, tone: 'muted' };
@@ -1211,10 +1211,15 @@ export function RuleAsk({ notice, onClear, children }: Pick<NoticeCardProps, 'no
   const words = ask === null ? null : ruleWords(ask);
   if (ask === null || words === null) return null;
   const { rule: { id, version, needed }, step } = ask;
-  const yes: CardAction = lookFirst(ask.rule)
+  const { answers } = words;
+  const yes: CardAction = answers === undefined && lookFirst(ask.rule)
     ? { id: 'activate', label: 'Look at it in Settings', icon: ArrowUpRight, run: async () => { window.location.hash = `${settingsRoute('rules')}?on=${encodeURIComponent(id)}`; } }
-    : { id: 'turn-on', label: 'Yes, from now on', icon: Check, run: async () => { await window.bridge.turnOnAgentRule(id, step, version); onClear(); return words.yes; } };
-  const no: CardAction = { id: 'not-now', label: 'Not now', run: async () => {
+    : { id: 'turn-on', label: answers?.keep ?? 'Yes, from now on', icon: answers === undefined ? Check : undefined, run: async () => { await window.bridge.turnOnAgentRule(id, step, version); onClear(); return words.yes; } };
+  const no: CardAction = answers !== undefined ? { id: 'turn-off', label: answers.stop, run: async () => {
+    const watching = (await window.bridge.watchAgentRule(id)).find(rule => rule.id === id);
+    onClear();
+    return `“${notice.title}” is off.${watching === undefined ? '' : ` It asks again after ${watching.needed} in a row`}`;
+  } } : { id: 'not-now', label: 'Not now', run: async () => {
     const rules = await window.bridge.notNowAgentRule(id);
     onClear();
     if (step === 'PUSH') return 'Nothing changed. You still push each fix yourself';

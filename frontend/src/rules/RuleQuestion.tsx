@@ -31,7 +31,7 @@ export default function RuleQuestion({ ask: { rule, cases }, words, children }: 
   return (
     <section className="rule-ask" aria-label="A question about a rule">
       <p className="rule-ask__question"><CircleQuestionMark size={16} aria-hidden="true" />{words.question}</p>
-      <MoveUp now={words.now} yes="From now on" then={words.then} />
+      {words.change !== undefined && <MoveUp now={words.change.now} yes="From now on" then={words.change.then} />}
       {cases.length > 0 && <button type="button" className="rule-ask__did" aria-expanded={seen} onClick={() => setSeen(!seen)}>{words.did}<Chevron size={14} aria-hidden="true" /></button>}
       {seen && <ul className="rule-ask__cases" aria-label="The times it asks on">
         {cases.slice(0, all ? undefined : SHOWN).map(each => <li key={`${each.subject} ${each.occurredAt}`}>

@@ -22,13 +22,15 @@ import java.util.List;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
-/** How often in a row the user did by hand what a rule would do, or used what it prepared as it was, which is what Shifting asks on. */
+/** How often in a row the user did by hand what a rule would do, used what it prepared as it was, or did not use it, which is what Shifting asks on. */
 final class RuleCount
 {
     private static final int NEEDED = 5;
     // Reviews are asked for often and mostly left alone, so a short row of them says little about the next one. Neither does a short row of
     // work the user looked at, about what they would not look at any more.
     private static final int NEEDED_LONG = 10;
+    // One the user left aside says little. After a second in a row nothing more is prepared that they may not want.
+    private static final int STOPS_AFTER = 2;
 
     private RuleCount() {}
 
@@ -46,6 +48,18 @@ final class RuleCount
     {
         List<RuleRun> settled = ImmutableList.copyOf(record).reverse().stream().takeWhile(run -> run.verdict() != RuleRun.Verdict.PENDING).collect(toImmutableList());
         return ImmutableList.copyOf(settled).reverse().stream().takeWhile(run -> run.verdict() == RuleRun.Verdict.AGREED).collect(toImmutableList());
+    }
+
+    /**
+     * What stopped the rule: the last things it prepared since the user decided about it, newest first, when they used none of them. Empty
+     * for one that goes on. What still waits for them says nothing yet, and what they changed first they did use.
+     */
+    static List<RuleRun> unused(AgentRule rule, List<RuleRun> record)
+    {
+        List<RuleRun> last = record.stream().filter(run -> run.suggestion() && run.verdict() != RuleRun.Verdict.PENDING && rule.counts(run.occurredAt()))
+                .limit(STOPS_AFTER).collect(toImmutableList());
+        return rule.mode() != AgentRule.Mode.OBSERVE && !rule.removed() && last.size() == STOPS_AFTER
+                && last.stream().allMatch(run -> run.verdict() == RuleRun.Verdict.DISAGREED) ? last : ImmutableList.of();
     }
 
     /** When a row became long enough to ask on. */

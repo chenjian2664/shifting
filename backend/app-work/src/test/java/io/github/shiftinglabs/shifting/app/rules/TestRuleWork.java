@@ -713,6 +713,10 @@ class TestRuleWork
         assertThat(work.resultTask(started)).isEmpty();
         verifyNoInteractions(turnService);
 
+        // Deleted with its task, there is nothing left to judge.
+        assertThat(work.judge(started)).isEqualTo(started.skip("Its task was deleted"));
+        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(tasks.find(taskId)).thenReturn(Optional.of(task));
         assertThat(work.judge(started)).isEqualTo(started);
         when(answers.outcome(taskId, AT.getEpochSecond())).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())),
                 Optional.of(new ReviewAnswers.Outcome(true, true, Optional.empty())), Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))),
@@ -767,7 +771,6 @@ class TestRuleWork
         RuleRun started = commented.started("answers:" + taskId + ":501").because("3 comments by kenji-mori");
         assertThat(runs.findByRule("rule-1")).containsExactly(started);
 
-        assertThat(work.judge(started)).isEqualTo(started);
         when(answers.outcome(taskId, 501)).thenReturn(Optional.of(new ReviewAnswers.Outcome(true, false, Optional.empty())),
                 Optional.of(new ReviewAnswers.Outcome(true, true, Optional.empty())), Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You did not send it"))),
                 Optional.of(new ReviewAnswers.Outcome(false, false, Optional.of("You pushed your own change"))));
@@ -938,7 +941,7 @@ class TestRuleWork
 
     private static AgentRuleView view(String id, String text)
     {
-        return new AgentRuleView(id, text, AgentRule.Mode.SUGGEST, false, false, AT, AT, RuleText.parse(text), false, false, false, true, 0, 5, 0, 0);
+        return new AgentRuleView(id, text, AgentRule.Mode.SUGGEST, false, false, AT, AT, RuleText.parse(text), false, false, false, true, false, 0, 5, 0, 0);
     }
 
     private static PullRequest pullRequest()

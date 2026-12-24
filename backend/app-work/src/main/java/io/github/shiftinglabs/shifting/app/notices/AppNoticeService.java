@@ -248,10 +248,13 @@ public class AppNoticeService
             resultNotice(automatic.containsKey(notice.taskId()) ? automaticResult(result, automatic.get(notice.taskId())) : result).ifPresent(alerts::add);
         }
         automaticResults().forEach(alerts::add);
+        // Home shows the first of these. What Shifting can do from the first day comes after a rule that stopped, and before any other question.
+        List<RuleAsk> asks = rules.asks();
+        asks.stream().filter(ask -> ask.step() == RuleAsk.Step.KEEP).map(AppNoticeService::question).forEach(alerts::add);
         Optional.of(rules.starters()).filter(starters -> !starters.isEmpty() && models.developmentReady())
                 .map(starters -> starters.size() > 1 ? offer(starters) : question(new RuleAsk(starters.getFirst(), RuleAsk.Step.TURN_ON, ImmutableList.of())))
                 .ifPresent(alerts::add);
-        rules.asks().stream().map(AppNoticeService::question).forEach(alerts::add);
+        asks.stream().filter(ask -> ask.step() != RuleAsk.Step.KEEP).map(AppNoticeService::question).forEach(alerts::add);
         for (AssistantDecisions.Offer offer : decisions.getObject().offers()) {
             alerts.add(new AppNotice(DECIDE_NOTICE + offer.kind() + ":" + offer.next() + ":" + offer.since().toEpochMilli(), AppNotice.Kind.QUESTION,
                     DECIDE_NOTICE + offer.kind() + ":" + offer.next(), RULES, Optional.empty(), Optional.empty(), decisionLabel(offer.kind()), Optional.empty(),
@@ -275,10 +278,14 @@ public class AppNoticeService
     {
         AgentRuleView rule = ask.rule();
         int times = ask.cases().size();
-        return aboutRules(rule.id(), rule.since(), rule.rule().name() + (rule.found() ? " in " + rule.rule().repositories().getFirst() : ""), switch (ask.step()) {
+        Instant newest = ask.cases().stream().findFirst().map(RuleRun::occurredAt).orElse(rule.since());
+        String title = rule.rule().name() + (rule.found() ? " in " + rule.rule().repositories().getFirst() : "");
+        // Going on and pushing by itself can both be asked since the same decision, so what stopped the rule tells them apart.
+        return aboutRules(rule.id(), ask.step() == RuleAsk.Step.KEEP ? newest : rule.since(), title, switch (ask.step()) {
             case TURN_ON -> times == 0 ? "Do this for you from now on?" : "You did this yourself " + times + " times in a row. Do it for you from now on?";
             case PUSH -> "You pushed its last " + times + " fixes as they were. Push them without asking from now on?";
-        }, ask.cases().stream().findFirst().map(RuleRun::occurredAt).orElse(rule.since())).asking(ask);
+            case KEEP -> "You did not use the last " + times + " things it prepared, so it stopped. Go on with it?";
+        }, newest).asking(ask);
     }
 
     /** Several rules to start with, asked about at once. */

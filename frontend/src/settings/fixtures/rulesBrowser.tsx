@@ -104,9 +104,10 @@ function installBridge(initial: AgentRuleDto[]) {
     updateAgentRule: async (id, text) => changeRule(id, rule => ({ ...rule, text, rule: { ...rule.rule, name: read(text).name }, mode: 'OBSERVE', version: rule.version + 1 })),
     turnOnAgentRule: async (id, step, version) => changeRule(id, rule => {
       assert(rule.version === version, 'Turning a rule on names the version the user looked at');
+      if (step === 'KEEP') return { ...rule, stopped: false, since: new Date().toISOString(), version: version + 1 };
       return { ...rule, mode: step === 'TURN_ON' && ['REVIEW', 'ANSWER', 'FIX'].includes(rule.rule.action) ? 'SUGGEST' : 'AUTO', removed: false, since: new Date().toISOString(), version: version + 1 };
     }),
-    watchAgentRule: async id => changeRule(id, rule => ({ ...rule, mode: 'OBSERVE', removed: false, saidNo: false, inRow: 0, version: rule.version + 1 })),
+    watchAgentRule: async id => changeRule(id, rule => ({ ...rule, mode: 'OBSERVE', removed: false, saidNo: false, stopped: false, inRow: 0, version: rule.version + 1 })),
     removeAgentRule: async id => changeRule(id, rule => ({ ...rule, removed: true, version: rule.version + 1 })),
     restoreAgentRule: async id => changeRule(id, rule => ({ ...rule, removed: false, version: rule.version + 1 })),
     getAgentRuleRuns: async id => id === 'rule-1' ? RUNS : id === 'rule-3' ? SUGGESTIONS : id === 'rule-4' ? [{ ...SUGGESTIONS[0],
@@ -221,7 +222,7 @@ export async function showPreview(opened = false): Promise<void> {
   const today = new Date().toISOString();
   document.body.replaceChildren();
   const view = fixture([
-    at(BUILT_IN.answer, { mode: 'SUGGEST', lately: 7 }), at(BUILT_IN.fix, { mode: 'SUGGEST', lately: 4 }), at(BUILT_IN.rerun, { mode: 'AUTO', lately: 2 }), at(BUILT_IN.merge, { mode: 'AUTO', since: today }),
+    at(BUILT_IN.answer, { mode: 'SUGGEST', lately: 7 }), at(BUILT_IN.fix, { mode: 'SUGGEST', lately: 4, stopped: opened }), at(BUILT_IN.rerun, { mode: 'AUTO', lately: 2 }), at(BUILT_IN.merge, { mode: 'AUTO', since: today }),
     at(foundIn(BUILT_IN.check, 'harbor/lakehouse'), { mode: 'AUTO', lately: 3 }), at(foundIn(BUILT_IN.review, 'harbor/mirror'), { inRow: 7 }),
     at(foundIn(BUILT_IN.issues, 'harbor/lakehouse', { name: 'Start on issues labelled bug', labels: ['bug'] }), { inRow: 3 }),
     at(BUILT_IN.review, { inRow: 1 }), at(BUILT_IN.check, { inRow: 2 }), at(BUILT_IN.issues, { removed: true, saidNo: true }),
@@ -292,6 +293,17 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     assert(view.rows('On')[0].includes('7 this week') && view.rows('On')[1].includes('Since Nov 3'), `Its row counts the week, or says since when it is on: ${view.rows('On').join(' | ')}`);
     assert(view.rows('On')[1].includes('tests it and pushes it.'), `A rule that pushes its fixes says so: ${view.rows('On')[1]}`);
   }, [{ ...BUILT_IN.answer, mode: 'SUGGEST', lately: 7 }, { ...BUILT_IN.fix, mode: 'AUTO' }]);
+
+  await check('says that a rule stopped and why, and has it go on or turns it off', async view => {
+    assert(view.rows('On')[0].includes('It stopped. You didn’t push its last fixes.') && view.isOn('Fix failing checks and conflicts') === true, `It stays where it was turned on: ${view.rows('On').join(' | ')}`);
+    await view.click('Keep making them');
+    assert(!backend.rules[0].stopped && backend.rules[0].mode === 'SUGGEST' && view.rows('On')[0].includes('You push it with one click.') && view.rows('On')[0].includes('Since today'),
+      `It goes on as it was: ${view.rows('On').join(' | ')}`);
+    await view.turn('Answer your reviewers');
+    assert(view.on()[0] === 'Fix failing checks and conflicts' && view.watching().join() === 'Answer your reviewers' && !view.rows('Watching')[0].includes('It stopped'),
+      `Turned off, it only watches: ${view.rows('Watching').join(' | ')}`);
+    assert(view.rows('On')[1].includes('Only in harbor/mirror · It stopped. You didn’t use its last reviews.Found in your work'), `One for a place still says which: ${view.rows('On')[1]}`);
+  }, [{ ...BUILT_IN.fix, mode: 'SUGGEST', stopped: true }, { ...BUILT_IN.answer, mode: 'SUGGEST', stopped: true }, { ...foundIn(BUILT_IN.review, 'harbor/mirror'), mode: 'SUGGEST', stopped: true }]);
 
   await check('lists what it watches by how near each is to its question, and the rest on demand', async view => {
     assert(view.watching().join('|') === 'Prepare reviews|Merge approved pull requests|Review PRs that need me', `The nearest come first: ${view.watching().join('|')}`);

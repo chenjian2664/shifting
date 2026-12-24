@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.app.answers.AnswersView;
 import io.github.shiftinglabs.shifting.app.answers.ReviewAnswers;
 import io.github.shiftinglabs.shifting.app.event.EventReader;
 import io.github.shiftinglabs.shifting.app.notices.ToldTasks;
+import io.github.shiftinglabs.shifting.app.rules.RuleWork;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleService;
 import io.github.shiftinglabs.shifting.app.service.rules.AgentRuleView;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -82,7 +83,6 @@ public class AssistantFinished
     private static final String FIX = "fix:";
     private static final String CHECK = "check:";
     private static final String RERUN = "rerun:";
-    private static final String ANSWERS = "answers:";
     private static final Map<DelegatedPick.Kind, String> ALLOW = ImmutableMap.of(
             DelegatedPick.Kind.PUSH, "the push",
             DelegatedPick.Kind.PR_DESCRIPTION, "the PR description edit",
@@ -271,7 +271,7 @@ public class AssistantFinished
     {
         Map<String, AgentRuleView> known = rules.kept().stream().collect(toImmutableMap(AgentRuleView::id, rule -> rule));
         List<RuleRun> runs = rules.recentRuns().stream().filter(run -> !run.occurredAt().isBefore(since) && did(run).isPresent())
-                .filter(run -> held(run).filter(work -> unfinished.contains(work.task().toString()) && answers.outcome(work.task(), work.id()).isEmpty()).isEmpty())
+                .filter(run -> RuleWork.held(run).filter(work -> unfinished.contains(work.task().toString()) && answers.outcome(work.task(), work.id()).isEmpty()).isEmpty())
                 .collect(toImmutableList());
         Map<String, AssistantRow> about = rows.titles(runs.stream().map(AssistantFinished::ref).filter(ref -> AgendaRefs.kind(ref) != AgendaRefs.Kind.TASK).toList());
         return runs.stream().map(run -> {
@@ -289,26 +289,17 @@ public class AssistantFinished
         });
     }
 
-    /** Answers to reviewers or a fix that a task holds for the user, by what tells how it came out. */
-    private record Held(TaskId task, long id) {}
-
-    private static Optional<Held> held(RuleRun run)
-    {
-        return run.work().filter(work -> work.startsWith(ANSWERS) || work.startsWith(FIX)).map(work -> work.split(":")).filter(parts -> parts.length == 3)
-                .map(parts -> new Held(TaskId.valueOf(parts[1]), Long.parseLong(parts[2])));
-    }
-
     /** What came of a fix whose push the user handed to the rule too. */
     private String pushed(RuleRun run)
     {
-        return held(run).map(work -> answers.outcome(work.task(), work.id()).map(outcome -> outcome.sent() ? " It pushed the fix." : " " + outcome.reason().orElseThrow() + ".")
-                .orElse(" It waits for you to check it.")).orElse("");
+        return RuleWork.held(run).map(work -> answers.outcome(work.task(), work.id())
+                .map(outcome -> outcome.sent() ? " It pushed the fix." : " " + outcome.reason().orElseThrow() + ".").orElse(" It waits for you to check it.")).orElse("");
     }
 
     /** The task a run sent its work back to. */
     private static Optional<TaskId> handedTo(RuleRun run)
     {
-        return held(run).isPresent() ? Optional.empty()
+        return RuleWork.held(run).isPresent() ? Optional.empty()
                 : run.work().filter(work -> work.startsWith(FIX) || work.startsWith(CHECK)).map(work -> TaskId.valueOf(work.substring(work.indexOf(':') + 1)));
     }
 
@@ -382,7 +373,7 @@ public class AssistantFinished
             case STARTED -> Optional.of(review ? "Started a review" : "Started the work");
             case RESULT_READY -> Optional.of(review ? "Reviewed it" : "Finished the work");
             case QUEUED -> Optional.of("Queued it to merge");
-            case MERGED -> Optional.of("Merged it");
+            case MERGED -> Optional.of("Merged for you, as you asked from now on");
             case FAILED, STARTING, WAITING, CANCELLED, UNKNOWN -> Optional.empty();
         });
     }
