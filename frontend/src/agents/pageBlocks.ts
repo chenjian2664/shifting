@@ -188,6 +188,13 @@ export function addToDraft(draft: string, added: string): string {
   return joinPages([now.words, more.words].filter(part => part !== '').join('\n\n'), [...kept, ...more.pages]);
 }
 
+/** What `addToDraft` put behind a message that came back; null once the message itself has been changed. */
+export function behindMessage(draft: string, message: string): string | null {
+  const now = splitPages(draft), sent = splitPages(message);
+  const rest = joinPages(now.words.slice(sent.words.length).replace(/^\n\n/, ''), now.pages.slice(sent.pages.length));
+  return addToDraft(message, rest) === draft ? rest : null;
+}
+
 /**
  * A sent message back in its box: the user's words in the field, what pages attached as their chips, and anything else that stood beside
  * the words as one chip more, so none of it turns into the user's words.

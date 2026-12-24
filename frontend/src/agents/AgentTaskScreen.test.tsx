@@ -1049,7 +1049,7 @@ describe('agent task detail', () => {
     const running = body({ task: vision, turn: turn('RUNNING'), connection: 'open' });
     expect(running).toMatch(/<button[^>]*class="agt-compose__chip is-stop"[^>]*aria-label="Stop this turn"/);
     expect(running).not.toMatch(/class="agt-compose__chip is-stop"[^>]*disabled/);
-    expect(body({ task: vision, turn: turn('ACCEPTED'), connection: 'open', sending: true })).toMatch(/<button[^>]*class="agt-compose__chip is-stop"[^>]*disabled/);
+    expect(body({ task: vision, turn: turn('ACCEPTED'), connection: 'open', sending: true, starting: true })).toMatch(/<button[^>]*class="agt-compose__chip is-stop"[^>]*disabled/);
     expect(running).not.toContain('aria-label="Send message"');
     expect(running).toContain('class="work-live');
     // The last-resort server stop lives on the recovery card, not beside a running turn.
@@ -1698,15 +1698,35 @@ describe('agent task detail', () => {
   });
 
   it('allows text paste while an image loads and keeps submission disabled until it finishes', () => {
-    const state: TaskBodyState = {
+    const loadingImage = body({
       ...initialAgentTaskState(), task: task('t-1', 'OPEN', 'x'), connection: 'open', capabilities: CAPABILITIES, composer: 'Screenshot details', sending: true,
-    };
-    const render = (attaching: boolean) => renderBody(state, { attaching });
-    const loadingImage = render(true);
+    });
     expect(loadingImage).not.toMatch(/<textarea[^>]*disabled/);
     expect(loadingImage).toMatch(/aria-label="Send message"[^>]*disabled/);
     expect(loadingImage).toMatch(/aria-label="Add files or photos"[^>]*disabled/);
-    expect(render(false)).toMatch(/<textarea[^>]*disabled/);
+  });
+
+  it('offers Stop while a steer or a queued message is on its way, but not while a turn starts', () => {
+    const stop = (starting: boolean) => body({ task: task('t-1', 'OPEN', 'x'), connection: 'open', turn: turn('RUNNING'), sending: true, starting });
+    expect(stop(false)).not.toMatch(/aria-label="Stop this turn"[^>]*disabled/);
+    expect(stop(true)).toMatch(/aria-label="Stop this turn"[^>]*disabled/);
+  });
+
+  it('shows a steer after what the turn has done, and a message to run next in the queue, before either has its answer', () => {
+    const start = events.slice(0, 2).filter(event => event.type === 'user_message' || event.type === 'lifecycle');
+    const state = { task: task('t-1', 'OPEN', 'x'), connection: 'open' as const, events: start, turn: turn('RUNNING'), sending: true };
+    const pending = { text: 'Use the smaller limit', attachments: [], after: 2 };
+    const steered = body({ ...state, pendingMessage: { ...pending, delivery: 'STEER' } });
+    expect(steered.indexOf('Use the smaller limit')).toBeGreaterThan(steered.indexOf('agt-turn__head'));
+    expect(steered.indexOf('Use the smaller limit')).toBeLessThan(steered.indexOf('class="agt-live"'));
+    expect(steered).toContain('<span>Sending…</span>');
+    expect(steered).not.toContain('agt-queue');
+    expect(body({ ...state, pendingMessage: { ...pending, delivery: 'STEER', unconfirmed: true } })).toContain('<span>Checking acceptance…</span>');
+
+    const queued = body({ ...state, pendingMessage: { ...pending, delivery: 'QUEUE' } });
+    expect(queued).toMatch(/class="agt-queue__row is-sending">[^]*Use the smaller limit[^]*Sending…<\/span><\/div>/);
+    expect(queued).not.toContain('agt-user__bubble">Use the smaller limit');
+    expect(queued).not.toContain('aria-label="Remove from queue"');
   });
 
   it('takes files for any model, says when it reads no pictures, and shows drafts and previews', () => {

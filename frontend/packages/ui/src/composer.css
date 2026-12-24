@@ -93,6 +93,9 @@
 .agt-compose__chip:enabled:is(:hover, [aria-expanded="true"]):not([aria-pressed="true"]) { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .agt-compose__chip[aria-pressed="true"] { background-image: linear-gradient(var(--selection-fill) 0 0); color: var(--foreground); }
 .agt-compose__chip:disabled { opacity: 0.5; cursor: default; }
+/* A press on a button that is off for the moment goes to what is under it, or it would take the caret out of the words. */
+.agt-compose[aria-busy='true'] button:disabled,
+.agt-compose .is-stop:disabled { pointer-events: none; }
 /* In a narrow column the quieter buttons keep only their icons, so the row stays one line. */
 @container thin (max-width: 600px) { .agt-compose__word:not(.is-last) { display: none; } }
 @container thin (max-width: 460px) { .agt-compose__word { display: none; } }

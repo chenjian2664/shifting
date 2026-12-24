@@ -250,7 +250,7 @@ export async function sendProgress(renameWhileSending = false): Promise<string> 
       title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       // The pull request names the page; its task's name is in the relation chip.
       await until(() => host.querySelector('.task-bar__title')?.textContent === 'Renamed during send', 'Rename must finish while Send waits');
-      assert(input.disabled && !answered, 'Rename must not unlock or replace the pending send');
+      assert(button('Send message', host).disabled && !answered, 'Rename must not unlock or replace the pending send');
     }
 
     task = { ...task, version: task.version + 1, mutationClaim: { kind: 'TURN', ownerId: next.id, acquiredAt: AT } };
@@ -264,7 +264,7 @@ export async function sendProgress(renameWhileSending = false): Promise<string> 
     assert([...host.querySelectorAll('.agt-user__bubble')].filter(bubble => bubble.textContent === 'Check send progress').length === 1,
       'The durable input must replace its local placeholder without duplicating the message');
     release();
-    await until(() => !input.disabled, 'The composer must recover after the start response is accepted');
+    await until(() => host.querySelector('.agt-compose')?.getAttribute('aria-busy') === 'false', 'The composer must recover after the start response is accepted');
     assert(starts === 1, 'Painting initial progress must not resubmit the request');
     return 'The message and first logs appear before the start response, with immediate history loading and no duplicate message';
   }
@@ -378,7 +378,7 @@ export async function sendFailures(): Promise<{ name: string; error?: string }[]
           await settle();
           await until(() => send()?.disabled === false, 'The uncertain request must be safely retryable');
           send()?.click();
-          await until(() => keys.length === 2 && !input.disabled, 'The retry must settle');
+          await until(() => keys.length === 2 && host.querySelector('.agt-compose')?.getAttribute('aria-busy') === 'false', 'The retry must settle');
           assert(keys[0] === keys[1] && accepted.size === 1, 'A lost response must not create another accepted turn on retry');
           notify({ subscriptionId: 'send-failure', taskId: TASK_ID, kind: 'changed', sequence: 3, turnId: next.id });
           await until(() => host.querySelector('[data-history-anchor="pending-message"]') === null, 'The durable message must replace uncertain local progress');
@@ -387,7 +387,7 @@ export async function sendFailures(): Promise<{ name: string; error?: string }[]
         }
       }
       else {
-        await until(() => !input.disabled, 'Successful startup must finish before the provider error is streamed');
+        await until(() => host.querySelector('.agt-compose')?.getAttribute('aria-busy') === 'false', 'Successful startup must finish before the provider error is streamed');
         events = [...events, { ...base(4, next.id), type: 'error', payload: { code: 'RATE_LIMIT', message: 'Provider rate limit 429', retryable: true } }];
         notify({ subscriptionId: 'send-failure', taskId: TASK_ID, kind: 'changed', sequence: 4, turnId: next.id });
         await until(() => host.querySelector('.agt-error')?.textContent?.includes('Provider rate limit 429') === true,

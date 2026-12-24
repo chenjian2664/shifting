@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, settle, until } from '../../fixtures/harness';
+import { assert, changeInput, element, settle, until } from '../../fixtures/harness';
 import { CI_RUN } from '../../agents/fixtures/ciAutofix';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
 import type { AgentApprovalDecision, AgentApprovalDto, AgentHistoryPageDto, AgentPendingApprovalDto, AgentTurnDto, CherryPickExecution, CiAutofixRunDto } from '../../types';
@@ -144,6 +144,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       allow()?.click();
       await settle();
       assert(calls.decisions.length === 1 && calls.decisions[0][0] === APPROVAL.approvalId && calls.decisions[0][1] === 'ALLOW', 'The card sends the chosen decision');
+    }, execution('CI_FIX', false), active),
+    await scenario('A message leaves the box at the click and comes back above the next one when it is refused', async host => {
+      const box = () => element<HTMLTextAreaElement>('[aria-label="Message the agent"]', host);
+      let refuse = (_why: Error): void => { throw new Error('Nothing was sent'); };
+      window.bridge.sendCherryPickMessage = () => new Promise((_resolve, reject) => { refuse = reject; });
+      changeInput(box(), 'Keep the old name');
+      await settle();
+      box().focus();
+      host.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.click();
+      await settle();
+      assert(box().value === '' && !box().disabled && document.activeElement === box(), 'The keyboard stays in the empty box');
+      assert(host.textContent?.includes('1 message waits for the agent’s next step') === true, 'The message waits with the others from the click on');
+      changeInput(box(), 'And add a test');
+      await settle();
+      refuse(new Error('The agent has finished'));
+      await until(() => box().value === 'Keep the old name\n\nAnd add a test', `A refused message comes back above the next one: ${box().value}`);
+      assert(host.textContent?.includes('message waits') === false && host.textContent?.includes('The agent has finished') === true, 'It no longer waits, and its reason shows');
     }, execution('CI_FIX', false), active),
     await scenario('Squash waits for the user and binds to the reviewed head', async (host, calls) => {
       await until(() => button(host, 'Approve squash') !== undefined, `Approve squash must be offered: ${host.textContent}`);

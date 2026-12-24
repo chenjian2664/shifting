@@ -20,7 +20,8 @@ import AgentTasksView from '../AgentTasksView';
 import { prepareAgentInput, prepareNewTaskInput } from '../preparedInput';
 import { linksBlock, noteBlock, uploadLine } from '../pageBlocks';
 import { createPreviewBridge, PREVIEW_CATALOG } from './previewBridge';
-import type { AgentAttachmentDto, CreateAgentTaskRequest, StartAgentTurnRequest } from '../../types';
+import type { AgentAttachmentDto, Bridge, CreateAgentTaskRequest, StartAgentTurnRequest } from '../../types';
+import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import '../../css/base.css';
 
 const PICTURE = 'Picture of “release.yml · Run #42” from https://ci.example.com/runs/42, attached as release-yml-run-42.png';
@@ -286,6 +287,31 @@ async function comesBack(): Promise<string> {
   finally { dispose(); }
 }
 
+/** Another repository's box takes over the words and what they are about. */
+async function movesAlong(): Promise<string> {
+  const bridge = createPreviewBridge('workspace-1'), hash = window.location.hash;
+  window.bridge = { listWorkspaces: async () => ['repo', 'other'].map((monitoredRepo, index) => workspaceFixture({ id: `workspace-${index + 1}`, monitoredOwner: 'owner', monitoredRepo })) } as unknown as Bridge;
+  const { host, root, dispose } = createFixtureRoot();
+  host.style.cssText = 'height:760px;width:900px';
+  const show = (workspaceId: string, about?: About) => flushSync(() => root.render(<AgentTasksView key={workspaceId} workspaceId={workspaceId} repository="owner/repo" bridge={bridge}
+    onOpenTask={() => {}} onOpenReview={() => {}} mcpAbout={about} />));
+  const box = () => element<HTMLTextAreaElement>('[aria-label="Describe a task"]', host), about = () => host.querySelector('.agt-compose .ctx-chips')?.textContent ?? '';
+  try {
+    show('workspace-1', { kind: 'mail', name: 'Upload limits', detail: 'from dana-park', words: 'About the email “Upload limits”: ' });
+    await until(() => about().includes('Upload limits'), 'The box says what it is about');
+    element<HTMLButtonElement>('.agt-repo-button', host).click();
+    await until(() => host.querySelectorAll('[role="option"]').length === 2, 'The repositories show');
+    [...host.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(each => each.textContent?.includes('owner/other'))?.click();
+    await until(() => about() === '', 'It leaves this box');
+    show('workspace-2');
+    await until(() => about().includes('Upload limits'), `And stands in the other one, also without a word: ${about()}`);
+    changeInput(box(), 'Answer it');
+    await settle();
+    return 'a new task takes along what it is about';
+  }
+  finally { dispose(); window.location.hash = hash; }
+}
+
 export async function run(): Promise<string> {
-  return [await taskComposer(), await noPictures(), await newTask(), await ownFiles(), await comesBack()].join('; ');
+  return [await taskComposer(), await noPictures(), await newTask(), await ownFiles(), await comesBack(), await movesAlong()].join('; ');
 }

@@ -23,6 +23,7 @@ import TaskPaneDivider from '../agents/TaskPaneDivider';
 import TaskHeader from '../agents/TaskHeader';
 import { executionTitle } from '../agents/taskList';
 import { agentTaskReducer, historyBefore, initialAgentTaskState, startAgentConversationSession, unloadedTurnIds, type AgentTaskAction, type AgentTaskState } from '../agents/model';
+import { addToDraft } from '../agents/pageBlocks';
 import { projectTranscript, withApprovalAuthority, type TranscriptTurn } from '../agents/transcript';
 import { mergePull } from '../assistant/pullActions';
 import { PullRequestChip } from '../pulls/PullRequestChip';
@@ -112,6 +113,8 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   const [activityChoice, setActivityChoice] = useState<Record<string, boolean>>({});
   const [turnChoice, setTurnChoice] = useState<Record<string, boolean>>({});
   const [draft, setDraft] = useState('');
+  /** A message is on its way. The agent reads it between steps, so it waits with the others from the click on. */
+  const [sending, setSending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('stages');
@@ -138,10 +141,15 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
     const text = draft.trim();
     if (text === '') return;
     scroll.followSend();
+    setDraft('');
+    setSending(true);
     void act(async () => {
-      const next = await window.bridge.sendCherryPickMessage(execution.executionId, text);
-      setDraft('');
-      return next;
+      try { return await window.bridge.sendCherryPickMessage(execution.executionId, text); }
+      catch (failure) {
+        setDraft(current => addToDraft(text, current));
+        throw failure;
+      }
+      finally { setSending(false); }
     });
   };
   const approveSquash = (): void => { void act(() => window.bridge.approveCherryPickSquash(execution.executionId, execution.currentTargetSha)); };
@@ -164,6 +172,7 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
   const paused = lifecycle.hold?.reason === 'USER';
   const latestSettings = Object.values(durableTurns).findLast(turn => turn.taskId === execution.agentTaskId)?.settings ?? null;
   const cards = milestoneCards(execution, rounds);
+  const waiting = lifecycle.notes.length + (sending ? 1 : 0);
   const lastTurnId = turns.at(-1)?.turnId ?? null;
   const cardsByTurn = placeCards(turns, cards.timed);
 
@@ -190,8 +199,8 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
                 onApprove={card.kind === 'approve' ? approveSquash : undefined}
                 onReview={card.kind === 'approve' ? () => { setTab('commits'); setCommitView('split'); } : undefined} busy={busy} />)}
             </>}>
-            {lifecycle.notes.length > 0 && <div className="agt-barrier" role="status">
-              {lifecycle.notes.length === 1 ? '1 message waits' : `${lifecycle.notes.length} messages wait`} for the agent’s next step
+            {waiting > 0 && <div className="agt-barrier" role="status">
+              {waiting === 1 ? '1 message waits' : `${waiting} messages wait`} for the agent’s next step
             </div>}
             {(paused || pullNumber !== null) && <div className="agt-auto-row">
               {paused && <span className="cpt-paused">Paused — the agent finishes its current step, then waits. Auto-rebase is held too.</span>}
@@ -200,7 +209,7 @@ function CherryPickTask({ execution, onChange, error, onBack, headerAction, onOp
                 onClick={() => onOpenPullRequest?.(pullNumber)} />}
             </div>}
             {!finished && <ConversationComposer value={draft} onChange={setDraft} onSend={send} onStop={() => {}} onSteer={() => {}} onQueue={() => {}}
-              running={false} sending={busy} disabled={busy} sendEnabled={!busy && draft.trim() !== ''} steerEnabled={false} queueEnabled={false}
+              running={false} sending={busy} disabled={false} sendEnabled={!busy && draft.trim() !== ''} steerEnabled={false} queueEnabled={false}
               models={models} model={latestSettings?.model ?? null} effort={latestSettings?.effort ?? null}
               connection="open" placeholder="Message the agent — it reads messages between steps" />}
           </AgentConversation>

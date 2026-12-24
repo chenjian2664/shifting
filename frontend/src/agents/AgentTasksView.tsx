@@ -17,7 +17,7 @@ import { Button, Loading } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from './availability';
 import { TaskShortcuts } from './TaskShortcuts';
 import { usePickedDraft } from './usePickedDraft';
-import { endNextTask, keepNewTaskInput, nextTaskIn, prepareNewTaskInput, usePreparedNewTaskInput, type NewTaskInput } from './preparedInput';
+import { endNextTask, keepNewTaskInput, nextTaskIn, prepareAgentInput, prepareNewTaskInput, usePreparedNewTaskInput, type NewTaskInput } from './preparedInput';
 import PageChips from './PageChips';
 import { addToDraft, givenBlock, joinPages, savedPath, splitPages, startWords, type PageBlock } from './pageBlocks';
 import { useTaskSuggestions } from './useTaskSuggestions';
@@ -610,6 +610,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       setTrouble(null);
       changeEarly(NO_EARLY_INPUT);
       if (!activeRef.current) return;
+      // The box of the start page has the keyboard, and the task's own takes it over.
+      prepareAgentInput(task.id, '');
       if (onOpenCreatedTask !== undefined) onOpenCreatedTask(task);
       else onOpenTask(task.id);
     };
@@ -1011,11 +1013,14 @@ export function TaskComposer({
     onPick: picks.pick,
   });
   const question = onAskArtifacts === undefined ? null : artifactsQuestion(words);
+  // What is written while a question is on its way stays in the box.
+  const written = useRef(words);
+  written.current = words;
   const submit = (): void => {
     if (question === null) onCreate();
     else if (question !== '' && !asking && onAskArtifacts !== undefined) {
       setAsking(true);
-      onAskArtifacts(question).then(() => onDraftChange(''), () => {}).finally(() => setAsking(false));
+      onAskArtifacts(question).then(() => onDraftChange(written.current.startsWith(words) ? written.current.slice(words.length).trimStart() : ''), () => {}).finally(() => setAsking(false));
     }
   };
   if (!availability.any && !busy) return <AgentSetupNotice workspaceId={workspaceId} />;
@@ -1089,8 +1094,9 @@ export function TaskComposer({
         under={<>
           {repository !== undefined && <RepositoryPicker selected={repository} disabled={busy || images.length > 0 || pages.some(page => !('text' in page))} onSelect={choice => {
             if (choice === null || choice.name === repository) return;
-            if (draft.trim() !== '') prepareNewTaskInput(choice.id, { text: draft, images: [], pageIds: [] });
+            if (draft.trim() !== '' || about !== null) prepareNewTaskInput(choice.id, { text: draft, images: [], pageIds: [], about });
             onReferenceChange?.(null);
+            onAboutChange?.(null);
             onDraftChange('');
             window.location.hash = workspaceRoute(choice.id, 'tasks');
           }} />}

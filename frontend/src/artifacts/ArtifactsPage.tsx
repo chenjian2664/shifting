@@ -14,10 +14,13 @@
 import { Button, Spinner } from '@shifting/ui/slate';
 import { ArrowLeft, BookOpen, Clock, FileText, Files, MessagesSquare, TriangleAlert } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useFocusBreakSurface } from '../focus/background';
 import { AgentConversation, ConversationComposer, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
-import type { PendingMessage } from '../agents/model';
+import { messageArrived, type PendingMessage } from '../agents/model';
+import { addToDraft } from '../agents/pageBlocks';
+import { prepareAgentInput, usePreparedAgentInput } from '../agents/preparedInput';
 import type { AgentHistoryPageDto } from '../types';
 import { projectTranscript, withApprovalAuthority } from '../agents/transcript';
 import { stopwatch } from '@shifting/ui/displayText';
@@ -129,6 +132,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  usePreparedAgentInput(artifactId, text => setDraft(current => addToDraft(current, text)));
   const [pending, setPending] = useState<PendingMessage | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => window.bridge.onArtifactReading(target => {
@@ -137,6 +141,9 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const [activityChoice, setActivityChoice] = useState<Record<string, boolean>>({});
   const [turnChoice, setTurnChoice] = useState<Record<string, boolean>>({});
   const live = useLive();
+  // One that was just started takes the keyboard over from the box it was written in.
+  const box = useRef<HTMLTextAreaElement>(null), fresh = useRef(initial !== null);
+  useEffect(() => { if (fresh.current) box.current?.focus(); fresh.current = false; }, []);
   // A question that times out while the conversation shows needs no alert.
   useNoticeSource(artifactId);
   const held = useRef<AgentHistoryPageDto | null>(null);
@@ -202,9 +209,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const now = useNow(working);
 
   // The sent message shows at once, until its own event arrives.
-  useEffect(() => {
-    if (pending !== null && events.some(event => event.type === 'user_message' && event.sequence > pending.after)) setPending(null);
-  }, [events, pending]);
+  if (pending !== null && messageArrived(pending, events)) setPending(null);
 
   const before = held.current?.beforeCursor ?? null;
   const after = held.current?.afterCursor ?? null;
@@ -244,18 +249,19 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
       throw failure;
     });
   };
-  const send = (text: string) => {
-    scroll.followSend();
-    setPending({ text, attachments: [], after: held.current?.latestSequence ?? 0 });
-    return act(window.bridge.sendArtifact(workspaceId, artifactId, text)).catch(failure => {
-      setPending(null);
-      throw failure;
-    });
-  };
   const submit = () => {
     const text = draft.trim();
     if (text === '' || working || pending !== null) return;
-    send(text).then(() => setDraft(current => current.trim() === text ? '' : current), () => {});
+    scroll.followSend();
+    setPending({ text, attachments: [], after: held.current?.latestSequence ?? 0, delivery: 'TURN' });
+    setDraft('');
+    act(window.bridge.sendArtifact(workspaceId, artifactId, text)).catch(() => {
+      setPending(null);
+      // A page that has gone meanwhile hands them to the next one.
+      // At once: a letter typed before they are drawn would take their place.
+      if (live.current) flushSync(() => setDraft(current => addToDraft(text, current)));
+      else prepareAgentInput(artifactId, text);
+    });
   };
   const answer = (offerId: string, accept: boolean) => { act(window.bridge.answerArtifactOffer(workspaceId, artifactId, offerId, accept)).catch(() => {}); };
   const decide: ApprovalDecider = (approvalId, decision, answers) => {
@@ -301,7 +307,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
         onDecide={decide} turnFooter={marks}
         transcriptFooter={<>{marks(null)}{loadError !== null && <Notice text={loadError} />}</>}>
         {notice !== null && <div className="artifacts-notice"><Notice text={notice} /></div>}
-        <ConversationComposer value={draft} onChange={setDraft} onSend={submit} onStop={stop} onSteer={() => {}} onQueue={() => {}}
+        <ConversationComposer composerRef={box} value={draft} onChange={setDraft} onSend={submit} onStop={stop} onSteer={() => {}} onQueue={() => {}}
           running={working} sending={pending !== null} disabled={false} sendEnabled={draft.trim() !== '' && !working && pending === null}
           steerEnabled={false} queueEnabled={false} models={[]} model={null} connection="open" placeholder="Reply, or ask for a change…"
           stopLabel="Stop" stopTitle="Stops the answer; what it said or saved stays" stopping={stopping} turnControls={false} />

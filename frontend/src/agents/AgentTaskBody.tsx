@@ -26,7 +26,7 @@ import StarButton from '../starred/StarButton';
 import { PendingReviewComments, type PendingReviewCommentChange } from '../pulls/ReviewDrafts';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import { isDeepSeekKeyLane, providerAvailable } from '../settings/model';
-import type { AgentPendingApprovalDto, AgentProviderStatus, DevelopmentAutomationDto, InlineReviewCommentDto, ModelOptionDto, PullRequestDto, RelatedPullRequestDto } from '../types';
+import type { AgentPendingApprovalDto, AgentProviderStatus, AgentTaskDefaultsDto, DevelopmentAutomationDto, InlineReviewCommentDto, ModelOptionDto, PullRequestDto, RelatedPullRequestDto } from '../types';
 import {
   AgentConversation,
   ConversationComposer,
@@ -35,7 +35,8 @@ import {
   serviceTierName,
   useConversationHistory,
   type ApprovalDecider,
-  type AttachmentPreview
+  type AttachmentPreview,
+  type ConversationQueuedInput
 } from './AgentConversation';
 import { AutomationControl, AutomationPill } from './AutomationControl';
 import { PlanButton, type PlanState } from './PlanButton';
@@ -221,7 +222,6 @@ export function AgentTaskBody({
   onToggleTurn = () => {},
   onAttach,
   onPasteImages,
-  attaching = false,
   onRemoveAttachment = () => {},
   onTogglePanel = () => {},
   onLeave = act => act(),
@@ -319,7 +319,6 @@ export function AgentTaskBody({
   onToggleTurn?: (id: string, open: boolean) => void;
   onAttach?: () => void;
   onPasteImages?: () => void;
-  attaching?: boolean;
   onRemoveAttachment?: (attachmentId: string) => void;
   onTogglePanel?: () => void;
   onCodeUnsavedChange?: (changes: IdeUnsavedChanges) => void;
@@ -377,7 +376,7 @@ export function AgentTaskBody({
   const scroll = useConversationHistory(state.events, state.turn?.endedAt, {
     before, after, loading: historyLoading, onLoad: onLoadHistory, onFollow: onFollowHistory,
   });
-  const { following, changeFollowing, followSend, loadHistory } = scroll;
+  const { following, followSend, loadHistory } = scroll;
   useNoticeSource(state.task?.id ?? null);
   const pendingIds = useMemo(() => new Set(pendingApprovals?.map((approval) => approval.approvalId) ?? []), [pendingApprovals]);
   const atLatest = after === null && (following || (state.events.at(-1)?.sequence ?? 0) >= state.lastSequence);
@@ -397,7 +396,7 @@ export function AgentTaskBody({
   // has no ordinal and no synopsis, and the panel then draws no header rather than a useless one.
   const discussionTurns = useMemo(() => discussionTurnSummaries(turns), [turns]);
   const onSend = (): void => { followSend(); send(); };
-  const onSteer = (): void => { changeFollowing(true); steer(); };
+  const onSteer = (): void => { followSend(); steer(); };
   const supportsNestedAgents = state.capabilities?.nestedAgentActivity === true;
   const activeAgentTurnId = !hasHistoryPages ? undefined : state.turn?.state === 'RUNNING' ? state.turn.id : null;
   const agents = useMemo(() => supportsNestedAgents ? projectAgents(state.events, activeAgentTurnId, after === null) : [],
@@ -508,6 +507,18 @@ export function AgentTaskBody({
   const imagesAccepted = nextImagesAccepted || (status === 'running' && state.capabilities?.steering === true && activeImagesAccepted);
   const attachTitle = imagesAccepted ? 'Add files or photos (⌘U), or paste a picture with ⌘V'
     : `Add files (⌘U); ${status === 'running' ? 'neither the current nor the next model' : `${modelName(models, state.task?.defaults.model ?? null)} doesn’t`} read${status === 'running' ? 's' : ''} pictures`;
+  const runsWith = ({ model, effort, serviceTier }: Pick<AgentTaskDefaultsDto, 'model' | 'effort' | 'serviceTier'>): string =>
+    `${modelName(models, model)}${effort === null ? '' : ` ${effort}`}${serviceTier == null ? '' : ` · ${serviceTierName(models, model, serviceTier)}`}`;
+  const joining = state.pendingMessage?.delivery === 'QUEUE' ? state.pendingMessage : null;
+  // What waits behind the turn, and last the message on its way there.
+  const queue: ConversationQueuedInput[] = [...state.queue.map(input => ({
+    ...input,
+    preview: localReview?.threads.flatMap(thread => thread.messages).find(message => message.queuedInputId === input.id)?.body ?? input.preview,
+    attachmentCount: input.settings.attachments.length,
+    steerBlockedReason: input.settings.attachments.length > 0 && !activeImagesAccepted ? 'The running turn’s model does not accept images' : undefined,
+    modelLabel: runsWith(input.settings),
+  })), ...joining === null ? [] : [{ id: 'pending-message', state: 'SENDING', preview: joining.text, attachmentCount: joining.attachments.length,
+    modelLabel: state.task === null ? undefined : runsWith(state.task.defaults) }]];
   const hasDraftImages = state.attachments.length > 0;
   const steerImageBlocked = hasDraftImages && !activeImagesAccepted;
   const queueImageBlocked = hasDraftImages && !nextImagesAccepted;
@@ -641,15 +652,8 @@ export function AgentTaskBody({
       {!terminal && automationActive && currentCi == null && status !== 'recovery' && state.developmentProgress?.message
         && <div className="agt-barrier" role="status">{state.developmentProgress.message}</div>}
 
-      {!terminal && state.queue.length > 0 && (
-        <TaskQueue composer={composer}
-          queue={state.queue.map(input => ({
-            ...input,
-            preview: localReview?.threads.flatMap(thread => thread.messages).find(message => message.queuedInputId === input.id)?.body ?? input.preview,
-            attachmentCount: input.settings.attachments.length,
-            steerBlockedReason: input.settings.attachments.length > 0 && !activeImagesAccepted ? 'The running turn’s model does not accept images' : undefined,
-            modelLabel: `${modelName(models, input.settings.model)}${input.settings.effort === null ? '' : ` ${input.settings.effort}`}${input.settings.serviceTier == null ? '' : ` · ${serviceTierName(models, input.settings.model, input.settings.serviceTier)}`}`,
-          }))}
+      {!terminal && queue.length > 0 && (
+        <TaskQueue composer={composer} queue={queue}
           running={status === 'running'}
           idle={status === 'idle'}
           resumeBlocked={providerStartBlocked || automationActive || question !== null}
@@ -701,11 +705,11 @@ export function AgentTaskBody({
               placeholder={question !== null ? 'Waiting for your response…'
                 : status === 'idle' && automationActive && !routedToCi ? 'Draft your next message…' : undefined}
               value={text} onChange={onCompose} onSend={onSend} onStop={automationActive ? onStopServer : onCancel} onSteer={onSteer} onQueue={onQueue}
-              running={status === 'running'} sending={state.sending}
+              running={status === 'running'} sending={state.sending} starting={state.starting}
               stopLabel={automationActive ? 'Stop automation' : undefined}
               stopTitle={automationActive ? 'Stops automation and keeps this task open after its agents stop' : undefined}
               stopping={state.turn?.cancellationRequestedAt != null}
-              disabled={status === 'closing' || state.connection === 'connecting' || (state.sending && !attaching)}
+              disabled={status === 'closing' || state.connection === 'connecting'}
               sendEnabled={routedToCi ? ciUnavailable === null && ciPollingError === null && !ciSubmissionBlocked : canSend(state, text) && !submissionBlocked}
               steerEnabled={!routedToCi && canSteer(state, text) && !steerImageBlocked} queueEnabled={!routedToCi && canQueue(state, text) && !queueImageBlocked && !submissionBlocked}
               connection={state.connection} closing={status === 'closing'}

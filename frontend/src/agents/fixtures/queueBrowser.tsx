@@ -142,13 +142,14 @@ async function testEditing(): Promise<string> {
     assert(host.textContent?.includes('Message already starting') === true, 'Editing failures must be visible');
     up();
     await settle();
-    assert(input.disabled, 'The composer freezes while recall is pending');
     up();
     assert(Number(calls) === 2, 'Repeated input cannot claim another queued message');
+    input.focus();
+    changeInput(input, 'Written while it was on its way');
     release();
-    await until(() => !input.disabled && document.activeElement === input && input.selectionStart === message.length,
-      'Editing focuses the composer at the end');
-    assert(String(input.value) === message, 'Up Arrow restores the entire first message, including newlines');
+    const recalled = `${message}\n\nWritten while it was on its way`;
+    await until(() => document.activeElement === input && input.selectionStart === recalled.length, 'Editing focuses the composer at the end');
+    assert(String(input.value) === recalled, 'Up Arrow restores the entire first message, including newlines, above what was written meanwhile');
     assert(host.querySelectorAll('.agt-queue__row').length === 1, 'Only the first message is removed');
     assert(host.querySelector('[aria-label="Remove image queued.png"]') !== null, 'Queued images return to the composer');
     assert((await bridge.getAgentTask(event.taskId, 'workspace-1')).defaults.effort === 'medium', 'Queued model settings are restored');

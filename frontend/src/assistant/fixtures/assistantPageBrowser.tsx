@@ -159,6 +159,7 @@ async function startsANewConversation() {
     await until(() => /^#\/assistant\/[0-9a-f-]{36}$/.test(window.location.hash), `⌘N opens a new conversation: ${window.location.hash}`);
     await until(() => pageText().includes('Ask a question or describe a task.'), 'A new conversation starts empty');
     assert(element('.assistant-page__title').textContent === 'New conversation', 'It is called New conversation until its first words');
+    assert(!element('.assistant-page__foot .agt-send').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })), 'A press on Send leaves the caret in the words, in the large box too');
   }
   finally { view.dispose(); }
 }

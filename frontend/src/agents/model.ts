@@ -129,6 +129,8 @@ export interface AgentTaskState {
   attachments: AgentAttachmentDto[];
   /** True while a command is in flight, so the composer cannot send twice. */
   sending: boolean;
+  /** That command starts a turn, which reads as running from its message on, before it can be stopped cleanly. */
+  starting: boolean;
   /** The turn the newest applied events belong to, and whether its lifecycle has ended. */
   latestTurnId: string | null;
   latestTurnSettled: boolean;
@@ -142,12 +144,12 @@ export interface AgentTaskState {
   queue: AgentQueuedInputDto[];
   /** The immutable task lane's normalized feature shape. Unknown capabilities grant nothing. */
   capabilities: AgentCapabilitiesDto | null;
-  /** A sent message shown as local request progress until its durable event arrives; never a transcript event. */
+  /** A sent message shown as local request progress until its durable copy arrives; never a transcript event. */
   pendingMessage: PendingMessage | null;
 }
 
-/** What was sent, and the live sequence it was sent after: the next user message beyond it is its durable copy. */
-export type PendingMessage = { text: string; attachments: AgentAttachmentDto[]; after: number; unconfirmed?: boolean };
+/** What was sent, by which of the three buttons, and the live sequence it was sent after. */
+export type PendingMessage = { text: string; attachments: AgentAttachmentDto[]; after: number; delivery: 'TURN' | 'STEER' | 'QUEUE'; unconfirmed?: boolean };
 
 export type AgentTaskAction =
   | { type: 'task/loaded'; task: AgentTaskDto }
@@ -161,8 +163,8 @@ export type AgentTaskAction =
   | { type: 'attachments/added'; attachments: AgentAttachmentDto[] }
   | { type: 'attachments/removed'; attachmentId: string }
   | { type: 'attachments/cleared' }
-  | { type: 'composer/sending'; sending: boolean }
-  | { type: 'message/sent'; text: string; attachments?: AgentAttachmentDto[] }
+  | { type: 'composer/sending'; sending: boolean; starting?: boolean }
+  | { type: 'message/sent'; text: string; attachments?: AgentAttachmentDto[]; delivery?: PendingMessage['delivery'] }
   | { type: 'message/cleared' }
   | { type: 'message/unconfirmed' }
   | { type: 'notice/changed'; notice: string | null }
@@ -185,6 +187,7 @@ export function initialAgentTaskState(): AgentTaskState {
     connectionDetail: null,
     attachments: [],
     sending: false,
+    starting: false,
     latestTurnId: null,
     latestTurnSettled: true,
     lifecycleEpoch: 0,
@@ -227,9 +230,9 @@ export function agentTaskReducer(state: AgentTaskState, action: AgentTaskAction)
     case 'attachments/cleared':
       return { ...state, attachments: [] };
     case 'composer/sending':
-      return { ...state, sending: action.sending };
+      return { ...state, sending: action.sending, starting: action.starting ?? false };
     case 'message/sent':
-      return { ...state, pendingMessage: { text: action.text, attachments: action.attachments ?? [], after: state.lastSequence } };
+      return { ...state, pendingMessage: { text: action.text, attachments: action.attachments ?? [], after: state.lastSequence, delivery: action.delivery ?? 'TURN' } };
     case 'message/cleared':
       return { ...state, pendingMessage: null };
     case 'message/unconfirmed':
@@ -263,12 +266,23 @@ export function agentTaskReducer(state: AgentTaskState, action: AgentTaskAction)
   }
 }
 
-/** Sends wait for an idle task, so the first user message past the send point is the sent one. */
+/**
+ * Whether the log holds the sent message. Sends wait for an idle task, so the first user message past the send point is the sent one;
+ * during a turn other messages can come first. What waits in the queue has no event yet.
+ */
+export function messageArrived(pending: PendingMessage, events: AgentEventEnvelope[]): boolean {
+  return pending.delivery !== 'QUEUE' && events.some((event) => event.type === 'user_message' && event.sequence > pending.after
+    && (pending.delivery === 'TURN' || event.payload.deliveryKind === 'STEER'));
+}
+
+/** Whether the log holds this very message, by its words and its files. One that never arrived can be followed by a message from elsewhere, which must not pass for it. */
+export function wordsArrived(sent: PendingMessage, events: AgentEventEnvelope[]): boolean {
+  return events.some((event) => event.type === 'user_message' && event.sequence > sent.after && event.payload.text === sent.text
+    && sent.attachments.every(({ id }) => event.payload.attachments.some((file) => file.id === id)));
+}
+
 function withoutDeliveredMessage(state: AgentTaskState): AgentTaskState {
-  const pending = state.pendingMessage;
-  return pending !== null && state.events.some((event) => event.type === 'user_message' && event.sequence > pending.after)
-    ? { ...state, pendingMessage: null }
-    : state;
+  return state.pendingMessage !== null && messageArrived(state.pendingMessage, state.events) ? { ...state, pendingMessage: null } : state;
 }
 
 /** The live cursor and current turn are independent of the part of history being inspected. */

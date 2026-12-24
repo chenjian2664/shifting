@@ -35,8 +35,9 @@ import {
   type AgentTaskAction,
 } from '../../agents/model';
 import { alreadySent, CHECKING_ACCEPTANCE, unconfirmedRequest } from '../../agents/contracts';
+import { addToDraft } from '../../agents/pageBlocks';
 import { TO_AGENT } from '../../agents/pasted';
-import { usePreparedAgentInput } from '../../agents/preparedInput';
+import { prepareAgentInput, usePreparedAgentInput } from '../../agents/preparedInput';
 import { useReviewCardFocus } from '../../agents/reviewCardNavigation';
 import { useNoticeSource } from '../../notices/useNoticeSource';
 import type {
@@ -179,7 +180,7 @@ export default function AgentReviewTab({
   const { events, turns } = conversation;
   const [approvals, setApprovals] = useState<AgentPendingApprovalDto[]>([]);
   const [composer, setComposer] = useState('');
-  usePreparedAgentInput(mode === 'conversation' ? review?.task.id ?? null : null, text => setComposer(current => [current, text].filter(Boolean).join('\n\n')));
+  usePreparedAgentInput(mode === 'conversation' ? review?.task.id ?? null : null, text => setComposer(current => addToDraft(current, text)));
   const [providers, setProviders] = useState<ModelProviderDto[]>([]);
   const models = useMemo(() => providers.flatMap(provider => provider.models), [providers]);
   const navigationToken = useRef(0);
@@ -628,37 +629,47 @@ export default function AgentReviewTab({
     if (text === '') return;
     const key = submissions.keyFor(delivery === 'TURN' ? 'send' : delivery === 'STEER' ? 'steer' : 'queue',
       review.activeTurn?.id ?? review.task.id, review.task.id, text, []);
+    // A lost response can be retried after its original event has already reached history.
+    const after = pendingSend.current?.key === key ? pendingSend.current.after : conversationRef.current.lastSequence;
+    const sent = { text, attachments: [], after, delivery };
     if (delivery === 'TURN') {
       // A new turn's message moves into the conversation at once; its durable event replaces it there.
-      // A lost response can be retried after its original event has already reached history.
-      const after = pendingSend.current?.key === key ? pendingSend.current.after : conversationRef.current.lastSequence;
       pendingSend.current = { key, after };
-      setConversation(current => ({ ...current, pendingMessage: { text, attachments: [], after } }));
+      setConversation(current => ({ ...current, pendingMessage: sent }));
       setComposer('');
     }
+    // A steer or a queued message waits in the box for its reply; words added meanwhile are the next draft.
+    const clearSent = () => { if (delivery !== 'TURN') setComposer(current => current.startsWith(composer) ? current.slice(composer.length).trimStart() : current); };
     try {
       // A steer is for the turn on screen; the retained key also makes changing delivery after a lost answer safe.
       const updated = await window.bridge.messageAgentReview(review.id, text, delivery, key, delivery === 'STEER' ? review.activeTurn?.id : undefined);
       submissions.settled(key);
+      // Also when Stop was pressed meanwhile.
+      if (currentReviewId.current === review.id) clearSent();
       if (pendingSend.current?.key === key && conversationRef.current.pendingMessage === null) pendingSend.current = null;
       if (!current()) return;
       onReviewChange(updated);
       recordReviewAttentionAction(review, 'prompt');
-      setComposer('');
     }
     catch (failure) {
-      if (!current()) throw failure;
+      if (!current()) {
+        // The page was left, or Stop came after it. It is on its way no more, and words that did not get through wait for the box.
+        setConversation(now => now.pendingMessage === sent ? { ...now, pendingMessage: null } : now);
+        if (delivery === 'TURN' && !unconfirmedRequest(failure) && !alreadySent(failure)) prepareAgentInput(review.task.id, composer);
+        throw failure;
+      }
       // Steer or Queue can finish while an earlier Send still awaits its review presentation.
       const ownsPending = pendingSend.current?.key === key;
       if (ownsPending && !unconfirmedRequest(failure)) pendingSend.current = null;
       if (alreadySent(failure)) {
         submissions.settled(key);
         if (ownsPending) dispatchConversation({ type: 'message/cleared' });
-        setComposer('');
+        clearSent();
       }
       else {
         if (ownsPending) dispatchConversation({ type: unconfirmedRequest(failure) ? 'message/unconfirmed' : 'message/cleared' });
-        setComposer(composer);
+        // At once: a letter typed before they are drawn would take their place.
+        if (delivery === 'TURN') flushSync(() => setComposer(current => addToDraft(composer, current)));
       }
       throw failure;
     }
@@ -703,7 +714,8 @@ export default function AgentReviewTab({
     askKeys.current.set(identity, idempotencyKey);
     onReviewChange(await window.bridge.askAgentReview(review.id, null, 1, body, idempotencyKey));
     askKeys.current.delete(identity);
-    setAskText('');
+    // Words added meanwhile are the next question.
+    setAskText(now => now.startsWith(askText) ? now.slice(askText.length).trimStart() : now);
     recordReviewAttentionAction(review, 'prompt');
   }, 'ask');
 
@@ -919,7 +931,7 @@ export default function AgentReviewTab({
           now={now}
           composer={composer}
           busy={busy}
-          onCompose={text => { submissions.draftChanged(review.task.id, text, []); setComposer(text); }}
+          onCompose={text => { if (!busy) submissions.draftChanged(review.task.id, text, []); setComposer(text); }}
           onSend={() => { void message('TURN'); }}
           onSteer={() => { void message('STEER'); }}
           onQueue={() => { void message('QUEUE'); }}

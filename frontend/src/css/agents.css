@@ -749,6 +749,9 @@ summary.agt-starting__line { cursor: pointer; }
   white-space: nowrap;
 }
 
+/* Where its buttons come, and only for a wait that can be felt. */
+.agt-queue__meta.is-sending { animation: appear var(--fade-in) 150ms both; }
+
 .agt-queue__link {
   flex: none;
   border: 0;

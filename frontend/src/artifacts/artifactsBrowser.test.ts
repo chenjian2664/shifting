@@ -374,8 +374,9 @@ await click('[aria-label="Back to Artifacts"]');
 await type('Message the agent', 'Where are dynamic filters applied?');
 await send('Send message');
 const started = await until(async () => { const bubbles = await text('.agt-user__bubble'); return bubbles.length === 1 && bubbles; }, 'the new conversation');
+const writesOn = await inApp("document.activeElement.getAttribute('aria-label') === 'Message the agent' && document.querySelector('.artifacts-conversation').contains(document.activeElement)");
 const results = { rows, turnCount, asked, answered, offered, questionClosed, making: making.replace(/\\d+:\\d\\d/, 'm:ss'), checks, tried, modalHidesPage, modalRetainedPage, entranceRetainedPage, entranceKeepsNewFocus, stayed, navigationBlocked, placed,
-  light, dark, panel, pageLine, keptVisible, versions, delayedBreakBackground, refused, kept, counted, hiddenOnList, missing, failure, started, calls };`;
+  light, dark, panel, pageLine, keptVisible, versions, delayedBreakBackground, refused, kept, counted, hiddenOnList, missing, failure, started, writesOn, calls };`;
 
 it('renders a conversation as a task transcript, asks with the question card, then shows its page versions beside it, locked down', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'shifting-artifact-view-'));
@@ -437,6 +438,7 @@ contextBridge.exposeInMainWorld('bridge', {
       missing: 'This page could not be opened: This page no longer exists',
       failure: 'Claude turn timed out',
       started: ['Where are dynamic filters applied?'],
+      writesOn: true,
       calls: [['question', 'a1', 'q1', true, { 'Which path?': 'Read path' }], ['offer', 'a1', 'o1', true], ['send', 'a1', 'Make the diagram simpler'], ['stop', 'a1'],
         ['send', 'a1', 'And the write path?'], ['start', 'Where are dynamic filters applied?']],
     });

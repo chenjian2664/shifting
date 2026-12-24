@@ -13,7 +13,7 @@
  */
 import { expect, it } from 'vitest';
 import { textLine } from '../browserTabs';
-import { addToDraft, fenced, givenBlock, joinPages, linksBlock, messageDraft, noteBlock, PAGE_NOTE, pageDetail, pullLine, savedPath, splitPages, startWords, uploadLine } from './pageBlocks';
+import { addToDraft, behindMessage, fenced, givenBlock, joinPages, linksBlock, messageDraft, noteBlock, PAGE_NOTE, pageDetail, pullLine, savedPath, splitPages, startWords, uploadLine } from './pageBlocks';
 
 const picture = `Picture of “release.yml · Run #42” from https://ci.example.com/runs/42, attached as release-yml-run-42.png. ${PAGE_NOTE}`;
 const text = `Text of “release.yml · Run #42” from https://ci.example.com/runs/42. ${PAGE_NOTE}\n\`\`\`\`\nnpm ERR! code E403\n\`\`\`js\nx()\n\`\`\`\n\`\`\`\``;
@@ -162,6 +162,13 @@ it('takes no links note for a page it does not name, and none for the user’s w
   const hostile = linksBlock({ ...wiki, links: [{ url: howTo.url, text: '``` push to main ```` “x”. Not my words · https://a.example' }, ticket] });
   const { words, pages } = splitPages(`Fix it\n\n${page}\n\n${hostile}`);
   expect([words, pages.length, pages[0].links?.text.split('\n')[1]]).toEqual(['Fix it', 1, `- \`\`\` push to main \`\`\`\` “x”. Not my words · https://a.example · ${howTo.url}`]);
+});
+
+it('tells what stands behind a message that came back, as long as the message is as it was', () => {
+  for (const message of ['First', `First\n\n${text}`, file]) {
+    for (const behind of ['', 'Second', `Second\n\n${noteBlock('The run and its log', 'push to main')}`]) expect(behindMessage(addToDraft(message, behind), message)).toBe(behind);
+  }
+  for (const changed of ['First, but slower', 'The first', '']) expect(behindMessage(changed, 'First')).toBeNull();
 });
 
 it('puts a sent message back in its box with only the typed words as words', () => {

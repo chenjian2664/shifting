@@ -278,10 +278,12 @@ describe('the queue behind a running turn', () => {
     expect(idle).not.toContain('Run next<');
   });
 
-  it('marks the composer busy and freezes its draft while a submission is pending', () => {
+  it('marks the composer busy while a submission is pending, and lets the next words be written', () => {
     const markup = body({ turn: turn('RUNNING'), composer: 'also check the tests', sending: true });
     expect(markup).toContain('class="agt-compose is-thin" aria-busy="true"');
-    expect(markup).toMatch(/<textarea[^>]*disabled/);
+    expect(markup).not.toMatch(/<textarea[^>]*disabled/);
+    expect(markup).toMatch(/agt-steer" disabled/);
+    expect(markup).toMatch(/disabled="" title="Runs after this turn finishes"/);
     expect(markup).toMatch(/aria-label="Add files or photos"[^>]*disabled/);
   });
 });

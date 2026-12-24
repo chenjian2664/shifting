@@ -87,7 +87,7 @@ export default function Composer({
     {worded ? submitContent : <ArrowUp size={16} aria-hidden="true" />}
   </button>;
   const inLine = variant === 'thin' && Boolean(who);
-  return <div className={`agt-compose is-${variant} ${className}`.trim()} aria-busy={busy}>
+  return <div className={`agt-compose is-${variant} ${className}`.trim()} aria-busy={busy} onMouseDown={keepCaret}>
     {destination && <div className="agt-compose__to">{destination}</div>}
     <div className="agt-compose__box" onMouseDown={toField}>
       {header}
@@ -144,6 +144,13 @@ function toField(event: MouseEvent<HTMLDivElement>): void {
   if (!(event.target instanceof Element) || event.target.closest('button, a, input, select, textarea, [role="dialog"], [role="listbox"]') !== null) return;
   event.preventDefault();
   event.currentTarget.querySelector('textarea')?.focus();
+}
+
+/** As anywhere on a Mac, a press on a button beside the words, or between two of them, leaves the caret where it is. */
+function keepCaret(event: MouseEvent<HTMLDivElement>): void {
+  if (!(event.target instanceof Element) || event.target.closest('button, .agt-compose__row') === null
+    || event.target.closest('a, input, select, textarea, dialog, [role="dialog"], [role="listbox"], [role="menu"]') !== null) return;
+  event.preventDefault();
 }
 
 /** The thin composer around a host's own textarea, whose class is `agt-compose__input`, such as one with Markdown or people to mention. */

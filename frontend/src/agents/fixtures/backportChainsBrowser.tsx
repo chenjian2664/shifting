@@ -173,6 +173,7 @@ export async function runSelectionOrder() {
 export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', workspaceId?: string, backports = true) {
   const sends: string[] = [];
   const asks: string[] = [];
+  let answered = Promise.resolve();
   let currentDraft = '';
   let childVersion = 0;
   function Composer({ version }: { version: number }) {
@@ -182,7 +183,7 @@ export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', work
     const props: Omit<ComponentProps<typeof AgentTaskList>, 'inGoal'> & { repository: string } = { draft, onDraftChange: setDraft, onCreate: () => sends.push(draft), tasks: [], loading: false, error: null,
       workspaceId, backports, reference, onReferenceChange: setReference, laneId: 'codex', providers: [], models: [], selection: { model: 'test', effort: null }, blocker: null,
       repository: 'example/repository', onSelectProvider: () => {}, onSelectModel: () => {}, onOpenTask: () => {} };
-    if (surface === 'Home') return <AgentHomeView key={version} {...props} onAskArtifacts={async question => { asks.push(question); }} onOpenReview={() => {}} onShowAll={() => {}} />;
+    if (surface === 'Home') return <AgentHomeView key={version} {...props} onAskArtifacts={async question => { asks.push(question); await answered; }} onOpenReview={() => {}} onShowAll={() => {}} />;
     if (surface === 'Tasks') return <AgentTaskList key={version} {...props} />;
     return <TaskComposer key={version} {...props} />;
   }
@@ -191,7 +192,7 @@ export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', work
   document.body.append(host);
   const root = createRoot(host);
   flushSync(() => root.render(<Composer version={childVersion} />));
-  return { host, sends, asks, draft: () => currentDraft,
+  return { host, sends, asks, answers: (when: Promise<void>) => { answered = when; }, draft: () => currentDraft,
     remount: () => { flushSync(() => root.render(<Composer version={++childVersion} />)); },
     close: () => { flushSync(() => root.unmount()); host.remove(); } };
 }
@@ -300,7 +301,13 @@ export async function runComposer() {
       assert(option()?.textContent?.includes('@artifacts') === true, 'Prefix suggests artifacts');
       option()?.click(); await settle();
       assert(value() === '@artifacts ', 'Click completes artifacts');
+      const asked = Promise.withResolvers<void>();
+      view.answers(asked.promise);
       await type('@artifacts What is a checkpoint?'); await key('Enter');
+      await type('@artifacts What is a checkpoint? Then add one.');
+      asked.resolve(); await settle();
+      assert(value() === 'Then add one.', `What was written after the question stays: ${value()}`);
+      await type('');
       assert(view.asks.join() === 'What is a checkpoint?' && view.sends.join() === '@backport #1234,/contribute ' && value() === '', 'Enter asks Artifacts instead of creating a task');
     } finally { view.close(); }
   }

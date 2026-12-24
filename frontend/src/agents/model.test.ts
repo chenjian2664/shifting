@@ -37,6 +37,7 @@ import {
   retryableInput,
   runtimeStatus,
   unloadedTurnIds,
+  wordsArrived,
   type AgentTaskState,
 } from './model';
 import { projectTranscript, type ApprovalBlock } from './transcript';
@@ -215,7 +216,7 @@ describe('sending a message', () => {
 
   it('shows the sent message until a user message after its send point arrives', () => {
     let state = agentTaskReducer(apply(initialAgentTaskState(), stream(1, 2)), { type: 'message/sent', text: 'Next step' });
-    expect(state.pendingMessage).toEqual({ text: 'Next step', attachments: [], after: 2 });
+    expect(state.pendingMessage).toEqual({ text: 'Next step', attachments: [], after: 2, delivery: 'TURN' });
 
     // The earlier user message at sequence 1 is not the one just sent.
     state = agentTaskReducer(state, { type: 'history/loaded', direction: 'latest', page: page(stream(1, 2)) });
@@ -224,6 +225,27 @@ describe('sending a message', () => {
     const durable: AgentEventEnvelope = { ...all[0], eventId: 'durable-message', sequence: 3, turnId: 'next-turn' };
     state = agentTaskReducer(state, { type: 'history/loaded', direction: 'latest', page: page([...stream(1, 2), durable]) });
     expect(state.pendingMessage).toBeNull();
+  });
+
+  it('takes only a steer for a steer, and leaves what waits in the queue to its answer', () => {
+    const said = (sequence: number, deliveryKind: string): AgentEventEnvelope => ({ ...all[0], eventId: `said-${sequence}`, sequence, payload: { ...all[0].payload, deliveryKind } } as AgentEventEnvelope);
+    const after = (delivery: 'STEER' | 'QUEUE', ...kinds: string[]) => {
+      const sent = agentTaskReducer(apply(initialAgentTaskState(), stream(1, 2)), { type: 'message/sent', text: 'Next step', delivery });
+      return agentTaskReducer(sent, { type: 'history/loaded', direction: 'latest', page: page([...stream(1, 2), ...kinds.map((kind, index) => said(index + 3, kind))]) }).pendingMessage;
+    };
+    expect(after('STEER', 'QUEUED')).not.toBeNull();
+    expect(after('STEER', 'QUEUED', 'STEER')).toBeNull();
+    expect(after('QUEUE', 'QUEUED', 'STEER', 'TURN')).not.toBeNull();
+  });
+
+  it('takes no other message for one whose answer was lost, not even for a short one or one of pictures alone', () => {
+    const chart = { id: 'chart', name: 'chart.png', mediaType: 'image/png', byteSize: 1, width: 1, height: 1 };
+    const sent = (text: string, attachments: typeof chart[] = []) => ({ text, attachments, after: 2, delivery: 'TURN' as const });
+    const said = (text: string, attachments: typeof chart[] = []) => [{ ...all[0], eventId: 'said', sequence: 3, payload: { ...all[0].payload, text, attachments } } as AgentEventEnvelope];
+    expect(wordsArrived(sent('ok'), said('Look at the token refresh'))).toBe(false);
+    expect(wordsArrived(sent('ok'), said('ok'))).toBe(true);
+    expect(wordsArrived(sent('', [chart]), said(''))).toBe(false);
+    expect(wordsArrived(sent('', [chart]), said('', [chart]))).toBe(true);
   });
 
   it('drops the sent message when the send fails', () => {

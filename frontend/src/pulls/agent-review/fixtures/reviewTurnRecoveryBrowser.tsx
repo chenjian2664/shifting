@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useState } from 'react';
+import { Activity, useCallback, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../../fixtures/reactFixture';
 import type { AgentHistoryPageDto, AgentStreamMessage, AgentTurnDto, Bridge } from '../../../types';
@@ -30,6 +30,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const { host, root, dispose } = createFixtureRoot();
   const results: { name: string; error?: string }[] = [];
   let replaceReview = (_review: AgentReviewDto): void => {};
+  /** As the app does with a page it keeps while another is on screen. */
+  let show = (_shown: boolean): void => {};
   let changedReviews: AgentReviewDto[] = [];
   const running = runningReviewFixture();
   const completed = reviewFixture({ messages: [], shiftingTurnIds: ['turn-1'] });
@@ -69,11 +71,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
     changedReviews = [];
     function Surface() {
-      const [review, setReview] = useState(initial);
+      const [review, setReview] = useState(initial), [shown, setShown] = useState(true);
       replaceReview = setReview;
+      show = setShown;
       const change = useCallback((updated: AgentReviewDto) => { changedReviews.push(updated); setReview(updated); }, []);
-      return <AgentReviewTab workspaceId={review.workspaceId} viewer={null} review={review} onReviewChange={change}
-        mode="conversation" focusFindingId={null} onNavigateToChanges={() => {}} />;
+      return <Activity mode={shown ? 'visible' : 'hidden'}><AgentReviewTab workspaceId={review.workspaceId} viewer={null} review={review} onReviewChange={change}
+        mode="conversation" focusFindingId={null} onNavigateToChanges={() => {}} /></Activity>;
     }
     flushSync(() => root.render(<Surface />));
     await settle(); await settle();
@@ -359,7 +362,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         const send = host.querySelector<HTMLButtonElement>('[aria-label="Send message"]');
         assert(send !== null && !send.disabled, 'A completed review turn must accept a new message');
         flushSync(() => send.click());
-        assert(sends === 1 && !settled && input().value === '', 'Send must clear the composer while startup is still pending');
+        assert(sends === 1 && !settled && input().value === '' && !input().disabled, 'Send must clear the composer while startup is still pending');
+        changeInput(input(), 'Then check the tests');
         assert(host.querySelector('[data-history-anchor="pending-message"]')?.textContent?.includes('what are you doing?') === true,
           'The review message must appear immediately without waiting for its request to return');
         assert(host.querySelector('.agt-live')?.textContent === 'Sending…', 'Review send must show its pending progress');
@@ -384,6 +388,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         'The durable review message must replace the pending bubble exactly once');
         release();
         await settle();
+        assert(input().value === 'Then check the tests', 'What was written while the message was on its way must stay');
       }
       finally { release(); }
     });
@@ -490,6 +495,29 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(sent.join(',') === `${delivery},TURN`, 'Only the next deliberate Send may start another turn');
       });
     }
+    await scenario('Stop stays on while a steer is on its way', async () => {
+      let accept = (): void => {}, stops = 0;
+      await mount(running, () => running, async () => { await new Promise<void>(resolve => { accept = resolve; }); return running; });
+      Object.assign(window.bridge, { stopAgentReview: () => { stops++; return new Promise(() => {}); } });
+      const stop = () => host.querySelector<HTMLButtonElement>('.is-stop');
+      button('Steer')?.click(); await settle();
+      assert(button('Steer')?.disabled === true && stop()?.disabled === false && input().value === 'what are you doing?', 'Only the way it was sent waits');
+      stop()?.click(); await settle();
+      assert(stops === 1 && stop()?.textContent === 'Stopping…', 'Stop answers the press');
+      accept(); await settle();
+      assert(input().value === '', 'Words that got through leave the box, also after Stop');
+    });
+    await scenario('A send that fails while another page is on screen gives its words back', async () => {
+      let refuse = (_why: Error): void => {};
+      await mount(completed, () => completed, () => new Promise((_resolve, reject) => { refuse = reject; }));
+      host.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.click(); await settle();
+      changeInput(input(), 'Then check the tests'); await settle();
+      flushSync(() => show(false)); await settle();
+      refuse(new Error('The review agent could not start')); await settle();
+      flushSync(() => show(true)); await settle(); await settle();
+      assert(input().value.includes('what are you doing?') && input().value.includes('Then check the tests'), `The words should wait in the box: ${input().value}`);
+      assert(host.querySelector('[data-history-anchor="pending-message"]') === null, 'Nothing is on its way any more');
+    });
     await scenario('A missed completion update is recovered without a failed user action', async () => {
       let saved = running;
       let sends = 0;

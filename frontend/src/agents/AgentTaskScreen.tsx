@@ -76,11 +76,13 @@ import {
   runtimeStatus,
   startAgentTaskSession,
   unloadedTurnIds,
+  wordsArrived,
   type AgentBridgePort,
-  type DraftSubmissionTracker
+  type DraftSubmissionTracker,
+  type PendingMessage
 } from './model';
 import { prepareAgentInput, usePreparedAgentInput } from './preparedInput';
-import { addToDraft, messageDraft, splitPages } from './pageBlocks';
+import { addToDraft, behindMessage, messageDraft, splitPages } from './pageBlocks';
 import { commentFixInstructions, commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
 import { turnKey } from './transcript';
 
@@ -164,8 +166,8 @@ export default function AgentTaskScreen({
   const [composer] = useState(createTaskDraft);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const editingQueuedRef = useRef(false);
-  const focusAfterQueueEdit = useRef<string | null>(null);
-  const [attaching, setAttaching] = useState(false);
+  /** The task whose box takes the keyboard as soon as it can: on a page that has just opened it is still off. */
+  const takesKeyboard = useRef<string | null>(null);
   const attachmentPendingRef = useRef(false);
   // Fold choices are the user's, kept here so a live update can never override them.
   const [activityChoice, setActivityChoice] = useState<Record<string, boolean>>({});
@@ -255,21 +257,35 @@ export default function AgentTaskScreen({
     submissions.draftChanged(taskId, message, [...draft.attachments, ...attachments].map(attachment => attachment.id));
     composer.write(message);
     dispatch({ type: 'attachments/added', attachments });
-    composerRef.current?.focus();
+    takesKeyboard.current = taskId;
   };
   usePreparedAgentInput(taskId, addInput);
+  // An uncertain message can turn up in the log after all. Then nothing is being checked any more, and its words leave the box they came
+  // back to, so they are not sent twice. Words that were changed meanwhile are another message.
+  const uncertain = useRef<PendingMessage | null>(null);
+  useEffect(() => {
+    const message = uncertain.current;
+    uncertain.current = state.pendingMessage?.unconfirmed === true ? state.pendingMessage : null;
+    if (message === null || state.pendingMessage !== null || !wordsArrived(message, state.events)) return;
+    if (stateRef.current.notice === CHECKING_ACCEPTANCE) dispatch({ type: 'notice/changed', notice: null });
+    const rest = behindMessage(composer.read(), message.text);
+    if (rest === null) return;
+    composer.write(rest);
+    message.attachments.forEach(({ id }) => dispatch({ type: 'attachments/removed', attachmentId: id }));
+  }, [composer, state.events, state.pendingMessage]);
   const inlineSending = useRef(false);
   const ciSending = useRef(false);
   const ciRequest = useRef<{ runId: string; message: string; key: string; expectedTurnId?: string } | null>(null);
 
   useLayoutEffect(() => {
-    const focusTaskId = focusAfterQueueEdit.current;
-    if (focusTaskId === null || state.sending) return;
-    focusAfterQueueEdit.current = null;
-    if (focusTaskId !== taskId) return;
-    const input = composerRef.current;
-    input?.focus();
-    input?.setSelectionRange(input.value.length, input.value.length);
+    const input = composerRef.current, asked = takesKeyboard.current;
+    if (asked === null || input === null || input.disabled) return;
+    takesKeyboard.current = null;
+    // Someone who writes somewhere else by then keeps it there.
+    const held = document.activeElement;
+    if (asked !== taskId || (document.hasFocus() && held !== input && held?.matches(':is(input, textarea, [contenteditable]):not([inert] *)') === true)) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
   });
 
   useEffect(() => {
@@ -752,7 +768,6 @@ export default function AgentTaskScreen({
   });
 
   const startTurn = useCallback(async (message: string, typed: string | null, attachments: string[], idempotencyKey: string, expectedTaskVersion: number, current: () => boolean, developmentAutomation?: DevelopmentAutomationDto) => {
-    dispatch({ type: 'composer/sending', sending: true });
     try {
       const turn = await live().startAgentTurn({
         taskId,
@@ -781,110 +796,146 @@ export default function AgentTaskScreen({
       if (current()) recordProviderUnavailable(failure);
       throw failure;
     }
+  }, [applyTurn, attentionAction, live, recordProviderUnavailable, refreshProjection, submissions, taskId]);
+
+  /** One message is on its way at a time, so a repeated Enter before React commits cannot replace the request whose answer we await. */
+  const runSend = (action: (current: () => boolean) => Promise<void>): Promise<void> =>
+    // The request has a ref of its own: a rename or another task action must not take ownership of its draft and cleanup.
+    sendRequestRef.current === null ? run(action, sendRequestRef) : Promise.resolve();
+
+  /** Puts words and pictures back in the box, above what was written since. A page that has gone meanwhile hands them to the next one. */
+  const giveBack = (words: string, attachments: AgentAttachmentDto[]): void => {
+    if (!mountedRef.current || currentTaskId.current !== taskId) { prepareAgentInput(taskId, words, attachments); return; }
+    composer.write(addToDraft(words, composer.read()));
+    dispatch({ type: 'attachments/added', attachments });
+  };
+
+  /** Takes the draft out of the box, which keeps the keyboard. What it returns gives it back. */
+  const takeDraft = (): (() => void) => {
+    const words = composer.read().trim(), { attachments } = stateRef.current;
+    composer.write('');
+    composerRef.current?.focus();
+    dispatch({ type: 'attachments/cleared' });
+    return () => giveBack(words, attachments);
+  };
+
+  /**
+   * Sends what the box holds, whichever of its three buttons did it. The message shows where it goes at the click, as local progress its
+   * durable copy replaces; a development turn's request can return seconds after that. What did not get through comes back to the box.
+   */
+  const deliver = (delivery: PendingMessage['delivery'],
+    submit: (message: string, idempotencyKey: string, attachments: string[], current: () => boolean) => Promise<void>): Promise<void> => runSend(async current => {
+    const message = composer.read().trim(), { attachments } = stateRef.current, ids = attachments.map(attachment => attachment.id);
+    const idempotencyKey = submissions.keyFor('send', taskId, taskId, message, ids);
+    const restore = takeDraft();
+    dispatch({ type: 'message/sent', text: message, attachments, delivery });
+    dispatch({ type: 'composer/sending', sending: true, starting: delivery === 'TURN' });
+    try {
+      await submit(message, idempotencyKey, ids, current);
+      submissions.settled(idempotencyKey);
+    }
+    catch (failure) {
+      const unconfirmed = unconfirmedRequest(failure);
+      // Sent before under this key, such as a Send whose answer was lost, so the draft is done; the notice says why nothing new was sent.
+      if (alreadySent(failure)) submissions.settled(idempotencyKey);
+      // A draft that comes back unchanged keeps its key for a retry. On another page it is a new message, so only one known unsent goes there.
+      else if (current() || !unconfirmed) restore();
+      if (current()) dispatch({ type: unconfirmed && delivery !== 'QUEUE' ? 'message/unconfirmed' : 'message/cleared' });
+      throw failure;
+    }
     finally {
       if (current()) dispatch({ type: 'composer/sending', sending: false });
     }
-  }, [applyTurn, attentionAction, live, recordProviderUnavailable, refreshProjection, submissions, taskId]);
+  });
+
+  const sendToCi = (ciText: string): Promise<void> => runSend(async current => {
+    const draft = stateRef.current, ci = draft.task?.developmentCi;
+    if (ci == null || ciSending.current || attachmentPendingRef.current || confirmation !== null || confirming || ciPollingError !== null
+      || ciMessageUnavailable(draft, ciText) !== null) return;
+    ciSending.current = true;
+    dispatch({ type: 'composer/sending', sending: true });
+    if (ciRequest.current?.runId !== ci.runId || ciRequest.current.message !== ciText) {
+      ciRequest.current = { runId: ci.runId, message: ciText, key: crypto.randomUUID(),
+        expectedTurnId: ci.status === 'ACTIVE' ? ci.currentTurnId ?? undefined : undefined };
+    }
+    const restore = takeDraft();
+    try {
+      // Retain both the delivery key and target on retry, even if polling shows a later repair turn.
+      const result = await live().sendCiAutofixMessage(ci.runId, ciText, ciRequest.current.key, ciRequest.current.expectedTurnId);
+      if (!current()) return;
+      if (result.id !== ci.runId || result.parentTaskId !== taskId || result.workspaceId !== workspaceId) {
+        throw new Error('CI run does not belong to this development task');
+      }
+      attentionAction('prompt');
+      ciRequest.current = null;
+      try { await refreshProjection(stateRef.current.latestTurnId); }
+      catch { /* The CI service accepted the message; task polling will refresh its activity. */ }
+    }
+    catch (failure) {
+      restore();
+      throw failure;
+    }
+    finally {
+      ciSending.current = false;
+      if (current()) dispatch({ type: 'composer/sending', sending: false });
+    }
+  });
 
   const send = (): Promise<void> => {
-    // Repeated Enter before React commits must not replace the action whose failure we are awaiting.
-    if (sendRequestRef.current !== null) return Promise.resolve();
-    // A rename or another task action must not take ownership of this send's draft and cleanup.
-    return run(async current => {
-      const draft = stateRef.current;
-      const text = composer.read();
-      const ciText = ciMessage(text);
-      if (ciText !== null) {
-        if (ciSending.current || attachmentPendingRef.current || confirmation !== null || confirming || ciPollingError !== null || ciMessageUnavailable(draft, ciText) !== null) return;
-        const ci = draft.task?.developmentCi;
-        if (ci == null) return;
-        ciSending.current = true;
-        dispatch({ type: 'composer/sending', sending: true });
-        if (ciRequest.current?.runId !== ci.runId || ciRequest.current.message !== ciText) {
-          ciRequest.current = { runId: ci.runId, message: ciText, key: crypto.randomUUID(),
-            expectedTurnId: ci.status === 'ACTIVE' ? ci.currentTurnId ?? undefined : undefined };
-        }
-        try {
-          // Retain both the delivery key and target on retry, even if polling shows a later repair turn.
-          const result = await live().sendCiAutofixMessage(ci.runId, ciText, ciRequest.current.key, ciRequest.current.expectedTurnId);
-          if (!current()) return;
-          if (result.id !== ci.runId || result.parentTaskId !== taskId || result.workspaceId !== workspaceId) {
-            throw new Error('CI run does not belong to this development task');
-          }
-          attentionAction('prompt');
-          ciRequest.current = null;
-          composer.write('');
-          try { await refreshProjection(stateRef.current.latestTurnId); }
-          catch { /* The CI service accepted the message; task polling will refresh its activity. */ }
-        } finally {
-          ciSending.current = false;
-          if (current()) dispatch({ type: 'composer/sending', sending: false });
-        }
-        return;
-      }
-      if (attachmentPendingRef.current || automationBlocked || !canSend(draft, text)) return;
-      const message = text.trim();
-      if (ciMessage(message) !== null) return;
-      const task = state.task;
-      if (message.length === 0 || task === null) return;
-      const attachmentIds = state.attachments.map((attachment) => attachment.id);
-      const idempotencyKey = submissions.keyFor('send', taskId, taskId, message, attachmentIds);
-      // The draft moves into the transcript at once, as local progress its durable user-message event
-      // replaces; a development turn's request can return seconds after that event. Restoring the draft
-      // without draftChanged keeps its idempotency key for a retry.
-      const shownTurnId = state.latestTurnId;
-      composer.write('');
-      dispatch({ type: 'attachments/cleared' });
-      dispatch({ type: 'message/sent', text: message, attachments: state.attachments });
-      const restore = () => {
-        if (!current()) {
-          if (!mountedRef.current) prepareAgentInput(taskId, message, state.attachments);
-          return;
-        }
-        dispatch({ type: 'message/cleared' });
-        composer.write(text);
-        dispatch({ type: 'attachments/added', attachments: state.attachments });
-      };
-      let turn: AgentTurnDto;
-      try {
-        turn = await startTurn(message, splitPages(message).words, attachmentIds, idempotencyKey, task.version, current, submissionAutomation);
-      }
-      catch (failure) {
-        if (!current()) {
-          // Shown again while it was in flight, the page no longer holds this draft either.
-          if (!unconfirmedRequest(failure) && !alreadySent(failure)) prepareAgentInput(taskId, message, state.attachments);
-          throw failure;
-        }
-        if (alreadySent(failure)) {
-          // Queued or steered before under this key, so the message is already in the conversation.
-          submissions.settled(idempotencyKey);
-          dispatch({ type: 'message/cleared' });
-        }
-        else if (unconfirmedRequest(failure)) {
-          dispatch({ type: 'message/unconfirmed' });
-          composer.write(text);
-          dispatch({ type: 'attachments/added', attachments: state.attachments });
-        }
-        else {
-          restore();
-        }
-        throw failure;
-      }
-      if (!current()) return;
-      if (turn.state === 'FAILED' && turn.knownUnsent) {
-        // A retried key answered with the earlier attempt, which never reached the agent; the next Send is a new message.
-        restore();
-        throw new Error(`Not sent: ${turn.terminalReason ?? 'the agent did not start'}`);
-      }
+    const { task, latestTurnId: shownTurnId } = stateRef.current, ciText = ciMessage(composer.read());
+    if (ciText !== null) return sendToCi(ciText);
+    if (task === null || attachmentPendingRef.current || automationBlocked || !canSend(stateRef.current, composer.read())) return Promise.resolve();
+    return deliver('TURN', async (message, idempotencyKey, attachments, current) => {
+      const turn = await startTurn(message, splitPages(message).words, attachments, idempotencyKey, task.version, current, submissionAutomation);
+      // A retried key answered with the earlier attempt, which never reached the agent; the next Send is a new message.
+      if (turn.state === 'FAILED' && turn.knownUnsent) throw new Error(`Not sent: ${turn.terminalReason ?? 'the agent did not start'}`);
       // A retried key answers with the turn it already started, whose durable message is already shown.
-      if (turn.id === shownTurnId) dispatch({ type: 'message/cleared' });
-    }, sendRequestRef);
+      if (current() && turn.id === shownTurnId) dispatch({ type: 'message/cleared' });
+    });
+  };
+
+  const steer = (): Promise<void> => {
+    const { turn } = stateRef.current;
+    if (turn === null || attachmentPendingRef.current || ciMessage(composer.read()) !== null || !canSteer(stateRef.current, composer.read())) return Promise.resolve();
+    return deliver('STEER', async (message, idempotencyKey, attachments) => {
+      const delivery = await live().steerAgentTurn({ turnId: turn.id, message, typed: splitPages(message).words, idempotencyKey, attachments });
+      const notice = steerNotice(delivery);
+      if (notice === null) { attentionAction('prompt'); return; }
+      // That was the last word on this key, so the same words are a new message.
+      submissions.settled(idempotencyKey);
+      throw new Error(notice);
+    });
+  };
+
+  const queueNext = (): Promise<void> => {
+    const { task } = stateRef.current;
+    if (task === null || attachmentPendingRef.current || automationBlocked || ciMessage(composer.read()) !== null
+      || !canQueue(stateRef.current, composer.read())) return Promise.resolve();
+    return deliver('QUEUE', async (message, idempotencyKey, attachments, current) => {
+      const queued = await live().queueAgentInput({
+        taskId,
+        workspaceId,
+        message,
+        typed: splitPages(message).words,
+        expectedVersion: task.version,
+        developmentAutomation: submissionAutomation,
+        idempotencyKey,
+        attachments,
+      });
+      attentionAction('prompt', 1, taskAttentionAfterQueue(viewedItem.current, queued));
+      if (!current()) return;
+      applyQueuedInput(queued);
+      dispatch({ type: 'message/cleared' });
+      // The write moved the task version; one ordered refresh adopts it and reconciles auto-start.
+      try { await refreshProjection(stateRef.current.latestTurnId); }
+      catch { /* The message is queued either way. */ }
+    });
   };
 
   const taskCommentDisabled = state.task?.state !== 'OPEN' ? 'This task is closed.'
     : state.task?.developmentContinuationUnfinished ? 'Wait for the current follow-up to finish.'
     : state.connection !== 'open' ? 'Reconnect to the task before replying.'
-    : state.sending || attaching ? 'Wait for the current submission to finish.'
+    : state.sending ? 'Wait for the current submission to finish.'
     : !['idle', 'running'].includes(runtimeStatus(state)) ? 'Wait until this task can accept another message.' : null;
   const agentCommentDisabled = taskPr === null || taskPr.state === 'merged' || taskPr.state === 'closed'
     ? 'Code feedback requires an open pull request.' : taskCommentDisabled;
@@ -913,7 +964,7 @@ export default function AgentTaskScreen({
     // A missing, merged or closed pull request is already the disabled reason.
     if (taskPr === null || agentCommentDisabled !== null || attachmentPendingRef.current) throw new Error(agentCommentDisabled ?? 'Wait for the attachment to finish.');
     inlineSending.current = true;
-    dispatch({ type: 'composer/sending', sending: true });
+    dispatch({ type: 'composer/sending', sending: true, starting: true });
     try {
       await createLocalReview(comment, { taskId, workspaceId, repo: taskPr.repo, number: taskPr.number, expectedTaskVersion: task.version });
     }
@@ -937,82 +988,6 @@ export default function AgentTaskScreen({
     return 'sent' as const;
   }, [attentionAction, live, refreshProjection, taskId, workspaceId]);
 
-  /** The draft reached the task under this key, so the key is released and the composer emptied. */
-  const clearSentDraft = (idempotencyKey: string): void => {
-    submissions.settled(idempotencyKey);
-    composer.write('');
-    dispatch({ type: 'attachments/cleared' });
-  };
-
-  /** One click, one publication: Shifting builds the request, starts the turn and owns the write. */
-  const steer = () => run(async () => {
-    const message = composer.read().trim();
-    if (attachmentPendingRef.current || !canSteer(stateRef.current, message)) return;
-    if (ciMessage(message) !== null) return;
-    const turn = state.turn;
-    if (message.length === 0 || turn === null) return;
-    const attachmentIds = state.attachments.map((attachment) => attachment.id);
-    const idempotencyKey = submissions.keyFor('steer', turn.id, taskId, message, attachmentIds);
-    dispatch({ type: 'composer/sending', sending: true });
-    try {
-      const delivery = await live().steerAgentTurn({
-        turnId: turn.id,
-        message,
-        typed: splitPages(message).words,
-        idempotencyKey,
-        attachments: attachmentIds,
-      }).catch((failure: unknown) => {
-        if (!alreadySent(failure)) throw failure;
-        // Sent before under this key, so the draft is done; the notice says why nothing new was sent.
-        clearSentDraft(idempotencyKey);
-        throw failure;
-      });
-      if (delivery.state === 'DELIVERED') attentionAction('prompt');
-      clearSentDraft(idempotencyKey);
-      const notice = steerNotice(delivery);
-      if (notice !== null) dispatch({ type: 'notice/changed', notice });
-    }
-    finally {
-      dispatch({ type: 'composer/sending', sending: false });
-    }
-  });
-
-  const queueNext = () => run(async () => {
-    const message = composer.read().trim();
-    if (attachmentPendingRef.current || automationBlocked || !canQueue(stateRef.current, message)) return;
-    if (ciMessage(message) !== null) return;
-    const task = state.task;
-    if (message.length === 0 || task === null) return;
-    const attachmentIds = state.attachments.map((attachment) => attachment.id);
-    const idempotencyKey = submissions.keyFor('queue', taskId, taskId, message, attachmentIds);
-    dispatch({ type: 'composer/sending', sending: true });
-    try {
-      const queued = await live().queueAgentInput({
-        taskId,
-        workspaceId,
-        message,
-        typed: splitPages(message).words,
-        expectedVersion: task.version,
-        developmentAutomation: submissionAutomation,
-        idempotencyKey,
-        attachments: attachmentIds,
-      }).catch((failure: unknown) => {
-        if (!alreadySent(failure)) throw failure;
-        // Sent before under this key, such as a Send whose answer was lost, so the draft is done.
-        clearSentDraft(idempotencyKey);
-        throw failure;
-      });
-      attentionAction('prompt', 1, taskAttentionAfterQueue(viewedItem.current, queued));
-      applyQueuedInput(queued);
-      clearSentDraft(idempotencyKey);
-      // The write moved the task version; one ordered refresh adopts it and reconciles auto-start.
-      await refreshProjection(state.latestTurnId);
-    }
-    finally {
-      dispatch({ type: 'composer/sending', sending: false });
-    }
-  });
-
   const removeQueued = (queuedInputId: string) => run(async () => {
     await live().removeAgentQueuedInput(taskId, workspaceId, queuedInputId);
     attentionAction('update');
@@ -1031,7 +1006,7 @@ export default function AgentTaskScreen({
       const draft = await live().editAgentQueuedInput(taskId, workspaceId, queuedInputId);
       removeQueuedInput(queuedInputId);
       const message = messageDraft(draft.message, draft.typed);
-      composer.write(message);
+      composer.write(addToDraft(message, composer.read()));
       dispatch({ type: 'attachments/added', attachments: draft.attachments });
       attentionAction('update');
       const { model, effort, serviceTier, permissionPolicy, developmentAutomation } = draft.settings;
@@ -1046,7 +1021,7 @@ export default function AgentTaskScreen({
     }
     finally {
       editingQueuedRef.current = false;
-      if (mountedRef.current && currentTaskId.current === taskId) focusAfterQueueEdit.current = taskId;
+      takesKeyboard.current = taskId;
       dispatch({ type: 'composer/sending', sending: false });
     }
   });
@@ -1093,7 +1068,6 @@ export default function AgentTaskScreen({
     const status = runtimeStatus(current);
     if (attachmentPendingRef.current || current.sending || source === 'clipboard' && !acceptsPictures(current) || (status !== 'idle' && status !== 'running')) return;
     attachmentPendingRef.current = true;
-    setAttaching(true);
     dispatch({ type: 'composer/sending', sending: true });
     try {
       const { attachments, text } = source === 'clipboard' ? { attachments: await live().pasteAgentAttachments(taskId, workspaceId), text: '' }
@@ -1102,10 +1076,7 @@ export default function AgentTaskScreen({
     }
     finally {
       attachmentPendingRef.current = false;
-      if (mountedRef.current) {
-        setAttaching(false);
-        dispatch({ type: 'composer/sending', sending: false });
-      }
+      if (mountedRef.current) dispatch({ type: 'composer/sending', sending: false });
     }
   });
 
@@ -1293,7 +1264,9 @@ export default function AgentTaskScreen({
     // The failed turn's key is never reused. The tracker retains this new key only if this reply is
     // ambiguous, so a second confirmed click cannot create a duplicate retry turn.
     const idempotencyKey = submissions.keyFor('retry', task.id, taskId, input.text, attachmentIds);
-    await startTurn(input.text, input.typed, attachmentIds, idempotencyKey, task.version, isCurrent, developmentAutomation);
+    dispatch({ type: 'composer/sending', sending: true, starting: true });
+    try { await startTurn(input.text, input.typed, attachmentIds, idempotencyKey, task.version, isCurrent, developmentAutomation); }
+    finally { if (isCurrent()) dispatch({ type: 'composer/sending', sending: false }); }
   }, sendRequestRef), [providerStatus, providerStatusTurnId, run, startTurn, submissions, taskId]);
 
   // The guards run again on confirmation, so a turn that starts while the question is open cannot be retried behind it.
@@ -1384,7 +1357,8 @@ export default function AgentTaskScreen({
       composer={composer}
       onCompose={(text) => {
         const draft = stateRef.current;
-        submissions.draftChanged(taskId, text, draft.attachments.map((attachment) => attachment.id));
+        // What is written while a message is on its way is another draft, and the message keeps its key for a retry.
+        if (!draft.sending) submissions.draftChanged(taskId, text, draft.attachments.map((attachment) => attachment.id));
         composer.write(text);
       }}
       onSelectMcpServers={ids => run(async current => {
@@ -1418,7 +1392,6 @@ export default function AgentTaskScreen({
       onToggleTurn={(id, open) => setTurnChoice((choices) => ({ ...choices, [id]: open }))}
       onAttach={() => { void attach(); }}
       onPasteImages={() => { void attach('clipboard'); }}
-      attaching={attaching}
       onRemoveAttachment={(attachmentId) => { void removeAttachment(attachmentId); }}
       panelOpen={panelOpen}
       openAgent={openAgent}

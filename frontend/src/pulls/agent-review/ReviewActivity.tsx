@@ -200,7 +200,7 @@ export default function ReviewActivity({
         <ConversationComposer
           value={composer} onChange={onCompose} onSend={send} onStop={onStop} onSteer={steer} onQueue={onQueue}
           stopping={review.activeTurn?.cancellationRequestedAt != null}
-          running={running} sending={busy} disabled={busy || connection === 'connecting'}
+          running={running} sending={busy} starting={busy && pendingMessage !== null} disabled={connection === 'connecting'}
           sendEnabled={ready && !running && review.task.mutationClaim === null}
           steerEnabled={ready && running && review.task.steering && review.activeTurn?.state === 'RUNNING'}
           queueEnabled={ready && running && review.activeTurn !== null}

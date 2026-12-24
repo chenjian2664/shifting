@@ -891,10 +891,17 @@ function TurnFooter({ turn, durable, models, watched }: {
   );
 }
 
+const PENDING = 'pending-message';
+
+/** A message on its way, as the log will hold it. */
+function sentMessage({ text, attachments, delivery }: PendingMessage, now: number): TranscriptTurn['users'][number] {
+  return { id: PENDING, text, attachments, delivery, at: new Date(now).toISOString() };
+}
+
 /** Mirrors SentWords: what the message is about on the first line, the person's words after what their agent reads first. */
 const localReviewPrompt = /^Private (?:local review comment|learning discussion|review finding|shared talk) (\S+)\.\n[\s\S]*?\n\nUser comment:\n([\s\S]*)$/;
 
-export function TurnView({ turn, agent = 'dev', repository, workItem, first, open, now, models, durableTurns, durableTurnsLoading = false, activityChoice, previews, agentLabels, onToggle, onToggleActivity, onDecide, onOpenAgent, generatedRequest = false, generatedBranch = null, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy = false, focusedDiscussion, onHoverDiscussion, latest = false, planInButton = false, children }: {
+export function TurnView({ turn, agent = 'dev', repository, workItem, first, open, now, models, durableTurns, durableTurnsLoading = false, activityChoice, previews, agentLabels, onToggle, onToggleActivity, onDecide, onOpenAgent, generatedRequest = false, generatedBranch = null, turnRequest, localReview, discussions, reviewRequests, issueSource, jiraSource, onOpenReview, onOpenDiscussion, onSelectPassage, discussionBusy = false, focusedDiscussion, onHoverDiscussion, latest = false, sending = null, planInButton = false, children }: {
   localReview?: LocalReviewThreads;
   discussions?: TaskDiscussionDto[];
   onOpenDiscussion?: (discussionId: string) => void;
@@ -910,6 +917,8 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
   jiraSource?: JiraTaskSource | null;
   onOpenReview?: (target: ReviewRequestTarget) => void;
   latest?: boolean;
+  /** A message on its way into this turn, after all it has done so far. */
+  sending?: PendingMessage | null;
   /** The button above the composer shows this turn's plan, so its log leaves it out. */
   planInButton?: boolean;
   children?: React.ReactNode;
@@ -1007,6 +1016,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
       : index === 0 && refineRequest !== null ? { topic: refineRequest }
       : index === 0 && developmentRequest !== null ? developmentRequest
       : null;
+    const way = user.id === PENDING ? sending?.unconfirmed ? 'Checking acceptance…' : 'Sending…' : user.delivery === 'STEER' ? 'Steered into the running turn' : 'Queued';
     // Pages the message attached show as the chips its composer showed; their pictures leave the row of images.
     const { words, pages } = splitPages(user.text);
     const pictureNames = new Set(pages.flatMap(page => page.kind === 'picture' ? [page.name] : []));
@@ -1039,7 +1049,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
                 {user.delivery !== 'TURN' && (
                   <div className="agt-muted agt-small agt-user__delivery">
                     <Glyph icon={user.delivery === 'STEER' ? CornerDownRight : ListPlus} />
-                    <span>{user.delivery === 'STEER' ? 'Steered into the running turn' : 'Queued'}</span>
+                    <span>{way}</span>
                   </div>
                 )}
               </div>
@@ -1100,6 +1110,7 @@ export function TurnView({ turn, agent = 'dev', repository, workItem, first, ope
         </div>
       )}
       {turn.endedAt !== null && <TurnFooter turn={turn} durable={durable} models={models} watched={watched} />}
+      {sending !== null && renderUser(sentMessage(sending, now), turn.users.length)}
       {children}
     </section>
   );
@@ -1149,7 +1160,7 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
         const state = input.state ?? 'UNKNOWN';
         return (
           <div key={input.id} className={`agt-queue__row is-${state.toLowerCase()}`}>
-            {state === 'QUEUED' || state === 'STARTING'
+            {state === 'QUEUED' || state === 'STARTING' || state === 'SENDING'
               ? <MessageSquare aria-hidden="true" className="agt-queue__icon" />
               : <CornerDownRight aria-hidden="true" className="agt-queue__icon" />}
             {(state in QUEUE_LABELS || state === 'UNKNOWN') && (
@@ -1166,6 +1177,7 @@ export function ConversationQueue({ queue, running, idle, resumeBlocked, resumeB
             <span className="agt-mono agt-queue__meta">
               {input.modelLabel}
             </span>
+            {state === 'SENDING' && <span className="agt-queue__meta is-sending">Sending…</span>}
             {onEdit !== undefined && input.turnId == null && (state === 'QUEUED' || state === 'PAUSED') && (
               <button type="button" className="agt-queue__remove" aria-label="Edit queued message" disabled={!editEnabled}
                 title={editEnabled ? 'Move to composer to edit (↑ in an empty composer)' : 'Send or clear the current draft before editing a queued message'}
@@ -1328,10 +1340,7 @@ export function useConversationHistory(events: AgentEventEnvelope[], endedAt: st
 
 /** A sent message as the newest turn, until its durable event replaces it. */
 function pendingTurn(message: PendingMessage, now: number): TranscriptTurn {
-  return {
-    turnId: null, ordinal: 0, blocks: [], answer: null, startedAt: null, endedAt: null, outcome: null,
-    users: [{ id: 'pending-message', text: message.text, attachments: message.attachments, delivery: 'TURN', at: new Date(now).toISOString() }],
-  };
+  return { turnId: null, ordinal: 0, blocks: [], answer: null, startedAt: null, endedAt: null, outcome: null, users: [sentMessage(message, now)] };
 }
 
 export function AgentConversation({
@@ -1399,7 +1408,10 @@ export function AgentConversation({
   /** The turn whose plan the button above the composer shows. */
   planTurnId?: string | null;
 }): React.JSX.Element {
-  const pending = scroll.after === null || scroll.following ? pendingMessage : null;
+  const onItsWay = scroll.after === null || scroll.following ? pendingMessage : null;
+  // A steer goes into the turn at work, and a message to run next shows in the queue.
+  const steering = onItsWay?.delivery === 'STEER' ? onItsWay : null;
+  const pending = onItsWay?.delivery === 'TURN' ? onItsWay : null;
   const liveTurn = turns.find(turn => turn.turnId === activeTurnId);
   // Picked per log, not per live line: the line remounts as it moves between turns.
   const [critter] = useState(randomCritter);
@@ -1463,6 +1475,7 @@ export function AgentConversation({
               discussionBusy={discussionBusy} focusedDiscussion={focusedDiscussion} onHoverDiscussion={onHoverDiscussion}
               turnRequest={turnRequestFor(turnRequest, turn.turnId)}
               reviewRequests={reviewRequests} issueSource={issueSource} jiraSource={jiraSource} onOpenReview={onOpenReview} latest={reserve}
+              sending={index === turns.length - 1 ? steering : null}
               planInButton={turn.turnId !== null && turn.turnId === planTurnId}
               generatedRequest={turn.turnId !== null && generatedTurnIds?.has(turn.turnId)} generatedBranch={generatedBranch}>
               {turn.turnId !== null && turnFooter?.(turn.turnId)}
@@ -1505,7 +1518,7 @@ type Mention = { value: string; start: number; end: number; prefix: '@' | '/'; o
 
 /** Task and reviewer actions around the shared message composer. */
 export function ConversationComposer({
-  value, onChange, onSend, onStop, onSteer, onQueue, onEditQueued, running, sending, disabled,
+  value, onChange, onSend, onStop, onSteer, onQueue, onEditQueued, running, sending, starting = sending, disabled,
   sendEnabled, steerEnabled, queueEnabled, models, model, effort, serviceTier, provider = '',
   onSelectModel, providers, laneId, onSelectProvider, onAttach, attachEnabled = false,
   attachTitle = 'Files can’t be added here', attachments = [], previews = {}, onRemoveAttachment, automation, mcp,
@@ -1522,7 +1535,10 @@ export function ConversationComposer({
   onQueue: () => void;
   onEditQueued?: () => void;
   running: boolean;
+  /** A message is on its way: the buttons wait, and the next words can be written. */
   sending: boolean;
+  /** That message starts a turn, which reads as running before it can be stopped cleanly; a steer or a queued one changes nothing for Stop. */
+  starting?: boolean;
   disabled: boolean;
   sendEnabled: boolean;
   steerEnabled: boolean;
@@ -1687,8 +1703,7 @@ export function ConversationComposer({
             <button type="button" className="agt-compose__chip" disabled={!queueEnabled || value.trim() === ''} title={queueTitle} onClick={onQueue}>
               <ListEnd size={16} aria-hidden="true" /><span className="agt-compose__word is-last">Run next</span></button>
           </>}
-          {/* A development turn reads as running during its baseline capture, before it can be stopped cleanly. */}
-          <StopButton variant="thin" label={stopLabel} title={stopTitle} disabled={sending} stopping={stopping} onStop={onStop} />
+          <StopButton variant="thin" label={stopLabel} title={stopTitle} disabled={starting} stopping={stopping} onStop={onStop} />
         </>}
         add={turnControls && <AttachButton title={attachTitle} enabled={attachEnabled && !sending && !disabled && !closing} onAttach={onAttach} />}
         end={turnControls && <ComposerModelControls models={models} model={model} effort={effort} serviceTier={serviceTier} provider={provider}
