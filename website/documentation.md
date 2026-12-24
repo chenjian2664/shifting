@@ -2343,18 +2343,18 @@ after as many more.
    again.
 
 Active review rules prepare findings without posting them. A
-`pull-request-ready` rule with `does: merge` can merge your own approved PR in a
-watched repository once its checks pass; Shifting rechecks the current head
-before acting. A
+`pull-request-ready` rule with `does: merge` can merge your own approved PR once
+its checks pass; Shifting rechecks the current head before acting. It works where
+you have write access, also in repositories you don't watch. A
 `permission-requested` rule with `does: allow` needs exact `hosts` and explicit
 `operations` (`network-access` or `github-read`). Requests outside that scope
 still ask you. When an action's outcome is unknown, an Assistant card says so;
 inspect the work before retrying.
 
-With `owned-lines: true`, a rule checks the last author at the fetched merge
-base, using your configured Git email or GitHub noreply identity. Only deleted
-or replaced existing lines establish ownership; additions-only files and
-renames do not.
+With `owned-lines: true`, a rule works only in repositories you watch, and
+checks the last author at the fetched merge base, using your configured Git
+email or GitHub noreply identity. Only deleted or replaced existing lines
+establish ownership; additions-only files and renames do not.
 
 <a id="issues-and-jira"></a>
 
