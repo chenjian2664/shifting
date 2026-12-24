@@ -106,6 +106,7 @@ public class RuleWork
     static final String CHECK = "check:";
     // Times one rule sends a task back before what still fails is left to the user, so a rule the work cannot meet does not loop.
     static final int CHECK_ROUNDS = 2;
+    private static final String NOT_WATCHED = "Not in a watched repository";
 
     private final AgentReviewService reviewer;
     private final AgentReviewStore reviews;
@@ -283,24 +284,31 @@ public class RuleWork
 
     /**
      * Why the run's work cannot start, as far as stored data tells before trying, so a run that cannot start never takes one of the day's
-     * suggestions: a review needs a pull request in a watched repository that has no review open yet.
+     * suggestions: a review, a merge and a chore need a pull request in a watched repository, and a review one that has no review open yet.
      */
     public Optional<String> cannotStart(AgentRuleView rule, RuleRun run)
     {
-        if (rule.rule().action() != RuleDefinition.Action.REVIEW) {
+        RuleDefinition.Action action = rule.rule().action();
+        if (action != RuleDefinition.Action.REVIEW && action != RuleDefinition.Action.MERGE && action != RuleDefinition.Action.FIX) {
             return Optional.empty();
         }
         Optional<PullRequest> pr = pullRequests.findById(pullRequestId(run));
-        if (pr.isEmpty()) {
-            return Optional.of("The pull request is gone");
+        if (action == RuleDefinition.Action.REVIEW && pr.isPresent()) {
+            return reviewBlocked(rule, run, reviewTarget(pr.orElseThrow()));
         }
-        return reviewBlocked(rule, run, reviewTarget(pr.orElseThrow()));
+        return pr.flatMap(this::watched).isPresent() ? Optional.empty() : Optional.of(outOfReach(pr));
+    }
+
+    /** Why a pull request with no watched workspace cannot be worked on. */
+    private static String outOfReach(Optional<PullRequest> pr)
+    {
+        return pr.isEmpty() ? "The pull request is gone" : NOT_WATCHED;
     }
 
     private Optional<String> reviewBlocked(AgentRuleView rule, RuleRun run, Optional<ReviewTarget> target)
     {
         if (target.isEmpty()) {
-            return Optional.of("Not in a watched repository");
+            return Optional.of(NOT_WATCHED);
         }
         return target.orElseThrow().review().filter(existing -> !canUpdate(rule, run, existing)).map(existing -> "Already has a review");
     }
@@ -320,9 +328,15 @@ public class RuleWork
 
     private RuleRun merge(RuleRun run, Optional<RuleDefinition> definition, BooleanSupplier authorized)
     {
-        PullRequest pr = pullRequests.findById(pullRequestId(run)).orElseThrow();
-        Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException("Not in a watched repository"));
         checkState(run.authorization().isPresent(), "Activate the merge rule first");
+        Optional<PullRequest> request = pullRequests.findById(pullRequestId(run));
+        Optional<Workspace> watching = request.flatMap(this::watched);
+        if (watching.isEmpty()) {
+            // Nothing can be sent without a workspace. A merge sent while the repository was watched stays open until it is watched again.
+            return merges.sent(pullRequestId(run), run.ruleId() + ":" + run.key()) ? run : run.skip(outOfReach(request)).finished(CANCELLED);
+        }
+        PullRequest pr = request.orElseThrow();
+        Workspace workspace = watching.orElseThrow();
         var route = reads.prepareRead(workspace.id(), pr.repo(), pr.number());
         String head = run.key().substring(run.key().lastIndexOf(':') + 1);
         AutoMerge result = merges.mergeAuthorized(route, pr, head, run.ruleId() + ":" + run.key(),
@@ -475,7 +489,7 @@ public class RuleWork
         if (words.isEmpty()) {
             return run.skip("Nothing to fix any more");
         }
-        Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException("Not in a watched repository"));
+        Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
         AgentTask task = QueueFixes.send(pullRequestTasks, turnService, workspace.id(), pr.repo(), pr.number(), words.orElseThrow() + "\n\n" + rule.rule().body(),
                 "rule:" + rule.id() + ":" + run.key());
         return run.started(FIX + task.id()).finished(STARTED);

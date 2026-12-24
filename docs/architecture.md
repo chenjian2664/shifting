@@ -1951,7 +1951,9 @@ operation. Task automation and Rules share a persisted PR operation reservation,
 including its initiating action, so concurrent rules neither send nor claim the
 same merge twice. A queue entry remains progress. An uncertain outcome remains
 attention and prevents an automatic resend. Reconciliation of an accepted merge
-continues after its rule is paused, edited, or removed.
+continues after its rule is paused, edited, or removed. A merge needs a watched
+repository: elsewhere its run is skipped with that reason, and a saved run whose
+repository is no longer watched ends unless its merge was already sent.
 
 Where the user is growing, a rule that would prepare a review or start a task
 only observes, whatever its level. The event's work is placed in its main area

@@ -391,6 +391,13 @@ public class AutoMergeService
         return merge(pending.ready(clock.instant()), pr, detail.orElseThrow().raw(), route, authorized);
     }
 
+    /** Whether this action has sent a merge of the pull request, whose result it still owes. */
+    public boolean sent(long pullRequestId, String actionKey)
+    {
+        return store.find("pr:" + pullRequestId)
+                .filter(merge -> merge.startedAt().isPresent() && merge.actionKey().filter(actionKey::equals).isPresent()).isPresent();
+    }
+
     /** Approved on {@code head} with no change asked for, from a complete stored detail; a rule's ready event reads it the same way. */
     public static boolean approvedHead(StoredPrDetail detail, String head)
     {

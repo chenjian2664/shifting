@@ -113,6 +113,8 @@ class TestRuleWork
             ---
             Review it for correctness first.
             """;
+    private static final String MERGE_RULE = REVIEW_RULE.replace("review-requested", "pull-request-ready")
+            .replace("does: review", "does: merge").replace("agrees-when: reviewed", "agrees-when: merged");
     private static final String TASK_RULE = """
             ---
             name: Start work on assigned issues
@@ -443,8 +445,7 @@ class TestRuleWork
     void aMergeBoundaryFailureKeepsTheOutcomeUnknownAndRecoverable()
     {
         RuleRun automatic = automatic("pr:21:rule:1:ready:head-1");
-        AgentRuleView merge = view("rule-1", REVIEW_RULE.replace("review-requested", "pull-request-ready")
-                .replace("does: review", "does: merge").replace("agrees-when: reviewed", "agrees-when: merged"));
+        AgentRuleView merge = view("rule-1", MERGE_RULE);
         prepareRepository();
         when(merges.mergeAuthorized(any(), any(), anyString(), anyString(), any(), any()))
                 .thenThrow(new IllegalStateException("The accepted response could not be saved"));
@@ -452,6 +453,43 @@ class TestRuleWork
         work.start(merge, automatic);
 
         assertThat(runs.pendingAutomatic()).containsExactly(automatic.started("pr:21").finished(RuleRun.Outcome.UNKNOWN));
+    }
+
+    @Test
+    void aMergeOrChoreOutsideEveryWatchedRepositoryCannotStart()
+    {
+        AgentRuleView merge = view("rule-1", MERGE_RULE);
+        AgentRuleView fix = view("rule-1", FIX_RULE);
+        RuleRun ready = automatic("pr:21:rule:1:ready:head-1");
+        RuleRun chore = automatic("pr:21:rule:1:chore:failing:0");
+        assertThat(work.cannotStart(merge, ready)).contains("The pull request is gone");
+
+        prepareRepository();
+        assertThat(work.cannotStart(merge, ready)).isEmpty();
+        assertThat(work.cannotStart(fix, chore)).isEmpty();
+
+        when(workspaces.findAll()).thenReturn(ImmutableList.of());
+        assertThat(work.cannotStart(merge, ready)).contains("Not in a watched repository");
+        assertThat(work.cannotStart(fix, chore)).contains("Not in a watched repository");
+    }
+
+    @Test
+    void aSavedMergeThatWasNeverSentEndsWhenItsRepositoryIsNotWatched()
+    {
+        RuleRun unknown = automatic("pr:21:rule:1:ready:head-1").started("pr:21").finished(RuleRun.Outcome.UNKNOWN);
+        prepareRepository();
+        when(workspaces.findAll()).thenReturn(ImmutableList.of());
+
+        work.reconcileMerge(unknown);
+
+        assertThat(runs.findByRule("rule-1")).containsExactly(unknown.skip("Not in a watched repository").finished(RuleRun.Outcome.CANCELLED));
+        assertThat(runs.pendingAutomatic()).isEmpty();
+        verify(merges, never()).mergeAuthorized(any(), any(), any(), any(), any(), any());
+
+        // One that was sent while the repository was watched still owes its result.
+        when(merges.sent(21, "rule-1:" + unknown.key())).thenReturn(true);
+        work.reconcileMerge(unknown);
+        assertThat(runs.pendingAutomatic()).containsExactly(unknown);
     }
 
     @Test

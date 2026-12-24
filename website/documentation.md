@@ -2279,8 +2279,9 @@ after as many more.
    again.
 
 Active review rules prepare findings without posting them. A
-`pull-request-ready` rule with `does: merge` can merge your own approved PR
-once its checks pass; Shifting rechecks the current head before acting. A
+`pull-request-ready` rule with `does: merge` can merge your own approved PR in a
+watched repository once its checks pass; Shifting rechecks the current head
+before acting. A
 `permission-requested` rule with `does: allow` needs exact `hosts` and explicit
 `operations` (`network-access` or `github-read`). Requests outside that scope
 still ask you. When an action's outcome is unknown, an Assistant card says so;

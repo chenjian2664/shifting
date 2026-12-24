@@ -118,6 +118,8 @@ class TestAutoMergeService
         assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).outcome()).contains(AutoMerge.Outcome.MERGED);
         assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).outcome()).contains(AutoMerge.Outcome.MERGED);
         verify(pullRequests, times(1)).mergePullRequest(route, 12L, "default", HEAD);
+        assertThat(service.sent(12, "rule-run")).isTrue();
+        assertThat(service.sent(12, "another-run")).isFalse();
     }
 
     @Test
@@ -125,6 +127,7 @@ class TestAutoMergeService
     {
         PullRequestRead route = ruleReady("b".repeat(40));
         assertThat(service.mergeAuthorized(route, pullRequest(), HEAD, "rule-run", fresh -> true, () -> true).startedAt()).isEmpty();
+        assertThat(service.sent(12, "rule-run")).isFalse();
         verify(pullRequests, never()).mergePullRequest(eq(route), anyLong(), anyString(), anyString());
     }
 
