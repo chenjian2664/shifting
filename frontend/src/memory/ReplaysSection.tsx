@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
 import { BookDashed, BookMarked, ChevronRight, TriangleAlert } from 'lucide-react';
 import { shortPath } from '../pulls/agent-review/model';
 import { Icon } from '../repository-context/icons';
@@ -20,7 +20,7 @@ import { age } from './model';
 import { raised, replayFiles, replayRunning, totals, type ReplayCommentDto, type ReplayDto, type ReplayFindingDto, type ReplaySideDto } from './replays';
 
 const SIDE = (memory: boolean) => memory ? 'With memory' : 'Without memory';
-const SideIcon = ({ memory }: { memory: boolean }) => memory ? <BookMarked size={14} aria-hidden="true" /> : <BookDashed size={14} aria-hidden="true" />;
+const SideIcon = ({ memory }: { memory: boolean }) => memory ? <BookMarked className="size-3.5" aria-hidden="true" /> : <BookDashed className="size-3.5" aria-hidden="true" />;
 
 /** What one side raised of the maintainers' comments, as an icon and a count; the sentence is on hover. */
 function Score({ memory, count, total }: { memory: boolean; count: number; total: number }) {
@@ -72,8 +72,8 @@ export function ReplaysSection({ replays, now, onOpen }: { replays: ReplayDto[];
 }
 
 /** One replay file by file: each maintainer comment with whether each side raised it, which the user can change, and the findings no comment matched. */
-export function ReplayDrawer({ replay, busy, now, onClose, onMark, onDelete, onOpenReview, onOpenUrl }: {
-  replay: ReplayDto; busy: boolean; now: number; onClose: () => void; onMark: (commentId: string, memory: boolean, raised: boolean) => void; onDelete: () => void;
+export function ReplayDrawer({ replay, busy, error, now, onClose, onMark, onDelete, onOpenReview, onOpenUrl }: {
+  replay: ReplayDto; busy: boolean; error: string | null; now: number; onClose: () => void; onMark: (commentId: string, memory: boolean, raised: boolean) => Promise<boolean>; onDelete: () => void;
   onOpenReview: (reviewId: string) => void; onOpenUrl: (url: string) => void;
 }) {
   const labels = new Map(replay.sides.flatMap(side => side.findings.map(finding => [finding.id, finding.label] as const)));
@@ -83,7 +83,9 @@ export function ReplayDrawer({ replay, busy, now, onClose, onMark, onDelete, onO
       <button type="button" className="rcp-link" onClick={() => onOpenUrl(replay.url)}>#{replay.number}</button>
       <span className="rcp-spacer" />
       <button type="button" className="rcp-close" aria-label="Close" onClick={onClose}><Icon name="close" size={14} /></button>
-    </div></div>
+    </div>
+      {error !== null && <div className="rcp-error" role="alert">{error}</div>}
+    </div>
     <div className="rcp-drawer__body mem-drawer">
       <p className="mem-drawer__text">{replay.title}</p>
       <div className="mem-meta"><span>{replay.head.slice(0, 7)}, the head when @{replay.reviewer} first reviewed</span><span>{shortDate(replay.cutoff, now)}</span></div>
@@ -110,7 +112,7 @@ export function ReplayDrawer({ replay, busy, now, onClose, onMark, onDelete, onO
 }
 
 function Comment({ comment, labels, busy, onMark, onOpenUrl }: {
-  comment: ReplayCommentDto; labels: Map<string, string>; busy: boolean; onMark: (commentId: string, memory: boolean, raised: boolean) => void;
+  comment: ReplayCommentDto; labels: Map<string, string>; busy: boolean; onMark: (commentId: string, memory: boolean, raised: boolean) => Promise<boolean>;
   onOpenUrl: (url: string) => void;
 }) {
   return <div className="mem-replay-comment">
@@ -119,12 +121,13 @@ function Comment({ comment, labels, busy, onMark, onOpenUrl }: {
       <span className="rcp-spacer" />
       <button type="button" className="rcp-link" onClick={() => onOpenUrl(comment.url)}>Open</button></div>
     <div className="mem-replay-comment__body">{comment.body}</div>
-    <div className="mem-replay-marks">{comment.marks.map(mark => <button type="button" key={String(mark.memory)} disabled={busy} aria-pressed={mark.raised}
-      className={`mem-mark${mark.raised ? ' is-raised' : ''}`} onClick={() => onMark(comment.id, mark.memory, !mark.raised)}
+    <div className="mem-replay-marks">{comment.marks.map(mark => <WaitButton variant="outline" size="sm" key={String(mark.memory)} busy={busy} aria-pressed={mark.raised}
+      className={`h-6 gap-1 px-2 font-normal ${mark.raised ? 'border-success/40 bg-(--success-subtle) text-success-text hover:text-success-text' : 'text-muted-foreground'}`}
+      onClick={() => onMark(comment.id, mark.memory, !mark.raised)}
       title={`${SIDE(mark.memory)}: ${mark.raised ? 'raised' : 'missed'}${mark.corrected ? ', your call'
         : mark.findings.length > 0 ? ` by ${mark.findings.map(id => labels.get(id) ?? id).join(', ')}` : ''}`}>
       <SideIcon memory={mark.memory} />{mark.raised ? 'Raised' : 'Missed'}{mark.corrected && <span className="mem-muted"> · yours</span>}
-    </button>)}</div>
+    </WaitButton>)}</div>
   </div>;
 }
 

@@ -22,6 +22,7 @@
 .rcp-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding: var(--space-6) calc(var(--space-6) - 9px) var(--space-6) var(--space-6); }
 /* The column stays centered as the window widens. */
 .rcp-inner { max-width: 920px; margin: 0 auto; display: flex; flex-direction: column; }
+.rcp-inner > .slate-loading { padding-inline: 0; }
 
 .rcp-spacer { flex: 1; }
 .rcp-sep { color: var(--muted-foreground); }
@@ -39,7 +40,6 @@
 /* Buttons */
 .rcp-link { border: 0; background: none; padding: 0; color: var(--foreground); font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); line-height: 20px; cursor: pointer; }
 .rcp-link:hover { text-decoration: underline; }
-.rcp-link:disabled { color: var(--muted-foreground); cursor: not-allowed; text-decoration: none; }
 .rcp-bolt { color: var(--warning-text); flex: none; }
 
 /* Header */

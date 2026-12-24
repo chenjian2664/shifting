@@ -75,7 +75,7 @@ describe('replays on the Memory page', () => {
   });
 
   it('sets each maintainer comment beside both sides’ calls, file by file', () => {
-    const markup = renderToStaticMarkup(<ReplayDrawer replay={done} busy={false} now={NOW} onClose={() => {}} onMark={() => {}} onDelete={() => {}}
+    const markup = renderToStaticMarkup(<ReplayDrawer replay={done} busy={false} error={null} now={NOW} onClose={() => {}} onMark={async () => true} onDelete={() => {}}
       onOpenReview={() => {}} onOpenUrl={() => {}} />);
     expect(markup).toContain('the head when @bo first reviewed');
     expect(markup).toContain('did not get 2 memories from this pull');
@@ -86,7 +86,7 @@ describe('replays on the Memory page', () => {
     expect(markup).toContain('Unused import');
     expect(markup).toContain('Whole change');
     expect(markup).toContain('>Delete replay</button>');
-    expect(renderToStaticMarkup(<ReplayDrawer replay={running} busy={false} now={NOW} onClose={() => {}} onMark={() => {}} onDelete={() => {}}
+    expect(renderToStaticMarkup(<ReplayDrawer replay={running} busy={false} error={null} now={NOW} onClose={() => {}} onMark={async () => true} onDelete={() => {}}
       onOpenReview={() => {}} onOpenUrl={() => {}} />)).toContain('disabled="">Delete replay</button>');
   });
 });

@@ -11,14 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { errorMessage } from '../errorMessage';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { copied } from '../said';
 import { settingsRoute } from '../settings/routes';
-import { specCheckDirectory, type ContextBuildViewDto, type ContextSpecCandidateDto, type ContextSpecCheckDto, type ContextSpecModuleDto,
-  type ContextSpecSourceDto } from './contracts';
+import { useKept } from '../settings/saves';
+import { specCheckDirectory, type ContextBuildViewDto, type ContextSpecCandidateDto, type ContextSpecCheckDto, type ContextSpecSourceDto } from './contracts';
 import { Icon } from './icons';
 import { activeCheck, checkActive, checkProgress, plural, REPRODUCTION_LIMITS, shortDate, shortSha } from './model';
 import {
@@ -29,13 +28,14 @@ export type SpecCheckData = {
   workspaceId: string; repository: string; checks: ContextSpecCheckDto[]; build: ContextBuildViewDto; model: { label: string; blocker: string | null }; now: number;
 };
 
+/** Each answers whether it worked; the page says why not. */
 export type SpecCheckActions = {
   /** Starts a check of the pages the user kept and added, reproducing at most maxReproductions candidates. */
-  start: (directory: string, specs: string[], maxReproductions: number) => void;
-  stop: (taskId: string) => void;
+  start: (directory: string, specs: string[], maxReproductions: number) => Promise<boolean>;
+  stop: (taskId: string) => Promise<boolean>;
   /** With a rule, the user's words are also remembered for the finding's file. */
-  dismissFinding: (check: ContextSpecCheckDto, candidateId: string, reason: string, rule: string | null) => void;
-  openIssue: (check: ContextSpecCheckDto, candidate: ContextSpecCandidateDto) => void;
+  dismissFinding: (check: ContextSpecCheckDto, candidateId: string, reason: string, rule: string | null) => Promise<boolean>;
+  openIssue: (check: ContextSpecCheckDto, candidate: ContextSpecCandidateDto) => Promise<boolean>;
 };
 
 /** What a button that starts a check starts and on which model, or why it cannot start. */
@@ -45,8 +45,8 @@ export function RunLine({ children, blocked = false, workspaceId }: { children: 
 }
 
 /** One directory's spec check: its latest report, and what a new check of it reads. Without a directory it asks for one first. */
-export function SpecCheckDrawer({ data, actions, busy, directory, onClose }: {
-  data: SpecCheckData; actions: SpecCheckActions; busy: boolean; directory: string | null; onClose: () => void;
+export function SpecCheckDrawer({ data, actions, busy, error, directory, onClose }: {
+  data: SpecCheckData; actions: SpecCheckActions; busy: boolean; /** Why its last action did not work. */ error: string | null; directory: string | null; onClose: () => void;
 }) {
   const availability = useAgentAvailability(data.workspaceId);
   const [chosen, setChosen] = useState<string | null>(directory);
@@ -60,7 +60,9 @@ export function SpecCheckDrawer({ data, actions, busy, directory, onClose }: {
       <span className="rcp-spacer" />
       <button type="button" className="rcp-close" aria-label="Close" onClick={onClose}><Icon name="close" size={14} /></button>
     </div>
-      <div className="rcp-drawer__sub">Compares a directory’s code with the specifications it implements. Only a gap whose test fails is reported.</div></div>
+      <div className="rcp-drawer__sub">Compares a directory’s code with the specifications it implements. Only a gap whose test fails is reported.</div>
+      {error !== null && <div className="rcp-error" role="alert">{error}</div>}
+    </div>
     <div className="rcp-drawer__body">
       {!availability.development && <AgentSetupNotice workspaceId={data.workspaceId} />}
       {chosen === null && availability.development && <ChooseDirectory workspaceId={data.workspaceId} onChoose={setChosen} />}
@@ -70,23 +72,16 @@ export function SpecCheckDrawer({ data, actions, busy, directory, onClose }: {
         A new check can start when it ends.</div>}
     </div>
     {check !== null && check.id === running?.id && run !== null && run.checkId === check.id && run.outcome === 'RUNNING' && <div className="rcp-drawer__foot">
-      <Button variant="outline" size="sm" type="button" className="text-destructive" disabled={busy || run.activeTurn?.cancellationRequestedAt != null}
-        onClick={() => actions.stop(run.taskId)}>Stop check</Button>
+      <WaitButton variant="outline" size="sm" className="text-destructive" busy={busy} disabled={run.activeTurn?.cancellationRequestedAt != null}
+        onClick={() => actions.stop(run.taskId)}>Stop check</WaitButton>
     </div>}
   </>;
 }
 
 /** The modules a check can start from, those whose own code cites one page in many sections first; typing filters them or names any directory. */
 function ChooseDirectory({ workspaceId, onChoose }: { workspaceId: string; onChoose: (directory: string) => void }) {
-  const [modules, setModules] = useState<ContextSpecModuleDto[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { value: modules, error, read } = useKept(() => window.bridge.getRepositoryContextSpecModules(workspaceId), workspaceId);
   const [filter, setFilter] = useState('');
-  useEffect(() => {
-    let live = true;
-    void Promise.resolve().then(() => window.bridge.getRepositoryContextSpecModules(workspaceId))
-      .then(found => { if (live) setModules(found); }).catch(cause => { if (live) setError(errorMessage(cause)); });
-    return () => { live = false; };
-  }, [workspaceId]);
   const rows = moduleRows(modules ?? [], filter);
   const typed = specCheckDirectory(filter);
   // A directory inside a module, or one the list leaves out, is checked when typed as a path.
@@ -98,8 +93,8 @@ function ChooseDirectory({ workspaceId, onChoose }: { workspaceId: string; onCho
       <input aria-label="Filter modules" placeholder="Filter modules, or type a directory path" value={filter} maxLength={1000} autoFocus
         onChange={event => setFilter(event.target.value)} />
     </form>
-    {error !== null && <div className="rcp-drawer-error" role="alert">Couldn’t list modules. {error}</div>}
-    {modules === null && error === null && <Loading className="mt-2.5 p-0 text-xs">Listing the repository’s modules…</Loading>}
+    {modules === null && (error === null ? <Loading className="mt-2.5 p-0 text-xs">Listing the repository’s modules…</Loading>
+      : <Failure line className="px-0" title="Couldn’t list the modules" why={error} onRetry={read} />)}
     <div className="rcp-modules">
       {rows.map(module => <button type="button" className="rcp-module" key={module.directory} title={module.page ?? undefined}
         onClick={() => onChoose(module.directory)}>
@@ -119,27 +114,20 @@ function ChooseDirectory({ workspaceId, onChoose }: { workspaceId: string; onCho
 function StartCheck({ data, actions, busy, directory, previous }: {
   data: SpecCheckData; actions: SpecCheckActions; busy: boolean; directory: string; previous: ContextSpecCheckDto | null;
 }) {
-  const [sources, setSources] = useState<ContextSpecSourceDto[] | null>(null);
   const [suggested, setSuggested] = useState<string[]>([]);
   const [picks, setPicks] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
   const [limit, setLimit] = useState(REPRODUCTION_LIMITS[0]);
-  useEffect(() => {
-    let live = true;
-    void Promise.resolve().then(() => window.bridge.getRepositoryContextSpecSources(data.workspaceId, directory)).then(found => {
-      if (!live) return;
-      setSources(found);
-      const linked = (url: string) => found.some(source => source.url === url);
-      const initial = defaultPicks(found, previous);
-      setSuggested(initial);
-      setPicks(initial);
-      // A spec the user added to the last check is not in the code's links; it is offered again.
-      setAdded(previous === null ? [] : previous.specs.filter(url => !linked(url)));
-    }).catch(cause => { if (live) setError(errorMessage(cause)); });
-    return () => { live = false; };
-  }, [data.workspaceId, directory, previous]);
+  const { value: sources, error, read } = useKept(async () => {
+    const found = await window.bridge.getRepositoryContextSpecSources(data.workspaceId, directory);
+    const initial = defaultPicks(found, previous);
+    setSuggested(initial);
+    setPicks(initial);
+    // A spec the user added to the last check is not in the code's links; it is offered again, beside those added since this opened.
+    setAdded(now => [...new Set([...previous?.specs ?? [], ...now])].filter(url => !found.some(source => source.url === url)));
+    return found;
+  });
   const known = sources ?? [];
   // Rows keep their place while the user picks: the suggested ones first, the other links folded below them.
   const featured = known.filter(source => suggested.includes(source.url));
@@ -158,11 +146,11 @@ function StartCheck({ data, actions, busy, directory, previous }: {
     <input type="checkbox" checked={picks.includes(source.url)} onChange={() => toggle(source.url)} />
     <span><span className="rcp-src__target">{source.url}</span><span className="rcp-src__sub">{sourceLine(source)}</span></span></label>;
   const blocked = data.model.blocker !== null;
-  const canStart = data.build.canStart && !busy && !blocked && sources !== null && specs.length <= MAX_SPECS;
+  const canStart = data.build.canStart && !blocked && sources !== null && specs.length <= MAX_SPECS;
   return <section aria-label="Check against spec">
     <div className="rcp-drawer-label">{previous === null ? 'What the check reads' : 'Check again'}</div>
-    {error !== null && <div className="rcp-drawer-error" role="alert">Couldn’t list linked pages. {error}</div>}
-    {sources === null && error === null && <Loading className="mt-2.5 p-0 text-xs">Finding linked pages…</Loading>}
+    {sources === null && (error === null ? <Loading className="mt-2.5 p-0 text-xs">Finding linked pages…</Loading>
+      : <Failure line className="px-0" title="Couldn’t list the linked pages" why={error} onRetry={read} />)}
     {sources !== null && <div className="rcp-spec-summary">{readsLine(picked.length, known.length, added.length)}</div>}
     {previous !== null && previous.checkedAgainst.length > 0 && <div className="rcp-note-caption">The last check used {previous.checkedAgainst.join(', ')} as
       {previous.checkedAgainst.length === 1 ? ' its specification' : ' specifications'}.</div>}
@@ -183,8 +171,8 @@ function StartCheck({ data, actions, busy, directory, previous }: {
     {previous !== null && previous.next.length > 0 && <div className="rcp-note-caption">Continues where the last check stopped: {previous.next.join(', ')}.</div>}
     <div className="rcp-q-deeper">
       <span className="rcp-start">
-        <Button size="sm" type="button" disabled={!canStart} onClick={() => actions.start(directory, specs, limit)}>
-          <Icon name="bolt" size={14} />Check against spec</Button>
+        <WaitButton size="sm" busy={busy} disabled={!canStart} onClick={() => actions.start(directory, specs, limit)}>
+          <Icon name="bolt" size={14} />Check against spec</WaitButton>
         <label className="rcp-limit" title="Each reproduction writes a test and runs a build">Reproduce up to <select aria-label="Reproductions" value={limit}
           onChange={event => setLimit(Number(event.target.value))}>{REPRODUCTION_LIMITS.map(value => <option key={value} value={value}>{value}</option>)}
         </select></label>
@@ -279,16 +267,16 @@ export function SpecFinding({ data, actions, busy, check, candidate }: {
             {DISMISS_REASONS.map(value => <option key={value}>{value}</option>)}</select>
           {file !== null && <label className="rcp-remember" title="Saves your words as a rule agents get for this file">
             <input type="checkbox" checked={remember} onChange={event => setRemember(event.target.checked)} />Remember for <code>{file}</code></label>}
-          <Button variant="secondary" size="sm" type="button" disabled={busy || (remember && rule.trim() === '')}
-            onClick={() => { actions.dismissFinding(check, candidate.id, reason, remember ? rule.trim() : null); setDismissing(false); }}>Dismiss</Button>
-          <button type="button" className="rcp-link" onClick={() => setDismissing(false)}>Cancel</button>
+          <WaitButton variant="secondary" size="sm" busy={busy} disabled={remember && rule.trim() === ''}
+            onClick={() => actions.dismissFinding(check, candidate.id, reason, remember ? rule.trim() : null).then(done => { if (done) setDismissing(false); })}>Dismiss</WaitButton>
+          <Button variant="link" type="button" className="h-auto p-0" disabled={busy} onClick={() => setDismissing(false)}>Cancel</Button>
         </div>
         {remember && <textarea className="rcp-remember__rule" rows={2} aria-label="Rule to remember" value={rule} onChange={event => setRule(event.target.value)}
           placeholder="Why this is fine here, as a rule agents get for this file, such as a deviation kept on purpose" />}
       </div>
       : <div className="rcp-finding__actions">
-        <Button size="sm" type="button" disabled={busy || candidate.draft === null} onClick={() => actions.openIssue(check, candidate)}>
-          <Icon name="link" size={14} />Open local work item</Button>
+        <WaitButton size="sm" busy={busy} disabled={candidate.draft === null} onClick={() => actions.openIssue(check, candidate)}>
+          <Icon name="link" size={14} />Open local work item</WaitButton>
         {candidate.draft !== null && <Button variant="secondary" size="sm" type="button"
           onClick={() => void copied(candidate.draft?.body ?? '', 'Issue body copied')}>Copy body</Button>}
         <button type="button" className="rcp-link" onClick={() => setDismissing(true)}>Dismiss</button>

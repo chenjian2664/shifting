@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Spinner, WaitButton } from '@shifting/ui/slate';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { BookOpen, Bot, Check, ChevronRight, FileText, GitPullRequest, Globe, Quote, Sprout, SquareTerminal, ThumbsDown, ThumbsUp, TriangleAlert, User, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -26,6 +26,8 @@ import type { ContextBuildViewDto, ContextSpecCheckDto } from '../repository-con
 import { Icon } from '../repository-context/icons';
 import { activeCheck, checkActive, checkProgress, modelLine, plural, shortDate, shortSha } from '../repository-context/model';
 import { CHECK_STATE, checkSummary, openFindings } from '../repository-context/specChecks';
+import { useKept } from '../settings/saves';
+import { Unread } from '../settings/Unread';
 import type { AgentRuntimeStopImpactDto, ModelSettingsDto, WorkspaceDto } from '../types';
 import { useNow } from '../useNow';
 import { workItemRoute } from '../workitems/contracts';
@@ -40,7 +42,7 @@ import {
   KIND_LABEL,
   matches,MEMORY_CHANGED,memoryFlags,sourceChip,titleRepeated,type MemoryKindFilter,type MemorySourceFilter,
 } from './model';
-import { replayRunning, type ReplayDto } from './replays';
+import { replayRunning } from './replays';
 
 const KINDS: MemoryKind[] = ['RULE', 'RECIPE', 'SPEC'];
 const TABS = [
@@ -65,7 +67,9 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   const [page, setPage] = useState<MemoryPageDto | null>(null);
   const [checks, setChecks] = useState<ContextSpecCheckDto[] | null>(null);
   const [build, setBuild] = useState<ContextBuildViewDto | null>(null);
-  const [replays, setReplays] = useState<ReplayDto[]>([]);
+  // Behind the agent routes, which refuse until agent startup recovery ends; the rest of the page does not wait for them.
+  const { value: replays, keep: keepReplays, ...unreadReplays } = useKept(() => window.bridge.listReviewReplays(workspaceId), workspaceId);
+  const readReplays = unreadReplays.read;
   const [deleting, setDeleting] = useState<string | null>(null);
   const [models, setModels] = useState<ModelSettingsDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -88,33 +92,31 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   const say = useCallback((text: string, undo: string | null = null) => setToast({ id: Date.now(), text, undo }), []);
   const searchPulls = useCallback((query: string) => window.bridge.searchMemoryPulls(workspaceId, query), [workspaceId]);
   const load = useCallback(async () => {
-    // Replays sit behind the agent routes, which refuse until agent startup recovery ends; the rest of the page does not wait for them.
-    const [nextPage, nextChecks, nextBuild, nextReplays] = await Promise.all([window.bridge.getMemoryPage(workspaceId),
-      window.bridge.getRepositoryContextSpecChecks(workspaceId), window.bridge.getRepositoryContextBuild(workspaceId),
-      window.bridge.listReviewReplays(workspaceId).catch((): null => null)]);
+    const [nextPage, nextChecks, nextBuild] = await Promise.all([window.bridge.getMemoryPage(workspaceId),
+      window.bridge.getRepositoryContextSpecChecks(workspaceId), window.bridge.getRepositoryContextBuild(workspaceId)]);
     if (!mounted.current) return;
     setPage(nextPage);
-    if (nextReplays !== null) setReplays(nextReplays);
     setChecks(nextChecks);
     setBuild(nextBuild);
     setLoadError(null);
   }, [workspaceId]);
 
+  const read = useCallback(() => load().catch(cause => { if (mounted.current) setLoadError(errorMessage(cause)); }), [load]);
   useEffect(() => {
     mounted.current = true;
-    void load().catch(cause => { if (mounted.current) setLoadError(errorMessage(cause)); });
+    void read();
     void window.bridge.getModelSettings(workspaceId).then(value => { if (mounted.current) setModels(value); }).catch(() => {});
     return () => { mounted.current = false; };
-  }, [load, workspaceId]);
+  }, [read, workspaceId]);
 
   const running = (checks !== null && activeCheck(checks) !== null) || build?.build?.outcome === 'RUNNING' || build?.build?.task?.state === 'OPEN'
-    || replays.some(replayRunning);
+    || replays?.some(replayRunning) === true;
   // A check saves candidates and results during its turns, and between them says whether it goes on.
   useEffect(() => {
     if (!running) return;
-    const timer = setInterval(() => void load().catch(() => {}), 2000);
+    const timer = setInterval(() => { void load().catch(() => {}); void readReplays(); }, 2000);
     return () => { clearInterval(timer); };
-  }, [load, running]);
+  }, [load, readReplays, running]);
   const now = useNow(running);
 
   const drawerOpen = drawer !== null;
@@ -145,15 +147,13 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   if (page === null || checks === null || build === null) {
     return <div className="rcp"><div className="rcp-scroll"><div className="rcp-inner">
       <h1 className="rcp-page-title">Memory</h1>
-      {loadError === null ? <Loading className="px-0">Loading memory…</Loading>
-        : <div className="rcp-error" role="alert">Memory could not be loaded. {loadError}
-          <button type="button" className="rcp-link" onClick={() => void load().catch(cause => setLoadError(errorMessage(cause)))}>Try again</button></div>}
+      <Unread what="memory" error={loadError} read={read} />
     </div></div></div>;
   }
 
   const data: SpecCheckData = { workspaceId, repository, checks, build, model: modelLine(models), now };
   const actions: SpecCheckActions = {
-    start: (directory, specs, maxReproductions) => void perform(async () => {
+    start: (directory, specs, maxReproductions) => perform(async () => {
       const started = await window.bridge.startRepositoryContextSpecCheck(workspaceId, { requestKey: crypto.randomUUID(),
         expectedBuildSequence: build.buildRequestSequence, directory, specs, maxReproductions });
       if (!mounted.current) return;
@@ -161,19 +161,19 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       setChecks(value => [...(value ?? []).filter(item => item.directory !== started.check.directory), started.check]);
       say('Spec check started · findings appear as their tests fail');
     }),
-    stop: taskId => void perform(async () => {
+    stop: taskId => perform(async () => {
       setBuild(await window.bridge.stopRepositoryContextBuild(workspaceId, taskId));
       await load();
       say('Spec check stopped · confirmed findings kept');
     }),
-    dismissFinding: (check, candidateId, reason, rule) => void perform(async () => {
+    dismissFinding: (check, candidateId, reason, rule) => perform(async () => {
       const saved = await window.bridge.dismissRepositoryContextSpecFinding(workspaceId, check.id, candidateId, rule === null ? { reason } : { reason, rule });
       if (!mounted.current) return;
       setChecks(value => (value ?? []).map(item => item.id === saved.id ? saved : item));
       if (rule !== null) await load();
       say(rule === null ? 'Finding dismissed · nothing was posted' : 'Finding dismissed · your rule is in memory · nothing was posted');
     }),
-    openIssue: (check, candidate) => void perform(async () => {
+    openIssue: (check, candidate) => perform(async () => {
       const item = await window.bridge.specWorkItem(workspaceId, check.id, candidate.id);
       window.location.hash = workItemRoute(workspaceId, item.id);
     }),
@@ -181,30 +181,36 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   const open = (next: Drawer) => {
     if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
     if (next.kind === 'spec') setTab('specs');
+    setActionError(null);
     setDrawer(next);
   };
+  const close = () => { setActionError(null); setDrawer(null); };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape' && drawer !== null && !event.defaultPrevented) { setDrawer(null); event.preventDefault(); }
+    if (event.key === 'Escape' && drawer !== null && !event.defaultPrevented) { close(); event.preventDefault(); }
   };
   const openUrl = (url: string): void => void window.bridge.openInAppBrowser(url);
   const run = build.build;
   const task = run?.task ?? null;
-  const settle = (operation: () => Promise<ContextBuildViewDto>): void => void perform(async () => { setBuild(await operation()); });
+  const settle = (operation: () => Promise<ContextBuildViewDto>) => perform(async () => { setBuild(await operation()); });
   const ordered = checks.toSorted((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
   const memories = page.memories;
   const needs = memories.filter(flagged);
   const visible = memories.filter(memory => matches(memory, kind, source, query));
   const selected = drawer?.kind === 'memory' ? memories.find(memory => memory.id === drawer.id) ?? null : null;
-  const replay = drawer?.kind === 'replay' ? replays.find(item => item.id === drawer.id) ?? null : null;
-  const mark = (commentId: string, memory: boolean, raised: boolean): void => void perform(async () => {
-    if (replay === null) return;
-    const next = await window.bridge.markReviewReplay(workspaceId, replay.id, { commentId, memory, raised });
-    if (mounted.current) setReplays(list => list.map(item => item.id === next.id ? next : item));
+  const replay = drawer?.kind === 'replay' ? replays?.find(item => item.id === drawer.id) ?? null : null;
+  // Why something did not work stands where it was asked: in a dialog, else in the drawer, else on the page.
+  const asking = deleting !== null || impact !== null;
+  const drawerError = asking ? null : actionError;
+  const mark = (id: string, commentId: string, memory: boolean, raised: boolean) => perform(async () => {
+    await keepReplays(async held => {
+      const next = await window.bridge.markReviewReplay(workspaceId, id, { commentId, memory, raised });
+      return (held ?? []).map(item => item.id === next.id ? next : item);
+    });
   });
   const count = (predicate: (memory: MemoryDto) => boolean) => memories.filter(predicate).length;
   const switches = page.switches;
   const fresh = new Set(page.harvest.last?.outcome === 'DONE' || page.harvest.last?.outcome === 'FULL' ? page.harvest.last.saved : []);
-  const learn = (pull: number | null): void => void perform(async () => {
+  const learn = (pull: number | null) => perform(async () => {
     const started = await window.bridge.startMemoryHarvest(workspaceId, { requestKey: crypto.randomUUID(), expectedBuildSequence: build.buildRequestSequence,
       pull, repo: pull === null ? null : repository });
     if (!mounted.current) return;
@@ -213,7 +219,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
     const what = pull === null ? plural(started.pulls, 'pull request') : `#${pull}`;
     say(started.started ? `Learning from ${what} · ${plural(started.threads, 'maintainer thread')} to read` : `No new maintainer threads in ${what}`);
   });
-  const readGuides = (): void => void perform(async () => {
+  const readGuides = () => perform(async () => {
     const read = await window.bridge.readMemoryGuides(workspaceId, { requestKey: crypto.randomUUID(), expectedBuildSequence: build.buildRequestSequence });
     if (!mounted.current) return;
     setBuild(read.view);
@@ -221,7 +227,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
     say(read.started ? `Reading ${plural(read.files, 'guide file')} · conventions become specs, commands recipes`
       : read.removed > 0 ? `No guide changed · ${plural(read.removed, 'memory', 'memories')} of removed guides deleted` : 'No guide changed since the last read');
   });
-  const fold = (): void => void perform(async () => {
+  const fold = () => perform(async () => {
     const started = await window.bridge.foldMemory(workspaceId, { requestKey: crypto.randomUUID(), expectedBuildSequence: build.buildRequestSequence });
     if (!mounted.current) return;
     setBuild(started.view);
@@ -235,7 +241,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   const hideNote = (key: string, hidden: boolean, who: string) => change(() => window.bridge.hideMemoryOutcome(workspaceId, key, hidden),
     () => say(hidden ? `${who} no longer get this note` : `${who} get this note again`));
   const counts: Partial<Record<MemoryTab, number>> = { memories: memories.length, outcomes: outcomeCount, needs: needs.length, specs: checks.length,
-    replays: replays.length, guidelines: page.guidelines.length };
+    replays: replays?.length, guidelines: page.guidelines.length };
   return <div className="rcp" onKeyDown={onKeyDown}>
     <div className="rcp-content" inert={drawer !== null}>
       <div className="mem-page-header">
@@ -261,10 +267,8 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
           </div>
           <div className="mem-switches" role="group" aria-label="Agents that get memory">
             <span className="mem-muted">Agents use memory in</span>
-            <label><input type="checkbox" checked={switches.reviews} disabled={busy}
-              onChange={event => saveSwitches({ reviews: event.target.checked, development: switches.development })} />Reviews</label>
-            <label><input type="checkbox" checked={switches.development} disabled={busy}
-              onChange={event => saveSwitches({ reviews: switches.reviews, development: event.target.checked })} />Development tasks</label>
+            <MemorySwitch on={switches.reviews} busy={busy} onSave={reviews => saveSwitches({ ...switches, reviews })}>Reviews</MemorySwitch>
+            <MemorySwitch on={switches.development} busy={busy} onSave={development => saveSwitches({ ...switches, development })}>Development tasks</MemorySwitch>
           </div>
           <div className="mem-page-tabs" data-tabs="page" role="tablist" aria-label="Memory sections">
             {TABS.map(([id, label], index) => <button type="button" key={id} id={`mem-tab-${id}`} role="tab"
@@ -281,16 +285,17 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
               }}>
               {label}{(counts[id] ?? 0) > 0 && <span className="mem-page-tab__count">{counts[id]}</span>}
               {((id === 'learn' && (run?.kind === 'HARVEST' || run?.kind === 'FOLD') && run.outcome === 'RUNNING') || (id === 'guidelines' && run?.kind === 'GUIDES' && run.outcome === 'RUNNING')
-                || (id === 'specs' && activeCheck(checks) !== null) || (id === 'replays' && replays.some(replayRunning)))
+                || (id === 'specs' && activeCheck(checks) !== null) || (id === 'replays' && replays?.some(replayRunning)))
                 && <Spinner size={12} label="Running" />}
             </button>)}
           </div>
+          {/* Over what scrolls, since what was pressed may be far down. */}
+          {actionError !== null && drawer === null && !asking && <div className="rcp-error" role="alert">{actionError}
+            <button type="button" className="rcp-link" onClick={() => setActionError(null)}>Dismiss</button></div>}
         </div>
       </div>
       <div className="rcp-scroll mem-page-scroll" ref={scroll}>
         <div className="rcp-inner mem-inner mem-panel" id={`mem-panel-${tab}`} role="tabpanel" aria-labelledby={`mem-tab-${tab}`} tabIndex={0}>
-          {actionError !== null && <div className="rcp-error" role="alert">{actionError}
-            <button type="button" className="rcp-link" onClick={() => setActionError(null)}>Dismiss</button></div>}
           {tab === 'learn' && <LearnCard page={page} data={data} busy={busy} onLearn={learn} onSearch={searchPulls} onStop={actions.stop}
             onDelete={id => change(() => window.bridge.deleteMemory(workspaceId, id), () => say('Memory deleted', id))}
             onOpen={id => open({ kind: 'memory', id })} />}
@@ -311,15 +316,15 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
               : task.state === 'OPEN' ? `The last ${RUN_NAMES[run.kind]} hasn’t settled yet. It usually finishes on its own.`
                 : `The last ${RUN_NAMES[run.kind]}’s worktree is still retained. Clean it up before starting another run.`}
             <div className="rcp-actions">
-              {task.mutationClaim === 'RECOVERY' && <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => void perform(async () => {
+              {task.mutationClaim === 'RECOVERY' && <WaitButton variant="outline" size="sm" busy={busy} onClick={() => perform(async () => {
                 const found = await window.bridge.getRepositoryContextBuildStopImpact(workspaceId, task.id);
                 if (found.taskId !== task.id) throw new Error('The runtime belongs to another task.');
                 setImpact(found);
-              })}>Stop remaining processes</Button>}
-              {task.state === 'OPEN' && run.activeTurn === null && <Button variant="outline" size="sm" type="button" disabled={busy}
-                onClick={() => settle(() => window.bridge.failRepositoryContextBuild(workspaceId, task.id, 'User ended the spec check.'))}>Mark failed</Button>}
-              {task.state !== 'OPEN' && task.worktreeRemovedAt === null && <Button variant="outline" size="sm" type="button" disabled={busy}
-                onClick={() => settle(() => window.bridge.cleanupRepositoryContextBuild(workspaceId, task.id))}>Clean up worktree</Button>}
+              })}>Stop remaining processes</WaitButton>}
+              {task.state === 'OPEN' && run.activeTurn === null && <WaitButton variant="outline" size="sm" busy={busy}
+                onClick={() => settle(() => window.bridge.failRepositoryContextBuild(workspaceId, task.id, 'User ended the spec check.'))}>Mark failed</WaitButton>}
+              {task.state !== 'OPEN' && task.worktreeRemovedAt === null && <WaitButton variant="outline" size="sm" busy={busy}
+                onClick={() => settle(() => window.bridge.cleanupRepositoryContextBuild(workspaceId, task.id))}>Clean up worktree</WaitButton>}
             </div>
           </div>}
 
@@ -440,7 +445,8 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
               })}
           </section>}
 
-          {tab === 'replays' && <ReplaysSection replays={replays} now={now} onOpen={id => open({ kind: 'replay', id })} />}
+          {tab === 'replays' && (replays === null ? <Unread {...unreadReplays} what="replays" />
+            : <ReplaysSection replays={replays} now={now} onOpen={id => open({ kind: 'replay', id })} />)}
 
           {tab === 'guidelines' && <section className="mem-section" aria-label="Guidelines">
             <GuidesCard page={page} data={data} busy={busy} onRead={readGuides} onStop={actions.stop}
@@ -462,16 +468,17 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       </div>
     </div>
     {drawer !== null && (drawer.kind === 'spec' || selected !== null || replay !== null) && <div data-soft="sheet" className="rcp-scrim"
-      onMouseDown={event => { if (event.target === event.currentTarget) setDrawer(null); }}>
+      onMouseDown={event => { if (event.target === event.currentTarget) close(); }}>
       <div ref={panel} className="rcp-drawer" role="dialog" aria-modal="true" aria-label={drawer.kind === 'spec' ? 'Spec check' : drawer.kind === 'replay' ? 'Replay' : 'Memory'}
         tabIndex={-1}>
         {drawer.kind === 'spec'
-          ? <SpecCheckDrawer key={drawer.directory ?? 'new'} data={data} actions={actions} busy={busy} directory={drawer.directory}
-            onClose={() => setDrawer(null)} />
-          : replay !== null ? <ReplayDrawer replay={replay} busy={busy} now={now} onClose={() => setDrawer(null)} onMark={mark}
+          ? <SpecCheckDrawer key={drawer.directory ?? 'new'} data={data} actions={actions} busy={busy} error={drawerError} directory={drawer.directory}
+            onClose={close} />
+          : replay !== null ? <ReplayDrawer replay={replay} busy={busy} error={drawerError} now={now} onClose={close}
+            onMark={(commentId, memory, raised) => mark(replay.id, commentId, memory, raised)}
             onDelete={() => { setActionError(null); setDeleting(replay.id); }} onOpenUrl={openUrl}
             onOpenReview={reviewId => { window.location.hash = workspaceReviewTaskRoute(workspaceId, reviewId); }} />
-          : selected !== null && <MemoryDrawer key={selected.id} memory={selected} busy={busy} error={actionError} now={now} onClose={() => setDrawer(null)}
+          : selected !== null && <MemoryDrawer key={selected.id} memory={selected} busy={busy} error={drawerError} now={now} onClose={close}
             onOpen={openUrl}
             onSave={(title, text) => change(() => window.bridge.editMemory(workspaceId, selected.id, selected.version, title, text),
               () => say('Memory saved · it is yours now'))}
@@ -480,19 +487,21 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
             onDelete={() => change(() => window.bridge.deleteMemory(workspaceId, selected.id), () => { setDrawer(null); say('Memory deleted', selected.id); })} />}
       </div>
     </div>}
-    {deleting !== null && <ConfirmDialog title="Delete replay" confirmLabel="Delete" destructive pending={busy} error={actionError} onCancel={() => setDeleting(null)}
+    {deleting !== null && <ConfirmDialog title="Delete replay" confirmLabel="Delete" destructive pending={busy} error={actionError} onCancel={() => { setActionError(null); setDeleting(null); }}
       onConfirm={() => void perform(async () => {
-        await window.bridge.deleteReviewReplay(workspaceId, deleting);
+        await keepReplays(async held => {
+          await window.bridge.deleteReviewReplay(workspaceId, deleting);
+          return (held ?? []).filter(item => item.id !== deleting);
+        });
         if (!mounted.current) return;
-        setReplays(list => list.filter(item => item.id !== deleting));
         setDeleting(null);
         setDrawer(null);
         say('Replay deleted');
       })}>
       Delete this replay’s comparison and your calls on it. Its two reviews end and stay in the review history.
     </ConfirmDialog>}
-    {impact !== null && <ConfirmDialog title="Stop remaining processes" confirmLabel="Stop processes" destructive pending={busy} error={actionError} onCancel={() => setImpact(null)}
-      onConfirm={() => settle(async () => {
+    {impact !== null && <ConfirmDialog title="Stop remaining processes" confirmLabel="Stop processes" destructive pending={busy} error={actionError} onCancel={() => { setActionError(null); setImpact(null); }}
+      onConfirm={() => void settle(async () => {
         const view = await window.bridge.stopRepositoryContextBuildRuntime(workspaceId, impact.taskId, impact.generation);
         setImpact(null);
         return view;
@@ -508,13 +517,23 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   </div>;
 }
 
+/** Whether one kind of agent gets memory. The pick shows at once and takes no other until it is saved. */
+function MemorySwitch({ on, busy, onSave, children }: { on: boolean; busy: boolean; onSave: (on: boolean) => Promise<boolean>; children: string }) {
+  const [picked, setPicked] = useState<boolean | null>(null);
+  return <label><input type="checkbox" checked={picked ?? on} disabled={busy && picked === null} onChange={event => {
+    if (picked !== null) return;
+    setPicked(event.target.checked);
+    void onSave(event.target.checked).then(() => setPicked(null));
+  }} />{children}</label>;
+}
+
 const OUTCOME_TONES = {
   keep: { label: 'Keep doing', Icon: ThumbsUp }, change: { label: 'Change', Icon: ThumbsDown }, grow: { label: 'Growing', Icon: Sprout },
 } as const;
 
 /** One outcome note: what agents are told, its count with the sentence on hover, and That's wrong to stop it, or Show again. */
 function OutcomeRow({ tone, title, count, tip, hidden, who, busy, onHide }: {
-  tone: keyof typeof OUTCOME_TONES; title: string; count: string; tip: string; hidden: boolean; who: string; busy: boolean; onHide: (hidden: boolean) => void;
+  tone: keyof typeof OUTCOME_TONES; title: string; count: string; tip: string; hidden: boolean; who: string; busy: boolean; onHide: (hidden: boolean) => Promise<boolean>;
 }) {
   const { label, Icon } = OUTCOME_TONES[tone];
   return <div className={`mem-outcome${hidden ? ' is-hidden' : ''}`}>
@@ -523,7 +542,7 @@ function OutcomeRow({ tone, title, count, tip, hidden, who, busy, onHide }: {
       <span className="mem-outcome__title">{label} · {title}</span>
       <span className="mem-muted" title={tip}>{count}{hidden ? ` · ${who} no longer get it` : ''}</span>
     </span>
-    <button type="button" className="rcp-link" disabled={busy} onClick={() => onHide(!hidden)}>{hidden ? 'Show again' : 'That’s wrong'}</button>
+    <WaitButton variant="link" className="h-auto p-0" busy={busy} onClick={() => onHide(!hidden)}>{hidden ? 'Show again' : 'That’s wrong'}</WaitButton>
   </div>;
 }
 
@@ -563,8 +582,8 @@ function MemoryRow({ memory, now, fresh, selected, onOpen }: { memory: MemoryDto
  * request to learn from.
  */
 export function LearnCard({ page, data, busy, onLearn, onSearch, onStop, onDelete, onOpen }: {
-  page: MemoryPageDto; data: SpecCheckData; busy: boolean; onLearn: (pull: number | null) => void; onSearch: (query: string) => Promise<MemoryPullDto[]>;
-  onStop: (taskId: string) => void; onDelete: (id: string) => void; onOpen: (id: string) => void;
+  page: MemoryPageDto; data: SpecCheckData; busy: boolean; onLearn: (pull: number | null) => Promise<boolean>; onSearch: (query: string) => Promise<MemoryPullDto[]>;
+  onStop: (taskId: string) => Promise<boolean>; onDelete: (id: string) => Promise<boolean>; onOpen: (id: string) => void;
 }) {
   const availability = useAgentAvailability(data.workspaceId);
   const run = data.build.build;
@@ -588,11 +607,11 @@ export function LearnCard({ page, data, busy, onLearn, onSearch, onStop, onDelet
           Settings → Usage{page.harvest.learnedThrough === null ? '.' : `; learned through ${page.harvest.learnedThrough}.`}
           {page.harvest.skipped.length > 0 && ` Skipped ${page.harvest.skipped.slice(-3).join(', ')}: more than 30 closed, so learn those days by hand.`}</div>
         {last !== null && last.outcome !== 'RUNNING' && <LastRun last={last} saved={saved} busy={busy} onDelete={onDelete} onOpen={onOpen} />}
-        {availability.development && <><div className="rcp-actions"><Button size="sm" type="button" disabled={busy || !data.build.canStart || blocked}
-          onClick={() => onLearn(null)}><Icon name="bolt" size={14} />Learn from my PRs</Button></div>
+        {availability.development && <><div className="rcp-actions"><WaitButton size="sm" busy={busy} disabled={!data.build.canStart || blocked}
+          onClick={() => onLearn(null)}><Icon name="bolt" size={14} />Learn from my PRs</WaitButton></div>
         <RunLine workspaceId={data.workspaceId} blocked={blocked}>{data.model.blocker
           ?? `Starts 1 run · reads the maintainer threads it finds and saves rules · ${data.model.label}`}</RunLine>
-        <PullSearch disabled={busy || !data.build.canStart || blocked} onSearch={onSearch} onLearn={onLearn} /></>}
+        <PullSearch busy={busy} disabled={!data.build.canStart || blocked} onSearch={onSearch} onLearn={onLearn} /></>}
         {!availability.development && <AgentSetupNotice workspaceId={data.workspaceId} />}
       </>}
     </div>
@@ -604,7 +623,7 @@ export function LearnCard({ page, data, busy, onLearn, onSearch, onStop, onDelet
  * the same thing into one general rule with all their sources, after retiring the ones reviews never used.
  */
 export function FoldCard({ page, data, busy, onFold, onStop, onUndo }: {
-  page: MemoryPageDto; data: SpecCheckData; busy: boolean; onFold: () => void; onStop: (taskId: string) => void; onUndo: (id: string) => void;
+  page: MemoryPageDto; data: SpecCheckData; busy: boolean; onFold: () => Promise<boolean>; onStop: (taskId: string) => Promise<boolean>; onUndo: (id: string) => Promise<boolean>;
 }) {
   const availability = useAgentAvailability(data.workspaceId);
   const run = data.build.build;
@@ -624,8 +643,8 @@ export function FoldCard({ page, data, busy, onFold, onStop, onUndo }: {
         {last !== null && last.outcome === 'DONE' && <div className="mem-learn__last"><div>The last fold made {plural(last.folded, 'general rule')}
           {last.retired > 0 && <span className="mem-muted"> · {plural(last.retired, 'unused rule')} retired</span>}</div></div>}
         {last !== null && last.outcome === 'FAILED' && <div className="mem-learn__last mem-warn">The last fold did not finish; what it folded stays, with Undo.</div>}
-        {availability.development && <><div className="rcp-actions"><Button size="sm" type="button" disabled={busy || !data.build.canStart || blocked}
-          onClick={onFold}><Icon name="bolt" size={14} />Fold now</Button></div>
+        {availability.development && <><div className="rcp-actions"><WaitButton size="sm" busy={busy} disabled={!data.build.canStart || blocked}
+          onClick={onFold}><Icon name="bolt" size={14} />Fold now</WaitButton></div>
         <RunLine workspaceId={data.workspaceId} blocked={blocked}>{data.model.blocker
           ?? `Starts 1 run · merges rules that ask the same thing · ${data.model.label}`}</RunLine></>}
       </>}
@@ -634,60 +653,60 @@ export function FoldCard({ page, data, busy, onFold, onStop, onUndo }: {
           ? <>Folded {entry.removed.map(line => line.split(' · ')[0]).join(', ')} into {entry.into ?? 'a general rule'}</>
           : <>Retired {entry.removed.join('; ')}</>}
           <span className="mem-muted"> · {shortDate(entry.at, data.now)}</span></span>
-        <button type="button" className="rcp-link mem-learn__delete" disabled={busy} title={entry.removed.join('\n')} onClick={() => onUndo(entry.id)}>Undo</button>
+        <WaitButton variant="link" className="h-auto p-0 text-destructive" busy={busy} title={entry.removed.join('\n')} onClick={() => onUndo(entry.id)}>Undo</WaitButton>
       </div>)}</div>}
     </div>
   </div>;
 }
 
 /** Learn from one pull request: the closed ones a typed number or title words name, each with Learn. */
-function PullSearch({ disabled, onSearch, onLearn }: {
-  disabled: boolean; onSearch: (query: string) => Promise<MemoryPullDto[]>; onLearn: (pull: number) => void;
+function PullSearch({ busy, disabled, onSearch, onLearn }: {
+  busy: boolean; disabled: boolean; onSearch: (query: string) => Promise<MemoryPullDto[]>; onLearn: (pull: number) => Promise<boolean>;
 }) {
   const [query, setQuery] = useState('');
   const [found, setFound] = useState<{ query: string; pulls: MemoryPullDto[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const searches = useRef(0);
+  const typed = query.trim();
+  const search = useCallback(async () => {
+    const mine = ++searches.current;
+    const end = (next: typeof found, why: string | null) => { if (mine === searches.current) { setFound(next); setError(why); } };
+    await onSearch(typed).then(pulls => end({ query: typed, pulls }, null), (cause: unknown) => end(null, errorMessage(cause)));
+  }, [onSearch, typed]);
   useEffect(() => {
-    const typed = query.trim();
-    if (typed === '') {
-      setFound(null);
-      setError(null);
-      return;
-    }
-    let current = true;
+    if (typed === '') { setFound(null); setError(null); return undefined; }
     // Each search reads GitHub, so it waits for typing to pause.
-    const timer = setTimeout(() => void onSearch(typed).then(pulls => { if (current) { setFound({ query: typed, pulls }); setError(null); } },
-      cause => { if (current) setError(errorMessage(cause)); }), 400);
-    return () => { current = false; clearTimeout(timer); };
-  }, [onSearch, query]);
+    const timer = setTimeout(() => void search(), 400);
+    return () => { searches.current += 1; clearTimeout(timer); };
+  }, [search, typed]);
   return <div className="mem-pull-search">
     <label className="mem-edit">Learn from one closed pull request
       <input type="search" value={query} placeholder="Number, link or title words" onChange={event => setQuery(event.target.value)} />
     </label>
-    {error !== null && <div className="mem-warn">{error}</div>}
+    {error !== null && <Failure line className="px-0" title="Couldn’t search pull requests" why={error} onRetry={search} />}
     {found !== null && found.pulls.length === 0 && <div className="mem-muted">No closed pull request matches “{found.query}”.</div>}
     {found !== null && found.pulls.length > 0 && <div className="mem-box">{found.pulls.map(pull => <div className="mem-learn__item mem-pull" key={pull.number}>
       <span className="mem-pull__title"><span className="mem-muted">#{pull.number}</span> {pull.title}</span>
       <span className="mem-muted">{pull.merged ? 'merged' : 'closed'}</span>
-      <button type="button" className="rcp-link" disabled={disabled} onClick={() => onLearn(pull.number)}>Learn</button>
+      <WaitButton variant="link" className="h-auto p-0" busy={busy} disabled={disabled} onClick={() => onLearn(pull.number)}>Learn</WaitButton>
     </div>)}</div>}
   </div>;
 }
 
 /** What a running turn did last, then Stop. */
-function RunProgress({ run, busy, onStop, children }: { run: ContextRun; busy: boolean; onStop: (taskId: string) => void; children?: ReactNode }) {
+function RunProgress({ run, busy, onStop, children }: { run: ContextRun; busy: boolean; onStop: (taskId: string) => Promise<boolean>; children?: ReactNode }) {
   return <>
     {run.activity.length > 0 && <div className="rcp-feed">{run.activity.slice(-3).map((line, index) =>
       <div className={`rcp-feed__line rcp-tone--${line.tone === 'FAILED' ? 'red' : 'green'}`} key={index}>
         <span className="rcp-feed__mark">{line.tone === 'FAILED' ? <X size={12} aria-hidden="true" /> : <Check size={12} aria-hidden="true" />}</span><span className="rcp-feed__text">{line.text}</span></div>)}</div>}
     {children}
-    <div className="rcp-actions"><Button variant="outline" size="sm" type="button" className="text-destructive" disabled={busy || run.activeTurn?.cancellationRequestedAt != null}
-      onClick={() => onStop(run.taskId)}>Stop</Button></div>
+    <div className="rcp-actions"><WaitButton variant="outline" size="sm" className="text-destructive" busy={busy} disabled={run.activeTurn?.cancellationRequestedAt != null}
+      onClick={() => onStop(run.taskId)}>Stop</WaitButton></div>
   </>;
 }
 
 function LastRun({ last, saved, busy, onDelete, onOpen }: {
-  last: NonNullable<MemoryPageDto['harvest']['last']>; saved: MemoryDto[]; busy: boolean; onDelete: (id: string) => void; onOpen: (id: string) => void;
+  last: NonNullable<MemoryPageDto['harvest']['last']>; saved: MemoryDto[]; busy: boolean; onDelete: (id: string) => Promise<boolean>; onOpen: (id: string) => void;
 }) {
   if (last.outcome === 'NOTHING') return <div className="mem-learn__last">{last.label} found no new maintainer threads in {plural(last.pulls, 'pull request')}.</div>;
   if (last.outcome === 'FAILED') return <div className="mem-learn__last mem-warn">{last.label} did not finish; what it saved is kept.</div>;
@@ -704,11 +723,11 @@ function LastRun({ last, saved, busy, onDelete, onOpen }: {
 }
 
 /** What a run saved, each opening its memory, with Delete. */
-function SavedList({ saved, busy, onDelete, onOpen }: { saved: MemoryDto[]; busy: boolean; onDelete: (id: string) => void; onOpen: (id: string) => void }) {
+function SavedList({ saved, busy, onDelete, onOpen }: { saved: MemoryDto[]; busy: boolean; onDelete: (id: string) => Promise<boolean>; onOpen: (id: string) => void }) {
   if (saved.length === 0) return null;
   return <div className="mem-box mem-learn__saved">{saved.map(memory => <div className="mem-learn__item" key={memory.id}>
     <button type="button" className="mem-learn__text" onClick={() => onOpen(memory.id)}>{memory.title}</button>
-    <button type="button" className="rcp-link mem-learn__delete" disabled={busy} onClick={() => onDelete(memory.id)}>Delete</button>
+    <WaitButton variant="link" className="h-auto p-0 text-destructive" busy={busy} onClick={() => onDelete(memory.id)}>Delete</WaitButton>
   </div>)}</div>;
 }
 
@@ -717,7 +736,7 @@ function SavedList({ saved, busy, onDelete, onOpen }: { saved: MemoryDto[]; busy
  * the conventions as specs and the commands and test layout as recipes, and replaces what earlier reads saved from the files it reads.
  */
 export function GuidesCard({ page, data, busy, onRead, onStop, onDelete, onOpen }: {
-  page: MemoryPageDto; data: SpecCheckData; busy: boolean; onRead: () => void; onStop: (taskId: string) => void; onDelete: (id: string) => void;
+  page: MemoryPageDto; data: SpecCheckData; busy: boolean; onRead: () => Promise<boolean>; onStop: (taskId: string) => Promise<boolean>; onDelete: (id: string) => Promise<boolean>;
   onOpen: (id: string) => void;
 }) {
   const availability = useAgentAvailability(data.workspaceId);
@@ -748,8 +767,8 @@ export function GuidesCard({ page, data, busy, onRead, onStop, onDelete, onOpen 
       {last !== null && last.outcome === 'FAILED' && <div className="mem-learn__last mem-warn">The last read did not finish; what it saved is kept, and the next
         read reads those files again.</div>}
       <SavedList saved={saved} busy={busy} onDelete={onDelete} onOpen={onOpen} />
-      {availability.development && <><div className="rcp-actions"><Button size="sm" type="button" disabled={busy || !data.build.canStart || blocked}
-        onClick={onRead}><Icon name="bolt" size={14} />Read guides</Button></div>
+      {availability.development && <><div className="rcp-actions"><WaitButton size="sm" busy={busy} disabled={!data.build.canStart || blocked}
+        onClick={onRead}><Icon name="bolt" size={14} />Read guides</WaitButton></div>
       <RunLine workspaceId={data.workspaceId} blocked={blocked}>{data.model.blocker
         ?? `Starts 1 run · saves conventions as specs and commands as recipes · ${data.model.label}`}</RunLine></>}
       {!availability.development && <AgentSetupNotice workspaceId={data.workspaceId} />}

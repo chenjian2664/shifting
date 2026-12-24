@@ -14,7 +14,7 @@
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
-import { assert, changeInput, controlTimers, settle, element, button, until } from '../../fixtures/harness';
+import { assert, changeInput, controlTimers, settle, element, button, press, until } from '../../fixtures/harness';
 import type { MemoryDto, MemoryPageDto, MemoryPullDto, StartMemoryHarvestRequest } from '../contracts';
 import type { ContextSpecCandidateDto, ContextSpecCheckDto } from '../../repository-context/contracts';
 import Said from '../../said';
@@ -67,7 +67,7 @@ const completedCheck: ContextSpecCheckDto = {
 
 const found: MemoryPullDto = { number: 452, title: 'Save empty records in checkpoints', closedAt: '2026-09-20T00:00:00Z', merged: true };
 
-export function mount(withFindings = false, initial = page) {
+export function mount(withFindings = false, initial = page, prepare: (bridge: typeof window.bridge) => void = () => {}) {
   const calls: string[] = [];
   const opened: string[] = [];
   const copied: string[] = [];
@@ -106,6 +106,7 @@ export function mount(withFindings = false, initial = page) {
     searchMemoryPulls: async (_workspace, query) => { searches.push(query); return query === '#452' ? [found] : []; },
     startRepositoryContextSpecCheck: async () => { calls.push('check'); throw new Error('Unexpected run'); },
   } satisfies Partial<typeof window.bridge> });
+  prepare(window.bridge);
   const host = document.createElement('main');
   host.style.cssText = 'height:100vh';
   document.body.append(host);
@@ -285,6 +286,69 @@ export async function runOutcomes() {
     assert(hides.at(-1) === 'grow:plugin/storage:true' && rows()[0].textContent?.includes('Agents no longer get it') === true, 'A growing area hides too');
     return [{ name: 'Outcome notes with That’s wrong and Show again' }];
   } finally { view.close(); }
+}
+
+export async function runWaits() {
+  let fails = true, reviews = true;
+  const view = mount(true, page, bridge => {
+    const { getMemoryPage } = bridge;
+    bridge.getMemoryPage = async workspaceId => { if (fails) throw new Error('The backend did not answer'); return { ...await getMemoryPage(workspaceId), switches: { reviews, development: true } }; };
+    bridge.listReviewReplays = async () => { if (fails) throw new Error('Agents are still starting'); return []; };
+    bridge.getModelSettings = async () => ({ agents: [{ type: 'REVIEW', explicit: false, configId: 'codex', label: 'Codex', model: 'sol', modelLabel: 'Sol', effort: 'high' }], apiKeys: [], keyProviders: [],
+      providers: [{ id: 'codex', label: 'Codex', readiness: 'READY', diagnostic: '', capabilities: {}, models: [{ id: 'sol', name: 'Sol', description: '', efforts: ['high'] }], selectedModel: 'sol', selectedEffort: 'high' }] }) as never;
+  });
+  const says = (words: string) => view.host.textContent?.includes(words) === true;
+  const tab = async (id: string) => { element<HTMLButtonElement>(`#mem-tab-${id}`, view.host).click(); await settle(); };
+  try {
+    await until(() => says('Couldn’t load memoryThe backend did not answer'), 'The page says why it could not be read');
+    fails = false; press(button('Try again', view.host));
+    await until(() => view.host.querySelector('#mem-tab-replays') !== null, 'Another try reads it');
+    await tab('replays');
+    assert(says('Couldn’t load replaysAgents are still starting') && !says('No replay yet'), 'Replays that could not be read are not none');
+    press(button('Try again', view.host));
+    await until(() => says('No replay yet'), 'Read again, there are none');
+
+    const saving = Promise.withResolvers<void>();
+    window.bridge.saveMemorySwitches = async (_workspace, next) => { await saving.promise; reviews = next.reviews; return { ...page, switches: next }; };
+    const box = (label: string) => [...view.host.querySelectorAll<HTMLLabelElement>('.mem-switches label')].find(each => each.textContent === label)?.querySelector('input');
+    const picked = box('Reviews');
+    assert(picked != null, 'The switches are there');
+    picked.focus(); picked.click(); await settle();
+    assert(!picked.checked && !picked.disabled && document.activeElement === picked && box('Development tasks')?.disabled === true, 'A pick shows at once and keeps the keyboard, while the other waits for it');
+    saving.resolve();
+    await until(() => box('Development tasks')?.disabled === false, 'Saved, both can change again');
+    assert(!picked.checked, 'and it holds');
+
+    await tab('learn');
+    const reading = Promise.withResolvers<never>();
+    let harvests = 0;
+    window.bridge.startMemoryHarvest = async () => { harvests += 1; return reading.promise; };
+    const learn = button('Learn from my PRs', view.host), wide = learn.offsetWidth;
+    press(learn); await settle(); press(learn);
+    await until(() => learn.dataset.shows === 'spinner', 'The pressed button waits in its place');
+    assert(harvests === 1 && learn.offsetWidth === wide && document.activeElement === learn && button('Fold now', view.host).disabled, 'once, with its size and the keyboard, and what stands beside it is off');
+    reading.reject(new Error('GitHub did not answer'));
+    await until(() => view.host.querySelector('.rcp-error')?.textContent?.startsWith('GitHub did not answer') === true, 'The page says why nothing started');
+
+    await tab('specs');
+    const dismissing = Promise.withResolvers<never>();
+    window.bridge.dismissRepositoryContextSpecFinding = () => dismissing.promise;
+    const first = () => element<HTMLElement>('.rcp-finding', view.host);
+    press(button('Dismiss', first())); await settle();
+    element<HTMLInputElement>('.rcp-remember input', first()).click(); await settle();
+    changeInput(element<HTMLTextAreaElement>('.rcp-remember__rule', first()), 'Kept on purpose'); await settle();
+    const list = element<HTMLElement>('.mem-page-scroll', view.host);
+    view.host.style.height = '360px'; list.scrollTop = list.scrollHeight;
+    press(button('Dismiss', first())); await settle();
+    assert(button('Dismiss', first()).ariaBusy === 'true' && button('Cancel', first()).disabled, 'A dismissal waits in its button, and Cancel is off');
+    dismissing.reject(new Error('The disk is full'));
+    await until(() => view.host.querySelector('.rcp-error')?.textContent?.startsWith('The disk is full') === true, 'A dismissal that was not saved says why');
+    const reason = element('.rcp-error', view.host).getBoundingClientRect(), seen = list.getBoundingClientRect();
+    assert(list.scrollTop > 0 && reason.height > 0 && reason.bottom <= seen.top, 'over what scrolls, so in sight also far down the page');
+    assert(element<HTMLTextAreaElement>('.rcp-remember__rule', first()).value === 'Kept on purpose', 'and keeps the words it was given');
+    return [{ name: 'Say what could not be read, and wait where it was pressed' }];
+  }
+  finally { view.close(); }
 }
 
 export async function runDraftSave() {

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { useState } from 'react';
 import { Quote, Send, TriangleAlert } from 'lucide-react';
 import MarkdownBody from '../pulls/MarkdownBody';
@@ -25,8 +25,8 @@ const utf8 = new TextEncoder();
 
 /** One memory: its title and text, where it applies, the sources it rests on with their quotes, and the user's edit, restore and delete. */
 export function MemoryDrawer({ memory, busy, error, now, onClose, onSave, onRestore, onKeep, onDelete, onOpen }: {
-  memory: MemoryDto; busy: boolean; error: string | null; now: number; onClose: () => void; onSave: (title: string, text: string) => Promise<boolean>; onRestore: () => void; onKeep: () => void;
-  onDelete: () => void; onOpen: (url: string) => void;
+  memory: MemoryDto; busy: boolean; error: string | null; now: number; onClose: () => void; onSave: (title: string, text: string) => Promise<boolean>; onRestore: () => Promise<boolean>; onKeep: () => Promise<boolean>;
+  onDelete: () => Promise<boolean>; onOpen: (url: string) => void;
 }) {
   const [draft, setDraft] = useState<{ title: string; text: string } | null>(null);
   const flags = memoryFlags(memory);
@@ -38,9 +38,10 @@ export function MemoryDrawer({ memory, busy, error, now, onClose, onSave, onRest
       {memory.origin.user && <span className="mem-muted">Yours · agents won’t change it</span>}
       <span className="rcp-spacer" />
       <button type="button" className="rcp-close" aria-label="Close" onClick={onClose}><Icon name="close" size={14} /></button>
-    </div></div>
-    <div className="rcp-drawer__body mem-drawer">
+    </div>
       {error !== null && <div className="rcp-error" role="alert">{error}</div>}
+    </div>
+    <div className="rcp-drawer__body mem-drawer">
       {draft === null
         ? <>
           {!titleRepeated(memory) && <p className="mem-drawer__title">{memory.title}</p>}
@@ -68,7 +69,7 @@ export function MemoryDrawer({ memory, busy, error, now, onClose, onSave, onRest
       </div>
       {flags.map(flag => <div key={flag.title} className="mem-flag"><TriangleAlert size={16} aria-hidden="true" />
         <span className="mem-flag__text">{flag.title}: {flag.detail}</span>
-        {flag.title === 'Reported wrong' && <button type="button" className="rcp-link" disabled={busy} onClick={onKeep}>Keep as it is</button>}
+        {flag.title === 'Reported wrong' && <WaitButton variant="link" className="h-auto p-0" busy={busy} onClick={onKeep}>Keep as it is</WaitButton>}
       </div>)}
       <h3 className="mem-label">Sources · {memory.sources.length}</h3>
       {memory.sources.map((source, index) => {
@@ -87,19 +88,18 @@ export function MemoryDrawer({ memory, busy, error, now, onClose, onSave, onRest
           {!titleRepeated(memory.previous) && <div className="mem-previous__title">{memory.previous.title}</div>}
           {memory.previous.text}
         </div>
-        <button type="button" className="rcp-link" disabled={busy || draft !== null} onClick={onRestore}>Restore</button>
+        <WaitButton variant="link" className="h-auto self-start p-0" busy={busy} disabled={draft !== null} onClick={onRestore}>Restore</WaitButton>
       </>}
     </div>
     <div className="rcp-drawer__foot mem-foot">
       {draft === null
         ? <>
           <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => setDraft({ title: memory.title, text: memory.text })}>Edit</Button>
-          <Button variant="outline" size="sm" type="button" className="text-destructive" disabled={busy} onClick={onDelete}>Delete</Button>
+          <WaitButton variant="outline" size="sm" className="text-destructive" busy={busy} onClick={onDelete}>Delete</WaitButton>
         </>
         : <>
-          <Button size="sm" type="button"
-            disabled={busy || draft.title.trim() === '' || draft.text.trim() === '' || size > MAX_TEXT_BYTES}
-            onClick={() => { void onSave(draft.title, draft.text).then(saved => { if (saved) setDraft(null); }); }}>Save</Button>
+          <WaitButton size="sm" busy={busy} disabled={draft.title.trim() === '' || draft.text.trim() === '' || size > MAX_TEXT_BYTES}
+            onClick={() => onSave(draft.title, draft.text).then(saved => { if (saved) setDraft(null); })}>Save</WaitButton>
           <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => setDraft(null)}>Cancel</Button>
         </>}
     </div>

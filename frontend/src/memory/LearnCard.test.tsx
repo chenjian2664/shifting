@@ -35,15 +35,16 @@ const data = (build: ContextBuildViewDto): SpecCheckData => ({ workspaceId: 'w',
   model: { label: 'Codex · Sol', blocker: null } });
 const last = (outcome: HarvestLastRunDto['outcome']): HarvestLastRunDto => ({ harvestId: 'h', label: 'Learn from my PRs', startedAt: '2026-10-02T00:00:00Z',
   endedAt: null, pulls: 12, threads: 31, saved: ['m31'], seenAgain: 2, replaced: 1, flagged: 1, refused: 0, retired: [], outcome });
+const done = async () => true;
 const render = (value: MemoryPageDto, build: ContextBuildViewDto) => renderToStaticMarkup(<LearnCard page={value} data={data(build)} busy={false}
-  onLearn={() => {}} onSearch={async () => []} onStop={() => {}} onDelete={() => {}} onOpen={() => {}} />);
+  onLearn={done} onSearch={async () => []} onStop={done} onDelete={done} onOpen={() => {}} />);
 
 describe('LearnCard', () => {
   it('offers Learn from my PRs and says how far earlier harvests read', () => {
     expect(render(page(null), idle)).toContain('Reads the newest closed pull requests you wrote or reviewed, up to 30');
     const markup = render(page(null, 31201), idle);
     expect(markup).toContain('Learned through #31201');
-    expect(markup).toContain('Learn from my PRs</button>');
+    expect(markup).toContain('Learn from my PRs</span>');
     expect(markup).toContain('Starts 1 run · reads the maintainer threads it finds and saves rules · Codex · Sol');
     expect(markup).toContain('Learn from one closed pull request<input type="search"');
     expect(markup).toContain('placeholder="Number, link or title words"');
@@ -61,7 +62,7 @@ describe('LearnCard', () => {
     expect(markup).toContain(' · 1 replaced');
     expect(markup).toContain(' · 1 flagged for you');
     expect(markup).toContain('>Connector session properties</button>');
-    expect(markup).toContain('>Delete</button>');
+    expect(markup).toContain('>Delete</span>');
     expect(render(page(last('NOTHING')), idle)).toContain('found no new maintainer threads in 12 pull requests');
     expect(markup).not.toContain('Memory is full');
     expect(markup).not.toContain('Retired to make room');
@@ -83,8 +84,8 @@ describe('LearnCard', () => {
     const markup = render(page(last('RUNNING')), running);
     expect(markup).toContain('reading 31 maintainer threads in 12 pull requests');
     expect(markup).toContain('Saved m31');
-    expect(markup).toContain('>Stop</button>');
-    expect(markup).not.toContain('Learn from my PRs</button>');
+    expect(markup).toContain('>Stop</span>');
+    expect(markup).not.toContain('Learn from my PRs</span>');
     expect(markup).not.toContain('Learn from one closed pull request');
   });
 });
@@ -93,12 +94,12 @@ describe('GuidesCard', () => {
   const read = (outcome: GuidesLastReadDto['outcome']): GuidesLastReadDto => ({ guidesId: 'g', startedAt: '2026-10-02T00:00:00Z', endedAt: null,
     files: ['AGENTS.md', 'CONTRIBUTING.md'], saved: ['m31'], removed: 2, outcome });
   const guides = (last: GuidesLastReadDto | null, unread: string[], build: ContextBuildViewDto = idle) => renderToStaticMarkup(<GuidesCard
-    page={{ ...page(null), guides: { last, unread } }} data={data(build)} busy={false} onRead={() => {}} onStop={() => {}} onDelete={() => {}} onOpen={() => {}} />);
+    page={{ ...page(null), guides: { last, unread } }} data={data(build)} busy={false} onRead={done} onStop={done} onDelete={done} onOpen={() => {}} />);
 
   it('lists the guide files a read would read and offers Read guides', () => {
     const markup = guides(null, ['AGENTS.md', 'CONTRIBUTING.md', 'doc/developers/contributing.rst', 'pyproject.toml']);
     expect(markup).toContain('4 guide files new or changed since the last read: AGENTS.md, CONTRIBUTING.md, doc/developers/contributing.rst, +1 more');
-    expect(markup).toContain('Read guides</button>');
+    expect(markup).toContain('Read guides</span>');
     expect(markup).toContain('Starts 1 run · saves conventions as specs and commands as recipes · Codex · Sol');
     expect(guides(null, [])).toContain('No contributor guide, agent instructions or lint and test configuration found');
   });
@@ -120,8 +121,8 @@ describe('GuidesCard', () => {
     const markup = guides(read('RUNNING'), [], running);
     expect(markup).toContain('Reading 2 guide files');
     expect(markup).toContain('Saved 12 memories from the guides');
-    expect(markup).toContain('>Stop</button>');
-    expect(markup).not.toContain('Read guides</button>');
+    expect(markup).toContain('>Stop</span>');
+    expect(markup).not.toContain('Read guides</span>');
   });
 });
 
@@ -130,7 +131,7 @@ describe('FoldCard', () => {
     removed: ['m12 · Extend the common checks', 'm13 · Add a case to the existing test'] };
   const retired: FoldEntryDto = { id: 'fold-2', kind: 'RETIRED', at: '2026-10-02T00:00:00Z', into: null, removed: ['m9 · Old ask'] };
   const fold = (last: LastFoldDto | null, entries: FoldEntryDto[], build: ContextBuildViewDto = idle) => renderToStaticMarkup(<FoldCard
-    page={{ ...page(null), folds: { last, entries } }} data={data(build)} busy={false} onFold={() => {}} onStop={() => {}} onUndo={() => {}} />);
+    page={{ ...page(null), folds: { last, entries } }} data={data(build)} busy={false} onFold={done} onStop={done} onUndo={done} />);
 
   it('lists each fold and retirement with Undo, and offers Fold now', () => {
     const markup = fold({ foldId: 'f', startedAt: '2026-10-02T00:00:00Z', endedAt: null, folded: 1, retired: 1, outcome: 'DONE' }, [folded, retired]);
@@ -138,8 +139,8 @@ describe('FoldCard', () => {
     expect(markup).toContain(' · 1 unused rule retired');
     expect(markup).toContain('Folded m12, m13 into m40 · Extend existing tests');
     expect(markup).toContain('Retired m9 · Old ask');
-    expect(markup.match(/>Undo<\/button>/g)).toHaveLength(2);
-    expect(markup).toContain('Fold now</button>');
+    expect(markup.match(/>Undo<\/span>/g)).toHaveLength(2);
+    expect(markup).toContain('Fold now</span>');
     expect(markup).toContain('Starts 1 run · merges rules that ask the same thing · Codex · Sol');
   });
 
@@ -149,8 +150,8 @@ describe('FoldCard', () => {
       activity: [{ at: '2026-10-02T00:00:00Z', text: 'Folded m12, m13 into m40 · Extend existing tests', tone: 'DONE' }] } };
     const markup = fold(null, [folded], running);
     expect(markup).toContain('Folding learned rules');
-    expect(markup).toContain('>Stop</button>');
-    expect(markup).not.toContain('Fold now</button>');
-    expect(markup).toContain('>Undo</button>');
+    expect(markup).toContain('>Stop</span>');
+    expect(markup).not.toContain('Fold now</span>');
+    expect(markup).toContain('>Undo</span>');
   });
 });

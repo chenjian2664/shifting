@@ -46,6 +46,12 @@ it('lists the outcome notes reviews get and hides one on That’s wrong', async 
   expect(results).toEqual([{ name: 'Outcome notes with That’s wrong and Show again' }]);
 }, deadline(30_000));
 
+it('says what could not be read, waits in the pressed button and keeps the words of what failed', async () => {
+  const results = await fixture.run<ScenarioResult[]>({
+    body: 'const results = await window.webContents.executeJavaScript("MemoryPageTests.runWaits()");' });
+  expect(results).toEqual([{ name: 'Say what could not be read, and wait where it was pressed' }]);
+}, deadline(30_000));
+
 it('retains edited memory text when saving fails and a newer version reloads', async () => {
   const results = await fixture.run<ScenarioResult[]>({
     body: 'const results = await window.webContents.executeJavaScript("MemoryPageTests.runDraftSave()");',

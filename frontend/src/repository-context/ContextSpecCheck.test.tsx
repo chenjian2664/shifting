@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContextBuildViewDto, ContextSpecCheckDto } from './contracts';
 import { SpecCheckDrawer, type SpecCheckActions, type SpecCheckData } from './ContextSpecCheck';
 
-const actions: SpecCheckActions = { start: () => {}, stop: () => {}, dismissFinding: () => {}, openIssue: () => {} };
+const actions: SpecCheckActions = { start: async () => true, stop: async () => true, dismissFinding: async () => true, openIssue: async () => true };
 const check: ContextSpecCheckDto = { id: 'check-1', directory: 'plugin/catalog/', baselineSha: 'a'.repeat(40), requestKey: 'key',
   specs: ['https://table.example.org/spec/'], checkedAgainst: [], labels: [], state: 'CHECKING', candidates: [], covered: [], next: [], reproductions: 0, maxReproductions: 3,
   detail: null, startedAt: '2026-10-02T00:00:00Z', endedAt: null };
@@ -27,7 +27,7 @@ const data = (checks: ContextSpecCheckDto[], build: ContextBuildViewDto): SpecCh
 
 describe('spec check drawer', () => {
   it('lists the repository’s modules to pick from before it lists any page to check against', () => {
-    const markup = renderToStaticMarkup(<SpecCheckDrawer data={data([], { buildRequestSequence: 0, canStart: true, build: null })} actions={actions} busy={false}
+    const markup = renderToStaticMarkup(<SpecCheckDrawer data={data([], { buildRequestSequence: 0, canStart: true, build: null })} actions={actions} busy={false} error={null}
       directory={null} onClose={() => {}} />);
     expect(markup).toContain('aria-label="Filter modules"');
     expect(markup).toContain('Listing the repository’s modules…');
@@ -35,7 +35,7 @@ describe('spec check drawer', () => {
   });
 
   it('lets the user pick how many candidates a new check reproduces, three by default', () => {
-    const markup = renderToStaticMarkup(<SpecCheckDrawer data={data([], { buildRequestSequence: 0, canStart: true, build: null })} actions={actions} busy={false}
+    const markup = renderToStaticMarkup(<SpecCheckDrawer data={data([], { buildRequestSequence: 0, canStart: true, build: null })} actions={actions} busy={false} error={null}
       directory="plugin/storage/" onClose={() => {}} />);
     expect(markup).toContain('aria-label="Reproductions"');
     expect(markup).toContain('<option value="3" selected="">3</option><option value="8">8</option>');
@@ -46,12 +46,12 @@ describe('spec check drawer', () => {
     const done: ContextSpecCheckDto = { ...check, state: 'DONE', endedAt: '2026-10-02T00:30:00Z', specs: [],
       checkedAgainst: ['https://table.example.org/spec/'] };
     const markup = renderToStaticMarkup(<SpecCheckDrawer data={data([done], { buildRequestSequence: 1, canStart: true, build: null })} actions={actions}
-      busy={false} directory="plugin/catalog/" onClose={() => {}} />);
+      busy={false} error={null} directory="plugin/catalog/" onClose={() => {}} />);
     expect(markup).toContain('Checked against https://table.example.org/spec/ (proposed by the check).');
   });
 
   it('shows a running check’s report with Stop and offers no second check while it runs', () => {
-    const markup = renderToStaticMarkup(<SpecCheckDrawer data={data([check], running)} actions={actions} busy={false} directory="plugin/catalog/"
+    const markup = renderToStaticMarkup(<SpecCheckDrawer data={data([check], running)} actions={actions} busy={false} error={null} directory="plugin/catalog/"
       onClose={() => {}} />);
     expect(markup).toContain('Spec check · plugin/catalog/');
     expect(markup).toContain('Checking');

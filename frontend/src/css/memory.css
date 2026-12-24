@@ -108,7 +108,6 @@
 .mem-source__foot > span { flex: 1; }
 .mem-previous { font-size: var(--ui-font-size); line-height: 1.45; color: var(--muted-foreground); overflow-wrap: anywhere; }
 .mem-previous__title { color: var(--foreground); }
-.mem-drawer > .rcp-link { align-self: flex-start; }
 .mem-foot { display: flex; gap: var(--space-2); }
 
 /* Learn from pull requests */
@@ -120,7 +119,6 @@
 .mem-learn__item { display: flex; align-items: flex-start; gap: var(--space-2-5); padding: var(--card-pad-y) var(--space-3); }
 .rcp .mem-learn__text { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font-size: var(--ui-font-size); line-height: 1.45; color: var(--foreground);
   cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
-.mem-learn__delete { flex: none; color: var(--destructive); }
 .mem-new { color: var(--success-text); }
 .mem-pull-search { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); max-width: 640px; font-size: var(--ui-font-size); }
 /* The Learn link is smaller than the title, so the row lines them up on their text, not their boxes. */
@@ -148,10 +146,6 @@
 .mem-replay-comment__head { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); color: var(--foreground); }
 .mem-replay-comment__body { font-size: var(--ui-font-size); line-height: 1.45; color: var(--foreground); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mem-replay-marks { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.mem-mark { display: inline-flex; align-items: center; gap: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); padding: var(--space-0-5) var(--space-2);
-  font-size: var(--ui-font-size); line-height: 20px; color: var(--muted-foreground); cursor: pointer; }
-.mem-mark:hover:not(.is-raised, :disabled) { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
-.mem-mark.is-raised { border-color: color-mix(in oklab, var(--success) 40%, transparent); background: var(--success-subtle); color: var(--success-text); }
 .mem-replay-finding { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); color: var(--foreground); padding: 0 var(--space-0-5); overflow-wrap: anywhere; }
 
 /* An outcome note: what reviews are told about one severity, with That's wrong beside it. */
