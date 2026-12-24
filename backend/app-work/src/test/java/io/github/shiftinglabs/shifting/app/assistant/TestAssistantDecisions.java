@@ -47,8 +47,7 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestEditBridge;
+import io.github.shiftinglabs.shifting.app.agent.PullRequestTools;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions.KindRecord;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions.Level;
@@ -164,7 +163,7 @@ class TestAssistantDecisions
     void keepsWhatItWouldDecideFromTheUsersOwnWords()
     {
         reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked to rebase onto the merged fix.\",\"confident\":true}");
-        ApprovalRequest push = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb to contributor/repo:fix-retry, moving it from cccccccccccc");
+        ApprovalRequest push = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb to contributor/repo:fix-retry, moving it from cccccccccccc");
         skills.add("Pushing", "Never force-push a branch someone else pushed to.", AgentSkillScope.GLOBAL, true);
         skills.add("Tests", "Run the whole suite before a commit.", AgentSkillScope.DEVELOPMENT, true);
         skills.add("Old habit", "Squash every branch to one commit.", AgentSkillScope.GLOBAL, false);
@@ -199,12 +198,12 @@ class TestAssistantDecisions
         AgentTask other = mock(AgentTask.class, withSettings().mockMaker(INLINE));
         when(other.repository()).thenReturn(new RepositoryIdentity("owner", "other"));
         when(tasks.find(elsewhere)).thenReturn(Optional.of(other));
-        ApprovalRequest otherRepository = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push in the other repository", "Push");
+        ApprovalRequest otherRepository = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push in the other repository", "Push");
         picks.save(new DelegatedPick(otherRepository.id().toString(), elsewhere.toString(), Kind.PUSH, Pick.ALLOW, ImmutableMap.of(), "You asked for it.", true, false,
                 false, NOW.minus(Duration.ofHours(4))));
         answered(otherRepository, AgentEventPayload.ApprovalOutcome.DENIED, ImmutableMap.of());
 
-        decisions.decide(card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
+        decisions.decide(card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
         verify(textOnly).answer(any(), any(), any(), prompt.capture(), eq(AssistantDecisions.INSTRUCTIONS), any(), any());
@@ -255,7 +254,7 @@ class TestAssistantDecisions
     /** An earlier card in the task's repository, its pick, and how the user answered it. */
     private void corrected(String title, Kind kind, Pick pick, boolean wrong, AgentEventPayload.ApprovalOutcome outcome, Instant at)
     {
-        ApprovalRequest request = card(TaskPublicationBridge.PUSH_TOOL_NAME, title, "Push");
+        ApprovalRequest request = card(DevelopmentResultReport.PUSH_TOOL_NAME, title, "Push");
         picks.save(new DelegatedPick(request.id().toString(), TASK.toString(), kind, pick, ImmutableMap.of(), "You asked for it.", true, wrong, wrong, at));
         answered(request, outcome, ImmutableMap.of());
     }
@@ -264,7 +263,7 @@ class TestAssistantDecisions
     void answersAPushTheUsersWordsAskForAndSaysWhy()
     {
         reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked to rebase onto the merged fix.\",\"confident\":true}");
-        ApprovalRequest push = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
+        ApprovalRequest push = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
         RuleAuthorization grant = new RuleAuthorization("decide-for-me", "Decide for me", 1, Optional.of("You asked to rebase onto the merged fix."));
         when(approvalService.allowUnder(push.id(), grant)).thenReturn(Optional.of(new ApprovalDecision(push.id(), ApprovalDecision.Decision.ALLOW, false,
                 ImmutableMap.of(), NOW, false, Optional.of(grant))));
@@ -278,11 +277,11 @@ class TestAssistantDecisions
     void actsOnlyOnAConfidentAllowOfAKindAtAct()
     {
         reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked for replies to the review.\",\"confident\":true}");
-        decisions.decide(card(TaskPublicationBridge.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley"));
+        decisions.decide(card(PullRequestTools.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley"));
         reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked to rebase.\",\"confident\":false}");
-        decisions.decide(card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
+        decisions.decide(card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
         reading("{\"pick\":\"LEAVE\",\"answers\":{},\"because\":\"You said to wait before pushing.\",\"confident\":true}");
-        decisions.decide(card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
+        decisions.decide(card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
 
         verify(approvalService, never()).allowUnder(any(), any());
         assertThat(picks.saved.values()).hasSize(3).noneMatch(DelegatedPick::acted);
@@ -292,7 +291,7 @@ class TestAssistantDecisions
     void holdsTheAlertOfACardItMayAnswerUntilTheReadEnds()
     {
         reading("{\"pick\":\"LEAVE\",\"answers\":{},\"because\":\"You said to wait before pushing.\",\"confident\":true}");
-        ApprovalRequest push = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
+        ApprovalRequest push = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
         decisions.waiting(push);
         verify(notices).hold(push.id());
         verify(notices, timeout(5_000)).release(push.id());
@@ -392,7 +391,7 @@ class TestAssistantDecisions
         when(turns.find(answerTurn)).thenReturn(Optional.of(went));
         picks.save(pick("question:" + TURN, Kind.PR_DESCRIPTION, Pick.ANSWER, ImmutableMap.of("Should I update them?", "Update them"), true, NOW.minusSeconds(30)));
         reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked for the cleanup on this pull request.\",\"confident\":true}");
-        ApprovalRequest edit = card(answerTurn, TaskPullRequestEditBridge.TOOL_NAME, "Update task PR description", "New complete description:\nClean up the retry test");
+        ApprovalRequest edit = card(answerTurn, PullRequestTools.DESCRIPTION_TOOL_NAME, "Update task PR description", "New complete description:\nClean up the retry test");
         RuleAuthorization grant = new RuleAuthorization("decide-for-me", "Decide for me", 1, Optional.of("You asked for the cleanup on this pull request."));
         when(approvalService.allowUnder(edit.id(), grant)).thenReturn(Optional.of(new ApprovalDecision(edit.id(), ApprovalDecision.Decision.ALLOW, false,
                 ImmutableMap.of(), NOW, false, Optional.of(grant))));
@@ -402,10 +401,10 @@ class TestAssistantDecisions
         assertThat(picks.find(edit.id().toString()).orElseThrow().acted()).isTrue();
 
         // Any other card in that turn stays the user's, and so does the edit after an answer to go on.
-        ApprovalRequest push = card(answerTurn, TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
+        ApprovalRequest push = card(answerTurn, DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
         decisions.decide(push);
         picks.save(pick("question:" + TURN, Kind.GO_ON, Pick.ANSWER, ImmutableMap.of("Rebase onto main now?", "Rebase now"), true, NOW.minusSeconds(30)));
-        ApprovalRequest afterGoOn = card(answerTurn, TaskPullRequestEditBridge.TOOL_NAME, "Update task PR description", "New complete description:\nRebased");
+        ApprovalRequest afterGoOn = card(answerTurn, PullRequestTools.DESCRIPTION_TOOL_NAME, "Update task PR description", "New complete description:\nRebased");
         decisions.decide(afterGoOn);
         assertThat(picks.find(push.id().toString())).isEmpty();
         assertThat(picks.find(afterGoOn.id().toString())).isEmpty();
@@ -505,7 +504,7 @@ class TestAssistantDecisions
     void anUnreadableReadLeavesTheCardToTheUser()
     {
         reading("I would push it.");
-        ApprovalRequest push = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
+        ApprovalRequest push = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
         decisions.decide(push);
         assertThat(picks.find(push.id().toString()).orElseThrow()).satisfies(pick -> {
             assertThat(pick.pick()).isEqualTo(Pick.LEAVE);
@@ -517,17 +516,17 @@ class TestAssistantDecisions
     void readsNothingShiftingStartedOrTheUserTurnedOff()
     {
         when(turn.developmentOrigin()).thenReturn(Optional.of(new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.AUTO_COMMIT, TURN)));
-        decisions.decide(card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
+        decisions.decide(card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
         when(turn.developmentOrigin()).thenReturn(Optional.empty());
         when(turn.idempotencyKey()).thenReturn(AgentTurn.ASSISTANT_CONTINUATION_PREFIX + "turn");
-        decisions.decide(card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
+        decisions.decide(card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
         when(turn.idempotencyKey()).thenReturn("user-turn");
         when(task.interactive()).thenReturn(false);
-        decisions.decide(card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
+        decisions.decide(card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
 
         settings.save(new AssistantPermissions(false, false, false, true, false, true, true, true));
         when(task.interactive()).thenReturn(true);
-        decisions.waiting(card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
+        decisions.waiting(card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb"));
 
         verify(textOnly, never()).answer(any(), any(), any(), any(), any(), any(), any());
         assertThat(picks.saved).isEmpty();
@@ -536,10 +535,10 @@ class TestAssistantDecisions
     @Test
     void comparesEachPickWithTheUsersOwnAnswer()
     {
-        ApprovalRequest agreed = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push");
+        ApprovalRequest agreed = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push");
         ApprovalRequest differed = card(ProviderApprovalRequest.QUESTION_TOOL, "Question", QUESTIONS);
-        ApprovalRequest expired = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push");
-        ApprovalRequest left = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push");
+        ApprovalRequest expired = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push");
+        ApprovalRequest left = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push");
         picks.save(pick(agreed, Kind.PUSH, Pick.ALLOW, ImmutableMap.of()));
         picks.save(pick(differed, Kind.QUESTION, Pick.ANSWER, ImmutableMap.of("Which test should change?", "Test only the log")));
         picks.save(pick(expired, Kind.PUSH, Pick.ALLOW, ImmutableMap.of()));
@@ -558,13 +557,13 @@ class TestAssistantDecisions
     {
         reading("{\"pick\":\"ALLOW\",\"answers\":{},\"because\":\"You asked to rebase.\",\"confident\":true}");
         decisions.move(Kind.PUSH, Level.SUGGEST);
-        ApprovalRequest push = card(TaskPublicationBridge.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
+        ApprovalRequest push = card(DevelopmentResultReport.PUSH_TOOL_NAME, "Push task branch", "Push bbbbbbbbbbbb");
         decisions.decide(push);
         verify(approvalService, never()).allowUnder(any(), any());
         assertThat(decisions.suggestion(push.id().toString())).map(DelegatedPick::because).contains("You asked to rebase.");
 
         decisions.move(Kind.REVIEW_REPLIES, Level.ACT);
-        ApprovalRequest replies = card(TaskPublicationBridge.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley");
+        ApprovalRequest replies = card(PullRequestTools.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley");
         RuleAuthorization grant = new RuleAuthorization("decide-for-me", "Decide for me", 1, Optional.of("You asked to rebase."));
         when(approvalService.allowUnder(replies.id(), grant)).thenReturn(Optional.of(new ApprovalDecision(replies.id(), ApprovalDecision.Decision.ALLOW, false,
                 ImmutableMap.of(), NOW, false, Optional.of(grant))));
@@ -603,7 +602,7 @@ class TestAssistantDecisions
     void fiveAgreeingAnswersSinceTheLastMoveOfferToMoveAKindUp()
     {
         for (int index = 0; index < AssistantDecisions.READY_IN_ROW; index++) {
-            ApprovalRequest replies = card(TaskPublicationBridge.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley");
+            ApprovalRequest replies = card(PullRequestTools.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley");
             picks.save(pick(replies.id().toString(), Kind.REVIEW_REPLIES, Pick.ALLOW, ImmutableMap.of(), false, NOW.minusSeconds(60 - index)));
             answered(replies, ALLOWED, ImmutableMap.of());
         }
@@ -621,7 +620,7 @@ class TestAssistantDecisions
         decisions.move(Kind.REVIEW_REPLIES, Level.SUGGEST);
         assertThat(decisions.offers()).isEmpty();
 
-        ApprovalRequest differed = card(TaskPublicationBridge.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley");
+        ApprovalRequest differed = card(PullRequestTools.THREADS_TOOL_NAME, "Reply on task pull request", "Reply to riley");
         picks.save(pick(differed.id().toString(), Kind.REVIEW_REPLIES, Pick.ALLOW, ImmutableMap.of(), false, NOW.plusSeconds(1)));
         answered(differed, AgentEventPayload.ApprovalOutcome.DENIED, ImmutableMap.of());
         assertThat(decisions.record()).filteredOn(record -> record.kind() == Kind.REVIEW_REPLIES).singleElement().satisfies(record -> {
@@ -739,9 +738,9 @@ class TestAssistantDecisions
     @Test
     void aTitleCardCountsAsAPullRequestTextEditAndOtherChangesAsOther()
     {
-        assertThat(AssistantDecisions.kind(card(TaskPullRequestEditBridge.TITLE_TOOL_NAME, "Rename task PR", "Rename it").providerRequest()))
+        assertThat(AssistantDecisions.kind(card(PullRequestTools.TITLE_TOOL_NAME, "Rename task PR", "Rename it").providerRequest()))
                 .isEqualTo(Kind.PR_DESCRIPTION);
-        assertThat(AssistantDecisions.kind(card(TaskPullRequestEditBridge.READY_TOOL_NAME, "Mark task PR ready for review", "Mark it").providerRequest()))
+        assertThat(AssistantDecisions.kind(card(PullRequestTools.READY_TOOL_NAME, "Mark task PR ready for review", "Mark it").providerRequest()))
                 .isEqualTo(Kind.OTHER);
     }
 

@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.agent.spi.CodeQueryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -131,7 +132,7 @@ final class AgentSessionPolicy
                 .withApproveEveryEdit(review && (full || !antigravity)));
         // Shifting's own follow-up turns get the same tools and servers, so they keep the user's session; each agent's own reviewer
         // decides calls to the servers' tools.
-        TaskToolCatalog.SessionTools offered = taskTools.forSession(task, scope, approvals);
+        SessionTools offered = taskTools.forSession(task, scope, approvals);
         // App Server cannot add a root-only tool to a Codex conversation that started without one; it waits for the next conversation.
         // A session whose subagents only read resumes such a conversation alone instead, so its root-only tools stay.
         boolean rootTools = scope.readOnlySubagents()

@@ -235,10 +235,8 @@ class TestSessionTools
                 .relatedWork(new RelatedWorkspaceBridgeResolverImpl(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()))
                 .taskJira(new TaskJiraBridgeResolver(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
                         mock(TaskTurnWords.class), nothingClosed(), mock(), mapper))
-                .taskMail(new TaskMailBridgeResolver(provider(publications), turns, google, mock(GoogleMailbox.class)))
-                .pullRequestReplacements(new TaskPullRequestReplacementBridgeResolver(provider(replacements), turns))
-                .taskPublications(new TaskPublicationBridgeResolver(provider(publications), turns))
-                .pullRequestEdits(new TaskPullRequestEditBridgeResolver(provider(publications), turns))
+                .features(ImmutableList.of(new PullRequestTools(provider(publications), turns), new ReplacementTools(provider(replacements), turns),
+                        new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class))))
                 .build();
     }
 }

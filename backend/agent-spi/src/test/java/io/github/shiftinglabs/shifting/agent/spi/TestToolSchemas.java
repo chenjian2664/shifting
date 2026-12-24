@@ -59,4 +59,11 @@ class TestToolSchemas
         assertThat(schema.get("required")).isEqualTo(ImmutableList.of("section"));
         assertThatThrownBy(() -> schema.put("additionalProperties", true)).isInstanceOf(UnsupportedOperationException.class);
     }
+
+    @Test
+    void writesASchemaAsTheJsonAToolCarries()
+    {
+        assertThat(ToolSchemas.json(ToolSchemas.object(ImmutableMap.of("name", ImmutableMap.of("type", "string")), "name")))
+                .isEqualTo("{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"],\"additionalProperties\":false}");
+    }
 }

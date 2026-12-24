@@ -14,9 +14,11 @@
 package io.github.shiftinglabs.shifting.agent.spi;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestToolArguments
 {
@@ -35,6 +37,48 @@ class TestToolArguments
     {
         for (String arguments : ImmutableList.of("", "  ", "null", "[]", "[{}]", "\"text\"", "1", "true", "not json", "{\"kind\":")) {
             assertThat(ToolArguments.object(arguments)).as(arguments).isEmpty();
+        }
+    }
+
+    @Test
+    void refusesWithTheToolsOwnWords()
+    {
+        assertThat(ToolArguments.require("{\"page\":2}").path("page").intValue()).isEqualTo(2);
+        assertThatThrownBy(() -> ToolArguments.require("[]")).isInstanceOf(IllegalArgumentException.class).hasMessage("arguments must be an object");
+        assertThatThrownBy(() -> ToolArguments.require("[]", "Give a page")).isInstanceOf(IllegalArgumentException.class).hasMessage("Give a page");
+    }
+
+    @Test
+    void takesExactlyTheFieldsItNames()
+    {
+        ToolArguments.checkFields(ToolArguments.require("{\"ticket\":\"DEMO-7\"}"), ImmutableSet.of("ticket"));
+        assertThatThrownBy(() -> ToolArguments.checkFields(ToolArguments.require("{\"ticket\":\"DEMO-7\",\"site\":\"other\"}"), ImmutableSet.of("ticket")))
+                .hasMessage("arguments do not match the tool schema");
+        assertThatThrownBy(() -> ToolArguments.checkFields(ToolArguments.require("{\"site\":\"other\"}"), ImmutableSet.of("ticket"))).hasMessage("missing argument: ticket");
+    }
+
+    @Test
+    void takesTextWithinItsLimit()
+    {
+        assertThat(ToolArguments.text(ToolArguments.require("{\"title\":\"abcde\"}"), "title", 5)).isEqualTo("abcde");
+        for (String title : ImmutableList.of("\"abcdef\"", "\" \"", "7", "null")) {
+            assertThatThrownBy(() -> ToolArguments.text(ToolArguments.require("{\"title\":" + title + "}"), "title", 5)).as(title)
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("title must be text of at most 5 characters");
+        }
+        assertThat(ToolArguments.optionalText(ToolArguments.require("{}"), "title")).isEmpty();
+        assertThat(ToolArguments.optionalText(ToolArguments.require("{\"title\":\"\"}"), "title")).contains("");
+        assertThatThrownBy(() -> ToolArguments.optionalText(ToolArguments.require("{\"title\":null}"), "title")).hasMessage("title must be a string");
+    }
+
+    @Test
+    void takesTheUsersWordsBesideTheFieldsItNeeds()
+    {
+        assertThat(ToolArguments.words(ToolArguments.require("{\"branch\":\"fix\"}"), "Give a branch", "branch")).isEmpty();
+        assertThat(ToolArguments.words(ToolArguments.require("{\"branch\":\"fix\",\"words\":\"call it fix\"}"), "Give a branch", "branch")).contains("call it fix");
+        for (String arguments : ImmutableList.of("{}", "{\"words\":\"call it fix\"}", "{\"branch\":\"fix\",\"force\":true}", "{\"branch\":\"fix\",\"words\":\" \"}",
+                "{\"branch\":\"fix\",\"words\":7}", "{\"branch\":\"fix\",\"words\":\"" + "x".repeat(2001) + "\"}")) {
+            assertThatThrownBy(() -> ToolArguments.words(ToolArguments.require(arguments), "Give a branch", "branch")).as(arguments)
+                    .isInstanceOf(IllegalArgumentException.class).hasMessage("Give a branch");
         }
     }
 }

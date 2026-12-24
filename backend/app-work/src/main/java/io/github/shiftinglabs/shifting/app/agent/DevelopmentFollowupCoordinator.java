@@ -27,7 +27,6 @@ import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
@@ -635,7 +634,7 @@ public class DevelopmentFollowupCoordinator
         checkArgument(!title.isBlank(), "The pull request title is blank");
         TaskId id = TaskId.valueOf(taskId);
         PendingPublication window = publications.get(id);
-        checkState(window != null, "Shifting is not requesting a draft pull request for this task right now; to open one, use %s", TaskPublicationBridge.PULL_REQUEST_TOOL_NAME);
+        checkState(window != null, "Shifting is not requesting a draft pull request for this task right now; to open one, use %s", PullRequestTools.PULL_REQUEST_TOOL_NAME);
         // A window outlives the manual turn it was opened for, so identity is checked here rather
         // than by removing it: only a publication turn may spend one.
         checkState(publicationTurnRuns(id), "This turn is not Shifting's draft pull request request");

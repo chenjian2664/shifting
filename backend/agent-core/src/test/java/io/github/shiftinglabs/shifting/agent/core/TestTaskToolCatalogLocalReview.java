@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
 import io.github.shiftinglabs.shifting.agent.spi.LocalReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -69,7 +70,7 @@ class TestTaskToolCatalogLocalReview
     void aTaskWithLocalReviewGetsItsToolsAndTheBridgesInstruction()
             throws Exception
     {
-        TaskToolCatalog.SessionTools offered = catalog.forSession("task-1", FULL, NO_APPROVALS);
+        SessionTools offered = catalog.forSession("task-1", FULL, NO_APPROVALS);
 
         assertThat(offered.tools()).extracting(Tool::name)
                 .containsExactly(LocalReviewBridge.LIST_TOOL, LocalReviewBridge.REPLY_TOOL, LocalReviewBridge.RESOLVE_TOOL, LocalReviewBridge.SHARED_TOOL);
@@ -80,9 +81,9 @@ class TestTaskToolCatalogLocalReview
                 .containsExactly(true, false, false, false);
         assertThat(offered.instructions()).isEqualTo(bridge.instruction());
         assertThat(new ObjectMapper().readTree(offered.tools().get(1).inputSchema()).path("required").toString()).isEqualTo("[\"commentId\",\"body\",\"operationKey\"]");
-        assertThat(catalog.forSession("task-2", FULL, NO_APPROVALS)).isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+        assertThat(catalog.forSession("task-2", FULL, NO_APPROVALS)).isEqualTo(new SessionTools(ImmutableList.of(), ""));
         assertThat(catalog.forSession("task-1", new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.TEXT_ONLY, false, false), NO_APPROVALS))
-                .isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+                .isEqualTo(new SessionTools(ImmutableList.of(), ""));
     }
 
     @Test

@@ -14,25 +14,46 @@
 package io.github.shiftinglabs.shifting.agent.core;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.core.TaskToolCatalog.TaskToolCatalogBuilder;
+import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
+import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
+import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
+
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 
 public final class AgentTaskFixtures
 {
     private AgentTaskFixtures() {}
+
+    /** A session of the user's own attended task, whose cards get these answers. */
+    public static TaskTools.Session attended(TaskId task, AgentApprovalHandler approvals)
+    {
+        return new TaskTools.Session(task.toString(), new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false), approvals);
+    }
+
+    /** What a feature offers to this session, by the tool's name; empty when it offers nothing. */
+    public static Map<String, Tool> tools(TaskTools feature, TaskTools.Session session)
+    {
+        return feature.offer(session).map(SessionTools::tools).orElse(ImmutableList.of()).stream().collect(toImmutableMap(Tool::name, tool -> tool));
+    }
 
     /** A catalog whose bridges find nothing; a test sets the ones it uses. */
     public static TaskToolCatalogBuilder toolCatalog()
     {
         return TaskToolCatalog.builder().issueBound(_ -> false).privateGiven(_ -> false).reviews(_ -> Optional.empty())
                 .lookUps(_ -> Optional.empty()).workItems(_ -> Optional.empty()).pullRequestChecks(_ -> Optional.empty()).ciMemory((taskId, query) -> "")
-                .localReviews(_ -> Optional.empty()).memories(_ -> Optional.empty()).relatedWork(_ -> Optional.empty()).pullRequestReplacements(_ -> Optional.empty())
-                .taskJira(_ -> Optional.empty()).taskMail(_ -> Optional.empty()).taskPublications(_ -> Optional.empty()).pullRequestEdits(_ -> Optional.empty())
+                .localReviews(_ -> Optional.empty()).memories(_ -> Optional.empty()).relatedWork(_ -> Optional.empty())
+                .taskJira(_ -> Optional.empty()).features(ImmutableList.of())
                 .developments(_ -> Optional.empty()).mcpServers(_ -> ImmutableList.of())
                 .draftPullRequests((taskId, title, body) -> {
                     throw new IllegalStateException("Draft pull request publication is unavailable");

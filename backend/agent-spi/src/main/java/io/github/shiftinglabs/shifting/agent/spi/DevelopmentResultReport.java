@@ -30,6 +30,9 @@ import static java.util.Objects.requireNonNull;
  */
 public record DevelopmentResultReport(boolean readyForDelivery, Optional<String> message, List<ReviewThreadReply> reviewReplies, Optional<DevelopmentQuestion> question)
 {
+    /** The tools that push the task's branch and close its pull request; a report names one when it asks whether Shifting should. */
+    public static final String PUSH_TOOL_NAME = "push_task_branch";
+    public static final String CLOSE_TOOL_NAME = "close_task_pull_request";
     public static final int MAXIMUM_MESSAGE_LENGTH = 4_000;
     public static final int MAXIMUM_REVIEW_REPLIES = 10;
 
@@ -59,7 +62,6 @@ public record DevelopmentResultReport(boolean readyForDelivery, Optional<String>
      */
     public boolean asks()
     {
-        return !readyForDelivery && (question.isPresent() || message.filter(text -> text.contains(TaskPublicationBridge.PUSH_TOOL_NAME)
-                || text.contains(TaskPublicationBridge.CLOSE_TOOL_NAME)).isPresent());
+        return !readyForDelivery && (question.isPresent() || message.filter(text -> text.contains(PUSH_TOOL_NAME) || text.contains(CLOSE_TOOL_NAME)).isPresent());
     }
 }

@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
 import io.github.shiftinglabs.shifting.agent.spi.CiDescriptionProposal;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -51,7 +52,7 @@ class TestTaskToolCatalogCi
             return jobId.isPresent() ? "failed log" : "No pull request associated yet";
         })));
         TaskToolCatalog catalog = AgentTaskFixtures.toolCatalog().pullRequestChecks(taskId -> taskId.equals("task-1") ? current.get() : Optional.empty()).build();
-        TaskToolCatalog.SessionTools offered = catalog.forSession("task-1", ATTENDED, NO_APPROVALS);
+        SessionTools offered = catalog.forSession("task-1", ATTENDED, NO_APPROVALS);
 
         assertThat(offered.tools()).extracting(Tool::name).containsExactly(PullRequestCiBridge.TOOL_NAME, PullRequestCiBridge.RAW_TOOL_NAME);
         assertThat(offered.tools()).allMatch(Tool::subagents);
@@ -64,7 +65,7 @@ class TestTaskToolCatalogCi
         assertThat(ci.call("{}")).isEqualTo("Current head changed");
         current.set(Optional.empty());
         assertThatThrownBy(() -> ci.call("{}")).hasMessage("Unable to read pull-request CI: Pull-request CI is unavailable for this task");
-        assertThat(catalog.forSession("task-2", ATTENDED, NO_APPROVALS)).isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+        assertThat(catalog.forSession("task-2", ATTENDED, NO_APPROVALS)).isEqualTo(new SessionTools(ImmutableList.of(), ""));
     }
 
     @Test
@@ -113,7 +114,7 @@ class TestTaskToolCatalogCi
         for (AgentPermissionScope scope : ImmutableList.of(scope(AgentPermissionPolicy.CHERRY_PICK, SessionAccess.FULL, false),
                 scope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, true), scope(AgentPermissionPolicy.AUTO, SessionAccess.TEXT_ONLY, false),
                 scope(AgentPermissionPolicy.AUTO, SessionAccess.READ_ONLY, false), scope(AgentPermissionPolicy.AUTO, SessionAccess.REVIEW_READ_ONLY, false))) {
-            assertThat(catalog.forSession("task-1", scope, NO_APPROVALS)).as(scope.toString()).isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+            assertThat(catalog.forSession("task-1", scope, NO_APPROVALS)).as(scope.toString()).isEqualTo(new SessionTools(ImmutableList.of(), ""));
         }
     }
 
@@ -184,7 +185,7 @@ class TestTaskToolCatalogCi
             return "history";
         }).build();
 
-        assertThat(catalog.forSession("task-1", ATTENDED, NO_APPROVALS)).isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+        assertThat(catalog.forSession("task-1", ATTENDED, NO_APPROVALS)).isEqualTo(new SessionTools(ImmutableList.of(), ""));
         Tool memory = tool(catalog.forSession("task-1", CI_REPAIR, NO_APPROVALS), "read_ci_memory");
         assertThat(memory.call("{}")).isEqualTo("history");
         assertThat(memory.call("{\"query\":\"  flaky  \"}")).isEqualTo("history");
@@ -196,7 +197,7 @@ class TestTaskToolCatalogCi
         assertThat(reads).containsExactly("task-1:-", "task-1:flaky", "task-1:-", "task-1:" + "q".repeat(200));
     }
 
-    private static Tool tool(TaskToolCatalog.SessionTools offered, String name)
+    private static Tool tool(SessionTools offered, String name)
     {
         return offered.tools().stream().filter(tool -> tool.name().equals(name)).findFirst().orElseThrow();
     }

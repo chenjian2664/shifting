@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.agent.core;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.base.Ascii;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.spi.AgentApprovalHandler;
@@ -24,6 +25,9 @@ import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
+import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
+import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import org.junit.jupiter.api.Test;
 
@@ -79,7 +83,7 @@ class TestTaskToolCatalog
             }
             return "Retained context";
         }))).build();
-        TaskToolCatalog.SessionTools offered = work.forSession("task-1", FULL, NO_APPROVALS);
+        SessionTools offered = work.forSession("task-1", FULL, NO_APPROVALS);
 
         assertThat(offered.instructions()).isEqualTo(WorkItemBridge.INSTRUCTION);
         Tool items = offered.tools().getFirst();
@@ -97,7 +101,7 @@ class TestTaskToolCatalog
         }
         assertThatThrownBy(() -> items.call("{\"action\":\"BROKEN\"}")).hasMessage("Work item call failed: store is closed");
         assertThat(work.forSession("task-1", new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.TEXT_ONLY, false, false), NO_APPROVALS))
-                .isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+                .isEqualTo(new SessionTools(ImmutableList.of(), ""));
     }
 
     @Test
@@ -110,7 +114,7 @@ class TestTaskToolCatalog
             }
             return "linked " + raw;
         }))).build();
-        TaskToolCatalog.SessionTools offered = related.forSession("task-1", FULL, NO_APPROVALS);
+        SessionTools offered = related.forSession("task-1", FULL, NO_APPROVALS);
 
         assertThat(offered.instructions()).isEqualTo(RelatedWorkspaceBridge.INSTRUCTION);
         Tool work = offered.tools().getFirst();
@@ -119,7 +123,7 @@ class TestTaskToolCatalog
         assertThat(work.call("{\"action\":\"READ\"}")).isEqualTo("linked {\"action\":\"READ\"}");
         assertThatThrownBy(() -> work.call("{\"action\":\"START\"}")).hasMessage("Related work failed: Request rejected");
         assertThat(related.forSession("task-1", new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, true, false), NO_APPROVALS))
-                .isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+                .isEqualTo(new SessionTools(ImmutableList.of(), ""));
     }
 
     @Test
@@ -131,7 +135,7 @@ class TestTaskToolCatalog
             calls.add(arguments);
             return "memory " + arguments;
         }))).build();
-        TaskToolCatalog.SessionTools offered = memory.forSession("task-1", FULL, NO_APPROVALS);
+        SessionTools offered = memory.forSession("task-1", FULL, NO_APPROVALS);
 
         assertThat(offered.instructions()).isEqualTo(MemoryBridge.INSTRUCTION);
         Tool search = offered.tools().get(0);
@@ -163,7 +167,7 @@ class TestTaskToolCatalog
                 .workItems(taskId -> Optional.of(new WorkItemBridge(raw -> "items")))
                 .build();
         AgentPermissionScope reviewing = new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, true, false).withReadOnlySubagents(true);
-        TaskToolCatalog.SessionTools offered = reviews.forSession("review", reviewing, NO_APPROVALS);
+        SessionTools offered = reviews.forSession("review", reviewing, NO_APPROVALS);
 
         assertThat(offered.instructions()).startsWith("Review privately");
         assertThat(offered.tools()).extracting(Tool::name).containsExactly("review_get_context", "review_finish");
@@ -186,12 +190,57 @@ class TestTaskToolCatalog
     }
 
     @Test
+    void asksEachFeatureOnlyForTheSessionsItsGroupGetsAndInTheTablesOrder()
+    {
+        List<ToolGroup> asked = new ArrayList<>();
+        // Registered in another order than the table's.
+        TaskToolCatalog features = AgentTaskFixtures.toolCatalog()
+                .features(ImmutableList.of(feature(ToolGroup.PULL_REQUEST, asked), feature(ToolGroup.REPLACEMENT, asked), feature(ToolGroup.MAIL, asked))).build();
+        SessionTools offered = features.forSession("task-1", FULL, NO_APPROVALS);
+        assertThat(asked).containsExactly(ToolGroup.MAIL, ToolGroup.REPLACEMENT, ToolGroup.PULL_REQUEST);
+        assertThat(offered.tools()).extracting(Tool::name).containsExactly("mail", "replacement", "pull_request");
+        assertThat(offered.instructions()).isEqualTo("Use mail\n\nUse replacement\n\nUse pull_request");
+
+        for (AgentPermissionScope scope : ImmutableList.of(FULL.withReview(true), FULL.withPolicy(AgentPermissionPolicy.CI_AUTOFIX),
+                FULL.withPolicy(AgentPermissionPolicy.CHERRY_PICK), FULL.withAccess(SessionAccess.READ_ONLY), FULL.withAccess(SessionAccess.REVIEW_READ_ONLY),
+                FULL.withAccess(SessionAccess.TEXT_ONLY))) {
+            asked.clear();
+            assertThat(features.forSession("task-1", scope, NO_APPROVALS).tools()).extracting(Tool::name).doesNotContain("mail", "replacement", "pull_request");
+            assertThat(asked).as(scope.toString()).isEmpty();
+        }
+        assertThatThrownBy(() -> AgentTaskFixtures.toolCatalog().features(ImmutableList.of(feature(ToolGroup.MAIL, asked), feature(ToolGroup.MAIL, asked))).build())
+                .hasMessage("Two features offer the same tools");
+    }
+
+    /** A feature with one tool named as its group. */
+    private static TaskTools feature(ToolGroup group, List<ToolGroup> asked)
+    {
+        String name = Ascii.toLowerCase(group.name());
+        return new TaskTools()
+        {
+            @Override
+            public ToolGroup group()
+            {
+                return group;
+            }
+
+            @Override
+            public Optional<SessionTools> offer(Session session)
+            {
+                asked.add(group);
+                assertThat(session.taskId()).isEqualTo("task-1");
+                return Optional.of(new SessionTools(ImmutableList.of(Tool.withSchema(name, "A tool", "{}", _ -> name)), "Use " + name));
+            }
+        };
+    }
+
+    @Test
     void unboundAndRestrictedSessionsGetNothing()
     {
-        assertThat(catalog.forSession("task-2", FULL, NO_APPROVALS)).isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+        assertThat(catalog.forSession("task-2", FULL, NO_APPROVALS)).isEqualTo(new SessionTools(ImmutableList.of(), ""));
         for (SessionAccess access : ImmutableList.of(SessionAccess.READ_ONLY, SessionAccess.REVIEW_READ_ONLY, SessionAccess.TEXT_ONLY, SessionAccess.TOOLS_ONLY)) {
             assertThat(catalog.forSession("task-1", new AgentPermissionScope(AgentPermissionPolicy.AUTO, access, false, false), NO_APPROVALS))
-                    .isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+                    .isEqualTo(new SessionTools(ImmutableList.of(), ""));
         }
     }
 }

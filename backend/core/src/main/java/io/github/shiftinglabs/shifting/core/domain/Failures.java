@@ -18,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 public final class Failures
 {
@@ -84,6 +85,17 @@ public final class Failures
                 throw cause;
             }
             throw new CompletionException(failure.getCause());
+        }
+    }
+
+    /** Runs work whose failure says what stopped, such as "Push stopped: the task's branch changed". */
+    public static <T> T naming(String stopped, Supplier<T> work)
+    {
+        try {
+            return work.get();
+        }
+        catch (RuntimeException failure) {
+            throw new IllegalStateException(stopped + ": " + message(failure), failure);
         }
     }
 

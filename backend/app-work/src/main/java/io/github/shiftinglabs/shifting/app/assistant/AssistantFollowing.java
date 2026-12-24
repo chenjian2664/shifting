@@ -35,7 +35,6 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge;
 import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
@@ -533,8 +532,8 @@ class AssistantFollowing
     {
         String asked = notice.flatMap(AppNotice::turnId).map(TurnId::valueOf).flatMap(turns::find).flatMap(AgentTurn::developmentResult)
                 .flatMap(DevelopmentResultReport::message).orElse("");
-        boolean push = UserWords.names(asked, TaskPublicationBridge.PUSH_TOOL_NAME);
-        if (push == UserWords.names(asked, TaskPublicationBridge.CLOSE_TOOL_NAME) || publications.getObject().offered(task.id()).isEmpty()) {
+        boolean push = UserWords.names(asked, DevelopmentResultReport.PUSH_TOOL_NAME);
+        if (push == UserWords.names(asked, DevelopmentResultReport.CLOSE_TOOL_NAME) || publications.getObject().offered(task.id()).isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(push ? AssistantReport.Offer.PUSH : AssistantReport.Offer.CLOSE);

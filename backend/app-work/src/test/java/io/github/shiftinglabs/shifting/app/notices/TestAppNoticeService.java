@@ -53,7 +53,6 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantPermissions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
@@ -1333,7 +1332,7 @@ class TestAppNoticeService
 
         // Asking whether Shifting should push names its tool, which is a question.
         AgentTurn push = turn().withDevelopmentResult(new DevelopmentResultReport(false, Optional.of("Should Shifting push the branch with "
-                        + TaskPublicationBridge.PUSH_TOOL_NAME + "?")))
+                        + DevelopmentResultReport.PUSH_TOOL_NAME + "?")))
                 .finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW.plusSeconds(10));
         show(task, push);
         assertThat(service.current()).singleElement().extracting(AppNotice::kind).isEqualTo(AppNotice.Kind.QUESTION);

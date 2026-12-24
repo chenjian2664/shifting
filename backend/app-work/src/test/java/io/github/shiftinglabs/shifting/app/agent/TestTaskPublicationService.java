@@ -35,12 +35,12 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.IssueRequest;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.PullRequestRequest;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.ThreadAnswer;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestEditBridge.Edit;
+import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.DescriptionEdit;
+import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.IssueRequest;
+import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.PullRequestRequest;
+import io.github.shiftinglabs.shifting.app.agent.TaskPublicationService.ThreadAnswer;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
@@ -209,7 +209,7 @@ class TestTaskPublicationService
         assigned = Optional.of(PullRequestRef.of("owner", "repo", 11));
         remoteHead = Optional.of(OLD);
         when(git.branchHeld(worktree, OLD)).thenReturn(true);
-        Prepared prepared = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite prepared = service.push(id, turn.id(), Optional.empty());
         assertThat(prepared.description()).isEqualTo("Push bbbbbbbbbbbb to " + WHERE + ", moving it from cccccccccccc\nUpdates PR #11");
         assertThat(prepared.authorization()).isEmpty();
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
@@ -220,7 +220,7 @@ class TestTaskPublicationService
     @Test
     void aNewBranchIsPushedWithoutALease()
     {
-        Prepared prepared = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite prepared = service.push(id, turn.id(), Optional.empty());
         assertThat(prepared.description()).isEqualTo("Push bbbbbbbbbbbb to " + WHERE + " as a new branch");
         prepared.execute().get();
         verify(git).pushDevelopmentHead(eq(worktree), any(), eq(HEAD), eq(Optional.empty()));
@@ -230,7 +230,7 @@ class TestTaskPublicationService
     void anUpToDateBranchHasNothingToPush()
     {
         remoteHead = Optional.of(HEAD);
-        Prepared prepared = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite prepared = service.push(id, turn.id(), Optional.empty());
         assertThat(prepared.authorization()).isPresent();
         assertThat(prepared.execute().get()).contains("already at bbbbbbbbbbbb", "nothing was pushed");
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
@@ -253,21 +253,21 @@ class TestTaskPublicationService
     @Test
     void rechecksTheTaskAndTheRemoteRightBeforePushing()
     {
-        Prepared moved = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite moved = service.push(id, turn.id(), Optional.empty());
         remoteHead = Optional.of(OLD);
         assertThatThrownBy(() -> moved.execute().get()).hasMessageContaining("remote branch moved");
         remoteHead = Optional.empty();
-        Prepared changed = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite changed = service.push(id, turn.id(), Optional.empty());
         localHead = OLD;
         assertThatThrownBy(() -> changed.execute().get()).hasMessageContaining("branch or commit changed");
         localHead = HEAD;
-        Prepared queued = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite queued = service.push(id, turn.id(), Optional.empty());
         QueuedAgentInput input = mock(QueuedAgentInput.class, withSettings().mockMaker(MockMakers.INLINE));
         when(input.state()).thenReturn(QueuedAgentInput.State.QUEUED);
         when(queue.listQueued(id)).thenReturn(ImmutableList.of(input));
         assertThatThrownBy(() -> queued.execute().get()).hasMessageContaining("queued messages");
         when(queue.listQueued(id)).thenReturn(ImmutableList.of());
-        Prepared ended = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite ended = service.push(id, turn.id(), Optional.empty());
         when(turns.findActive(id)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> ended.execute().get()).hasMessageContaining("turn ended");
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
@@ -277,14 +277,14 @@ class TestTaskPublicationService
     void anUnverifiedPushIsReportedAsUnknown()
     {
         doNothing().when(git).pushDevelopmentHead(any(), any(), any(), any());
-        Prepared prepared = service.push(id, turn.id(), Optional.empty());
+        PreparedWrite prepared = service.push(id, turn.id(), Optional.empty());
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("Remote result unknown");
     }
 
     @Test
     void closesTheTasksOwnPullRequestOnceAndKeepsItsBranch()
     {
-        Prepared prepared = service.close(id, turn.id(), Optional.empty());
+        PreparedWrite prepared = service.close(id, turn.id(), Optional.empty());
         assertThat(prepared.description()).isEqualTo("Close owner/repo#11 “Fix ordering”. Its branch is kept.");
         assertThat(prepared.authorization()).isEmpty();
         verifyNoInteractions(writer);
@@ -334,7 +334,7 @@ class TestTaskPublicationService
         when(turns.findActive(id)).thenReturn(Optional.of(rebase));
         remoteHead = Optional.of(OLD);
         when(git.branchHeld(worktree, OLD)).thenReturn(true);
-        Prepared prepared = service.push(id, rebase.id(), Optional.of("yes, rebase it"));
+        PreparedWrite prepared = service.push(id, rebase.id(), Optional.of("yes, rebase it"));
         assertThat(prepared.authorization()).isPresent();
         assertThat(prepared.execute().get()).startsWith("Nothing was pushed now").contains("after this turn", "readyForDelivery=true");
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
@@ -348,8 +348,8 @@ class TestTaskPublicationService
     void opensADraftPullRequestAfterPushingTheCommittedHeadWithoutItsAttribution()
     {
         when(writer.create(any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(new CreatedPullRequest(1, 12, "https://github.com/owner/repo/pull/12"));
-        Prepared prepared = service.createPullRequest(id, turn.id(), new PullRequestRequest("Fix ordering", "Why it changed\n\nCo-authored-by: Claude <noreply@anthropic.com>"),
-                Optional.empty());
+        PreparedWrite prepared = service.createPullRequest(id, turn.id(),
+                new PullRequestRequest("Fix ordering", "Why it changed\n\nCo-authored-by: Claude <noreply@anthropic.com>"), Optional.empty());
         assertThat(prepared.description())
                 .isEqualTo("Open a draft pull request from " + WHERE + " into owner/repo:main as contributor, pushing bbbbbbbbbbbb first:\n\nFix ordering\n\nWhy it changed");
         assertThat(prepared.authorization()).isEmpty();
@@ -368,7 +368,7 @@ class TestTaskPublicationService
         when(git.inspectPublication(eq(worktree), any())).thenAnswer(ignored -> new DevelopmentPublicationFacts(remoteHead, ImmutableList.of(new PullRequestIdentity(
                 PullRequestRef.of("owner", "repo", 11), "https://github.com/owner/repo/pull/11", HEAD_REPOSITORY, BRANCH, HEAD, BASE_REPOSITORY, "main", BASE, state, true,
                         author))));
-        Prepared prepared = service.createPullRequest(id, turn.id(), new PullRequestRequest("Fix ordering", ""), Optional.empty());
+        PreparedWrite prepared = service.createPullRequest(id, turn.id(), new PullRequestRequest("Fix ordering", ""), Optional.empty());
         assertThat(prepared.authorization()).isPresent();
         assertThat(prepared.execute().get()).isEqualTo("https://github.com/owner/repo/pull/11 already tracks this branch; nothing was created.");
         verifyNoInteractions(writer);
@@ -384,7 +384,7 @@ class TestTaskPublicationService
         remoteHead = Optional.of(OLD);
         assertThatThrownBy(() -> service.createPullRequest(id, turn.id(), request, Optional.empty())).hasMessageContaining("commits this task never had");
         remoteHead = Optional.empty();
-        Prepared moved = service.createPullRequest(id, turn.id(), request, Optional.empty());
+        PreparedWrite moved = service.createPullRequest(id, turn.id(), request, Optional.empty());
         remoteHead = Optional.of(OLD);
         assertThatThrownBy(() -> moved.execute().get()).hasMessageContaining("remote branch moved");
         verify(git, never()).pushDevelopmentHead(any(), any(), any(), any());
@@ -425,7 +425,7 @@ class TestTaskPublicationService
     {
         String expected = body;
         String replacement = expected + "\nSource PR: https://github.com/source/repo/pull/7";
-        Prepared prepared = service.updateDescription(id, turn.id(), new Edit(expected, replacement));
+        PreparedWrite prepared = service.updateDescription(id, turn.id(), new DescriptionEdit(expected, replacement));
         assertThat(prepared.authorization()).contains("it is your own open pull request");
         assertThat(prepared.description()).contains("https://github.com/owner/repo", "PR #11", "as contributor", replacement);
         verify(requests, never()).updateDescription(any(), any());
@@ -441,9 +441,9 @@ class TestTaskPublicationService
     {
         HostingServer server = new HostingServer(HostingProvider.GITLAB, URI.create("https://gitlab.com"), URI.create("https://gitlab.com/api/v4"));
         when(hosting.captureRead("workspace")).thenReturn(HostingTestFixture.route(server, "owner/repo", "token"));
-        Edit edit = new Edit(body, "/api/v1/items returns 404\n/merge");
+        DescriptionEdit edit = new DescriptionEdit(body, "/api/v1/items returns 404\n/merge");
 
-        Prepared prepared = service.updateDescription(id, turn.id(), edit);
+        PreparedWrite prepared = service.updateDescription(id, turn.id(), edit);
         assertThat(prepared.execute().get()).isEqualTo("Updated the description of PR #11.");
         assertThat(body).isEqualTo(" /api/v1/items returns 404\n /merge");
         assertThat(service.updateDescription(id, turn.id(), edit).execute().get()).contains("already has that description");
@@ -452,7 +452,7 @@ class TestTaskPublicationService
     @Test
     void anAlreadyAppliedDescriptionNeedsNeitherApprovalNorAnotherWrite()
     {
-        Prepared prepared = service.updateDescription(id, turn.id(), new Edit("older body", body));
+        PreparedWrite prepared = service.updateDescription(id, turn.id(), new DescriptionEdit("older body", body));
         assertThat(prepared.authorization()).contains("nothing to update");
         assertThat(prepared.execute().get()).contains("already has that description", "nothing was changed");
         verify(requests, never()).updateDescription(any(), any());
@@ -461,9 +461,9 @@ class TestTaskPublicationService
     @Test
     void refusesStaleDescriptionsBeforePreparationAndAfterApproval()
     {
-        assertThatThrownBy(() -> service.updateDescription(id, turn.id(), new Edit("outdated", "replacement")))
+        assertThatThrownBy(() -> service.updateDescription(id, turn.id(), new DescriptionEdit("outdated", "replacement")))
                 .hasMessageContaining("description changed");
-        Prepared prepared = service.updateDescription(id, turn.id(), new Edit(body, "replacement"));
+        PreparedWrite prepared = service.updateDescription(id, turn.id(), new DescriptionEdit(body, "replacement"));
         body = "Someone else's edit";
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("description changed");
         verify(requests, never()).updateDescription(any(), any());
@@ -472,7 +472,7 @@ class TestTaskPublicationService
     @Test
     void descriptionUpdatesStayWithTheTasksOwnOpenLinkedPullRequest()
     {
-        Edit edit = new Edit(body, "replacement");
+        DescriptionEdit edit = new DescriptionEdit(body, "replacement");
         author = "someone-else";
         assertThatThrownBy(() -> service.updateDescription(id, turn.id(), edit)).hasMessageContaining("Only your own");
         author = "contributor";
@@ -486,17 +486,17 @@ class TestTaskPublicationService
     @Test
     void descriptionApprovalCannotBeReusedAfterTheHeadAccountOrAssignmentChanges()
     {
-        Edit edit = new Edit(body, "replacement");
-        Prepared changedHead = service.updateDescription(id, turn.id(), edit);
+        DescriptionEdit edit = new DescriptionEdit(body, "replacement");
+        PreparedWrite changedHead = service.updateDescription(id, turn.id(), edit);
         pullRequestHead = OLD;
         assertThatThrownBy(() -> changedHead.execute().get()).hasMessageContaining("pull request changed");
         pullRequestHead = HEAD;
-        Prepared changedAccount = service.updateDescription(id, turn.id(), edit);
+        PreparedWrite changedAccount = service.updateDescription(id, turn.id(), edit);
         HostingReadSession account = new HostingReadSession(99, "other", selected.session().access());
         when(hosting.captureRead("workspace")).thenReturn(new WorkspaceHostingRead(account, selected.repository(), selected.login()));
         assertThatThrownBy(() -> changedAccount.execute().get()).hasMessageContaining("hosting account or repository changed");
         when(hosting.captureRead("workspace")).thenReturn(selected);
-        Prepared changedAssignment = service.updateDescription(id, turn.id(), edit);
+        PreparedWrite changedAssignment = service.updateDescription(id, turn.id(), edit);
         when(ownership.linkedPullRequest(task)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> changedAssignment.execute().get()).hasMessageContaining("linked pull request changed");
         verify(requests, never()).updateDescription(any(), any());
@@ -505,14 +505,14 @@ class TestTaskPublicationService
     @Test
     void queuedInputAndCancellationWithdrawDescriptionApproval()
     {
-        Edit edit = new Edit(body, "replacement");
-        Prepared queued = service.updateDescription(id, turn.id(), edit);
+        DescriptionEdit edit = new DescriptionEdit(body, "replacement");
+        PreparedWrite queued = service.updateDescription(id, turn.id(), edit);
         QueuedAgentInput input = mock(QueuedAgentInput.class, withSettings().mockMaker(MockMakers.INLINE));
         when(input.state()).thenReturn(QueuedAgentInput.State.QUEUED);
         when(queue.listQueued(id)).thenReturn(ImmutableList.of(input));
         assertThatThrownBy(() -> queued.execute().get()).hasMessageContaining("queued messages");
         when(queue.listQueued(id)).thenReturn(ImmutableList.of());
-        Prepared cancelled = service.updateDescription(id, turn.id(), edit);
+        PreparedWrite cancelled = service.updateDescription(id, turn.id(), edit);
         when(turns.findActive(id)).thenReturn(Optional.of(turn.requestCancellation(Instant.EPOCH)));
         assertThatThrownBy(() -> cancelled.execute().get()).hasMessageContaining("turn ended or was stopped");
         verify(requests, never()).updateDescription(any(), any());
@@ -522,26 +522,26 @@ class TestTaskPublicationService
     void anUnverifiedDescriptionIsAnUnknownOutcome()
     {
         doNothing().when(requests).updateDescription(any(), any());
-        Prepared prepared = service.updateDescription(id, turn.id(), new Edit(body, "replacement"));
+        PreparedWrite prepared = service.updateDescription(id, turn.id(), new DescriptionEdit(body, "replacement"));
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("Remote result unknown", "not verified");
     }
 
     @Test
     void descriptionFailuresDoNotExposeRemoteCredentials()
     {
-        Prepared prepared = service.updateDescription(id, turn.id(), new Edit(body, "replacement"));
+        PreparedWrite prepared = service.updateDescription(id, turn.id(), new DescriptionEdit(body, "replacement"));
         doThrow(new IllegalStateException("remote failure with secret-token")).when(requests).updateDescription(any(), any());
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("outcome unknown").hasMessageNotContaining("secret-token");
         when(contents.description(any(), eq(11))).thenThrow(new IllegalStateException("https://secret-token@example.test/repo"));
-        assertThatThrownBy(() -> service.updateDescription(id, turn.id(), new Edit(body, "replacement")))
+        assertThatThrownBy(() -> service.updateDescription(id, turn.id(), new DescriptionEdit(body, "replacement")))
                 .hasMessageContaining("Unable to read").hasMessageNotContaining("secret-token");
     }
 
     @Test
     void hostingSelectionFailuresDoNotExposeCredentialsDuringDescriptionUpdates()
     {
-        Edit edit = new Edit(body, "replacement");
-        Prepared prepared = service.updateDescription(id, turn.id(), edit);
+        DescriptionEdit edit = new DescriptionEdit(body, "replacement");
+        PreparedWrite prepared = service.updateDescription(id, turn.id(), edit);
         when(hosting.captureRead("workspace")).thenThrow(new IllegalStateException("https://secret-token@example.test/repo"));
         assertThatThrownBy(() -> service.updateDescription(id, turn.id(), edit))
                 .hasMessageContaining("Unable to read", "workspace's hosting account").hasMessageNotContaining("secret-token");
@@ -581,7 +581,7 @@ class TestTaskPublicationService
     void repliesOnAThreadsFirstCommentAndResolvesIt()
     {
         PullRequestRead route = threads();
-        Prepared prepared = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(102, Optional.of("Fixed in abc."), true),
+        PreparedWrite prepared = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(102, Optional.of("Fixed in abc."), true),
                 new ThreadAnswer(201, Optional.empty(), true)), Optional.empty());
 
         assertThat(prepared.description()).isEqualTo("""
@@ -601,7 +601,7 @@ class TestTaskPublicationService
         verify(requests).setReviewThreadResolved(route, 101, true);
         verify(requests, never()).setReviewThreadResolved(route, 201, true);
 
-        Prepared resolved = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(201, Optional.empty(), true)), Optional.empty());
+        PreparedWrite resolved = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(201, Optional.empty(), true)), Optional.empty());
         assertThat(resolved.authorization()).isPresent();
         assertThat(resolved.execute().get()).isEqualTo("Those threads are already resolved; nothing was changed.");
     }
@@ -613,7 +613,7 @@ class TestTaskPublicationService
         PullRequestDetail detail = requests.refreshForAction(route);
         when(detail.author()).thenReturn("contributor");
         when(detail.state()).thenReturn("open");
-        Prepared prepared = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed in abc."), true)), Optional.empty());
+        PreparedWrite prepared = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed in abc."), true)), Optional.empty());
         assertThat(prepared.authorization()).contains("it is your own open pull request");
         assertThat(prepared.execute().get()).isEqualTo("Replied on thread 101. Resolved thread 101.");
 
@@ -630,14 +630,14 @@ class TestTaskPublicationService
             prLabels = call.<Optional<List<String>>>getArgument(2).orElseThrow();
             return null;
         }).when(requests).updateMetadata(eq(route), eq(Optional.empty()), any());
-        Prepared prepared = service.setLabels(id, turn.id(), ImmutableList.of("bug", "backport"));
+        PreparedWrite prepared = service.setLabels(id, turn.id(), ImmutableList.of("bug", "backport"));
         assertThat(prepared.description()).isEqualTo("Set the labels of https://github.com/owner/repo PR #11 as contributor to bug, backport, replacing stale.");
         assertThat(prepared.authorization()).contains("it is your own open pull request");
         assertThat(prepared.execute().get()).isEqualTo("Set the labels of PR #11 to bug, backport.");
         verify(requests).updateMetadata(route, Optional.empty(), Optional.of(ImmutableList.of("bug", "backport")));
         assertThat(service.setLabels(id, turn.id(), ImmutableList.of("backport", "bug")).execute().get()).contains("already has those labels");
 
-        Prepared stale = service.setLabels(id, turn.id(), ImmutableList.of());
+        PreparedWrite stale = service.setLabels(id, turn.id(), ImmutableList.of());
         prLabels = ImmutableList.of("someone's");
         assertThatThrownBy(() -> stale.execute().get()).hasMessageContaining("labels changed");
         author = "someone-else";
@@ -661,7 +661,7 @@ class TestTaskPublicationService
     {
         PullRequestRead route = threads();
         doThrow(new IllegalStateException("GitHub timed out")).when(requests).setReviewThreadResolved(route, 101, true);
-        Prepared prepared = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), true)), Optional.empty());
+        PreparedWrite prepared = service.answerThreads(id, turn.id(), ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), true)), Optional.empty());
 
         assertThatThrownBy(() -> prepared.execute().get())
                 .hasMessage("Replied on thread 101. Stopped at thread 101 with an unknown outcome: GitHub timed out. List the threads before trying again.");
@@ -710,14 +710,14 @@ class TestTaskPublicationService
             prTitle = call.getArgument(1);
             return null;
         }).when(requests).updateTitle(eq(route), any());
-        Prepared prepared = service.retitle(id, turn.id(), " Remove redundant executeExclusively ");
+        PreparedWrite prepared = service.retitle(id, turn.id(), " Remove redundant executeExclusively ");
         assertThat(prepared.description()).isEqualTo("Rename https://github.com/owner/repo PR #11 as contributor from “Old title” to “Remove redundant executeExclusively”. "
                 + "Its description and branch are kept.");
         assertThat(prepared.authorization()).contains("it is your own open pull request");
         verify(requests, never()).updateTitle(any(), any());
         assertThat(prepared.execute().get()).isEqualTo("Renamed PR #11 to “Remove redundant executeExclusively”.");
         verify(requests).updateTitle(route, "Remove redundant executeExclusively");
-        Prepared again = service.retitle(id, turn.id(), "Remove redundant executeExclusively");
+        PreparedWrite again = service.retitle(id, turn.id(), "Remove redundant executeExclusively");
         assertThat(again.authorization()).isPresent();
         assertThat(again.execute().get()).contains("already has that title");
         verify(requests, times(1)).updateTitle(any(), any());
@@ -727,11 +727,11 @@ class TestTaskPublicationService
     void aRenameRefusesATitleChangedMeanwhileAndAnUnverifiedResult()
     {
         PullRequestRead route = pullRequest();
-        Prepared prepared = service.retitle(id, turn.id(), "New");
+        PreparedWrite prepared = service.retitle(id, turn.id(), "New");
         prTitle = "Someone else's title";
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("title changed");
         verify(requests, never()).updateTitle(any(), any());
-        Prepared unverified = service.retitle(id, turn.id(), "New");
+        PreparedWrite unverified = service.retitle(id, turn.id(), "New");
         assertThatThrownBy(() -> unverified.execute().get()).hasMessageContaining("Remote result unknown");
         verify(requests).updateTitle(route, "New");
     }
@@ -748,7 +748,7 @@ class TestTaskPublicationService
             prDraft = true;
             return null;
         }).when(requests).markDraft(route);
-        Prepared ready = service.setDraft(id, turn.id(), false, Optional.empty());
+        PreparedWrite ready = service.setDraft(id, turn.id(), false, Optional.empty());
         assertThat(ready.description()).isEqualTo("Mark https://github.com/owner/repo PR #11 as contributor “Old title” ready for review.");
         assertThat(ready.execute().get()).isEqualTo("Marked PR #11 ready for review.");
         assertThat(service.setDraft(id, turn.id(), false, Optional.empty()).execute().get()).contains("already ready for review");
@@ -761,7 +761,7 @@ class TestTaskPublicationService
     void asksEachReviewerOnceAndNamesWhoWasAskedBeforeAFailure()
     {
         PullRequestRead route = pullRequest();
-        Prepared prepared = service.requestReviewers(id, turn.id(), ImmutableList.of("alice", "alice", "org/team"), Optional.empty());
+        PreparedWrite prepared = service.requestReviewers(id, turn.id(), ImmutableList.of("alice", "alice", "org/team"), Optional.empty());
         assertThat(prepared.description()).isEqualTo("Ask alice, org/team to review https://github.com/owner/repo PR #11 as contributor “Old title”.");
         assertThat(prepared.execute().get()).isEqualTo("Asked alice, org/team to review PR #11.");
         verify(requests, times(1)).updateReviewerRequest(route, "alice", true);
@@ -790,7 +790,7 @@ class TestTaskPublicationService
     {
         author = "someone-else";
         PullRequestRead route = pullRequest();
-        Prepared prepared = service.comment(id, turn.id(), "Rebased on main.", Optional.empty());
+        PreparedWrite prepared = service.comment(id, turn.id(), "Rebased on main.", Optional.empty());
         assertThat(prepared.description()).isEqualTo("Comment on https://github.com/owner/repo PR #11 as contributor:\n\nRebased on main.");
         assertThat(prepared.execute().get()).isEqualTo("Commented on PR #11.");
         verify(requests).commentOnPullRequest(route, "Rebased on main.");
@@ -806,7 +806,7 @@ class TestTaskPublicationService
         assertThatThrownBy(() -> service.retitle(id, turn.id(), "New")).hasMessageContaining("Only your own");
         assertThatThrownBy(() -> service.requestReviewers(id, turn.id(), ImmutableList.of("alice"), Optional.empty())).hasMessageContaining("Only your own");
         author = "contributor";
-        Prepared prepared = service.setDraft(id, turn.id(), false, Optional.empty());
+        PreparedWrite prepared = service.setDraft(id, turn.id(), false, Optional.empty());
         state = PullRequestIdentity.State.CLOSED;
         assertThatThrownBy(() -> service.retitle(id, turn.id(), "New")).hasMessageContaining("not open");
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("not open");
@@ -865,7 +865,7 @@ class TestTaskPublicationService
         WorkspaceHostingRead own = issueRoute(provider, "owner/repo");
         when(issues.create(any(), eq("Lost null"), eq("Steps"))).thenAnswer(call -> issueAt(call.getArgument(0)));
 
-        Prepared prepared = service.createIssue(id, turn.id(), newIssue(Optional.empty()), Optional.empty());
+        PreparedWrite prepared = service.createIssue(id, turn.id(), newIssue(Optional.empty()), Optional.empty());
 
         assertThat(prepared.description()).isEqualTo("Create an issue in " + own.repository().webUrl() + " as contributor:\n\nLost null\n\nSteps");
         assertThat(prepared.authorization()).isEmpty();
@@ -896,7 +896,7 @@ class TestTaskPublicationService
         HostingRepository other = otherRepository(own);
         when(issues.create(any(), any(), any())).thenAnswer(call -> issueAt(call.getArgument(0)));
 
-        Prepared prepared = service.createIssue(id, turn.id(), newIssue(Optional.of("upstream/engine-rust")), Optional.empty());
+        PreparedWrite prepared = service.createIssue(id, turn.id(), newIssue(Optional.of("upstream/engine-rust")), Optional.empty());
 
         assertThat(prepared.description()).startsWith("Create an issue in " + other.webUrl() + " as contributor:");
         assertThat(prepared.execute().get()).contains(other.webUrl() + "/");
@@ -915,7 +915,7 @@ class TestTaskPublicationService
         when(workItems.publish(eq("workspace"), eq("item"), any(), any())).thenReturn(view);
         IssueRequest request = new IssueRequest(Optional.of("item"), Optional.empty(), Optional.empty(), Optional.empty());
 
-        Prepared prepared = service.createIssue(id, turn.id(), request, Optional.empty());
+        PreparedWrite prepared = service.createIssue(id, turn.id(), request, Optional.empty());
 
         assertThat(prepared.description()).isEqualTo("Publish a local work item as an issue in https://gitlab.com/group/project as contributor:\n\nLost null\n\nSteps");
         assertThat(prepared.execute().get()).isEqualTo("Published the work item as #9 in https://gitlab.com/group/project.");
@@ -930,16 +930,16 @@ class TestTaskPublicationService
     void anIssueApprovalCannotBeReusedAfterTheAccountRepositoryOrItemChanges()
     {
         WorkspaceHostingRead own = issueRoute(HostingProvider.GITHUB, "owner/repo");
-        Prepared account = service.createIssue(id, turn.id(), newIssue(Optional.empty()), Optional.empty());
+        PreparedWrite account = service.createIssue(id, turn.id(), newIssue(Optional.empty()), Optional.empty());
         when(hosting.captureRead("workspace")).thenReturn(new WorkspaceHostingRead(new HostingReadSession(99, "other", own.session().access()), own.repository(), own.login()));
         assertThatThrownBy(() -> account.execute().get()).hasMessageContaining("changed; prepare the issue again");
 
         when(hosting.captureRead("workspace")).thenReturn(own);
         when(workItems.requirePublishable("workspace", "item", UnifiedWorkItem.Source.ISSUE)).thenReturn(workItem(4), workItem(5));
-        Prepared item = service.createIssue(id, turn.id(), new IssueRequest(Optional.of("item"), Optional.empty(), Optional.empty(), Optional.empty()), Optional.empty());
+        PreparedWrite item = service.createIssue(id, turn.id(), new IssueRequest(Optional.of("item"), Optional.empty(), Optional.empty(), Optional.empty()), Optional.empty());
         assertThatThrownBy(() -> item.execute().get()).hasMessageContaining("changed; prepare the issue again");
 
-        Prepared stopped = service.createIssue(id, turn.id(), newIssue(Optional.empty()), Optional.empty());
+        PreparedWrite stopped = service.createIssue(id, turn.id(), newIssue(Optional.empty()), Optional.empty());
         when(turns.findActive(id)).thenReturn(Optional.of(turn.requestCancellation(Instant.EPOCH)));
         assertThatThrownBy(() -> stopped.execute().get()).hasMessageContaining("turn ended or was stopped");
         verifyNoInteractions(issues);
@@ -953,20 +953,20 @@ class TestTaskPublicationService
         TaskPublicationService current = withUserWords("Create an issue for it");
         Optional<String> said = Optional.of("Create an issue");
 
-        Prepared refused = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
+        PreparedWrite refused = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
         when(issues.create(any(), any(), any())).thenThrow(new ResponseStatusException(HttpStatus.GONE, "Issues are disabled for this repo"));
         assertThatThrownBy(() -> refused.execute().get()).hasMessageContaining("No issue was created", "Issues are disabled");
 
         // Nothing was created, so the words still hold, for one request: the second prepared beside it must ask.
-        Prepared lost = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
-        Prepared beside = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
+        PreparedWrite lost = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
+        PreparedWrite beside = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
         assertThat(lost.authorization()).contains("the user asked: “Create an issue”");
         doThrow(new HostingFailure(HostingFailure.Kind.UNAVAILABLE, "Timed out")).when(issues).create(any(), any(), any());
         assertThatThrownBy(() -> lost.execute().get()).hasMessageContaining("Issue outcome unknown: Timed out", own.repository().webUrl().toString());
         assertThatThrownBy(() -> beside.execute().get()).hasMessageContaining("already created an issue in this turn");
         verify(issues, times(2)).create(any(), any(), any());
 
-        Prepared again = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
+        PreparedWrite again = current.createIssue(id, turn.id(), newIssue(Optional.empty()), said);
         assertThat(again.authorization()).isEmpty();
         assertThat(again.description()).startsWith("This turn already sent an issue. Check that this one is not a copy of it.");
         doAnswer(call -> issueAt(call.getArgument(0))).when(issues).create(any(), any(), any());

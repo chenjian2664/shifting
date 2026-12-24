@@ -34,8 +34,8 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
@@ -162,7 +162,7 @@ class TestTaskJiraBridgeResolver
         said("Shorten the draft and post it to the Jira ticket first.");
         JiraIssue issue = detail(WORKING).issue();
         when(jira.refreshIssueByKey("connection", "cloud", "DEMO-7")).thenReturn(issue);
-        Prepared comment = named().ticket().apply("demo-7").comment().apply("Ready to test.");
+        PreparedWrite comment = named().ticket().apply("demo-7").comment().apply("Ready to test.");
         assertThat(comment.authorization()).isEmpty();
         assertThat(comment.description()).isEqualTo("DEMO-7 · " + SOURCE.url() + " as Example user\n\nReady to test.");
         verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any(), any());
@@ -227,7 +227,7 @@ class TestTaskJiraBridgeResolver
         when(jira.refreshIssueByKey("connection", "cloud", "DEMO-8")).thenReturn(issue);
         assertThatThrownBy(() -> named().ticket().apply("DEMO-8").comment().apply("Update")).hasMessageContaining("another ticket");
         when(jira.refreshIssueByKey("connection", "cloud", "DEMO-7")).thenReturn(issue);
-        Prepared comment = named().ticket().apply("DEMO-7").comment().apply("Update");
+        PreparedWrite comment = named().ticket().apply("DEMO-7").comment().apply("Update");
         when(jira.refreshIssue("connection", "cloud", "1001")).thenReturn(issueAt(EPOCH.plusSeconds(1), WORKING));
         assertThatThrownBy(comment.execute()::get).hasMessageContaining("changed while awaiting approval");
         when(jira.refreshIssue("connection", "cloud", "1001")).thenReturn(issue);
@@ -267,7 +267,7 @@ class TestTaskJiraBridgeResolver
         }
         String message = "Move DEMO-7 to Done";
         said(message);
-        Prepared prepared = named().ticket().apply("DEMO-7").transition().apply(REQUEST, Optional.of(message));
+        PreparedWrite prepared = named().ticket().apply("DEMO-7").transition().apply(REQUEST, Optional.of(message));
         assertThat(prepared.authorization()).contains(message);
         assertThat(prepared.description()).contains(SOURCE.url(), "Example user", "In Progress → Done");
         when(jira.transition(eq("connection"), eq("cloud"), eq("1001"), eq(EPOCH), eq("31"), eq(ImmutableMap.of()), any())).thenAnswer(call -> {
@@ -286,7 +286,7 @@ class TestTaskJiraBridgeResolver
         when(sources.findByTaskId(id.toString())).thenReturn(Optional.empty());
         when(jira.refreshIssueByKey("connection", "cloud", "DEMO-7")).thenReturn(issueAt(EPOCH, WORKING));
         when(jira.detail("connection", "cloud", "1001", false)).thenReturn(detail(WORKING, FINISH));
-        Prepared prepared = named().ticket().apply("DEMO-7").transition().apply(REQUEST, Optional.empty());
+        PreparedWrite prepared = named().ticket().apply("DEMO-7").transition().apply(REQUEST, Optional.empty());
         when(jira.transition(any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
             call.<Consumer<List<JiraDtos.Transition>>>getArgument(6).accept(ImmutableList.of(FINISH));
             throw new AssertionError("Another account must stop before posting");
@@ -324,7 +324,7 @@ class TestTaskJiraBridgeResolver
         when(jira.detail("connection", "cloud", "1001", false)).thenReturn(detail(WORKING, FINISH));
         String message = "Mark the Jira done";
         said(message);
-        Prepared prepared = bridge().ticket().transition().apply(REQUEST, Optional.of(message));
+        PreparedWrite prepared = bridge().ticket().transition().apply(REQUEST, Optional.of(message));
         assertThat(prepared.authorization()).contains(message);
         assertThat(prepared.description()).contains(SOURCE.url(), "In Progress → Done", "Finish", "Example user").doesNotContain("private@example.com");
         when(jira.transition(eq("connection"), eq("cloud"), eq("1001"), eq(EPOCH), eq("31"), eq(ImmutableMap.of()), any())).thenAnswer(call -> {
@@ -361,7 +361,7 @@ class TestTaskJiraBridgeResolver
         when(jira.detail("connection", "cloud", "1001", false)).thenReturn(detail(WORKING, resolve));
         said("Mark Jira done");
         var request = new TaskJiraBridge.Transition("31", EPOCH, ImmutableMap.of("resolution", "1"));
-        Prepared prepared = bridge().ticket().transition().apply(request, Optional.of("Mark Jira done"));
+        PreparedWrite prepared = bridge().ticket().transition().apply(request, Optional.of("Mark Jira done"));
         assertThat(prepared.description()).contains("Resolution → Fixed");
         assertThat(prepared.authorization()).isEmpty();
         assertThatThrownBy(() -> bridge().ticket().transition().apply(REQUEST, Optional.empty())).hasMessageContaining("Resolution");
@@ -376,7 +376,7 @@ class TestTaskJiraBridgeResolver
         TaskJiraBridge.Linked bridge = bridge();
         var stale = new TaskJiraBridge.Transition("31", EPOCH.minusSeconds(1), ImmutableMap.of());
         assertThatThrownBy(() -> bridge.ticket().transition().apply(stale, Optional.empty())).hasMessageContaining("ticket changed");
-        Prepared prepared = bridge.ticket().transition().apply(REQUEST, Optional.empty());
+        PreparedWrite prepared = bridge.ticket().transition().apply(REQUEST, Optional.empty());
         when(sources.findBySource("cloud", "1001")).thenReturn(Optional.empty());
         assertThatThrownBy(prepared.execute()::get).hasMessageContaining("no longer linked");
         assertThatThrownBy(bridge.ticket().workflow()::get).hasMessageContaining("no longer linked");
@@ -394,7 +394,7 @@ class TestTaskJiraBridgeResolver
     {
         when(jira.detail("connection", "cloud", "1001", false)).thenReturn(detail(WORKING, FINISH));
         said("Mark Jira done");
-        Prepared prepared = bridge().ticket().transition().apply(REQUEST, Optional.of("Mark Jira done"));
+        PreparedWrite prepared = bridge().ticket().transition().apply(REQUEST, Optional.of("Mark Jira done"));
         assertThat(prepared.authorization()).isPresent();
         when(jira.transition(any(), any(), any(), any(), any(), any(), any())).thenAnswer(call -> {
             call.<Consumer<List<JiraDtos.Transition>>>getArgument(6).accept(ImmutableList.of(FINISH, new JiraDtos.Transition("32", "Cancel", DONE, ImmutableList.of())));
@@ -408,7 +408,7 @@ class TestTaskJiraBridgeResolver
     {
         when(jira.detail("connection", "cloud", "1001", false)).thenReturn(detail(WORKING, FINISH));
         when(jira.transition(any(), any(), any(), any(), any(), any(), any())).thenReturn(detail(WORKING));
-        Prepared prepared = bridge().ticket().transition().apply(REQUEST, Optional.empty());
+        PreparedWrite prepared = bridge().ticket().transition().apply(REQUEST, Optional.empty());
         assertThatThrownBy(prepared.execute()::get).hasMessageContaining("unconfirmed").hasMessageContaining("Do not retry");
         when(jira.transition(any(), any(), any(), any(), any(), any(), any())).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY));
         assertThatThrownBy(prepared.execute()::get).hasMessageContaining("Do not retry");
@@ -423,7 +423,7 @@ class TestTaskJiraBridgeResolver
             call.<Runnable>getArgument(7).run();
             return detail(WORKING);
         });
-        Prepared comment = bridge().ticket().comment().apply("Merged.");
+        PreparedWrite comment = bridge().ticket().comment().apply("Merged.");
         assertThat(comment.authorization()).isEmpty();
         assertThat(comment.description()).contains(SOURCE.url(), "Example user").endsWith("Merged.");
         assertThat(comment.execute().get()).contains("posted");

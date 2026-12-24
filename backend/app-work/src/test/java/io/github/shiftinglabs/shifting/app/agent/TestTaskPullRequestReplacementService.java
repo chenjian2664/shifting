@@ -33,8 +33,8 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
@@ -223,7 +223,7 @@ class TestTaskPullRequestReplacementService
     @Test
     void createsAndVerifiesBeforeRebindingClosingAndResumingTracking()
     {
-        Prepared prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
+        PreparedWrite prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
         assertThat(prepared.description()).contains("owner/repo#11", BRANCH, HEAD, "keep this conversation");
         assertThat(prepared.authorization()).isEmpty();
         verifyNoInteractions(writer, ci);
@@ -356,7 +356,7 @@ class TestTaskPullRequestReplacementService
     void stopDuringCompletedRetryIdentityReadPreventsCiUntilAFreshTurn()
     {
         execute();
-        Prepared prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
+        PreparedWrite prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
         doAnswer(ignored -> {
             when(turns.findActive(id)).thenReturn(Optional.of(turn.requestCancellation(Instant.EPOCH)));
             return remoteReplacement.orElseThrow();
@@ -380,7 +380,7 @@ class TestTaskPullRequestReplacementService
     @Test
     void rejectsAStoppedTurnOrChangedRevisionBeforeAnyWrite()
     {
-        Prepared prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
+        PreparedWrite prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
         when(turns.findActive(id)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("ended or was stopped");
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
@@ -393,7 +393,7 @@ class TestTaskPullRequestReplacementService
     @Test
     void changedAccountRequiresAFreshApproval()
     {
-        Prepared prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
+        PreparedWrite prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
         selected = new WorkspaceHostingRead(new HostingReadSession(9, "selected", selected.session().access()), selected.repository(), selected.login());
         assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("hosting account");
         verifyNoInteractions(writer, ci);
@@ -414,7 +414,7 @@ class TestTaskPullRequestReplacementService
     @Test
     void queuedInputInvalidatesThePreparedOperation()
     {
-        Prepared prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
+        PreparedWrite prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
         QueuedAgentInput input = mock(QueuedAgentInput.class, withSettings().mockMaker(MockMakers.INLINE));
         when(input.state()).thenReturn(QueuedAgentInput.State.QUEUED);
         when(queue.listQueued(id)).thenReturn(ImmutableList.of(input));
@@ -426,7 +426,7 @@ class TestTaskPullRequestReplacementService
     @Test
     void anotherAcceptedOperationInvalidatesThePreparedApproval()
     {
-        Prepared prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
+        PreparedWrite prepared = service.prepare(id, turn.id(), BRANCH, Optional.empty());
         saved = Optional.of(new PullRequestReplacement(id.toString(), "workspace", selected.session().accountId(), selected.repository().id(),
                 HEAD_REPOSITORY, BASE_REPOSITORY, 11, "contributor/shifting/old-branch", "main", HEAD, BRANCH, "Fix ordering", "Existing PR description",
                 true, true, Optional.empty(), false));

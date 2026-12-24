@@ -14,7 +14,6 @@
 package io.github.shiftinglabs.shifting.agent.spi;
 
 import com.google.common.collect.ImmutableMap;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 
 import java.time.Instant;
 import java.util.Map;
@@ -77,7 +76,7 @@ public sealed interface TaskJiraBridge
         }
     }
 
-    record Operations(Supplier<String> workflow, BiFunction<Transition, Optional<String>, Prepared> transition, Function<String, Prepared> comment)
+    record Operations(Supplier<String> workflow, BiFunction<Transition, Optional<String>, PreparedWrite> transition, Function<String, PreparedWrite> comment)
     {
         public Operations
         {

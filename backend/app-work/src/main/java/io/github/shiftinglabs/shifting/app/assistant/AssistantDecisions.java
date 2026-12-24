@@ -44,9 +44,8 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.QuestionToolInput;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestEditBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestReplacementBridge;
+import io.github.shiftinglabs.shifting.app.agent.PullRequestTools;
+import io.github.shiftinglabs.shifting.app.agent.ReplacementTools;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.notices.AppNoticeService;
@@ -577,19 +576,19 @@ public class AssistantDecisions
     static Kind kind(ProviderApprovalRequest card)
     {
         List<String> tools = card.requestedPermissions();
-        if (tools.contains(TaskPublicationBridge.PUSH_TOOL_NAME)) {
+        if (tools.contains(DevelopmentResultReport.PUSH_TOOL_NAME)) {
             return Kind.PUSH;
         }
-        if (tools.contains(TaskPullRequestEditBridge.TOOL_NAME) || tools.contains(TaskPullRequestEditBridge.TITLE_TOOL_NAME)) {
+        if (tools.contains(PullRequestTools.DESCRIPTION_TOOL_NAME) || tools.contains(PullRequestTools.TITLE_TOOL_NAME)) {
             return Kind.PR_DESCRIPTION;
         }
-        if (tools.contains(TaskPublicationBridge.THREADS_TOOL_NAME)) {
+        if (tools.contains(PullRequestTools.THREADS_TOOL_NAME)) {
             return Kind.REVIEW_REPLIES;
         }
-        if (tools.contains(TaskPublicationBridge.CLOSE_TOOL_NAME)) {
+        if (tools.contains(DevelopmentResultReport.CLOSE_TOOL_NAME)) {
             return Kind.CLOSE;
         }
-        if (tools.contains(TaskPullRequestReplacementBridge.TOOL_NAME)) {
+        if (tools.contains(ReplacementTools.TOOL_NAME)) {
             return Kind.REPLACE;
         }
         if (tools.contains(ProviderApprovalRequest.QUESTION_TOOL)) {

@@ -26,8 +26,9 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
-import io.github.shiftinglabs.shifting.agent.spi.TaskMailBridge.Mail;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
@@ -35,13 +36,20 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
 import static java.time.Instant.EPOCH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -51,7 +59,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-class TestTaskMailBridgeResolver
+class TestMailTools
 {
     private static final AgentTurnSettings SETTINGS = new AgentTurnSettings(Optional.of("model"), Optional.empty(), AgentPermissionPolicy.AUTO,
             Duration.ofMinutes(10), ImmutableList.of(), Optional.empty(), Optional.empty());
@@ -67,7 +75,8 @@ class TestTaskMailBridgeResolver
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final GoogleWorkspace google = mock(GoogleWorkspace.class);
     private final GoogleMailbox mailbox = mock(GoogleMailbox.class);
-    private final TaskMailBridgeResolver resolver = new TaskMailBridgeResolver(provider, turns, google, mailbox);
+    private final MailTools feature = new MailTools(provider, turns, google, mailbox);
+    private final List<ProviderApprovalRequest> cards = new ArrayList<>();
 
     @BeforeEach
     void setUp()
@@ -81,79 +90,123 @@ class TestTaskMailBridgeResolver
 
     @Test
     void theCardShowsTheWholeEmailAndOnlyAllowingItSends()
+            throws Exception
     {
-        Prepared prepared = prepare(new Mail(Optional.empty(), ImmutableList.of("dev@lists.example.org"), ImmutableList.of("sam@example.com"),
-                "[DISCUSS] Statistics", "Hi all,\n\nReason: a question."));
-        assertThat(prepared.description()).isEqualTo("""
-                From: riley@example.com
-                To: dev@lists.example.org
-                Cc: sam@example.com
-                Subject: [DISCUSS] Statistics
-
-                Hi all,
-
-                Reason: a question.""");
-        assertThat(prepared.authorization()).isEmpty();
+        String email = """
+                {"to":["dev@lists.example.org"],"cc":["sam@example.com"],"subject":"[DISCUSS] Statistics","body":"Hi all,\\n\\nReason: a question."}""";
+        assertThat(send(email, ProviderApprovalDecision.deny())).isEqualTo("Not approved. Nothing was sent. Do not retry without a new user request.");
+        assertThat(send(email, ProviderApprovalDecision.expired())).isEqualTo("Approval expired. Nothing was sent. Do not retry without a new user request.");
         verifyNoInteractions(mailbox);
 
-        assertThat(prepared.execute().get()).isEqualTo("Sent from riley@example.com to dev@lists.example.org.");
+        assertThat(send(email, ProviderApprovalDecision.allow())).isEqualTo("Sent from riley@example.com to dev@lists.example.org.");
         verify(mailbox).send("p1", new GoogleOutgoingMail(ImmutableList.of("dev@lists.example.org"), ImmutableList.of("sam@example.com"), "[DISCUSS] Statistics",
                 "Hi all,\n\nReason: a question.", Optional.empty(), Optional.empty()));
         verifyNoMoreInteractions(mailbox);
+        assertThat(cards).hasSize(3).allSatisfy(card -> {
+            assertThat(card.title()).isEqualTo("Send email");
+            assertThat(card.requestedPermissions()).containsExactly("send_email");
+            assertThat(card.detail()).isEqualTo("""
+                    From: riley@example.com
+                    To: dev@lists.example.org
+                    Cc: sam@example.com
+                    Subject: [DISCUSS] Statistics
+
+                    Hi all,
+
+                    Reason: a question.""");
+        });
     }
 
     @Test
     void offersNothingWithoutAnAccountOrTheUsersOwnTurn()
     {
         accounts();
-        assertThat(resolver.resolve(id.toString())).isEmpty();
+        assertThat(offered()).isEmpty();
         accounts(HOME);
-        assertThat(resolver.resolve(id.toString())).isPresent();
+        assertThat(offered()).hasValueSatisfying(tools -> {
+            assertThat(tools.tools()).singleElement().satisfies(tool -> assertThat(tool.subagents()).isFalse());
+            assertThat(tools.instructions()).contains("send_email", "never guess", "untrusted");
+        });
         when(turns.findActive(id)).thenReturn(Optional.of(turn.requestCancellation(EPOCH)));
-        assertThat(resolver.resolve(id.toString())).isEmpty();
+        assertThat(offered()).isEmpty();
         when(turns.findActive(id)).thenReturn(Optional.of(AgentTurn.accepted(TurnId.random(), id, AgentTurn.ASSISTANT_CONTINUATION_PREFIX + "first", SETTINGS, EPOCH)));
-        assertThat(resolver.resolve(id.toString())).isEmpty();
+        assertThat(offered()).isEmpty();
     }
 
     @Test
     void severalAccountsNeedTheSenderNamed()
+            throws Exception
     {
         accounts(HOME, WORK);
-        assertThatThrownBy(() -> prepare(mail(Optional.empty(), "dev@example.net"))).hasMessageContaining("riley@example.com, riley@example.org");
-        assertThatThrownBy(() -> prepare(mail(Optional.of("someone@example.net"), "dev@example.net"))).hasMessageContaining("connected Google accounts");
-        prepare(mail(Optional.of("Riley@example.org"), "dev@example.net")).execute().get();
+        assertThatThrownBy(() -> send(mail("dev@example.net"), ProviderApprovalDecision.allow())).hasMessageContaining("riley@example.com, riley@example.org");
+        String from = "{\"from\":\"%s\",\"to\":[\"dev@example.net\"],\"subject\":\"Hello\",\"body\":\"Text\"}";
+        assertThatThrownBy(() -> send(from.formatted("someone@example.net"), ProviderApprovalDecision.allow())).hasMessageContaining("connected Google accounts");
+        assertThat(cards).isEmpty();
+        send(from.formatted("Riley@example.org"), ProviderApprovalDecision.allow());
         verify(mailbox).send("p2", new GoogleOutgoingMail(ImmutableList.of("dev@example.net"), ImmutableList.of(), "Hello", "Text", Optional.empty(), Optional.empty()));
     }
 
     @Test
     void refusesBeforeTheCardWhatCouldNotBeSent()
     {
-        assertThatThrownBy(() -> prepare(mail(Optional.empty(), "dev"))).hasMessage("dev is not an email address.");
+        assertThatThrownBy(() -> send(mail("dev"), ProviderApprovalDecision.allow())).hasMessage("dev is not an email address.");
         accounts(account("p1", "riley@example.com", GoogleAccount.State.EXPIRED));
-        assertThatThrownBy(() -> prepare(mail(Optional.empty(), "dev@example.net"))).hasMessageContaining("reconnect");
+        assertThatThrownBy(() -> send(mail("dev@example.net"), ProviderApprovalDecision.allow())).hasMessageContaining("reconnect");
+        assertThat(cards).isEmpty();
         verifyNoInteractions(mailbox);
     }
 
     @Test
     void sendsNothingWhenTheTurnOrTheAccountChangedWhileTheCardWaited()
     {
-        Prepared prepared = prepare(mail(Optional.empty(), "dev@example.net"));
-        accounts(account("p9", "riley@example.com", GoogleAccount.State.READY));
-        assertThatThrownBy(() -> prepared.execute().get()).hasMessageContaining("Nothing was sent");
+        assertThatThrownBy(() -> sendAfter(() -> accounts(account("p9", "riley@example.com", GoogleAccount.State.READY)))).hasMessageContaining("Nothing was sent");
         accounts(HOME);
-        when(publications.requireTask(id, turn.id())).thenThrow(new IllegalStateException("The user turn ended"));
-        assertThatThrownBy(() -> prepared.execute().get()).hasMessage("The user turn ended");
+        assertThatThrownBy(() -> sendAfter(() -> when(publications.requireTask(id, turn.id())).thenThrow(new IllegalStateException("The user turn ended"))))
+                .hasMessage("The user turn ended");
+        assertThat(cards).hasSize(2);
         verifyNoInteractions(mailbox);
     }
 
-    private Prepared prepare(Mail mail)
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"to\":[\"dev@example.org\"],\"subject\":\"Hi\"}", "{\"to\":\"dev@example.org\",\"subject\":\"Hi\",\"body\":\"Text\"}",
+            "{\"to\":[7],\"subject\":\"Hi\",\"body\":\"Text\"}", "{\"to\":[\"dev@example.org\"],\"subject\":\"Hi\",\"body\":\" \"}",
+            "{\"to\":[\"dev@example.org\"],\"subject\":\"Hi\",\"body\":\"Text\",\"words\":\"send it\"}",
+            "{\"to\":[\"dev@example.org\"],\"subject\":\"Hi\",\"body\":\"Text\",\"bcc\":[\"hidden@example.org\"]}"})
+    void refusesArgumentsTheCardWouldNotShow(String input)
     {
-        return resolver.resolve(id.toString()).orElseThrow().prepare().apply(mail);
+        assertThatThrownBy(() -> send(input, ProviderApprovalDecision.allow())).isInstanceOf(IllegalArgumentException.class);
+        assertThat(cards).isEmpty();
+        verifyNoInteractions(mailbox);
     }
 
-    private static Mail mail(Optional<String> from, String to)
+    private Optional<SessionTools> offered()
     {
-        return new Mail(from, ImmutableList.of(to), ImmutableList.of(), "Hello", "Text");
+        return feature.offer(attended(id, (_, _) -> CompletableFuture.completedFuture(ProviderApprovalDecision.deny())));
+    }
+
+    private String send(String email, ProviderApprovalDecision decision)
+            throws Exception
+    {
+        return tools(feature, attended(id, (card, _) -> {
+            cards.add(card);
+            return CompletableFuture.completedFuture(decision);
+        })).get(MailTools.SEND).call(email);
+    }
+
+    /** Sends an email that is allowed only after this happened. */
+    private String sendAfter(Runnable change)
+            throws Exception
+    {
+        return tools(feature, attended(id, (card, _) -> {
+            cards.add(card);
+            change.run();
+            return CompletableFuture.completedFuture(ProviderApprovalDecision.allow());
+        })).get(MailTools.SEND).call(mail("dev@example.net"));
+    }
+
+    private static String mail(String to)
+    {
+        return "{\"to\":[\"" + to + "\"],\"subject\":\"Hello\",\"body\":\"Text\"}";
     }
 
     private void accounts(GoogleAccount... accounts)

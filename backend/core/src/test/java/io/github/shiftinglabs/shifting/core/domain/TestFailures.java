@@ -21,6 +21,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 import static io.github.shiftinglabs.shifting.core.domain.Failures.joined;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.naming;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.rethrowIfInterrupted;
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static java.util.concurrent.CompletableFuture.failedFuture;
@@ -48,6 +49,20 @@ class TestFailures
 
         assertThatThrownBy(() -> joined(late)).isInstanceOf(IllegalStateException.class);
         assertThat(Thread.interrupted()).isTrue();
+    }
+
+    @Test
+    void namesWhatStopped()
+    {
+        IllegalArgumentException moved = new IllegalArgumentException("The branch moved");
+
+        assertThat(naming("Push stopped", () -> "Pushed")).isEqualTo("Pushed");
+        assertThatThrownBy(() -> naming("Push stopped", () -> {
+            throw moved;
+        })).isInstanceOf(IllegalStateException.class).hasMessage("Push stopped: The branch moved").hasCause(moved);
+        assertThatThrownBy(() -> naming("Push stopped", () -> {
+            throw new IllegalStateException();
+        })).hasMessage("Push stopped: IllegalStateException");
     }
 
     @Test

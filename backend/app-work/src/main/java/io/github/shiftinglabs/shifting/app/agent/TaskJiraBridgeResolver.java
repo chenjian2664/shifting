@@ -24,8 +24,8 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.BridgeResolver;
+import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
@@ -199,7 +199,7 @@ public class TaskJiraBridgeResolver
             return json;
         }
 
-        private Prepared transition(TaskJiraBridge.Transition request, Optional<String> said)
+        private PreparedWrite transition(TaskJiraBridge.Transition request, Optional<String> said)
         {
             requireCurrent.run();
             // The preview uses the workflow saved by read_task_jira. The client checks the revision and reads the workflow again under the issue lock.
@@ -219,7 +219,7 @@ public class TaskJiraBridgeResolver
                     && (linked || JiraTicketReference.keyIsEnough(connections))
                     ? words.authorize(task, turn, said, selected.to().name(), message -> asksFor(message, issue.key(), selected.to().name(), linked))
                     : Optional.empty();
-            return new Prepared(preview, () -> {
+            return new PreparedWrite(preview, () -> {
                 requireCurrent.run();
                 JiraDtos.Detail moved = write(() -> jira.transition(connectionId, cloudId, issueId, request.updatedAt(), selected.id(),
                         ImmutableMap.copyOf(request.choices()), workflow -> {
@@ -235,7 +235,7 @@ public class TaskJiraBridgeResolver
             }, authorization);
         }
 
-        private Prepared comment(String body)
+        private PreparedWrite comment(String body)
         {
             requireCurrent.run();
             JiraIssue issue = jira.refreshIssue(connectionId, cloudId, issueId);
@@ -244,11 +244,11 @@ public class TaskJiraBridgeResolver
         }
     }
 
-    private Prepared prepareComment(TaskId task, TurnId turn, JiraIssue issue, String body, Runnable requireCurrent)
+    private PreparedWrite prepareComment(TaskId task, TurnId turn, JiraIssue issue, String body, Runnable requireCurrent)
     {
         String operation = stableId(task + "\n" + turn + "\n" + body).toString();
         JiraDtos.Account author = account(issue);
-        return new Prepared(where(issue, author) + "\n\n" + body, () -> {
+        return new PreparedWrite(where(issue, author) + "\n\n" + body, () -> {
             requireCurrent.run();
             JiraIssue latest = jira.refreshIssue(issue.connectionId(), issue.cloudId(), issue.id());
             checkState(issue.connectionId().equals(latest.connectionId()) && issue.cloudId().equals(latest.cloudId()) && issue.id().equals(latest.id())

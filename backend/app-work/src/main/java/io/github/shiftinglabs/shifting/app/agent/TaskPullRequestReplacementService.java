@@ -25,7 +25,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
+import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.StartCiAutofixCommand;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
@@ -119,7 +119,7 @@ public class TaskPullRequestReplacementService
     }
 
     /** The replacement onto {@code branch}, which runs at once when {@code said} is the user's own request in this turn. */
-    public Prepared prepare(TaskId id, TurnId turnId, String branch, Optional<String> said)
+    public PreparedWrite prepare(TaskId id, TurnId turnId, String branch, Optional<String> said)
     {
         AgentTask task = requireTask(id, turnId);
         Optional<PullRequestReplacement> stored = replacements.find(id.toString());
@@ -161,7 +161,7 @@ public class TaskPullRequestReplacementService
                 + "\nCreate and verify the replacement, keep this conversation and its enabled CI/review tracking connected, then close the previous PR."
                 + "\nExisting branches are kept. Existing GitHub reviews and checks remain on the previous PR; the replacement gets fresh checks."
                 + (plan.createStarted() && !plan.completed() ? "\nResume the saved operation; an uncertain create will be checked, never blindly repeated." : "");
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> execute(id, turnId, plan, stored)),
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> execute(id, turnId, plan, stored)),
                 words.authorize(id, turnId, said, plan.branch()).map(quoted -> "the user asked: “" + quoted + "”"));
     }
 

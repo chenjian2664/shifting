@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.agent.core;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Ascii;
@@ -35,47 +34,41 @@ import io.github.shiftinglabs.shifting.agent.spi.DraftPullRequestPublisher;
 import io.github.shiftinglabs.shifting.agent.spi.LocalReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge;
 import io.github.shiftinglabs.shifting.agent.spi.MemoryBridge;
-import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
-import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
-import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
-import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskMailBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.IssueRequest;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.PullRequestRequest;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.ThreadAnswer;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestEditBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestReplacementBridge;
+import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.ToolArguments;
+import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.agent.spi.ToolSchemas;
+import io.github.shiftinglabs.shifting.agent.spi.UserWrite;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import lombok.Builder;
 
-import java.io.UncheckedIOException;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
-import static com.google.common.collect.ImmutableList.toImmutableList;
-import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.ALLOW_ONCE;
-import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.DENY;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.checkFields;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.optionalText;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.require;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.text;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.words;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.WORDS;
+import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.json;
+import static io.github.shiftinglabs.shifting.agent.spi.UserWrite.LONG_PREVIEW;
+import static io.github.shiftinglabs.shifting.agent.spi.UserWrite.SHORT_PREVIEW;
 import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 import static java.util.Objects.requireNonNull;
 
@@ -211,22 +204,6 @@ public final class TaskToolCatalog
                     "items", ImmutableMap.of("type", "integer", "minimum", -1, "maximum", 19)))
             .put("destinations", ImmutableMap.of("type", "array", "minItems", 1, "maxItems", 20,
                     "items", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 100))).buildOrThrow(), "action", "operationKey"));
-    private static final int MAX_PREVIEW_CHARACTERS = 16 * 1024;
-    private static final int MAX_WORDS_CHARACTERS = 2_000;
-    private static final ImmutableMap<String, Object> WORDS = ImmutableMap.of("type", "string", "minLength", 1, "maxLength", MAX_WORDS_CHARACTERS,
-            "description", "The user's exact words in their message in this turn that ask for this action, when they did");
-    private static final String REPLACEMENT_DESCRIPTION = "Replace this task's pull request under a new branch, keeping task tracking. "
-            + "Runs at once on the user's own words in this turn, else waits for an in-app Allow once / Deny approval; root agent only";
-    private static final String REPLACEMENT_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "branch", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 255), "words", WORDS), "branch"));
-    private static final String REPLACEMENT_ARGUMENTS =
-            "replace_task_pull_request requires a non-empty branch of at most 255 characters, and optionally the user's words";
-    private static final String PUSH_DESCRIPTION = "Push this task's committed branch with Shifting's credentials. "
-            + "Runs at once on the user's own words in this turn; when the task's automation publishes pull requests, Shifting pushes after the turn "
-            + "instead of asking; else waits for an in-app Allow once / Deny approval; root agent only";
-    private static final String CLOSE_DESCRIPTION = "Close this task's own open pull request, keeping its branch. "
-            + "Runs at once on the user's own words in this turn, else waits for an in-app Allow once / Deny approval; root agent only";
-    private static final String WORDS_SCHEMA = json(ToolSchemas.object(ImmutableMap.of("words", WORDS)));
     private static final ImmutableMap<String, Object> JIRA_ID = ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskJiraBridge.MAXIMUM_ID);
     private static final ImmutableMap<String, Object> JIRA_TICKET = ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskJiraBridge.MAXIMUM_TICKET,
             "description", "Jira browse URL or issue key");
@@ -243,70 +220,7 @@ public final class TaskToolCatalog
     private static final ImmutableMap<String, Object> JIRA_BODY = ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskJiraBridge.MAXIMUM_COMMENT);
     private static final String JIRA_COMMENT_SCHEMA = json(ToolSchemas.object(ImmutableMap.of("body", JIRA_BODY), "body"));
     private static final String NAMED_JIRA_COMMENT_SCHEMA = json(ToolSchemas.object(ImmutableMap.of("ticket", JIRA_TICKET, "body", JIRA_BODY), "ticket", "body"));
-    private static final ImmutableMap<String, Object> MAIL_ADDRESS = ImmutableMap.of("type", "string", "minLength", 3, "maxLength", TaskMailBridge.MAXIMUM_ADDRESS);
-    private static final String MAIL_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "from", MAIL_ADDRESS,
-            "to", ImmutableMap.of("type", "array", "minItems", 1, "maxItems", TaskMailBridge.MAXIMUM_RECIPIENTS, "items", MAIL_ADDRESS),
-            "cc", ImmutableMap.of("type", "array", "maxItems", TaskMailBridge.MAXIMUM_RECIPIENTS, "items", MAIL_ADDRESS),
-            "subject", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskMailBridge.MAXIMUM_SUBJECT),
-            "body", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskMailBridge.MAXIMUM_BODY)), "to", "subject", "body"));
-    private static final String THREADS_DESCRIPTION = "Without threads, list the open review threads on this task's pull request; with threads, reply to, resolve, "
-            + "or both, up to " + TaskPublicationBridge.MAXIMUM_THREADS + " of them by commentId as the user. "
-            + "List them before you reply: the list ends with how to word a reply, and a long one is refused. "
-            + "Writes run at once on the user's own open pull request or on the user's own words in this turn, else wait for an in-app Allow once / Deny approval; "
-            + "root agent only";
-    private static final Set<String> THREAD_FIELDS = ImmutableSet.of("commentId", "body", "resolve");
-    private static final String THREADS_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "threads", ImmutableMap.of("type", "array", "minItems", 1, "maxItems", TaskPublicationBridge.MAXIMUM_THREADS, "items", ToolSchemas.object(ImmutableMap.of(
-                    "commentId", ImmutableMap.of("type", "integer", "minimum", 1, "maximum", Long.MAX_VALUE),
-                    "body", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", ReviewThreadReply.MAXIMUM_BODY_LENGTH),
-                    "resolve", ImmutableMap.of("type", "boolean")), "commentId")),
-            "words", WORDS)));
-    private static final String THREADS_ARGUMENTS = "Supply nothing to list the open threads, or threads, each with a commentId and a reply body, resolve or both, "
-            + "and optionally the user's words";
-    private static final String ISSUE_DESCRIPTION = "Create an issue on this workspace's GitHub or GitLab server from a title and body, in its own repository or "
-            + "another by full path, or publish a saved local work item as one by workItemId. "
-            + "Runs at once on the user's own words in this turn, else waits for an in-app Allow once / Deny approval; root agent only";
-    private static final String ISSUE_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "title", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskPublicationBridge.MAXIMUM_ISSUE_TITLE_CHARACTERS),
-            "body", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskPublicationBridge.MAXIMUM_ISSUE_BODY_CHARACTERS),
-            "repository", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 300),
-            "workItemId", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 200),
-            "words", WORDS)));
-    private static final String ISSUE_ARGUMENTS = "Give title and body, optionally with repository, or workItemId alone, and optionally the user's words";
-    private static final String PULL_REQUEST_DESCRIPTION = "Open a draft pull request for this task's committed branch when none tracks it, pushing it first, "
-            + "with Shifting's credentials. Runs at once on the user's own words in this turn; when the task's automation creates draft pull requests, "
-            + "Shifting does it after the turn instead of asking; else waits for an in-app Allow once / Deny approval; root agent only";
-    private static final String PULL_REQUEST_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "title", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskPublicationBridge.MAXIMUM_PULL_REQUEST_TITLE_CHARACTERS),
-            "body", ImmutableMap.of("type", "string", "maxLength", TaskPublicationBridge.MAXIMUM_PULL_REQUEST_BODY_CHARACTERS),
-            "words", WORDS), "title", "body"));
-    private static final String PULL_REQUEST_ARGUMENTS = "Give title and body, and optionally the user's words";
-    private static final String RUNS_ON_OWN = "Runs at once on the user's own open pull request; root agent only";
-    private static final String PULL_REQUEST_EDIT_DESCRIPTION = "Replace this task's own open PR description, checking expectedBody against the current full body. "
-            + RUNS_ON_OWN;
-    private static final String PULL_REQUEST_EDIT_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "expectedBody", ImmutableMap.of("type", "string", "maxLength", TaskPullRequestEditBridge.MAXIMUM_BODY_CHARACTERS),
-            "body", ImmutableMap.of("type", "string", "maxLength", TaskPullRequestEditBridge.MAXIMUM_BODY_CHARACTERS)), "expectedBody", "body"));
     private static final String RUNS_ON_WORDS = "Runs at once on the user's own words in this turn, else waits for an in-app Allow once / Deny approval; root agent only";
-    private static final String TITLE_DESCRIPTION = "Rename this task's own open pull request, keeping its description and branch. " + RUNS_ON_OWN;
-    private static final String TITLE_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "title", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskPullRequestEditBridge.MAXIMUM_TITLE_CHARACTERS)), "title"));
-    private static final String LABELS_DESCRIPTION = "Set the complete label list of this task's own open pull request; read its labels first and keep the ones that stay. "
-            + RUNS_ON_OWN;
-    private static final String LABELS_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "labels", ImmutableMap.of("type", "array", "maxItems", TaskPullRequestEditBridge.MAXIMUM_LABELS,
-                    "items", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 100))), "labels"));
-    private static final String READY_DESCRIPTION = "Mark this task's own draft pull request ready for review. " + RUNS_ON_WORDS;
-    private static final String DRAFT_DESCRIPTION = "Turn this task's own open pull request back into a draft. " + RUNS_ON_WORDS;
-    private static final String REVIEWERS_DESCRIPTION = "Ask people (logins) or teams (org/team) to review this task's own open pull request. " + RUNS_ON_WORDS;
-    private static final String REVIEWERS_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "reviewers", ImmutableMap.of("type", "array", "minItems", 1, "maxItems", TaskPullRequestEditBridge.MAXIMUM_REVIEWERS,
-                    "items", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", 100)), "words", WORDS), "reviewers"));
-    private static final String COMMENT_DESCRIPTION = "Post a top-level comment on this task's pull request as the user; "
-            + "reply on review threads with reply_task_pull_request_threads instead. " + RUNS_ON_WORDS;
-    private static final String COMMENT_SCHEMA = json(ToolSchemas.object(ImmutableMap.of(
-            "body", ImmutableMap.of("type", "string", "minLength", 1, "maxLength", TaskPullRequestEditBridge.MAXIMUM_BODY_CHARACTERS), "words", WORDS), "body"));
     private static final String DEVELOPMENT_RESULT_DESCRIPTION = "Report current root development readiness; the user's accepted automation settings control delivery";
     private static final int MAXIMUM_DRAFT_TITLE_CHARACTERS = 256;
     private static final int MAXIMUM_DRAFT_BODY_CHARACTERS = 60_000;
@@ -347,11 +261,8 @@ public final class TaskToolCatalog
     private final BridgeResolver<LocalReviewBridge> localReviews;
     private final BridgeResolver<MemoryBridge> memories;
     private final BridgeResolver<RelatedWorkspaceBridge> relatedWork;
-    private final BridgeResolver<TaskPullRequestReplacementBridge> pullRequestReplacements;
     private final BridgeResolver<TaskJiraBridge> taskJira;
-    private final BridgeResolver<TaskMailBridge> taskMail;
-    private final BridgeResolver<TaskPublicationBridge> taskPublications;
-    private final BridgeResolver<TaskPullRequestEditBridge> pullRequestEdits;
+    private final List<TaskTools> features;
     private final BridgeResolver<DevelopmentResultBridge> developments;
     private final DraftPullRequestPublisher draftPullRequests;
     private final Function<AgentTask, List<McpServer>> mcpServers;
@@ -361,9 +272,7 @@ public final class TaskToolCatalog
     @Builder
     private TaskToolCatalog(BridgeResolver<ReviewBridge> reviews, BridgeResolver<LookUpBridge> lookUps, BridgeResolver<WorkItemBridge> workItems,
             BridgeResolver<PullRequestCiBridge> pullRequestChecks, CiMemoryReader ciMemory, BridgeResolver<LocalReviewBridge> localReviews, BridgeResolver<MemoryBridge> memories,
-            BridgeResolver<RelatedWorkspaceBridge> relatedWork, BridgeResolver<TaskPullRequestReplacementBridge> pullRequestReplacements,
-            BridgeResolver<TaskJiraBridge> taskJira, BridgeResolver<TaskMailBridge> taskMail, BridgeResolver<TaskPublicationBridge> taskPublications,
-            BridgeResolver<TaskPullRequestEditBridge> pullRequestEdits,
+            BridgeResolver<RelatedWorkspaceBridge> relatedWork, BridgeResolver<TaskJiraBridge> taskJira, List<TaskTools> features,
             BridgeResolver<DevelopmentResultBridge> developments, DraftPullRequestPublisher draftPullRequests, Function<AgentTask, List<McpServer>> mcpServers,
             Predicate<String> issueBound, Predicate<AgentTask> privateGiven)
     {
@@ -375,11 +284,9 @@ public final class TaskToolCatalog
         this.localReviews = requireNonNull(localReviews, "localReviews is null");
         this.memories = requireNonNull(memories, "memories is null");
         this.relatedWork = requireNonNull(relatedWork, "relatedWork is null");
-        this.pullRequestReplacements = requireNonNull(pullRequestReplacements, "pullRequestReplacements is null");
         this.taskJira = requireNonNull(taskJira, "taskJira is null");
-        this.taskMail = requireNonNull(taskMail, "taskMail is null");
-        this.taskPublications = requireNonNull(taskPublications, "taskPublications is null");
-        this.pullRequestEdits = requireNonNull(pullRequestEdits, "pullRequestEdits is null");
+        this.features = ImmutableList.copyOf(features);
+        checkArgument(this.features.stream().map(TaskTools::group).distinct().count() == this.features.size(), "Two features offer the same tools");
         this.developments = requireNonNull(developments, "developments is null");
         this.mcpServers = requireNonNull(mcpServers, "mcpServers is null");
         this.issueBound = requireNonNull(issueBound, "issueBound is null");
@@ -434,7 +341,7 @@ public final class TaskToolCatalog
      */
     public SessionTools forSession(String taskId, AgentPermissionScope scope, AgentApprovalHandler approvals)
     {
-        requireNonNull(approvals, "approvals is null");
+        TaskTools.Session session = new TaskTools.Session(taskId, scope, approvals);
         ImmutableList.Builder<Tool> tools = ImmutableList.builder();
         ImmutableList.Builder<String> instructions = ImmutableList.builder();
         if (scope.review()) {
@@ -452,16 +359,14 @@ public final class TaskToolCatalog
         if (issueBound(taskId)) {
             instructions.add(BOUND_INSTRUCTION);
         }
-        if (!scope.review()) {
+        if (ToolGroup.WORK_ITEMS.offeredTo(scope)) {
             workItems.resolve(taskId).ifPresent(bridge -> {
                 tools.add(forSubagentsIf(workItemsTool(bridge), childWrites));
                 instructions.add(WorkItemBridge.INSTRUCTION);
             });
         }
         boolean ciRepair = scope.policy() == AgentPermissionPolicy.CI_AUTOFIX;
-        // Only a turn that may read remotes, or whose publication Shifting owns, needs its pull request's CI; checking costs a lookup.
-        Optional<PullRequestCiBridge> ci = ciRepair || scope.githubCommands() || scope.publicationProtected() && !scope.review()
-                ? pullRequestChecks.resolve(taskId) : Optional.empty();
+        Optional<PullRequestCiBridge> ci = ToolGroup.PULL_REQUEST_CHECKS.offeredTo(scope) ? pullRequestChecks.resolve(taskId) : Optional.empty();
         ci.ifPresent(bridge -> {
             tools.add(pullRequestCiTool(taskId));
             tools.add(rawLogTool(taskId));
@@ -493,25 +398,27 @@ public final class TaskToolCatalog
         if (scope.holdsPrivate() && !scope.review()) {
             instructions.add(PRIVATE_INSTRUCTION);
         }
-        // A review stays within the code under review.
-        if (!scope.review()) {
+        if (ToolGroup.LOOK_UP.offeredTo(scope)) {
             lookUps.resolve(taskId).ifPresent(ignored -> {
                 tools.add(lookUpTool(taskId));
                 instructions.add(LookUpBridge.INSTRUCTION);
             });
+        }
+        if (ToolGroup.DEVELOPMENT.offeredTo(scope)) {
             developments.resolve(taskId).ifPresent(bridge -> {
                 tools.add(developmentResultTool(taskId, bridge));
                 bridge.taskRenamer().ifPresent(ignored -> tools.add(renameTaskTool(taskId, bridge)));
                 tools.add(draftPullRequestTool(taskId));
                 instructions.add(bridge.instruction());
             });
+        }
+        if (ToolGroup.RELATED_WORK.offeredTo(scope)) {
             relatedWork.resolve(taskId).ifPresent(bridge -> {
                 tools.add(relatedWorkTool(bridge));
                 instructions.add(RelatedWorkspaceBridge.INSTRUCTION);
             });
         }
-        // Only the user's own attended development task may write through its connected accounts.
-        if (!scope.review() && scope.policy() == AgentPermissionPolicy.AUTO) {
+        if (ToolGroup.JIRA.offeredTo(scope)) {
             taskJira.resolve(taskId).ifPresent(bridge -> {
                 instructions.add(bridge instanceof TaskJiraBridge.Linked ? TaskJiraBridge.LINKED_INSTRUCTION : TaskJiraBridge.NAMED_INSTRUCTION);
                 tools.add(jiraWorkflowTool(bridge));
@@ -520,52 +427,22 @@ public final class TaskToolCatalog
                 instructions.add(TaskJiraBridge.STATUS_INSTRUCTION);
                 instructions.add(TaskJiraBridge.COMMENT_INSTRUCTION);
             });
-            taskMail.resolve(taskId).ifPresent(bridge -> {
-                tools.add(mailTool(bridge, approvals));
-                instructions.add(TaskMailBridge.INSTRUCTION);
-            });
-            pullRequestReplacements.resolve(taskId).ifPresent(bridge -> {
-                tools.add(replacementTool(bridge, approvals));
-                instructions.add(TaskPullRequestReplacementBridge.INSTRUCTION);
-            });
-            taskPublications.resolve(taskId).ifPresent(bridge -> {
-                tools.add(publicationTool(TaskPublicationBridge.PUSH_TOOL_NAME, PUSH_DESCRIPTION, true, bridge.push(), approvals));
-                tools.add(publicationTool(TaskPublicationBridge.CLOSE_TOOL_NAME, CLOSE_DESCRIPTION, false, bridge.close(), approvals));
-                tools.add(threadsTool(taskId, approvals));
-                tools.add(issueTool(taskId, approvals));
-                tools.add(pullRequestTool(taskId, approvals));
-                instructions.add(TaskPublicationBridge.INSTRUCTION);
-            });
-            pullRequestEdits.resolve(taskId).ifPresent(ignored -> {
-                tools.add(pullRequestEditTool(taskId, approvals));
-                tools.add(pullRequestChangeTool(taskId, approvals, TaskPullRequestEditBridge.TITLE_TOOL_NAME, TITLE_DESCRIPTION, TITLE_SCHEMA, "Rename task PR",
-                        "The title was not changed.", input -> {
-                            String title = text(input, "title", TaskPullRequestEditBridge.MAXIMUM_TITLE_CHARACTERS);
-                            return (bridge, words) -> bridge.retitle().apply(title, words);
-                        }, "title"));
-                tools.add(pullRequestChangeTool(taskId, approvals, TaskPullRequestEditBridge.LABELS_TOOL_NAME, LABELS_DESCRIPTION, LABELS_SCHEMA, "Set task PR labels",
-                        "The labels were not changed.", input -> {
-                            List<String> labels = labels(input.get("labels"));
-                            return (bridge, words) -> bridge.labels().apply(labels, words);
-                        }, "labels"));
-                tools.add(pullRequestChangeTool(taskId, approvals, TaskPullRequestEditBridge.READY_TOOL_NAME, READY_DESCRIPTION, WORDS_SCHEMA,
-                        "Mark task PR ready for review", "It is still a draft.", _ -> (bridge, words) -> bridge.draft().apply(false, words)));
-                tools.add(pullRequestChangeTool(taskId, approvals, TaskPullRequestEditBridge.DRAFT_TOOL_NAME, DRAFT_DESCRIPTION, WORDS_SCHEMA,
-                        "Turn task PR into a draft", "It was not changed.", _ -> (bridge, words) -> bridge.draft().apply(true, words)));
-                tools.add(pullRequestChangeTool(taskId, approvals, TaskPullRequestEditBridge.REVIEWERS_TOOL_NAME, REVIEWERS_DESCRIPTION, REVIEWERS_SCHEMA,
-                        "Request reviews on task PR", "No review was requested.", input -> {
-                            List<String> reviewers = reviewers(input.get("reviewers"));
-                            return (bridge, words) -> bridge.reviewers().apply(reviewers, words);
-                        }, "reviewers"));
-                tools.add(pullRequestChangeTool(taskId, approvals, TaskPullRequestEditBridge.COMMENT_TOOL_NAME, COMMENT_DESCRIPTION, COMMENT_SCHEMA,
-                        "Comment on task PR", "Nothing was posted.", input -> {
-                            String body = text(input, "body", TaskPullRequestEditBridge.MAXIMUM_BODY_CHARACTERS);
-                            return (bridge, words) -> bridge.comment().apply(body, words);
-                        }, "body"));
-                instructions.add(TaskPullRequestEditBridge.INSTRUCTION);
+        }
+        offer(ToolGroup.MAIL, session, tools, instructions);
+        offer(ToolGroup.REPLACEMENT, session, tools, instructions);
+        offer(ToolGroup.PULL_REQUEST, session, tools, instructions);
+        return new SessionTools(tools.build(), String.join("\n\n", instructions.build()));
+    }
+
+    /** Adds what the group's feature has for this session, when the group is the session's to have. */
+    private void offer(ToolGroup group, TaskTools.Session session, ImmutableList.Builder<Tool> tools, ImmutableList.Builder<String> instructions)
+    {
+        if (group.offeredTo(session.scope())) {
+            features.stream().filter(feature -> feature.group() == group).flatMap(feature -> feature.offer(session).stream()).forEach(offered -> {
+                tools.addAll(offered.tools());
+                instructions.add(offered.instructions());
             });
         }
-        return new SessionTools(tools.build(), String.join("\n\n", instructions.build()));
     }
 
     private static Tool forSubagentsIf(Tool tool, boolean children)
@@ -600,7 +477,7 @@ public final class TaskToolCatalog
 
     private static LookUpBridge.Query lookUpQuery(String arguments)
     {
-        JsonNode input = object(arguments);
+        JsonNode input = require(arguments);
         checkArgument(input.path("action").isTextual(), "action is required");
         LookUpBridge.Action action = LookUpBridge.Action.valueOf(input.path("action").textValue());
         Set<String> allowed = switch (action) {
@@ -614,15 +491,9 @@ public final class TaskToolCatalog
             checkArgument(!input.has(field) || input.get(field).isIntegralNumber() && input.get(field).canConvertToInt(), "%s must be an integer", field);
         }
         checkArgument(!input.has("merged") || input.get("merged").isBoolean(), "merged must be a boolean");
-        return new LookUpBridge.Query(action, lookUpText(input, "item"), lookUpText(input, "part").map(part -> LookUpBridge.Part.valueOf(part.toUpperCase(Locale.ROOT))),
-                lookUpText(input, "file"), lookUpText(input, "repository"), lookUpText(input, "text"), lookUpText(input, "sha"), input.path("merged").asBoolean(false),
+        return new LookUpBridge.Query(action, optionalText(input, "item"), optionalText(input, "part").map(part -> LookUpBridge.Part.valueOf(part.toUpperCase(Locale.ROOT))),
+                optionalText(input, "file"), optionalText(input, "repository"), optionalText(input, "text"), optionalText(input, "sha"), input.path("merged").asBoolean(false),
                 input.path("page").asInt(1), input.path("offset").asInt(0));
-    }
-
-    private static Optional<String> lookUpText(JsonNode input, String field)
-    {
-        checkArgument(!input.has(field) || input.get(field).isTextual(), "%s must be a string", field);
-        return input.has(field) ? Optional.of(input.get(field).textValue()) : Optional.empty();
     }
 
     private static Tool workItemsTool(WorkItemBridge bridge)
@@ -640,7 +511,7 @@ public final class TaskToolCatalog
     private Tool pullRequestCiTool(String taskId)
     {
         return Tool.withSchema(PullRequestCiBridge.TOOL_NAME, PULL_REQUEST_CI_DESCRIPTION, PULL_REQUEST_CI_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
+            JsonNode input = require(arguments);
             checkArgument(input.isEmpty() || input.size() == 1 && input.has("jobId"), "Only jobId may be supplied");
             Optional<Long> jobId = Optional.empty();
             if (input.has("jobId")) {
@@ -656,7 +527,7 @@ public final class TaskToolCatalog
     private Tool rawLogTool(String taskId)
     {
         return Tool.withSchema(PullRequestCiBridge.RAW_TOOL_NAME, RAW_LOG_DESCRIPTION, RAW_LOG_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
+            JsonNode input = require(arguments);
             checkArgument(input.has("logId") && input.size() == (input.has("offset") ? 2 : 1), "Only logId and offset may be supplied");
             checkArgument(input.path("logId").isTextual() && input.path("logId").asText().matches("[0-9a-f]{64}"), "logId must be a returned raw-log identifier");
             long offset = 0;
@@ -693,7 +564,7 @@ public final class TaskToolCatalog
     private static Tool ciDescriptionProposalTool(Function<CiDescriptionProposal, String> proposer)
     {
         return Tool.withSchema(CiDescriptionProposal.TOOL_NAME, CI_DESCRIPTION_PROPOSAL_DESCRIPTION, CI_DESCRIPTION_PROPOSAL_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
+            JsonNode input = require(arguments);
             checkArgument(input.size() == 3, "Only jobId, expectedBody and body may be supplied");
             checkArgument(input.path("jobId").isIntegralNumber() && input.path("jobId").canConvertToLong(), "jobId must be a positive integer");
             checkArgument(input.path("expectedBody").isTextual() && input.path("body").isTextual(), "expectedBody and body must be strings");
@@ -710,7 +581,7 @@ public final class TaskToolCatalog
     private static Tool ciRerunTool(BiFunction<Long, String, String> requester)
     {
         return Tool.withSchema(PullRequestCiBridge.RERUN_TOOL_NAME, CI_RERUN_DESCRIPTION, CI_RERUN_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
+            JsonNode input = require(arguments);
             checkArgument(input.size() == 2, "Only jobId and reason may be supplied");
             checkArgument(input.path("jobId").isIntegralNumber() && input.path("jobId").canConvertToLong() && input.path("jobId").longValue() > 0,
                     "jobId must be a positive integer");
@@ -728,7 +599,7 @@ public final class TaskToolCatalog
     private Tool memoryTool(String taskId, String name, String description, String schema, Set<String> actions)
     {
         return Tool.withSchema(name, description, schema, arguments -> {
-            String action = object(arguments).path("action").asText("");
+            String action = require(arguments).path("action").asText("");
             checkArgument(actions.contains(action), "%s takes only %s", name, String.join(" or ", actions));
             return memories.resolve(taskId).orElseThrow(() -> new IllegalStateException("Repository memory is no longer available")).call().apply(arguments);
         });
@@ -737,7 +608,7 @@ public final class TaskToolCatalog
     private Tool ciMemoryTool(String taskId)
     {
         return Tool.withSchema(CI_MEMORY_TOOL, "Read recent or matching CI Autofix history for this task", CI_MEMORY_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
+            JsonNode input = require(arguments);
             JsonNode query = input.get("query");
             checkArgument(input.size() <= 1 && (input.isEmpty() || input.has("query")) && (query == null || query.isNull() || query.isTextual()),
                     "Invalid read_ci_memory arguments");
@@ -760,7 +631,7 @@ public final class TaskToolCatalog
             DevelopmentResultBridge bridge = currentDevelopment(taskId, bound, "Development reporting is unavailable for this turn");
             DevelopmentResultReport report;
             try {
-                report = DevelopmentResultTool.parse(object(arguments), bridge);
+                report = DevelopmentResultTool.parse(require(arguments), bridge);
             }
             catch (IllegalArgumentException failure) {
                 throw new IllegalArgumentException("Invalid report_development_result arguments", failure);
@@ -801,7 +672,7 @@ public final class TaskToolCatalog
             String title;
             String body;
             try {
-                JsonNode input = object(arguments);
+                JsonNode input = require(arguments);
                 input.fieldNames().forEachRemaining(name -> checkArgument(name.equals("title") || name.equals("body"), "unknown argument: %s", name));
                 title = requireText(input, "title", MAXIMUM_DRAFT_TITLE_CHARACTERS);
                 body = requireText(input, "body", MAXIMUM_DRAFT_BODY_CHARACTERS);
@@ -861,7 +732,7 @@ public final class TaskToolCatalog
         boolean linked = bridge instanceof TaskJiraBridge.Linked;
         String description = "Read " + (linked ? "this task's Jira" : "a Jira ticket's") + " status, revision and available transitions before a status change";
         return Tool.withSchema(TaskJiraBridge.READ, description, linked ? NO_ARGUMENTS : NAMED_JIRA_READ_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
+            JsonNode input = require(arguments);
             checkFields(input, linked ? ImmutableSet.of() : ImmutableSet.of("ticket"));
             return jiraTicket(bridge, input).workflow().get();
         });
@@ -874,12 +745,12 @@ public final class TaskToolCatalog
         String description = "Change " + (linked ? "this task's Jira" : "a Jira ticket's") + " status using a transition from read_task_jira. ";
         return Tool.withSchema(TaskJiraBridge.TRANSITION, description + RUNS_ON_WORDS,
                 linked ? JIRA_TRANSITION_SCHEMA : NAMED_JIRA_TRANSITION_SCHEMA, arguments -> {
-                    JsonNode input = object(arguments);
+                    JsonNode input = require(arguments);
                     String invalid = "Give " + String.join(", ", required) + " as read_task_jira showed them, optionally choices and the user's words";
                     Optional<String> words = words(input, invalid, input.has("choices") ? ObjectArrays.concat(required, "choices") : required);
                     TaskJiraBridge.Transition request = jiraTransition(input);
-                    return authorized(jiraTicket(bridge, input).transition().apply(request, words), approvals, "Change Jira status", TaskJiraBridge.TRANSITION,
-                            "The Jira change is too long to approve", MAX_PREVIEW_CHARACTERS, "Approval expired. Jira was not changed.", "Not approved. Jira was not changed.");
+                    return new UserWrite(TaskJiraBridge.TRANSITION, "Change Jira status", "Jira was not changed.", "Jira change", SHORT_PREVIEW)
+                            .run(jiraTicket(bridge, input).transition().apply(request, words), approvals);
                 });
     }
 
@@ -907,269 +778,12 @@ public final class TaskToolCatalog
         boolean linked = bridge instanceof TaskJiraBridge.Linked;
         String description = linked ? "Post a comment on this task's Jira ticket" : "Post a comment on a Jira ticket by key or link";
         return Tool.withSchema(TaskJiraBridge.COMMENT, description + " after Allow once", linked ? JIRA_COMMENT_SCHEMA : NAMED_JIRA_COMMENT_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
+            JsonNode input = require(arguments);
             checkFields(input, linked ? ImmutableSet.of("body") : ImmutableSet.of("ticket", "body"));
             String body = text(input, "body", TaskJiraBridge.MAXIMUM_COMMENT);
-            return authorized(jiraTicket(bridge, input).comment().apply(body), approvals, "Comment on Jira ticket", TaskJiraBridge.COMMENT,
-                    "The Jira comment is too long to approve", 64 * 1024, "Approval expired. Nothing was posted.", "Not approved. Nothing was posted.");
+            return new UserWrite(TaskJiraBridge.COMMENT, "Comment on Jira ticket", "Nothing was posted.", "Jira comment", LONG_PREVIEW)
+                    .run(jiraTicket(bridge, input).comment().apply(body), approvals);
         });
-    }
-
-    private static Tool mailTool(TaskMailBridge bridge, AgentApprovalHandler approvals)
-    {
-        return Tool.withSchema(TaskMailBridge.SEND, "Send a plain-text email from the user's connected Google account after Allow once", MAIL_SCHEMA, arguments -> {
-            JsonNode input = object(arguments);
-            checkArgument(Stream.of("to", "subject", "body").allMatch(input::has)
-                    && Streams.stream(input.fieldNames()).allMatch(ImmutableSet.of("from", "to", "cc", "subject", "body")::contains),
-                    "Give to, subject and body, and optionally from and cc");
-            TaskMailBridge.Mail mail = new TaskMailBridge.Mail(input.has("from") ? Optional.of(text(input, "from", TaskMailBridge.MAXIMUM_ADDRESS)) : Optional.empty(),
-                    addresses(input.get("to")), input.has("cc") ? addresses(input.get("cc")) : ImmutableList.of(),
-                    text(input, "subject", TaskMailBridge.MAXIMUM_SUBJECT), text(input, "body", TaskMailBridge.MAXIMUM_BODY));
-            return authorized(bridge.prepare().apply(mail), approvals, "Send email", TaskMailBridge.SEND, "The email is too long to approve", 64 * 1024,
-                    "Approval expired. Nothing was sent.", "Not approved. Nothing was sent.");
-        });
-    }
-
-    private static List<String> addresses(JsonNode addresses)
-    {
-        checkArgument(addresses.isArray() && addresses.size() <= TaskMailBridge.MAXIMUM_RECIPIENTS && Streams.stream(addresses).allMatch(JsonNode::isTextual),
-                "List at most %s email addresses", TaskMailBridge.MAXIMUM_RECIPIENTS);
-        return Streams.stream(addresses).map(JsonNode::textValue).collect(toImmutableList());
-    }
-
-    // Root-only, like every write Shifting makes for the user: a child reports to the root instead.
-    private static Tool replacementTool(TaskPullRequestReplacementBridge bridge, AgentApprovalHandler approvals)
-    {
-        return Tool.withSchema(TaskPullRequestReplacementBridge.TOOL_NAME, REPLACEMENT_DESCRIPTION, REPLACEMENT_SCHEMA, arguments -> {
-            JsonNode input = input(arguments, REPLACEMENT_ARGUMENTS);
-            Optional<String> words = words(input, REPLACEMENT_ARGUMENTS, "branch");
-            JsonNode branch = input.path("branch");
-            checkArgument(branch.isTextual() && !branch.asText().isBlank() && branch.asText().length() <= 255, REPLACEMENT_ARGUMENTS);
-            try {
-                return authorized(bridge.prepare().apply(branch.asText(), words), approvals, "Replace task pull request", TaskPullRequestReplacementBridge.TOOL_NAME,
-                        "The replacement preview is too long to approve", MAX_PREVIEW_CHARACTERS, "Replacement approval expired. No replacement was performed.",
-                        "Replacement was not approved. No replacement was performed.");
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException("Pull request replacement stopped: " + message(failure), failure);
-            }
-        });
-    }
-
-    private static Tool publicationTool(String name, String description, boolean push, Function<Optional<String>, TaskPublicationBridge.Prepared> prepare,
-            AgentApprovalHandler approvals)
-    {
-        String invalid = name + " takes only the user's words, at most " + MAX_WORDS_CHARACTERS + " characters";
-        return Tool.withSchema(name, description, WORDS_SCHEMA, arguments -> {
-            Optional<String> words = words(input(arguments, invalid), invalid);
-            String nothingDone = " Nothing was " + (push ? "pushed" : "closed") + ".";
-            try {
-                return authorized(prepare.apply(words), approvals, push ? "Push task branch" : "Close task pull request", name, "The preview is too long to approve",
-                        MAX_PREVIEW_CHARACTERS, "Approval expired." + nothingDone, "Not approved." + nothingDone);
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException((push ? "Push" : "Close") + " stopped: " + message(failure), failure);
-            }
-        });
-    }
-
-    private Tool threadsTool(String taskId, AgentApprovalHandler approvals)
-    {
-        return Tool.withSchema(TaskPublicationBridge.THREADS_TOOL_NAME, THREADS_DESCRIPTION, THREADS_SCHEMA, arguments -> {
-            JsonNode input = input(arguments, THREADS_ARGUMENTS);
-            boolean writes = input.has("threads");
-            Optional<String> words = writes ? words(input, THREADS_ARGUMENTS, "threads") : words(input, THREADS_ARGUMENTS);
-            List<ThreadAnswer> answers = writes ? threadAnswers(input.get("threads")) : ImmutableList.of();
-            try {
-                TaskPublicationBridge bridge = taskPublications.resolve(taskId).orElseThrow(() -> new IllegalStateException("Review threads are no longer available"));
-                if (!writes) {
-                    return bridge.threads().get();
-                }
-                return authorized(bridge.answer().apply(answers, words), approvals, "Reply on task pull request", TaskPublicationBridge.THREADS_TOOL_NAME,
-                        "The reply preview is too long to approve", 64 * 1024, "Approval expired. Nothing was posted.", "Not approved. Nothing was posted.");
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException("Review threads stopped: " + message(failure), failure);
-            }
-        });
-    }
-
-    private Tool issueTool(String taskId, AgentApprovalHandler approvals)
-    {
-        return Tool.withSchema(TaskPublicationBridge.ISSUE_TOOL_NAME, ISSUE_DESCRIPTION, ISSUE_SCHEMA, arguments -> {
-            JsonNode input = input(arguments, ISSUE_ARGUMENTS);
-            Optional<String> words = input.has("workItemId") ? words(input, ISSUE_ARGUMENTS, "workItemId")
-                    : input.has("repository") ? words(input, ISSUE_ARGUMENTS, "title", "body", "repository")
-                    : words(input, ISSUE_ARGUMENTS, "title", "body");
-            IssueRequest request = new IssueRequest(lookUpText(input, "workItemId"), lookUpText(input, "repository"), lookUpText(input, "title"), lookUpText(input, "body"));
-            try {
-                TaskPublicationBridge bridge = taskPublications.resolve(taskId).orElseThrow(() -> new IllegalStateException("Creating issues is no longer available"));
-                return authorized(bridge.issue().apply(request, words), approvals, "Create issue", TaskPublicationBridge.ISSUE_TOOL_NAME,
-                        "The issue preview is too long to approve", 64 * 1024, "Approval expired. No issue was created.", "Not approved. No issue was created.");
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException("Creating the issue stopped: " + message(failure), failure);
-            }
-        });
-    }
-
-    private Tool pullRequestTool(String taskId, AgentApprovalHandler approvals)
-    {
-        return Tool.withSchema(TaskPublicationBridge.PULL_REQUEST_TOOL_NAME, PULL_REQUEST_DESCRIPTION, PULL_REQUEST_SCHEMA, arguments -> {
-            JsonNode input = input(arguments, PULL_REQUEST_ARGUMENTS);
-            Optional<String> words = words(input, PULL_REQUEST_ARGUMENTS, "title", "body");
-            checkArgument(input.get("title").isTextual() && input.get("body").isTextual(), PULL_REQUEST_ARGUMENTS);
-            PullRequestRequest request = new PullRequestRequest(input.get("title").textValue(), input.get("body").textValue());
-            try {
-                TaskPublicationBridge bridge = taskPublications.resolve(taskId).orElseThrow(() -> new IllegalStateException("Creating pull requests is no longer available"));
-                return authorized(bridge.pullRequest().apply(request, words), approvals, "Create task pull request", TaskPublicationBridge.PULL_REQUEST_TOOL_NAME,
-                        "The pull request preview is too long to approve", 64 * 1024, "Approval expired. No pull request was created.",
-                        "Not approved. No pull request was created.");
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException("Creating the pull request stopped: " + message(failure), failure);
-            }
-        });
-    }
-
-    private static List<ThreadAnswer> threadAnswers(JsonNode threads)
-    {
-        checkArgument(threads.isArray() && !threads.isEmpty() && threads.size() <= TaskPublicationBridge.MAXIMUM_THREADS, THREADS_ARGUMENTS);
-        ImmutableList.Builder<ThreadAnswer> answers = ImmutableList.builder();
-        for (JsonNode thread : threads) {
-            checkArgument(thread.isObject() && Streams.stream(thread.fieldNames()).allMatch(THREAD_FIELDS::contains), THREADS_ARGUMENTS);
-            checkArgument(thread.path("commentId").isIntegralNumber() && thread.path("commentId").canConvertToLong(), "commentId must be an integer");
-            checkArgument(!thread.has("body") || thread.get("body").isTextual(), "body must be a string");
-            checkArgument(!thread.has("resolve") || thread.get("resolve").isBoolean(), "resolve must be a boolean");
-            answers.add(new ThreadAnswer(thread.get("commentId").longValue(), Optional.ofNullable(thread.get("body")).map(JsonNode::textValue),
-                    thread.path("resolve").asBoolean(false)));
-        }
-        return answers.build();
-    }
-
-    private Tool pullRequestEditTool(String taskId, AgentApprovalHandler approvals)
-    {
-        return Tool.withSchema(TaskPullRequestEditBridge.TOOL_NAME, PULL_REQUEST_EDIT_DESCRIPTION, PULL_REQUEST_EDIT_SCHEMA, arguments -> {
-            String invalid = "Supply expectedBody and body";
-            JsonNode input = input(arguments, invalid);
-            words(input, invalid, "expectedBody", "body");
-            checkArgument(input.path("expectedBody").isTextual() && input.path("body").isTextual(), invalid);
-            TaskPullRequestEditBridge.Edit edit = new TaskPullRequestEditBridge.Edit(input.get("expectedBody").textValue(), input.get("body").textValue());
-            try {
-                TaskPublicationBridge.Prepared prepared = pullRequestEdits.resolve(taskId)
-                        .orElseThrow(() -> new IllegalStateException("PR description editing is no longer available")).prepare().apply(edit);
-                return authorized(prepared, approvals, "Update task PR description", TaskPullRequestEditBridge.TOOL_NAME, "The description preview is too long to approve",
-                        64 * 1024, "Approval expired. The description was not changed.", "Not approved. The description was not changed.");
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException("PR description update stopped: " + message(failure), failure);
-            }
-        });
-    }
-
-    /** A change to the task's pull request whose arguments are checked before its bridge is found, run as {@link #authorized} allows. */
-    private Tool pullRequestChangeTool(String taskId, AgentApprovalHandler approvals, String name, String description, String schema, String card, String unchanged,
-            Function<JsonNode, BiFunction<TaskPullRequestEditBridge, Optional<String>, TaskPublicationBridge.Prepared>> request, String... fields)
-    {
-        String invalid = name + " takes " + (fields.length == 0 ? "" : String.join(", ", fields) + " and ") + "optionally the user's words, at most "
-                + MAX_WORDS_CHARACTERS + " characters";
-        return Tool.withSchema(name, description, schema, arguments -> {
-            JsonNode input = input(arguments, invalid);
-            Optional<String> words = words(input, invalid, fields);
-            BiFunction<TaskPullRequestEditBridge, Optional<String>, TaskPublicationBridge.Prepared> prepare = request.apply(input);
-            try {
-                TaskPullRequestEditBridge bridge = pullRequestEdits.resolve(taskId).orElseThrow(() -> new IllegalStateException("Pull request edits are no longer available"));
-                return authorized(prepare.apply(bridge, words), approvals, card, name, "The preview is too long to approve", 64 * 1024,
-                        "Approval expired. " + unchanged, "Not approved. " + unchanged);
-            }
-            catch (RuntimeException failure) {
-                throw new IllegalStateException(card + " stopped: " + message(failure), failure);
-            }
-        });
-    }
-
-    private static String text(JsonNode input, String field, int maximum)
-    {
-        JsonNode value = input.get(field);
-        checkArgument(value.isTextual() && !value.asText().isBlank() && value.asText().length() <= maximum, "%s must be text of at most %s characters", field, maximum);
-        return value.asText();
-    }
-
-    private static List<String> labels(JsonNode labels)
-    {
-        checkArgument(labels != null && labels.isArray() && labels.size() <= TaskPullRequestEditBridge.MAXIMUM_LABELS, "labels must list at most %s label names",
-                TaskPullRequestEditBridge.MAXIMUM_LABELS);
-        ImmutableList.Builder<String> names = ImmutableList.builder();
-        for (JsonNode label : labels) {
-            checkArgument(label.isTextual() && !label.asText().isBlank() && label.asText().length() <= 100, "Each label must be a name of at most 100 characters");
-            names.add(label.asText().strip());
-        }
-        return names.build();
-    }
-
-    private static List<String> reviewers(JsonNode reviewers)
-    {
-        checkArgument(reviewers.isArray() && !reviewers.isEmpty() && reviewers.size() <= TaskPullRequestEditBridge.MAXIMUM_REVIEWERS,
-                "reviewers must list 1 to %s logins or org/team names", TaskPullRequestEditBridge.MAXIMUM_REVIEWERS);
-        ImmutableList.Builder<String> logins = ImmutableList.builder();
-        for (JsonNode reviewer : reviewers) {
-            checkArgument(reviewer.isTextual() && !reviewer.asText().isBlank() && reviewer.asText().length() <= 100, "Each reviewer must be a login or org/team name");
-            logins.add(reviewer.asText().strip());
-        }
-        return logins.build();
-    }
-
-    /** Runs a prepared write at once when the user's own words asked for it, and otherwise only once they allow it on a card. */
-    private static String authorized(TaskPublicationBridge.Prepared prepared, AgentApprovalHandler approvals, String title, String tool, String tooLong,
-            int maximumPreviewCharacters, String expired, String denied)
-    {
-        if (prepared.authorization().isEmpty()) {
-            ProviderApprovalDecision decision = ask(approvals, title, prepared.description(), tool, tooLong, maximumPreviewCharacters);
-            if (decision.decision() != ProviderApprovalDecision.Decision.ALLOW) {
-                return (decision.timedOut() ? expired : denied) + " Do not retry without a new user request.";
-            }
-        }
-        return prepared.execute().get();
-    }
-
-    /** The user's words when the agent quotes them; any other argument besides {@code fields} is refused. */
-    private static Optional<String> words(JsonNode input, String invalid, String... fields)
-    {
-        Set<String> allowed = ImmutableSet.<String>builder().add(fields).add("words").build();
-        checkArgument(Streams.stream(input.fieldNames()).allMatch(allowed::contains) && Stream.of(fields).allMatch(input::has), invalid);
-        JsonNode words = input.path("words");
-        if (words.isMissingNode()) {
-            return Optional.empty();
-        }
-        checkArgument(words.isTextual() && !words.asText().isBlank() && words.asText().length() <= MAX_WORDS_CHARACTERS, invalid);
-        return Optional.of(words.asText());
-    }
-
-    /** Shows one Allow once / Deny card for a write the user's own words did not ask for, and waits for the answer. */
-    private static ProviderApprovalDecision ask(AgentApprovalHandler approvals, String title, String description, String tool, String tooLong)
-    {
-        return ask(approvals, title, description, tool, tooLong, MAX_PREVIEW_CHARACTERS);
-    }
-
-    private static ProviderApprovalDecision ask(AgentApprovalHandler approvals, String title, String description, String tool, String tooLong, int maximumPreviewCharacters)
-    {
-        checkArgument(description.length() <= maximumPreviewCharacters, tooLong);
-        ProviderApprovalRequest request = new ProviderApprovalRequest(ProviderApprovalRequest.Kind.TOOL, title, description, ImmutableList.of(tool),
-                ImmutableList.of(ALLOW_ONCE, DENY), false, ProviderAgentEventSource.root(), Instant.now());
-        try {
-            return approvals.request(request, AgentApprovalHandler.WAIT).toCompletableFuture()
-                    .get(AgentApprovalHandler.WAIT.plusSeconds(1).toMillis(), TimeUnit.MILLISECONDS);
-        }
-        catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            return ProviderApprovalDecision.deny();
-        }
-        catch (ExecutionException failure) {
-            return ProviderApprovalDecision.deny();
-        }
-        catch (TimeoutException failure) {
-            return ProviderApprovalDecision.expired();
-        }
     }
 
     private Tool localReviewTool(String taskId, String name, String description, String schema, Function<JsonNode, Function<LocalReviewBridge, String>> request)
@@ -1184,7 +798,7 @@ public final class TaskToolCatalog
             }
             Function<LocalReviewBridge, String> call;
             try {
-                call = request.apply(object(arguments));
+                call = request.apply(require(arguments));
             }
             catch (IllegalArgumentException failure) {
                 throw new IllegalArgumentException("Invalid " + name + " arguments: " + failure.getMessage(), failure);
@@ -1249,36 +863,10 @@ public final class TaskToolCatalog
         return bridge -> bridge.resolve().apply(resolution);
     }
 
-    private static void checkFields(JsonNode arguments, Set<String> fields)
-    {
-        checkArgument(arguments.size() == fields.size(), "arguments do not match the tool schema");
-        fields.forEach(field -> checkArgument(arguments.has(field), "missing argument: %s", field));
-    }
-
     private static void checkUpdate(JsonNode arguments)
     {
         checkArgument(arguments.path("commentId").isTextual(), "commentId must be a string");
         checkArgument(arguments.path("operationKey").isTextual(), "operationKey must be a string");
-    }
-
-    private static JsonNode input(String arguments, String invalid)
-    {
-        return ToolArguments.object(arguments).orElseThrow(() -> new IllegalArgumentException(invalid));
-    }
-
-    private static JsonNode object(String arguments)
-    {
-        return input(arguments, "arguments must be an object");
-    }
-
-    private static String json(Object schema)
-    {
-        try {
-            return MAPPER.writeValueAsString(schema);
-        }
-        catch (JsonProcessingException failure) {
-            throw new UncheckedIOException(failure);
-        }
     }
 
     /** Reads a CI repair task's recent or matching history. */
@@ -1286,20 +874,5 @@ public final class TaskToolCatalog
     public interface CiMemoryReader
     {
         String read(String taskId, Optional<String> query);
-    }
-
-    /**
-     * What a task's session gets from the catalog.
-     *
-     * @param tools Shifting's tools for the session
-     * @param instructions their guidance for the session's instructions; empty when there is none
-     */
-    public record SessionTools(List<Tool> tools, String instructions)
-    {
-        public SessionTools
-        {
-            tools = ImmutableList.copyOf(tools);
-            requireNonNull(instructions, "instructions is null");
-        }
     }
 }

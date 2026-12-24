@@ -26,12 +26,9 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
+import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.IssueRequest;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.PullRequestRequest;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.ThreadAnswer;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestEditBridge.Edit;
+import io.github.shiftinglabs.shifting.agent.spi.ReviewThreadReply;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.ai.AgentAttribution;
@@ -56,6 +53,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
+import io.github.shiftinglabs.shifting.core.hosting.HostingUrls;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -72,11 +70,14 @@ import java.util.concurrent.locks.Lock;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
+import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
+import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -89,6 +90,13 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class TaskPublicationService
 {
+    static final int MAXIMUM_PULL_REQUEST_TITLE_CHARACTERS = 256;
+    static final int MAXIMUM_PULL_REQUEST_BODY_CHARACTERS = 60_000;
+    static final int MAXIMUM_DESCRIPTION_CHARACTERS = 60_000;
+    static final int MAXIMUM_THREADS = 10;
+    // GitHub takes one more character, but GitLab reports a longer title no differently from a lost answer.
+    static final int MAXIMUM_ISSUE_TITLE_CHARACTERS = 255;
+    static final int MAXIMUM_ISSUE_BODY_CHARACTERS = 60_000;
     private static final Logger log = LoggerFactory.getLogger(TaskPublicationService.class);
     private static final int TITLE = 80;
     private static final int THREAD_COMMENTS = 4;
@@ -162,7 +170,7 @@ public class TaskPublicationService
      * as delivery's own push does; commits it never had are someone else's work. A push the turn's accepted automation publishes anyway is
      * left to delivery after the turn, which inspects privacy first, unless the user's words ask for it now.
      */
-    public Prepared push(TaskId id, TurnId turnId, Optional<String> said)
+    public PreparedWrite push(TaskId id, TurnId turnId, Optional<String> said)
     {
         AgentTask task = requireTask(id, turnId);
         DevelopmentBaseline baseline = git.capture(task);
@@ -172,18 +180,18 @@ public class TaskPublicationService
         Optional<String> remote = git.inspectPublication(baseline.worktree(), baseline.route()).remoteHeadSha();
         String where = baseline.route().headRepository().fullName() + ":" + baseline.route().headBranch();
         if (remote.filter(head::equals).isPresent()) {
-            return new Prepared("Nothing to push", () -> where + " is already at " + abbreviate(head) + "; nothing was pushed.", Optional.of("nothing to push"));
+            return new PreparedWrite("Nothing to push", () -> where + " is already at " + abbreviate(head) + "; nothing was pushed.", Optional.of("nothing to push"));
         }
         checkState(remote.isEmpty() || git.branchHeld(baseline.worktree(), remote.orElseThrow()), "The branch has commits this task never had; rebase onto them first");
         String preview = "Push " + abbreviate(head) + " to " + where + remote.map(previous -> ", moving it from " + abbreviate(previous)).orElse(" as a new branch")
                 + baseline.route().assignedPullRequest().map(pr -> "\nUpdates PR #" + pr.number()).orElse("");
         Optional<String> authorization = authorization(id, turnId, said, "push");
         if (authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
-            return new Prepared(preview, () -> "Nothing was pushed now. This task's automation pushes " + abbreviate(head) + " to " + where
+            return new PreparedWrite(preview, () -> "Nothing was pushed now. This task's automation pushes " + abbreviate(head) + " to " + where
                     + " after this turn, through Shifting's publication step, once you report readyForDelivery=true; no approval is needed.",
                     Optional.of("the task's automation publishes after the turn"));
         }
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> pushNow(id, turnId, baseline, head, remote, where)), authorization);
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> pushNow(id, turnId, baseline, head, remote, where)), authorization);
     }
 
     // Delivery after a user turn pushes its committed work whenever the turn's accepted automation creates pull requests.
@@ -197,7 +205,7 @@ public class TaskPublicationService
      * Opens a draft pull request for the task branch when none tracks it, pushing the committed head first under the same lease as {@link #push}.
      * Like a push, it is left to delivery after the turn when the turn's accepted automation creates draft pull requests, unless the user's words ask now.
      */
-    public Prepared createPullRequest(TaskId id, TurnId turnId, PullRequestRequest request, Optional<String> said)
+    public PreparedWrite createPullRequest(TaskId id, TurnId turnId, PullRequestRequest request, Optional<String> said)
     {
         DevelopmentBaseline baseline = git.capture(requireTask(id, turnId));
         DevelopmentLocalFacts local = baseline.local();
@@ -210,7 +218,7 @@ public class TaskPublicationService
         if (existing.isPresent()) {
             PullRequestIdentity pr = existing.orElseThrow();
             String state = pr.state() == PullRequestIdentity.State.MERGED ? " is already merged" : " already tracks this branch";
-            return new Prepared("Pull request exists", () -> pr.url() + state + "; nothing was created.", Optional.of("nothing to create"));
+            return new PreparedWrite("Pull request exists", () -> pr.url() + state + "; nothing was created.", Optional.of("nothing to create"));
         }
         String head = local.headSha();
         Optional<String> remote = facts.remoteHeadSha();
@@ -225,10 +233,10 @@ public class TaskPublicationService
         Optional<String> authorization = said.filter(text -> PULL_REQUEST_REQUEST.matcher(UserWords.normal(text)).find())
                 .flatMap(_ -> authorization(id, turnId, said, "pr", "pull request"));
         if (authorization.isEmpty() && publishesAfterTurn(id, turnId)) {
-            return new Prepared(preview, () -> "Nothing was created now. This task's automation opens the draft pull request after this turn, through Shifting's "
+            return new PreparedWrite(preview, () -> "Nothing was created now. This task's automation opens the draft pull request after this turn, through Shifting's "
                     + "publication step, once you report readyForDelivery=true; no approval is needed.", Optional.of("the task's automation publishes after the turn"));
         }
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> createPullRequestNow(id, turnId, baseline, remote, where, title, body)), authorization);
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> createPullRequestNow(id, turnId, baseline, remote, where, title, body)), authorization);
     }
 
     private String createPullRequestNow(TaskId id, TurnId turnId, DevelopmentBaseline prepared, Optional<String> remote, String where, String title, String body)
@@ -254,49 +262,49 @@ public class TaskPublicationService
     }
 
     /** Closes the task's own open pull request, keeping its branch. */
-    public Prepared close(TaskId id, TurnId turnId, Optional<String> said)
+    public PreparedWrite close(TaskId id, TurnId turnId, Optional<String> said)
     {
         AgentTask task = requireTask(id, turnId);
         PullRequest linked = ownership.linkedPullRequest(task).orElseThrow(() -> new IllegalStateException("This task has no linked pull request to close"));
         String workspaceId = task.workspaceId().orElseThrow(() -> new IllegalStateException("This task has no workspace"));
         requireOwnOpen(hosting.captureRead(workspaceId), linked.number());
         String preview = "Close " + linked.repo() + "#" + linked.number() + " “" + ellipsize(linked.title(), TITLE) + "”. Its branch is kept.";
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> closeNow(id, turnId, workspaceId, linked)), authorization(id, turnId, said, "close"));
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> closeNow(id, turnId, workspaceId, linked)), authorization(id, turnId, said, "close"));
     }
 
     /** Replaces only the linked PR's description, after checking the complete body the agent read. */
-    public Prepared updateDescription(TaskId id, TurnId turnId, Edit asked)
+    public PreparedWrite updateDescription(TaskId id, TurnId turnId, DescriptionEdit asked)
     {
         AgentTask task = requireTask(id, turnId);
         PullRequest linked = ownership.linkedPullRequest(task).orElseThrow(() -> new IllegalStateException("This task has no linked pull request to update"));
         String workspaceId = task.workspaceId().orElseThrow();
         WorkspaceHostingRead selected = descriptionRead(workspaceId);
         // The same text is shown, sent and looked for afterwards.
-        Edit edit = new Edit(asked.expectedBody(), selected.session().access().server().provider().withoutCommands(asked.body()));
+        DescriptionEdit edit = new DescriptionEdit(asked.expectedBody(), selected.session().access().server().provider().withoutCommands(asked.body()));
         PullRequestIdentity original = editableIdentity(selected, linked.number());
         String current = description(selected, linked.number());
         if (current.equals(edit.body())) {
-            return new Prepared("Description already updated", () -> "PR #" + linked.number() + " already has that description; nothing was changed.",
+            return new PreparedWrite("Description already updated", () -> "PR #" + linked.number() + " already has that description; nothing was changed.",
                     Optional.of("nothing to update"));
         }
         checkState(current.equals(edit.expectedBody()), "The PR description changed; read its complete current body before preparing another update");
         String preview = "Update the description of " + selected.repository().webUrl() + " PR #" + linked.number() + " as " + selected.login()
                 + ". Its title and branch are kept.\n\nNew complete description:\n" + edit.body();
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> updateDescriptionNow(id, turnId, workspaceId, linked.number(), selected, original, edit)),
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> updateDescriptionNow(id, turnId, workspaceId, linked.number(), selected, original, edit)),
                 OWN_PULL_REQUEST);
     }
 
     /** Renames the task's own open pull request, keeping its description and branch. */
-    public Prepared retitle(TaskId id, TurnId turnId, String title)
+    public PreparedWrite retitle(TaskId id, TurnId turnId, String title)
     {
         Linked pr = ownOpen(id, turnId);
         String wanted = title.strip();
         String before = pr.detail().title();
         if (before.equals(wanted)) {
-            return new Prepared("Title already set", () -> "PR #" + pr.number() + " already has that title; nothing was changed.", Optional.of("nothing to change"));
+            return new PreparedWrite("Title already set", () -> "PR #" + pr.number() + " already has that title; nothing was changed.", Optional.of("nothing to change"));
         }
         String preview = "Rename " + pr.where() + " from “" + before + "” to “" + wanted + "”. Its description and branch are kept.";
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> {
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> {
             Linked current = again(id, turnId, pr, true);
             checkState(current.detail().title().equals(before), "The PR title changed after the rename was prepared; read it again");
             pullRequests.updateTitle(current.route(), wanted);
@@ -306,17 +314,17 @@ public class TaskPublicationService
     }
 
     /** Sets the complete label list of the task's own open pull request. */
-    public Prepared setLabels(TaskId id, TurnId turnId, List<String> labels)
+    public PreparedWrite setLabels(TaskId id, TurnId turnId, List<String> labels)
     {
         Linked pr = ownOpen(id, turnId);
         Set<String> wanted = ImmutableSet.copyOf(labels);
         Set<String> before = labels(pr.detail());
         if (before.equals(wanted)) {
-            return new Prepared("Labels already set", () -> "PR #" + pr.number() + " already has those labels; nothing was changed.", Optional.of("nothing to change"));
+            return new PreparedWrite("Labels already set", () -> "PR #" + pr.number() + " already has those labels; nothing was changed.", Optional.of("nothing to change"));
         }
         String preview = "Set the labels of " + pr.where() + " to " + (wanted.isEmpty() ? "none" : String.join(", ", wanted))
                 + (before.isEmpty() ? "" : ", replacing " + String.join(", ", before)) + ".";
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> {
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> {
             Linked current = again(id, turnId, pr, true);
             checkState(labels(current.detail()).equals(before), "The PR labels changed after the change was prepared; read them again");
             pullRequests.updateMetadata(current.route(), Optional.empty(), Optional.of(ImmutableList.copyOf(wanted)));
@@ -331,15 +339,15 @@ public class TaskPublicationService
     }
 
     /** Marks the task's own open pull request ready for review, or turns it back into a draft. */
-    public Prepared setDraft(TaskId id, TurnId turnId, boolean draft, Optional<String> said)
+    public PreparedWrite setDraft(TaskId id, TurnId turnId, boolean draft, Optional<String> said)
     {
         Linked pr = ownOpen(id, turnId);
         String unchanged = "PR #" + pr.number() + " is already " + (draft ? "a draft" : "ready for review") + "; nothing was changed.";
         if (pr.detail().draft() == draft) {
-            return new Prepared(draft ? "Already a draft" : "Already ready for review", () -> unchanged, Optional.of("nothing to change"));
+            return new PreparedWrite(draft ? "Already a draft" : "Already ready for review", () -> unchanged, Optional.of("nothing to change"));
         }
         String preview = (draft ? "Turn " : "Mark ") + pr.where() + " “" + ellipsize(pr.detail().title(), TITLE) + "” " + (draft ? "back into a draft." : "ready for review.");
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> {
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> {
             Linked current = again(id, turnId, pr, true);
             if (current.detail().draft() == draft) {
                 return unchanged;
@@ -356,7 +364,7 @@ public class TaskPublicationService
     }
 
     /** Asks people or teams to review the task's own open pull request; asking again is harmless, so a partial failure can simply be retried. */
-    public Prepared requestReviewers(TaskId id, TurnId turnId, List<String> reviewers, Optional<String> said)
+    public PreparedWrite requestReviewers(TaskId id, TurnId turnId, List<String> reviewers, Optional<String> said)
     {
         Linked pr = ownOpen(id, turnId);
         List<String> asked = reviewers.stream().distinct().collect(toImmutableList());
@@ -364,7 +372,7 @@ public class TaskPublicationService
         // Words asking for a review authorize only the reviewers they name.
         Optional<String> authorization = said.filter(text -> asked.stream().allMatch(login -> UserWords.names(text, login)))
                 .flatMap(_ -> authorization(id, turnId, said, "review", "reviews", "reviewer", "reviewers"));
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> {
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> {
             Linked current = again(id, turnId, pr, true);
             List<String> done = new ArrayList<>();
             for (String login : asked) {
@@ -382,11 +390,11 @@ public class TaskPublicationService
     }
 
     /** Posts a top-level comment on the task's pull request as the user. */
-    public Prepared comment(TaskId id, TurnId turnId, String body, Optional<String> said)
+    public PreparedWrite comment(TaskId id, TurnId turnId, String body, Optional<String> said)
     {
         Linked pr = linked(id, turnId);
         String preview = "Comment on " + pr.where() + ":\n\n" + body;
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> {
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> {
             Linked current = again(id, turnId, pr, false);
             try {
                 pullRequests.commentOnPullRequest(current.route(), plain(current.route(), body));
@@ -401,7 +409,7 @@ public class TaskPublicationService
     }
 
     /** Creates an issue as the user from the request's own text, or from a saved local work item, which keeps its history. */
-    public Prepared createIssue(TaskId id, TurnId turnId, IssueRequest request, Optional<String> said)
+    public PreparedWrite createIssue(TaskId id, TurnId turnId, IssueRequest request, Optional<String> said)
     {
         IssuePlan plan = issuePlan(id, turnId, request);
         boolean another = issueTurns.contains(turnId);
@@ -410,7 +418,7 @@ public class TaskPublicationService
                 + plan.destination().repository().webUrl() + " as " + plan.destination().login() + ":\n\n" + plan.title() + "\n\n" + plan.body();
         // Words asking for an issue create one; a second in the turn, such as a retry after a lost answer, asks.
         Optional<String> authorization = another ? Optional.empty() : issueAuthorization(id, turnId, said, plan);
-        return new Prepared(preview, () -> withLock(operations.get(id), () -> createIssueNow(id, turnId, request, plan, authorization.isPresent())), authorization);
+        return new PreparedWrite(preview, () -> withLock(operations.get(id), () -> createIssueNow(id, turnId, request, plan, authorization.isPresent())), authorization);
     }
 
     private String createIssueNow(TaskId id, TurnId turnId, IssueRequest request, IssuePlan prepared, boolean onWords)
@@ -574,7 +582,7 @@ public class TaskPublicationService
     }
 
     /** Replies on and resolves the named threads of the task's pull request, each found by any comment in it among the threads the host has now. */
-    public Prepared answerThreads(TaskId id, TurnId turnId, List<ThreadAnswer> answers, Optional<String> said)
+    public PreparedWrite answerThreads(TaskId id, TurnId turnId, List<ThreadAnswer> answers, Optional<String> said)
     {
         Threads read = readThreads(id, turnId);
         Map<Long, ActivityItem> byComment = new HashMap<>();
@@ -605,9 +613,9 @@ public class TaskPublicationService
         }
         List<ThreadAnswer> planned = writes.build();
         if (planned.isEmpty()) {
-            return new Prepared("Threads already resolved", () -> "Those threads are already resolved; nothing was changed.", Optional.of("nothing to change"));
+            return new PreparedWrite("Threads already resolved", () -> "Those threads are already resolved; nothing was changed.", Optional.of("nothing to change"));
         }
-        return new Prepared(preview.toString(), () -> withLock(operations.get(id), () -> answerNow(id, turnId, read.route(), planned)),
+        return new PreparedWrite(preview.toString(), () -> withLock(operations.get(id), () -> answerNow(id, turnId, read.route(), planned)),
                 read.pr().open() && read.pr().own() ? OWN_PULL_REQUEST : threadAuthorization(id, turnId, said, answers));
     }
 
@@ -692,7 +700,7 @@ public class TaskPublicationService
     }
 
     private String updateDescriptionNow(TaskId id, TurnId turnId, String workspaceId, int number, WorkspaceHostingRead prepared,
-            PullRequestIdentity original, Edit edit)
+            PullRequestIdentity original, DescriptionEdit edit)
     {
         AgentTask task = requireTask(id, turnId);
         checkState(task.workspaceId().filter(workspaceId::equals).isPresent()
@@ -821,5 +829,59 @@ public class TaskPublicationService
     private static String abbreviate(String sha)
     {
         return sha.substring(0, Math.min(12, sha.length()));
+    }
+
+    /** A pull request description to replace, as the agent read it and as it should be. */
+    public record DescriptionEdit(String expectedBody, String body)
+    {
+        public DescriptionEdit
+        {
+            requireNonNull(expectedBody, "expectedBody is null");
+            requireNonNull(body, "body is null");
+            checkArgument(expectedBody.length() <= MAXIMUM_DESCRIPTION_CHARACTERS, "expectedBody exceeds 60000 characters");
+            checkArgument(body.length() <= MAXIMUM_DESCRIPTION_CHARACTERS, "body exceeds 60000 characters");
+        }
+    }
+
+    /** A draft pull request's title and complete body. */
+    public record PullRequestRequest(String title, String body)
+    {
+        public PullRequestRequest
+        {
+            checkText(title, "title", MAXIMUM_PULL_REQUEST_TITLE_CHARACTERS);
+            requireNonNull(body, "body is null");
+            checkArgument(body.length() <= MAXIMUM_PULL_REQUEST_BODY_CHARACTERS, "body is too long");
+        }
+    }
+
+    /**
+     * An issue to create: its own title and body, or a saved local work item's.
+     *
+     * @param workItemId the local work item to publish, instead of any other value
+     * @param repository another repository on the workspace's server; the workspace's own when empty
+     */
+    public record IssueRequest(Optional<String> workItemId, Optional<String> repository, Optional<String> title, Optional<String> body)
+    {
+        public IssueRequest
+        {
+            checkOptionalText(workItemId, "workItemId", 200);
+            checkOptionalText(repository, "repository", 300);
+            repository.ifPresent(HostingUrls::checkRepositoryPath);
+            checkOptionalText(title, "title", MAXIMUM_ISSUE_TITLE_CHARACTERS);
+            checkOptionalText(body, "body", MAXIMUM_ISSUE_BODY_CHARACTERS);
+            checkArgument(workItemId.isPresent() ? repository.isEmpty() && title.isEmpty() && body.isEmpty() : title.isPresent() && body.isPresent(),
+                    "Give title and body, optionally with repository, or workItemId alone");
+        }
+    }
+
+    /** One review thread, named by any comment in it, to reply on, resolve, or both. */
+    public record ThreadAnswer(long commentId, Optional<String> body, boolean resolve)
+    {
+        public ThreadAnswer
+        {
+            checkArgument(commentId > 0, "commentId must be positive");
+            checkOptionalText(body, "body", ReviewThreadReply.MAXIMUM_BODY_LENGTH);
+            checkArgument(body.isPresent() || resolve, "Each thread needs a reply body, resolve, or both");
+        }
     }
 }

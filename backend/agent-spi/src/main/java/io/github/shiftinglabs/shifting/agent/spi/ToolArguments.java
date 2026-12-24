@@ -14,10 +14,17 @@
 package io.github.shiftinglabs.shifting.agent.spi;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Streams;
 
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
+
+import static com.google.common.base.Preconditions.checkArgument;
 
 /** The JSON arguments an agent passes a native or MCP tool. Each tool words its own refusal, which the agent reads to fix its call. */
 public final class ToolArguments
@@ -35,5 +42,51 @@ public final class ToolArguments
         catch (JsonProcessingException notJson) {
             return Optional.empty();
         }
+    }
+
+    /** The arguments as one JSON object; anything else is refused. */
+    public static JsonNode require(String arguments)
+    {
+        return require(arguments, "arguments must be an object");
+    }
+
+    /** The arguments as one JSON object; anything else is refused with these words. */
+    public static JsonNode require(String arguments, String refusal)
+    {
+        return object(arguments).orElseThrow(() -> new IllegalArgumentException(refusal));
+    }
+
+    /** Refuses arguments that are not exactly these. */
+    public static void checkFields(JsonNode arguments, Set<String> fields)
+    {
+        checkArgument(arguments.size() == fields.size(), "arguments do not match the tool schema");
+        fields.forEach(field -> checkArgument(arguments.has(field), "missing argument: %s", field));
+    }
+
+    public static String text(JsonNode arguments, String field, int maximumCharacters)
+    {
+        JsonNode value = arguments.get(field);
+        checkArgument(value.isTextual() && !value.asText().isBlank() && value.asText().length() <= maximumCharacters, "%s must be text of at most %s characters", field,
+                maximumCharacters);
+        return value.asText();
+    }
+
+    public static Optional<String> optionalText(JsonNode arguments, String field)
+    {
+        checkArgument(!arguments.has(field) || arguments.get(field).isTextual(), "%s must be a string", field);
+        return arguments.has(field) ? Optional.of(arguments.get(field).textValue()) : Optional.empty();
+    }
+
+    /** The user's words when the agent quotes them as {@link ToolSchemas#WORDS}; any other argument besides {@code fields}, which it needs, is refused. */
+    public static Optional<String> words(JsonNode arguments, String refusal, String... fields)
+    {
+        Set<String> allowed = ImmutableSet.<String>builder().add(fields).add("words").build();
+        checkArgument(Streams.stream(arguments.fieldNames()).allMatch(allowed::contains) && Stream.of(fields).allMatch(arguments::has), refusal);
+        JsonNode words = arguments.path("words");
+        if (words.isMissingNode()) {
+            return Optional.empty();
+        }
+        checkArgument(words.isTextual() && !words.asText().isBlank() && words.asText().length() <= ToolSchemas.MAXIMUM_WORDS_CHARACTERS, refusal);
+        return Optional.of(words.asText());
     }
 }

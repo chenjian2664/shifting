@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultBridge;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -48,19 +49,19 @@ class TestTaskToolCatalogDevelopment
     {
         DevelopmentResultBridge bridge = new DevelopmentResultBridge("turn-1", DevelopmentResultBridge.INSTRUCTION, false, Optional.empty());
         TaskToolCatalog catalog = AgentTaskFixtures.toolCatalog().developments(taskId -> taskId.equals("task-1") ? Optional.of(bridge) : Optional.empty()).build();
-        TaskToolCatalog.SessionTools offered = catalog.forSession("task-1", FULL, NO_APPROVALS);
+        SessionTools offered = catalog.forSession("task-1", FULL, NO_APPROVALS);
 
         assertThat(offered.tools()).extracting(Tool::name).containsExactly(DevelopmentResultBridge.TOOL_NAME, DevelopmentResultBridge.PUBLISH_TOOL_NAME);
         // The receipt counts only from the root's own call, so a subagent may call these as before.
         assertThat(offered.tools()).allMatch(Tool::subagents);
         assertThat(offered.instructions()).isEqualTo(bridge.instruction())
                 .contains("readyForDelivery=false", "automation settings control delivery", "explicit user restriction").doesNotContain("stopAfter");
-        assertThat(catalog.forSession("task-2", FULL, NO_APPROVALS)).isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+        assertThat(catalog.forSession("task-2", FULL, NO_APPROVALS)).isEqualTo(new SessionTools(ImmutableList.of(), ""));
         // A review reports nothing for delivery, and a one-shot helper gets no task tools.
         assertThat(catalog.forSession("task-1", new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, true, false), NO_APPROVALS))
-                .isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+                .isEqualTo(new SessionTools(ImmutableList.of(), ""));
         assertThat(catalog.forSession("task-1", new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.TEXT_ONLY, false, false), NO_APPROVALS))
-                .isEqualTo(new TaskToolCatalog.SessionTools(ImmutableList.of(), ""));
+                .isEqualTo(new SessionTools(ImmutableList.of(), ""));
     }
 
     @Test
@@ -102,7 +103,7 @@ class TestTaskToolCatalogDevelopment
                             return "Renamed the task: " + title + ". " + branch.map(value -> "Proposed branch: user/shifting/" + value + ".").orElse("Kept the current branch.");
                         }))))
                 .build();
-        TaskToolCatalog.SessionTools offered = catalog.forSession("task-1", FULL, NO_APPROVALS);
+        SessionTools offered = catalog.forSession("task-1", FULL, NO_APPROVALS);
         Tool rename = offered.tools().stream().filter(tool -> tool.name().equals(DevelopmentResultBridge.RENAME_TASK_TOOL_NAME)).findFirst().orElseThrow();
 
         assertThat(rename.call("{\"title\":\"Convert storage time millis\",\"branch\":\"convert-storage-time-millis-to-micro\"}"))

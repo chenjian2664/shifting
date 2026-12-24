@@ -19,11 +19,11 @@ import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.codej.Tool;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionScope;
+import io.github.shiftinglabs.shifting.agent.spi.PreparedWrite;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.SessionAccess;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge.Prepared;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -193,9 +193,9 @@ class TestTaskToolCatalogJira
         assertThat(requests).isEmpty();
     }
 
-    private Prepared prepared(String preview, Optional<String> authorization)
+    private PreparedWrite prepared(String preview, Optional<String> authorization)
     {
-        return new Prepared(preview, () -> {
+        return new PreparedWrite(preview, () -> {
             writes.add(preview);
             return preview;
         }, authorization);

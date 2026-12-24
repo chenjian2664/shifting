@@ -59,10 +59,7 @@ import io.github.shiftinglabs.shifting.agent.spi.PullRequestCiBridge;
 import io.github.shiftinglabs.shifting.agent.spi.RelatedWorkspaceBridge;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewBridge;
 import io.github.shiftinglabs.shifting.agent.spi.TaskJiraBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskMailBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPublicationBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestEditBridge;
-import io.github.shiftinglabs.shifting.agent.spi.TaskPullRequestReplacementBridge;
+import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.WorkItemBridge;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentProperties;
 import io.github.shiftinglabs.shifting.app.agent.runtime.AgentStartupRecovery;
@@ -270,11 +267,8 @@ public class AgentConfiguration
             BridgeResolver<LocalReviewBridge> localReviews,
             BridgeResolver<MemoryBridge> memories,
             BridgeResolver<RelatedWorkspaceBridge> relatedWork,
-            BridgeResolver<TaskPullRequestReplacementBridge> pullRequestReplacements,
             BridgeResolver<TaskJiraBridge> taskJira,
-            BridgeResolver<TaskMailBridge> taskMail,
-            BridgeResolver<TaskPublicationBridge> taskPublications,
-            BridgeResolver<TaskPullRequestEditBridge> pullRequestEdits,
+            List<TaskTools> taskTools,
             BridgeResolver<DevelopmentResultBridge> developmentResults,
             RepositorySignIn signIn,
             ObjectProvider<PrivateItems> privateItems,
@@ -313,11 +307,8 @@ public class AgentConfiguration
                         .localReviews(localReviews)
                         .memories(memories)
                         .relatedWork(relatedWork)
-                        .pullRequestReplacements(pullRequestReplacements)
                         .taskJira(taskJira)
-                        .taskMail(taskMail)
-                        .taskPublications(taskPublications)
-                        .pullRequestEdits(pullRequestEdits)
+                        .features(taskTools)
                         .developments(developmentResults)
                         .draftPullRequests((taskId, title, body) -> development.getObject().publishDraftPullRequest(taskId, title, body))
                         .build(),
