@@ -301,20 +301,23 @@ public class PullRequestService
 
     /**
      * The stored rows, kept until one of their tables is written: the list, Today, the recap, Decide, the rules and the sync each read thousands
-     * of them. A write sends several here at once, so one reads them and the others wait for it.
+     * of them. A write sends several here at once, so one reads them and the others wait for it. A read that began after they asked holds all
+     * they need, so writes that keep coming don't make them read one after another.
      */
     public List<PullRequest> storedCandidates()
     {
+        long asked = System.nanoTime();
         synchronized (candidatesLock) {
             String version = writes.current(CANDIDATE_TABLES);
-            if (storedCandidates == null || !storedCandidates.version().equals(version)) {
-                storedCandidates = new Candidates(version, store.findAttentionCandidates());
+            if (storedCandidates == null || (storedCandidates.readAt() - asked < 0 && !storedCandidates.version().equals(version))) {
+                long readAt = System.nanoTime();
+                storedCandidates = new Candidates(version, readAt, store.findAttentionCandidates());
             }
             return storedCandidates.rows();
         }
     }
 
-    private record Candidates(String version, List<PullRequest> rows) {}
+    private record Candidates(String version, long readAt, List<PullRequest> rows) {}
 
     /** Use saved approval evidence while background sync has not reconciled the cleared action. */
     private PullRequest cachedApproval(PullRequest row, PrViewState state, Optional<String> login)

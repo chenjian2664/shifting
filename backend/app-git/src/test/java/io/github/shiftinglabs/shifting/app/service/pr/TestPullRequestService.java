@@ -418,8 +418,9 @@ class TestPullRequestService
         assertThat(service.listAttentionCandidates()).containsExactly(open, merged);
     }
 
-    @Test
-    void readersOfTheStoredRowsWaitForOneReadAfterAWrite()
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void readersOfTheStoredRowsWaitForOneReadAfterAWrite(boolean writesKeepComing)
             throws Exception
     {
         PullRequest open = storedPullRequest(pullRequestNumber(91));
@@ -428,15 +429,18 @@ class TestPullRequestService
         when(store.findAttentionCandidates()).thenAnswer(_ -> {
             entered.countDown();
             assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+            if (writesKeepComing) {
+                writeVersion.written("pull_requests");
+            }
             return ImmutableList.of(open);
         });
         CompletableFuture<List<PullRequest>> first = CompletableFuture.supplyAsync(service::storedCandidates, Thread::startVirtualThread);
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
-        CompletableFuture<List<PullRequest>> second = new CompletableFuture<>();
-        Thread reader = Thread.ofVirtual().start(() -> second.complete(service.storedCandidates()));
+        List<CompletableFuture<List<PullRequest>>> others = ImmutableList.of(new CompletableFuture<>(), new CompletableFuture<>(), new CompletableFuture<>());
+        List<Thread> waiting = others.stream().map(other -> Thread.ofVirtual().start(() -> other.complete(service.storedCandidates()))).toList();
         try {
             Instant deadline = Instant.now().plusSeconds(5);
-            while (reader.getState() != Thread.State.BLOCKED && Instant.now().isBefore(deadline)) {
+            while (!waiting.stream().allMatch(reader -> reader.getState() == Thread.State.BLOCKED) && Instant.now().isBefore(deadline)) {
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
             }
         }
@@ -445,8 +449,14 @@ class TestPullRequestService
         }
 
         assertThat(first.get(5, TimeUnit.SECONDS)).containsExactly(open);
-        assertThat(second.get(5, TimeUnit.SECONDS)).containsExactly(open);
-        verify(store, times(1)).findAttentionCandidates();
+        for (CompletableFuture<List<PullRequest>> other : others) {
+            assertThat(other.get(5, TimeUnit.SECONDS)).containsExactly(open);
+        }
+        // The first read began before the others asked, so a write since then takes one more, which they share.
+        verify(store, times(writesKeepComing ? 2 : 1)).findAttentionCandidates();
+        // Whoever asks next still gets what the last write changed.
+        service.storedCandidates();
+        verify(store, times(writesKeepComing ? 3 : 1)).findAttentionCandidates();
     }
 
     @Test
