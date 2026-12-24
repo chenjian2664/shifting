@@ -121,7 +121,7 @@ enum ChatFind {
       query.split(separator: " ").compactMap { text.range(of: $0, options: .caseInsensitive)?.lowerBound }.min()
     }
     var words = message.words
-    if first(words) == nil {
+    if !message.text.isEmpty, first(words) == nil {
       // One found in a link's address alone shows only in what was written.
       words = message.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }

@@ -47,9 +47,17 @@ private struct ShowsChatFile: ViewModifier {
 extension Chats {
   /// Loads a file and goes on with it, unless it was stopped on the way.
   func load(_ file: ChatFile, _ overlays: Overlays, then next: @escaping @MainActor (URL) async throws -> Void) {
+    load([file], overlays) { try await next($0[0]) }
+  }
+
+  func load(_ files: [ChatFile], _ overlays: Overlays, then next: @escaping @MainActor ([URL]) async throws -> Void) {
     Task {
       do {
-        try await next(open(file))
+        var places: [URL] = []
+        for file in files {
+          try await places.append(open(file))
+        }
+        try await next(places)
       } catch is CancellationError {
       } catch where (error as? URLError)?.code == .cancelled {
       } catch {
@@ -224,6 +232,8 @@ struct ChatMessageFiles: View {
   let mine: Bool
   /// Nothing stands above it, so the corner by its writer is a bubble's.
   let first: Bool
+  /// The most that several pictures, or a file, take.
+  var width: CGFloat = 292
   let look: (ChatFile) -> Void
   let hold: () -> Void
 
@@ -243,7 +253,7 @@ struct ChatMessageFiles: View {
       }
     }
     ForEach(row.files.filter { $0.picture == nil }) { file in
-      ChatFileCard(file: file, stop: stop(file), hold: hold) { look(file) }
+      ChatFileCard(file: file, width: width, stop: stop(file), hold: hold) { look(file) }
     }
   }
 
@@ -267,7 +277,7 @@ struct ChatMessageFiles: View {
           .frame(height: across == 2 ? 104 : 88)
         }
       }
-      .frame(maxWidth: 292)
+      .frame(maxWidth: width)
     }
   }
 
@@ -302,6 +312,7 @@ struct ChatMessageFiles: View {
 /// how it starts.
 private struct ChatFileCard: View {
   let file: ChatFile
+  let width: CGFloat
   /// Leaves it out of its message; nil for one that's there.
   let stop: (() -> Void)?
   let hold: () -> Void
@@ -326,7 +337,7 @@ private struct ChatFileCard: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
       }
     }
-    .frame(maxWidth: 292)
+    .frame(maxWidth: width)
     .background(Slate.card, in: shape).overlay { shape.strokeBorder(Slate.border, lineWidth: 1) }
     .contentShape(shape).onTapGesture(perform: open).onLongPressGesture(minimumDuration: 0.4, perform: hold)
     .accessibilityElement(children: .contain).accessibilityAction(named: "Open", open)

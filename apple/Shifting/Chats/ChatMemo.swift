@@ -207,11 +207,11 @@ extension ChatState {
   /// that lists a chat's can't tell what's in it.
   func files(_ which: ChatFileList.Which, in place: UUID) -> ChatFileList? {
     guard let memo, memo.id == place else { return files[.init(which: which, place: place)] }
-    let files = memo.told(memo.messages).reversed().flatMap { note in
+    let files = memo.told(memo.messages).flatMap { note in
       (note.files ?? []).filter { ($0.picture != nil) == (which == .pictures) }
         .map { ChatSharedFile(file: $0, conversation: memo.id, message: note.id, number: note.number, from: note.from, sentAt: note.sentAt) }
     }
-    return ChatFileList(which: which, place: place, page: 0, files: files, count: files.count)
+    return ChatFileList(which: which, place: place, page: 0, files: files.reversed(), count: files.count)
   }
 
   /// The notes with each of these words in them or in their files' names, the newest first.

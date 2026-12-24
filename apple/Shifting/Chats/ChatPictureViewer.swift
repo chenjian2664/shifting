@@ -26,33 +26,34 @@ struct ChatPictureViewer: View {
   /// The page under it, when it's a chat's own or one of its threads'.
   let chat: UUID?
   let thread: UUID?
-  /// The one that shows, counted from the oldest.
+  /// The one that shows, counted from the one it opened with: more older ones may still come before them all.
   @State private var at: Int?
   @State private var isLarge = false
   @State private var overlays = Overlays()
 
   var body: some View {
     let key = ChatFileList.Key(which: .pictures, place: chats.state.placeOfFiles(start.conversation))
-    let list = chats.state.files[key]
+    let own = chats.state.memo?.id == start.conversation
+    let list = key.place.flatMap { chats.state.files(.pictures, in: $0) }
     let count = list?.count ?? 0
-    let first = list?.files.firstIndex { $0.id == start.id }.map { count - 1 - $0 }
-    let current = at.flatMap { list?.files[safe: count - 1 - $0] } ?? start
+    let first = list?.files.firstIndex { $0.id == start.id }
+    let current = first.flatMap { list?.files[safe: $0 - (at ?? 0)] } ?? start
     let covered = chats.coversPictures(of: current.from.id)
     OverlayHost {
       VStack(spacing: 0) {
         HStack(spacing: 8) {
           SlateIconButton(icon: "x", label: String(localized: "Close")) { dismiss() }
           VStack(spacing: 0) {
-            Text(current.from.login).slateText(.ui.weight(.semibold)).foregroundStyle(Slate.foreground).lineLimit(1)
+            Text(own ? ChatMemo.name : current.from.login).slateText(.ui.weight(.semibold)).foregroundStyle(Slate.foreground).lineLimit(1)
             Text("\(ChatTime.day(Date(milliseconds: current.sentAt))), \(ChatTime.clock(Date(milliseconds: current.sentAt)))").slateCaption()
           }
           .frame(maxWidth: .infinity)
-          SlateIconButton(icon: "ellipsis", label: String(localized: "More")) { menu(current, covered: covered) }
+          SlateIconButton(icon: "ellipsis", label: String(localized: "More")) { menu(current, covered: covered, own: own) }
         }
         .padding(.horizontal, 8)
         Group {
-          if first != nil {
-            pages(list, count)
+          if let first {
+            pages(list, count, first: first)
           } else {
             ChatLargePicture(shared: start, isLarge: $isLarge)
           }
@@ -66,7 +67,7 @@ struct ChatPictureViewer: View {
         })
         HStack(spacing: 8) {
           SlateIconButton(icon: "share", label: String(localized: "Share")) { chats.load(current.file, overlays) { Overlays.share($0) } }.disabled(covered)
-          Text(first == nil ? "" : String(localized: "\((at ?? first ?? 0) + 1) of \(count)")).slateText(.muted).foregroundStyle(Slate.mutedForeground).monospacedDigit().frame(maxWidth: .infinity)
+          Text(first.map { String(localized: "\(count - $0 + (at ?? 0)) of \(count)") } ?? "").slateText(.muted).foregroundStyle(Slate.mutedForeground).monospacedDigit().frame(maxWidth: .infinity)
           SlateIconButton(icon: "download", label: String(localized: "Save to Photos")) { chats.saveToPhotos([current.file], overlays) }.disabled(covered)
         }
         .padding(.horizontal, 8)
@@ -79,21 +80,21 @@ struct ChatPictureViewer: View {
     .task { chats.list(key) }
     // Page by page, until the picture that's open is on one with the ones around it.
     .onChange(of: list.flatMap { held in
-      held.files.count < held.count && count - (at ?? first ?? 0) + 1 > (first == nil ? 0 : held.files.count) ? held.page + 1 : nil
+      held.files.count < held.count && first.map { $0 - (at ?? 0) + 2 > held.files.count } ?? true ? held.page + 1 : nil
     }, initial: true) { _, page in
       if let page {
         chats.list(key, page: page)
       }
     }
-    .onChange(of: first, initial: true) { _, first in at = at ?? first }
+    .modifier(ReadsWholeMemo(place: start.conversation))
   }
 
-  private func pages(_ list: ChatFileList?, _ count: Int) -> some View {
+  private func pages(_ list: ChatFileList?, _ count: Int, first: Int) -> some View {
     ScrollView(.horizontal, showsIndicators: false) {
       LazyHStack(spacing: 0) {
-        ForEach(0 ..< count, id: \.self) { index in
+        ForEach(first + 1 - count ..< first + 1, id: \.self) { index in
           Group {
-            if let shared = list?.files[safe: count - 1 - index] {
+            if let shared = list?.files[safe: first - index] {
               ChatLargePicture(shared: shared, isLarge: index == at ? $isLarge : .constant(false))
             } else {
               Spinner(size: 20, color: Slate.mutedForeground)
@@ -106,11 +107,13 @@ struct ChatPictureViewer: View {
     }
     .scrollTargetBehavior(.paging)
     .scrollPosition(id: $at)
+    // Once it's there: with VoiceOver on, it stays at the first picture when it's made to start at the second.
+    .onAppear { at = at ?? 0 }
     .scrollDisabled(isLarge)
   }
 
-  private func menu(_ current: ChatSharedFile, covered: Bool) {
-    var actions = [Overlays.Action(title: String(localized: "Show in chat"), icon: "message-square") {
+  private func menu(_ current: ChatSharedFile, covered: Bool, own: Bool) {
+    var actions = [Overlays.Action(title: own ? String(localized: "Show its note") : String(localized: "Show in chat"), icon: own ? "notebook-pen" : "message-square") {
       dismiss()
       if chat != current.conversation || thread != nil && thread != current.thread {
         shell.open(chat: .chat(current.conversation))

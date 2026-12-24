@@ -44,10 +44,11 @@ struct ChatsPage<Content: View>: View {
 struct ChatHeader<Trailing: View>: View {
   let title: String
   var subtitle: String?
+  var subtitleIcon: String?
   @ViewBuilder var trailing: Trailing
 
   var body: some View {
-    SlateHeader(title: title, subtitle: subtitle) { ChatBack() } trailing: {
+    SlateHeader(title: title, subtitle: subtitle, subtitleIcon: subtitleIcon) { ChatBack() } trailing: {
       // As wide as Back, which keeps the title in the middle.
       ZStack(alignment: .trailing) {
         ChatBack().hidden()

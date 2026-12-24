@@ -14,7 +14,7 @@
 import ShiftingSync
 import SwiftUI
 
-/// The pictures and the other files of a chat, or of all of a group's topics, the newest first.
+/// The pictures and the other files of a chat, of all of a group's topics, or of your memo, the newest first.
 struct ChatFilesPage: View {
   @Environment(Chats.self) private var chats
   let id: UUID
@@ -24,10 +24,11 @@ struct ChatFilesPage: View {
 
   var body: some View {
     let state = chats.state
-    let count = { (which: ChatFileList.Which) in state.files[.init(which: which, place: id)].map { " \($0.count.formatted())" } ?? "" }
-    let list = state.files[.init(which: which, place: id)]
+    let count = { (which: ChatFileList.Which) in state.files(which, in: id).map { " \($0.count.formatted())" } ?? "" }
+    let list = state.files(which, in: id)
+    let memo = state.memo.flatMap { $0.id == id ? $0 : nil }
     VStack(spacing: 0) {
-      ChatHeader(title: String(localized: "Pictures and files"), subtitle: state.groups[id]?.name ?? state.conversations[id]?.other?.login) {}
+      ChatHeader(title: String(localized: "Pictures and files"), subtitle: state.groups[id]?.name ?? state.conversations[id].map(state.place)) {}
       SlateSegments(options: [(.pictures, String(localized: "Pictures") + count(.pictures)), (.others, String(localized: "Files") + count(.others))], picked: $which)
         .fixedSize().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.vertical, 8)
       ScrollView {
@@ -40,14 +41,16 @@ struct ChatFilesPage: View {
                     ForEach(stretch.files) { shared in ChatPictureTile(shared: shared) { looking = shared } }
                   }
                 } else {
-                  ForEach(stretch.files) { shared in ChatFileRow(shared: shared) { looking = shared } }
+                  ForEach(stretch.files) { shared in ChatFileRow(shared: shared, own: memo != nil) { looking = shared } }
                 }
               } header: {
                 Text(stretch.name).slateText(SlateText(size: 13, line: 18, relativeTo: .footnote)).foregroundStyle(Slate.mutedForeground).accessibilityAddTraits(.isHeader)
                   .padding(EdgeInsets(top: 12, leading: 16, bottom: 6, trailing: 16))
               }
             }
-            if list.count == 0 {
+            if memo?.log.whole == false {
+              Spinner(size: 16, color: Slate.mutedForeground).frame(maxWidth: .infinity, minHeight: 52)
+            } else if list.count == 0 {
               ChatNone(which == .pictures ? String(localized: "No pictures yet.") : String(localized: "No files yet."))
             } else if list.files.count < list.count {
               // The rest comes as this comes on screen.
@@ -63,6 +66,7 @@ struct ChatFilesPage: View {
     .background(Slate.background)
     .toolbar(.hidden, for: .navigationBar)
     .showsChatFile($looking)
+    .modifier(ReadsWholeMemo(place: id))
     .task(id: Known(ready: state.link == .connected && !state.catching, files: state.filesHeld(in: id))) {
       guard state.link == .connected, !state.catching else { return }
       // At most this often, however much comes and goes: each time costs everyone in the chat, and only one of them is behind it.
@@ -133,10 +137,12 @@ private struct ChatPictureTile: View {
 private struct ChatFileRow: View {
   @Environment(Chats.self) private var chats
   let shared: ChatSharedFile
+  /// In your memo, which says when you added it.
+  let own: Bool
   let show: () -> Void
 
   var body: some View {
-    ChatFileLine(file: shared.file, from: shared.from.id == chats.me?.id ? String(localized: "You") : shared.from.login)
+    ChatFileLine(file: shared.file, from: own ? ChatTime.day(Date(milliseconds: shared.sentAt)) : shared.from.id == chats.me?.id ? String(localized: "You") : shared.from.login)
       .padding(.horizontal, 16).frame(minHeight: 56).contentShape(Rectangle()).onTapGesture(perform: show)
       .accessibilityElement(children: .contain).accessibilityAction(named: "Open", show)
   }

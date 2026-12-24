@@ -65,6 +65,11 @@ final class Overlays {
     current = Item(kind: .alert, content: AnyView(AlertBody(title: title, message: message, actions: actions, dismiss: { [weak self] in self?.dismiss() })))
   }
 
+  /// What can be done with something held, which shows again over its menu.
+  func menu(over held: some View, actions: [Action]) {
+    current = Item(kind: .alert, content: AnyView(AlertBody(title: "", held: AnyView(held), message: nil, actions: actions, dismiss: { [weak self] in self?.dismiss() })))
+  }
+
   /// A menu below its button, 16 points from the side `alignment` names.
   func popover(_ alignment: Alignment = .topTrailing, top: CGFloat, @ViewBuilder _ content: () -> some View) {
     current = Item(kind: .popover(alignment, top: top), content: AnyView(content()))
@@ -74,14 +79,18 @@ final class Overlays {
     current = nil
   }
 
-  /// The system share sheet over whatever shows now.
   static func share(_ url: URL) {
+    share([url])
+  }
+
+  /// The system share sheet over whatever shows now.
+  static func share(_ items: [Any]) {
     guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first(where: { $0.activationState == .foregroundActive }),
           var top = scene.keyWindow?.rootViewController else { return }
     while let next = top.presentedViewController {
       top = next
     }
-    top.present(UIActivityViewController(activityItems: [url], applicationActivities: nil), animated: true)
+    top.present(UIActivityViewController(activityItems: items, applicationActivities: nil), animated: true)
   }
 
   /// `--ui-toasts-stay`: each toast stays until another takes its place, as a UI test's look can take longer than a toast shows.
@@ -247,13 +256,19 @@ struct SheetTitle: View {
 /// separator, and Cancel under it. Without, a confirm: a card with the title, a line, and its buttons stacked with the action on top.
 private struct AlertBody: View {
   let title: String
+  /// In the title's place, on a card of its own.
+  var held: AnyView?
   let message: String?
   let actions: [Overlays.Action]
   let dismiss: () -> Void
 
   var body: some View {
     VStack(spacing: 8) {
-      if actions.contains(where: { $0.icon != nil }) {
+      if let held {
+        // A long one gives way to its menu, and scrolls.
+        card { held.allowsHitTesting(false).padding(.horizontal, 16).padding(.vertical, 8) }
+        menu.layoutPriority(1)
+      } else if actions.contains(where: { $0.icon != nil }) {
         menu
         cancel
       } else {
@@ -263,24 +278,30 @@ private struct AlertBody: View {
   }
 
   private var menu: some View {
-    let shape = RoundedRectangle(cornerRadius: Slate.insetRadius)
     let destructive = actions.filter(\.destructive)
-    return FitScroll {
+    return card {
       VStack(alignment: .leading, spacing: 0) {
-        Text(title).slateText(.caption).foregroundStyle(Slate.mutedForeground).multilineTextAlignment(.leading)
-          .padding(EdgeInsets(top: 12, leading: 12, bottom: 4, trailing: 12))
+        if held == nil {
+          Text(title).slateText(.caption).foregroundStyle(Slate.mutedForeground).multilineTextAlignment(.leading)
+            .padding(EdgeInsets(top: 12, leading: 12, bottom: 4, trailing: 12))
+        }
         ForEach(actions.filter { !$0.destructive }) { row($0) }
         if !destructive.isEmpty {
           SlateDivider()
           ForEach(destructive) { row($0) }
         }
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.vertical, held == nil ? 0 : 4)
     }
-    .background(Slate.popover, in: shape)
-    .clipShape(shape)
-    .overlay { shape.strokeBorder(Slate.border, lineWidth: 1) }
-    .shadow(color: .black.opacity(0.1), radius: 3, y: 4)
+  }
+
+  private func card(@ViewBuilder _ content: () -> some View) -> some View {
+    let shape = RoundedRectangle(cornerRadius: Slate.insetRadius)
+    return FitScroll { content().frame(maxWidth: .infinity, alignment: .leading) }
+      .background(Slate.popover, in: shape)
+      .clipShape(shape)
+      .overlay { shape.strokeBorder(Slate.border, lineWidth: 1) }
+      .shadow(color: .black.opacity(0.1), radius: 3, y: 4)
   }
 
   private func row(_ action: Overlays.Action) -> some View {

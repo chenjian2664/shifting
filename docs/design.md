@@ -103,13 +103,14 @@ phone cannot reach are not available on the phone.
 Chats works on the phone as it does on the Mac: the same friends, requests,
 groups, topics, threads, pictures and files, on the server the phone's computers
 use. The phone talks to that server itself, so chat works while every Mac sleeps,
-and it draws a link's card with its own GitHub sign-in. A notification for a
-message or a request opens the chat it names. What is still being sent when the
-app is left goes on for as long as iOS allows; a notification then asks to open
-the app, which sends the rest. An admin looks at reports on the Mac. The App
-Store's build leaves Chats out until a closed iPhone hears about messages on
-every server, not only one that holds Apple's push key; a group's link opened
-there says to open it on the Mac.
+and it draws a link's card with its own GitHub sign-in. It opens the memo with
+keys its Mac gives it, sealed for that phone. A notification for a message or a
+request opens the chat it names. What is still being sent when the app is left
+goes on for as long as iOS allows; a notification then asks to open the app,
+which sends the rest. An admin looks at reports on the Mac. The App Store's
+build leaves Chats out until a closed iPhone hears about messages on every
+server, not only one that holds Apple's push key; a group's link opened there
+says to open it on the Mac.
 
 Remote access is enabled and paired separately for each Mac. Setup presents a
 six-digit code on the Mac for entry on the iPhone. A new verified phone request

@@ -32,9 +32,14 @@ enum ChatSample {
   }
 
   private static let withKenji = id(9001), general = id(9002), about482 = id(9003), about491 = id(9004), release = id(9005),
-                     withMira = id(9006), withPriya = id(9007), group = id(9010), beforeTheCut = id(9104)
+                     withMira = id(9006), withPriya = id(9007), memo = id(9008), group = id(9010), beforeTheCut = id(9104)
 
-  static func state(now: Date = .now) -> ChatState {
+  /// The memo as it stands for most, before its first note, or on an iPhone that has no key for the older ones yet.
+  enum Memo {
+    case filled, empty, locked
+  }
+
+  static func state(now: Date = .now, memo stands: Memo = .filled) -> ChatState {
     var state = ChatState()
     state.link = .connected
     state.caughtUp = true
@@ -47,7 +52,8 @@ enum ChatSample {
                                 ChatRequest(id: id(9202), person: ChatPerson(github: leo, shared: 0),
                                             note: "Saw your talk on retry budgets. I have a question about the jitter part.", askedAt: ago(24 * 60, now)),
                               ], outgoing: [], blocked: [ChatPerson(github: ads, shared: 0), ChatPerson(github: spam, shared: 0)],
-                              admins: [mira.id, dana.id], contact: "admins@example.com")
+                              admins: [mira.id, dana.id], contact: "admins@example.com", memo: .init(conversation: memo, github: dana))
+    state.memoDevices = [.init(name: "Dana’s iPhone", kind: .phone, thisDevice: true, hasKeys: true), .init(name: "Studio Mac", kind: .mac, thisDevice: false, hasKeys: true)]
     state.groups[group] = ChatGroup(id: group, name: "harbor/mirror", general: general, people: [
       .init(github: mira, admin: true), .init(github: dana, admin: true), .init(github: kenji, admin: false), .init(github: sam, admin: false), .init(github: ana, admin: false),
       .init(github: leo, admin: false),
@@ -68,6 +74,27 @@ enum ChatSample {
     pin([(9298, kenji), (9297, dana)], in: withKenji, of: &state, now)
     direct(withMira, mira, unread: 0, read: 1, in: &state, [message(9311, dana, "The mirror docs are live, thanks for the review.", ago(26 * 60, now))])
     direct(withPriya, priya, status: .request, unread: 1, read: 0, in: &state, [message(9321, priya, "Hi, is harbor/mirror#455 still open for someone new? I’d like to take it.", ago(20, now))])
+
+    let checklist = "# Release 1.8\n\n- [x] Cut the release\n- [x] Write the docs for retries\n- [ ] Tell the mirrors about the cap\n"
+    var kept = [
+      message(9501, dana, "The Mac mini’s fan is loud when it builds. Clean it.", ago(6 * day, now)),
+      message(9502, dana, "The cap is 30 s, and it comes from the mirror’s config:\n```\nwait = min(MAX_WAIT, BASE * 2 ** n)\n```", ago(day + 90, now)),
+      message(9503, dana, "Read before the release: harbor/mirror#491", ago(150, now)),
+      message(9504, dana, "", ago(40, now), files: [ChatFile(id: id(9601), name: "checklist-1.8.md", size: 1840, words: .init(start: checklist, lines: 12))]),
+      message(9505, dana, "What to say on Thursday: start with the mirror that answered “come back tomorrow”.", ago(2, now)),
+    ]
+    if stands == .empty {
+      kept = []
+    } else if stands == .locked {
+      for index in kept.indices {
+        kept[index].sealed = "AQ=="
+      }
+    }
+    add(ChatStanding(id: memo, status: .open, members: [.init(github: dana)], unread: 0, mentions: 0, muted: false), kept, to: &state)
+    state.conversations[memo]?.isMemo = true
+    if stands == .filled {
+      pin([(9502, dana)], in: memo, of: &state, now)
+    }
 
     let cut = ChatMessage(id: beforeTheCut, number: 6, change: 9, from: ana, text: "Before the cut:\nhttps://github.com/harbor/mirror/pull/482#discussion_r4822",
                           replies: .init(count: 2, lastNumber: 9, lastAt: ago(30, now), people: [kenji, mira]), sentAt: ago(50, now))
@@ -139,10 +166,24 @@ enum ChatSample {
       case "chats-requests": .requests
       case "chats-add": .add
       case "chats-pins": .pins(general)
+      case "chats-memo", "chats-memo-first", "chats-memo-locked": .chat(memo)
+      case "chats-memo-find": .search(memo)
+      case "chats-memo-files": .files(memo)
+      case "chats-memo-pins": .pins(memo)
       case "chats-found", "chats-find": .chat(withKenji)
       default: nil
       }
       route.map(shell.open(chat:))
+      if let stands: Memo = screen == "chats-memo-first" ? .empty : screen == "chats-memo-locked" ? .locked : nil {
+        Task {
+          try? await Task.sleep(for: .seconds(1))
+          chats.show(sample: nil)
+          chats.show(sample: state(memo: stands))
+        }
+      }
+      if screen == "chats-memo-find" {
+        chats.search("the cap", within: memo)
+      }
       if ["chats-found", "chats-find"].contains(screen) {
         Task {
           // Once the sample chats are there.
@@ -169,16 +210,16 @@ enum ChatSample {
     Int64(now.timeIntervalSince1970 * 1000) - Int64(minutes) * 60000
   }
 
-  private static func message(_ number: Int, _ from: GitHubUser, _ text: String, _ at: Int64, replyTo: Int? = nil, thread: Bool = false, event: ChatMessage.Event? = nil,
-                              reactions: [ChatMessage.Reaction] = []) -> ChatMessage
+  private static func message(_ number: Int, _ from: GitHubUser, _ text: String, _ at: Int64, files: [ChatFile]? = nil, replyTo: Int? = nil, thread: Bool = false,
+                              event: ChatMessage.Event? = nil, reactions: [ChatMessage.Reaction] = []) -> ChatMessage
   {
-    ChatMessage(id: id(number), number: 0, change: 0, from: from, text: text, replyTo: replyTo.map { id($0) }, thread: thread ? beforeTheCut : nil, event: event, sentAt: at,
+    ChatMessage(id: id(number), number: 0, change: 0, from: from, text: text, files: files, replyTo: replyTo.map { id($0) }, thread: thread ? beforeTheCut : nil, event: event, sentAt: at,
                 reactions: reactions)
   }
 
   private static func numbered(_ message: ChatMessage, _ number: Int) -> ChatMessage {
-    ChatMessage(id: message.id, number: number, change: number, from: message.from, text: message.text, replyTo: message.replyTo, thread: message.thread, replies: message.replies, event: message.event,
-                sentAt: message.sentAt, reactions: message.reactions)
+    ChatMessage(id: message.id, number: number, change: number, from: message.from, text: message.text, files: message.files, replyTo: message.replyTo, thread: message.thread,
+                replies: message.replies, event: message.event, sentAt: message.sentAt, reactions: message.reactions, sealed: message.sealed)
   }
 
   private static func direct(_ id: UUID, _ other: GitHubUser, status: ChatStanding.Status = .open, unread: Int, read: Int, pinned: Bool = false, in state: inout ChatState,

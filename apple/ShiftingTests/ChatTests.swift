@@ -264,6 +264,8 @@ struct ChatFindTests {
     #expect(ChatFind.excerpt(long, "please", lead: 20) == "Please put full jitter on top of the backoff, not instead")
     #expect(ChatFind.excerpt(message(1, text: "See [the plan](https://example.com/backoff)"), "backoff", lead: 60) == "See [the plan](https://example.com/backoff)")
     #expect(ChatFind.excerpt(message(1, text: String(repeating: "x", count: 80) + "backoff"), "backoff", lead: 20) == "…backoff")
+    let files = [ChatFile(id: id(7), name: "backoff.log", size: 9), ChatFile(id: id(8), name: "heap.zip", size: 9)]
+    #expect(ChatFind.excerpt(ChatMessage(id: id(1), number: 1, change: 1, from: sam, text: "", files: files, sentAt: 1, deleted: false), "backoff", lead: 20) == "2 files", "Found by a file's name, it says what it has")
     #expect(ChatFind.query("  ship\n 1.9 ") == "ship 1.9" && ChatFind.query(String(repeating: "a", count: 200)).count == 100)
   }
 
@@ -574,6 +576,60 @@ struct ChatSharedFilesTests {
     #expect(inThread.target(in: talk, under: nil) == .init(id: id(5), number: 5) && inThread.target(in: talk, under: id(5)) == .init(id: id(109), number: 9))
   }
 
+  private struct Opening: View {
+    @State var shared: ChatSharedFile?
+    let tapped: ChatSharedFile
+
+    var body: some View {
+      Text(verbatim: "A chat").showsChatFile($shared, over: talk).task {
+        try? await Task.sleep(for: .milliseconds(200))
+        shared = tapped
+      }
+    }
+  }
+
+  /// Also when the page was read out before, as VoiceOver does, and whether the chat's other pictures are listed by then or after.
+  @MainActor @Test func opensAtThePictureThatWasTapped() async throws {
+    let store = try AppStore(defaults: #require(UserDefaults(suiteName: "pictures-\(UUID())")), recentFile: nil)
+    let sync = CompanionSyncService(isEnabled: false)
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    await OnScreen.take()
+    defer { OnScreen.free() }
+    // What UI tests turn on.
+    let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW)
+    let isReading = try unsafeBitCast(#require(dlsym(library, "_AXSAutomationEnabled")), to: (@convention(c) () -> Int32).self)
+    let read = try unsafeBitCast(#require(dlsym(library, "_AXSSetAutomationEnabled")), to: (@convention(c) (Int32) -> Void).self)
+    let before = isReading()
+    read(1)
+    defer { read(before) }
+
+    func pages(in view: UIView?) -> UIScrollView? {
+      (view as? UIScrollView).flatMap { $0.contentSize.width > $0.bounds.width ? $0 : nil } ?? view?.subviews.lazy.compactMap { pages(in: $0) }.first
+    }
+    for (tapped, count, isListed) in [(1, 2, true), (2, 2, true), (2, 5, false), (4, 5, true)] {
+      let listed = started.after(.listedFiles(ChatFileList(which: .pictures, place: talk, page: 0, files: (1 ... count).reversed().map { shared($0) }, count: count)))
+      let chats = Chats(server: sync.server, isIncluded: true)
+      chats.show(sample: isListed ? listed : started)
+      let window = UIWindow(windowScene: scene)
+      let host = UIHostingController(rootView: Opening(tapped: shared(tapped)).environment(chats).environment(store).environment(sync).environment(Shell()).environment(Overlays()))
+      window.rootViewController = host
+      window.isHidden = false
+      defer {
+        window.isHidden = true
+        window.rootViewController = nil
+      }
+      #expect(await waitUntil { host.view.accessibilityElementCount() > 0 && host.presentedViewController != nil })
+      if !isListed {
+        chats.show(sample: nil)
+        chats.show(sample: listed)
+      }
+      #expect(await waitUntil { pages(in: host.presentedViewController?.view) != nil })
+      try await Task.sleep(for: .milliseconds(300))
+      let view = try #require(pages(in: host.presentedViewController?.view))
+      #expect(view.contentOffset.x / view.bounds.width == CGFloat(tapped - 1), "\(tapped) of \(count)")
+    }
+  }
+
   @Test func putsFilesUnderWhenTheyCame() throws {
     // A Thursday.
     let now = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 15)))
@@ -714,6 +770,7 @@ struct ChatMemoTests {
 
   @Test func standsApartFromThePeopleAndIsLookedThroughHere() throws {
     let chart = ChatFile(id: id(61), name: "retry-chart.png", size: 9, picture: .init(width: 4, height: 3))
+    let board = ChatFile(id: id(62), name: "whiteboard.png", size: 9, picture: .init(width: 3, height: 4))
     func note(_ number: Int, _ text: String, _ files: [ChatFile]? = nil, sealed: String? = nil, deleted: Bool = false) -> ChatMessage {
       ChatMessage(id: id(number), number: number, change: number, from: jane, text: text, files: files, sentAt: Int64(number), deleted: deleted, sealed: sealed)
     }
@@ -721,12 +778,13 @@ struct ChatMemoTests {
     #expect(empty.list(.all, typed: "").map(\.name) == ["sam-example"] && empty.memo.map(empty.place) == "Memo")
     #expect(try empty.preview(ofMemo: #require(empty.memo)) == ("Notes, pictures and files, only for you", nil))
     var state = empty.after(.messages(ChatPage(conversation: Self.place, messages: [
-      note(1, "Read about the cap", [chart, Self.log]), note(2, "Clean the fan"), note(3, "", sealed: "AQ=="), note(4, "", deleted: true), note(5, "", [Self.log]), note(6, "The CAP again"),
+      note(1, "Read about the cap", [chart, board, Self.log]), note(2, "Clean the fan"), note(3, "", sealed: "AQ=="), note(4, "", deleted: true), note(5, "", [Self.log]), note(6, "The CAP again"),
     ], gap: true)))
     #expect(state.notes("cap").map(\.message.number) == [6, 1] && state.notes("ci-retry").map(\.message.number) == [5, 1] && state.notes("cap fan").isEmpty)
     #expect(state.hits("cap", within: Self.place).hits.count == 2 && state.hits("", within: Self.place).hits.isEmpty)
     #expect(state.notes("log").map { ChatFind.file($0.message, "log") } == [nil, "ci-retry.log"], "Named where the line about it doesn't")
-    #expect(state.files(.others, in: Self.place)?.files.map(\.number) == [5, 1] && state.files(.pictures, in: Self.place)?.files.map(\.file) == [chart])
+    // The last one first within a note too, as the server lists a message's, so its pictures turn in their order.
+    #expect(state.files(.others, in: Self.place)?.files.map(\.number) == [5, 1] && state.files(.pictures, in: Self.place)?.files.map(\.file) == [board, chart])
     #expect(state.files(.pictures, in: talk) == nil)
     #expect(state.memo.map { $0.told($0.messages).map(\.number) } == [1, 2, 5, 6])
     state.apply(.pins(ChatPins(conversation: Self.place, pins: [note(3, "", sealed: "AQ=="), note(2, "Clean the fan")].map { .init(message: $0, by: jane, at: 9) })))
@@ -1140,6 +1198,90 @@ struct ChatsTests {
     try await Task.sleep(for: .milliseconds(800))
     let left = view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.maxY
     #expect(left < 2, "\(left) points above the newest message")
+  }
+
+  /// A page of a memo of numbered notes.
+  private func notes(_ numbers: ClosedRange<Int>, newest: Bool) throws -> String {
+    let notes = try numbers.map { number in
+      let sealed = try Memo.seal(Data(#"{"text":"Note \#(number)"}"#.utf8), as: .message, id: id(number), with: ChatMemoTests.key).base64EncodedString()
+      return #"{"id":"\#(id(number))","number":\#(number),"change":\#(number),"from":{"id":1002,"login":"jane-example"},"text":"","sealed":"\#(sealed)","reaches":[],"sentAt":1,"deleted":false,"reactions":[]}"#
+    }
+    let before = newest ? "" : #""before":\#(numbers.upperBound + 1),"#
+    return #"{"type":"chat","frame":{"kind":"messages","conversation":"\#(ChatMemoTests.place)","gap":\#(newest),\#(before)"messages":[\#(notes.joined(separator: ","))]}}"#
+  }
+
+  /// All of it is held once it was looked through, and drawing that takes long: only its end is drawn, until more is scrolled or gone to.
+  @Test func aLongMemoIsDrawnFromItsEnd() async throws {
+    let (chats, companion, servers) = try await connect(memo: ChatMemoTests.key)
+    try await eventually { servers.all.count == 1 }
+    let server = servers.all[0]
+    try welcome(server)
+    let memo = ChatMemoTests.place
+    server.deliver(Self.state.replacing(#""blocked":[]"#, with: #""blocked":[],"memo":{"conversation":"\#(memo)","github":{"id":1002,"login":"jane-example"}}"#))
+    for end in stride(from: 300, to: 0, by: -50) {
+      try server.deliver(notes(end - 49 ... end, newest: end == 300))
+    }
+    server.deliver(Self.caughtUp)
+    try await eventually { chats.state.caughtUp && chats.state.memo?.messages.count == 300 }
+
+    await OnScreen.take()
+    defer { OnScreen.free() }
+    let (window, shown) = try show(memo, chats, companion)
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    try await Task.sleep(for: .milliseconds(800))
+    let view = try #require(scroll(in: shown))
+    let hundred = view.contentSize.height
+    let before = asked(server)
+    view.contentOffset.y = -view.adjustedContentInset.top
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(abs(view.contentSize.height - 1.5 * hundred) < 60, "50 more than \(hundred) for the last 100: \(view.contentSize.height)")
+    #expect(abs(view.contentOffset.y + view.adjustedContentInset.top - 0.5 * hundred) < 60, "What was first is still there: \(view.contentOffset.y)")
+    chats.jump = ChatJump(conversation: memo, to: message(3))
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(chats.jump == nil && view.contentSize.height > 2.9 * hundred && view.contentOffset.y < 100, "At the third: \(view.contentOffset.y)")
+    #expect(asked(server) == before, "All of them were there")
+  }
+
+  /// One far back, as one kept at the top, stays where it is on screen while all the rest comes behind it.
+  @Test func anOldNoteStaysWhileTheRestOfItsMemoComes() async throws {
+    let (chats, companion, servers) = try await connect(memo: ChatMemoTests.key)
+    try await eventually { servers.all.count == 1 }
+    let server = servers.all[0]
+    try welcome(server)
+    let memo = ChatMemoTests.place
+    server.deliver(Self.state.replacing(#""blocked":[]"#, with: #""blocked":[],"memo":{"conversation":"\#(memo)","github":{"id":1002,"login":"jane-example"}}"#))
+    try server.deliver(notes(251 ... 300, newest: true))
+    server.deliver(Self.caughtUp)
+    try await eventually { chats.state.caughtUp && chats.state.memo?.messages.count == 50 }
+
+    await OnScreen.take()
+    defer { OnScreen.free() }
+    let (window, shown) = try show(memo, chats, companion)
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    try await Task.sleep(for: .milliseconds(500))
+    chats.jump = ChatJump(conversation: memo, to: message(20))
+    try await eventually { asked(server).last?.contains(#""before":46"#) == true }
+    try server.deliver(notes(1 ... 45, newest: false))
+    try await eventually { chats.jump == nil }
+    try await Task.sleep(for: .milliseconds(800))
+    let view = try #require(scroll(in: shown))
+    let (there, height) = (view.contentOffset.y, view.contentSize.height)
+    #expect(there > 0, "At the twentieth: \(there) of \(height)")
+    for end in stride(from: 250, to: 50, by: -50) {
+      try server.deliver(notes(end - 49 ... end, newest: false))
+      try await Task.sleep(for: .milliseconds(100))
+    }
+    #expect(abs(view.contentOffset.y - there) < 1 && abs(view.contentSize.height - height) < 1, "Still there: \(view.contentOffset.y) of \(view.contentSize.height)")
+    try server.deliver(notes(1 ... 50, newest: false))
+    try await eventually { view.contentSize.height > 5 * height }
+    #expect(chats.state.memo?.past == nil && chats.state.memo?.messages.count == 300)
+    #expect(abs(view.contentOffset.y - there) < 1, "It goes on into the newest: \(view.contentOffset.y) of \(view.contentSize.height)")
   }
 
   @Test func tellsOfNewMessagesOnlyAsThePersonSetIt() {

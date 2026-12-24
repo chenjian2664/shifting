@@ -26,10 +26,14 @@ struct ChatFindAll: View {
     let query = ChatFind.query(typed)
     let listed = state.list(.all, typed: query)
     let friends = query.isEmpty ? [] : state.friendsWithoutChat(typed: query)
+    let memo = state.memo != nil && (query.isEmpty || ChatMemo.name.localizedCaseInsensitiveContains(query))
     ScrollView {
       VStack(alignment: .leading, spacing: 0) {
-        if !listed.isEmpty {
+        if memo || !listed.isEmpty {
           ChatListLabel(query.isEmpty ? "Recent" : "Chats")
+          if memo {
+            MemoListRow(query: query)
+          }
           ForEach(listed) { chat in
             Button { shell.push(ChatsRoute.chat(chat.named?.id ?? chat.id)) } label: { ChatListRow(chat: chat, query: query) }.buttonStyle(.plain)
           }
@@ -46,7 +50,7 @@ struct ChatFindAll: View {
         if !state.hits(query, within: nil).hits.isEmpty {
           ChatListLabel("Messages")
         }
-        ChatHits(query: query, none: listed.isEmpty && friends.isEmpty ? String(localized: "No chat or message has these words.") : nil) { hit, conversation in
+        ChatHits(query: query, none: listed.isEmpty && friends.isEmpty && !memo ? String(localized: "No chat or message has these words.") : nil) { hit, conversation in
           let from = hit.message.from
           let who = from.id == conversation.me?.id ? String(localized: "You: ") : conversation.topic == nil ? "" : "\(from.login): "
           let words = state.kept(hit.message, in: conversation)?.words ?? who + ChatFind.excerpt(hit.message, query, lead: 20)
@@ -77,16 +81,18 @@ struct ChatFindPage: View {
   @State private var typed: String?
 
   var body: some View {
+    let own = chats.state.memo?.id == id
     let last = chats.state.searchedWithin.flatMap { $0.within == id ? $0.query : nil } ?? ""
     let query = ChatFind.query(typed ?? last)
     ScrollView {
-      ChatHits(query: query, within: id, none: String(localized: "No message has these words.")) { hit, conversation in
+      ChatHits(query: query, within: id, none: own ? String(localized: "No note or file has these words.") : String(localized: "No message has these words.")) { hit, conversation in
         Button {
           chats.jump = ChatJump(hit, query: query)
           // A group's search is over its details.
           shell.back(conversation.topic == nil ? 1 : 2)
         } label: {
-          ChatHitRow(message: hit.message, text: chats.state.kept(hit.message, in: conversation)?.words ?? ChatFind.excerpt(hit.message, query, lead: 60), query: query, under: conversation.topic.map { String(localized: "In \($0.tab)") })
+          let text = chats.state.kept(hit.message, in: conversation)?.words ?? ChatFind.excerpt(hit.message, query, lead: 60)
+          ChatHitRow(message: hit.message, own: own, text: text, query: query, under: own ? ChatFind.file(hit.message, query) : conversation.topic.map { String(localized: "In \($0.tab)") })
         }
         .buttonStyle(.plain)
       }
@@ -94,14 +100,16 @@ struct ChatFindPage: View {
     }
     .scrollDismissesKeyboard(.immediately)
     .safeAreaInset(edge: .top, spacing: 0) {
-      ChatFindBar(text: Binding(get: { typed ?? last }, set: { typed = $0 }), prompt: chats.state.groups[id] == nil ? String(localized: "Search this chat") : String(localized: "Search this group")) { dismiss() }
+      ChatFindBar(text: Binding(get: { typed ?? last }, set: { typed = $0 }),
+                  prompt: own ? String(localized: "Search your memo") : chats.state.groups[id] == nil ? String(localized: "Search this chat") : String(localized: "Search this group")) { dismiss() }
     }
+    .modifier(ReadsWholeMemo(place: id))
     .background(Slate.background)
     .toolbar(.hidden, for: .navigationBar)
   }
 }
 
-/// Everything pinned in a chat or a topic, the last pinned first. A tap goes to it.
+/// Everything pinned in a chat or a topic, or kept at the top of your memo, the last pinned first. A tap goes to it.
 struct ChatPinsPage: View {
   @Environment(Chats.self) private var chats
   @Environment(\.dismiss) private var dismiss
@@ -109,9 +117,10 @@ struct ChatPinsPage: View {
 
   var body: some View {
     let conversation = chats.state.conversations[id]
-    let pins = conversation?.pins ?? []
+    let pins = conversation?.openPins ?? []
+    let own = conversation?.isMemo == true
     VStack(spacing: 0) {
-      ChatHeader(title: String(localized: "Pinned messages"), subtitle: conversation.map(chats.state.place)) {}
+      ChatHeader(title: own ? String(localized: "Kept at the top") : String(localized: "Pinned messages"), subtitle: conversation.map(chats.state.place)) {}
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           ForEach(pins, id: \.message.id) { pin in
@@ -119,13 +128,14 @@ struct ChatPinsPage: View {
               chats.jump = ChatJump(conversation: id, to: pin.message)
               dismiss()
             } label: {
-              ChatHitRow(message: pin.message, text: chats.state.kept(pin.message, in: conversation)?.words ?? pin.message.words,
-                         under: pin.by.id == conversation?.me?.id ? String(localized: "Pinned by you") : String(localized: "Pinned by \(pin.by.login)"))
+              ChatHitRow(message: pin.message, own: own, text: chats.state.kept(pin.message, in: conversation)?.words ?? pin.message.words,
+                         under: own ? nil : pin.by.id == conversation?.me?.id ? String(localized: "Pinned by you") : String(localized: "Pinned by \(pin.by.login)"))
             }
             .buttonStyle(.plain)
           }
           if pins.isEmpty {
-            ChatNone("Nothing is pinned here. Hold a message to pin it for everyone in this chat.")
+            ChatNone(own ? String(localized: "Nothing is kept here yet. Hold a note to keep it at the top of your memo.")
+              : String(localized: "Nothing is pinned here. Hold a message to pin it for everyone in this chat."))
           }
         }
         .padding(.horizontal, 16).padding(.vertical, 4)
@@ -186,6 +196,7 @@ private struct ChatHits<Row: View>: View {
     let state = chats.state
     let found = state.hits(query, within: within)
     let connected = state.link == .connected && !state.catching
+    let own = within != nil && within == state.memo?.id
     LazyVStack(alignment: .leading, spacing: 0) {
       ForEach(found.hits, id: \.message.id) { hit in
         if let conversation = state.conversations[hit.conversation] {
@@ -202,9 +213,13 @@ private struct ChatHits<Row: View>: View {
           ChatNone(none)
         }
       }
+      if own, connected, found.waiting, !query.isEmpty {
+        // The rest of the memo still comes, to be looked through here.
+        Spinner(size: 16, color: Slate.mutedForeground).frame(maxWidth: .infinity, minHeight: 52)
+      }
     }
     .task(id: Ask(query: query, connected: connected)) {
-      guard connected, found.waiting else { return }
+      guard own ? !query.isEmpty : connected && found.waiting else { return }
       // Once the typing stops for a moment.
       try? await Task.sleep(for: .milliseconds(200))
       if !Task.isCancelled {
@@ -214,27 +229,32 @@ private struct ChatHits<Row: View>: View {
   }
 }
 
-/// A message out of its place: who said it and when, its first lines, and one more thing about it.
+/// A message out of its place: who said it and when, its first lines, and one more thing about it. Your own notes need no name.
 private struct ChatHitRow: View {
   let message: ChatMessage
+  let own: Bool
   let text: String
   var query: String?
   var under: String?
 
   var body: some View {
     HStack(alignment: .top, spacing: 12) {
-      Avatar(repository: "", login: message.from.login, size: 24)
+      if !own {
+        Avatar(repository: "", login: message.from.login, size: 24)
+      }
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-          Text(message.from.login).slateText(.ui).foregroundStyle(Slate.foreground).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+          if !own {
+            Text(message.from.login).slateText(.ui).foregroundStyle(Slate.foreground).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+          }
           Text(ChatTime.listed(Date(milliseconds: message.sentAt))).slateCaption().fixedSize()
         }
-        ChatMarked(text: text, query: query).slateText(.muted).foregroundStyle(Slate.mutedForeground).lineLimit(3)
+        ChatMarked(text: text, query: query).slateText(.muted).foregroundStyle(own ? Slate.foreground : Slate.mutedForeground).lineLimit(3)
         if let under {
-          Text(under).slateCaption().lineLimit(1).padding(.top, 4)
+          ChatMarked(text: under, query: own ? query : nil).slateCaption().lineLimit(1).padding(.top, 4)
         }
       }
-      .multilineTextAlignment(.leading)
+      .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
     }
     .padding(.vertical, 8).contentShape(Rectangle())
     .accessibilityElement(children: .combine)

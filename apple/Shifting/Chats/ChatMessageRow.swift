@@ -100,7 +100,7 @@ struct ChatMessageRow: View {
     let sentAt = ChatTime.clock(row.sentAt)
     let gone = row.message?.deleted == true || hidden != nil
     let cards = gone ? [] : ChatCards.links(in: row.text)
-    let text = gone ? "" : ChatLink.without(commentsShown(cards), in: row.text)
+    let text = gone ? "" : ChatLink.without(chats.github.commentsShown(cards), in: row.text)
     let hasBubble = gone || quoted != nil || !text.isEmpty
     return HStack(alignment: .top, spacing: 12) {
       if mine {
@@ -189,32 +189,13 @@ struct ChatMessageRow: View {
           quote(quoted)
         }
         if !text.isEmpty {
-          MarkdownView(text: ChatLink.linked(text, named: named) { chats.github.url($0, store: store) }, size: 14, style: .conversation, tags: tags(cards), found: found).foregroundStyle(Slate.foreground)
+          MarkdownView(text: ChatLink.linked(text, named: named) { chats.github.url($0, store: store) }, size: 14, style: .conversation, tags: chats.github.tags(cards, store: store), found: found).foregroundStyle(Slate.foreground)
         }
       }
       .environment(\.inBubble, true)
       .padding(.horizontal, 12).padding(.vertical, 8)
       .background(gone ? .clear : mine ? Slate.chatTint : Slate.muted, in: shape)
       .overlay { shape.strokeBorder(gone ? Slate.border : .clear, lineWidth: 1) }
-    }
-  }
-
-  /// The review comments whose words show in a card, so their links needn't.
-  private func commentsShown(_ cards: [ChatLink]) -> Set<String> {
-    Set(cards.filter {
-      if case let .comment(item, id) = $0.kind {
-        return chats.github.comment(item, id: id) != nil
-      }
-      return false
-    }.map(\.id))
-  }
-
-  /// A tag for each pull request and issue with a card, which names its repository.
-  private func tags(_ cards: [ChatLink]) -> [String: LinkTag] {
-    cards.reduce(into: [:]) { tags, link in
-      if case let .item(item) = link.kind, let mark = chats.github.item(item, store: store)?.mark {
-        tags[item.key] = LinkTag(icon: mark.icon, color: mark.color, text: "#\(item.number)")
-      }
     }
   }
 
@@ -294,34 +275,7 @@ struct ChatMessageRow: View {
 
   @ViewBuilder private var status: some View {
     if let outgoing = row.outgoing {
-      if outgoing.unsent {
-        let why = HStack(spacing: 4) {
-          DesignIcon("circle-alert", size: 14)
-          Text(outgoing.why.map { "\(String(localized: "Not sent.")) \($0.words)" } ?? String(localized: "Not sent"))
-        }
-        let next = HStack(spacing: 12) {
-          Button("Try again") { chats.sendAgain(outgoing) }.underline()
-          Button("Discard") { chats.discard(outgoing.id) }.underline()
-        }
-        .frame(minHeight: 28)
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 12) {
-            why
-            next
-          }
-          VStack(alignment: .trailing, spacing: 0) {
-            why
-            next
-          }
-        }
-        .buttonStyle(.plain).slateText(.caption).foregroundStyle(Slate.destructive)
-      } else {
-        HStack(spacing: 4) {
-          DesignIcon("clock", size: 14)
-          Text("Sending…")
-        }
-        .slateCaption()
-      }
+      ChatGoing(outgoing: outgoing, side: .trailing)
     } else if read {
       HStack(spacing: 4) {
         DesignIcon("check", size: 14)
@@ -331,6 +285,44 @@ struct ChatMessageRow: View {
     }
     if let message = row.message, !message.deleted {
       ChatPostedLine(message: message, you: you.id)
+    }
+  }
+}
+
+/// How what you're sending goes: it's on its way, or why it didn't go and what to do about that.
+struct ChatGoing: View {
+  @Environment(Chats.self) private var chats
+  let outgoing: ChatOutgoing
+  let side: HorizontalAlignment
+
+  var body: some View {
+    if outgoing.unsent {
+      let why = HStack(spacing: 4) {
+        DesignIcon("circle-alert", size: 14)
+        Text(outgoing.why.map { "\(String(localized: "Not sent.")) \($0.words)" } ?? String(localized: "Not sent"))
+      }
+      let next = HStack(spacing: 12) {
+        Button("Try again") { chats.sendAgain(outgoing) }.underline()
+        Button("Discard") { chats.discard(outgoing.id) }.underline()
+      }
+      .frame(minHeight: 28)
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: 12) {
+          why
+          next
+        }
+        VStack(alignment: side, spacing: 0) {
+          why
+          next
+        }
+      }
+      .buttonStyle(.plain).slateText(.caption).foregroundStyle(Slate.destructive)
+    } else {
+      HStack(spacing: 4) {
+        DesignIcon("clock", size: 14)
+        Text("Sending…")
+      }
+      .slateCaption()
     }
   }
 }

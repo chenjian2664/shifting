@@ -112,6 +112,7 @@ struct ChatsHome: View {
       .buttonStyle(.plain)
       SlateSegments(options: ChatFilter.allCases.map { ($0, $0.label) }, picked: $filter)
       VStack(alignment: .leading, spacing: 0) {
+        MemoListRow()
         if !requests.isEmpty {
           Button { shell.push(ChatsRoute.requests) } label: {
             ChatListRow(name: state.people?.incoming.count == requests.count ? String(localized: "Friend requests") : String(localized: "Requests"),
@@ -129,7 +130,7 @@ struct ChatsHome: View {
         }
         ForEach(listed.filter { !$0.pinned }, content: row)
         if listed.isEmpty, !state.catching {
-          none.padding(.top, requests.isEmpty ? 0 : 12)
+          none.padding(.top, requests.isEmpty && state.memo == nil ? 0 : 12)
         }
       }
     }

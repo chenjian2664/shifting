@@ -84,6 +84,25 @@ final class ChatGitHub {
     return nil
   }
 
+  /// The review comments whose words show in a card, so their links needn't.
+  func commentsShown(_ cards: [ChatLink]) -> Set<String> {
+    Set(cards.filter {
+      if case let .comment(item, id) = $0.kind {
+        return comment(item, id: id) != nil
+      }
+      return false
+    }.map(\.id))
+  }
+
+  /// A tag for each pull request and issue with a card, which names its repository.
+  func tags(_ cards: [ChatLink], store: AppStore) -> [String: LinkTag] {
+    cards.reduce(into: [:]) { tags, link in
+      if case let .item(item) = link.kind, let mark = self.item(item, store: store)?.mark {
+        tags[item.key] = LinkTag(icon: mark.icon, color: mark.color, text: "#\(item.number)")
+      }
+    }
+  }
+
   func show(sample: [String: HostingItem], people: [String: HostingProfile]) {
     items = sample
     self.people = people

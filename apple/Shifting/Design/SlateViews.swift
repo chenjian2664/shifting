@@ -499,6 +499,7 @@ struct SlateSkeleton: View {
 struct SlateHeader<Leading: View, Trailing: View>: View {
   let title: String
   var subtitle: String?
+  var subtitleIcon: String?
   /// A file's lines added and removed, under the title in place of a subtitle.
   var counts: (added: Int, removed: Int)?
   @ViewBuilder var leading: Leading
@@ -512,7 +513,13 @@ struct SlateHeader<Leading: View, Trailing: View>: View {
         if let counts {
           Counts(added: counts.added, removed: counts.removed)
         } else if let subtitle {
-          Text(subtitle).slateText(.caption.weight(.regular)).lineLimit(1).foregroundStyle(Slate.mutedForeground)
+          HStack(spacing: 4) {
+            if let subtitleIcon {
+              DesignIcon(subtitleIcon, size: 12)
+            }
+            Text(subtitle).slateText(.caption.weight(.regular)).lineLimit(1)
+          }
+          .foregroundStyle(Slate.mutedForeground)
         }
       }
       .frame(maxWidth: .infinity)
