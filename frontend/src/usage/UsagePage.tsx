@@ -27,7 +27,13 @@ import './usage.css';
 // Claude's command line leaves out the limit resets an account holds and points here for them, so the page can only link to them.
 const CLAUDE_USAGE = 'https://claude.ai/settings/usage';
 
-type Loaded = { accounts: UsageAccountDto[]; usage: (ProviderUsageDto | null)[]; tokens: TokenUsageDto | null };
+/** What one read brought, or why it brought nothing. */
+type Read<T> = { value: T; why: null } | { value: null; why: string };
+type Loaded = { accounts: UsageAccountDto[]; usage: Read<ProviderUsageDto>[]; tokens: Read<TokenUsageDto> };
+
+const told = <T,>(read: Promise<T>): Promise<Read<T>> => read.then(value => ({ value, why: null }), (failure: unknown) => ({ value: null, why: errorMessage(failure) }));
+/** A failed background read keeps the last good one, which turns stale after a minute and a half. */
+const lastGood = <T,>(fresh: Read<T>, before: Read<T> | undefined): Read<T> => fresh.value === null && before !== undefined && before.value !== null ? before : fresh;
 
 /** Plan limits and token counts, a page of the Account window. It reads while it shows, every minute. */
 export default function UsagePage() {
@@ -42,16 +48,14 @@ export default function UsagePage() {
     try {
       const accounts = await window.bridge.getUsageAccounts();
       const [usage, tokens] = await Promise.all([
-        Promise.all(accounts.map(account => window.bridge.getProviderUsage(account.id)
-          .then(result => result.accountId === account.id ? result : null).catch(() => null))),
-        window.bridge.getTokenUsage(Intl.DateTimeFormat().resolvedOptions().timeZone).catch(() => null),
+        Promise.all(accounts.map(account => told(window.bridge.getProviderUsage(account.id)))),
+        told(window.bridge.getTokenUsage(Intl.DateTimeFormat().resolvedOptions().timeZone)),
       ]);
       if (mine !== reads.current) return;
-      // A failed background read keeps the last good one, which turns stale after a minute and a half.
       setData(previous => ({
         accounts,
-        usage: usage.map((fresh, index) => fresh ?? previous?.usage[previous.accounts.findIndex(account => account.id === accounts[index].id)] ?? null),
-        tokens: tokens ?? previous?.tokens ?? null,
+        usage: usage.map((fresh, index) => lastGood(fresh, previous?.usage[previous.accounts.findIndex(account => account.id === accounts[index].id)])),
+        tokens: lastGood(tokens, previous?.tokens),
       }));
       setError(null);
       setNow(Date.now());
@@ -69,7 +73,7 @@ export default function UsagePage() {
     void window.bridge.getModelSettings().then(settings => setModels(settings.providers.flatMap(provider => provider.models))).catch(() => undefined);
     return () => { window.clearInterval(timer); window.clearInterval(poll); };
   }, [load]);
-  const checked = data?.usage.reduce((latest, usage) => Math.max(latest, usage === null ? 0 : Date.parse(usage.checkedAt)), 0) ?? 0;
+  const checked = data?.usage.reduce((latest, { value }) => Math.max(latest, value === null ? 0 : Date.parse(value.checkedAt)), 0) ?? 0;
   return <div className="setw-page usage-page">
     <div className="usage-head">
       <h1>Usage</h1>
@@ -77,15 +81,15 @@ export default function UsagePage() {
       <RefreshButton aria-label="Refresh usage" title="Refresh usage (cached for up to a minute)" onRefresh={load} />
     </div>
     {data === null ? <Unread what="usage" error={error} read={load} line /> : <>
-      <Limits data={data} now={now} failed={error !== null} />
+      <Limits data={data} now={now} failed={error !== null} onRetry={load} />
       <Tokens tokens={data.tokens} models={models} onRetry={load} />
     </>}
     <DailyLearning />
   </div>;
 }
 
-function Limits({ data, now, failed }: { data: Loaded; now: number; failed: boolean }) {
-  const rows = data.accounts.map((account, index) => ({ account, usage: data.usage[index] }));
+function Limits({ data, now, failed, onRetry }: { data: Loaded; now: number; failed: boolean; onRetry: () => Promise<void> }) {
+  const rows = data.accounts.map((account, index) => ({ account, usage: data.usage[index].value, why: data.usage[index].why }));
   const plans = rows.filter(row => !row.account.id.startsWith('api-key-'));
   const keys = rows.filter(row => row.account.id.startsWith('api-key-'));
   const hasLimits = plans.some(row => (row.usage?.windows.length ?? 0) > 0);
@@ -100,7 +104,7 @@ function Limits({ data, now, failed }: { data: Loaded; now: number; failed: bool
     <div className="setw-card usage-card">
       {rows.length === 0 && <p className="usage-empty">No accounts to report yet. <a className="setw-link" href={settingsRoute('models')}>Manage model accounts</a></p>}
       <div className="usage-lim" style={{ '--usage-columns': columns } as CSSProperties}>
-        {plans.map(({ account, usage }) => <Fragment key={account.id}>
+        {plans.map(({ account, usage, why }) => <Fragment key={account.id}>
           <div className="usage-acct">
             <ProviderIcon id={account.id} />
             <div className="usage-cut"><div className="usage-aname usage-cut" title={account.label}>{account.label}</div>
@@ -108,7 +112,7 @@ function Limits({ data, now, failed }: { data: Loaded; now: number; failed: bool
             {account.id.startsWith('claude') && (usage?.windows.length ?? 0) > 0 && <Button variant="outline" size="sm" type="button"
               title="Open Claude’s usage page in the browser" onClick={() => void window.bridge.openInAppBrowser(CLAUDE_USAGE)}>Check resets</Button>}
           </div>
-          {usage === null ? <p className="usage-note">Couldn’t read this account. Try again.</p>
+          {usage === null ? <Failure line title="Couldn’t read this account" why={why} onRetry={onRetry} />
             : usage.windows.length === 0 ? <p className="usage-note">{usage.message ?? 'This account shows no limits.'}</p>
             : usage.windows.map(window => <LimitChart key={window.id} window={window} now={now} stale={stale(usage)} />)}
         </Fragment>)}
@@ -116,12 +120,12 @@ function Limits({ data, now, failed }: { data: Loaded; now: number; failed: bool
       {hasLimits && <div className="usage-key">
         <span><i />Used so far</span><span><i className="is-lead" />At this rate</span><span><i className="is-pace" />Even pace</span><span><i className="is-out" />Out until reset</span>
       </div>}
-      {keys.map(({ account, usage }) => {
+      {keys.map(({ account, usage, why }) => {
         const [provider, alias] = account.label.split(' · ');
         return <div key={account.id} className="usage-krow">
           <ProviderIcon id={provider} />
           <span className="usage-cut usage-grow">{provider}{alias !== undefined && <span className="usage-muted"> · {alias}</span>}</span>
-          {usage === null ? <span className="usage-muted">Couldn’t read balance</span>
+          {usage === null ? <Failure line title="Couldn’t read its balance" why={why} onRetry={onRetry} />
             : usage.balances.length > 0 ? <span>{usage.balances.map(balance => new Intl.NumberFormat(undefined, { style: 'currency', currency: balance.currency }).format(balance.amount)).join(' · ')}
               <span className="usage-muted"> balance</span></span>
             : <span className="usage-muted usage-cut" title={usage.message ?? undefined}>{usage.message ?? 'No balance to show'}</span>}
@@ -131,11 +135,11 @@ function Limits({ data, now, failed }: { data: Loaded; now: number; failed: bool
   </section>;
 }
 
-function Tokens({ tokens, models, onRetry }: { tokens: TokenUsageDto | null; models: ModelOptionDto[]; onRetry: () => Promise<void> }) {
+function Tokens({ tokens: { value: tokens, why }, models, onRetry }: { tokens: Read<TokenUsageDto>; models: ModelOptionDto[]; onRetry: () => Promise<void> }) {
   if (tokens === null) {
     return <section aria-label="Tokens">
       <div className="setw-section"><span className="setw-section-title">Tokens</span></div>
-      <div className="setw-card usage-card"><Failure title="Couldn’t read token counts" line onRetry={onRetry} /></div>
+      <div className="setw-card usage-card"><Failure title="Couldn’t read token counts" why={why} line onRetry={onRetry} /></div>
     </section>;
   }
   const total = (days: TokenUsageDto['days']) => days.reduce((sum, day) => sum + day.tokens.reduce((a, b) => a + b, 0), 0);

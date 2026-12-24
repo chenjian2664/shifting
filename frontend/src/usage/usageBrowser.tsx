@@ -15,13 +15,14 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import UsagePage from './UsagePage';
 import type { ProviderUsageDto, ProviderUsageWindowDto, TokenUsageDto } from '../types';
-import { assert, settle, element } from '../fixtures/harness';
+import { assert, settle, element, until } from '../fixtures/harness';
 import '../css/tailwind.css';
 import '../css/base.css';
 import '../css/settings-window.css';
 
 let calls = 0;
 const reads = () => calls;
+let silent = true;
 const opened: string[] = [];
 const now = Date.now();
 const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
@@ -46,13 +47,14 @@ export async function run() {
     getUsageAccounts: async () => [{ id: 'codex', label: 'Codex' }, { id: 'claude', label: 'Claude' }, { id: work, label: 'Claude · Work' }, { id: apiKey, label: 'DeepSeek · ds-001' }],
     getProviderUsage: async (accountId: string) => {
       calls++;
+      if (silent && [work, apiKey].includes(accountId)) throw new Error('The account did not answer');
       if (accountId === apiKey) return { ...usage(accountId, null, []), balances: [{ amount: 12.3456, currency: 'USD' }] };
       if (accountId === work) return usage(accountId, null, [], 'This account does not expose usage limits.');
       return accountId === 'codex'
         ? usage(accountId, 'pro', [limit('five_hour', '5-hour', 22, 2, 3), limit('weekly', 'Weekly', 15, 50, 118)])
         : usage(accountId, 'max', [limit('five_hour', '5-hour', 34, 2.6, 2.4), limit('seven_day', 'Weekly · all models', 89, 122, 46), limit('opus', 'Weekly · Opus', 60, 122, 46)]);
     },
-    getTokenUsage: async () => tokens,
+    getTokenUsage: async () => { if (silent) throw new Error('The database is busy'); return tokens; },
     getDailyLearning: async () => ({ cap: 1_000_000, usedToday: 420_000 }),
     getModelSettings: async () => ({ agents: [], apiKeys: [], keyProviders: [],
       providers: [{ models: [{ id: 'opus-id', name: 'Opus 5.5' }, { id: 'codex-id', name: 'GPT-5.6-Codex' }, { id: 'sonnet-id', name: 'Sonnet 5.5' }] }] }),
@@ -67,9 +69,16 @@ export async function run() {
   await settle();
   await settle();
   const page = element<HTMLElement>('.usage-page', document, 'Usage page did not render');
+  const failures = () => [...page.querySelectorAll('[role="alert"]')].map(each => each.textContent).join('|');
+  assert(failures() === 'Couldn’t read this accountThe account did not answerTry again|Couldn’t read its balanceThe account did not answerTry again|Couldn’t read token countsThe database is busyTry again',
+    `Each part that could not be read says why: ${failures()}`);
+  checkLayout();
+  assert(reads() === 4, 'Every account must be read once when the page opens');
+  silent = false;
+  element<HTMLButtonElement>('[role="alert"] button', page).click();
+  await until(() => failures() === '', 'One more try reads them all');
   const text = page.textContent ?? '';
   assert(element<HTMLElement>('h1', page, 'The page needs its heading').textContent === 'Usage', 'The page is called Usage');
-  assert(reads() === 4, 'Every account must be read once when the page opens');
   assert(page.querySelectorAll('.usage-bu').length === 5, 'Each limit needs its own chart');
   assert(page.querySelectorAll('.usage-bu-used').length === 5, 'Each chart must draw the use so far');
   assert(text.includes('Out in 15h'), 'A limit over its pace must say when it runs out');
