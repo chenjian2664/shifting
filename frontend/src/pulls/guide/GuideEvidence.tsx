@@ -90,13 +90,13 @@ function EvidenceRange({ source, head, selectedLine, draftKey, onAsk, onGuideDra
   };
   const select = (line: number, extend: boolean) => {
     if (!reviewing) return onAsk?.(source.id, line);
-    change({ ...draft, selection: nextLineSelection(selection, side, line, multiLine && extend, line - startLine) });
+    change({ ...draft, selection: nextLineSelection(selection, side, line, multiLine && extend) });
   };
   const startDraft = () => {
     if (!side) return;
     if (!draft.body || !draft.selection) {
       const line = selectedLine !== undefined && Number.isSafeInteger(selectedLine) && selectedLine >= startLine && selectedLine <= endLine
-        ? nextLineSelection(null, side, selectedLine, false, selectedLine - startLine) : null;
+        ? nextLineSelection(null, side, selectedLine, false) : null;
       change({ ...draft, selection: line });
     }
     setEditing(true);

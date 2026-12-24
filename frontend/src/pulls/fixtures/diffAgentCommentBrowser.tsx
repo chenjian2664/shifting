@@ -200,6 +200,28 @@ async function unchangedContent(): Promise<void> {
   }
 }
 
+/** The box belongs to the lines it is about, however many rows come in above them. */
+async function boxUnderItsLines(): Promise<void> {
+  const { host, root, dispose } = createFixtureRoot();
+  const newContent = 'context\ntwo\nthree\nfour\nnew fifth\nsixth';
+  flushSync(() => root.render(<DiffViewer files={[{ ...file, patch: '@@ -1,1 +1,1 @@\n context\n@@ -5,2 +5,2 @@\n-old fifth\n+new fifth\n sixth' }]}
+    onAskAgent={async () => {}} loadFileContent={async () => ({ oldContent: newContent.replace('new fifth', 'old fifth'), newContent })} />));
+  const placed = () => {
+    const chosen = [...host.querySelectorAll('tr.is-selected')].map(row => row.getAttribute('data-diff-row'));
+    return `${chosen.join()} > ${host.querySelector('tr.is-review-composer')?.previousElementSibling?.getAttribute('data-diff-row')}`;
+  };
+  try {
+    await selectLine(host, 'new', 5);
+    await selectLine(host, 'new', 6, true);
+    const before = placed();
+    assert(before === `${file.filename}:RIGHT:5,${file.filename}:RIGHT:6 > ${file.filename}:RIGHT:6`, `The box must open under the chosen lines: ${before}`);
+    textButton('↕ 3 unmodified lines', host).click();
+    await settle();
+    assert(host.querySelector(`[data-diff-row="${file.filename}:RIGHT:4"]`) !== null && placed() === before, `Unfolding the lines above must leave it there: ${placed()}`);
+  }
+  finally { dispose(); }
+}
+
 async function incrementalContext(): Promise<void> {
   const { host, root, dispose } = createFixtureRoot();
   const content = Array.from({ length: 1500 }, (_, index) => `line ${index + 1}`).join('\n');
@@ -449,6 +471,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const cases: Array<[string, () => Promise<void>]> = [
     ...(['missing', 'own PR', 'reviewable PR'] as const).map(mode => [`Shared diff with ${mode} review`, () => privateComment(mode)] as [string, () => Promise<void>]),
     ['Unchanged context preserves full and selected revision pairs', unchangedContent],
+    ['A comment box stays under its lines when others unfold above them', boxUnderItsLines],
     ['Unchanged context expands at most 30 lines per click', incrementalContext],
     ['Unchanged context reveals a renamed file\'s trailing lines', renamedTrailingContext],
     ['An opened gap does not repeat the declaration above', scopeAfterOpenedGap],

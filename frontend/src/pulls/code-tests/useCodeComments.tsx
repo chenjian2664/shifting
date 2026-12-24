@@ -151,13 +151,13 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
     ? (gesture: CommentGesture) => {
       if (gesture.type === 'finish') dispatchRange({ type: 'finish' });
       else if (gesture.type === 'cancel') dispatchRange({ type: 'clear' });
-      else if (gesture.type === 'drag') dispatchRange({ type: 'drag', oldLine: null, newLine: gesture.line, row: gesture.line });
+      else if (gesture.type === 'drag') dispatchRange({ type: 'drag', oldLine: null, newLine: gesture.line });
       else if (!posting && !sending) {
         setError(null);
         setRangePath(path);
         // A range only extends within the file it was started in.
         dispatchRange({ type: 'start', side: 'RIGHT', line: gesture.line, extend: gesture.extend && rangePath === path,
-          oldLine: null, newLine: gesture.line, row: gesture.line });
+          oldLine: null, newLine: gesture.line });
       }
     }
     : undefined;

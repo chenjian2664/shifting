@@ -1062,12 +1062,12 @@ function DiffFileCard({
   const hunks = useMemo(() => drawn ? parseUnifiedDiff(file.patch) : [], [file.patch, drawn]);
   // The press can collapse the composer above it, moving rows under a still pointer; only real movement drags.
   const pressPoint = useRef<{ x: number; y: number } | null>(null);
-  const dragOverRow = (oldLine: number | null, newLine: number | null, row: number) => (event: ReactMouseEvent) => {
+  const dragOverRow = (oldLine: number | null, newLine: number | null) => (event: ReactMouseEvent) => {
     if (!multiLine) return;
     const press = pressPoint.current;
     if (press !== null && Math.hypot(event.clientX - press.x, event.clientY - press.y) <= 3) return;
     pressPoint.current = null;
-    dispatchRange({ type: 'drag', oldLine, newLine, row });
+    dispatchRange({ type: 'drag', oldLine, newLine });
   };
   const [reviewBody, setReviewBody] = useState('');
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -1239,10 +1239,10 @@ function DiffFileCard({
     setExpansions(previous => new Map(previous).set(key, (previous.get(key) ?? 0) + 1));
   };
 
-  const selectLine = (side: ReviewSide, line: number, extend: boolean, row: number) => {
+  const selectLine = (side: ReviewSide, line: number, extend: boolean) => {
     if (submitting) return;
     setReviewError(null);
-    dispatchRange({ type: 'select', side, line, extend: extend && multiLine, row });
+    dispatchRange({ type: 'select', side, line, extend: extend && multiLine });
   };
 
   const startLineSelection = (
@@ -1251,12 +1251,11 @@ function DiffFileCard({
     press: Pick<MouseEvent, 'shiftKey' | 'clientX' | 'clientY'>,
     oldLine: number | null,
     newLine: number | null,
-    row: number,
   ) => {
     if (submitting) return;
     setReviewError(null);
     pressPoint.current = { x: press.clientX, y: press.clientY };
-    dispatchRange({ type: 'start', side, line, extend: press.shiftKey && multiLine, oldLine, newLine, row });
+    dispatchRange({ type: 'start', side, line, extend: press.shiftKey && multiLine, oldLine, newLine });
   };
 
   const comment = (words = reviewBody) => selection === null ? null : inlineReviewComment(file.filename, words, selection, headSha ?? null);
@@ -1325,14 +1324,16 @@ function DiffFileCard({
     }
   };
 
-  let renderedRow = 0;
+  // The rows from the first chosen line to the last are chosen, also those of the other side between them.
+  let choosing = false;
   const codeRow = (displayRow: DisplayRow) => {
-    const row = renderedRow++;
     const oldLine = displayRow.oldLine;
     const newLine = displayRow.newLine;
     const target = reviewTarget(oldLine, newLine);
-    const rowSelected = selection !== null && row >= selection.rowStart && row <= selection.rowEnd;
-    const composerAfter = selection?.rowEnd === row;
+    const chosenLine = selection === null ? null : selection.side === 'LEFT' ? oldLine : newLine;
+    const composerAfter = chosenLine !== null && chosenLine === selection?.end;
+    const rowSelected = choosing ||= chosenLine !== null && chosenLine === selection?.start;
+    if (composerAfter) choosing = false;
     const rowComments = commentsAt(oldLine, newLine);
     rowComments.forEach(comment => placedPending.add(comment.draftItemId));
     const rowSide: ReviewSide | null = newLine !== null ? 'RIGHT' : oldLine !== null ? 'LEFT' : null;
@@ -1358,12 +1359,12 @@ function DiffFileCard({
       onMouseDown: (event: ReactMouseEvent) => {
         if (event.button !== 0) return;
         event.preventDefault();
-        startLineSelection(side, line, event, oldLine, newLine, row);
+        startLineSelection(side, line, event, oldLine, newLine);
       },
       onKeyDown: (event: ReactKeyboardEvent) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        selectLine(side, line, event.shiftKey, row);
+        selectLine(side, line, event.shiftKey);
       },
     });
     /** One gutter cell. */
@@ -1388,8 +1389,8 @@ function DiffFileCard({
           className={`is-${displayRow.kind}${rowSelected ? ' is-selected' : ''}${inNavigatedRange ? ' is-review-target' : ''}${commented ? ' is-commented' : ''}`}
           data-diff-row={rowSide === null || rowLine === null ? undefined : `${file.filename}:${rowSide}:${rowLine}`}
           // Moves count too: an enter dropped inside the 3px press slop fires only once, so the row would otherwise stay unselected.
-          onMouseEnter={selectingRange ? dragOverRow(oldLine, newLine, row) : undefined}
-          onMouseMove={selectingRange ? dragOverRow(oldLine, newLine, row) : undefined}>
+          onMouseEnter={selectingRange ? dragOverRow(oldLine, newLine) : undefined}
+          onMouseMove={selectingRange ? dragOverRow(oldLine, newLine) : undefined}>
           {lineCell('LEFT', oldLine)}
           {lineCell('RIGHT', newLine)}
           <td className="is-source">
@@ -1399,7 +1400,7 @@ function DiffFileCard({
                 aria-label={`Add a comment on ${target.side === 'RIGHT' ? 'new' : 'old'} line ${target.line}`}
                 {...lineSelection(target.side, target.line)}
                 onClick={event => {
-                  if (event.detail === 0) selectLine(target.side, target.line, event.shiftKey, row);
+                  if (event.detail === 0) selectLine(target.side, target.line, event.shiftKey);
                 }}>+</button>
             )}
             <span>{displayRow.kind === 'add' ? '+' : displayRow.kind === 'del' ? '−' : ' '}</span><SourceCode text={displayRow.content} language={language} />

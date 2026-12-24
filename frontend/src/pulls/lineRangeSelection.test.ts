@@ -27,99 +27,97 @@ import {
 
 const run = (actions: RangeSelectionAction[], state: RangeSelection = NO_RANGE_SELECTION) =>
   actions.reduce(rangeSelectionReducer, state);
-const right = (line: number): RangeSelectionAction => ({ type: 'drag', oldLine: null, newLine: line, row: line });
+const right = (line: number): RangeSelectionAction => ({ type: 'drag', oldLine: null, newLine: line });
 
 describe('line range selection', () => {
   it('selects a consecutive range on one side of the diff', () => {
-    const first = nextLineSelection(null, 'LEFT', 48, false, 2);
+    const first = nextLineSelection(null, 'LEFT', 48, false);
 
-    expect(nextLineSelection(first, 'LEFT', 59, true, 4)).toEqual({ side: 'LEFT', start: 48, end: 59, rowStart: 2, rowEnd: 4 });
-    expect(nextLineSelection(first, 'RIGHT', 60, true, 5)).toEqual({ side: 'RIGHT', start: 60, end: 60, rowStart: 5, rowEnd: 5 });
+    expect(nextLineSelection(first, 'LEFT', 59, true)).toEqual({ side: 'LEFT', start: 48, end: 59 });
+    expect(nextLineSelection(first, 'RIGHT', 60, true)).toEqual({ side: 'RIGHT', start: 60, end: 60 });
   });
 
   it('keeps extending a drag from anywhere on each diff row', () => {
-    const anchor = { side: 'LEFT' as const, line: 48, oldLine: 48, newLine: 48, row: 2 };
+    const anchor = { side: 'LEFT' as const, line: 48, oldLine: 48, newLine: 48 };
 
-    expect(draggedLineSelection(anchor, 59, null, 4)).toEqual({ side: 'LEFT', start: 48, end: 59, rowStart: 2, rowEnd: 4 });
-    expect(draggedLineSelection({ ...anchor, newLine: null }, null, 60, 5)).toBeNull();
+    expect(draggedLineSelection(anchor, 59, null)).toEqual({ side: 'LEFT', start: 48, end: 59 });
+    expect(draggedLineSelection({ ...anchor, newLine: null }, null, 60)).toBeNull();
   });
 
   it('continues a downward drag from context into added lines', () => {
-    const anchor = { side: 'LEFT' as const, line: 303, oldLine: 303, newLine: 303, row: 6 };
+    const anchor = { side: 'LEFT' as const, line: 303, oldLine: 303, newLine: 303 };
 
-    expect(draggedLineSelection(anchor, null, 316, 9)).toEqual({ side: 'RIGHT', start: 303, end: 316, rowStart: 6, rowEnd: 9 });
-    expect(draggedLineSelection({ ...anchor, oldLine: 303, newLine: null }, null, 316, 9)).toBeNull();
+    expect(draggedLineSelection(anchor, null, 316)).toEqual({ side: 'RIGHT', start: 303, end: 316 });
+    expect(draggedLineSelection({ ...anchor, oldLine: 303, newLine: null }, null, 316)).toBeNull();
   });
 
-  it('keeps every visible row between same-side drag endpoints selected', () => {
-    const anchor = { side: 'RIGHT' as const, line: 144, oldLine: null as number | null, newLine: 144, row: 0 };
+  it('drags on one side past the other side’s rows', () => {
+    const anchor = { side: 'RIGHT' as const, line: 144, oldLine: null as number | null, newLine: 144 };
 
-    expect(draggedLineSelection(anchor, 144, null, 3)).toBeNull();
-    expect(draggedLineSelection(anchor, null, 147, 4)).toEqual({
-      side: 'RIGHT', start: 144, end: 147, rowStart: 0, rowEnd: 4,
-    });
+    expect(draggedLineSelection(anchor, 144, null)).toBeNull();
+    expect(draggedLineSelection(anchor, null, 147)).toEqual({ side: 'RIGHT', start: 144, end: 147 });
   });
 
   it('keeps a dragged selection and ends the drag on finish', () => {
     const dragging = run([
-      { type: 'start', side: 'RIGHT', line: 3, extend: false, oldLine: 3, newLine: 3, row: 1 },
-      { type: 'drag', oldLine: 4, newLine: 5, row: 4 },
+      { type: 'start', side: 'RIGHT', line: 3, extend: false, oldLine: 3, newLine: 3 },
+      { type: 'drag', oldLine: 4, newLine: 5 },
     ]);
     expect(dragging).toEqual({
-      selection: { side: 'RIGHT', start: 3, end: 5, rowStart: 1, rowEnd: 4 },
-      anchor: { side: 'RIGHT', line: 3, oldLine: 3, newLine: 3, row: 1 },
+      selection: { side: 'RIGHT', start: 3, end: 5 },
+      anchor: { side: 'RIGHT', line: 3, oldLine: 3, newLine: 3 },
     });
 
     expect(rangeSelectionReducer(dragging, { type: 'finish' })).toEqual({ selection: dragging.selection, anchor: null });
   });
 
   it('returns the same state when a drag changes nothing', () => {
-    const idle = run([{ type: 'select', side: 'RIGHT', line: 3, extend: false, row: 3 }]);
+    const idle = run([{ type: 'select', side: 'RIGHT', line: 3, extend: false }]);
     expect(rangeSelectionReducer(idle, right(5))).toBe(idle);
     expect(rangeSelectionReducer(idle, { type: 'finish' })).toBe(idle);
 
-    const dragging = run([{ type: 'start', side: 'RIGHT', line: 3, extend: false, oldLine: null, newLine: 3, row: 3 }, right(5)]);
+    const dragging = run([{ type: 'start', side: 'RIGHT', line: 3, extend: false, oldLine: null, newLine: 3 }, right(5)]);
     expect(rangeSelectionReducer(dragging, right(5))).toBe(dragging);
-    expect(rangeSelectionReducer(dragging, { type: 'drag', oldLine: 4, newLine: null, row: 4 })).toBe(dragging);
+    expect(rangeSelectionReducer(dragging, { type: 'drag', oldLine: 4, newLine: null })).toBe(dragging);
   });
 
   it('moves the anchor to the new side when a drag leaves context for added lines', () => {
     const migrated = run([
-      { type: 'start', side: 'LEFT', line: 303, extend: false, oldLine: 303, newLine: 303, row: 6 },
-      { type: 'drag', oldLine: null, newLine: 316, row: 9 },
+      { type: 'start', side: 'LEFT', line: 303, extend: false, oldLine: 303, newLine: 303 },
+      { type: 'drag', oldLine: null, newLine: 316 },
     ]);
-    expect(migrated.selection).toEqual({ side: 'RIGHT', start: 303, end: 316, rowStart: 6, rowEnd: 9 });
-    expect(migrated.anchor).toEqual({ side: 'RIGHT', line: 303, oldLine: 303, newLine: 303, row: 6 });
+    expect(migrated.selection).toEqual({ side: 'RIGHT', start: 303, end: 316 });
+    expect(migrated.anchor).toEqual({ side: 'RIGHT', line: 303, oldLine: 303, newLine: 303 });
 
-    expect(rangeSelectionReducer(migrated, { type: 'drag', oldLine: null, newLine: 318, row: 11 }).selection)
-      .toEqual({ side: 'RIGHT', start: 303, end: 318, rowStart: 6, rowEnd: 11 });
+    expect(rangeSelectionReducer(migrated, { type: 'drag', oldLine: null, newLine: 318 }).selection)
+      .toEqual({ side: 'RIGHT', start: 303, end: 318 });
   });
 
   it('extends a keyboard selection to the union without starting a drag', () => {
     const state = run([
-      { type: 'select', side: 'LEFT', line: 10, extend: false, row: 1 },
-      { type: 'select', side: 'LEFT', line: 14, extend: true, row: 5 },
-      { type: 'select', side: 'LEFT', line: 12, extend: true, row: 3 },
+      { type: 'select', side: 'LEFT', line: 10, extend: false },
+      { type: 'select', side: 'LEFT', line: 14, extend: true },
+      { type: 'select', side: 'LEFT', line: 12, extend: true },
     ]);
 
-    expect(state).toEqual({ selection: { side: 'LEFT', start: 10, end: 14, rowStart: 1, rowEnd: 5 }, anchor: null });
+    expect(state).toEqual({ selection: { side: 'LEFT', start: 10, end: 14 }, anchor: null });
   });
 
   it('clears the selection and any drag', () => {
-    const dragging = run([{ type: 'start', side: 'RIGHT', line: 3, extend: false, oldLine: null, newLine: 3, row: 3 }]);
+    const dragging = run([{ type: 'start', side: 'RIGHT', line: 3, extend: false, oldLine: null, newLine: 3 }]);
 
     expect(rangeSelectionReducer(dragging, { type: 'clear' })).toBe(NO_RANGE_SELECTION);
   });
 
   it('selects upward when a drag starts below its end', () => {
-    const state = run([{ type: 'start', side: 'RIGHT', line: 20, extend: false, oldLine: null, newLine: 20, row: 20 }, right(12)]);
+    const state = run([{ type: 'start', side: 'RIGHT', line: 20, extend: false, oldLine: null, newLine: 20 }, right(12)]);
 
-    expect(state.selection).toEqual({ side: 'RIGHT', start: 12, end: 20, rowStart: 12, rowEnd: 20 });
+    expect(state.selection).toEqual({ side: 'RIGHT', start: 12, end: 20 });
   });
 
   it('drags a Shift-press from the far end of the existing range', () => {
-    const existing = run([{ type: 'select', side: 'RIGHT', line: 10, extend: false, row: 10 }, { type: 'select', side: 'RIGHT', line: 14, extend: true, row: 14 }]);
-    const shift = (line: number): RangeSelectionAction => ({ type: 'start', side: 'RIGHT', line, extend: true, oldLine: null, newLine: line, row: line });
+    const existing = run([{ type: 'select', side: 'RIGHT', line: 10, extend: false }, { type: 'select', side: 'RIGHT', line: 14, extend: true }]);
+    const shift = (line: number): RangeSelectionAction => ({ type: 'start', side: 'RIGHT', line, extend: true, oldLine: null, newLine: line });
 
     const below = rangeSelectionReducer(existing, shift(20));
     expect(below.selection).toMatchObject({ start: 10, end: 20 });
@@ -128,12 +126,12 @@ describe('line range selection', () => {
 
     const above = rangeSelectionReducer(existing, shift(5));
     expect(above.selection).toMatchObject({ start: 5, end: 14 });
-    expect(rangeSelectionReducer(above, right(8)).selection).toMatchObject({ start: 8, end: 14, rowStart: 8, rowEnd: 14 });
+    expect(rangeSelectionReducer(above, right(8)).selection).toMatchObject({ start: 8, end: 14 });
 
     expect(run([shift(13), right(12)], existing).selection).toMatchObject({ start: 10, end: 12 });
 
-    const otherSide = run([{ type: 'start', side: 'LEFT', line: 20, extend: true, oldLine: 20, newLine: null, row: 20 }, { type: 'drag', oldLine: 22, newLine: null, row: 22 }], existing);
-    expect(otherSide.selection).toEqual({ side: 'LEFT', start: 20, end: 22, rowStart: 20, rowEnd: 22 });
+    const otherSide = run([{ type: 'start', side: 'LEFT', line: 20, extend: true, oldLine: 20, newLine: null }, { type: 'drag', oldLine: 22, newLine: null }], existing);
+    expect(otherSide.selection).toEqual({ side: 'LEFT', start: 20, end: 22 });
   });
 
   it('names one line, a range and the old side', () => {
