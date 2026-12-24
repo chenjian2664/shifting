@@ -184,6 +184,10 @@ class CompanionTaskCommands
         catch (AgentConflictException | QueuedInputNotFoundException | AgentUnavailableException stale) {
             throw new CompanionRefused("That message already ran, or the turn ended");
         }
+        // What stands beside its words may not go into this turn; it still waits in line.
+        catch (IllegalArgumentException kept) {
+            throw CompanionRefused.of(kept, "That message cannot go into the running turn");
+        }
         return done("Sent into the running turn", "turn", now.turnId(), Optional.of(now.workspaceId()));
     }
 

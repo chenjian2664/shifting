@@ -126,7 +126,10 @@ public class InteractiveAgentTaskStarter
         requireUserMessageFits(start.taskId(), message, ImmutableList.of());
         sources.check(start.workspaceId(), start.message());
         issueDevelopment.requireAttachedSources(start.taskId(), start.issueSource(), start.jiraSource());
-        start.workItemId().ifPresent(id -> workItems.requireAttemptable(start.workspaceId(), id));
+        start.workItemId().ifPresent(id -> {
+            workItems.requireAttemptable(start.workspaceId(), id);
+            sources.checkWork(start.workspaceId(), id);
+        });
         return start.issueSource()
                 .map(source -> issueDevelopment.start(start.workspaceId(), start.taskId(), source, message,
                         accepted -> create(start, Optional.of(accepted), Optional.empty(), admission), admission.isPresent()))

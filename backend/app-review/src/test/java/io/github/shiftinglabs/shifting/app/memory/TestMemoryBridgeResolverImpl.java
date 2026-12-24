@@ -244,6 +244,7 @@ class TestMemoryBridgeResolverImpl
                 + "\"text\":\"Keep refactors and behavior changes in separate commits.\",\"quote\":\"Keep refactors in their own commits.\"}");
         assertThat(updated.path("activityLine").asText()).isEqualTo("Updated " + ruleId + " · Refactors and behavior changes");
         assertThat(store.find(ruleId).orElseThrow().previous()).map(Memory.Previous::title).contains("Refactor commits");
+        assertThat(store.find(ruleId).orElseThrow().origin().taskId()).contains(task.id().toString());
         assertThat(store.find(ruleId).orElseThrow().previous()).map(Memory.Previous::text).contains("Keep refactors in their own commits.");
         assertThatThrownBy(() -> bridge.call().apply("{\"action\":\"REMEMBER\",\"id\":\"" + ruleId + "\",\"kind\":\"RECIPE\",\"title\":\"x\",\"text\":\"x\","
                 + "\"command\":\"./mvnw -pl core test\"}")).hasMessage("Memory " + ruleId + " is a RULE; remember a RECIPE as a new memory");

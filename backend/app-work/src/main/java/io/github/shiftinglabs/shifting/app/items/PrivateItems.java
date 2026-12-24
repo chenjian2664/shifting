@@ -16,7 +16,6 @@ package io.github.shiftinglabs.shifting.app.items;
 import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
@@ -238,7 +237,7 @@ public class PrivateItems
     @Override
     public boolean open(String workspaceId, Memory memory)
     {
-        return memory.origin().user() || memory.origin().taskId().flatMap(id -> tasks.find(TaskId.valueOf(id))).flatMap(writer -> held.refusal(workspaceId, writer)).isEmpty();
+        return memory.origin().user() || held.refusal(workspaceId, memory).isEmpty();
     }
 
     /** Whether an issue, named as owner/repo#12, is not for everyone to read: its repository is not public, or its host shows it to members only. */
@@ -315,12 +314,13 @@ public class PrivateItems
     /**
      * Keeps something private out of a running turn that started without anything private.
      *
-     * @throws AgentConflictException when the words bring it along
+     * @throws IllegalArgumentException when the words bring it along
      */
     public void checkSteer(AgentTask task, SentWords words)
     {
         if (!closed(task) && (attached(task, words) || picksPrivate(task, words.words()))) {
-            throw new AgentConflictException("This is private and the repository is public. Send it with Run next, so that it starts a turn that cannot publish by itself.");
+            // It would let the private thing into a turn that can publish by itself. The phone takes 100 characters.
+            throw new IllegalArgumentException("This is private and the repository is public. Let it run next instead.");
         }
     }
 

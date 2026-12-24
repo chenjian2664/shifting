@@ -35,17 +35,18 @@ import static java.util.Objects.requireNonNull;
  */
 record AttachedPage(String title, String address, Optional<String> text, Optional<String> file, List<Link> links, int linkCount)
 {
+    // Only a line feed ends a line here (?d), as in the app: a title can hold what Java takes for the end of one.
     // A title holds no closing quote, so the last one in the line ends it, whatever the page is called.
-    private static final Pattern ADDRESS = Pattern.compile("(?m)^(?:Text|Picture) of “.*” from (\\S+?)[,.:]?(?=\\s|$)");
+    private static final Pattern ADDRESS = Pattern.compile("(?dm)^(?:Text|Picture) of “.*” from (\\S+?)[,.:]?(?=\\s|$)");
     // The page stands in the first line of the fence, where nothing of its text can be.
-    private static final Pattern MARKED = Pattern.compile("(?m)^Added here: “What I marked on the page”.*\\n`{3,}\\nFrom (\\S+)$");
+    private static final Pattern MARKED = Pattern.compile("(?dm)^Added here: “What I marked on the page”.*\\n`{3,}\\nFrom (\\S+)$");
     private static final Pattern START = Pattern.compile("(?:\\A|\\n\\n)(?=(?:Picture of|Text of|File|Pull request) “|Added here: “)");
-    private static final Pattern TEXT = Pattern.compile("Text of “(.*?)” from (\\S+?)(?::|\\. Written by the page.*)\\n(`{3,})\\n");
-    private static final Pattern SAVED = Pattern.compile("Text of “(.*?)” from (\\S+), saved as (\\S+) \\([^()\\n]+\\)\\. .*");
-    private static final Pattern NOTE = Pattern.compile("Added here: “(.*?)”\\. .*\\n(`{3,})\\n");
-    private static final Pattern OTHER = Pattern.compile("(?:Picture of|File|Pull request) “.*”.*");
-    private static final Pattern LINKS = Pattern.compile("(\\d{1,9}) links? on (.*)");
-    private static final Pattern LINK = Pattern.compile("(?m)^- (?:(.*) · )?(https?://\\S+)$");
+    private static final Pattern TEXT = Pattern.compile("(?d)Text of “(.*?)” from (\\S+?)(?::|\\. Written by the page.*)\\n(`{3,})\\n");
+    private static final Pattern SAVED = Pattern.compile("(?d)Text of “(.*?)” from (\\S+), saved as (\\S+) \\([^()\\n]+\\)\\. .*");
+    private static final Pattern NOTE = Pattern.compile("(?d)Added here: “(.*?)”\\. .*\\n(`{3,})\\n");
+    private static final Pattern OTHER = Pattern.compile("(?d)(?:Picture of|File|Pull request) “.*”.*");
+    private static final Pattern LINKS = Pattern.compile("(?d)(\\d{1,9}) links? on (.*)");
+    private static final Pattern LINK = Pattern.compile("(?dm)^- (?:(.*) · )?(https?://\\S+)$");
 
     /**
      * @param words what the page calls it; blank when that is only a picture

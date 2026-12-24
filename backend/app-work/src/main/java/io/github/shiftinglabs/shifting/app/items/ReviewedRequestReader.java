@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -228,7 +229,8 @@ class ReviewedRequestReader
         String workspaceId = task.workspaceId().orElseThrow();
         Optional<String> split = splits.splitRequest(task);
         Optional<SentWords> first = split.isPresent() ? Optional.empty() : first(task.id());
-        if (first.flatMap(SentWords::typed).isEmpty() && held.refusal(workspaceId, task).isPresent()) {
+        boolean closed = held.refusal(workspaceId, task).isPresent();
+        if (first.flatMap(SentWords::typed).isEmpty() && closed) {
             return ImmutableList.of();
         }
         if (split.isPresent()) {
@@ -241,7 +243,9 @@ class ReviewedRequestReader
         ImmutableList.Builder<Part> parts = ImmutableList.builder();
         if (!message.words().isBlank()) {
             parts.add(new Part(message.typed().isPresent() ? "The user's words that started the work" + on
-                    : "The message that started the work" + on + ", which does not say what in it the user typed", message.words()));
+                    : "The message that started the work" + on + ", which does not say what in it the user typed",
+                    // A pick from the composer's list carries the title.
+                    closed ? UserWords.withoutTitles(message.words()) : message.words()));
         }
         // Nothing else that stands beside the user's words is told, such as what Ask answered.
         LINE.matcher(message.beside()).results().filter(line -> line.group("fence") == null || line.group("end") != null).forEach(line -> {

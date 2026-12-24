@@ -31,10 +31,13 @@ import io.github.shiftinglabs.shifting.app.backport.BackportChainService;
 import io.github.shiftinglabs.shifting.app.backport.BackportChainService.BackportDiscovery;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships.BackportWorkspace;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.support.JsonContracts;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
@@ -42,8 +45,10 @@ import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static java.util.Objects.requireNonNull;
 
 @Component
@@ -57,9 +62,11 @@ public class RelatedWorkspaceBridgeResolverImpl
     private final ObjectProvider<BackportChainService> chains;
     private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectMapper mapper;
+    private final WorkLinkStore links;
+    private final Clock clock;
 
     public RelatedWorkspaceBridgeResolverImpl(ObjectProvider<RelatedWorkspaceWork> services, AgentTaskStore tasks, AgentTurnStore turns, ObjectMapper mapper,
-            ObjectProvider<BackportChainService> chains, ObjectProvider<PrivateItems> privateItems)
+            ObjectProvider<BackportChainService> chains, ObjectProvider<PrivateItems> privateItems, WorkLinkStore links, Clock clock)
     {
         this.services = requireNonNull(services, "services is null");
         this.chains = requireNonNull(chains, "chains is null");
@@ -67,6 +74,8 @@ public class RelatedWorkspaceBridgeResolverImpl
         this.turns = requireNonNull(turns, "turns is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
+        this.links = requireNonNull(links, "links is null");
+        this.clock = requireNonNull(clock, "clock is null");
     }
 
     @Override
@@ -89,7 +98,7 @@ public class RelatedWorkspaceBridgeResolverImpl
                 case Read read -> {
                     RelatedWorkspaceWork.View view = services.getObject().read(taskId, turnId, read.operationKey());
                     refusal(task, view).ifPresent(RelatedWorkspaceBridgeResolverImpl::refuse);
-                    yield view;
+                    yield read(task, view);
                 }
                 case DiscoverBackport ignored -> discover(task, turnId);
                 case ReadChain read -> chains.getObject().read(taskId, turnId, read.chainId());
@@ -121,7 +130,15 @@ public class RelatedWorkspaceBridgeResolverImpl
     private Object told(AgentTask task, RelatedWorkspaceWork.View view)
     {
         return refusal(task, view).<Object>map(reason -> mapper.createObjectNode().put("linkId", view.linkId()).put("targetTaskId", view.targetTaskId())
-                .put("targetWorkspaceId", view.targetWorkspaceId()).put("state", view.state()).put("leftOut", reason)).orElse(view);
+                .put("targetWorkspaceId", view.targetWorkspaceId()).put("state", view.state()).put("leftOut", reason)).orElseGet(() -> read(task, view));
+    }
+
+    /** The other task's answer counts as read, so what this one writes from now on goes no further than that may. */
+    private RelatedWorkspaceWork.View read(AgentTask task, RelatedWorkspaceWork.View view)
+    {
+        view.result().ifPresent(_ -> links.save(new WorkLink(WorkLink.task(task.id().toString()), READ, WorkLink.task(view.targetTaskId()), task.workspaceId().orElseThrow(),
+                clock.instant(), clip(WorkLink.taskTitle(view.targetTitle()), 200), Optional.empty())));
+        return view;
     }
 
     /** A private project is in the answer only once the user named it, or asked for a backport to it with {@code @backport}. */

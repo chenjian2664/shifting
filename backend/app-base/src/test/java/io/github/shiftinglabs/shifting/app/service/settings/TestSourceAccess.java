@@ -50,6 +50,8 @@ class TestSourceAccess
         assertThat(access.refusal("ws3", "cloud")).contains("demo.atlassian.net is not allowed in this repository");
         assertThat(access.refusal("ws3", "other")).isEmpty();
         assertThat(access.openSites("ws3")).rejects("cloud").accepts("other");
+        assertThat(access.limited("ws3")).isTrue();
+        assertThat(access.limited("ws1")).isFalse();
         // A page on the site itself follows it, whatever a web line says.
         access.save(new SourceLimit(WEB, "atlassian.net", "atlassian.net", true, ImmutableList.of()));
         assertThat(access.pageRefusal("ws3", "https://demo.atlassian.net/browse/DEMO-7")).isPresent();
@@ -61,6 +63,17 @@ class TestSourceAccess
         assertThat(access.refusal("ws1", "cloud")).isPresent();
         access.remove(JIRA, "cloud");
         assertThat(access.refusal("ws1", "cloud")).isEmpty();
+    }
+
+    @Test
+    void whatIsOnAJiraSiteStaysPrivateWhicheverRepositoriesMayUseIt()
+    {
+        access.save(new SourceLimit(JIRA, "cloud", "demo.atlassian.net", true, ImmutableList.of()));
+        access.save(new SourceLimit(WEB, "atlassian.net", "atlassian.net", true, ImmutableList.of()));
+
+        assertThat(access.openToAll("https://demo.atlassian.net/wiki/spaces/DOC/pages/12")).isFalse();
+        assertThat(access.openToAll("https://demo.atlassian.net/browse/DEMO-7")).isFalse();
+        assertThat(access.openToAll("https://support.atlassian.net/a")).isTrue();
     }
 
     @Test
@@ -96,6 +109,10 @@ class TestSourceAccess
         assertThat(access.pageRefusal("ws1", "about:blank")).isPresent();
         assertThat(access.pageRefusal("ws1", "https://demo.example@other.example/")).isEmpty();
         assertThat(SourceAccess.host("https://bücher.example/a")).contains("xn--bcher-kva.example");
+        // The browser calls this one xn--strae-oqa.example, and Java would take it for strasse.example.
+        assertThat(SourceAccess.host("https://stra\u00dfe.example/a")).isEmpty();
+        assertThat(access.pageRefusal("ws1", "https://stra\u00dfe.example/a")).isPresent();
+        assertThat(SourceAccess.host("https://xn--strae-oqa.example/a")).contains("xn--strae-oqa.example");
     }
 
     @Test
@@ -107,6 +124,7 @@ class TestSourceAccess
         assertThat(access.refusal("ws1", "cloud").orElseThrow()).contains("nothing opens");
         assertThat(access.pageRefusal("ws1", "https://wiki.demo.example/a")).isPresent();
         assertThat(access.openSites("ws1")).rejects("cloud");
+        assertThat(access.limited("ws1")).isTrue();
         assertThat(access.openToAll("https://wiki.demo.example/a")).isFalse();
         assertThatThrownBy(() -> access.save(new SourceLimit(JIRA, "cloud", "demo.atlassian.net", true, ImmutableList.of()))).isInstanceOf(IllegalStateException.class);
         assertThat(settings.get("sources.limits").orElseThrow()).startsWith("[{");

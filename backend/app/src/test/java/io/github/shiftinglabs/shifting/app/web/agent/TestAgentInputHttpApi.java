@@ -203,8 +203,8 @@ class TestAgentInputHttpApi
                 "expectedVersion", taskVersion(taskId));
 
         ResponseEntity<JsonNode> steered = post("/agent/turns/" + turnId + "/steer", page, "steered-page");
-        assertThat(steered.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(steered.getBody().required("message").asText()).contains("Send it with Run next");
+        assertThat(steered.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(steered.getBody().required("message").asText()).contains("Let it run next instead");
         assertThat(get("/agent/tasks/" + taskId + "/events?after=0&limit=20").getBody().toString()).doesNotContain("10 MB");
 
         assertThat(post("/agent/tasks/" + taskId + "/queue?workspaceId=" + workspaceId, page, "queued-page").getStatusCode()).isEqualTo(HttpStatus.CREATED);

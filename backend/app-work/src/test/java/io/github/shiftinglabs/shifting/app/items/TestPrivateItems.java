@@ -18,7 +18,6 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
-import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalDecision;
@@ -58,6 +57,8 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
+import io.github.shiftinglabs.shifting.core.memory.Memory;
+import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
@@ -464,7 +465,7 @@ class TestPrivateItems
         SentWords message = typed("Limit it by plan").followedBy("\n\n" + open);
         assertThat(items.given(task)).isFalse();
         // The user took the pull request out of the box, or the box moved to another repository.
-        assertThatThrownBy(() -> items.checkSteer(task, message)).isInstanceOf(AgentConflictException.class);
+        assertThatThrownBy(() -> items.checkSteer(task, message)).isInstanceOf(IllegalArgumentException.class);
         said(task, message);
         assertThat(items.given(task)).isTrue();
 
@@ -801,13 +802,35 @@ class TestPrivateItems
     }
 
     @Test
+    void aMemoryGoesAsFarAsWhatItsWriterHadAndTheUsersOwnGoesAnywhere()
+    {
+        String writer = TaskId.random().toString();
+        when(links.from(WorkLink.task(writer))).thenReturn(ImmutableList.of(
+                new WorkLink(WorkLink.task(writer), READ, WorkLink.jira("cloud", "7"), "public", NOW, "DEMO-7 Uploads fail", Optional.empty())));
+        when(limits.limited("private")).thenReturn(true);
+        when(limits.refusal("private", "cloud")).thenReturn(Optional.of("demo.atlassian.net is not allowed in this repository"));
+
+        assertThat(items.open("public", memory(new Memory.Origin(false, "Remembered in a task", Optional.of(writer))))).isTrue();
+        assertThat(items.open("private", memory(new Memory.Origin(false, "Remembered in a task", Optional.of(writer))))).isFalse();
+        assertThat(items.open("private", memory(new Memory.Origin(false, "Learn from my PRs", Optional.of(TaskId.random().toString()))))).isTrue();
+        assertThat(items.open("private", memory(Memory.Origin.USER_EDIT))).isTrue();
+    }
+
+    private static Memory memory(Memory.Origin origin)
+    {
+        return new Memory("m1", "public", Memory.Kind.RULE, "Upload limits", "Read the limit from the settings.", ImmutableList.of(),
+                ImmutableList.of(MemorySource.user("the limit is a setting", NOW, new MemorySource.UserPart(MemorySource.Where.TASK_MESSAGE, "t", "1"))),
+                origin, 1, Optional.empty(), 0, 0, ImmutableList.of(), NOW, NOW);
+    }
+
+    @Test
     void aPrivatePageWaitsForTheNextTurnWhenTheRunningOneCanPublish()
     {
         SentWords page = typed("Use this").followedBy("\n\nText of “Limits” from https://wiki.demo.example/limits. Read it.\n```\n10 MB\n```");
         assertThat(items.given(task)).isFalse();
         items.checkSteer(task, typed("Use 20 MB"));
-        assertThatThrownBy(() -> items.checkSteer(task, page)).isInstanceOf(AgentConflictException.class).hasMessageContaining("Send it with Run next");
-        assertThatThrownBy(() -> items.checkSteer(task, typed("also do [Uploads fail DEMO-7](jira:cloud:10042)"))).isInstanceOf(AgentConflictException.class);
+        assertThatThrownBy(() -> items.checkSteer(task, page)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Let it run next instead");
+        assertThatThrownBy(() -> items.checkSteer(task, typed("also do [Uploads fail DEMO-7](jira:cloud:10042)"))).isInstanceOf(IllegalArgumentException.class);
 
         said(task, page);
         assertThat(items.given(task)).isTrue();

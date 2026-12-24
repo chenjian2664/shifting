@@ -133,9 +133,12 @@ class TestMemory
         assertThat(full.sources()).hasSize(Memory.MAX_SOURCES).startsWith(SOURCE);
         assertThat(full.withSources(ImmutableList.of(source(last)), NOW).sources()).doesNotContain(source(last));
 
-        Memory replaced = full.replaced("Newer rule", "Rule as the newer pull request asks.", ImmutableList.of(), ImmutableList.of(source(last)), NOW.plusSeconds(9));
+        Memory replaced = full.replaced("Newer rule", "Rule as the newer pull request asks.", ImmutableList.of(), ImmutableList.of(source(last)), "later",
+                NOW.plusSeconds(9));
         assertThat(replaced.sources()).containsExactlyElementsOf(IntStream.rangeClosed(1, last).mapToObj(TestMemory::source).collect(toImmutableList()));
         assertThat(replaced.previous().orElseThrow().text()).isEqualTo("Rule");
+        // The words are another task's now, and go no further than what that one had.
+        assertThat(replaced.origin()).isEqualTo(new Memory.Origin(false, "Learn from my PRs", Optional.of("later")));
     }
 
     private static MemorySource source(int number)

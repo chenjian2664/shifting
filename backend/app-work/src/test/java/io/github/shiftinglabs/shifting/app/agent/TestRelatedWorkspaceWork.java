@@ -85,6 +85,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,8 +98,10 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -148,6 +151,8 @@ class TestRelatedWorkspaceWork
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final PullRequestTaskService pullRequestTasks = mock(PullRequestTaskService.class, withSettings().mockMaker(INLINE));
     private final HeldSources held = mock(HeldSources.class);
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
+    private final Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
     private final Map<String, AgentTurn> dispatched = new ConcurrentHashMap<>();
     private final Map<TaskId, AgentTask> taskData = new ConcurrentHashMap<>();
     private AgentTask source;
@@ -401,7 +406,7 @@ class TestRelatedWorkspaceWork
         var chainService = mock(BackportChainService.class);
         when(chainProvider.getObject()).thenReturn(chainService);
         when(chainService.discover(source.id().toString(), sourceTurn.id())).thenReturn(new BackportChainService.BackportDiscovery("repository", ImmutableList.of()));
-        var resolver = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, nothingClosed());
+        var resolver = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, nothingClosed(), links, clock);
         var bridge = resolver.resolve(source.id().toString()).orElseThrow();
         assertThat(bridge.call().apply("""
                 {"action":"START","operationKey":"bridge","workspaceId":"warehouse","purpose":"INVESTIGATE",
@@ -516,7 +521,7 @@ class TestRelatedWorkspaceWork
         when(gate.tellable(source)).thenReturn(workspace -> workspace.equals("warehouse"));
         when(gate.refusal(source, "warehouse")).thenReturn(Optional.of("other/project is private"));
         when(gate.refusal(source, "owner/service")).thenReturn(Optional.of("owner/service is private"));
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, provider(gate))
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), chainProvider, provider(gate), links, clock)
                 .resolve(source.id().toString()).orElseThrow();
 
         assertThat(bridge.call().apply("{\"action\":\"DISCOVER_BACKPORT\",\"operationKey\":\"routes\"}")).contains("other/project", "Private projects")
@@ -546,7 +551,8 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed())
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(), links,
+                clock)
                 .resolve(source.id().toString()).orElseThrow();
 
         assertThat(bridge.call().apply("""
@@ -584,7 +590,8 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed())
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(), links,
+                clock)
                 .resolve(source.id().toString()).orElseThrow();
         String start = """
                 {"action":"START","operationKey":"pr-102","purpose":"FIX","question":"Rebase onto main and get CI green","pullRequest":102}
@@ -598,7 +605,8 @@ class TestRelatedWorkspaceWork
         // The other task was given something private, which its title and its answer may tell.
         PrivateItems gate = mock(PrivateItems.class);
         when(gate.refusal(source, pullRequestTask)).thenReturn(Optional.of("It is private"));
-        var closed = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate))
+        var closed = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), provider(gate), links,
+                clock)
                 .resolve(source.id().toString()).orElseThrow();
         assertThat(closed.call().apply(start)).contains("RUNNING", pullRequestTask.id().toString(), "It is private").doesNotContain(pullRequestTask.title());
         assertThatThrownBy(() -> closed.call().apply("{\"action\":\"READ\",\"operationKey\":\"pr-102\"}")).hasMessage("It is private");
@@ -697,7 +705,8 @@ class TestRelatedWorkspaceWork
         var service = service();
         ObjectProvider<RelatedWorkspaceWork> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(service);
-        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed())
+        var bridge = new RelatedWorkspaceBridgeResolverImpl(provider, tasks, turns, new ObjectMapper().findAndRegisterModules(), mock(ObjectProvider.class), nothingClosed(), links,
+                clock)
                 .resolve(source.id().toString()).orElseThrow();
 
         assertThat(bridge.call().apply("""

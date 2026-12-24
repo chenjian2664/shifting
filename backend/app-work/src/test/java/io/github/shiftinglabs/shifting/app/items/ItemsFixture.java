@@ -203,6 +203,7 @@ class ItemsFixture
         JiraService tickets = new JiraService(jira, mock(JiraIssueContextImpl.class), ticketStarts, workspaces, mock(), workItems, mock(), mock(JiraCache.class), sites,
                 limits);
         when(jira.refreshIssueByKey(anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("https://token@demo.atlassian.net failed"));
+        when(limits.limited(anyString())).thenReturn(true);
         when(gate.brought(any())).thenReturn(_ -> true);
         when(gate.closed(any())).thenReturn(true);
         when(gate.everyones(any())).thenAnswer(call -> call.getArgument(0));

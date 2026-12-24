@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.service.settings;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import org.springframework.stereotype.Service;
@@ -47,6 +48,9 @@ public class SourceAccess
     private static final String UNREADABLE = "Shifting can't read which repositories may use it, so nothing opens. Set it again in Settings.";
     // Up to the path, without a name and password before the host, which may look like one, and without its port.
     private static final Pattern HOST = Pattern.compile("(?i)^https?://(?:[^/?#\\\\]*@)?(\\[[^\\]]+]|[^/?#:@\\\\]+)(?::\\d*)?(?:[/?#\\\\].*)?$");
+
+    // The sharp s, the final sigma and the two joiners. java.net.IDN replaces or drops them by older rules than the browser's.
+    private static final CharMatcher RENAMED = CharMatcher.anyOf("\u00df\u03c2\u200c\u200d");
 
     private final AppSettingsStore settings;
     private final ObjectMapper mapper;
@@ -113,14 +117,28 @@ public class SourceAccess
         return refusal(limits -> line(limits, address), workspaceId);
     }
 
-    /** Whether the user opened the page's domain to every repository, public ones too. Without a line nobody said so. */
+    /**
+     * Whether the user opened the page's domain to every repository, public ones too. Without a line nobody said so. What is on a Jira site stays
+     * private, whichever repositories may use it.
+     */
     public boolean openToAll(String address)
     {
         try {
-            return line(list(), address).filter(SourceLimit::allRepositories).isPresent();
+            return line(list(), address).filter(limit -> limit.kind() == WEB && limit.allRepositories()).isPresent();
         }
         catch (IllegalStateException unreadable) {
             return false;
+        }
+    }
+
+    /** Whether anything is kept out of the repository. */
+    public boolean limited(String workspaceId)
+    {
+        try {
+            return list().stream().anyMatch(limit -> !limit.allows(workspaceId));
+        }
+        catch (IllegalStateException unreadable) {
+            return true;
         }
     }
 
@@ -162,7 +180,10 @@ public class SourceAccess
                         .max(comparingInt(limit -> limit.host().length())));
     }
 
-    /** The host of an address, as every address of it is compared: in lower case, without a final dot, and a name in other letters as the browser sends it. */
+    /**
+     * The host of an address, as every address of it is compared: in lower case, without a final dot, and a name in other letters as the browser
+     * sends it. A name for which this would be another one than the browser's has none.
+     */
     public static Optional<String> host(String address)
     {
         Matcher parts = HOST.matcher(address.strip());
@@ -170,6 +191,9 @@ public class SourceAccess
             return Optional.empty();
         }
         String host = parts.group(1).toLowerCase(Locale.ROOT).replaceAll("\\.+$", "");
+        if (RENAMED.matchesAnyOf(host)) {
+            return Optional.empty();
+        }
         try {
             return Optional.of(host.startsWith("[") ? host : IDN.toASCII(host, IDN.ALLOW_UNASSIGNED)).filter(name -> !name.isEmpty());
         }

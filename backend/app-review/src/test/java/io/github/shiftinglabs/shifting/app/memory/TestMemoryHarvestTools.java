@@ -42,6 +42,7 @@ import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -60,6 +61,8 @@ import static io.github.shiftinglabs.shifting.app.memory.MemoryFixtures.userWord
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -77,7 +80,9 @@ class TestMemoryHarvestTools
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final MemoryService memories = new MemoryService(memoryStore, new InMemoryAppSettingsStore(), mapper, clock);
     private final MemoryFolds folds = new MemoryFolds(mock(WorkspaceStore.class), service, memories, mock(MemoryLearning.class), new InMemoryAppSettingsStore(), mapper, clock);
-    private final MemoryHarvestTools tools = new MemoryHarvestTools(store, service, memories, folds, tasks, unitOfWork, mapper, clock);
+    private final MemoryAccess allowed = mock(MemoryAccess.class);
+    private final ObjectProvider<MemoryAccess> access = mock();
+    private final MemoryHarvestTools tools = new MemoryHarvestTools(store, service, memories, folds, tasks, unitOfWork, mapper, clock, access);
 
     @BeforeEach
     void setUp()
@@ -88,6 +93,8 @@ class TestMemoryHarvestTools
         when(tasks.find(TASK)).thenReturn(Optional.of(task));
         when(service.authorize(TASK.toString(), Optional.of(TURN))).thenAnswer(call -> current());
         when(unitOfWork.execute(any())).thenAnswer(call -> ((Supplier<?>) call.getArgument(0)).get());
+        when(access.getObject()).thenReturn(allowed);
+        when(allowed.open(any(), any())).thenReturn(true);
         memoryStore.save(rule("m11", WORKSPACE, "Document every new table property.", ImmutableList.of("plugin/")));
         memoryStore.save(new Memory("m12", WORKSPACE, Memory.Kind.RULE, "Refactor commits", "Keep refactors in their own commits.", ImmutableList.of(),
                 ImmutableList.of(MemoryFixtures.pullRequestSource(30000, "bo")), Memory.Origin.USER_EDIT, 2, Optional.empty(), 0, 0, ImmutableList.of(), NOW, NOW));
@@ -120,6 +127,10 @@ class TestMemoryHarvestTools
         assertThat(second.has("memories")).isFalse();
         assertThat(call(bridge, "repository_context_harvest_threads", "{\"page\":3}").path("error").path("message").asText()).isEqualTo("page: there are 2 pages");
         assertThat(current().capture().activity()).extracting(ContextBuild.Activity::text).containsExactly("Read threads, page 1 of 2", "Read threads, page 2 of 2");
+
+        // What its writer read may not reach agents here any more.
+        when(allowed.open(eq(WORKSPACE), argThat(memory -> memory.id().equals("m11")))).thenReturn(false);
+        assertThat(call(bridge, "repository_context_harvest_threads", "{}").path("memories").findValuesAsText("id")).containsExactly("m12");
     }
 
     @Test
@@ -173,7 +184,7 @@ class TestMemoryHarvestTools
         memoryStore.save(rule("m16", WORKSPACE, "Document properties on one page.", ImmutableList.of(), 30003)
                 .replaced("Property docs", "Document properties on one page.", ImmutableList.of(), ImmutableList.of(MemorySource.pullRequest(
                         "https://github.com/owner/repository/pull/30004#discussion_r1", "One page, please.", NOW.plusSeconds(3600),
-                        new MemorySource.PullRequestPart(30004, MemorySource.Part.REVIEW_COMMENT, "30004", "bo", true, true, true, false))), NOW));
+                        new MemorySource.PullRequestPart(30004, MemorySource.Part.REVIEW_COMMENT, "30004", "bo", true, true, true, false))), TASK.toString(), NOW));
         store.save(Optional.empty(), build(3));
         ReviewBridge bridge = tools.bridge(TASK.toString()).orElseThrow();
         JsonNode first = call(bridge, "repository_context_harvest_threads", "{}");

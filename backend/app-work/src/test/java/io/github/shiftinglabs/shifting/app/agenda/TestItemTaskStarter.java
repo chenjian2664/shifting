@@ -75,6 +75,28 @@ class TestItemTaskStarter
     private static final Instant NOW = Instant.parse("2026-11-14T09:00:00Z");
 
     @Test
+    void workOfAnEpicSaysThatItsRepositoryMayNotHaveTheEpicsTicket()
+    {
+        WorkspaceStore workspaces = mock(WorkspaceStore.class);
+        WorkItemStore items = mock(WorkItemStore.class);
+        WorkItemService work = mock(WorkItemService.class);
+        JiraService jira = mock(JiraService.class);
+        WorkItem item = new WorkItem("w2", "ws", "Limits by plan", WorkItem.Kind.DEVELOP, "", WorkItem.CompletionRule.MERGED_DELIVERY, WorkItem.State.PLANNED, 0,
+                ImmutableList.of(), ImmutableList.of(), NOW, NOW, WorkItem.Priority.NORMAL, ImmutableList.of(), Optional.of("JIRA:5:cloud:10003"), 0, ImmutableList.of(),
+                Optional.empty());
+        when(items.find("w2")).thenReturn(Optional.of(item));
+        when(work.requireItem("ws", "w2")).thenReturn(item);
+        Workspace workspace = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(workspace.id()).thenReturn("ws");
+        when(workspaces.findById("ws")).thenReturn(Optional.of(workspace));
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
+        when(jira.allowedSites("ws")).thenReturn(site -> !site.equals("cloud"));
+
+        assertThat(new ItemTaskStarter(mock(InteractiveAgentTaskStarter.class), mock(ModelSettingsService.class), mock(AppSettingsService.class), workspaces, items,
+                mock(RepositoryIssueStore.class), jira, work, mock(IssueDevelopmentService.class)).options("work:w2").closedWorkspaceIds()).containsExactly("ws");
+    }
+
+    @Test
     void anUnassignedTicketWaitsForAValidWorkspaceAndAgentBeforeStarting()
     {
         InteractiveAgentTaskStarter starter = mock(InteractiveAgentTaskStarter.class);

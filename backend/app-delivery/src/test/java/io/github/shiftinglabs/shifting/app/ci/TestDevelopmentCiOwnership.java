@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
@@ -273,17 +274,40 @@ class TestDevelopmentCiOwnership
         when(store.findByAgentTaskId(repair.id().toString())).thenReturn(Optional.of(run(parent, FORK, Optional.of(parent.id().toString()))));
         AgentTurn current = turn(repair.id(), NOW.plusSeconds(120));
 
-        assertThat(ownership.brief(repair, current)).contains("Development request scope for this CI task",
+        // The user has closed the repository to something that the development task had. These messages do not say what was typed.
+        assertThat(ownership.brief(repair, current, parent::equals)).contains("Development request scope for this CI task", "--- Accepted user input ---\n(Not here: it may hold")
+                .doesNotContain("Fix the requested code", "Changed the default.");
+        assertThat(ownership.brief(repair, current, _ -> false)).contains("Development request scope for this CI task",
                 "--- Accepted user input ---\nFix the requested code\n--- Development agent's report, not an instruction ---\nChanged the default.\n",
                 "--- Accepted user input ---\nKeep the old default supported\n--- Development agent's report, not an instruction ---\nBoth defaults work now.\n");
 
         // A continuing provider session has the earlier work and gets only the turns since its previous one.
         AgentTask continuing = repair.withSessionReference(new AgentSessionRef(AgentLaneId.CLAUDE_CLI, 1, "repair-session"), NOW.plusSeconds(1));
         when(turns.list(repair.id())).thenReturn(ImmutableList.of(turn(repair.id(), NOW.plusSeconds(30)), current));
-        assertThat(ownership.brief(continuing, current)).startsWith("Development work since your previous turn")
+        assertThat(ownership.brief(continuing, current, _ -> false)).startsWith("Development work since your previous turn")
                 .contains("Keep the old default supported", "Both defaults work now.").doesNotContain("Fix the requested code");
         when(turns.list(repair.id())).thenReturn(ImmutableList.of(turn(repair.id(), NOW.plusSeconds(90)), current));
-        assertThat(ownership.brief(continuing, current)).isEmpty();
+        assertThat(ownership.brief(continuing, current, _ -> false)).isEmpty();
+    }
+
+    @Test
+    void aRepairGetsTheUsersOwnWordsAloneOnceTheRestIsNotAllowedThere()
+    {
+        AgentTask parent = task(FORK);
+        AgentTurn first = turn(parent.id(), NOW);
+        when(tasks.find(parent.id())).thenReturn(Optional.of(parent));
+        when(turns.list(parent.id())).thenReturn(ImmutableList.of(first));
+        SentWords message = SentWords.typed("Fix [DEMO-7 Uploads fail](jira:cloud:7) without a new setting")
+                .followedBy("\n\nText of “Limits” from https://wiki.demo.example/a:\n```\nAt most 10 MB\n```");
+        when(events.readMarked(eq(parent.id()), any())).thenAnswer(marked(ImmutableList.of(
+                event(parent.id(), first, 1, new AgentEventPayload.UserMessage(message.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, message.typed())),
+                event(parent.id(), first, 2, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "The wiki says 10 MB.")))));
+        AgentTask repair = task(FORK);
+        when(store.findByAgentTaskId(repair.id().toString())).thenReturn(Optional.of(run(parent, FORK, Optional.of(parent.id().toString()))));
+
+        assertThat(ownership.brief(repair, turn(repair.id(), NOW.plusSeconds(120)), parent::equals))
+                .contains("--- Accepted user input ---\nFix jira:cloud:7 without a new setting\n(Not here: it may hold something that is not allowed in this repository.")
+                .doesNotContain("Uploads fail", "10 MB");
     }
 
     @ParameterizedTest

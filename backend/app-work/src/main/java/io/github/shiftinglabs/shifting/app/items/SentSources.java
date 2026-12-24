@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.items;
 
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import org.springframework.stereotype.Component;
@@ -49,8 +50,21 @@ public class SentSources
         String beside = message.typed().isPresent() ? message.beside() : message.text();
         Stream.concat(AttachedPage.addresses(beside).stream().flatMap(address -> access.pageRefusal(workspaceId, address).stream()),
                         ComposerItems.picked(message.words()).stream().flatMap(ref -> held.refusal(workspaceId, ref).stream()))
-                .findFirst().ifPresent(reason -> {
-                    throw new IllegalArgumentException(reason);
-                });
+                .findFirst().ifPresent(SentSources::refuse);
+    }
+
+    /**
+     * Stops here when a work item stands for something that may not go to its repository.
+     *
+     * @throws IllegalArgumentException with the reason
+     */
+    public void checkWork(String workspaceId, String itemId)
+    {
+        held.refusal(workspaceId, AgendaRefs.work(itemId)).ifPresent(SentSources::refuse);
+    }
+
+    private static void refuse(String reason)
+    {
+        throw new IllegalArgumentException(reason);
     }
 }

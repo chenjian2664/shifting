@@ -40,6 +40,7 @@ import io.github.shiftinglabs.shifting.core.context.ContextLimits;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
 import io.github.shiftinglabs.shifting.core.memory.MemoryReport;
 import io.github.shiftinglabs.shifting.core.memory.MemorySource;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -93,9 +94,10 @@ public class MemoryHarvestTools
     private final AgentUnitOfWork unitOfWork;
     private final ObjectMapper mapper;
     private final Clock clock;
+    private final ObjectProvider<MemoryAccess> access;
 
     public MemoryHarvestTools(ContextBuildStore builds, ContextBuildService service, MemoryService memories, MemoryFolds folds, AgentTaskStore tasks,
-            AgentUnitOfWork unitOfWork, ObjectMapper mapper, Clock clock)
+            AgentUnitOfWork unitOfWork, ObjectMapper mapper, Clock clock, ObjectProvider<MemoryAccess> access)
     {
         this.builds = requireNonNull(builds, "builds is null");
         this.service = requireNonNull(service, "service is null");
@@ -105,6 +107,7 @@ public class MemoryHarvestTools
         this.unitOfWork = requireNonNull(unitOfWork, "unitOfWork is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
+        this.access = requireNonNull(access, "access is null");
     }
 
     public Optional<ReviewBridge> bridge(String taskId)
@@ -231,10 +234,12 @@ public class MemoryHarvestTools
         ObjectNode result = mapper.createObjectNode().put("page", page).put("pages", pages);
         if (page == 1) {
             ArrayNode saved = result.putArray("memories");
-            memories.list(build.workspaceId()).stream().filter(memory -> memory.kind() != Memory.Kind.RECIPE).forEach(memory -> {
+            List<Memory> known = memories.list(build.workspaceId()).stream()
+                    .filter(memory -> memory.kind() != Memory.Kind.RECIPE && access.getObject().open(build.workspaceId(), memory)).collect(toImmutableList());
+            for (Memory memory : known) {
                 ObjectNode item = saved.addObject().put("id", memory.id()).put("title", memory.title()).put("text", memory.text()).put("yours", !MemoryService.learned(memory));
                 memory.scope().forEach(item.putArray("scope")::add);
-            });
+            }
         }
         ArrayNode threads = result.putArray("threads");
         for (HarvestThread thread : harvest.threads().subList((page - 1) * PAGE_SIZE, Math.min(harvest.threads().size(), page * PAGE_SIZE))) {
@@ -310,7 +315,7 @@ public class MemoryHarvestTools
                     attempts = ImmutableMap.of(FLAGGED + existing.id() + ":" + Instant.now(clock).toEpochMilli(), "1");
                 }
                 else {
-                    memory = memories.replace(build.workspaceId(), existing.id(), title, text, scope, sources);
+                    memory = memories.replace(build.workspaceId(), existing.id(), title, text, scope, sources, build.taskId());
                     line = "Replaced " + memory.id() + " · " + memory.title();
                     attempts = ImmutableMap.of(REPLACED + memory.id(), "1");
                 }

@@ -16,16 +16,28 @@ package io.github.shiftinglabs.shifting.app.items;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceLimit;
+import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
+import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAsk;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantPage;
+import io.github.shiftinglabs.shifting.core.domain.AssistantReceipt;
+import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.memory.Memory;
+import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
+import java.util.List;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.NOW;
@@ -42,6 +54,7 @@ import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -55,6 +68,20 @@ class TestHeldSources
     private final HeldSources held = new HeldSources(items.origins, items.links, items.tasks, items.workItems, items.reviews, items.ownership, access);
     private final AgentTask question = items.saved(task("workspace", "Why do uploads fail?"));
     private final AgentTask fix = items.saved(task("workspace", "Raise the limit"));
+
+    @BeforeEach
+    void setUp()
+    {
+        when(access.limited("ws2")).thenReturn(true);
+    }
+
+    @Test
+    void nothingIsLookedUpForARepositoryThatMayHaveEverything()
+    {
+        assertThat(held.refusal("ws1", fix)).isEmpty();
+        assertThat(held.refusal("ws1", "task:" + fix.id())).isEmpty();
+        verifyNoInteractions(items.origins, items.links);
+    }
 
     @Test
     void whatATaskAndTheOnesBeforeItOpenedGoesNoFurtherThanItMay()
@@ -109,6 +136,99 @@ class TestHeldSources
     }
 
     @Test
+    void theAnswerOfAnotherTaskCountsAsWhatThatTaskHad()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String asked = WorkLink.task(question.id().toString());
+        String fixing = WorkLink.task(fix.id().toString());
+        WorkLink ticket = link(asked, READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail");
+        items.kept.add(ticket);
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+        items.kept.add(link(fixing, READ, asked, "task:1 Why do uploads fail?"));
+        // Two tasks can have read each other.
+        items.kept.add(link(asked, READ, fixing, "task:2 Raise the limit"));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+
+        // One of another repository handed over only its request, unless its answer was read.
+        items.kept.removeLast();
+        items.kept.removeLast();
+        items.kept.remove(ticket);
+        items.kept.add(new WorkLink(asked, READ, ticket.to(), "other", NOW, ticket.title(), Optional.empty()));
+        WorkLink split = link(fixing, CAME_FROM, asked, "task “Why do uploads fail?”");
+        when(items.origins.of(fixing, Optional.empty())).thenReturn(ImmutableList.of(split));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+        items.kept.add(link(fixing, READ, asked, "task “Why do uploads fail?”"));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+    }
+
+    @Test
+    void anEpicIsItsTicketAndTheTicketsOfItsWork()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String fixing = WorkLink.task(fix.id().toString());
+        items.kept.add(link(fixing, READ, "EPIC:JIRA:5:cloud:10003", "epic:JIRA:5:cloud:10003 Upload limits"));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+
+        items.kept.clear();
+        items.kept.add(link(fixing, READ, "EPIC:LOCAL:w1", "epic:LOCAL:w1 Upload limits"));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+        WorkItem part = work("w2", ImmutableList.of(TICKET), Optional.of("LOCAL:w1"));
+        when(items.workItems.list("workspace")).thenReturn(ImmutableList.of(part));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+        // Its own item went out as a ticket.
+        when(items.workItems.list("workspace")).thenReturn(ImmutableList.of());
+        WorkItem published = work("w1", ImmutableList.of(TICKET), Optional.empty());
+        when(items.workItems.find("w1")).thenReturn(Optional.of(published));
+        assertThat(held.refusal("ws2", fix)).contains("closed");
+        assertThat(held.refusal("ws2", "epic:LOCAL:w1")).contains("closed");
+    }
+
+    private static final WorkItemLink TICKET = GoalReferenceReader.jiraLink(new JiraIssueSource("connection", "cloud", "7", "DEMO-7", "https://demo.atlassian.net/browse/DEMO-7",
+            "Uploads fail", "", NOW), NOW);
+
+    private static WorkItem work(String id, List<WorkItemLink> links, Optional<String> epic)
+    {
+        WorkItem item = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(item.id()).thenReturn(id);
+        when(item.links()).thenReturn(links);
+        when(item.epicId()).thenReturn(epic);
+        return item;
+    }
+
+    @Test
+    void whatADeletedTaskHadIsStillToldByItsLinks()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String gone = TaskId.random().toString();
+        items.kept.add(link(WorkLink.task(gone), READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        Memory memory = new Memory("m1", "workspace", Memory.Kind.RULE, "Upload limits", "Read the limit from the settings.", ImmutableList.of(),
+                ImmutableList.of(MemorySource.user("the limit is a setting", NOW, new MemorySource.UserPart(MemorySource.Where.TASK_MESSAGE, gone, "1"))),
+                new Memory.Origin(false, "Remembered in a task", Optional.of(gone)), 1, Optional.empty(), 0, 0, ImmutableList.of(), NOW, NOW);
+        assertThat(held.refusal("ws2", memory)).contains("closed");
+        assertThat(held.refusal("ws1", memory)).isEmpty();
+
+        // It worked on the pull request that a new task goes on from.
+        AgentTask next = items.saved(task("workspace", "Limit by plan"));
+        String key = WorkLink.task(next.id().toString());
+        when(items.origins.of(key, Optional.empty())).thenReturn(ImmutableList.of(link(key, CAME_FROM, WorkLink.pullRequest(8, 12), "owner/repo#12 Raise the limit")));
+        when(items.ownership.key("workspace", 12)).thenReturn(Optional.of(WorkLink.pullRequest(8, 12)));
+        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(gone));
+        assertThat(held.refusal("ws2", next)).contains("closed");
+    }
+
+    @Test
+    void aReviewerHasWhatTheTasksHadWhoseWorkItReads()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        items.kept.add(link(WorkLink.task(fix.id().toString()), READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        AgentReview review = pullRequestReview("r1", "workspace", "owner/repo", 12, question.id().toString(), NOW);
+        when(items.reviews.findReviewByTask(question.id().toString())).thenReturn(Optional.of(review));
+        assertThat(held.refusal("ws2", question)).isEmpty();
+        when(items.ownership.taskIds("workspace", 12)).thenReturn(ImmutableSet.of(fix.id().toString()));
+        assertThat(held.refusal("ws2", question)).contains("closed");
+    }
+
+    @Test
     void whatTheAssistantReadGoesNoFurtherEither()
     {
         when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
@@ -117,13 +237,33 @@ class TestHeldSources
                 Optional.empty())), Optional.empty(), Optional.empty());
         AssistantItem plain = mock(AssistantItem.class, withSettings().mockMaker(MockMakers.INLINE));
         when(plain.ask()).thenReturn(Optional.empty());
+        when(plain.report()).thenReturn(Optional.empty());
+        when(plain.receipt()).thenReturn(Optional.empty());
         AssistantItem asked = mock(AssistantItem.class, withSettings().mockMaker(MockMakers.INLINE));
         when(asked.ask()).thenReturn(Optional.of(page));
+        when(asked.report()).thenReturn(Optional.empty());
+        when(asked.receipt()).thenReturn(Optional.empty());
 
         assertThat(held.refusal("ws2", ImmutableSet.of("ws:ws2", "pr:owner/repo#12", "epic:LOCAL:w1", "jira:broken"), ImmutableList.of(plain))).isEmpty();
         assertThat(held.refusal("ws2", ImmutableSet.of("jira:cloud:10042"), ImmutableList.of(plain))).contains("closed");
         assertThat(held.refusal("ws2", ImmutableSet.of("epic:JIRA:5:cloud:10042"), ImmutableList.of(plain))).contains("closed");
         assertThat(held.refusal("ws2", ImmutableSet.of(), ImmutableList.of(plain, asked))).contains("closed too");
         assertThat(held.refusal("ws1", ImmutableSet.of("jira:cloud:10042"), ImmutableList.of(plain, asked))).isEmpty();
+
+        // A task that the conversation started, and one that reported back to it.
+        items.kept.add(link(WorkLink.task(fix.id().toString()), READ, WorkLink.jira("cloud", "7"), "DEMO-7 Uploads fail"));
+        AgendaTarget target = AgendaTarget.of(AgendaTarget.Kind.TASK, "workspace", fix.id().toString());
+        AssistantItem started = mock(AssistantItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(started.ask()).thenReturn(Optional.empty());
+        when(started.report()).thenReturn(Optional.empty());
+        when(started.receipt()).thenReturn(Optional.of(AssistantReceipt.done(AssistantReceipt.Operation.START_TASK, Optional.of(target))));
+        assertThat(held.refusal("ws2", ImmutableSet.of(), ImmutableList.of(plain, started))).contains("closed");
+        AssistantItem reported = mock(AssistantItem.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(reported.ask()).thenReturn(Optional.empty());
+        when(reported.receipt()).thenReturn(Optional.empty());
+        when(reported.report()).thenReturn(Optional.of(new AssistantReport(AssistantReport.State.RESULT_READY, "notice", target, Optional.empty(), Optional.empty(),
+                ImmutableList.of(), ImmutableList.of(), Optional.empty())));
+        assertThat(held.refusal("ws2", ImmutableSet.of(), ImmutableList.of(plain, reported))).contains("closed");
+        assertThat(held.refusal("ws1", ImmutableSet.of(), ImmutableList.of(started, reported))).isEmpty();
     }
 }

@@ -858,6 +858,15 @@ class TestCompanionCommandExecutor
         verify(turns).removeQueued(task.id(), inputId);
         when(turns.removeQueued(task.id(), inputId)).thenThrow(new AgentConflictException("Queued input can no longer be removed: STARTED"));
         assertThatThrownBy(() -> executor(test).execute(remove, test.rows.get(ID))).isInstanceOf(CompanionRefused.class);
+
+        TurnId running = TurnId.random();
+        AgentTurn turn = AgentTurn.accepted(running, task.id(), "running", queued.settings(), Instant.ofEpochMilli(NOW));
+        when(turns.get(running)).thenReturn(turn);
+        Request now = request(new SendQueuedNow("workspace", task.id().toString(), inputId.toString(), running.toString()));
+        // It still waits, and says why it cannot go into this turn.
+        when(turns.steerQueued(task.id(), running, inputId)).thenThrow(new IllegalArgumentException("wiki.demo.example is not allowed in this repository"));
+        assertThatThrownBy(() -> executor(test).execute(now, test.rows.get(ID))).isInstanceOf(CompanionRefused.class)
+                .hasMessage("wiki.demo.example is not allowed in this repository");
     }
 
     @Test

@@ -48,6 +48,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
@@ -231,7 +232,12 @@ public class WorkItemBridgeResolver
             result.remove(ImmutableList.of("work", "repositories"));
             return result.put("leftOut", "The user's own notes, links and history on this issue are private");
         }
-        result.set("contextLinks", mapper.valueToTree(item.work().isPresent() ? catalog.getObject().contextLinks(workspaceId, item.id()) : ImmutableList.of()));
+        if (result.path("work") instanceof ObjectNode work) {
+            // Both also name what the user keeps out of the repository.
+            work.remove(ImmutableList.of("contextLinks", "history"));
+        }
+        result.set("contextLinks", mapper.valueToTree(item.work().isEmpty() ? ImmutableList.of() : catalog.getObject().contextLinks(workspaceId, item.id()).stream()
+                .filter(link -> names.getObject().limit(task.id(), link.targetId()).isEmpty()).collect(toImmutableList())));
         return result;
     }
 

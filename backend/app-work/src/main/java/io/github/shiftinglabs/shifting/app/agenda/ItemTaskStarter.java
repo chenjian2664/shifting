@@ -236,7 +236,7 @@ public class ItemTaskStarter
     /**
      * What the start dialog can offer without assigning a ticket, preparing a worktree or starting a turn.
      *
-     * @param closedWorkspaceIds the watched repositories that the user closed to the ticket's site
+     * @param closedWorkspaceIds the watched repositories that the user closed to the site of the ticket, or of the ticket whose Epic the work is in
      */
     public record Options(Kind kind, String sourceId, String label, Optional<String> workspaceId, Optional<Long> revision,
             WorkItem.CompletionRule completionRule, Optional<CloseRule> closeRule, List<String> closedWorkspaceIds) {}
@@ -269,8 +269,10 @@ public class ItemTaskStarter
 
     private Options options(Kind kind, String identity, String label, Optional<String> assigned, Optional<WorkItem> owner)
     {
-        List<String> closed = EpicSources.ticket(identity).map(ticket -> workspaces.findAll().stream().map(Workspace::id)
-                .filter(id -> !jira.allowedSites(id).test(ticket.cloudId())).collect(toImmutableList())).orElse(ImmutableList.of());
+        // An issue is as open as its repository, whatever Epic it is in.
+        List<String> closed = EpicSources.ticket(identity).or(() -> owner.filter(_ -> kind == Kind.WORK).flatMap(WorkItem::epicId).flatMap(EpicSources::ticket))
+                .map(ticket -> workspaces.findAll().stream().map(Workspace::id).filter(id -> !jira.allowedSites(id).test(ticket.cloudId())).collect(toImmutableList()))
+                .orElse(ImmutableList.of());
         return new Options(kind, identity, label, assigned.or(() -> owner.map(WorkItem::workspaceId)), owner.map(WorkItem::revision),
                 owner.map(WorkItem::completionRule).orElse(WorkItem.CompletionRule.MERGED_DELIVERY), owner.flatMap(WorkItem::closeRule), closed);
     }

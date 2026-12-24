@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
@@ -34,6 +35,7 @@ import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRunId;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -50,6 +52,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import static com.google.common.base.Preconditions.checkState;
@@ -64,6 +67,7 @@ import static java.util.Objects.requireNonNull;
  */
 public final class DevelopmentCiOwnership
 {
+    private static final String CLOSED = "(Not here: it may hold something that is not allowed in this repository. If the repair needs it, ask the user.)";
     private static final int MAXIMUM_SCOPE_CHARACTERS = 128 * 1024;
     private static final int MAXIMUM_ANSWER_CHARACTERS = 4 * 1024;
     private static final int MAXIMUM_ANSWERS_CHARACTERS = 32 * 1024;
@@ -196,7 +200,7 @@ public final class DevelopmentCiOwnership
         if (run.scope().parentTaskId().isPresent()) {
             TaskId parent = parent(run);
             // Fails before any CI work when the user's scope cannot be carried to the repair in full.
-            developmentWork(parent, Optional.empty());
+            developmentWork(parent, Optional.empty(), false);
             synchronized (runtimes.taskLock(parent)) {
                 requireParent(parent);
                 if (!tasks.find(parent).filter(task -> matchesSource(task, run)).isPresent()) {
@@ -247,8 +251,11 @@ public final class DevelopmentCiOwnership
      * What a development task's CI repair session should know of that task's work, put before each repair, rebase conflict and CI
      * reply. A new provider session gets every accepted user input and the agent's answer to each; a continuing one only what came
      * after its previous turn, which it already has the rest of.
+     *
+     * @param closed whether a development task had something that its repository may not use any more. Then only words that are surely the
+     *         user's go to the repair
      */
-    public String brief(AgentTask task, AgentTurn turn)
+    public String brief(AgentTask task, AgentTurn turn, Predicate<AgentTask> closed)
     {
         Optional<CiAutofixRun> owned = store.findByAgentTaskId(task.id().toString()).filter(run -> run.scope().parentTaskId().isPresent());
         if (owned.isEmpty()) {
@@ -259,7 +266,8 @@ public final class DevelopmentCiOwnership
                 .filter(previous -> !previous.id().equals(turn.id()) && !previous.knownUnsent())
                 .map(AgentTurn::createdAt)
                 .max(Comparator.naturalOrder());
-        String work = developmentWork(parent(owned.orElseThrow()), since);
+        TaskId parent = parent(owned.orElseThrow());
+        String work = developmentWork(parent, since, tasks.find(parent).filter(closed).isPresent());
         if (since.isPresent()) {
             return work.isEmpty() ? "" : "Development work since your previous turn, under the same scope rules:\n" + work + "\nEnd of development update.\n\n";
         }
@@ -321,8 +329,10 @@ public final class DevelopmentCiOwnership
     /**
      * The development task's accepted user inputs from turns after {@code since}, in conversation order, each turn followed by the
      * agent's answer. Every input is carried in full or the repair cannot go on; answers are bounded, newest kept.
+     *
+     * @param wordsAlone leaves out the answers and what stood beside the user's words
      */
-    private String developmentWork(TaskId parent, Optional<Instant> since)
+    private String developmentWork(TaskId parent, Optional<Instant> since, boolean wordsAlone)
     {
         Map<TurnId, StringBuilder> inputs = new LinkedHashMap<>();
         for (AgentTurn turn : turns.list(parent)) {
@@ -347,12 +357,12 @@ public final class DevelopmentCiOwnership
                 }
                 StringBuilder input = inputs.get(turnId);
                 int before = input.length();
-                input.append("\n--- Accepted user input ---\n").append(message.text()).append('\n');
+                input.append("\n--- Accepted user input ---\n").append(wordsAlone ? alone(message.sent()) : message.text()).append('\n');
                 message.attachments().forEach(attachment -> input.append("Attachment unavailable in this CI task: ").append(attachment.name()).append('\n'));
                 inputCharacters += input.length() - before;
                 checkState(inputCharacters <= MAXIMUM_SCOPE_CHARACTERS, "Development user scope exceeds the prompt limit; CI cannot continue without the full text");
             }
-            event.rootAnswer().ifPresent(answer -> answers.put(turnId, ellipsize(answer.strip(), MAXIMUM_ANSWER_CHARACTERS)));
+            event.rootAnswer().ifPresent(answer -> answers.put(turnId, wordsAlone ? CLOSED : ellipsize(answer.strip(), MAXIMUM_ANSWER_CHARACTERS)));
         }
         checkState(found.equals(inputs.keySet()), "Development user inputs are missing; CI cannot continue without the full scope");
         // The newest answers fill the budget first, so the latest decisions stay in full.
@@ -374,6 +384,13 @@ public final class DevelopmentCiOwnership
             }
         });
         return work.toString();
+    }
+
+    /** What the user typed, with each pick by its ref alone, and a line that says when there was more. */
+    private static String alone(SentWords message)
+    {
+        String words = message.typed().isPresent() ? UserWords.withoutTitles(message.words()).strip() : "";
+        return words.equals(message.text().strip()) ? words : (words + "\n" + CLOSED).strip();
     }
 
     private boolean matchesSource(AgentTask task, CiAutofixRun run)

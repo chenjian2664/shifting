@@ -48,4 +48,12 @@ class TestSentSources
         assertThatCode(() -> sources.check("ws", SentWords.typed("Fix DEMO-7, see https://wiki.demo.example/a and " + PAGE))).doesNotThrowAnyException();
         assertThatCode(() -> sources.check("other", new SentWords("", "Fix [Uploads fail](jira:cloud:10042)", PAGE))).doesNotThrowAnyException();
     }
+
+    @Test
+    void workOfAnEpicFollowsTheEpicsTicket()
+    {
+        when(held.refusal("ws", "work:w2")).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repo"));
+        assertThatThrownBy(() -> sources.checkWork("ws", "w2")).isInstanceOf(IllegalArgumentException.class).hasMessage("demo.atlassian.net is not allowed in owner/repo");
+        assertThatCode(() -> sources.checkWork("ws", "w3")).doesNotThrowAnyException();
+    }
 }

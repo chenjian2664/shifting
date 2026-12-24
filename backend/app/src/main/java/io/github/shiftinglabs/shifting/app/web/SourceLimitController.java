@@ -140,11 +140,11 @@ public class SourceLimitController
         return workspaces.findAll().stream().map(Workspace::id).filter(id -> hosting.visibility(id) == PUBLIC).collect(toImmutableList());
     }
 
-    /** The watched repositories to which a page may not be attached, by the address it has after every redirect. */
+    /** The repositories to which a page may not be attached, by the address it has after every redirect. One that is no longer watched can still have open tasks. */
     @GetMapping("/closed")
     public List<String> closed(@RequestParam String address)
     {
-        return workspaces.findAll().stream().map(Workspace::id).filter(id -> access.pageRefusal(id, address).isPresent()).collect(toImmutableList());
+        return workspaces.findAllRetained().stream().map(Workspace::id).filter(id -> access.pageRefusal(id, address).isPresent()).collect(toImmutableList());
     }
 
     /**

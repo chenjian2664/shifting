@@ -74,6 +74,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.CiMemoryService;
 import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
 import io.github.shiftinglabs.shifting.app.context.RepositoryGuidelineReader;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.items.StartList;
@@ -259,6 +260,7 @@ public class AgentConfiguration
             ObjectProvider<DevelopmentBranchService> branches,
             ObjectProvider<CiAutofixService> ciAutofix,
             DevelopmentCiOwnership ciOwnership,
+            ObjectProvider<HeldSources> held,
             BridgeResolver<ReviewBridge> reviewBridges,
             BridgeResolver<LookUpBridge> lookUps,
             BridgeResolver<WorkItemBridge> workItems,
@@ -325,7 +327,8 @@ public class AgentConfiguration
                     public String prepare(AgentTask task, AgentTurn turn, String message, String typed)
                     {
                         // A CI repair's brief goes with each turn, not the instructions, so it can grow only by what is new.
-                        return ciOwnership.brief(task, turn) + relatedContext.append(task, turn, TaskCommand.expand(message));
+                        return ciOwnership.brief(task, turn, parent -> held.getObject().refusal(parent.workspaceId().orElseThrow(), parent).isPresent())
+                                + relatedContext.append(task, turn, TaskCommand.expand(message));
                     }
 
                     @Override

@@ -85,6 +85,9 @@ class TestSourceLimitController
         Workspace watched = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
         when(watched.id()).thenReturn("ws1");
         when(workspaces.findAll()).thenReturn(ImmutableList.of(watched));
+        Workspace earlier = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(earlier.id()).thenReturn("ws0");
+        when(workspaces.findAllRetained()).thenReturn(ImmutableList.of(watched, earlier));
         when(workspaces.findById("ws1")).thenReturn(Optional.of(watched));
         when(identities.listInstances()).thenReturn(ImmutableList.of(new HostingInstance(1, HostingProvider.GITHUB, URI.create("https://github.com"),
                 URI.create("https://api.github.com"))));
@@ -100,7 +103,8 @@ class TestSourceLimitController
         save("JIRA", "cloud", false, "\"ws1\"").andExpect(status().isOk()).andExpect(jsonPath("$[0].host").value("demo.atlassian.net"));
         save("WEB", " https://Wiki.Demo.Example/start ", false, "").andExpect(status().isOk()).andExpect(jsonPath("$[1].id").value("wiki.demo.example"));
 
-        mvc.perform(get(PATH + "/closed").param("address", "https://wiki.demo.example/a")).andExpect(jsonPath("$[0]").value("ws1"));
+        // One that is no longer watched can still have a task on screen.
+        mvc.perform(get(PATH + "/closed").param("address", "https://wiki.demo.example/a")).andExpect(jsonPath("$[0]").value("ws1")).andExpect(jsonPath("$[1]").value("ws0"));
         mvc.perform(get(PATH + "/closed").param("address", "https://other.example/a")).andExpect(jsonPath("$.length()").value(0));
         // Its account is gone, its saved tickets are not.
         when(jira.list()).thenReturn(ImmutableList.of());
@@ -125,7 +129,7 @@ class TestSourceLimitController
     }
 
     @ParameterizedTest
-    @CsvSource({"JIRA,unknown", "WEB,com", "WEB,not a domain", "WEB,github.com", "WEB,https://demo.atlassian.net/browse/DEMO-7"})
+    @CsvSource({"JIRA,unknown", "WEB,com", "WEB,not a domain", "WEB,github.com", "WEB,https://demo.atlassian.net/browse/DEMO-7", "WEB,stra\u00dfe.example"})
     void whatWouldProtectNothingIsRefused(String kind, String id)
             throws Exception
     {

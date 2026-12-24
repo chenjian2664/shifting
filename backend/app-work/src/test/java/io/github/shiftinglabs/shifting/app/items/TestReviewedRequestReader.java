@@ -218,9 +218,14 @@ class TestReviewedRequestReader
         said(task, new SentWords("", "Keep the old default", open + closed));
         assertThat(lines(read())).hasSize(4);
 
+        when(access.limited("ws1")).thenReturn(true);
         when(access.refusal("ws1", "cloud")).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repo"));
         when(access.pageRefusal("ws1", "https://wiki.demo.example/a")).thenReturn(Optional.of("demo.example is not allowed in owner/repo"));
         assertThat(read()).contains("Keep the old default", "Use MB").doesNotContain("DEMO-7", "10 MB", "Limits", "At most");
+
+        // A pick from the composer's list carries the title.
+        said(task, typed("Do the first half of [DEMO-7 Uploads fail over 10 MB](jira:cloud:10042)"));
+        assertThat(read()).contains("Do the first half of jira:cloud:10042").doesNotContain("DEMO-7", "Uploads fail");
 
         // An app from before messages said what was typed put the ticket's title in the same text.
         said(task, SentWords.within("Implement DEMO-7: Uploads fail over 10 MB", Optional.empty()));

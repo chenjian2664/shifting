@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -331,7 +332,11 @@ class TestWorkItemBridgeResolver
         when(catalog.read("workspace", targetId)).thenReturn(new UnifiedWorkItem(targetId, UnifiedWorkItem.Source.ISSUE, "Related issue", "Full target context", "Open",
                 false, Instant.EPOCH, Optional.empty(), Optional.empty(), Optional.of("workspace"), ImmutableList.of(), Optional.empty()));
         WorkItemContextView summary = new WorkItemContextView(targetId, targetId, UnifiedWorkItem.Source.ISSUE, "Related issue", "Open", true, Optional.empty());
-        when(catalog.contextLinks("workspace", "local-item")).thenReturn(ImmutableList.of(summary), ImmutableList.of());
+        WorkItemContextView closed = new WorkItemContextView("JIRA:5:cloud:7", "DEMO-7", UnifiedWorkItem.Source.JIRA, "Uploads fail", "Open", true, Optional.empty());
+        when(catalog.contextLinks("workspace", "local-item")).thenReturn(ImmutableList.of(closed, summary), ImmutableList.of());
+        when(names.limit(TaskId.valueOf(taskId), "JIRA:5:cloud:7")).thenReturn(Optional.of("not allowed in this repository"));
+        when(view.contextLinks()).thenReturn(ImmutableList.of(new WorkItemContextLink("JIRA:5:cloud:7", "Uploads fail")));
+        when(view.history()).thenReturn(ImmutableList.of(new WorkItemEvent("link", "", "LINKED", "Linked context: Uploads fail", Instant.EPOCH)));
         when(names.key(TaskId.valueOf(taskId), "owner/repo#42")).thenReturn(Optional.of(targetId));
         DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
         beans.registerSingleton("catalog", catalog);
@@ -344,6 +349,7 @@ class TestWorkItemBridgeResolver
         verifyNoInteractions(catalog);
         JsonNode linked = mapper.readTree(bridge.call().apply("{\"action\":\"LINK_CONTEXT\",\"id\":\"local-item\",\"targetId\":\"owner/repo#42\"}"));
         verify(catalog).linkContext("workspace", "local-item", 4, targetId);
+        assertThat(linked.toString()).doesNotContain("Uploads fail", "DEMO-7");
         assertThat(linked.at("/contextLinks/0/id").asText()).isEqualTo(targetId);
         assertThat(linked.at("/contextLinks/0/title").asText()).isEqualTo("Related issue");
         assertThat(linked.at("/contextLinks/0/status").asText()).isEqualTo("Open");

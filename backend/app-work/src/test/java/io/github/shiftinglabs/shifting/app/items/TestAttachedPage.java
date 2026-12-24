@@ -65,6 +65,14 @@ class TestAttachedPage
     }
 
     @Test
+    void aTitleHidesNoAddress()
+    {
+        String text = TEXT.replace("Upload limits", "Upload\u0085 limits\r of “demo” from https://other.example/");
+        assertThat(AttachedPage.addresses(text)).containsExactly("https://wiki.demo.example/a");
+        assertThat(AttachedPage.in(text)).extracting(AttachedPage::address).containsExactly("https://wiki.demo.example/a");
+    }
+
+    @Test
     void onlyBlocksThatEndTheMessageArePages()
     {
         assertThat(AttachedPage.in("Fix this")).isEmpty();

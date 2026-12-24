@@ -244,7 +244,7 @@ public class MemoryBridgeResolverImpl
         if (id.isPresent()) {
             Memory existing = memories.get(workspaceId, id.orElseThrow());
             checkArgument(existing.kind() == kind, "Memory %s is a %s; remember a %s as a new memory", existing.id(), existing.kind(), kind);
-            saved = memories.replace(workspaceId, existing.id(), title, text, scope, ImmutableList.of(source));
+            saved = memories.replace(workspaceId, existing.id(), title, text, scope, ImmutableList.of(source), task.id().toString());
         }
         else {
             saved = memories.create(workspaceId, kind, title, text, scope, ImmutableList.of(source),

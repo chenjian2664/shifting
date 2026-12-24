@@ -233,10 +233,10 @@ public class MemoryService
         return saved(() -> agentOwned(workspaceId, memoryId).withSources(sources, clock.instant()));
     }
 
-    /** A harvest found a newer pull request that overrides the rule; the replaced title, text and scope stay as the previous version. */
-    public Memory replace(String workspaceId, String memoryId, String title, String text, List<String> scope, List<MemorySource> sources)
+    /** A newer source overrides the rule; the replaced title, text and scope stay as the previous version, and the new words are this task's. */
+    public Memory replace(String workspaceId, String memoryId, String title, String text, List<String> scope, List<MemorySource> sources, String taskId)
     {
-        return saved(() -> agentOwned(workspaceId, memoryId).replaced(title, text, scope, sources, clock.instant()));
+        return saved(() -> agentOwned(workspaceId, memoryId).replaced(title, text, scope, sources, taskId, clock.instant()));
     }
 
     private Memory agentOwned(String workspaceId, String memoryId)

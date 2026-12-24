@@ -162,8 +162,10 @@ public record Memory(
      * A newer source overrides the rule: the title, text and scope are replaced, the old ones kept as the previous version, and the sources
      * stay. The new words rest on the added sources, so when the memory has no room left the oldest earlier ones make way for them;
      * otherwise a replay would date the new words by the old sources.
+     *
+     * @param taskId the agent task that wrote the new words, which counts as the one that saved the memory from now on
      */
-    public Memory replaced(String newTitle, String newText, List<String> newScope, List<MemorySource> added, Instant at)
+    public Memory replaced(String newTitle, String newText, List<String> newScope, List<MemorySource> added, String taskId, Instant at)
     {
         checkState(!origin.user(), "Memory %s is the user's; agents never change it", id);
         List<MemorySource> earlier = sources.stream().filter(source -> added.stream().noneMatch(cited -> cited.key().equals(source.key())))
@@ -172,6 +174,7 @@ public record Memory(
                 .limit(MAX_SOURCES).collect(ImmutableList.toImmutableList());
         return changed(newTitle, newText, newScope, at, memory -> {
             memory.sources = kept;
+            memory.origin = new Origin(false, origin.description(), Optional.of(taskId));
             memory.reports = ImmutableList.of();
         });
     }
