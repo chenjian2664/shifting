@@ -54,8 +54,6 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
 }) {
   const issueProvider = useProviderName();
   const dialog = useModalDialog();
-  // Opening a modal moves focus to the dialog itself, away from the field its first view focused while mounting.
-  useEffect(() => { dialog.current?.querySelector<HTMLElement>('textarea, input')?.focus(); }, [dialog]);
   const titleId = useId();
   const [mode, setMode] = useState<Mode>('talk');
   const [source, setSource] = useState<Source>('LOCAL');

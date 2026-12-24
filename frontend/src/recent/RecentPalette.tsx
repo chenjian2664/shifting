@@ -92,7 +92,6 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [wordsLoaded, setWordsLoaded] = useState(false);
   const request = useRef(0);
-  const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const text = query.trim();
   const searching = text !== '';
@@ -183,7 +182,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
 
   const openFound = (item: Found) => item.kind === 'work' ? onOpenRow(item.row) : onOpenPage(item);
 
-  const dialog = useModalDialog(inputRef);
+  const dialog = useModalDialog();
   const handleKey = (event: React.KeyboardEvent) => {
     // Return and the arrows pick a word while an input method is composing.
     if (event.nativeEvent.isComposing) return;
@@ -235,7 +234,6 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
         <div className="rc-palette__head">
           <Search size={16} aria-hidden="true" />
           <input
-            ref={inputRef}
             className="rc-palette__input"
             value={query}
             placeholder={mode === 'items' ? 'Search work and web pages…' : 'Search what you wrote…'}

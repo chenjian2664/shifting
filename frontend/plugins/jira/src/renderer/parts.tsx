@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Bookmark, Bug, Check, ChevronDown, ChevronUp, ChevronsDown, ChevronsUp, ClipboardList, CornerDownRight, Equal, FolderGit2, Minus, UserRound, Zap } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import type { JiraIssue, JiraStatus, JiraUser } from '../contracts';
@@ -23,21 +23,6 @@ export const message = (error: unknown) => error instanceof Error ? error.messag
 export const GROUP_TONES: Record<string, string> = { 'To do': 'todo', 'In progress': 'progress', 'In review': 'review', Done: 'done' };
 const PRIORITY_WORDS: Record<string, string> = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', lowest: 'Lowest' };
 const PRIORITY_ICONS = { urgent: ChevronsUp, high: ChevronUp, medium: Equal, low: ChevronDown, lowest: ChevronsDown, neutral: Minus };
-
-export function useJiraDialog(covered: boolean) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    // A modal would also make the embedded browser's toolbar inert, so it waits closed until uncovered.
-    if (!covered && element) {
-      // Restore the parent first so a nested workspace chooser stays above it.
-      element.parentElement?.closest('dialog')?.showModal();
-      element.showModal();
-    }
-    return () => element?.close();
-  }, [covered]);
-  return dialog;
-}
 
 /** A menu under the control before it; an outside press or Escape closes it, never the ticket around it. */
 export function Popover({ label, className = '', onClose, children }: { label: string; className?: string; onClose: () => void; children: ReactNode }) {

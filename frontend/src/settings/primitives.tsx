@@ -220,7 +220,8 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled, cancelL
 }) {
   const titleId = useId();
 
-  const dialog = useModalDialog();
+  const cancel = useRef<HTMLButtonElement>(null);
+  const dialog = useModalDialog(cancel);
 
   return (
     <dialog ref={dialog} className={`setw-dialog${wide === true ? ' is-wide' : ''}`} onCancel={event => { event.preventDefault(); onCancel(); }} role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -233,7 +234,7 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled, cancelL
         <div className="setw-dialog-body">{children}</div>
         <div className="setw-dialog-foot">
           {destructive !== undefined && <div className="setw-dialog-foot-start">{destructive}</div>}
-          {cancelLabel !== null && <Button variant="outline" type="button" className="setw-btn" onClick={onCancel}>{cancelLabel}</Button>}
+          {cancelLabel !== null && <Button variant="outline" ref={cancel} type="button" className="setw-btn" onClick={onCancel}>{cancelLabel}</Button>}
           <Button variant={danger === true ? 'destructive' : 'default'} type="button" className={danger === true ? 'setw-btn is-danger' : 'setw-btn-primary'}
             disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}

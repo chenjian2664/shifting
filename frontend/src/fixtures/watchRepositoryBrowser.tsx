@@ -76,6 +76,7 @@ export async function run(): Promise<string[]> {
     render();
     await click('dialog.modal');
     assert(closes === 0 && host.textContent?.includes('Searching…'), 'Background clicks must preserve a pending search');
+    assert(document.activeElement === host.querySelector('.modal__search'), 'The caret starts in the search, past the choice of provider');
     assert(host.querySelector('[aria-label="Repository provider"] [aria-checked="true"]')?.textContent === 'GitHub',
       'The repository search must show its active provider');
     search.resolve([result, otherResult]);

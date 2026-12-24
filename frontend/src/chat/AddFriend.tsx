@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { MessageSquare, X } from 'lucide-react';
 import { MOST_NOTE, type ChatState, type RemoteGitHubUser, type RemoteServerStatus } from '@shifting/remote/contracts';
 import { Button, Textarea } from '@shifting/ui/slate';
@@ -30,8 +30,7 @@ type Pick = { github: RemoteGitHubUser; shared?: number; askable?: boolean; outs
 /** Finds a person by their GitHub username, and asks to be friends. */
 export default function AddFriend({ onClose }: { onClose: () => void }) {
   const state = useChat(all => all);
-  const input = useRef<HTMLInputElement>(null);
-  const dialog = useModalDialog(input);
+  const dialog = useModalDialog();
   const { act, error } = useChatAct();
   const [typed, setTyped] = useState('');
   const [picked, setPicked] = useState<number | null>(null);
@@ -66,7 +65,7 @@ export default function AddFriend({ onClose }: { onClose: () => void }) {
     </div>
     <div className="chat-add__body">
       <div className="chat-add__find">
-        <input ref={input} className="sh-input" aria-label="GitHub username or profile link" placeholder="GitHub username or profile link" spellCheck={false}
+        <input className="sh-input" aria-label="GitHub username or profile link" placeholder="GitHub username or profile link" spellCheck={false}
           autoCapitalize="off" autoCorrect="off" value={typed} onChange={event => setTyped(event.target.value)} />
         <div className="chat-add__people">{people.map(match => <button key={match.github.id} type="button" className="chat-pick" aria-pressed={match === chosen}
           onClick={() => setPicked(match.github.id)}>

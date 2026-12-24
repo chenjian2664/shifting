@@ -30,7 +30,7 @@ import { LONG_START, MAIL, TURN_START, workRef } from './workRefs';
 import '../index.css';
 
 declare global {
-  interface Window { pressKey: (key: string, shift?: boolean) => Promise<void> }
+  interface Window { pressKey: (keyCode: string, modifiers?: string[]) => Promise<void> }
 }
 
 const WIDTHS = [396, 552, 848];

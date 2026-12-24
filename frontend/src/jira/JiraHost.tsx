@@ -17,7 +17,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Flag, Play, RefreshCw, Unlink, X } from 'lucide-react';
 import { IconButton } from '@shifting/ui/cards';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { JiraHostProvider, JiraWorkspaceBadge, useJiraDialog, useJiraNote, type JiraHost } from '@shifting/jira/renderer';
+import { JiraHostProvider, JiraWorkspaceBadge, useJiraNote, type JiraHost } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
 import { TaskComposer, useAgentTaskCreation } from '../agents/AgentTasksView';
 import { StartingAgentTask } from '../agents/StartingAgentTask';
@@ -44,6 +44,7 @@ import { workItemRoute } from '../workitems/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import BetterWordsButton from '../pulls/BetterWordsButton';
 import { errorMessage } from '../errorMessage';
+import { useModalDialog } from '../useModalDialog';
 
 const bridge = () => window.bridge;
 
@@ -123,7 +124,7 @@ export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: Jir
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const covered = useContext(LayerCovered);
-  const dialog = useJiraDialog(covered);
+  const dialog = useModalDialog(undefined, !covered);
   useEffect(() => {
     let active = true;
     void Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)])
@@ -185,7 +186,7 @@ function JiraLaunchContent({ issue, workspace, launch, draft, replaces, send, on
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const covered = useContext(LayerCovered);
-  const dialog = useJiraDialog(covered);
+  const dialog = useModalDialog(undefined, !covered);
   const refresh = async (follow: boolean) => {
     setRefreshing(true); setError(null);
     try {

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { UsersRound } from 'lucide-react';
 import { MOST_TEXT } from '@shifting/remote/contracts';
 import { Textarea } from '@shifting/ui/slate';
@@ -41,7 +41,6 @@ type Target = { key: string; name: string; group: boolean; route: string; conver
 
 function ShareToChat({ href, what, onSent, onClose }: { href: string; what: string; onSent: (to: Target) => void; onClose: () => void }) {
   const state = useChat(all => all);
-  const input = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
   const [note, setNote] = useState('');
@@ -51,11 +50,11 @@ function ShareToChat({ href, what, onSent, onClose }: { href: string; what: stri
   ...friendsWithout(state, typed).map(({ github }) => ({ key: String(github.id), name: github.login, group: false, route: chatRoute(github), githubID: github.id }))];
   const to = targets.find(each => each.key === picked);
   const words = cleaned(note);
-  return <ChatDialog title="Share to chat" input={input} confirm="Send" error={error} onClose={onClose} onConfirm={to === undefined ? null : () => {
+  return <ChatDialog title="Share to chat" confirm="Send" error={error} onClose={onClose} onConfirm={to === undefined ? null : () => {
     void act({ kind: 'send', id: crypto.randomUUID(), conversation: to.conversation, githubID: to.githubID, text: words === '' ? href : `${words}\n\n${href}` }).then(went => { if (went) onSent(to); });
   }}>
     <p className="chat-muted chat-cut" title={what}>{what}</p>
-    <input ref={input} className="sh-input" aria-label="Find a person or a group" placeholder="Find a person or a group" value={typed} onChange={event => setTyped(event.target.value)} />
+    <input className="sh-input" aria-label="Find a person or a group" placeholder="Find a person or a group" value={typed} onChange={event => setTyped(event.target.value)} />
     <div className="chat-share__people">{targets.map(each => <button key={each.key} type="button" className="chat-pick" aria-pressed={each.key === picked} onClick={() => setPicked(each.key)}>
       {each.group ? <UsersRound size={24} aria-hidden="true" /> : <Avatar login={each.name} size={24} />}<span className="chat-cut">{each.name}</span></button>)}
       {targets.length === 0 && <p className="chat-muted">{typed === '' ? 'Add a friend in Chats first.' : 'No chat has this name.'}</p>}</div>

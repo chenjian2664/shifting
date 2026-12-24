@@ -1440,15 +1440,14 @@ export function SubmitReviewButton(sheet: ReviewSheetProps) {
   </>;
 }
 
-function PullActionSheet({ number, busy, initialFocus, onClose, children, footer }: {
+function PullActionSheet({ number, busy, onClose, children, footer }: {
   number: number;
   busy: boolean;
-  initialFocus: RefObject<HTMLElement | null>;
   onClose: () => void | Promise<void>;
   children: ReactNode;
   footer: ReactNode;
 }) {
-  const dialog = useModalDialog(initialFocus);
+  const dialog = useModalDialog();
   return <dialog ref={dialog} className="pr-sheet-overlay" aria-modal="true" aria-labelledby="pr-review-title"
     onKeyDown={event => event.stopPropagation()}
     onCancel={event => {
@@ -1766,7 +1765,7 @@ export function ReviewDialog({
   const verdict = event === 'APPROVE' ? 'Approve' : event === 'REQUEST_CHANGES' ? 'Request changes' : 'Post review';
   const submitLabel = run?.then === undefined ? verdict : `${verdict} and ${run.then}`;
   return (
-    <PullActionSheet number={detail.number} busy={busy} initialFocus={bodyRef} onClose={close} footer={<>
+    <PullActionSheet number={detail.number} busy={busy} onClose={close} footer={<>
         {(unconfirmed || status === 'restored' || status === 'moved' || status === 'posted') && <div className="pr-review-sheet__delivery">
           <span role="status">{deliveryMessage}</span>
           {checkable && status !== 'checking' && status !== null && <>

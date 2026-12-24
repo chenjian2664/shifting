@@ -18,9 +18,8 @@ it('shows what a task got and what a pull request came from, each in one line th
   const results = await runBrowserFixture<ScenarioResult[]>({
     prefix: 'shifting-lineage-row-', entry: 'src/fixtures/lineageRowBrowser.tsx', global: 'LineageRows', styles: true, width: 960, height: 960, timeoutMs: 60_000,
     preload: `const { contextBridge, ipcRenderer } = require('electron');
-      contextBridge.exposeInMainWorld('pressKey', (key, shift) => ipcRenderer.invoke('press-key', key, shift));`,
-    setup: `ipcMain.handle('press-key', async (_event, keyCode, shift) => {
-        const modifiers = shift ? ['shift'] : [];
+      contextBridge.exposeInMainWorld('pressKey', (...key) => ipcRenderer.invoke('press-key', ...key));`,
+    setup: `ipcMain.handle('press-key', async (_event, keyCode, modifiers = []) => {
         window.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
         window.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
         await new Promise(resolve => setTimeout(resolve, 30));

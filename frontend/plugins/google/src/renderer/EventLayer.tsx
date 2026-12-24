@@ -14,7 +14,7 @@
 
 import { Button, Textarea } from '@shifting/ui/slate';
 import { AlignLeft, Check, CircleHelp, Clock, LoaderCircle, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
-import { useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
 import { clockOf, instant, isoDay, shiftDay, when } from './calendarFormat';
 import { useGoogleHost } from './host';
@@ -219,6 +219,9 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
   onChange: (dialog: Dialog) => void; onSave: () => void; onClose: () => void;
 }) {
   const { DayField, TimeField } = useGoogleHost();
+  // The keyboard goes back to what opened it.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus(); }, [opener]);
   const { form, editing } = dialog;
   const set = (change: Partial<Form>) => onChange({ ...dialog, form: { ...form, ...change } });
   const valid = form.title.trim().length > 0 && (form.allDay || form.endTime > form.startTime);
@@ -232,7 +235,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
       <div className="gw-dialog-head"><h3>{title}</h3>
         <Button variant="ghost" size="icon-sm" type="button" className="gw-quiet" aria-label="Close" onClick={onClose}><X aria-hidden="true" /></Button></div>
       {!dialog.review ? <div className="gw-dialog-body">
-        <label className="gw-label"><span>Title</span><input className="gw-input" aria-label="Title" value={form.title} onChange={change => set({ title: change.target.value })} /></label>
+        <label className="gw-label"><span>Title</span><input className="gw-input" aria-label="Title" value={form.title} autoFocus onChange={change => set({ title: change.target.value })} /></label>
         <div className="gw-when">
           <div className="gw-label gw-grow"><label htmlFor="gw-event-day">Date</label><DayField id="gw-event-day" value={form.day} onChange={day => set({ day })} /></div>
           {!form.allDay && <>

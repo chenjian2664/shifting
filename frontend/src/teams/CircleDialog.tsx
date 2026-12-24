@@ -60,7 +60,7 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
 }) {
   const { accountId, circles, server } = directory;
   const nameInput = useRef<HTMLInputElement>(null);
-  const dialog = useModalDialog(nameInput);
+  const dialog = useModalDialog();
   const [name, setName] = useState(circle?.name ?? initialName);
   const [nameError, setNameError] = useState(false);
   const [description, setDescription] = useState(circle?.description ?? '');

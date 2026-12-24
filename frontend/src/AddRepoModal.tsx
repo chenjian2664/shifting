@@ -200,10 +200,6 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
   }, []);
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
     if (provider !== 'GITHUB' || selectedRepositoryId !== null) return;
     const trimmed = query.trim();
     let cancelled = false;
@@ -232,7 +228,7 @@ export default function AddRepoModal({ defaultProvider = 'GITHUB', initialReposi
     return () => { cancelled = true; };
   }, [selectedRepositoryId, topology, loadPreview]);
 
-  const dialog = useModalDialog(inputRef);
+  const dialog = useModalDialog();
 
   const pick = (repo: RepositorySearchResultDto) => {
     setSelectedRepositoryId(repo.id);
