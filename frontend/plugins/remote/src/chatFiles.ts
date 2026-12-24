@@ -54,6 +54,16 @@ export const refusal = (error: unknown): ChatRefusal | undefined =>
 /** Anything but the server's clear no may go through next time. */
 const mayPass = (error: unknown): boolean => !(error instanceof Refused) || error.soon || error.status >= 500 && error.status !== 507;
 
+/** What a reply holds; of a piece of a file also what came before its time was up, as the next one goes on from there. */
+async function bytesIn(reply: Response, piece: boolean): Promise<Bytes> {
+  if (!piece || reply.body === null) return new Uint8Array(await reply.arrayBuffer());
+  const parts: Uint8Array[] = [];
+  const reader = reply.body.getReader();
+  try { for (let part = await reader.read(); !part.done; part = await reader.read()) parts.push(part.value); }
+  catch (error) { if (parts.length === 0) throw error; }
+  return new Uint8Array(Buffer.concat(parts));
+}
+
 /** Tries again after a wait that doubles, while `again` says it's worth it. */
 async function tries<T>(work: () => Promise<T>, signal?: AbortSignal, again = mayPass): Promise<T> {
   for (let failed = 1; ; failed++) {
@@ -199,7 +209,7 @@ export class ChatFiles {
   }
 
   private async piece(id: string, at: number, signal?: AbortSignal): Promise<Bytes> {
-    const bytes = this.given.get(id)?.bytes.subarray(at) ?? await tries(() => this.request(`${id}?at=${at}`, { signal }), signal);
+    const bytes = this.given.get(id)?.bytes.subarray(at) ?? await tries(() => this.request(`${id}?at=${at}`, { signal }, true), signal);
     if (bytes.length === 0) throw new Error('The file ends early.');
     return bytes;
   }
@@ -209,7 +219,7 @@ export class ChatFiles {
     return Number(new TextDecoder().decode(await this.request(`${id}?size=${size}&at=${at}`, { method: 'PUT', body, signal })));
   }
 
-  private async request(path: string, init: RequestInit = {}): Promise<Bytes> {
+  private async request(path: string, init: RequestInit = {}, piece = false): Promise<Bytes> {
     if (this.running === AT_ONCE) await new Promise<void>(next => this.waiting.push(next));
     else this.running++;
     try {
@@ -218,7 +228,7 @@ export class ChatFiles {
         const { server, token } = await way;
         const signal = AbortSignal.any([AbortSignal.timeout(REQUEST_MS), ...init.signal == null ? [] : [init.signal]]);
         const reply = await this.host.fetch(server, path, { ...init, signal, headers: { Authorization: `Bearer ${token}` } });
-        const bytes = new Uint8Array(await reply.arrayBuffer());
+        const bytes = await bytesIn(reply, piece);
         if (reply.ok) return bytes;
         if (reply.status !== 401 || again) throw new Refused(reply.status, reply.status === 429 && reply.headers.has('Retry-After'));
         // A pass lasts an hour, or until the server starts again.

@@ -31,6 +31,7 @@ function server() {
   const asked: string[] = [];
   let pass = 1;
   let most = Infinity;
+  let cut = Infinity;
   let trouble: ((path: string, body: Uint8Array | undefined) => number | Error | Response | undefined) | null = null;
   const files: ChatFiles = new ChatFiles({
     server: async () => ({ host: 'chat.example.com' }),
@@ -48,7 +49,12 @@ function server() {
       const at = Number(new URLSearchParams(query).get('at'));
       if (init.method !== 'PUT') {
         const found = held.get(each);
-        return found === undefined ? new Response(null, { status: 404 }) : new Response(Uint8Array.from(small === undefined ? found.bytes.slice(at, at + 512 * 1024) : found.small ?? []));
+        if (found === undefined) return new Response(null, { status: 404 });
+        const all = Uint8Array.from(small === undefined ? found.bytes.slice(at, at + 512 * 1024) : found.small ?? []);
+        return new Response(all.length <= cut ? all : (async function* () {
+          if (cut > 0) yield all.subarray(0, cut);
+          throw new Error('cut');
+        })() as unknown as BodyInit);
       }
       if (small !== undefined) held.get(each)!.small = [...body!];
       const size = Number(new URLSearchParams(query).get('size'));
@@ -59,7 +65,7 @@ function server() {
       return Response.json(bytes.length);
     },
   });
-  return { files, held, asked, setPass: (next: number) => { pass = next; }, setMost: (next: number) => { most = next; }, setTrouble: (next: typeof trouble) => { trouble = next; } };
+  return { files, held, asked, setPass: (next: number) => { pass = next; }, setMost: (next: number) => { most = next; }, setCut: (next: number) => { cut = next; }, setTrouble: (next: typeof trouble) => { trouble = next; } };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
@@ -176,4 +182,15 @@ it('says what files are in a few words, as the server does', () => {
   const log = { ...file(2, 1), name: 'ci-retry.log' };
   expect([[picture], [log], [picture, picture], [log, log], [picture, log], [picture, picture, log], [picture, picture, log, log]].map(inShort))
     .toEqual(['Picture', 'ci-retry.log', '2 pictures', '2 files', 'Picture and a file', '2 pictures and a file', '2 pictures and 2 files']);
+});
+
+it('goes on from what came of a piece when a slow line took longer than one request may', async () => {
+  const { files, held, asked, setCut } = server();
+  held.set(id(1), { size: 900_000, bytes: [...bytesOf(900_000)] });
+  setCut(200_000);
+  expect(await settled(files.read(id(1), 900_000))).toEqual(bytesOf(900_000));
+  expect(asked).toEqual([0, 200_000, 400_000, 600_000, 800_000].map(at => `GET ${id(1).slice(24)}?at=${at}`));
+  // Nothing at all came: it's asked for again, and given up in the end.
+  setCut(0);
+  await expect(settled(files.read(id(1), 900_000))).rejects.toThrow('cut');
 });
