@@ -154,14 +154,19 @@ public class ServerSocket
     /** The same for everyone's: at two bytes each in a buffer half empty, at most half the memory. */
     private static final long MOST_UNFINISHED_IN_ALL = Runtime.getRuntime().maxMemory() / 8;
     private static final int DELIVERIES = 10_000;
-    /** Characters that may wait to go out to one device, besides its envelopes, which wait in its mailbox; past them it isn't reading. */
+    /** Characters that may wait to go out to one device; past them it isn't reading. Its envelopes wait in its mailbox, all but the one that's on its way. */
     private static final int MOST_UNSENT = 8 * 1024 * 1024;
+    /** The same for everyone's, at a byte each an eighth of the memory: past that, a device may have only a few waiting. */
+    private static final long MOST_UNSENT_IN_ALL = Runtime.getRuntime().maxMemory() / 8;
+    private static final int FEW_UNSENT = 256 * 1024;
     /** How often every connected device is checked though nothing changed, for what runs out by itself, such as a phone's note. It reads all about everyone. */
     private static final Duration FULL_PASS = Duration.ofMinutes(10);
     /** How often what's over is deleted, and what was deleted leaves the disk. */
     private static final Duration TIDY = Duration.ofMinutes(1);
     private static final Executor SENDERS = Executors.newVirtualThreadPerTaskExecutor();
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
+    /** The characters waiting to go out to all devices. */
+    private static final AtomicLong UNSENT = new AtomicLong();
     private static final Logger log = LoggerFactory.getLogger(ServerSocket.class);
     private static final ObjectMapper MAPPER = JsonContracts.mapper();
     /** In ASCII: Linux's Foundation hands a device a frame in pieces, and stops the device's process on a piece that splits a character. */
@@ -918,7 +923,9 @@ public class ServerSocket
             long told = 0;
             for (ChatFrame frame : this.chats.catchUp(connection.device.accountId(), id, Optional.ofNullable(chats.seen().get(id)))) {
                 String text = text(new Chat(frame));
-                write(connection, text);
+                if (!writeNow(connection, text)) {
+                    return;
+                }
                 told += text.length();
             }
             limits.toldInChat(chats.accountId(), told);
@@ -1103,8 +1110,7 @@ public class ServerSocket
             return false;
         }
         connection.mailed = next.get().position();
-        write(connection, text);
-        return true;
+        return writeNow(connection, text);
     }
 
     /** An alert isn't kept: Apple's push is its delivery, and its sender falls back to iCloud when there's none. */
@@ -1265,19 +1271,45 @@ public class ServerSocket
     /** A frame goes out after those before it, and this never waits for the device. One that has stopped reading is cut off. */
     private static void send(Connection connection, String text)
     {
-        if (connection.closing) {
-            return;
-        }
-        if (connection.unsent.addAndGet(text.length()) > MOST_UNSENT) {
-            // Not through its queue, which stands still.
-            connection.closing = true;
-            SENDERS.execute(() -> shut(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER));
+        if (connection.closing || !mayWait(connection, text.length())) {
             return;
         }
         connection.outgoing.execute(() -> {
             write(connection, text);
-            connection.unsent.addAndGet(-text.length());
+            gone(connection, text.length());
         });
+    }
+
+    /** Counts characters that wait for a device until they're {@link #gone}. False, and it's cut off, once they're too many: it isn't reading. */
+    private static boolean mayWait(Connection connection, int characters)
+    {
+        long theirs = connection.unsent.addAndGet(characters);
+        long all = UNSENT.addAndGet(characters);
+        if (theirs <= FEW_UNSENT || theirs <= MOST_UNSENT && all <= MOST_UNSENT_IN_ALL) {
+            return true;
+        }
+        gone(connection, characters);
+        // Not through its queue, which stands still.
+        connection.closing = true;
+        SENDERS.execute(() -> shut(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER));
+        return false;
+    }
+
+    private static void gone(Connection connection, int characters)
+    {
+        connection.unsent.addAndGet(-characters);
+        UNSENT.addAndGet(-characters);
+    }
+
+    /** {@link #write Writes} what was read from the database only now that its turn is here. False when it's too much, which ends the connection. */
+    private static boolean writeNow(Connection connection, String text)
+    {
+        if (!mayWait(connection, text.length())) {
+            return false;
+        }
+        write(connection, text);
+        gone(connection, text.length());
+        return true;
     }
 
     /** Waits until the device's network has taken the text, so only its own queue may call this. */

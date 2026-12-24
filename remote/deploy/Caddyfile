@@ -1,9 +1,14 @@
 {
-	# Nobody has a reason to be slow here: one computer that holds a few hundred unfinished forms open would keep everyone else out.
 	servers {
+		# One request at a time on each connection. HTTP/2 lets each ask for hundreds of things at once: with that, one computer took all of the web
+		# server's memory, and it was gone for everyone.
+		protocols h1
+		# Nobody has a reason to be slow here: one computer that holds a few hundred unfinished forms open would keep everyone else out. An answer
+		# has longer, as a piece of a file may go over a slow line; a device's WebSocket isn't one, and stays.
 		timeouts {
 			read_header 10s
 			read_body 10s
+			write 5m
 		}
 	}
 }
