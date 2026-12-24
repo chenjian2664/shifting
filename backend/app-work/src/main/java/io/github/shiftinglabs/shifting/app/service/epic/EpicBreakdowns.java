@@ -17,14 +17,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
-import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.core.domain.Epic;
 import io.github.shiftinglabs.shifting.core.domain.EpicProposal;
@@ -53,6 +48,7 @@ import java.util.concurrent.Executors;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readJson;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
@@ -132,9 +128,7 @@ public class EpicBreakdowns
     private final EpicStore epics;
     private final EpicSources sources;
     private final WorkItemStore items;
-    private final ModelSettingsService models;
-    private final LaneAgents lanes;
-    private final TextOnlyHelper textOnly;
+    private final DevelopmentModel model;
     private final AgentUnitOfWork unitOfWork;
     private final Executor executor;
     private final Set<String> running = ConcurrentHashMap.newKeySet();
@@ -190,21 +184,18 @@ public class EpicBreakdowns
     }
 
     @Autowired
-    public EpicBreakdowns(EpicStore epics, EpicSources sources, WorkItemStore items, ModelSettingsService models, LaneAgents lanes, TextOnlyHelper textOnly,
-            AgentUnitOfWork unitOfWork)
+    public EpicBreakdowns(EpicStore epics, EpicSources sources, WorkItemStore items, DevelopmentModel model, AgentUnitOfWork unitOfWork)
     {
-        this(epics, sources, items, models, lanes, textOnly, unitOfWork, Executors.newFixedThreadPool(2, Thread.ofVirtual().name("epic-breakdown-", 0).factory()));
+        this(epics, sources, items, model, unitOfWork, Executors.newFixedThreadPool(2, Thread.ofVirtual().name("epic-breakdown-", 0).factory()));
     }
 
-    EpicBreakdowns(EpicStore epics, EpicSources sources, WorkItemStore items, ModelSettingsService models, LaneAgents lanes, TextOnlyHelper textOnly,
-            AgentUnitOfWork unitOfWork, Executor executor)
+    EpicBreakdowns(EpicStore epics, EpicSources sources, WorkItemStore items, DevelopmentModel model, AgentUnitOfWork unitOfWork,
+            Executor executor)
     {
         this.epics = requireNonNull(epics, "epics is null");
         this.sources = requireNonNull(sources, "sources is null");
         this.items = requireNonNull(items, "items is null");
-        this.models = requireNonNull(models, "models is null");
-        this.lanes = requireNonNull(lanes, "lanes is null");
-        this.textOnly = requireNonNull(textOnly, "textOnly is null");
+        this.model = requireNonNull(model, "model is null");
         this.unitOfWork = requireNonNull(unitOfWork, "unitOfWork is null");
         this.executor = requireNonNull(executor, "executor is null");
     }
@@ -212,16 +203,14 @@ public class EpicBreakdowns
     /** Starts breaking the Epic down off the caller's thread once its model is ready; while one runs, asking again changes nothing. */
     public void start(String workspaceId, String epicId, Source source)
     {
-        AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.of(workspaceId));
-        models.validateWorkspaceAccess(model.configId(), Optional.of(workspaceId));
-        WorkflowAgentTasks.requireReady(lanes, new AgentLaneId(model.configId()), Optional.of(model.model()));
+        AgentModelSetting ready = model.ready(Optional.of(workspaceId));
         if (!running.add(epicId)) {
             return;
         }
         failures.remove(epicId);
         notes.remove(epicId);
         try {
-            executor.execute(() -> run(workspaceId, epicId, source, model));
+            executor.execute(() -> run(workspaceId, epicId, source, ready));
         }
         catch (RuntimeException rejected) {
             running.remove(epicId);
@@ -246,10 +235,10 @@ public class EpicBreakdowns
         return Optional.ofNullable(notes.get(epicId));
     }
 
-    private void run(String workspaceId, String epicId, Source source, AgentModelSetting model)
+    private void run(String workspaceId, String epicId, Source source, AgentModelSetting ready)
     {
         try {
-            Reply reply = parse(textOnly.answer(model, prompt(workspaceId, epicId, source), "", FAILURE, RUNTIME, "epic-breakdown:" + epicId));
+            Reply reply = parse(model.answer(ready, prompt(workspaceId, epicId, source), "", FAILURE, RUNTIME, "epic-breakdown:" + epicId));
             boolean added = unitOfWork.execute(() -> {
                 // An Epic unmarked while its model answered keeps nothing, and has no view to say so in.
                 if (!sources.marked(workspaceId, epicId)) {
@@ -367,16 +356,7 @@ public class EpicBreakdowns
         if (json.isEmpty() || json.length() > MAX_ANSWER) {
             throw new AgentUnavailableException("The model's answer was empty or too long. Ask again.");
         }
-        try {
-            Reply reply = MAPPER.readValue(json, Reply.class);
-            if (reply != null) {
-                return reply;
-            }
-        }
-        catch (JsonProcessingException failure) {
-            throw new AgentUnavailableException("The model did not answer with work in the expected shape. Ask again.");
-        }
-        throw new AgentUnavailableException("The model did not answer with work in the expected shape. Ask again.");
+        return readJson(MAPPER, json, Reply.class).orElseThrow(() -> new AgentUnavailableException("The model did not answer with work in the expected shape. Ask again."));
     }
 
     @PreDestroy

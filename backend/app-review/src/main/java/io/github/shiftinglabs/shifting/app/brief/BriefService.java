@@ -15,17 +15,12 @@ package io.github.shiftinglabs.shifting.app.brief;
 
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
-import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
 import io.github.shiftinglabs.shifting.app.artifact.ArtifactService;
 import io.github.shiftinglabs.shifting.app.review.ReviewCodeService;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.pr.SelectedPullRequestDiffReader;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.core.domain.Artifact;
 import io.github.shiftinglabs.shifting.core.domain.ArtifactBrief;
 import io.github.shiftinglabs.shifting.core.domain.ArtifactPage;
@@ -124,9 +119,7 @@ public class BriefService
     private final PullRequestService pullRequests;
     private final SelectedPullRequestDiffReader diffs;
     private final AgentReviewStore reviews;
-    private final ModelSettingsService models;
-    private final LaneAgents agents;
-    private final TextOnlyHelper textOnly;
+    private final DevelopmentModel model;
     private final Clock clock;
     private final ExecutorService executor;
     // ponytail: what is being written, and why the last write failed, live in memory; a restart forgets both and the user asks again.
@@ -137,7 +130,7 @@ public class BriefService
     private final Map<String, Optional<ArtifactBrief.Verdict>> earlier = new ConcurrentHashMap<>();
 
     public BriefService(ArtifactService artifacts, BriefRules rules, BriefTasks tasks, PullRequestService pullRequests, SelectedPullRequestDiffReader diffs,
-            AgentReviewStore reviews, ModelSettingsService models, LaneAgents agents, TextOnlyHelper textOnly, Clock clock, @Qualifier(IO_EXECUTOR) ExecutorService executor)
+            AgentReviewStore reviews, DevelopmentModel model, Clock clock, @Qualifier(IO_EXECUTOR) ExecutorService executor)
     {
         this.artifacts = requireNonNull(artifacts, "artifacts is null");
         this.rules = requireNonNull(rules, "rules is null");
@@ -145,9 +138,7 @@ public class BriefService
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.diffs = requireNonNull(diffs, "diffs is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
-        this.models = requireNonNull(models, "models is null");
-        this.agents = requireNonNull(agents, "agents is null");
-        this.textOnly = requireNonNull(textOnly, "textOnly is null");
+        this.model = requireNonNull(model, "model is null");
         this.clock = requireNonNull(clock, "clock is null");
         this.executor = requireNonNull(executor, "executor is null");
     }
@@ -250,10 +241,7 @@ public class BriefService
 
     private String compose(String workspaceId, Optional<PullRequestDetail> detail, Optional<AgentTask> task, String key)
     {
-        AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.of(workspaceId));
-        AgentLaneId lane = new AgentLaneId(model.configId());
-        agents.checkWorkspaceAccess(lane, Optional.of(workspaceId));
-        WorkflowAgentTasks.requireReady(agents, lane, Optional.of(model.model()));
+        AgentModelSetting ready = model.ready(Optional.of(workspaceId));
         // A pull request tells its own changes; a task without one tells its working copy's.
         Optional<BriefTasks.Work> work = task.map(found -> tasks.read(workspaceId, found, detail.isEmpty()));
         Changed changed = detail.map(pullRequest -> stored(workspaceId, pullRequest)).orElseGet(() -> workingCopy(work.orElseThrow().changes().orElseThrow()));
@@ -264,7 +252,7 @@ public class BriefService
         // ponytail: a text-only writer has no save tool to refuse its page, so a refused page is asked for once more with the reason.
         for (int attempt = 0; attempt < 2; attempt++) {
             String asked = prompt + refused.map(reason -> "\nYour last page was refused: " + reason + " Write the whole page again, fixed.\n").orElse("");
-            String html = unfence(textOnly.answer(model, asked, INSTRUCTIONS, "The brief could not be written", MAXIMUM_RUNTIME, key));
+            String html = unfence(model.answer(ready, asked, INSTRUCTIONS, "The brief could not be written", MAXIMUM_RUNTIME, key));
             String title = ArtifactService.pageTitle(html).orElse(ellipsize(named.orElse("Brief"), 120));
             Optional<ArtifactBrief.Verdict> verdict = lines.isEmpty() ? Optional.empty() : verdict(html);
             refused = ArtifactService.pageProblem(title, html).or(() -> lines.isEmpty() || verdict.isPresent() ? Optional.empty() : Optional.of(VERDICT_MISSING));

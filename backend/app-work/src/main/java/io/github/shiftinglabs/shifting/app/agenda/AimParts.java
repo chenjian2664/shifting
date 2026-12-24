@@ -14,13 +14,13 @@
 package io.github.shiftinglabs.shifting.app.agenda;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfiles;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.slf4j.Logger;
@@ -42,7 +42,7 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
-import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readJson;
 import static java.util.Comparator.comparingInt;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.groupingBy;
@@ -80,10 +80,10 @@ public class AimParts
     private final WorkspaceStore workspaces;
     private final AreaProfiles profiles;
     private final GitCommandRunner git;
-    private final HelperModel model;
+    private final DevelopmentModel model;
     private final ObjectMapper mapper;
 
-    public AimParts(WorkspaceStore workspaces, AreaProfiles profiles, GitCommandRunner git, HelperModel model, ObjectMapper mapper)
+    public AimParts(WorkspaceStore workspaces, AreaProfiles profiles, GitCommandRunner git, DevelopmentModel model, ObjectMapper mapper)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.profiles = requireNonNull(profiles, "profiles is null");
@@ -173,16 +173,13 @@ public class AimParts
     /** What passes the checks: short names, once each, with only the paths that some file of the area has. */
     List<Aim.Part> parts(String answer, List<String> files)
     {
-        Reply reply;
-        try {
-            reply = mapper.readValue(unfence(answer), Reply.class);
-        }
-        catch (JsonProcessingException invalid) {
+        Optional<Reply> reply = readJson(mapper, answer, Reply.class);
+        if (reply.isEmpty()) {
             log.info("The suggested parts were not JSON");
             return ImmutableList.of();
         }
         Set<String> names = new HashSet<>();
-        return Optional.ofNullable(reply.parts()).orElse(ImmutableList.of()).stream()
+        return reply.map(Reply::parts).orElse(ImmutableList.of()).stream()
                 .filter(part -> part != null && part.name() != null && !part.name().isBlank() && part.name().strip().length() <= Aim.NAME_CHARACTERS && part.paths() != null)
                 .filter(part -> Splitter.on(' ').omitEmptyStrings().splitToList(part.name()).size() <= NAME_WORDS)
                 .flatMap(part -> {

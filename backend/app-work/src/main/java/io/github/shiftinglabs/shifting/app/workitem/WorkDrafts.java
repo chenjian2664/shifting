@@ -50,6 +50,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readJson;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.addedFile;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.excerpt;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
@@ -486,16 +487,7 @@ public class WorkDrafts
             }
             return new Answer(Optional.empty(), Optional.of(json), Optional.empty(), Optional.empty(), Optional.empty(), ImmutableList.of());
         }
-        Answer read;
-        try {
-            read = MAPPER.readValue(json, Answer.class);
-        }
-        catch (JsonProcessingException failure) {
-            throw new AgentUnavailableException(UNREADABLE);
-        }
-        if (read == null || (read.search().isEmpty() && read.message().isEmpty())) {
-            throw new AgentUnavailableException(UNREADABLE);
-        }
-        return read;
+        return readJson(MAPPER, json, Answer.class).filter(read -> read.search().isPresent() || read.message().isPresent())
+                .orElseThrow(() -> new AgentUnavailableException(UNREADABLE));
     }
 }

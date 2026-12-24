@@ -14,21 +14,15 @@
 package io.github.shiftinglabs.shifting.app.activity;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.app.agenda.PickSettingsService;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
-import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
@@ -60,7 +54,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.BACKGROUND_RUNTIME;
-import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readJson;
 import static java.util.Comparator.comparingInt;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -109,15 +103,13 @@ public class AreaNamer
     private final ActivityStore activities;
     private final PullRequestStore pullRequests;
     private final CredentialService credentials;
-    private final ModelSettingsService models;
-    private final LaneAgents agents;
-    private final TextOnlyHelper textOnly;
+    private final DevelopmentModel model;
     private final ObjectMapper mapper;
     private final Clock clock;
     private volatile Instant tried = Instant.MIN;
 
     public AreaNamer(AreaProfiles profiles, AreaNamingStore namings, AgendaStore agendas, PickSettingsService picks, ActivityStore activities, PullRequestStore pullRequests,
-            CredentialService credentials, ModelSettingsService models, LaneAgents agents, TextOnlyHelper textOnly, ObjectMapper mapper, Clock clock)
+            CredentialService credentials, DevelopmentModel model, ObjectMapper mapper, Clock clock)
     {
         this.profiles = requireNonNull(profiles, "profiles is null");
         this.namings = requireNonNull(namings, "namings is null");
@@ -126,9 +118,7 @@ public class AreaNamer
         this.activities = requireNonNull(activities, "activities is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
-        this.models = requireNonNull(models, "models is null");
-        this.agents = requireNonNull(agents, "agents is null");
-        this.textOnly = requireNonNull(textOnly, "textOnly is null");
+        this.model = requireNonNull(model, "model is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -180,12 +170,9 @@ public class AreaNamer
             return;
         }
         tried = now;
-        AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.empty());
-        AgentLaneId lane = new AgentLaneId(model.configId());
-        agents.checkWorkspaceAccess(lane, Optional.empty());
-        WorkflowAgentTasks.requireReady(agents, lane, Optional.of(model.model()));
+        AgentModelSetting ready = model.ready(Optional.empty());
         List<OtherArea> others = others(profile);
-        String answer = textOnly.answer(model, facts(profile, others, explored(now)), INSTRUCTIONS, "The areas could not be named", BACKGROUND_RUNTIME, "area-naming");
+        String answer = model.answer(ready, facts(profile, others, explored(now)), INSTRUCTIONS, "The areas could not be named", BACKGROUND_RUNTIME, "area-naming");
         // A reply with nothing usable is not saved, so yesterday's names stay until the retry an hour later.
         named(answer, profile, others, today, now).ifPresent(namings::save);
         namings.deleteBefore(today.minusDays(KEPT_DAYS));
@@ -277,15 +264,12 @@ public class AreaNamer
      */
     Optional<AreaNaming> named(String answer, AreaProfile profile, List<OtherArea> others, LocalDate day, Instant at)
     {
-        Reply reply;
-        try {
-            // Claude wraps its JSON in a Markdown code fence, as every other model answer read here allows.
-            reply = mapper.readValue(unfence(answer), Reply.class);
-        }
-        catch (JsonProcessingException invalid) {
+        Optional<Reply> read = readJson(mapper, answer, Reply.class);
+        if (read.isEmpty()) {
             log.info("The areas' naming was not JSON");
             return Optional.empty();
         }
+        Reply reply = read.orElseThrow();
         Set<String> keys = profile.areas().stream().map(AreaProfile.Area::key).collect(toImmutableSet());
         Optional<String> summary = Optional.ofNullable(reply.summary()).map(String::strip)
                 .filter(text -> !text.isEmpty() && text.length() <= SUMMARY_CHARACTERS && words(text) <= SUMMARY_WORDS);

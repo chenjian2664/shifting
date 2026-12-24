@@ -19,8 +19,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import io.github.shiftinglabs.shifting.app.agenda.HelperModel;
 import io.github.shiftinglabs.shifting.app.agenda.PickReader;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.ci.CiLogExcerpt;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
@@ -105,14 +105,14 @@ public class CheckReruns
     private final PullRequestRefreshService refreshes;
     private final HostingIntegrations integrations;
     private final CiAutofixStore ciRuns;
-    private final HelperModel model;
+    private final DevelopmentModel model;
     private final ObjectMapper mapper;
     private final Clock clock;
     // Kept in memory, so after a restart the logs of a push that still waits are read once more.
     private final Map<String, Look> looks = new ConcurrentHashMap<>();
 
     public CheckReruns(PullRequestStore pullRequests, PullRequestService reads, PullRequestRefreshService refreshes, HostingIntegrations integrations, CiAutofixStore ciRuns,
-            HelperModel model, ObjectMapper mapper, Clock clock)
+            DevelopmentModel model, ObjectMapper mapper, Clock clock)
     {
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.reads = requireNonNull(reads, "reads is null");

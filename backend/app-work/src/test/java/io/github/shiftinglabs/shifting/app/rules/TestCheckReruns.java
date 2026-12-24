@@ -16,7 +16,7 @@ package io.github.shiftinglabs.shifting.app.rules;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
-import io.github.shiftinglabs.shifting.app.agenda.HelperModel;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
@@ -93,7 +93,7 @@ class TestCheckReruns
     private final PullRequestRefreshService refreshes = mock(PullRequestRefreshService.class);
     private final HostingIntegrations integrations = mock(HostingIntegrations.class);
     private final CiAutofixStore ciRuns = mock(CiAutofixStore.class);
-    private final HelperModel model = mock(HelperModel.class);
+    private final DevelopmentModel model = mock(DevelopmentModel.class);
     private final PullRequestCi ci = mock(PullRequestCi.class);
     private final PullRequestRead route = mock(PullRequestRead.class, withSettings().mockMaker(MockMakers.INLINE));
     private Instant now = FAILED.plus(Duration.ofMinutes(1));

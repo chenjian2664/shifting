@@ -14,13 +14,13 @@
 package io.github.shiftinglabs.shifting.app.agenda;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
@@ -64,8 +64,8 @@ import java.util.regex.Pattern;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.BACKGROUND_RUNTIME;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readJson;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
-import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -115,7 +115,7 @@ public class PickReader
     private final PullRequestService pullRequests;
     private final PullRequestRefreshService refreshes;
     private final AssistantSettings assistant;
-    private final HelperModel model;
+    private final DevelopmentModel model;
     private final ObjectMapper mapper;
     private final Clock clock;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("pick-reader-", 0).factory());
@@ -125,7 +125,7 @@ public class PickReader
     private final Queue<Instant> calls = new ConcurrentLinkedQueue<>();
 
     public PickReader(AgendaStore days, Plans plans, PickReadStore reads, PullRequestStore rows, PrDetailStore details, PrDiffStore diffs, PullRequestService pullRequests,
-            PullRequestRefreshService refreshes, AssistantSettings assistant, HelperModel model, ObjectMapper mapper, Clock clock)
+            PullRequestRefreshService refreshes, AssistantSettings assistant, DevelopmentModel model, ObjectMapper mapper, Clock clock)
     {
         this.days = requireNonNull(days, "days is null");
         this.plans = requireNonNull(plans, "plans is null");
@@ -301,14 +301,12 @@ public class PickReader
     /** What passes the checks; no read at all without a good why. */
     Optional<PickRead> parse(String answer, String ref, String head, Instant now, String facts, List<DiffFile> files)
     {
-        Reply reply;
-        try {
-            reply = mapper.readValue(unfence(answer), Reply.class);
-        }
-        catch (JsonProcessingException invalid) {
+        Optional<Reply> written = readJson(mapper, answer, Reply.class);
+        if (written.isEmpty()) {
             log.info("The read of today's pick {} was not JSON", ref);
             return Optional.empty();
         }
+        Reply reply = written.orElseThrow();
         Set<String> numbers = numbers(facts);
         Optional<String> why = text(reply.why(), PickRead.WHY_CHARACTERS, WHY_SENTENCES, numbers);
         if (why.isEmpty()) {

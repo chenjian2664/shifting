@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.artifact.ArtifactService;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
@@ -60,7 +61,7 @@ class TestStoryWriter
     private final ModelSettingsService models = mock(ModelSettingsService.class);
     private final LaneAgents lanes = mock(LaneAgents.class);
     private final TextOnlyHelper textOnly = mock(TextOnlyHelper.class);
-    private final StoryWriter writer = new StoryWriter(artifacts, models, lanes, textOnly);
+    private final StoryWriter writer = new StoryWriter(artifacts, new DevelopmentModel(models, lanes, textOnly));
 
     @Test
     void givesTheModelEachItemAndMomentOldestFirst()

@@ -13,17 +13,12 @@
  */
 package io.github.shiftinglabs.shifting.app.activity;
 
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
-import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubHarvestClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubHarvestClient.Note;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubHarvestClient.PullDiscussion;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.GainRecord;
 import io.github.shiftinglabs.shifting.core.domain.LessonDraft;
@@ -87,15 +82,13 @@ public class LessonDrafter
     private final MemoryStore memories;
     private final CredentialService credentials;
     private final GitHubHarvestClient github;
-    private final ModelSettingsService models;
-    private final LaneAgents agents;
-    private final TextOnlyHelper textOnly;
+    private final DevelopmentModel model;
     private final Clock clock;
     private volatile Instant tried = Instant.MIN;
     private volatile LocalDate answered = LocalDate.MIN;
 
     public LessonDrafter(GainStore gains, LessonDraftStore drafts, WorkspaceStore workspaces, MemoryStore memories, CredentialService credentials,
-            GitHubHarvestClient github, ModelSettingsService models, LaneAgents agents, TextOnlyHelper textOnly, Clock clock)
+            GitHubHarvestClient github, DevelopmentModel model, Clock clock)
     {
         this.gains = requireNonNull(gains, "gains is null");
         this.drafts = requireNonNull(drafts, "drafts is null");
@@ -103,9 +96,7 @@ public class LessonDrafter
         this.memories = requireNonNull(memories, "memories is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
         this.github = requireNonNull(github, "github is null");
-        this.models = requireNonNull(models, "models is null");
-        this.agents = requireNonNull(agents, "agents is null");
-        this.textOnly = requireNonNull(textOnly, "textOnly is null");
+        this.model = requireNonNull(model, "model is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -139,12 +130,9 @@ public class LessonDrafter
         Gain gain = hardest.get().gain();
         PullRequestRef ref = PullRequestRef.parse(gain.subject()).orElseThrow();
         String repository = ref.repoFullName();
-        AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.empty());
-        AgentLaneId lane = new AgentLaneId(model.configId());
-        agents.checkWorkspaceAccess(lane, Optional.empty());
-        WorkflowAgentTasks.requireReady(agents, lane, Optional.of(model.model()));
+        AgentModelSetting ready = model.ready(Optional.empty());
         Optional<PullDiscussion> discussion = github.discussion(credentials.resolveGitHubCredential().token(), RepoRef.of(ref.owner(), ref.repo()), ref.number());
-        String answer = textOnly.answer(model, facts(hardest.get(), discussion), INSTRUCTIONS, "The day's lesson could not be drafted", BACKGROUND_RUNTIME, "lesson-draft");
+        String answer = model.answer(ready, facts(hardest.get(), discussion), INSTRUCTIONS, "The day's lesson could not be drafted", BACKGROUND_RUNTIME, "lesson-draft");
         answered = today;
         String area = hardest.get().area();
         lesson(answer).ifPresent(text -> drafts.save(new LessonDraft(today, now, gain.subject(), gain.title(), repository,

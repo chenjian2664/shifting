@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
@@ -57,7 +58,7 @@ class TestEpicNextWork
     private final ModelSettingsService models = mock(ModelSettingsService.class);
     private final LaneAgents lanes = mock(LaneAgents.class);
     private final TextOnlyHelper helper = mock(TextOnlyHelper.class);
-    private final EpicNextWork next = new EpicNextWork(work, models, lanes, helper, Clock.fixed(NOW, ZoneOffset.UTC), Runnable::run);
+    private final EpicNextWork next = new EpicNextWork(work, new DevelopmentModel(models, lanes, helper), Clock.fixed(NOW, ZoneOffset.UTC), Runnable::run);
     private final WorkItemView merged = work("merged", "epic", WorkItem.State.WORKING, ImmutableList.of(), task("old-task"), task("task"));
 
     @BeforeEach
@@ -74,7 +75,7 @@ class TestEpicNextWork
         when(work.list("workspace")).thenReturn(ImmutableList.of(merged,
                 work("first", "epic", WorkItem.State.PLANNED, ImmutableList.of()),
                 work("second", "epic", WorkItem.State.PLANNED, ImmutableList.of())));
-        doThrow(new IllegalArgumentException("This account belongs to another repository")).when(models).validateWorkspaceAccess(LANE.value(), Optional.of("workspace"));
+        doThrow(new IllegalArgumentException("This account belongs to another repository")).when(lanes).checkWorkspaceAccess(LANE, Optional.of("workspace"));
 
         next.merged(merged, "#31550");
         assertThat(next.find("task")).map(EpicNextWork.Pick::itemId).contains("first");

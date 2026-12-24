@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
 import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
@@ -79,7 +80,7 @@ class TestEpicBreakdowns
         }
     };
     private final List<Runnable> queued = new ArrayList<>();
-    private final EpicBreakdowns breakdowns = new EpicBreakdowns(epics, sources, items, models, lanes, helper, transactions, queued::add);
+    private final EpicBreakdowns breakdowns = new EpicBreakdowns(epics, sources, items, new DevelopmentModel(models, lanes, helper), transactions, queued::add);
 
     @BeforeEach
     void setUp()
@@ -94,7 +95,7 @@ class TestEpicBreakdowns
     @Test
     void anAccountKeptToAnotherRepositoryNeverStartsABreakdown()
     {
-        doThrow(new IllegalArgumentException("This account belongs to another repository")).when(models).validateWorkspaceAccess(LANE.value(), Optional.of("workspace"));
+        doThrow(new IllegalArgumentException("This account belongs to another repository")).when(lanes).checkWorkspaceAccess(LANE, Optional.of("workspace"));
 
         assertThatThrownBy(() -> breakdowns.start("workspace", EPIC, SOURCE)).hasMessage("This account belongs to another repository");
         assertThat(queued).isEmpty();

@@ -15,15 +15,9 @@ package io.github.shiftinglabs.shifting.app.story;
 
 import com.google.common.escape.Escaper;
 import com.google.common.html.HtmlEscapers;
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
-import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
 import io.github.shiftinglabs.shifting.app.artifact.ArtifactService;
 import io.github.shiftinglabs.shifting.app.artifact.ArtifactView;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.core.domain.Story;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -74,16 +68,12 @@ public class StoryWriter
             """ + ArtifactService.PAGE_RULES;
 
     private final ArtifactService artifacts;
-    private final ModelSettingsService models;
-    private final LaneAgents agents;
-    private final TextOnlyHelper textOnly;
+    private final DevelopmentModel model;
 
-    public StoryWriter(ArtifactService artifacts, ModelSettingsService models, LaneAgents agents, TextOnlyHelper textOnly)
+    public StoryWriter(ArtifactService artifacts, DevelopmentModel model)
     {
         this.artifacts = requireNonNull(artifacts, "artifacts is null");
-        this.models = requireNonNull(models, "models is null");
-        this.agents = requireNonNull(agents, "agents is null");
-        this.textOnly = requireNonNull(textOnly, "textOnly is null");
+        this.model = requireNonNull(model, "model is null");
     }
 
     /**
@@ -95,11 +85,8 @@ public class StoryWriter
     {
         Optional<String> page = Optional.empty();
         try {
-            AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.of(workspaceId));
-            AgentLaneId lane = new AgentLaneId(model.configId());
-            agents.checkWorkspaceAccess(lane, Optional.of(workspaceId));
-            WorkflowAgentTasks.requireReady(agents, lane, Optional.of(model.model()));
-            page = Optional.of(unfence(textOnly.answer(model, prompt(facts), INSTRUCTIONS, "The story could not be written", MAXIMUM_RUNTIME, "story")));
+            page = Optional.of(unfence(model.answer(model.ready(Optional.of(workspaceId)), prompt(facts), INSTRUCTIONS, "The story could not be written", MAXIMUM_RUNTIME,
+                    "story")));
         }
         catch (RuntimeException unavailable) {
             log.info("The story {} is kept as a plain page: {}", story.key(), unavailable.getMessage());

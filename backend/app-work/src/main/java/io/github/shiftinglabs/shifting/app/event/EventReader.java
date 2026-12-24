@@ -14,28 +14,21 @@
 package io.github.shiftinglabs.shifting.app.event;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.ReviewReplyForm;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agenda.PickSettings;
 import io.github.shiftinglabs.shifting.app.agenda.PickSettingsService;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
-import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.recent.PrMovement;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.EventRead;
@@ -80,10 +73,8 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
-import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.BACKGROUND_RUNTIME;
-import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readEffort;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readJson;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
-import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -163,9 +154,7 @@ public class EventReader
     private final AssistantSettings assistant;
     private final CredentialService credentials;
     private final CommentWordsService words;
-    private final ModelSettingsService models;
-    private final LaneAgents agents;
-    private final TextOnlyHelper textOnly;
+    private final DevelopmentModel model;
     private final ObjectMapper mapper;
     private final Clock clock;
     private final ExecutorService executor = Executors.newSingleThreadExecutor(Thread.ofVirtual().name("event-reader-", 0).factory());
@@ -178,7 +167,7 @@ public class EventReader
 
     public EventReader(PullRequestService pullRequests, PrDetailStore details, WorkspaceStore workspaces, WorkspaceHostingService hosting,
             IssueDevelopmentService issues, EventReadStore reads, AgendaStore agendas, PickSettingsService picks, AssistantSettings assistant, CredentialService credentials,
-            CommentWordsService words, ModelSettingsService models, LaneAgents agents, TextOnlyHelper textOnly, ObjectMapper mapper, Clock clock)
+            CommentWordsService words, DevelopmentModel model, ObjectMapper mapper, Clock clock)
     {
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.details = requireNonNull(details, "details is null");
@@ -191,9 +180,7 @@ public class EventReader
         this.assistant = requireNonNull(assistant, "assistant is null");
         this.credentials = requireNonNull(credentials, "credentials is null");
         this.words = requireNonNull(words, "words is null");
-        this.models = requireNonNull(models, "models is null");
-        this.agents = requireNonNull(agents, "agents is null");
-        this.textOnly = requireNonNull(textOnly, "textOnly is null");
+        this.model = requireNonNull(model, "model is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
@@ -542,11 +529,7 @@ public class EventReader
 
     String ask(String facts)
     {
-        AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.empty());
-        AgentLaneId lane = new AgentLaneId(model.configId());
-        agents.checkWorkspaceAccess(lane, Optional.empty());
-        WorkflowAgentTasks.requireReady(agents, lane, Optional.of(model.model()));
-        return textOnly.answer(lane, Optional.of(model.model()), readEffort(model.effort()), facts, INSTRUCTIONS, "The activity could not be read", BACKGROUND_RUNTIME);
+        return model.read(Optional.empty(), facts, INSTRUCTIONS, "The activity could not be read");
     }
 
     private String samples(PullRequest pr)
@@ -618,15 +601,12 @@ public class EventReader
     /** What passes the checks: a short happening and why, and known actions, a reply only with its text; anything else is no read. */
     Optional<EventRead> parse(String answer, String subject, Instant newest, Instant now)
     {
-        Reply reply;
-        try {
-            // Claude wraps its JSON in a Markdown code fence, as every other model answer read here allows.
-            reply = mapper.readValue(unfence(answer), Reply.class);
-        }
-        catch (JsonProcessingException invalid) {
+        Optional<Reply> read = readJson(mapper, answer, Reply.class);
+        if (read.isEmpty()) {
             log.info("The activity read for {} was not JSON", subject);
             return Optional.empty();
         }
+        Reply reply = read.orElseThrow();
         Optional<String> happening = sentence(reply.happening(), HAPPENING_CHARACTERS, Integer.MAX_VALUE);
         Optional<String> why = sentence(reply.why(), EventRead.TEXT_CHARACTERS, WHY_WORDS);
         if (happening.isEmpty() || why.isEmpty()) {

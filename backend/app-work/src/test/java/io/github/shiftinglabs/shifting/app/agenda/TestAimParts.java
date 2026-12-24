@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.agenda;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.activity.AreaProfiles;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 
@@ -32,7 +33,7 @@ class TestAimParts
             "engine/exchange/Buffer.java", "engine/README.md");
 
     private final AreaProfiles profiles = mock(AreaProfiles.class);
-    private final AimParts parts = new AimParts(mock(WorkspaceStore.class), profiles, mock(GitCommandRunner.class), mock(HelperModel.class),
+    private final AimParts parts = new AimParts(mock(WorkspaceStore.class), profiles, mock(GitCommandRunner.class), mock(DevelopmentModel.class),
             AgendaFixtures.mapper());
 
     @Test

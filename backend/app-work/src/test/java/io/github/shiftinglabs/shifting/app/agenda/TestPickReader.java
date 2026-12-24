@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantPermissions;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
@@ -69,7 +70,7 @@ class TestPickReader
     private final PrDiffStore diffs = mock(PrDiffStore.class);
     private final PullRequestRefreshService refreshes = mock(PullRequestRefreshService.class);
     private final AssistantSettings assistant = mock(AssistantSettings.class);
-    private final HelperModel model = mock(HelperModel.class);
+    private final DevelopmentModel model = mock(DevelopmentModel.class);
     private final PickReader reader = new PickReader(days, plans, reads, rows, details, diffs, mock(PullRequestService.class), refreshes, assistant, model,
             AgendaFixtures.mapper(), Clock.fixed(NOW, ZoneId.systemDefault()));
 

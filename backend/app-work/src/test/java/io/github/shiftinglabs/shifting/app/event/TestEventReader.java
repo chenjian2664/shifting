@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantSettings;
 import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
@@ -104,7 +105,7 @@ class TestEventReader
     private final TextOnlyHelper textOnly = mock(TextOnlyHelper.class);
     private final EventReader reader = spy(new EventReader(pullRequests, details, workspaces, hosting, issues, reads, agendas,
             new PickSettingsService(settings, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC)), new AssistantSettings(settings, new ObjectMapper()), credentials,
-            words, models, agents, textOnly, new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC)));
+            words, new DevelopmentModel(models, agents, textOnly), new ObjectMapper(), Clock.fixed(NOW, ZoneOffset.UTC)));
 
     @Test
     void readsOnlyWhatCameAfterTheUsersLastActionAndIsAddressedToThem()

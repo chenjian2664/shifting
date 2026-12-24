@@ -16,15 +16,9 @@ package io.github.shiftinglabs.shifting.app.service.epic;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
-import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentUnavailableException;
 import io.github.shiftinglabs.shifting.app.agenda.ReadyWork;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
-import io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelSetting;
-import io.github.shiftinglabs.shifting.app.service.settings.AgentModelType;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemView;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
@@ -50,7 +44,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
+import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.readJson;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
@@ -83,9 +77,7 @@ public class EpicNextWork
             """;
 
     private final WorkItemService work;
-    private final ModelSettingsService models;
-    private final LaneAgents lanes;
-    private final TextOnlyHelper textOnly;
+    private final DevelopmentModel model;
     private final Clock clock;
     private final Executor executor;
     // By the merged work's latest task, whose notice shows the pick.
@@ -93,17 +85,15 @@ public class EpicNextWork
     private final AtomicLong revision = new AtomicLong();
 
     @Autowired
-    public EpicNextWork(WorkItemService work, ModelSettingsService models, LaneAgents lanes, TextOnlyHelper textOnly, Clock clock)
+    public EpicNextWork(WorkItemService work, DevelopmentModel model, Clock clock)
     {
-        this(work, models, lanes, textOnly, clock, Executors.newSingleThreadExecutor(Thread.ofVirtual().name("epic-next-", 0).factory()));
+        this(work, model, clock, Executors.newSingleThreadExecutor(Thread.ofVirtual().name("epic-next-", 0).factory()));
     }
 
-    EpicNextWork(WorkItemService work, ModelSettingsService models, LaneAgents lanes, TextOnlyHelper textOnly, Clock clock, Executor executor)
+    EpicNextWork(WorkItemService work, DevelopmentModel model, Clock clock, Executor executor)
     {
         this.work = requireNonNull(work, "work is null");
-        this.models = requireNonNull(models, "models is null");
-        this.lanes = requireNonNull(lanes, "lanes is null");
-        this.textOnly = requireNonNull(textOnly, "textOnly is null");
+        this.model = requireNonNull(model, "model is null");
         this.clock = requireNonNull(clock, "clock is null");
         this.executor = requireNonNull(executor, "executor is null");
     }
@@ -174,10 +164,7 @@ public class EpicNextWork
     {
         Choice first = new Choice(ready.getFirst().id(), FIRST);
         try {
-            AgentModelSetting model = models.agentModel(AgentModelType.DEVELOPMENT, Optional.of(merged.workspaceId()));
-            models.validateWorkspaceAccess(model.configId(), Optional.of(merged.workspaceId()));
-            WorkflowAgentTasks.requireReady(lanes, new AgentLaneId(model.configId()), Optional.of(model.model()));
-            Choice choice = parse(textOnly.answer(model, prompt(merged, epic, ready), "", FAILURE, RUNTIME, "epic-next:" + merged.id()));
+            Choice choice = parse(model.answer(model.ready(Optional.of(merged.workspaceId())), prompt(merged, epic, ready), "", FAILURE, RUNTIME, "epic-next:" + merged.id()));
             return ready.stream().anyMatch(item -> item.id().equals(choice.itemId())) ? choice : first;
         }
         catch (RuntimeException failure) {
@@ -227,12 +214,7 @@ public class EpicNextWork
 
     static Choice parse(String answer)
     {
-        try {
-            return requireNonNull(MAPPER.readValue(unfence(answer), Choice.class), "choice is null");
-        }
-        catch (JsonProcessingException failure) {
-            throw new AgentUnavailableException("The model did not answer with a choice in the expected shape");
-        }
+        return readJson(MAPPER, answer, Choice.class).orElseThrow(() -> new AgentUnavailableException("The model did not answer with a choice in the expected shape"));
     }
 
     record Choice(String itemId, String reason)

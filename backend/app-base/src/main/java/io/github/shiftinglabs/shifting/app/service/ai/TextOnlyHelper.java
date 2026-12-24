@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.service.ai;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.codej.Access;
 import io.github.shiftinglabs.codej.SessionOptions;
@@ -34,6 +36,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 import static com.google.common.base.Preconditions.checkState;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.unfence;
 import static java.util.Objects.requireNonNull;
 
 /** Runs one tool-free model turn in disposable scratch, with no task row or Git worktree, and returns its final answer. */
@@ -59,6 +62,17 @@ public class TextOnlyHelper
     public static Optional<String> readEffort(Optional<String> picked)
     {
         return picked.map(effort -> effort.equals("Max") ? "Extra" : effort);
+    }
+
+    /** A model's JSON answer, which Claude wraps in a Markdown code fence; empty when it is anything else. */
+    public static <T> Optional<T> readJson(ObjectMapper mapper, String answer, Class<T> type)
+    {
+        try {
+            return Optional.ofNullable(mapper.readValue(unfence(answer), type));
+        }
+        catch (JsonProcessingException invalid) {
+            return Optional.empty();
+        }
     }
 
     /**

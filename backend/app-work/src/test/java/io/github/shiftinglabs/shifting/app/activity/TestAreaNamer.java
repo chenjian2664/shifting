@@ -18,11 +18,9 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.agenda.PickSettingsService;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.core.domain.Activity;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
@@ -69,7 +67,7 @@ class TestAreaNamer
     private final PickSettingsService picks = new PickSettingsService(new InMemoryAppSettingsStore(), new ObjectMapper().findAndRegisterModules(),
             Clock.fixed(NOW.minus(Duration.ofDays(14)), ZoneOffset.UTC));
     private final AreaNamer namer = new AreaNamer(profiles, mock(AreaNamingStore.class), agendas, picks, activities, mock(PullRequestStore.class),
-            mock(CredentialService.class), mock(ModelSettingsService.class), mock(LaneAgents.class), mock(TextOnlyHelper.class), new ObjectMapper(),
+            mock(CredentialService.class), mock(DevelopmentModel.class), new ObjectMapper(),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test

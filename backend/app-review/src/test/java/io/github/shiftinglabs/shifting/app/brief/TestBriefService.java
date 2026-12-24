@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.artifact.ArtifactService;
 import io.github.shiftinglabs.shifting.app.artifact.ArtifactView;
 import io.github.shiftinglabs.shifting.app.review.ReviewCodeService;
 import io.github.shiftinglabs.shifting.app.service.InMemoryAppSettingsStore;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.service.pr.SelectedPullRequestDiffReader;
@@ -98,8 +99,9 @@ class TestBriefService
     private final ModelSettingsService models = mock(ModelSettingsService.class);
     private final LaneAgents lanes = mock(LaneAgents.class);
     private final TextOnlyHelper textOnly = mock(TextOnlyHelper.class);
+    private final DevelopmentModel model = new DevelopmentModel(models, lanes, textOnly);
     // The write runs where it is asked for, so each test sees its end.
-    private final BriefService briefs = new BriefService(artifacts, rules, tasks, pullRequests, diffs, reviews, models, lanes, textOnly, Clock.fixed(NOW, ZoneOffset.UTC),
+    private final BriefService briefs = new BriefService(artifacts, rules, tasks, pullRequests, diffs, reviews, model, Clock.fixed(NOW, ZoneOffset.UTC),
             MoreExecutors.newDirectExecutorService());
 
     @BeforeEach
@@ -144,7 +146,7 @@ class TestBriefService
     {
         // This executor holds the write, as a model call would for a minute or two.
         ExecutorService held = mock(ExecutorService.class);
-        BriefService slow = new BriefService(artifacts, rules, tasks, pullRequests, diffs, reviews, models, lanes, textOnly, Clock.fixed(NOW, ZoneOffset.UTC), held);
+        BriefService slow = new BriefService(artifacts, rules, tasks, pullRequests, diffs, reviews, model, Clock.fixed(NOW, ZoneOffset.UTC), held);
 
         assertThat(slow.view("ws1", PULL).writingSince()).isEmpty();
         assertThat(slow.write("ws1", PULL).writingSince()).contains(NOW);
@@ -299,7 +301,7 @@ class TestBriefService
     void writesOncePerConversationWhetherTheTaskOrItsPullRequestAsks()
     {
         ExecutorService held = mock(ExecutorService.class);
-        BriefService slow = new BriefService(artifacts, rules, tasks, pullRequests, diffs, reviews, models, lanes, textOnly, Clock.fixed(NOW, ZoneOffset.UTC), held);
+        BriefService slow = new BriefService(artifacts, rules, tasks, pullRequests, diffs, reviews, model, Clock.fixed(NOW, ZoneOffset.UTC), held);
         when(tasks.task("ws1", TASK_ID)).thenReturn(TASK);
         when(tasks.owns(TASK, "owner/repo", 128)).thenReturn(true);
 

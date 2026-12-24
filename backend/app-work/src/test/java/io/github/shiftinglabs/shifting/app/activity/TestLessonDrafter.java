@@ -15,15 +15,13 @@ package io.github.shiftinglabs.shifting.app.activity;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
-import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.memory.InMemoryMemoryStore;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubHarvestClient;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubHarvestClient.Note;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubHarvestClient.PullDiscussion;
 import io.github.shiftinglabs.shifting.app.repository.github.GitHubHarvestClient.ReviewThread;
-import io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper;
+import io.github.shiftinglabs.shifting.app.service.ai.DevelopmentModel;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
-import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.GainRecord;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
@@ -51,7 +49,7 @@ class TestLessonDrafter
 
     private final InMemoryMemoryStore memories = new InMemoryMemoryStore();
     private final LessonDrafter drafter = new LessonDrafter(mock(GainStore.class), mock(LessonDraftStore.class), mock(WorkspaceStore.class), memories,
-            mock(CredentialService.class), mock(GitHubHarvestClient.class), mock(ModelSettingsService.class), mock(LaneAgents.class), mock(TextOnlyHelper.class),
+            mock(CredentialService.class), mock(GitHubHarvestClient.class), mock(DevelopmentModel.class),
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
