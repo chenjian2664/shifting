@@ -235,7 +235,7 @@ describe('The whole queue', () => {
     expect(rows.map(row => row.text)).toEqual(['1. Check callers', 'Two clients need the old name.', 'npm test · exit 0']);
   });
 
-  it('lists the task log line by line for a question, naming reads, searches and failed commands', () => {
+  it('lists the task log line by line for a question, naming reads, searches and failed commands, without hooks', () => {
     const event = (sequence: number, type: string, payload: unknown) => ({ type, payload,
       schemaVersion: 2 as const, eventId: String(sequence), sequence, taskId: 'task', turnId: 'turn', occurredAt: '2026-11-24T10:00:00Z',
       source: { providerThreadId: null, parentProviderThreadId: null, logicalAgentPath: null, providerTurnId: null, providerItemId: String(sequence), providerEventId: null },
@@ -247,12 +247,15 @@ describe('The whole queue', () => {
       event(2, 'command', command(['cat', 'src/key.ts'], 0, [{ kind: 'READ', name: 'key.ts', path: 'src/key.ts', query: null }])),
       event(3, 'command', command(['rg', 'lockfileHash'], 1, [{ kind: 'SEARCH', name: null, path: null, query: 'lockfileHash' }])),
       event(4, 'command', command(['npm', 'test'], 1, [])),
+      event(5, 'tool', { state: 'COMPLETED', name: 'hook/PreToolUse:mcp__shifting__read_pull_request_context', summary: '', durationMs: null, description: null }),
+      event(6, 'tool', { state: 'COMPLETED', name: 'read_pull_request_context', summary: '', durationMs: null, description: null }),
     ]);
     expect(lines.map(({ kind, text, status, result }) => [kind, text, status, result])).toEqual([
       ['message', 'Checking the cache key.', undefined, undefined],
       ['read', 'src/key.ts', undefined, undefined],
       ['search', '“lockfileHash”', 'failed', 'exit 1'],
       ['command', 'npm test', 'failed', 'exit 1'],
+      ['tool', 'Read pull request context', undefined, undefined],
     ]);
   });
 

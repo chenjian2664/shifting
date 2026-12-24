@@ -85,7 +85,9 @@ function activityOf(events: AgentEventEnvelope[]) {
       const id = `activity:${block.id}`;
       if (block.kind === 'activity') {
         rows.push({ id, at, label: activitySummary(block.members), text: block.members.map(step).join('\n') });
-        lines.push(...block.members.map(member => line(member, times.get(member.id) ?? at)));
+        // A hook's own row only repeats the tool call it ran for.
+        lines.push(...block.members.filter(member => member.kind !== 'tool' || !member.name.startsWith('hook/'))
+          .map(member => line(member, times.get(member.id) ?? at)));
       }
       else if (block.kind === 'text' && block.role !== 'reasoning' && block.text.trim()) {
         rows.push({ id, at, label: block.role === 'planText' ? 'Plan' : 'Agent update', text: block.text });
