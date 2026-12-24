@@ -74,6 +74,7 @@ class TestGitHubPullRequestSummaryClient
                 .andExpect(request -> {
                     var payload = MAPPER.readTree(((MockClientHttpRequest) request).getBodyAsString());
                     assertThat(payload.path("query").asText()).contains("databaseId:fullDatabaseId", "reviews(last:1", "checkRunCountsByState")
+                            .contains("additions deletions changedFiles", "baseRefName")
                             .contains("reviewRequested:timelineItems(last:20")
                             .contains("activity:timelineItems(last:1)")
                             .contains("latestOpinionatedReviews(first:100,writersOnly:true)")
@@ -88,6 +89,9 @@ class TestGitHubPullRequestSummaryClient
         assertThat(summary.pullRequest().labels()).containsExactly("bug");
         assertThat(summary.pullRequest().mergeable()).isTrue();
         assertThat(summary.pullRequest().mergeableState()).isEqualTo("clean");
+        assertThat(summary.pullRequest().headRef()).isEqualTo("topic");
+        assertThat(summary.pullRequest().baseRef()).contains("main");
+        assertThat(summary.pullRequest().changedFiles()).contains(2);
         assertThat(summary.ciStatus()).isEqualTo(CiStatus.PENDING);
         assertThat(summary.additions()).isEqualTo(15);
         assertThat(summary.deletions()).isEqualTo(3);
@@ -295,7 +299,8 @@ class TestGitHubPullRequestSummaryClient
         nullCheck.withArray("/statusCheckRollup/contexts/checkRunCountsByState").addNull();
         ObjectNode missingAuthor = row(1);
         missingAuthor.withObject("/author").remove("login");
-        List<ObjectNode> malformed = ImmutableList.of(row(1).put("isDraft", "false"), row(1).put("additions", "15"), nullCheck, missingAuthor);
+        List<ObjectNode> malformed = ImmutableList.of(row(1).put("isDraft", "false"), row(1).put("additions", "15"), nullCheck, missingAuthor,
+                row(1).putNull("baseRefName"), row(1).put("changedFiles", -1));
         for (ObjectNode row : malformed) {
             graphServer.expect(requestTo(ENDPOINT)).andRespond(withSuccess(response(row), MediaType.APPLICATION_JSON));
         }
@@ -374,6 +379,20 @@ class TestGitHubPullRequestSummaryClient
         for (int index = 0; index < changes.size(); index++) {
             assertThat(client.fetchSummaries("pat", ImmutableList.of(REF), "viewer").getFirst().activityVersion()).isNotEqualTo(initial);
         }
+    }
+
+    @Test
+    void theActivityVersionLeavesOutTheBaseBranchAndTheFileCount()
+            throws Exception
+    {
+        // A row stored before these two were read holds a version without them, and learning them is no activity.
+        for (ObjectNode row : ImmutableList.of(row(1), row(1).put("baseRefName", "release"), row(1).put("changedFiles", 9))) {
+            graphServer.expect(requestTo(ENDPOINT)).andRespond(withSuccess(response(row), MediaType.APPLICATION_JSON));
+        }
+
+        String version = client.fetchSummaries("pat", ImmutableList.of(REF), "viewer").getFirst().activityVersion();
+        assertThat(client.fetchSummaries("pat", ImmutableList.of(REF), "viewer").getFirst().activityVersion()).isEqualTo(version);
+        assertThat(client.fetchSummaries("pat", ImmutableList.of(REF), "viewer").getFirst().activityVersion()).isEqualTo(version);
     }
 
     @Test
@@ -480,7 +499,7 @@ class TestGitHubPullRequestSummaryClient
                 {"databaseId":"123","number":%d,"title":"Summary","url":"https://github.com/owner/repo/pull/%d",
                  "createdAt":"2026-09-19T10:00:00Z","updatedAt":"2026-09-21T11:00:00Z","closedAt":null,"mergedAt":null,
                  "state":"OPEN","isDraft":false,"author":{"login":"author"},"repository":{"nameWithOwner":"owner/repo"},
-                 "additions":15,"deletions":3,"comments":{"totalCount":4},"headRefName":"topic","headRefOid":"new-head",
+                 "additions":15,"deletions":3,"changedFiles":2,"comments":{"totalCount":4},"headRefName":"topic","headRefOid":"new-head","baseRefName":"main",
                  "mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewDecision":"APPROVED",
                  "latestOpinionatedReviews":{"nodes":[],"pageInfo":{"hasNextPage":false}},
                  "labels":{"nodes":[{"name":"bug","color":"ffffff"}],"pageInfo":{"hasNextPage":false}},

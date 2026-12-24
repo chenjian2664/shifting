@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.integration.gitlab.impl;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.primitives.Ints;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
@@ -98,7 +99,7 @@ public final class GitLabPullRequestReader
             PrRawDetail detail = new PrRawDetail(summary.title(), summary.htmlUrl(), summary.state(), summary.author(), authorAvatar,
                     summary.createdAt(), summary.updatedAt(), summary.mergedAt(), mr.description(), summary.labels(), summary.labelColors(), assignees,
                     Optional.ofNullable(mr.milestone()).map(Milestone::title).orElse(null),
-                    summary.draft(), summary.mergeable(), summary.mergeableState(), UNKNOWN_COUNT, UNKNOWN_COUNT, baseSha == null ? UNKNOWN_COUNT : changedFiles(mr.changesCount()),
+                    summary.draft(), summary.mergeable(), summary.mergeableState(), UNKNOWN_COUNT, UNKNOWN_COUNT, summary.changedFiles().orElse(UNKNOWN_COUNT),
                     UNKNOWN_COUNT, summary.requestedReviewers(), headSha, mr.sourceBranch(), mr.targetBranch(), baseSha);
             return new PullRequestFetch(Optional.of(summary), response.etag(), Optional.of(detail));
         }
@@ -144,20 +145,17 @@ public final class GitLabPullRequestReader
         return new FetchedPullRequest(mergeRequest.id(), projectPath, mergeRequest.iid().intValue(), checkText(mergeRequest.title(), "title"), author, url,
                 Instant.parse(mergeRequest.createdAt()), Instant.parse(mergeRequest.updatedAt()), OTHER, labels, ImmutableMap.of(), draft, state,
                 Optional.ofNullable(mergeRequest.closedAt()).map(Instant::parse).orElse(null), Optional.ofNullable(mergeRequest.mergedAt()).map(Instant::parse).orElse(null),
-                requestedReviewers, mergeable, mergeableState, mergeRequest.sourceBranch());
+                requestedReviewers, mergeable, mergeableState, mergeRequest.sourceBranch(), Optional.ofNullable(mergeRequest.targetBranch()), changedFiles(mergeRequest));
     }
 
-    private static int changedFiles(String value)
+    /** Empty in a listing, for more files than GitLab counts, such as 1000+, and right after a push, when the count is still the earlier head's. */
+    private static Optional<Integer> changedFiles(GitLabMergeRequestResponse mergeRequest)
     {
-        if (value == null || !value.matches("[0-9]+")) {
-            return UNKNOWN_COUNT;
-        }
-        try {
-            return Integer.parseInt(value);
-        }
-        catch (NumberFormatException e) {
-            return UNKNOWN_COUNT;
-        }
+        String diffHead = Optional.ofNullable(mergeRequest.diffRefs()).map(DiffRefs::headSha).orElse("");
+        return Optional.ofNullable(mergeRequest.changesCount())
+                .filter(ignored -> !diffHead.isEmpty() && diffHead.equals(mergeRequest.sha()))
+                .map(Ints::tryParse)
+                .filter(count -> count >= 0);
     }
 
     private static String optionalSha(String value)

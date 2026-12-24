@@ -127,7 +127,8 @@ public final class GitHubPullRequestReader
             FetchedPullRequest summary = new FetchedPullRequest(
                     item.id(), fullPath, item.number(), detail.title(), detail.author(), detail.htmlUrl(), detail.createdAt(), detail.updatedAt(),
                     OTHER, detail.labels(), detail.labelColors(), detail.draft(), detail.state(), item.closedAt(), detail.mergedAt(), detail.requestedReviewers(),
-                    detail.mergeable(), detail.mergeableState(), detail.headRef());
+                    detail.mergeable(), detail.mergeableState(), detail.headRef(), Optional.ofNullable(detail.baseRef()),
+                    Optional.ofNullable(item.changedFiles()).filter(count -> count >= 0));
             return new PullRequestFetch(Optional.of(summary), validator, Optional.of(detail));
         }
         catch (IllegalArgumentException | NullPointerException e) {

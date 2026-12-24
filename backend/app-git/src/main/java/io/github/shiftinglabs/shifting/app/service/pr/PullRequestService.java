@@ -359,7 +359,7 @@ public class PullRequestService
                 row.labelColors(), row.draft(), row.viewedAt(), row.reviewedAt(), HandledAction.APPROVED, row.requestedReviewers(), row.ciStatus(),
                 row.additions(), row.deletions(), row.commentCount(), row.state(), row.closedAt(), row.mergedAt(), row.mergeable(), row.mergeableState(),
                 row.headPushedAt(), row.headRef(), row.monitoredAt(),
-                row.activityAt(), row.reviewRequestedAt(), row.reviewDecision());
+                row.activityAt(), row.reviewRequestedAt(), row.reviewDecision(), row.baseRef(), row.changedFiles());
     }
 
     /** Resolves an exact search without fetching discussions or marking the pull request viewed. */

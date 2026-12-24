@@ -304,6 +304,9 @@ class TestGitHubIntegration
             assertThat(value.requestedReviewers()).containsExactly("charlie", "shifting/maintainers");
             assertThat(value.draft()).isTrue();
             assertThat(value.mergeable()).isNull();
+            assertThat(value.headRef()).isEqualTo("feature");
+            assertThat(value.baseRef()).contains("main");
+            assertThat(value.changedFiles()).contains(2);
         });
         assertThat(fetched.detail()).hasValueSatisfying(value -> {
             assertThat(value.title()).isEqualTo("Preserve request context");
@@ -353,7 +356,9 @@ class TestGitHubIntegration
     void listsUpdatedPullRequestsWithProviderPagination()
     {
         String path = "/api/v3/repos/shifting/shifting/pulls";
-        serve(path, 200, "[" + PULL_REQUEST + "]", ImmutableMap.of("Link", "<https://github.example/unused?page=2>; rel=\"next\""));
+        // GitHub leaves the counts out of a listing.
+        serve(path, 200, "[" + PULL_REQUEST.replace("\"commits\": 4, \"additions\": 12, \"deletions\": 3, \"changed_files\": 2,", "") + "]",
+                ImmutableMap.of("Link", "<https://github.example/unused?page=2>; rel=\"next\""));
 
         PullRequestListPage first = integration.pullRequests().list(target(), true, 1, 1);
 
@@ -368,6 +373,9 @@ class TestGitHubIntegration
             assertThat(item.labels()).containsExactly("bug");
             assertThat(item.requestedReviewers()).containsExactly("charlie", "shifting/maintainers");
             assertThat(item.draft()).isTrue();
+            assertThat(item.headRef()).isEqualTo("feature");
+            assertThat(item.baseRef()).contains("main");
+            assertThat(item.changedFiles()).isEmpty();
         });
         assertThat(request.get().path()).isEqualTo(path);
         assertThat(request.get().query()).contains("state=open&sort=updated&direction=desc&per_page=1&page=1");

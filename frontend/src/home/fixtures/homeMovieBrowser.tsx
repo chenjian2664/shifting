@@ -101,7 +101,7 @@ const storedRow = (number: number): PullRequestDto | null => {
     id: number, repo: REPO, number, title: stored.title, author: stored.author, authorAvatarUrl: null, htmlUrl: `https://github.com/${REPO}/pull/${number}`,
     createdAt: ago(3 * 24 * 60), updatedAt: ago(60), origin: 'OTHER', labels: [], labelColors: null, draft: false, viewedAt: null, reviewedAt: null,
     handledAction: null, requestedReviewers: [], ciStatus: null, additions: stored.additions, deletions: stored.deletions, commentCount: 2, state: 'open',
-    mergeable: true, mergeableState: 'clean', headPushedAt: null, headRef: null,
+    mergeable: true, mergeableState: 'clean', headPushedAt: null, headRef: null, baseRef: null, changedFiles: stored.changedFiles,
   };
 };
 const sent: string[] = [];

@@ -47,7 +47,7 @@ const pull = (number: number, title: string): PullRequestDto => ({
   id: number, repo: 'upstream/oss', number, title, author: 'alice', htmlUrl: `https://github.com/upstream/oss/pull/${number}`, createdAt: null,
   updatedAt: '2026-01-02T00:00:00Z', mergedAt: '2026-01-02T00:00:00Z', origin: 'OTHER', labels: [], labelColors: null, draft: false, viewedAt: null,
   reviewedAt: null, handledAction: null, requestedReviewers: [], ciStatus: null, additions: 0, deletions: 0, commentCount: 0, state: 'merged',
-  mergeable: null, mergeableState: null, headPushedAt: null, headRef: null,
+  mergeable: null, mergeableState: null, headPushedAt: null, headRef: null, baseRef: null, changedFiles: null,
 });
 
 function mount() {

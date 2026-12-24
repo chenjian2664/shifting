@@ -182,6 +182,14 @@ public class PullRequestEntity
     @Column(name = "head_ref")
     private String headRef;
 
+    /** The branch it goes into. NULL until a read has told it, as on rows stored before this column. */
+    @Column(name = "base_ref")
+    private String baseRef;
+
+    /** How many files it changes. NULL until a card summary or detail read has counted them. */
+    @Column(name = "changed_files")
+    private Integer changedFiles;
+
     private Instant monitoredAt;
 
     private Instant activityAt;
@@ -240,6 +248,8 @@ public class PullRequestEntity
         this.setMergeable(pr.mergeable());
         this.setMergeableState(pr.mergeableState());
         this.setHeadRef(pr.headRef());
+        this.setBaseRef(pr.baseRef().orElse(null));
+        this.setChangedFiles(pr.changedFiles().orElse(null));
         this.observeRequestedReviewers(pr.requestedReviewers());
         this.setActivityAt(pr.updatedAt());
         if (pr.origin() == PullRequest.Origin.REVIEW_REQUESTED) {
@@ -297,7 +307,7 @@ public class PullRequestEntity
                 Optional.ofNullable(state).map(PrViewState::reviewedAt).orElse(null), Optional.ofNullable(state).map(PrViewState::handledAction).orElse(null),
                 Optional.ofNullable(getRequestedReviewers()).orElse(ImmutableList.of()), getCiStatus(), getAdditions(), getDeletions(), getCommentCount(), synthesizedState,
                 getClosedAt(), getMergedAt(), getMergeable(), getMergeableState(), getHeadPushedAt(), getHeadRef(), getMonitoredAt(), getActivityAt(), getReviewRequestedAt(),
-                getReviewDecision());
+                getReviewDecision(), Optional.ofNullable(getBaseRef()), Optional.ofNullable(getChangedFiles()));
     }
 
     /**
@@ -367,6 +377,12 @@ public class PullRequestEntity
         observeMergeability(observedMergeable, observedMergeableState);
         if (getHeadRef() == null) {
             setHeadRef(previous.getHeadRef());
+        }
+        if (getBaseRef() == null) {
+            setBaseRef(previous.getBaseRef());
+        }
+        if (getChangedFiles() == null) {
+            setChangedFiles(previous.getChangedFiles());
         }
     }
 

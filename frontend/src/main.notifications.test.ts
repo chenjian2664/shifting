@@ -95,7 +95,7 @@ const pr: PullRequestDto = {
   createdAt: '2026-09-06T10:00:00Z', updatedAt: '2026-09-06T10:01:00Z', origin: 'OTHER',
   labels: [], labelColors: null, draft: false, viewedAt: null, reviewedAt: null, handledAction: null,
   requestedReviewers: [], ciStatus: 'FAILING', additions: 0, deletions: 0, commentCount: 0,
-  state: 'open', mergeable: false, mergeableState: 'unstable', headPushedAt: null, headRef: 'branch',
+  state: 'open', mergeable: false, mergeableState: 'unstable', headPushedAt: null, headRef: 'branch', baseRef: null, changedFiles: null,
   monitoredAt: '2026-09-06T10:00:00Z', activityAt: '2026-09-06T10:01:00Z',
 };
 const prs = [pr, { ...pr, id: 2, number: 43 }];

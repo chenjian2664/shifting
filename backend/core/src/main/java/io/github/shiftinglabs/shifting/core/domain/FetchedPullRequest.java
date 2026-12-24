@@ -21,18 +21,20 @@ import lombok.Builder;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static java.util.Objects.requireNonNull;
 
 /**
  * A pull request reported by a hosting adapter, before this application has stored it.
  * It carries no row id and none of the state this application owns -- viewed
- * and reviewed marks, attention, or the counts filled in by a later detail
- * refresh. Store it to obtain a {@link PullRequest}, whose id is always
- * present.
+ * and reviewed marks, attention, or the line and comment counts filled in by a
+ * later detail refresh. Store it to obtain a {@link PullRequest}, whose id is
+ * always present.
  *
- * <p>The fields a given endpoint cannot report are left null: search results
- * carry no reviewers, mergeability or head ref.
+ * <p>The fields a given endpoint cannot report are left null or empty: search
+ * results carry no reviewers, mergeability, head ref or base ref, and only a
+ * card summary or detail read counts changed files.
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record FetchedPullRequest(
@@ -54,7 +56,9 @@ public record FetchedPullRequest(
         List<String> requestedReviewers,
         Boolean mergeable,
         String mergeableState,
-        String headRef)
+        String headRef,
+        Optional<String> baseRef,
+        Optional<Integer> changedFiles)
 {
     /** GitHub's stand-in login for a pull request whose author deleted their account. */
     public static final String GHOST_AUTHOR = "ghost";
@@ -70,6 +74,18 @@ public record FetchedPullRequest(
         labels = ImmutableList.copyOf(labels);
         labelColors = labelColors == null ? ImmutableMap.of() : ImmutableMap.copyOf(labelColors);
         requestedReviewers = ImmutableList.copyOf(requestedReviewers);
+        requireNonNull(baseRef, "baseRef is null");
+        requireNonNull(changedFiles, "changedFiles is null");
+    }
+
+    /** From a read that tells neither the branch it goes into nor how many files it changes, such as a search. */
+    public FetchedPullRequest(
+            Long remoteId, String repo, int number, String title, String author, String htmlUrl, Instant createdAt, Instant updatedAt, PullRequest.Origin origin,
+            List<String> labels, Map<String, String> labelColors, boolean draft, String state, Instant closedAt, Instant mergedAt, List<String> requestedReviewers,
+            Boolean mergeable, String mergeableState, String headRef)
+    {
+        this(remoteId, repo, number, title, author, htmlUrl, createdAt, updatedAt, origin, labels, labelColors, draft, state, closedAt, mergedAt, requestedReviewers,
+                mergeable, mergeableState, headRef, Optional.empty(), Optional.empty());
     }
 
     public FetchedPullRequest withOrigin(PullRequest.Origin origin)

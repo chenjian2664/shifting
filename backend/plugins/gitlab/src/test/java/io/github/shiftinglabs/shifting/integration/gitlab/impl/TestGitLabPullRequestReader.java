@@ -149,6 +149,9 @@ class TestGitLabPullRequestReader
             assertThat(item.requestedReviewers()).isEmpty();
             assertThat(item.labels()).containsExactly("bug");
             assertThat(item.htmlUrl()).isEqualTo(base + "/group/subgroup/repo/-/merge_requests/" + item.number());
+            assertThat(item.headRef()).isEqualTo("feature/nested");
+            assertThat(item.baseRef()).contains("main");
+            assertThat(item.changedFiles()).isEmpty();
         });
     }
 
@@ -230,6 +233,8 @@ class TestGitLabPullRequestReader
             assertThat(summary.requestedReviewers()).isEmpty();
             assertThat(summary.mergeable()).isTrue();
             assertThat(summary.mergeableState()).isEqualTo("clean");
+            assertThat(summary.baseRef()).contains("main");
+            assertThat(summary.changedFiles()).contains(9);
         });
         assertThat(result.detail()).hasValueSatisfying(detail -> {
             assertThat(detail.headRef()).isEqualTo("feature/nested");
@@ -465,7 +470,10 @@ class TestGitLabPullRequestReader
     {
         reply.set(new Reply(200, mr().put("changes_count", changes).toString(), Optional.empty()));
 
-        assertThat(reader.fetch(target(), 17, Optional.empty()).detail().orElseThrow().changedFiles()).isEqualTo(UNKNOWN_COUNT);
+        PullRequestFetch fetched = reader.fetch(target(), 17, Optional.empty());
+
+        assertThat(fetched.detail().orElseThrow().changedFiles()).isEqualTo(UNKNOWN_COUNT);
+        assertThat(fetched.pullRequest().orElseThrow().changedFiles()).isEmpty();
     }
 
     @Test
@@ -479,12 +487,18 @@ class TestGitLabPullRequestReader
         body.putNull("changes_count");
         reply.set(new Reply(200, body.toString(), Optional.empty()));
 
-        assertThat(reader.fetch(target(), 17, Optional.empty()).detail()).hasValueSatisfying(detail -> {
+        PullRequestFetch fetched = reader.fetch(target(), 17, Optional.empty());
+
+        assertThat(fetched.detail()).hasValueSatisfying(detail -> {
             assertThat(detail.headRef()).isNull();
             assertThat(detail.baseRef()).isNull();
             assertThat(detail.headSha()).isNull();
             assertThat(detail.baseSha()).isNull();
             assertThat(detail.changedFiles()).isEqualTo(UNKNOWN_COUNT);
+        });
+        assertThat(fetched.pullRequest()).hasValueSatisfying(summary -> {
+            assertThat(summary.baseRef()).isEmpty();
+            assertThat(summary.changedFiles()).isEmpty();
         });
     }
 
@@ -494,11 +508,14 @@ class TestGitLabPullRequestReader
         ObjectNode body = mr().put("sha", "d".repeat(40));
         reply.set(new Reply(200, body.toString(), Optional.empty()));
 
-        assertThat(reader.fetch(target(), 17, Optional.empty()).detail()).hasValueSatisfying(detail -> {
+        PullRequestFetch fetched = reader.fetch(target(), 17, Optional.empty());
+
+        assertThat(fetched.detail()).hasValueSatisfying(detail -> {
             assertThat(detail.headSha()).isEqualTo("d".repeat(40));
             assertThat(detail.baseSha()).isNull();
             assertThat(detail.changedFiles()).isEqualTo(UNKNOWN_COUNT);
         });
+        assertThat(fetched.pullRequest().orElseThrow().changedFiles()).isEmpty();
     }
 
     @Test
@@ -762,7 +779,7 @@ class TestGitLabPullRequestReader
         return """
                 {"id":%d,"iid":%d,"project_id":%d,"title":"Support nested projects","state":"%s","draft":false,
                  "web_url":"%s/group/subgroup/repo/-/merge_requests/%d","author":{"username":"alice"},"labels":["bug"],
-                 "created_at":"2026-10-01T10:00:00Z","updated_at":"2026-10-02T10:00:00Z","source_branch":"feature/nested"}
+                 "created_at":"2026-10-01T10:00:00Z","updated_at":"2026-10-02T10:00:00Z","source_branch":"feature/nested","target_branch":"main"}
                 """.formatted(9000 + number, number, projectId, state, base, number);
     }
 

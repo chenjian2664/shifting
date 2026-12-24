@@ -111,6 +111,9 @@ export type PullRequestDto = {
   mergeableState: string | null;
   headPushedAt: string | null;
   headRef: string | null;
+  /** The branch it goes into and how many files it changes, each null until a read has told it. */
+  baseRef: string | null;
+  changedFiles: number | null;
   mergedAt?: string | null;
   closedAt?: string | null;
   /** Local monitoring baseline and latest observed remote activity. */

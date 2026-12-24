@@ -459,6 +459,14 @@ public class SqlitePullRequestStore
             entity.setDraft(detail.draft());
             entity.setLabels(detail.labels());
             entity.setLabelColors(detail.labelColors());
+            // The read that brought a new detail stored these two with the row. A row from before they were kept learns them here, since the host may
+            // answer "not modified" for good; a known one stays, because a card summary can have read it later than this detail.
+            if (entity.getBaseRef() == null) {
+                entity.setBaseRef(detail.baseRef());
+            }
+            if (entity.getChangedFiles() == null && detail.changedFiles() >= 0) {
+                entity.setChangedFiles(detail.changedFiles());
+            }
         });
     }
 

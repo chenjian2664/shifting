@@ -613,6 +613,8 @@ class TestAgentTaskHttpApi
         assertThat(listed).hasSize(1);
         assertThat(listed.get(0).get("number").asInt()).isEqualTo(482);
         assertThat(listed.get(0).get("headRef").asText()).isEqualTo(branch);
+        assertThat(listed.get(0).get("baseRef").asText()).isEqualTo("main");
+        assertThat(listed.get(0).get("changedFiles").asInt()).isEqualTo(3);
         // Another workspace cannot see this task, let alone its pull requests.
         assertThat(get(path + "another-workspace").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
@@ -921,7 +923,9 @@ class TestAgentTaskHttpApi
                 ImmutableList.of(),
                 null,
                 null,
-                headRef);
+                headRef,
+                Optional.of("main"),
+                Optional.of(3));
     }
 
     @Test

@@ -84,8 +84,8 @@ public class GitHubPullRequestSummaryClient
     private static final String FIELDS = """
             databaseId:fullDatabaseId number title url createdAt updatedAt closedAt mergedAt state isDraft
             author { login } repository { nameWithOwner }
-            additions deletions comments { totalCount }
-            headRefName headRefOid reviewDecision
+            additions deletions changedFiles comments { totalCount }
+            headRefName headRefOid baseRefName reviewDecision
             latestOpinionatedReviews(first:100,writersOnly:true) { nodes { state } pageInfo { hasNextPage } }
             labels(first:100) { nodes { name color } pageInfo { hasNextPage } }
             reviewRequests(first:100) { nodes { requestedReviewer { __typename ... on User { login } } } pageInfo { hasNextPage } }
@@ -332,7 +332,8 @@ public class GitHubPullRequestSummaryClient
                 text(row.url()), row.createdAt(), row.updatedAt(), OTHER,
                 labels.stream().map(label -> text(label.name())).collect(toImmutableList()), colors.buildOrThrow(), row.isDraft(),
                 state.toLowerCase(Locale.ROOT), row.closedAt().orElse(null), row.mergedAt().orElse(null), reviewers,
-                mergeable, row.mergeStateStatus().map(status -> status.toLowerCase(Locale.ROOT)).orElse(null), text(row.headRefName()))
+                mergeable, row.mergeStateStatus().map(status -> status.toLowerCase(Locale.ROOT)).orElse(null), text(row.headRefName()),
+                Optional.of(text(row.baseRefName())), Optional.of(count(row.changedFiles())))
                 .withViewerOrigin(login);
         List<CommitNode> commits = row.commits().nodes();
         Optional<Instant> headCommittedAt = commits.isEmpty() ? Optional.empty() : commits.getLast().commit().committedDate();
@@ -516,9 +517,9 @@ public class GitHubPullRequestSummaryClient
             @JsonProperty(required = true) Optional<Instant> closedAt, @JsonProperty(required = true) Optional<Instant> mergedAt,
             @JsonProperty(required = true) String state, @JsonProperty(required = true) boolean isDraft,
             @JsonProperty(required = true) Optional<User> author, @JsonProperty(required = true) Repository repository,
-            @JsonProperty(required = true) int additions, @JsonProperty(required = true) int deletions,
+            @JsonProperty(required = true) int additions, @JsonProperty(required = true) int deletions, @JsonProperty(required = true) int changedFiles,
             @JsonProperty(required = true) Count comments, @JsonProperty(required = true) String headRefName,
-            @JsonProperty(required = true) String headRefOid, Optional<String> mergeable,
+            @JsonProperty(required = true) String headRefOid, @JsonProperty(required = true) String baseRefName, Optional<String> mergeable,
             Optional<String> mergeStateStatus, @JsonProperty(required = true) Optional<String> reviewDecision,
             @JsonProperty(required = true) Connection<ReviewVerdict> latestOpinionatedReviews,
             @JsonProperty(required = true) Connection<Label> labels, @JsonProperty(required = true) Connection<ReviewRequest> reviewRequests,

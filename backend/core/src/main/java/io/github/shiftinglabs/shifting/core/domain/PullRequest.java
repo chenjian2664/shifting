@@ -40,6 +40,9 @@ import static java.util.Objects.requireNonNull;
  * @param headPushedAt timestamp of the most recent commit on the PR's head
  * branch.
  * @param headRef PR head branch name from the provider's list response.
+ * @param baseRef the branch it goes into; empty until a read has told it.
+ * @param changedFiles how many files it changes; empty until a card summary or
+ * detail read has counted them.
  */
 public record PullRequest(
         long id,
@@ -73,7 +76,9 @@ public record PullRequest(
         Instant monitoredAt,
         Instant activityAt,
         Instant reviewRequestedAt,
-        String reviewDecision)
+        String reviewDecision,
+        Optional<String> baseRef,
+        Optional<Integer> changedFiles)
 {
     public PullRequest
     {
@@ -89,6 +94,20 @@ public record PullRequest(
         labels = ImmutableList.copyOf(labels);
         labelColors = labelColors == null ? ImmutableMap.of() : ImmutableMap.copyOf(labelColors);
         requestedReviewers = ImmutableList.copyOf(requestedReviewers);
+        requireNonNull(baseRef, "baseRef is null");
+        requireNonNull(changedFiles, "changedFiles is null");
+    }
+
+    /** A row whose base branch and number of changed files no read has told yet. */
+    public PullRequest(
+            long id, String repo, int number, String title, String author, String htmlUrl, Instant createdAt, Instant updatedAt, Origin origin, List<String> labels,
+            Map<String, String> labelColors, boolean draft, Instant viewedAt, Instant reviewedAt, HandledAction handledAction, List<String> requestedReviewers,
+            PullRequestDetail.CiStatus ciStatus, int additions, int deletions, int commentCount, String state, Instant closedAt, Instant mergedAt, Boolean mergeable,
+            String mergeableState, Instant headPushedAt, String headRef, Instant monitoredAt, Instant activityAt, Instant reviewRequestedAt, String reviewDecision)
+    {
+        this(id, repo, number, title, author, htmlUrl, createdAt, updatedAt, origin, labels, labelColors, draft, viewedAt, reviewedAt, handledAction, requestedReviewers,
+                ciStatus, additions, deletions, commentCount, state, closedAt, mergedAt, mergeable, mergeableState, headPushedAt, headRef, monitoredAt, activityAt,
+                reviewRequestedAt, reviewDecision, Optional.empty(), Optional.empty());
     }
 
     /**

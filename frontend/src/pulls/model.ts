@@ -324,6 +324,8 @@ export function remotePullRequest(detail: PullRequestDetailDto, viewerLogin?: st
     mergeableState: detail.mergeableState,
     headPushedAt: null,
     headRef: detail.headRef,
+    baseRef: detail.baseRef,
+    changedFiles: detail.changedFiles >= 0 ? detail.changedFiles : null,
     monitoredAt: null,
     activityAt: null,
     reviewRequestedAt: null,

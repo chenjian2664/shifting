@@ -43,6 +43,8 @@ export function pr(overrides: Partial<PullRequestDto>): PullRequestDto {
     mergeableState: 'clean',
     headPushedAt: null,
     headRef: 'feature',
+    baseRef: 'main',
+    changedFiles: 1,
     ...overrides,
   };
 }

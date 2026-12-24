@@ -42,6 +42,8 @@ import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PullRequest
 import jakarta.persistence.EntityManager;
 import org.hibernate.Session;
 import org.hibernate.SessionEventListener;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -133,6 +135,104 @@ class TestSqliteHostingPullRequestStore
         entities.clear();
         assertThat(NativeSql.list(entities, "SELECT metadata FROM pr_metadata_snapshots", String.class)).singleElement().asString().doesNotContain("commits");
         assertThat(store.find(scope.account().id(), scope.repository().id(), 7).orElseThrow().detail()).isEqualTo(detail(fetched, "body"));
+    }
+
+    @Test
+    void keepsTheBaseBranchAndTheFileCountThroughReadsThatDoNotTellThem()
+    {
+        Scope scope = scope(GITHUB, "https://github.com");
+        FetchedPullRequest searched = pullRequest(scope, 42, "Request title");
+        FetchedPullRequest listed = telling(searched, Optional.of("main"), Optional.empty());
+        FetchedPullRequest summarized = telling(searched, Optional.of("main"), Optional.of(3));
+        assertThat(rowAfter(scope, searched)).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.empty(), Optional.empty());
+        assertThat(rowAfter(scope, listed)).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.of("main"), Optional.empty());
+        PullRequest known = rowAfter(scope, summarized);
+        assertThat(known).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.of("main"), Optional.of(3));
+
+        Statistics statistics = entities.getEntityManagerFactory().unwrap(SessionFactory.class).getStatistics();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        for (FetchedPullRequest read : ImmutableList.of(summarized, listed, searched)) {
+            assertThat(rowAfter(scope, read)).isEqualTo(known);
+        }
+        // Writing the row again would move the version of every list made from it.
+        assertThat(statistics.getEntityStatistics(PullRequestEntity.class.getName()).getUpdateCount()).isZero();
+
+        FetchedPullRequest retargeted = telling(pullRequest(scope, 42, 7, "Request title", NOW.plusSeconds(60)), Optional.of("release"), Optional.of(5));
+        assertThat(rowAfter(scope, retargeted)).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.of("release"), Optional.of(5));
+        assertThat(statistics.getEntityStatistics(PullRequestEntity.class.getName()).getUpdateCount()).isOne();
+    }
+
+    @Test
+    void aRowSavedBeforeTheBaseBranchAndTheFileCountLearnsThemFromTheNextRead()
+    {
+        Scope scope = scope(GITHUB, "https://github.com");
+        FetchedPullRequest untold = pullRequest(scope, 42, "Request title");
+        FetchedPullRequest told = telling(untold, Optional.of("main"), Optional.of(3));
+        long id = store.save(scope.account().id(), scope.repository().id(), CONNECTED_ACCOUNT, told, detail(told, "body"), Optional.of("\"metadata\""), NOW).request().id();
+        entities.flush();
+        entities.clear();
+        PullRequest known = desktop.findById(id).orElseThrow();
+        assertThat(known).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.of("main"), Optional.of(3));
+        assertThat(store.find(scope.account().id(), scope.repository().id(), 7).orElseThrow().pullRequest()).isEqualTo(told);
+
+        // Hibernate adds the columns to the table a released version created, which SQLite allows only for nullable ones. That version's rows hold nothing
+        // in them, and the summary it saved has no such fields.
+        assertThat(NativeSql.list(entities, "SELECT \"notnull\" FROM pragma_table_info('pull_requests') WHERE name IN ('base_ref', 'changed_files')", Integer.class))
+                .containsExactly(0, 0);
+        entities.createQuery("UPDATE PullRequestEntity SET baseRef = NULL, changedFiles = NULL").executeUpdate();
+        assertThat(NativeSql.update(entities, "UPDATE pr_metadata_snapshots SET pull_request = json_remove(pull_request, '$.baseRef', '$.changedFiles')")).isEqualTo(1);
+        entities.clear();
+        assertThat(desktop.findById(id).orElseThrow()).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.empty(), Optional.empty());
+        assertThat(store.find(scope.account().id(), scope.repository().id(), 7).orElseThrow().pullRequest()).isEqualTo(untold);
+
+        // Learning them is no activity.
+        assertThat(rowAfter(scope, told)).isEqualTo(known);
+    }
+
+    @Test
+    void aStoredDetailTellsTheBaseBranchAndTheFileCountOnlyToARowThatLacksThem()
+    {
+        Scope scope = scope(GITHUB, "https://github.com");
+        FetchedPullRequest untold = pullRequest(scope, 42, "Request title");
+        PullRequest row = rowAfter(scope, untold);
+
+        desktop.updateDetails(row.id(), counting(untold, PrRawDetail.UNKNOWN_COUNT));
+        assertThat(desktop.findById(row.id()).orElseThrow()).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.of("main"), Optional.empty());
+        desktop.updateDetails(row.id(), counting(untold, 3));
+        PullRequest learned = desktop.findById(row.id()).orElseThrow();
+        assertThat(learned).extracting(PullRequest::baseRef, PullRequest::changedFiles).containsExactly(Optional.of("main"), Optional.of(3));
+        assertThat(learned.activityAt()).isEqualTo(row.activityAt());
+
+        // A card summary read since counts more files; the same detail, saved again with fresh checks, must not take that back.
+        PullRequest summarized = rowAfter(scope, telling(untold, Optional.of("main"), Optional.of(5)));
+        desktop.updateDetails(row.id(), counting(untold, 3));
+        assertThat(desktop.findById(row.id())).contains(summarized);
+    }
+
+    /** The row as the pull request list shows it once {@code read} is stored. */
+    private PullRequest rowAfter(Scope scope, FetchedPullRequest read)
+    {
+        store.savePage(scope.account().id(), scope.repository().id(), CONNECTED_ACCOUNT, ImmutableList.of(read));
+        entities.flush();
+        entities.clear();
+        PullRequest row = desktop.findWorkspacePage(new HostingCacheTarget(scope.account().id(), scope.repository().id(), CONNECTED_ACCOUNT), 0, 50, "")
+                .pullRequests().getFirst();
+        entities.clear();
+        return row;
+    }
+
+    private static FetchedPullRequest telling(FetchedPullRequest read, Optional<String> baseRef, Optional<Integer> changedFiles)
+    {
+        return new FetchedPullRequest(read.remoteId(), read.repo(), read.number(), read.title(), read.author(), read.htmlUrl(), read.createdAt(), read.updatedAt(), read.origin(),
+                read.labels(), read.labelColors(), read.draft(), read.state(), read.closedAt(), read.mergedAt(), read.requestedReviewers(), read.mergeable(),
+                read.mergeableState(), read.headRef(), baseRef, changedFiles);
+    }
+
+    private static PrRawDetail counting(FetchedPullRequest read, int changedFiles)
+    {
+        return new PrRawDetail(read.title(), read.htmlUrl(), read.state(), read.author(), null, read.createdAt(), read.updatedAt(), null, "body", read.labels(), read.labelColors(),
+                ImmutableList.of(), null, false, null, null, 1, 0, changedFiles, 0, ImmutableList.of(), "abc", "feature", "main");
     }
 
     @ParameterizedTest

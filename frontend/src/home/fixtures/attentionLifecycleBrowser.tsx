@@ -42,7 +42,7 @@ function item(number: number): AttentionItem {
     htmlUrl: `https://github.com/octo/app/pull/${number}`, createdAt: null, updatedAt: '2026-09-01T00:00:00Z',
     origin: 'REVIEW_REQUESTED', labels: [], labelColors: null, draft: false, viewedAt: null, reviewedAt: null,
     handledAction: null, requestedReviewers: ['viewer'], ciStatus: null, additions: 0, deletions: 0, commentCount: 1,
-    state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: 'branch',
+    state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: 'branch', baseRef: null, changedFiles: null,
   };
   return pullRequestItem(pr, 'review');
 }

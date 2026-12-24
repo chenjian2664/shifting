@@ -122,6 +122,8 @@ class TestHostingPullRequestService
         HostingPullRequestSnapshot result = service.refresh(connections.readSession(20), 30, 7, false);
         assertThat(result.request()).isEqualTo(new HostingPullRequest(40, 30, 7));
         assertThat(result.pullRequest().title()).isEqualTo("First");
+        assertThat(result.pullRequest().baseRef()).contains("main");
+        assertThat(result.pullRequest().changedFiles()).contains(2);
         assertThat(result.validatedAt()).isEqualTo(NOW);
         assertThat(service.cached(connections.readSession(20), 30, 7)).contains(result);
     }
@@ -335,9 +337,9 @@ class TestHostingPullRequestService
     {
         String url = "https://hosting.test/team/project/requests/7";
         FetchedPullRequest summary = new FetchedPullRequest(99L, "team/project", 7, title, "alice", url, NOW, NOW, OTHER, ImmutableList.of(), ImmutableMap.of(),
-                false, "open", null, null, ImmutableList.of(), null, null, "topic");
+                false, "open", null, null, ImmutableList.of(), null, null, "topic", Optional.of("main"), Optional.of(2));
         PrRawDetail detail = new PrRawDetail(title, url, "open", "alice", null, NOW, NOW, null, "Description", ImmutableList.of(), ImmutableMap.of(),
-                ImmutableList.of(), null, false, null, null, 0, 0, 0, 0, ImmutableList.of(), "a".repeat(40), "topic", "main", "b".repeat(40));
+                ImmutableList.of(), null, false, null, null, 0, 0, 2, 0, ImmutableList.of(), "a".repeat(40), "topic", "main", "b".repeat(40));
         return new PullRequestFetch(Optional.of(summary), etag, Optional.of(detail));
     }
 }

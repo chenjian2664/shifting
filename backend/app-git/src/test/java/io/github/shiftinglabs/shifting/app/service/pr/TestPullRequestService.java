@@ -3423,6 +3423,22 @@ class TestPullRequestService
         verify(gitHub, never()).fetchPrDiffFiles(anyString(), any(), anyList(), any());
     }
 
+    @Test
+    void unchangedMetadataStillReachesTheStoredRow()
+    {
+        // While GitHub answers "not modified", only the saved detail can tell a row from before they were kept its base branch and file count.
+        PrRawDetail raw = new PrRawDetail("Title", "url", "open", "alice", null, REVIEWED_AT, REVIEWED_AT, null, "body", ImmutableList.of(), ImmutableMap.of(),
+                ImmutableList.of(), null, false, true, "clean", 4, 2, 1, 0, ImmutableList.of(), "head", "feature", "main", "base");
+        FetchedPullRequest pullRequest = pullRequest("open", REVIEWED_AT, null);
+        cacheDetail(storedPullRequest(pullRequest), new StoredPrDetail(raw, ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), ImmutableList.of(), true),
+                new PrDetailFreshness(Optional.of(Instant.EPOCH), Optional.of(Instant.now()), Optional.of(Instant.now()), Optional.of(REVIEWED_AT)));
+        when(requests.refresh(session, 20, 7, false)).thenReturn(snapshot(pullRequest, raw));
+
+        service.refreshPullRequestDetailFromRemote(service.prepareRead("owner/repo", 7));
+
+        verify(store).updateDetails(12L, raw);
+    }
+
     @ParameterizedTest
     @NullSource
     @ValueSource(longs = {-60, 60})
@@ -5116,7 +5132,7 @@ class TestPullRequestService
                 REVIEWED_AT, REVIEWED_AT, PullRequest.Origin.REVIEW_REQUESTED, ImmutableList.of(),
                 ImmutableMap.of(), false, null, reviewedAt, null, ImmutableList.of(),
                 ciStatus, 0, 0, 0, "open", null, null,
-                null, null, headPushedAt, "feature", null, activityAt, reviewRequestedAt, null);
+                null, null, headPushedAt, "feature", null, activityAt, reviewRequestedAt, null, Optional.of("main"), Optional.of(3));
     }
 
     private static PullRequest storedPullRequest(String state, Instant updatedAt, Instant closedAt)
@@ -5136,7 +5152,7 @@ class TestPullRequestService
                 fetched.createdAt(), fetched.updatedAt(), fetched.origin(), fetched.labels(),
                 fetched.labelColors(), fetched.draft(), null, null, null, fetched.requestedReviewers(),
                 null, 0, 0, 0, fetched.state(), fetched.closedAt(), fetched.mergedAt(),
-                fetched.mergeable(), fetched.mergeableState(), null, fetched.headRef(), null, null, null, null);
+                fetched.mergeable(), fetched.mergeableState(), null, fetched.headRef(), null, null, null, null, fetched.baseRef(), fetched.changedFiles());
     }
 
     private static PullRequestCardSummary summary(FetchedPullRequest fetched, PullRequestDetail.CiStatus ciStatus, String version)
@@ -5228,6 +5244,8 @@ class TestPullRequestService
                 ImmutableList.of(),
                 mergeable,
                 mergeableState,
-                "feature");
+                "feature",
+                Optional.of("main"),
+                Optional.of(3));
     }
 }

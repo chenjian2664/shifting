@@ -283,7 +283,7 @@ async function developerFeedback(): Promise<{ name: string; error?: string }[]> 
     id: 1, repo: 'acme/demo', number: 1, title: 'Development result', author: 'alice', htmlUrl: 'https://github.com/acme/demo/pull/1',
     createdAt: '', updatedAt: '', origin: 'AUTHORED', labels: [], labelColors: null, draft: true, viewedAt: null, reviewedAt: null,
     handledAction: null, requestedReviewers: [], ciStatus: null, additions: 1, deletions: 0, commentCount: 0,
-    state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: task.generatedBranch,
+    state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: task.generatedBranch, baseRef: null, changedFiles: null,
   };
   bridge.getAgentTask = async () => task;
   bridge.getAgentTurn = async () => turn;
@@ -558,7 +558,7 @@ async function pullRequestLookupPolicy(initiallyRunning = false): Promise<{ name
         id: 7, repo: 'acme/demo', number: 7, title: 'Existing PR', author: 'alice', htmlUrl: 'https://github.com/acme/demo/pull/7',
         createdAt: '', updatedAt: '', origin: 'AUTHORED', labels: [], labelColors: null, draft: false, viewedAt: null, reviewedAt: null,
         handledAction: null, requestedReviewers: [], ciStatus: null, additions: 1, deletions: 0, commentCount: 0,
-        state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: task.generatedBranch,
+        state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: task.generatedBranch, baseRef: null, changedFiles: null,
       }];
     };
   }
@@ -655,7 +655,7 @@ async function pausedPullRequestLookup(): Promise<{ name: string; error?: string
     id: 7, repo: 'acme/demo', number: 7, title: 'Existing PR', author: 'alice', htmlUrl: 'https://github.com/acme/demo/pull/7',
     createdAt: '', updatedAt: '', origin: 'AUTHORED', labels: [], labelColors: null, draft: false, viewedAt: null, reviewedAt: null,
     handledAction: null, requestedReviewers: [], ciStatus: null, additions: 1, deletions: 0, commentCount: 0,
-    state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: task.generatedBranch,
+    state: 'open', mergeable: null, mergeableState: null, headPushedAt: null, headRef: task.generatedBranch, baseRef: null, changedFiles: null,
   };
   let remoteLookups = 0;
   bridge.listAgentTaskPullRequests = async (_taskId, _workspaceId, refresh) => {

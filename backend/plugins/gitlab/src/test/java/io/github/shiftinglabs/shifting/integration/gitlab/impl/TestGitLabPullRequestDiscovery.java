@@ -110,6 +110,8 @@ class TestGitLabPullRequestDiscovery
         assertThat(authored.items()).extracting(FetchedPullRequest::repo, FetchedPullRequest::number)
                 .containsExactly(tuple("group/subgroup/repo", 17), tuple("group/subgroup/repo", 18));
         assertThat(authored.items().getFirst().htmlUrl()).isEqualTo(base + "/group/subgroup/repo/-/merge_requests/17");
+        assertThat(authored.items()).extracting(FetchedPullRequest::baseRef, FetchedPullRequest::changedFiles)
+                .containsOnly(tuple(Optional.of("main"), Optional.empty()));
         // A closed query reads every state, since GitLab's closed excludes merged, then keeps the finished ones.
         assertThat(closed.items()).extracting(FetchedPullRequest::number).containsExactly(18);
         assertThat(reviewed.items()).isEmpty();
@@ -204,8 +206,8 @@ class TestGitLabPullRequestDiscovery
         replies.put("/gitlab/api/v4/projects/group%2Fsubgroup%2Frepo/merge_requests/17", """
                 {"id":9017,"iid":17,"project_id":42,"title":"Support nested projects","state":"opened","draft":false,
                  "web_url":"%s/group/subgroup/repo/-/merge_requests/17","author":{"username":"me"},"labels":[],
-                 "created_at":"2026-10-01T10:00:00Z","updated_at":"2026-10-02T10:00:00Z","source_branch":"feature/nested",
-                 "sha":"%s","head_pipeline":{"id":3,"status":"failed"},"user_notes_count":3}
+                 "created_at":"2026-10-01T10:00:00Z","updated_at":"2026-10-02T10:00:00Z","source_branch":"feature/nested","target_branch":"main",
+                 "sha":"%2$s","diff_refs":{"head_sha":"%2$s"},"changes_count":"4","head_pipeline":{"id":3,"status":"failed"},"user_notes_count":3}
                 """.formatted(base, "b".repeat(40)));
 
         List<PullRequestCardSummary> cards = discovery.summaries(access, ImmutableList.of(PullRequestRef.of("group/subgroup", "repo", 17)), ImmutableSet.of(), "me");
@@ -216,7 +218,10 @@ class TestGitLabPullRequestDiscovery
             assertThat(card.commentCount()).isEqualTo(3);
             assertThat(card.headSha()).isEqualTo("b".repeat(40));
             assertThat(card.activityVersion()).isEqualTo("2026-10-02T10:00:00Z");
+            assertThat(card.pullRequest().baseRef()).contains("main");
+            assertThat(card.pullRequest().changedFiles()).contains(4);
         });
+        assertThat(requests).containsExactly("/gitlab/api/v4/projects/group%2Fsubgroup%2Frepo/merge_requests/17");
     }
 
     private String listed(int number, String state)
@@ -224,7 +229,7 @@ class TestGitLabPullRequestDiscovery
         return """
                 {"id":%d,"iid":%d,"project_id":42,"title":"Support nested projects","state":"%s","draft":false,
                  "web_url":"%s/group/subgroup/repo/-/merge_requests/%d","author":{"username":"alice"},"labels":["bug"],
-                 "created_at":"2026-10-01T10:00:00Z","updated_at":"2026-10-02T10:00:00Z","source_branch":"feature/nested",
+                 "created_at":"2026-10-01T10:00:00Z","updated_at":"2026-10-02T10:00:00Z","source_branch":"feature/nested","target_branch":"main",
                  "references":{"full":"group/subgroup/repo!%d"}}
                 """.formatted(9000 + number, number, state, base, number, number);
     }

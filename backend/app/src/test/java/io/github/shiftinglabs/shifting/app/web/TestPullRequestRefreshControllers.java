@@ -186,7 +186,7 @@ class TestPullRequestRefreshControllers
         PullRequestService pullRequests = pullRequests();
         PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
         String avatar = "https://avatars.githubusercontent.com/u/123?v=4";
-        List<PullRequest> candidates = ImmutableList.of(attentionPullRequest(12), attentionPullRequest(13));
+        List<PullRequest> candidates = ImmutableList.of(attentionPullRequest(12, Optional.of("main"), Optional.of(3)), attentionPullRequest(13));
         when(pullRequests.listAttentionCandidates()).thenReturn(candidates);
         when(pullRequests.findCachedAuthorAvatarUrls(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(12L, avatar));
         when(pullRequests.findCachedHeadShas(ImmutableSet.of(12L, 13L))).thenReturn(ImmutableMap.of(12L, "displayed-head"));
@@ -212,6 +212,8 @@ class TestPullRequestRefreshControllers
                 .andExpect(jsonPath("$[0].author").value("alice"))
                 .andExpect(jsonPath("$[0].authorAvatarUrl").value(avatar))
                 .andExpect(jsonPath("$[0].headSha").value("displayed-head"))
+                .andExpect(jsonPath("$[0].baseRef").value("main"))
+                .andExpect(jsonPath("$[0].changedFiles").value(3))
                 .andExpect(jsonPath("$[0].latestActivity.event").value("reviewed"))
                 .andExpect(jsonPath("$[0].latestActivity.actor").value("reviewer"))
                 .andExpect(jsonPath("$[0].latestActivity.state").value("APPROVED"))
@@ -230,6 +232,8 @@ class TestPullRequestRefreshControllers
                 .andExpect(jsonPath("$[1].id").value(13))
                 .andExpect(jsonPath("$[1].authorAvatarUrl").value(nullValue()))
                 .andExpect(jsonPath("$[1].headSha").value(nullValue()))
+                .andExpect(jsonPath("$[1].baseRef").value(nullValue()))
+                .andExpect(jsonPath("$[1].changedFiles").value(nullValue()))
                 .andExpect(jsonPath("$[1].latestActivity").value(nullValue()))
                 .andExpect(jsonPath("$[1].attentionActivityAt").value(nullValue()))
                 .andExpect(jsonPath("$[1].commitsSinceReview").isEmpty())
@@ -317,11 +321,16 @@ class TestPullRequestRefreshControllers
 
     private static PullRequest attentionPullRequest(long id)
     {
+        return attentionPullRequest(id, Optional.empty(), Optional.empty());
+    }
+
+    private static PullRequest attentionPullRequest(long id, Optional<String> baseRef, Optional<Integer> changedFiles)
+    {
         return new PullRequest(
                 id, "owner/repository", (int) id, "Review this", "alice", "https://github.com/owner/repository/pull/" + id,
                 NOW, NOW, PullRequest.Origin.REVIEW_REQUESTED, ImmutableList.of(), ImmutableMap.of(), false,
                 null, null, null, ImmutableList.of("viewer"), null, 0, 0, 0, "open", null, null,
-                null, null, null, "feature", null, null, null, null);
+                null, null, null, "feature", null, null, null, null, baseRef, changedFiles);
     }
 
     @Test
