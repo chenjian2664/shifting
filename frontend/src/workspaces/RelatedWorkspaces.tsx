@@ -16,7 +16,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ArrowRight, Pencil, Trash2 } from 'lucide-react';
 import type { RelatedWorkspaceDto, RepoLineNodeDto, WorkspaceDto, WorkspaceRelationshipDto, WorkspaceRelationshipsDto } from '../types';
-import { Badge, SaveState, Segmented, SelectPill, SettingsCard } from '../settings/primitives';
+import { Badge, SaveButton, SaveState, Segmented, SelectPill, SettingsCard } from '../settings/primitives';
 import { Unread } from '../settings/Unread';
 import RepoAvatar from '../RepoAvatar';
 import { relatedWorkspaceRoute, workspaceHasReadableCode } from './model';
@@ -114,7 +114,7 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
         const destination = data.workspaces.find(item => item.id === link.workspaceId);
         const unavailable = unavailableReason(link, destination);
         const name = destination?.name ?? link.workspaceId;
-        return <SaveState key={link.workspaceId}>{({ save, mark, failure }) => <div className="related-row">
+        return <SaveState key={link.workspaceId}>{({ failure }) => <div className="related-row">
           {destination && <RepoAvatar owner={destination.monitoredOwner} repo={destination.monitoredRepo} size={28} />}
           <div className="related-row-main">
             <div className="related-row-title"><strong>{name}</strong><span className={`related-badge is-${link.kind.toLowerCase()}`}>{link.kind === 'FORK' ? 'Fork' : 'Dependency'}</span>
@@ -124,12 +124,12 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
             {unavailable && <div className="related-unavailable">{unavailable}. New work there won’t start.</div>}
             {failure}
           </div>
-          <div className="related-row-actions">{mark}<ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} />
+          <div className="related-row-actions"><ViewLinks workspaceId={workspace.id} relatedWorkspaceId={link.workspaceId} unavailable={unavailable} />
             <span className="related-edit-actions">
-              <button type="button" aria-label={`Edit ${name}`} title="Edit" disabled={busy}
-                onClick={() => { setEditing(link); setExisting(true); setError(null); }}><Pencil size={14} /></button>
-              <button type="button" aria-label={`Remove ${name}`} title="Remove"
-                onClick={() => save(() => window.bridge.removeWorkspaceRelationship(workspace.id, link.workspaceId).then(tellChanged), 'Not removed.')}><Trash2 size={14} /></button>
+              <SaveButton variant="ghost" size="icon-xs" aria-label={`Edit ${name}`} title="Edit" busy={busy}
+                onClick={() => { setEditing(link); setExisting(true); setError(null); }}><Pencil aria-hidden="true" /></SaveButton>
+              <SaveButton variant="ghost" size="icon-xs" aria-label={`Remove ${name}`} title="Remove" unsaved="Not removed."
+                onClick={() => window.bridge.removeWorkspaceRelationship(workspace.id, link.workspaceId).then(tellChanged)}><Trash2 aria-hidden="true" /></SaveButton>
             </span>
           </div>
         </div>}</SaveState>;

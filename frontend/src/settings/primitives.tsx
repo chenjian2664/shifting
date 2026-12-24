@@ -23,7 +23,6 @@ import '../css/confirm-dialog.css';
 const TIME_OPTIONS = MINUTE_OPTIONS.map(minute => ({ value: String(minute), label: formatMinuteOfDay(minute) }));
 
 export { SaveState, SaveButton, KeptMark, SettingsCard, SettingsRow, Badge, StatusDot, dotTone, NameField, Toggle, useSetting } from '@shifting/ui/settings';
-export type { Save } from '@shifting/ui/settings';
 
 export type SegmentedOption<T extends string> = { value: T; label: string; disabled?: boolean };
 

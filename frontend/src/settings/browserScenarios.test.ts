@@ -16,7 +16,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 testBrowserScenarios([
   {
     name: 'says what could not be read and on each row whether its change was saved, keeps what was typed until it was, and saves in order',
-    expected: 18, timeout: 45_000,
+    expected: 19, timeout: 45_000,
     fixture: { prefix: 'shifting-settings-saves-', entry: 'src/settings/fixtures/settingsSavesBrowser.tsx', global: 'SettingsSavesTests', styles: true, width: 1000, height: 900,
       body: `
         const saves = await window.webContents.executeJavaScript('SettingsSavesTests.run()');

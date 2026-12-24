@@ -11,10 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
 import { useState } from 'react';
 import type { DailyLearningDto } from '../memory/contracts';
-import { SaveState } from '../settings/primitives';
+import { SaveButton, SaveState } from '../settings/primitives';
 import { Unread } from '../settings/Unread';
 import { useSettingsGroup, type SettingsGroup } from '../settings/saves';
 import { tokenCount } from './TokenCharts';
@@ -39,12 +38,12 @@ export function DailyLearningCard({ learning: { value: daily, change, ...unread 
       <p className="usage-note">Memory learns on its own each day from the pull requests closed the day before, in every workspace whose agents use memory,
         folds its learned rules once a month, and reads a new workspace’s guides. It starts none of these runs once today’s have used this many input
         tokens; 0 turns them off.</p>
-      {daily === null ? <Unread {...unread} what="the daily limit" line /> : <SaveState>{({ save, mark, failure }) => <>
+      {daily === null ? <Unread {...unread} what="the daily limit" line /> : <SaveState>{({ mark, failure }) => <>
         <div className="usage-krow">
           <label className="usage-grow">Input tokens a day <input className="setw-input usage-cap" type="number" min={0} step={100_000} value={value}
             aria-label="Input tokens a day" onChange={event => setDraft(event.target.value)} />{mark}</label>
-          <Button size="sm" variant="outline" type="button" disabled={!valid || cap === daily.cap}
-            onClick={() => save(() => change({ cap }).then(() => setDraft(now => now === draft ? null : now)))}>Save</Button>
+          <SaveButton size="sm" variant="outline" tells disabled={!valid || cap === daily.cap}
+            onClick={() => change({ cap }).then(() => setDraft(now => now === draft ? null : now))}>Save</SaveButton>
           <span className="usage-muted">{daily.cap === 0 ? 'Off' : `Used today: ${tokenCount(daily.usedToday)} of ${tokenCount(daily.cap)}`}</span>
         </div>
         {failure}

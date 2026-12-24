@@ -18,7 +18,7 @@ import { CloudMark } from '../CloudMark';
 import { errorMessage } from '../errorMessage';
 import { bytes } from '../resources/model';
 import type { PartInfo, PartName } from '../types';
-import { Dialog, SaveState, SettingsCard } from './primitives';
+import { Dialog, SaveButton, SaveState, SettingsCard } from './primitives';
 
 type Place = 'mac' | 'host';
 
@@ -76,11 +76,11 @@ export function PartRows({ parts, onRemove }: { parts: PartInfo[]; onRemove: (na
         : progress?.state === 'checking' ? 'Checking…'
         : part.ready ? here(bytes(part.installed) || '—')
         : progress?.state === 'failed' ? progress.error ?? 'The download stopped.' : later;
-      return [<SaveState key={name}>{({ save, mark, failure }) => <div className="setw-row">
+      return [<SaveState key={name}>{({ failure }) => <div className="setw-row">
         <span className="setw-tile"><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
         <div className="setw-row-main"><div className="setw-row-title">{title}</div><div className="setw-row-sub">{sub}</div>{failure}</div>
-        {part.ready && <div className="setw-row-controls">{mark}{name === 'engine' ? <span className="setw-row-sub">In use</span>
-          : <Button variant="outline" type="button" className="setw-btn" onClick={() => save(() => onRemove(name), 'Not removed.')}>Remove</Button>}</div>}
+        {part.ready && <div className="setw-row-controls">{name === 'engine' ? <span className="setw-row-sub">In use</span>
+          : <SaveButton variant="outline" className="setw-btn" unsaved="Not removed." onClick={() => onRemove(name)}>Remove</SaveButton>}</div>}
       </div>}</SaveState>];
     })}
   </SettingsCard>;

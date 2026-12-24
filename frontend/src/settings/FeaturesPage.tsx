@@ -20,6 +20,7 @@ import { AUTO_SEND_SECONDS, saveAutoSend, useAutoSend } from '../dictation/useDi
 import { SETUP_CHANGED } from '../onboarding/setup';
 import { errorMessage } from '../errorMessage';
 import { plural } from '@shifting/ui/displayText';
+import { spendKey } from '@shifting/ui/usePopoverDismiss';
 import type { AgendaDay, AppPreferencesDto } from '../types';
 import { SelectPill, SettingsCard, SettingsRow, Toggle, useSetting } from './primitives';
 import { daysPill } from './PersonalPages';
@@ -73,7 +74,7 @@ function WorkingDays({ days, onChange }: { days: AgendaDay[]; onChange: (days: A
     {DAYS.map(({ day, name }) => {
       const on = shown.includes(day);
       return <button key={day} type="button" className={`setw-day${on ? ' is-on' : ''}`} aria-pressed={on} aria-label={name} title={name}
-        onClick={() => change(on ? shown.filter(value => value !== day) : [...shown, day])}>{name.slice(0, 2)}</button>;
+        onClick={() => { spendKey(); change(on ? shown.filter(value => value !== day) : [...shown, day]); }}>{name.slice(0, 2)}</button>;
     })}
   </span>;
 }

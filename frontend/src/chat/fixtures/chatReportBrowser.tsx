@@ -233,11 +233,18 @@ export async function settings(): Promise<void> {
 
   await people({ blocked: [{ github: GRUMPY, shared: 2 }] });
   const { chat: asks } = window.bridge;
-  window.bridge.chat = async () => { throw new Error('The server did not answer'); };
+  let refused = 0;
+  window.bridge.chat = async () => { refused++; throw new Error('The server did not answer'); };
   await click(textButton('Unblock'));
   await until(() => document.querySelector('[role="alert"]') !== null, 'One who could not be unblocked');
   same(texts('.chat-server [role="alert"] > span'), ['Not unblocked. The server did not answer'], 'It says so on their row');
   assert(document.querySelectorAll('[role="alert"]').length === 1, 'and nowhere else');
+  await tell({ kind: 'link', link: 'connecting' });
+  assert(textButton('Unblock').disabled, 'Without a connection nobody can be');
+  await click(textButton('Try again'));
+  await until(() => refused === 2, 'Another try then is one');
+  same(texts('.chat-server [role="alert"] > span'), ['Not unblocked. The server did not answer'], 'and says why again, instead of only taking the reason away');
+  await tell({ kind: 'link', link: 'connected' });
   window.bridge.chat = asks;
   await click(textButton('Try again'));
   await until(() => document.querySelector('[role="alert"]') === null, 'Another try');

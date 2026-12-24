@@ -26,7 +26,7 @@ let gaveTo: Element | null = null;
 export const onTop = (host: HTMLElement): boolean => layers.findLast(each => each.checkVisibility({ visibilityProperty: true })) === host
   && document.activeElement?.closest('dialog:modal')?.contains(host) !== false;
 
-/** One press does one thing: nobody hears the key that closed or picked something again while it stays down. */
+/** One press does one thing: nobody hears the key that closed, picked or switched something again while it stays down. */
 const repeats = (event: KeyboardEvent): void => {
   if (!event.repeat) { window.removeEventListener('keydown', repeats, true); return; }
   event.preventDefault();

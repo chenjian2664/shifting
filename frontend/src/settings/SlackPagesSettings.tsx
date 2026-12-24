@@ -16,6 +16,7 @@ import { Loading } from '@shifting/ui/slate';
 import { ChevronRight, EyeOff, Hash, Lock, Radio, RotateCw, Search } from 'lucide-react';
 import type { InAppBrowserState, SlackGroupChannelDto, SlackGroupChannelRule, SlackGroupDay, SlackGroupReach, SlackGroupWorkspaceDto } from '../types';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { spendKey } from '@shifting/ui/usePopoverDismiss';
 import { WorkspaceTile as Tile } from '../BrowserGroup';
 import { errorMessage } from '../errorMessage';
 import { pageTeam } from '../browserGroups';
@@ -61,7 +62,7 @@ function ChannelRule({ name, rule, workspace, mark, onChange }: {
       {reach === 'CATCH_UP'
         ? DAYS.map(([day, short]) => <button key={day} type="button" aria-pressed={days.includes(day)} className={`sgs-day${days.includes(day) ? ' is-on' : ''}`}
           aria-label={`${name} on ${day.toLowerCase()}`} disabled={days.length === 1 && days.includes(day)}
-          onClick={() => change({ reach, days: days.includes(day) ? days.filter(other => other !== day) : [...days, day] })}>{short}</button>)
+          onClick={() => { spendKey(); change({ reach, days: days.includes(day) ? days.filter(other => other !== day) : [...days, day] }); }}>{short}</button>)
         : reach === 'OFF' ? <span className="sgs-muted sgs-row"><EyeOff size={14} aria-hidden="true" />Not read</span>
           : workspace.live ? <span className="sgs-live"><Radio size={14} aria-hidden="true" />Live</span>
             : <span className="sgs-muted">{workspace.everyMinutes === 0 ? 'Not checked' : `Every ${workspace.everyMinutes} min`}</span>}

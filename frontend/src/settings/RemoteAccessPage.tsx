@@ -81,7 +81,7 @@ export function RemoteAccessContents({ value, busy, name, now, allow, rename, re
         {value.lastSyncedAt === null ? 'Connecting to iCloud. The first sync can take a while.' : 'Connecting to iCloud…'}
       </span> : value.lastSyncedAt === null ? 'No successful sync yet.'
         : <span className="setw-link-note"><span className="setw-dot is-ok" />Connected · last sync {new Date(value.lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}>
-        <SaveButton variant="outline" className="setw-btn" unsaved="Not checked." busy={busy} disabled={unavailable} onClick={check}>Check connection</SaveButton>
+        <SaveButton variant="outline" className="setw-btn" unsaved="Not checked." busy={busy || unavailable} onClick={check}>Check connection</SaveButton>
       </SettingsRow>
       {value.contentBytes !== null && <SettingsRow title="Synced storage" subtitle={value.contentBytes > 100_000_000
         ? 'More than 100 MB was found, which points to a problem. Shifting removed copies it can rebuild.' : undefined}>
@@ -101,7 +101,7 @@ export function RemoteAccessContents({ value, busy, name, now, allow, rename, re
       <div className="setw-section"><span className="setw-section-title">Pair an iPhone</span></div>
       <SettingsCard footer={<div className="setw-foot-row"><span>Enter the pairing code in the iPhone app, then approve that phone here. Codes expire after five minutes.</span></div>}>
         <SettingsRow title={invitation === null ? 'New pairing code' : 'Pairing code ready'} subtitle={invitation === null ? busy && connecting ? 'You can create a code once iCloud connects.' : 'A code can pair one phone.' : `Expires ${new Date(invitation.expiresAt).toLocaleTimeString()}`}>
-          <SaveButton variant="outline" className="setw-btn" unsaved="Not created." busy={busy} disabled={unavailable} onClick={invite}>{invitation === null ? 'Create code' : 'Replace code'}</SaveButton>
+          <SaveButton variant="outline" className="setw-btn" unsaved="Not created." busy={busy || unavailable} onClick={invite}>{invitation === null ? 'Create code' : 'Replace code'}</SaveButton>
         </SettingsRow>
         {invitation !== null && <SettingsRow title="Enter this code on your iPhone">
           <output aria-label="Six-digit pairing code" className="setw-pair-code">{invitation.code}</output>

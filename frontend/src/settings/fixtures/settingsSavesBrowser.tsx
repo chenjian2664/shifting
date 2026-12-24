@@ -281,6 +281,36 @@ export async function run() {
       }
       finally { dispose(); }
     }],
+    ['Save a name as its field says it by then, however the field is left', async () => {
+      let saved = 'Charts', answer: Promise<unknown> = Promise.resolve(), last: Promise<unknown> = Promise.resolve();
+      const sent: string[] = [];
+      const view = createFixtureRoot(), field = () => element<HTMLInputElement>('[aria-label="Name"]', view.host);
+      const save = (next: string) => {
+        sent.push(next);
+        const mine = answer, saving = last.then(async () => { await mine; saved = next; draw(); });
+        last = saving.catch(() => {});
+        return saving;
+      };
+      const draw = (refused = false) => flushSync(() => view.root.render(<SettingsRow title="Name">
+        <NameField aria-label="Name" name={saved} onSave={refused ? async () => { throw new Error('That name is taken'); } : save} /></SettingsRow>));
+      const enter = async (words: string) => { changeInput(field(), words); await settle(); field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle(); };
+      try {
+        draw();
+        const first = Promise.withResolvers<void>();
+        answer = first.promise; await enter('Tables');
+        answer = Promise.resolve(); await enter('Charts');
+        first.resolve(); await last; await settle();
+        assert(sent.join() === 'Tables,Charts' && saved === 'Charts' && field().value === 'Charts', `The old name typed again while a new one is on its way is the last word: ${sent.join()}`);
+        draw(true); await enter('Tables');
+        await until(() => view.host.querySelector('[role="alert"]') !== null, 'A name is refused');
+        draw(); changeInput(field(), 'Plots'); await settle();
+        press(button('Try again', view.host));
+        await until(() => saved === 'Plots', 'Another try saves what is typed by then, the way it is saved by then');
+        changeInput(field(), 'Maps'); await settle();
+      }
+      finally { view.dispose(); }
+      assert(sent.at(-1) === 'Maps', `A page that goes, as with a shortcut, leaves its field too: ${sent.join()}`);
+    }],
     ['Say why the history was not cleared, and offer it anew once it was', async () => {
       const { now, dispose } = await openGeneral();
       const history = () => [...document.querySelectorAll('.setw-row')].find(each => each.textContent?.startsWith('Clear history'));
@@ -458,6 +488,7 @@ export async function run() {
         const first = Promise.withResolvers<void>();
         now.answer = first.promise;
         button(QUIET).click(); await settle();
+        assert(!button(QUIET).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true })), 'Return that stays down switches it once');
         assert(on() === 'false', 'The switch turns at once');
         button(QUIET).click(); await settle();
         assert(on() === 'true' && now.writes.length === 1, 'and back at once, while the first press is still being saved');

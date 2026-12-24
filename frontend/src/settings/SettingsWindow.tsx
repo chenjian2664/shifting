@@ -353,7 +353,7 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
               onUnlinkUpstream={() => window.bridge.unlinkWorkspaceUpstream(workspace.id).then(() => Promise.all([refreshWorkspaceSettings(), onWorkspacesChanged()]))}
               onSaveTarget={branch => saveTarget(id => window.bridge.setWorkspaceCommitsTarget(id, branch))}
               onResetTarget={() => saveTarget(id => window.bridge.clearWorkspaceCommitsTarget(id))}
-              onRename={name => window.bridge.renameWorkspace(workspace.id, name).then(onWorkspacesChanged)}
+              onRename={name => inOrder(() => window.bridge.renameWorkspace(workspace.id, name)).then(onWorkspacesChanged)}
             />
           )}
           {section === 'ws-agents' && workspace !== null && (

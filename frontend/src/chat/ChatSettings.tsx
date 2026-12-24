@@ -19,7 +19,7 @@ import Avatar from '../Avatar';
 import { cloudServer } from '../cloudServer';
 import { errorMessage } from '../errorMessage';
 import { usePoll } from '../resources/live';
-import { SaveState, SelectPill, SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
+import { SaveButton, SaveState, SelectPill, SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
 import { settingsRoute } from '../settings/routes';
 import { useInOrder } from '../settings/saves';
 import { fileSize } from '../WebDownloads';
@@ -83,9 +83,9 @@ export default function ChatSettings() {
       </SettingsCard>
       {people.blocked.length > 0 && <>
         <h2 className="setw-section">Blocked</h2>
-        <SettingsCard>{people.blocked.map(({ github: { id, login }, shared }) => <SaveState key={id}>{({ save, mark, failure: why }) => <div className="chat-server"><Avatar login={login} size={32} />
-          <span className="chat-two"><span>{login}</span><span className="chat-muted chat-small">{inCommon(shared)}</span>{why}</span>{mark}
-          <Button type="button" variant="outline" size="sm" disabled={off} onClick={() => save(() => window.bridge.chat({ kind: 'unblock', githubID: id }), 'Not unblocked.')}>Unblock</Button></div>}</SaveState>)}</SettingsCard>
+        <SettingsCard>{people.blocked.map(({ github: { id, login }, shared }) => <SaveState key={id}>{({ failure: why }) => <div className="chat-server"><Avatar login={login} size={32} />
+          <span className="chat-two"><span>{login}</span><span className="chat-muted chat-small">{inCommon(shared)}</span>{why}</span>
+          <SaveButton variant="outline" size="sm" busy={off} unsaved="Not unblocked." onClick={() => window.bridge.chat({ kind: 'unblock', githubID: id })}>Unblock</SaveButton></div>}</SaveState>)}</SettingsCard>
       </>}
       <h2 className="setw-section">Notifications</h2>
       <SettingsCard>

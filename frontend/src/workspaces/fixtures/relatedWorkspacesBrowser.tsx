@@ -107,8 +107,12 @@ async function settingsScenario() {
     backport.click(); await settle();
     await click('Save');
     assert(view.host.textContent?.includes('Upstream in Repository’s repo line'), 'The chosen upstream is saved and shown');
+    const removing = Promise.withResolvers<void>(), { removeWorkspaceRelationship: remove } = window.bridge;
+    window.bridge.removeWorkspaceRelationship = async (...link) => { await removing.promise; return remove(...link); };
     await click('Remove Apache Iceberg');
-    assert(view.host.textContent?.includes('No related workspaces'), 'Removed link disappears');
+    assert(element<HTMLButtonElement>('[aria-label="Edit Apache Iceberg"]', view.host).disabled, 'A link on its way out can’t be edited');
+    removing.resolve();
+    await until(() => view.host.textContent?.includes('No related workspaces') === true, 'Removed link disappears');
     view.missingCheckout(); await settle();
     assert(view.host.querySelectorAll('a').length === 0, 'Missing checkout disables links');
     assert(view.host.textContent?.includes('Keep this'), 'Missing checkout keeps guidance');

@@ -12,20 +12,17 @@
  * limitations under the License.
  */
 import { Check } from 'lucide-react';
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { Button } from './slate/button';
 import { Spinner } from './slate/spinner';
 import { WaitButton } from './slate/wait-button';
 import { QUIET_MS, useWaiting } from './slate/waiting';
-
-/**
- * Runs a change and follows the promise it returns: rejected, it was not kept, and answered with null, nothing changed after all. A change that
- * returns no promise is kept already, or only asked first. `unsaved` leads the reason where the change has a word of its own, such as "Not cleared."
- */
-export type Save = (change: () => unknown, unsaved?: string) => Promise<void> | undefined;
+import { spendKey } from './usePopoverDismiss';
 
 type Asked = {
+  /** Rejected, it was not kept, and answered with null, nothing changed after all. One that returns no promise is kept already, or only asked first. */
   change: () => unknown;
+  /** Leads the reason where the change has a word of its own, such as "Not cleared." */
   unsaved?: string;
   /** Said once it was kept, after a quick one too, where what was pressed or typed looks the same before and after: with a check, or a word beside one. */
   tells?: true | string;
@@ -43,10 +40,10 @@ const reason = (failure: unknown) => failure instanceof Error ? failure.message 
 
 /**
  * What became of the last change made in a row, for a row of any shape. Toggle, Segmented, SelectPill, NameField and SaveButton run their changes
- * through it by themselves, a control of the row's own through `save`. `mark` stands beside the controls: nothing for a quick save, which the control
- * itself shows, else a spinner and then a check. `failure` stands under the row's words with the reason and another try, until there is a new answer.
+ * through it by themselves. `mark` stands beside the controls: nothing for a quick save, which the control itself shows, else a spinner and then a
+ * check. `failure` stands under the row's words with the reason and another try, until there is a new answer.
  */
-export function SaveState({ children }: { children: (parts: { save: Save; mark: ReactNode; failure: ReactNode }) => ReactNode }) {
+export function SaveState({ children }: { children: (parts: { mark: ReactNode; failure: ReactNode }) => ReactNode }) {
   const [last, setLast] = useState<{ on: On | null; kept: Kept | null; failed: { why: string; asked: Asked } | null }>({ on: null, kept: null, failed: null });
   const changes = useRef(0);
   const run = useCallback((asked: Asked, on: On) => {
@@ -65,8 +62,6 @@ export function SaveState({ children }: { children: (parts: { save: Save; mark: 
   const pressed = on === 'button' || on === 'again';
   const context = useMemo(() => ({ run, pressed }), [run, pressed]);
   return <SaveContext.Provider value={context}>{children({
-    // A button takes no second press. A control may well change again, and then only its last change counts.
-    save: (change, unsaved) => on !== null ? undefined : run({ change, unsaved }, 'mark'),
     mark: <SaveMark saving={on === 'mark'} kept={kept} />,
     // While a newer change is on its way, another try of the old one would take its place.
     failure: failed !== null && <div className="setw-unsaved" role="alert"><span>{failed.why}</span>
@@ -121,16 +116,16 @@ export function SettingsCard({ children, footer }: { children: ReactNode; footer
   );
 }
 
-/** One setting: a title, at most one short subtitle, and right-aligned controls, which say whether a change was kept. Controls of the row's own get `save`. */
+/** One setting: a title, at most one short subtitle, and right-aligned controls, which say whether a change was kept. */
 export function SettingsRow({ icon, title, badge, subtitle, children }: {
   icon?: ReactNode;
   title: ReactNode;
   badge?: ReactNode;
   subtitle?: ReactNode;
-  children?: ReactNode | ((save: Save) => ReactNode);
+  children?: ReactNode;
 }) {
   return (
-    <SaveState>{({ save, mark, failure }) => <div className="setw-row">
+    <SaveState>{({ mark, failure }) => <div className="setw-row">
       {icon !== undefined && <span className="setw-row-icon">{icon}</span>}
       <div className="setw-row-main">
         <div className="setw-row-title">
@@ -140,7 +135,7 @@ export function SettingsRow({ icon, title, badge, subtitle, children }: {
         {subtitle !== undefined && subtitle !== null && <div className="setw-row-sub">{subtitle}</div>}
         {failure}
       </div>
-      {children !== undefined && <div className="setw-row-controls">{mark}{typeof children === 'function' ? children(save) : children}</div>}
+      {children !== undefined && <div className="setw-row-controls">{mark}{children}</div>}
     </div>}</SaveState>
   );
 }
@@ -177,7 +172,7 @@ export function Toggle({ on, label, disabled, onChange }: {
       aria-label={label}
       disabled={disabled || pressed}
       className={`setw-toggle${shown ? ' is-on' : ''}`}
-      onClick={() => change(!shown)}
+      onClick={() => { spendKey(); change(!shown); }}
     >
       <span className="setw-toggle-knob" />
     </button>
@@ -186,7 +181,8 @@ export function Toggle({ on, label, disabled, onChange }: {
 
 /**
  * A button of a row's own, such as Reset: a WaitButton whose row says under its words why its change was not kept. The row's other buttons are off
- * meanwhile, and another try does what the button would do by then. One that only opens or closes something waits for nothing.
+ * meanwhile, and another try does what the button would do by then. One that only opens or closes something waits for nothing. `disabled` says that
+ * there is nothing left to do; what can't be done just now is `busy`, so another try says why again.
  */
 export function SaveButton({ unsaved, tells, busy = false, disabled, onClick, ...button }: ComponentProps<typeof WaitButton> & Pick<Asked, 'unsaved' | 'tells'>) {
   const { run, pressed } = useContext(SaveContext);
@@ -197,8 +193,8 @@ export function SaveButton({ unsaved, tells, busy = false, disabled, onClick, ..
 }
 
 /**
- * A name to type over, saved on Return or once the field is left. What was typed stays until it is kept, also after a save that failed. An emptied field
- * goes back to the saved name.
+ * A name to type over, saved on Return or once the field is left, also with its page. What was typed stays until it is kept, also after a save that
+ * failed, and another try saves what the field says by then. An emptied field goes back to the saved name.
  */
 export function NameField({ name, onSave, className = 'setw-input', ...field }: {
   'aria-label': string;
@@ -210,18 +206,31 @@ export function NameField({ name, onSave, className = 'setw-input', ...field }: 
 }) {
   const { run } = useContext(SaveContext);
   const [typed, setTyped] = useState<string | null>(null);
-  const sent = useRef<string | null>(null);
-  const save = () => {
-    if (typed === null) return;
-    const next = typed.trim();
+  const latest = useRef({ name, typed, onSave });
+  latest.current = { name, typed, onSave };
+  /** What was sent last, until it is kept, and how many are on their way. */
+  const sent = useRef<string | null>(null), underway = useRef(0);
+  const change = useCallback(async () => {
+    const { name, typed, onSave } = latest.current, next = typed?.trim() ?? '';
+    let kept: unknown = null;
     sent.current = next;
-    const kept = (answer?: unknown) => { sent.current = null; setTyped(now => now === typed ? null : now); return answer; };
-    void run({ tells: true, change: () => {
-      // The saved name again is no change, which also takes back a try that failed.
-      const answer = next === '' || next === name ? Promise.resolve(null) : onSave(next);
-      return answer instanceof Promise ? answer.then(kept) : kept();
-    } }, 'mark');
-  };
+    // The saved name again is no change, which also takes back a try that failed, but not while another name is about to take its place.
+    if (next !== '' && (next !== name || underway.current > 0)) {
+      underway.current += 1;
+      try {
+        const answer = onSave(next);
+        // One that gives no promise is kept already, as the field itself shows.
+        if (answer instanceof Promise) kept = await answer;
+      }
+      finally { underway.current -= 1; }
+    }
+    if (sent.current === next) sent.current = null;
+    setTyped(now => now === typed ? null : now);
+    return kept;
+  }, []);
+  const save = () => { if (typed !== null) void run({ tells: true, change }, 'mark'); };
+  // A page left by a shortcut takes its fields along without leaving them first.
+  useEffect(() => () => { if (latest.current.typed !== null && latest.current.typed.trim() !== sent.current) change().catch(() => {}); }, [change]);
   return <input {...field} className={className} value={typed ?? name} onChange={event => setTyped(event.target.value)}
     // What Return sent is not sent once more as the field is left, whatever became of it.
     onBlur={() => { if (typed?.trim() !== sent.current) save(); }}
