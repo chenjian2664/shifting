@@ -17,6 +17,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { InlineReviewCommentDto } from '../types';
 import { reviewDraftFixture, reviewFixture } from './agent-review/fixtures/review';
 import { prDetail, pr as pull, timelineActivity } from './fixtures/pullRequest';
+import { keepDetail } from './keptDetails';
+import { MergePlace } from './MergeBox';
 import { remotePullRequest } from './model';
 import PullRequestHeader, { LineDelta, overviewActions, usePullStatus } from './PullRequestHeader';
 import PullRequestViews from './PullRequestViews';
@@ -61,8 +63,33 @@ describe('the header of a pull request', () => {
     expect(html).toContain('Keep the draft when switching tabs');
   });
 
-  it('shows the stored title while the rest is read, and Queued while it waits to merge', () => {
-    expect(markup({ detail: null })).toContain('>Stored title</span>');
+  it('says what the list knows while the rest is read, and changes nothing yet', () => {
+    const row = pull({ repo: 'owner/repo', number: 42, title: 'Stored title', baseRef: 'main', headRef: 'fix/keep-draft', ciStatus: 'FAILING' });
+    const html = markup({ pr: row, detail: null });
+    const places = ['>Stored title</span>', 'aria-label="Status: Open"', '>main</bdi>', '>fix/keep-draft</bdi>', 'aria-label="Checks failed"'].map(part => html.indexOf(part));
+    expect(places).toEqual([...places].sort((left, right) => left - right));
+    expect(places).not.toContain(-1);
+    expect(html).toMatch(/aria-label="Status: Open"[^>]*aria-disabled="true"/);
+    // The branch alone would move once the one it goes into is known.
+    expect(markup({ pr: { ...row, baseRef: null }, detail: null })).not.toContain('fix/keep-draft');
+    expect(markup({ pr: { ...row, state: 'merged' }, detail: null })).toMatch(/<span class="status-menu__button is-merged">/);
+  });
+
+  it('keeps the place of the merge button, as the last pull request of its repository had it', () => {
+    vi.stubGlobal('window', { bridge: {} });
+    const place = (row: Parameters<typeof pull>[0] = {}) => renderToStaticMarkup(<MergePlace pr={pull({ repo: 'owner/repo', ...row })} />);
+    expect(place()).toMatch(/disabled="".*Merge/);
+    expect(place({ draft: true })).toMatch(/disabled="".*Ready for review/);
+    expect(place({ state: 'merged' })).toBe('');
+    keepDetail('key', detail({ viewerCanWrite: false }));
+    expect(place()).toBe('');
+    expect(place({ draft: true, origin: 'AUTHORED' })).toContain('Ready for review');
+    expect(place({ draft: true, origin: 'OTHER' })).toBe('');
+    keepDetail('key', detail());
+    expect(place()).toContain('Merge');
+  });
+
+  it('says Queued while it waits to merge', () => {
     expect(markup({ detail: detail({ recentActivity: [timelineActivity({ eventType: 'added_to_merge_queue' })] }) })).toMatch(/status-menu__button is-queued"[^>]*>.*?Queued<\/span>/);
   });
 
@@ -126,6 +153,7 @@ describe('the views under the header', () => {
     expect(html).toContain('aria-selected="true" aria-label="Overview"');
     expect(html).toContain('Overview<span class="work-count">24</span>');
     expect(html.match(/work-count/g)).toHaveLength(1);
+    expect(views({ counts: { overview: { about: 24 }, changes: { about: 0 } } }).match(/work-count.*?<\/span>/g)).toEqual(['work-count is-held" aria-hidden="true">24</span>']);
     for (const view of ['Changes', 'Summary', 'Code']) expect(html).toContain(`aria-selected="false" aria-label="${view}"`);
     expect(html).toContain('<span>+473</span><span>−58</span>');
     expect(views({ tab: 'code', codeDisabled: 'Watch this repository to explore its code' })).toContain('aria-label="Code" aria-disabled="true" title="Watch this repository to explore its code"');

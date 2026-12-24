@@ -52,14 +52,15 @@ const choiceOf = (status: IssueStatusDto): StatusChoice => ({ id: status.name, l
 export function IssueStatus({ status, standing, workspaceId, number, busy, onChange }: {
   status: IssueStatusDto;
   standing: IssueStandingDto | null;
-  workspaceId: string;
+  /** Null for an issue that can only be read. */
+  workspaceId: string | null;
   number: number;
   busy: boolean;
   onChange: (status: string, duplicateOf: number | null) => void;
 }) {
-  const choices = standing?.choices ?? [];
-  return <StatusMenu current={choiceOf(status)} choices={choices.map(choiceOf)} busy={busy} onPick={choice => onChange(choice.id, null)}
-    next={(choice, close) => choices.find(candidate => candidate.name === choice.id)?.category !== 'duplicate' ? null
+  const choices = workspaceId === null ? [] : standing?.choices ?? null;
+  return <StatusMenu current={choiceOf(status)} choices={choices === null ? null : choices.map(choiceOf)} busy={busy} onPick={choice => onChange(choice.id, null)}
+    next={(choice, close) => workspaceId === null || choices?.find(candidate => candidate.name === choice.id)?.category !== 'duplicate' ? null
       : <RepeatedIssue key="repeats" workspaceId={workspaceId} number={number} onClose={close} onPick={original => { close(); onChange(choice.id, original); }} />} />;
 }
 

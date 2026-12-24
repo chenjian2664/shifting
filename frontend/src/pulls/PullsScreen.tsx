@@ -57,7 +57,7 @@ import { PageTabs, TaskBar } from '../agents/TaskTopBar';
 import { reviewerOf } from './reviewerOf';
 import { usePullWork } from './usePullWork';
 import PullDetails, { PullColumns, TaskButtons, usePullDetails } from './PullDetails';
-import MergeButton from './MergeBox';
+import MergeButton, { MergePlace } from './MergeBox';
 import PullSearchBar from './PullSearchBar';
 import BetterWordsButton from './BetterWordsButton';
 import CodeExcerpt from './CodeExcerpt';
@@ -167,6 +167,9 @@ export async function findCodeTask(bridge: Pick<Bridge, 'findPullRequestTask' | 
   const task = await bridge.getAgentTask(link.taskId, link.workspaceId);
   return task.checkoutRemovedAt === null ? task : null;
 }
+
+/** About how much was said on a pull request, as far as the list knows. */
+const talk = (pr: PullRequestDto) => pr.commentCount + Number(pr.reviewDecision != null || pr.reviewedAt !== null);
 
 const DETAIL_MIN = 460;
 const DETAIL_MAX = 1600;
@@ -960,9 +963,8 @@ function PullsContent({
     active: detailTab === 'overview', onReviewChange: updateReview, onReload: retryReviewContext,
   });
 
-  const authoredByViewer = viewerLogin ? detail?.author?.toLowerCase() === viewerLogin.toLowerCase() : selectedPr?.origin === 'AUTHORED';
   const taskActions = usePullRequestTaskActions({
-    repo: selectedPr?.repo, number: selectedPr?.number, title: detail?.title ?? selectedPr?.title, authored: authoredByViewer, open: detail?.state?.toLowerCase() === 'open',
+    repo: selectedPr?.repo, number: selectedPr?.number, title: detail?.title ?? selectedPr?.title, authored, open: (detail ?? selectedPr)?.state?.toLowerCase() === 'open',
     workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: currentReviewContext?.developerTask != null,
     onRetryContext: retryReviewContext, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
   });
@@ -1061,12 +1063,11 @@ function PullsContent({
   const reviewable = selectedPr !== null && detail?.state?.toLowerCase() === 'open';
   const reviewProps = { pr: selectedPr, detail, review, onReviewChange: updateReview, pendingComments: pendingReviewComments, onReviewSubmitted: applySubmittedReview };
   const reviewReady = reviewWaits(pendingReviewComments, review);
-  const submitReview = reviewable && <SubmitReviewButton {...reviewProps} pr={selectedPr} detail={detail} />;
   // The review's conversation stands beside its pull request, whose page then opens as a tab.
   const beside = reviewWorkspace !== undefined && talkShown;
   const details = usePullDetails(agentView ? null : detailTab, selectedPr === null ? '' : `${selectedPr.repo}#${selectedPr.number}`);
   useAttentionVisit(detail === null || selectedPr === null ? null : pullRequestItem(selectedPr, 'updated', scopedWorkspaceId ?? null));
-  const nextTask = useNextTask({ pr: selectedPr, detail, workspaceId, mine: authoredByViewer || developerTask !== null || review !== null, developerTask, leave: withCodeDrafts });
+  const nextTask = useNextTask({ pr: selectedPr, detail, workspaceId, mine: authored || developerTask !== null || review !== null, developerTask, leave: withCodeDrafts });
   const work = usePullWork({ developerTask, review, actions: nextTask.shown ? { ...taskActions, choices: nextTask.choices } : taskActions, onOpen: target => withCodeDrafts(() => openInPlace(target, asPage)),
     ...reviewWorkspace === undefined ? {} : { reviewOpen: talkShown, onShowReview: () => setTalkOpen(true) } });
   const actions = reviewWorkspace !== undefined ? reviewWorkspace.actions : zoomLayer ? !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />
@@ -1078,19 +1079,20 @@ function PullsContent({
     act={<>
       {run?.tools}
       <TaskButtons tasks={work.tasks} start={work.start} />
-      {(reviewReady || !authoredByViewer) && submitReview}
-      {detail !== null && <MergeButton key={detail.id} pr={selectedPr} detail={detail} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} mergeVerdict={review?.mergeVerdict}
-        conflictFix={reviewWorkspace === undefined && workspaceId !== undefined ? { workspaceId, developerTask: currentReviewContext?.developerTask ?? null, authored: authoredByViewer } : undefined} />}
+      {(reviewReady || !authored) && (detail ?? selectedPr).state?.toLowerCase() === 'open' && <SubmitReviewButton {...reviewProps} pr={selectedPr} />}
+      {detail === null ? <MergePlace pr={selectedPr} /> : <MergeButton key={detail.id} pr={selectedPr} detail={detail} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} mergeVerdict={review?.mergeVerdict}
+        conflictFix={reviewWorkspace === undefined && workspaceId !== undefined ? { workspaceId, developerTask: currentReviewContext?.developerTask ?? null, authored } : undefined} />}
       {nextTask.button}
     </>}
-    details={detail === null ? undefined : { shown: details.shown, onToggle: details.onToggle, status: work.tasks.find(task => task.status !== null)?.status }}
+    details={{ shown: details.shown, onToggle: details.onToggle, status: work.tasks.find(task => task.status !== null)?.status }}
     views={<PullRequestViews tab={agentView ? null : detailTab} changes="files" codeDisabled={codeTabShown || codeTaskLoading ? undefined : 'Watch this repository to explore its code'}
-      counts={{ overview: detail?.recentActivity.filter(item => ['commented', 'reviewed', 'review_thread'].includes(item.eventType)).length, changes: detail?.changedFiles }}
+      counts={detail === null ? { overview: { about: talk(selectedPr) }, changes: selectedPr.changedFiles ?? { about: 1 } }
+        : { overview: detail.recentActivity.filter(item => ['commented', 'reviewed', 'review_thread'].includes(item.eventType)).length, changes: detail.changedFiles }}
       onTab={next => {
         if (next === 'files' && detailTab !== 'files') recordDiffOpened();
         setDetailTab(next);
-      }} end={detail !== null && <LineDelta additions={detail.additions} deletions={detail.deletions} />} />}
-    choices={reviewable && authoredByViewer && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(selectedPr.id) }] : nextTask.choices}
+      }} end={<LineDelta additions={(detail ?? selectedPr).additions} deletions={(detail ?? selectedPr).deletions} />} />}
+    choices={reviewable && authored && !reviewReady ? [{ id: 'submit', label: 'Submit review', icon: <MessageSquareCheck aria-hidden="true" />, hint: '', run: () => setReviewSheet(selectedPr.id) }] : nextTask.choices}
     taskChoices={beside ? undefined : reviewWorkspace?.choices}
     actions={beside ? undefined : actions} />;
   const askAgent = detail === null ? undefined : codeTask !== null ? async (comment: DiffAgentComment) => {
@@ -1231,7 +1233,7 @@ function PullsContent({
               onClose: () => withCodeDrafts(() => setPaneOpen(false)) }]} active={agentView ? null : 'own'} onSelect={() => setDetailTab(coveredAgentTab.current)}
             tools={<>
               <Button variant="ghost" size="icon-sm" type="button" aria-label="Fill the window" title="Fill the window" onClick={() => setTalkOpen(false)}><Maximize2 aria-hidden="true" /></Button>
-              {detail !== null && !agentView && <DetailsButton shown={details.shown} onToggle={details.onToggle} />}
+              {!agentView && <DetailsButton shown={details.shown} onToggle={details.onToggle} />}
               {reviewWorkspace.actions}
             </>}><span className="tb-slot" ref={setAgentTabTarget} /></PageTabs>}
           {!(beside && agentView) && header}
@@ -1405,19 +1407,19 @@ export function reviewWaits(pendingComments: InlineReviewCommentDto[], review: A
   return waitingComments(pendingComments, review) > 0 || !!review?.draft?.body.trim();
 }
 
-/** Opens the review sheet over the page, and says how many comments it would send. */
-export function SubmitReviewButton(sheet: ReviewSheetProps) {
+/** Opens the review sheet over the page, and says how many comments it would send. Until the detail is read it only has its place. */
+export function SubmitReviewButton({ detail, ...sheet }: Omit<ReviewSheetProps, 'detail'> & { detail: PullRequestDetailDto | null }) {
   const { pr } = sheet;
   const [open, setOpen] = useState<number | null>(null);
   if (open !== null && open !== pr.id) setOpen(null);
   const count = waitingComments(sheet.pendingComments, sheet.review);
   return <>
-    <Button size="sm" type="button" className="submit-review" onClick={() => setOpen(pr.id)}
+    <Button size="sm" type="button" className="submit-review" disabled={detail === null} onClick={() => setOpen(pr.id)}
       aria-label={count === 0 ? 'Submit review' : `Submit review, ${count} pending review comment${count === 1 ? '' : 's'}`}>
       Submit
       {count > 0 && <span className="pull-detail__review-count" aria-hidden="true">{count}</span>}
     </Button>
-    {open === pr.id && <ReviewDialog {...sheet} onClose={() => setOpen(null)} />}
+    {open === pr.id && detail !== null && <ReviewDialog {...sheet} detail={detail} onClose={() => setOpen(null)} />}
   </>;
 }
 

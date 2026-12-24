@@ -140,7 +140,7 @@ function IssueParts({ repo, number, workspaceId, version, viewer, start, links, 
   // The pull request below keeps its place while the issue loads, so words being typed there stay.
   return <>
     <div className="mw-facts">
-      {read !== null && <IssueStatus status={status} standing={standing} workspaceId={workspaceId ?? ''} number={number} busy={changing} onChange={(next, duplicateOf) => { void setStatus(next, duplicateOf); }} />}
+      {read !== null && <IssueStatus status={status} standing={standing} workspaceId={workspaceId} number={number} busy={changing} onChange={(next, duplicateOf) => { void setStatus(next, duplicateOf); }} />}
       {!closed && start}
       {read !== null && <span>{read.issue.createdAt === '' ? `Updated ${relativeTime(read.issue.updatedAt, { style: 'long' })}` : `Opened ${relativeTime(read.issue.createdAt, { style: 'long' })}`}</span>}
     </div>

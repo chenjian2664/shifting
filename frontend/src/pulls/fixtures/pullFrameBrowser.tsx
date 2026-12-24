@@ -25,7 +25,7 @@ import '../../index.css';
 const AT = '2026-10-01T00:00:00Z';
 const detailOf = (number: number, title: string, over: Partial<PullRequestDetailDto> = {}): PullRequestDetailDto => prDetail({
   id: number, repo: 'owner/repo', number, title, htmlUrl: `https://github.com/owner/repo/pull/${number}`, author: 'jordan', body: `About ${title}.`, createdAt: AT,
-  updatedAt: `2026-10-0${9 - number}T00:00:00Z`, additions: 20, deletions: 4, changedFiles: 3, ciStatus: 'PASSING',
+  updatedAt: `2026-10-0${9 - number}T00:00:00Z`, additions: 20, deletions: 4, changedFiles: 3, ciStatus: 'PASSING', viewerCanWrite: true,
   recentActivity: Array.from({ length: 12 }, (_, index) => timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: `Comment ${index} on ${title}.\n\nIt has a second part.`, remoteId: number * 100 + index })),
   ...over,
 });
@@ -63,7 +63,7 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
   } satisfies Partial<Bridge>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
   page = createFixtureRoot();
-  page.host.style.cssText = 'width: 1250px; height: 700px; display: flex';
+  page.host.style.cssText = 'display: grid; width: 1250px; height: 700px; grid-template: minmax(0, 1fr) / minmax(0, 1fr)';
 }
 
 const shown = <T extends HTMLElement>(selector: string): T => {
@@ -81,11 +81,46 @@ async function openList(): Promise<void> {
   await settle();
 }
 
+const pick = (title: string) => {
+  const row = [...page.host.querySelectorAll<HTMLElement>('.pull-row')].find(each => each.textContent?.includes(title));
+  assert(row !== undefined, `Missing row ${title}`);
+  flushSync(() => row.click());
+};
+/** Every button and number of the header, with the place it has. */
+const headerParts = () => [...page.host.querySelectorAll<HTMLElement>('.work-head :is(button, .work-count, .work-delta)')].filter(each => each.checkVisibility())
+  .map(each => `${each.getAttribute('aria-label') ?? each.textContent} ${Math.round(each.getBoundingClientRect().left)}`);
+
 const sign = () => page.host.querySelector<HTMLElement>('.work-head__sign');
 const dots = () => getComputedStyle(element('.work-head__tools .lucide-ellipsis', page.host)).opacity;
 const HEADER = ['.work-head__where', '.work-head [aria-label="More"]', '.star-button', '.pr-description'];
 
 export const run = () => runScenarios([
+  ['The header stands from the first frame, and nothing in it moves when the detail lands', async () => {
+    const theirs = detailOf(2, 'Second one', { author: 'dana-park', updatedAt: '2026-10-07T00:00:00Z' });
+    start([detailOf(1, 'First one'), theirs, detailOf(3, 'Third one', { draft: true })]); await openList();
+    const answer = hold('stored');
+    for (const title of ['Second one', 'Third one']) {
+      pick(title);
+      const before = headerParts();
+      assert(before.includes(`Submit review ${before.find(each => each.startsWith('Submit'))?.split(' ').at(-1)}`) === (title === 'Second one')
+        && before.some(each => each.startsWith(title === 'Second one' ? 'Merge ' : 'Ready for review ')) && before.some(each => each.startsWith('+20')), `Its buttons and numbers are there at once: ${before.join(' | ')}`);
+      const held = [...page.host.querySelectorAll<HTMLButtonElement>('.merge-button > button, .submit-review')];
+      assert(held.length > 0 && held.every(button => button.disabled), 'and those that need its detail are off');
+      await settle();
+      assert(headerParts().join() === before.join(), 'They stay while it is read');
+    }
+    element<HTMLButtonElement>('.work-head [aria-label="More"]', page.host).click(); await settle();
+    const menu = () => element('.atn-menu', document), rows = () => [...menu().querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    const opened = menu(), choices = rows().map(row => row.textContent).join(), waiting = headerParts();
+    answer();
+    await until(() => reads('Third one'), 'The detail lands');
+    await until(() => rows().at(-1)?.disabled === false, 'and Refresh can be pressed');
+    assert(menu() === opened && rows().map(row => row.textContent?.replace('Refreshing…', '')).join() === choices.replace('Refreshing…', ''), `An open menu stays with its choices: ${rows().map(row => row.textContent).join()} against ${choices}`);
+    const same = (parts: string[]) => parts.map(part => part.replace(/^\d+ /, ' ')).join();
+    assert(same(headerParts()) === same(waiting), `Nothing has moved: ${headerParts().join(' | ')} against ${waiting.join(' | ')}`);
+    assert([...page.host.querySelectorAll<HTMLButtonElement>('.merge-button > button')].every(button => !button.disabled), 'and the buttons are on');
+    closeMenu();
+  }],
   ['A refresh from the menu turns in the place of its dots and ends in a check', async () => {
     start(); await openList();
     const before = places(...HEADER), answer = hold('refresh');

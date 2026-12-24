@@ -106,10 +106,12 @@ export async function run() {
       const view = page(new Set(), { fetchRepoUsers: async () => { await ask('people'); return [{ login: 'ari-lane', avatarUrl: null, bot: false }]; }, fetchRepoLabels: async () => { await ask('labels'); return [{ id: 1, name: 'docs', color: '0055ff' }]; },
         updateWorkspaceIssueType: async (_workspace, _number, type) => { await ask(`type ${type}`); return { current: type, available: ['Bug', 'Task'] }; },
         fetchWorkspaceIssueDetail: async (workspace: string, number: number) => { await ask('details'); return { ...await reads.fetchWorkspaceIssueDetail(workspace, number), availableTypes: ['Bug', 'Task'], standing: { status: open, choices: [open], milestone: null, parent: null, children: [], pullRequests: [] } }; } } as Partial<Bridge>);
-      const picker = () => element('.pr-people-picker:not([data-leaving])').textContent;
+      const picker = () => element('.pr-people-picker:not([data-leaving])').textContent, status = () => element('.status-menu__button').offsetWidth;
       try {
         await until(() => asked.length === 1 && document.querySelector('.status-menu__button') !== null, 'The issue is there before its details');
+        const place = status();
         asked[0].answer.resolve(); await until(() => element<HTMLSelectElement>('[aria-label="Issue type"]').options.length === 3, 'Then they are');
+        assert(status() === place, `and the status keeps its place: ${place} px, then ${status()} px`);
 
         press(button('Add assignees')); await settle(); press(button('Add labels')); await settle();
         assert(asked.length === 3 && picker() === 'Loading repository labels…', `Labels are asked for while people still are: ${asked.map(each => each.what).join()}`);

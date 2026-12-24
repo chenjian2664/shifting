@@ -16,11 +16,14 @@ import { moveTab } from '../tabNavigation';
 
 export type HeaderTab = 'overview' | 'files' | 'changes' | 'review' | 'code';
 
+/** How much a view holds, or about how much while that is still being read, which only keeps the number's place. */
+type Count = number | { about: number };
+
 /** The pull request's views as a row of buttons, with how much each holds. */
 export default function PullRequestViews({ tab, changes, counts = {}, onTab, codeDisabled, end, children, label = 'Pull request views' }: {
   tab: HeaderTab | null;
   changes: 'changes' | 'files';
-  counts?: { overview?: number; changes?: number };
+  counts?: { overview?: Count; changes?: Count };
   onTab: (tab: HeaderTab) => void;
   codeDisabled?: string;
   children?: ReactNode;
@@ -28,7 +31,7 @@ export default function PullRequestViews({ tab, changes, counts = {}, onTab, cod
   end?: ReactNode;
   label?: string;
 }) {
-  const views: { key: HeaderTab; label: string; count?: number; title?: string; disabled?: string }[] = [
+  const views: { key: HeaderTab; label: string; count?: Count; title?: string; disabled?: string }[] = [
     { key: 'overview', label: 'Overview', count: counts.overview },
     { key: changes, label: 'Changes', count: counts.changes },
     { key: 'review', label: 'Summary' },
@@ -43,13 +46,18 @@ export default function PullRequestViews({ tab, changes, counts = {}, onTab, cod
         aria-disabled={view.disabled !== undefined} title={view.disabled ?? view.title}
         tabIndex={active === view.key ? 0 : -1}
         onClick={view.disabled === undefined ? () => onTab(view.key) : undefined}>
-        {view.label}{view.count !== undefined && view.count > 0 && <span className="work-count">{view.count}</span>}
+        {view.label}<ViewCount count={view.count ?? 0} />
       </button>
     ))}
     {children}
     </div>
     {end}
   </div>;
+}
+
+function ViewCount({ count }: { count: Count }) {
+  if (typeof count === 'number') return count > 0 && <span className="work-count">{count}</span>;
+  return count.about > 0 && <span className="work-count is-held" aria-hidden="true">{count.about}</span>;
 }
 
 /** The Changes view's own tools, under the header. */

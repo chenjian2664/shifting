@@ -45,7 +45,9 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
   /** What a start asks, and why one failed. The page draws it itself, as the header starts tasks with the details put away. */
   dialog: ReactNode;
 } {
-  const availability = useAgentAvailability(workspaceId);
+  // Until the workspace's own settings are read, the app's say which buttons stand there.
+  const app = useAgentAvailability(), own = useAgentAvailability(workspaceId);
+  const availability = own.loading ? app : own;
   const [busy, setBusy] = useState<'development' | 'review' | null>(null);
   const [starting, setStarting] = useState<'development' | 'review' | null>(null);
   const operation = useRef(false);
@@ -98,14 +100,14 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
     setStarting(null);
     onOpen(target);
   };
-  const blocked = loading ? 'Loading workspace…' : contextError !== null ? `Workspace unavailable: ${contextError}`
+  const blocked = loading || own.loading ? 'Loading workspace…' : contextError !== null ? `Workspace unavailable: ${contextError}`
     : workspaceId === undefined ? 'Add a workspace for this repository to use agent tasks' : null;
   const kinds = (['development', 'review'] as const).filter(kind => kind === 'development' ? availability.development && !existingTask : availability.review && review === null);
   const icon = (kind: 'development' | 'review') => busy === kind
     ? <Spinner size={16} />
     : kind === 'development' ? <CodeXml aria-hidden="true" /> : <Eye aria-hidden="true" />;
   return {
-    choices: !accepting || loading ? [] : kinds.map(kind => ({ id: kind, label: kind === 'development' ? 'Start development' : 'Start a review', icon: icon(kind),
+    choices: !accepting ? [] : kinds.map(kind => ({ id: kind, label: kind === 'development' ? 'Start development' : 'Start a review', icon: icon(kind),
       hint: '', title: blocked ?? undefined, disabled: blocked !== null || busy !== null, run: () => { void open(kind); } })),
     notes: contextError !== null && <span className="pr-task-message" role="alert">{contextError}
       <button type="button" aria-label="Retry workspace lookup" title="Retry workspace lookup" onClick={onRetryContext}>

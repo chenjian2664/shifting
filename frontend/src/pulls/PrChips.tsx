@@ -46,6 +46,12 @@ export function CheckCounts({ checks, failedFirst = false }: { checks: CheckTota
   </span>;
 }
 
+/** How the checks stand as a list has it, without their numbers: the mark that their counts begin with. */
+export function CheckState({ status }: { status: 'PASSING' | 'FAILING' | 'PENDING' }): React.JSX.Element {
+  const [key, Icon] = { PASSING: ['passed', Check] as const, FAILING: ['failed', X] as const, PENDING: ['pending', CircleDashed] as const }[status];
+  return <span className="pr-counts" aria-label={`Checks ${key === 'pending' ? 'running' : key}`}><span className={`pr-counts__part is-${key}`}><Icon aria-hidden="true" /></span></span>;
+}
+
 function order(key: string): number {
   return ['failed', 'cancelled', 'pending', 'passed', 'skipped'].indexOf(key);
 }

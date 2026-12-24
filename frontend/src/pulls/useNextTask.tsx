@@ -14,7 +14,7 @@
 import { plural } from '@shifting/ui/displayText';
 import { Button } from '@shifting/ui/slate';
 import { CodeXml } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { joinPages, noteBlock, pullLine, splitPages } from '../agents/pageBlocks';
 import { openNextTask } from '../agents/preparedInput';
 import { errorMessage } from '../errorMessage';
@@ -96,11 +96,12 @@ export function useNextTask({ pr, detail, workspaceId, mine, developerTask, leav
   const [error, setError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState<string | null>(null);
   const generation = useRef(0);
-  const state = pr === null || detail === null ? null : displayState(pr, detail);
-  const repo = detail?.repo;
-  const number = detail?.number;
+  const state = pr === null ? null : displayState(pr, detail);
+  const repo = (detail ?? pr)?.repo;
+  const number = pr?.number;
   const key = workspaceId === undefined || state !== 'Merged' && state !== 'Closed' ? null : `${workspaceId}:${repo}#${number}`;
-  useEffect(() => {
+  // Before the button that `key` draws can be pressed.
+  useLayoutEffect(() => {
     const current = ++generation.current;
     setBusy(false);
     setError(null);
@@ -136,8 +137,8 @@ export function useNextTask({ pr, detail, workspaceId, mine, developerTask, leav
   const shown = key !== null && (mine || reviewed === key);
   return {
     button: shown && <Button variant="outline" size="sm" type="button" title="Opens the new-task box with this pull request, its open findings and its open threads"
-      pending={busy} onClick={run}>{icon}{label}</Button>,
-    choices: key === null ? [] : [{ id: 'next', label, icon, hint: '', disabled: busy, run }],
+      pending={busy} disabled={detail === null} onClick={run}>{icon}{label}</Button>,
+    choices: key === null ? [] : [{ id: 'next', label, icon, hint: '', disabled: busy || detail === null, run }],
     shown,
     toast: error !== null && <Toast text={error} onDismiss={() => setError(null)} />,
   };

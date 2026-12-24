@@ -13,6 +13,7 @@
  */
 import { Check, ChevronDown } from 'lucide-react';
 import { useCallback, useState, type ReactNode } from 'react';
+import { Spinner, useWaiting } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import './css/status-menu.css';
 
@@ -23,7 +24,9 @@ export type StatusChoice = { id: string; label: string; icon: ReactNode; tone: S
 /** What a pull request or an issue is at: a filled button whose list changes it. Without choices it only says so. */
 export default function StatusMenu({ current, choices, busy = false, onPick, next }: {
   current: StatusChoice;
-  choices: readonly StatusChoice[];
+  /** Null while they are still being read: the button has its place and opens nothing yet. */
+  choices: readonly StatusChoice[] | null;
+  /** It is being changed, which the button waits for. */
   busy?: boolean;
   onPick: (choice: StatusChoice) => void;
   /** What a choice still has to ask, such as which issue a duplicate repeats; it takes the list's place, and `close` puts it away. */
@@ -32,12 +35,14 @@ export default function StatusMenu({ current, choices, busy = false, onPick, nex
   const [open, setOpen] = useState<'list' | StatusChoice | null>(null);
   const close = useCallback(() => setOpen(null), []);
   const menu = useMenu<HTMLDivElement>(close, true);
-  const face = <>{current.icon}<span>{current.label}</span></>;
-  if (choices.length === 0) return <span className={`status-menu__button is-${current.tone}`}>{face}</span>;
+  const waiting = useWaiting(busy);
+  const face = <>{waiting ? <Spinner /> : current.icon}<span>{current.label}</span></>;
+  if (choices?.length === 0) return <span className={`status-menu__button is-${current.tone}`}>{face}</span>;
+  const off = busy || choices === null;
   return <div className="status-menu">
     <button type="button" className={`status-menu__button is-${current.tone}`} title="Change the status" aria-label={`Status: ${current.label}`} aria-haspopup="menu" aria-expanded={open === 'list'}
-      disabled={busy} aria-busy={busy || undefined} onClick={() => setOpen(value => value === null ? 'list' : null)}>{face}<ChevronDown aria-hidden="true" /></button>
-    {open === 'list' && <div ref={menu} className="status-menu__list slate-menu" data-soft="menu" role="menu" aria-label="Status">{choices.map(choice => <button key={choice.id} type="button" role="menuitemradio"
+      aria-disabled={off || undefined} aria-busy={busy || undefined} onClick={() => { if (!off) setOpen(value => value === null ? 'list' : null); }}>{face}<ChevronDown aria-hidden="true" /></button>
+    {open === 'list' && choices !== null && <div ref={menu} className="status-menu__list slate-menu" data-soft="menu" role="menu" aria-label="Status">{choices.map(choice => <button key={choice.id} type="button" role="menuitemradio"
       className="slate-menu__item" aria-checked={choice.id === current.id} onClick={() => {
         const asks = choice.id === current.id ? null : next?.(choice, close) ?? null;
         setOpen(asks === null ? null : choice);

@@ -1451,7 +1451,7 @@ export async function runSelectionStability(): Promise<string> {
     const list = fixtureElement<Element>('.pulls-list__rows', host, 'The list must remain mounted beside the detail pane');
     observer.observe(list, { childList: true });
     navigations.length = 0;
-    await until(() => host.querySelector('.pull-detail .work-delta') !== null, 'Its details must load, which draws its header again');
+    await until(() => host.querySelector('.pull-detail .pr-composer') !== null, 'It must be read before it can be read again');
     (await headerChoice('Refresh', host)).click();
     pageZero = [newest, first];
     synced.forEach(listener => listener());
@@ -2514,7 +2514,7 @@ export async function runPrivateThreads(answeredBy: 'task' | 'review' | 'history
       : <PullsScreen initialPr={{ repo: 'owner/repo', number: 8 }}
         repositoryScope={{ workspaceId: 'workspace-1', repository: 'owner/repo' }} onClose={() => {}} />));
     for (let attempt = 0; attempt < 30 && !(threads() && host.textContent?.includes('Should this cache be keyed by id?') && askButtons().length === 1); attempt++) await settle();
-    assert(taskPanel || document.activeElement === host.querySelector('.pr-composer textarea'), 'A pull request opened to comment on has its comment box focused');
+    await until(() => taskPanel || document.activeElement === host.querySelector('.pr-composer textarea'), 'A pull request opened to comment on has its comment box focused');
     assert(threads() && host.textContent?.includes('Should this cache be keyed by id?') === true,
       `A pull request with a ${answeredBy} to answer must let the header show and hide its private threads`);
     const asks = askButtons();

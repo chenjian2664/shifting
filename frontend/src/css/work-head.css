@@ -91,8 +91,10 @@ button.work-fact:hover { color: var(--foreground); }
 :is(.work-fact, .work-fact__copy, .work-sum, .work-live, .work-head__repo):focus-visible { border-radius: var(--radius-sm); }
 
 /* How much something holds, after its name. */
-.work-count { display: inline-flex; min-width: 20px; height: 20px; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); line-height: 16px; }
+.work-count { display: inline-flex; min-width: 20px; height: 20px; box-sizing: border-box; align-items: center; justify-content: center; padding: 0 var(--space-1-5); border-radius: var(--radius-full); background: var(--muted); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: var(--font-weight-regular); line-height: 16px; transition: color var(--fade-out), background-color var(--fade-out); }
 [aria-selected="true"] > .work-count { background: var(--selection-fill); color: var(--foreground); }
+/* Its place, before the number is read. */
+.pull-detail__view > .work-count.is-held { background: var(--hover); color: transparent; }
 .work-delta { display: inline-flex; flex: none; gap: var(--space-1-5); font-size: var(--ui-font-size); font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
 .work-delta > :first-child { color: var(--success-text); }
 .work-delta > :last-child { color: var(--destructive); }

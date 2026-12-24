@@ -19,6 +19,7 @@ const KEPT = 5;
 type Kept = { detail: PullRequestDetailDto; edits: number };
 /** Every page of a pull request reads and changes it here, so one that was covered or left for a while comes back with what the others know. */
 const memory = new WeakMap<Bridge, Map<string, Kept>>();
+const writable = new Map<string, boolean>();
 
 /** Keeps a value as the newest of the last few, and lets the oldest go. */
 export function keepLast<T>(kept: Map<string, T>, key: string, value: T): void {
@@ -36,4 +37,8 @@ export function keepDetail(key: string, detail: PullRequestDetailDto, edited = f
   const kept = memory.get(window.bridge) ?? new Map<string, Kept>();
   memory.set(window.bridge, kept);
   keepLast(kept, key, { detail, edits: (kept.get(key)?.edits ?? 0) + Number(edited) });
+  writable.set(detail.repo.toLowerCase(), detail.viewerCanWrite);
 }
+
+/** Whether the viewer may change what is in a repository, as its last pull request said, for the buttons of one that is not read yet. */
+export const likelyWritable = (repo: string): boolean => writable.get(repo.toLowerCase()) ?? true;

@@ -31,9 +31,10 @@ import { copied, say } from '../said';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import UserAvatar from '../UserAvatar';
 import WorkHeader, { type WorkChoice } from '../WorkHeader';
+import { likelyWritable } from './keptDetails';
 import { linkIssueNumbers } from './MarkdownBody';
 import { checkTotals, isQueued } from './MergeBox';
-import { CheckCounts } from './PrChips';
+import { CheckCounts, CheckState } from './PrChips';
 import type { PullDetailUpdater } from './pullDetail';
 import { useProviderName, usePullRequestBridge } from './PullRequestWorkspace';
 import { PullRequestStateIcon } from './PullRequestStateIcon';
@@ -73,51 +74,32 @@ type Props = PullHeaderHost & Pick<ComponentProps<typeof WorkHeader>, 'refreshin
   onDetailUpdate: PullDetailUpdater;
 };
 
-/** A pull request's header, over its page and beside its task alike. The caller keys it by the pull request. */
-export default function PullRequestHeader(props: Props): React.JSX.Element {
-  const { detail } = props;
-  return detail === null ? <PullHeader {...props} title={<PullHeading title={props.pr.title} repo={props.pr.repo} number={props.pr.number} />} changes={[]}
-    status={<StatusMenu current={STATUSES[displayState(props.pr, null)]} choices={[]} onPick={() => {}} />} />
-    : <LoadedHeader {...props} detail={detail} />;
-}
-
-/** What needs the pull request's detail, which is changing it. */
-function LoadedHeader({ detail, ...props }: Props & { detail: PullRequestDetailDto }) {
-  const { pr, workspaceId, onDetailUpdate, onRefresh, beside, heading } = props;
-  const viewerLogin = useViewer(true)?.login;
-  const authored = pr.origin === 'AUTHORED' || (viewerLogin !== undefined && detail.author?.toLowerCase() === viewerLogin.toLowerCase());
-  const title = usePullTitle(pr, detail, onDetailUpdate);
-  const state = displayState(pr, detail);
-  const canChange = detail.viewerCanWrite || authored;
-  const status = usePullStatus(detail, onDetailUpdate, onRefresh);
-  const choices: Record<OverviewAction, MoreChoice | null> = {
-    learn: useLearnFromPull(workspaceId, detail.repo, detail.number), replay: useReplayReview(workspaceId, detail.repo, detail.number),
-  };
-  // The title is changed where it shows, which a page's header does not while another view is open.
-  const changes = [beside || heading != null ? title.choice : null,
-    ...overviewActions(state, workspaceId !== undefined).map(id => choices[id])].filter(choice => choice !== null);
-  return <><PullHeader {...props} compact={props.compact && !title.editing} detail={detail} title={title.node} changes={changes}
-    status={<StatusMenu current={STATUSES[state]} choices={canChange && state !== 'Merged' ? SETTABLE : []} busy={status.busy} onPick={status.set} />} /></>;
-}
-
-function PullHeader({ pr, detail, workspaceId, threads, title, status, changes, choices, taskChoices, ...host }: Omit<Props, 'onDetailUpdate'> & {
-  title: ReactNode;
-  status: ReactNode;
-  changes: MoreChoice[];
-}) {
+/**
+ * A pull request's header, over its page and beside its task alike. The caller keys it by the pull request. Until its detail is read it says
+ * what the list knows, and changes nothing, so that what the detail brings finds everything in its place.
+ */
+export default function PullRequestHeader({ pr, detail, workspaceId, threads, choices, taskChoices, onDetailUpdate, ...host }: Props): React.JSX.Element {
   const provider = useProviderName();
   const bridge = usePullRequestBridge();
+  const viewerLogin = useViewer(true)?.login;
   const name = detail?.title ?? pr.title;
   const url = detail?.htmlUrl ?? pr.htmlUrl;
-  const key = pullRequestAttentionKey(pr);
-  const pinned = usePinnedItems().some(item => item.key === key);
-  const state = displayState(pr, detail);
   const author = detail?.author ?? pr.author;
   const created = detail?.createdAt ?? pr.createdAt;
-  const base = detail?.baseRef ?? null;
-  const branch = detail?.headRef ?? pr.headRef ?? null;
+  const base = detail?.baseRef ?? pr.baseRef;
+  const branch = detail?.headRef ?? pr.headRef;
+  const checks = detail?.checkRuns ?? [];
+  const listed = detail === null && pr.ciStatus !== 'NONE' ? pr.ciStatus : null;
   const reviewers = detail?.reviewers ?? [];
+  const state = displayState(pr, detail);
+  const authored = pr.origin === 'AUTHORED' || (viewerLogin !== undefined && author?.toLowerCase() === viewerLogin.toLowerCase());
+  const settable = state !== 'Merged' && (authored || (detail?.viewerCanWrite ?? likelyWritable(pr.repo)));
+  const title = usePullTitle(pr, detail, onDetailUpdate);
+  const status = usePullStatus(detail ?? pr, onDetailUpdate, host.onRefresh);
+  const key = pullRequestAttentionKey(pr);
+  const pinned = usePinnedItems().some(item => item.key === key);
   const { share, asking } = useShareToChat();
+  const actions: Record<OverviewAction, MoreChoice | null> = { learn: useLearnFromPull(workspaceId, pr.repo, pr.number), replay: useReplayReview(workspaceId, pr.repo, pr.number) };
   const shown = { state: state === 'Merged' || state === 'Closed' ? state.toLowerCase() : 'open', draft: state === 'Draft', queued: state === 'Queued' };
   useUsedName(pullRef(pr.repo, pr.number), { type: 'PULL_REQUEST', title: name, repo: pr.repo, number: pr.number, pullRequest: shown });
   const menu: WorkChoice[] = [
@@ -126,7 +108,9 @@ function PullHeader({ pr, detail, workspaceId, threads, title, status, changes, 
     ...share === null || provider !== 'GitHub' ? [] : [{ id: 'share', label: 'Share to chat', icon: <MessageSquareShare aria-hidden="true" />, hint: '', run: () => share(url, `#${pr.number} ${name}`) }],
     { id: 'pin', label: pinned ? 'Unpin' : 'Pin to the work list', icon: pinned ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />, hint: '',
       run: () => setPinned({ key, title: name, reference: `${pr.repo} #${pr.number}`, target: { kind: 'pull', repo: pr.repo, number: pr.number, workspaceId } }, !pinned) },
-    ...changes,
+    // The title is changed where it shows, which a page's header does not while another view is open.
+    ...(host.beside || host.heading != null) && title.choice !== null ? [title.choice] : [],
+    ...overviewActions(state, workspaceId !== undefined).flatMap(id => actions[id] ?? []),
     ...threads == null ? [] : [{ id: 'threads', label: threads.show ? 'Hide private threads' : 'Show private threads', icon: <MessagesSquare aria-hidden="true" />,
       hint: !threads.show && threads.hidden > 0 ? `${threads.hidden} hidden` : '', run: threads.toggle }],
     ...choices ?? [],
@@ -134,9 +118,9 @@ function PullHeader({ pr, detail, workspaceId, threads, title, status, changes, 
   // Put away, the details leave their two counts in this line.
   const folded = host.details?.shown !== true;
   const mark = <PullRequestStateIcon pullRequest={shown} size={16} />;
-  return <>{asking}<WorkHeader {...host} star={pullCard(pr, name, workspaceId)}
+  return <>{asking}<WorkHeader {...host} compact={host.compact && !title.editing} star={pullCard(pr, name, workspaceId)}
     point={{ kind: 'pull', ref: pullRef(pr.repo, pr.number), label: `#${pr.number} ${name}` }}
-    title={title}
+    title={title.node}
     menu={[...menu, ...(taskChoices ?? []).map(choice => ({ ...choice, section: 'Task' as const }))]}
     lead={host.beside ? <span className="work-head__lead">
       {author && <UserAvatar login={author} avatarUrl={detail?.authorAvatarUrl ?? pr.authorAvatarUrl} size={20} />}
@@ -148,9 +132,10 @@ function PullHeader({ pr, detail, workspaceId, threads, title, status, changes, 
     </span>}
     mark={mark}
     facts={<>
-      {status}
-      {branch !== null && <span className="work-fact work-fact--branches">{base !== null && <><BranchName name={base} /><ArrowLeft aria-hidden="true" /></>}<BranchName name={branch} /></span>}
-      {folded && detail !== null && detail.checkRuns.length > 0 && <button type="button" className="work-sum" title="Checks" onClick={host.details?.onToggle}><CheckCounts checks={checkTotals(detail.checkRuns)} failedFirst /></button>}
+      <StatusMenu current={STATUSES[state]} choices={!settable ? [] : detail === null ? null : SETTABLE} busy={status.busy} onPick={status.set} />
+      {branch !== null && (base !== null || detail !== null) && <span className="work-fact work-fact--branches">{base !== null && <><BranchName name={base} /><ArrowLeft aria-hidden="true" /></>}<BranchName name={branch} /></span>}
+      {folded && (listed !== null || checks.length > 0) && <button type="button" className="work-sum" title="Checks" onClick={host.details?.onToggle}>
+        {listed === null ? <CheckCounts checks={checkTotals(checks)} failedFirst /> : <CheckState status={listed} />}</button>}
       {folded && reviewers.length > 0 && <button type="button" className="work-sum" title="Reviewers who approved" onClick={host.details?.onToggle}>
         <Users aria-hidden="true" />{reviewers.filter(reviewer => reviewer.state.toUpperCase() === 'APPROVED').length}/{reviewers.length}</button>}
     </>} /></>;
@@ -194,7 +179,7 @@ export function overviewActions(displayState: string, contributors: boolean): Ov
 }
 
 /** Makes the pull request a draft, open or closed on its host. A closed one opens again as it was, then takes the state asked for. */
-export function usePullStatus(detail: PullRequestDetailDto, onDetailUpdate: PullDetailUpdater, onRefresh: () => Promise<unknown>): { set: (choice: Pick<StatusChoice, 'id'>) => void; busy: boolean } {
+export function usePullStatus(detail: Pick<PullRequestDetailDto, 'id' | 'repo' | 'number' | 'state' | 'draft'>, onDetailUpdate: PullDetailUpdater, onRefresh: () => Promise<unknown>): { set: (choice: Pick<StatusChoice, 'id'>) => void; busy: boolean } {
   const bridge = usePullRequestBridge();
   const [busy, setBusy] = useState(false);
   const { repo, number } = detail;
@@ -226,10 +211,11 @@ export function usePullStatus(detail: PullRequestDetailDto, onDetailUpdate: Pull
 }
 
 /** The pull request's title and, for whoever may change it, the menu's choice that turns it into an editor. */
-export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto, onDetailUpdate: PullDetailUpdater): { node: ReactNode; editing: boolean; choice: MoreChoice | null } {
+export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto | null, onDetailUpdate: PullDetailUpdater): { node: ReactNode; editing: boolean; choice: MoreChoice | null } {
   const bridge = usePullRequestBridge();
-  const title = detail.title ?? pr.title;
-  const canEdit = detail.viewerCanWrite || pr.origin === 'AUTHORED';
+  const { id, repo, number } = detail ?? pr;
+  const title = detail?.title ?? pr.title;
+  const canEdit = detail !== null && (detail.viewerCanWrite || pr.origin === 'AUTHORED');
   const [edit, setEdit] = useState<{ base: string; draft: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -251,9 +237,9 @@ export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto, o
     setSaving(true);
     setError(null);
     try {
-      await bridge.updatePrTitle(detail.repo, detail.number, nextTitle);
-      onDetailUpdate(detail.repo, detail.number, current => ({ ...current, title: nextTitle }));
-      recordAttentionAction(pullRequestAttentionKey(detail), 'update');
+      await bridge.updatePrTitle(repo, number, nextTitle);
+      onDetailUpdate(repo, number, current => ({ ...current, title: nextTitle }));
+      recordAttentionAction(pullRequestAttentionKey({ id }), 'update');
       setEdit(null);
     }
     catch (failure) {
@@ -271,7 +257,7 @@ export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto, o
       setEdit({ base: title, draft: title });
       setError(null);
     } } : null,
-    node: edit === null ? <PullHeading title={title} repo={detail.repo} number={detail.number} /> : <form className="pr-title-editor" onSubmit={event => { event.preventDefault(); void save(); }}>
+    node: edit === null ? <PullHeading title={title} repo={repo} number={number} /> : <form className="pr-title-editor" onSubmit={event => { event.preventDefault(); void save(); }}>
       <textarea aria-label="Pull request title" value={edit.draft} disabled={saving} autoFocus required rows={3}
         onChange={event => setEdit({ ...edit, draft: event.target.value.replace(/[\r\n]+/g, ' ') })}
         onKeyDown={event => {

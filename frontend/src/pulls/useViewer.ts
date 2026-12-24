@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useState } from 'react';
+import { getCached, setCached } from '../dataCache';
 import type { PullRequestViewer } from '../types';
 import { readPullRequestViewer, useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
 
@@ -20,14 +21,16 @@ export function useViewer(enabled: boolean, at?: { workspaceId: string; reposito
   const bridge = usePullRequestBridge();
   const presented = useHostingPresentation();
   const { workspaceId, accountId, repository } = { ...presented, ...at };
-  const [viewer, setViewer] = useState<PullRequestViewer | null>(null);
+  // Every page asks, and the answer hardly ever changes, so the next page starts with the last one.
+  const seed = `viewer:${JSON.stringify([workspaceId, accountId, repository])}`;
+  const [viewer, setViewer] = useState(() => getCached<PullRequestViewer | null>(seed) ?? null);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     readPullRequestViewer(bridge, { workspaceId, accountId, repository })
-      .then(profile => { if (live) setViewer(profile); })
+      .then(profile => { setCached(seed, profile); if (live) setViewer(profile); })
       .catch(() => { /* the composer just falls back to an initial */ });
     return () => { live = false; };
-  }, [accountId, bridge, enabled, repository, workspaceId]);
+  }, [accountId, bridge, enabled, repository, seed, workspaceId]);
   return viewer;
 }

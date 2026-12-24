@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'opens, refreshes and merges a pull request without moving its page, in Chromium',
-  expected: 4,
+  expected: 5,
   timeout: 40_000,
   fixture: { prefix: 'shifting-pull-frame-', entry: 'src/pulls/fixtures/pullFrameBrowser.tsx', global: 'PullFrameTests', styles: true, width: 1300, height: 760,
     body: `

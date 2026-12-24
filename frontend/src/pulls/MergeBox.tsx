@@ -26,6 +26,7 @@ import type { LocalMergeDto, MergeResultDto, PullRequestDetailDto, PullRequestDt
 import type { MergeVerdictDto } from './agent-review/contracts';
 import MergeVerdict from './agent-review/MergeVerdict';
 import { DetailNone, DetailSection, DetailTool, Verdict } from './DetailSection';
+import { likelyWritable } from './keptDetails';
 import { displayActor } from './model';
 import type { PullDetailUpdater } from './pullDetail';
 import { useProviderName, usePullRequestBridge } from './PullRequestWorkspace';
@@ -108,6 +109,15 @@ export function mergeAction(detail: PullRequestDetailDto, mergeQueue: boolean | 
   if (mergeQueue || pending > 0) return { kind: 'when-ready', queue: mergeQueue };
   if (checksUnread) return { kind: 'blocked', reason: CHECKS_UNREAD };
   return detail.mergeableState?.toLowerCase() === 'blocked' ? { kind: 'blocked', reason: 'GitHub blocks merging for now' } : { kind: 'merge' };
+}
+
+/** The merge button's place while the pull request is read: what the list says it will be, and off. */
+export function MergePlace({ pr }: { pr: PullRequestDto }): React.JSX.Element | null {
+  if (pr.state?.toLowerCase() !== 'open' || !likelyWritable(pr.repo) && !(pr.draft && pr.origin === 'AUTHORED')) return null;
+  return <span className="merge-button">{pr.draft ? <>
+    <Button variant="outline" size="sm" type="button" disabled>Ready for review</Button>
+    <Button variant="outline" size="icon-sm" type="button" disabled aria-label="What merging waits on"><ChevronDown aria-hidden="true" /></Button>
+  </> : <Button variant="outline" size="sm" type="button" disabled><GitMerge aria-hidden="true" />Merge<ChevronDown aria-hidden="true" /></Button>}</span>;
 }
 
 const CHECKS_UNREAD = 'Checks not loaded yet';
