@@ -181,13 +181,14 @@ class TestSqliteHostingIdentityStore
     }
 
     @Test
-    void otherProvidersKeepExactNestedPathSpellingInLocalLookups()
+    void aNestedPathThatWasSavedInLowerCaseFindsItsRepository()
     {
         HostingInstance instance = gitlab("https://git.example.com/gitlab");
         HostingRepository repository = repository(instance, "99", "Team/Subgroup/Project");
         HostingServer server = new HostingServer(instance.provider(), instance.webBaseUrl(), instance.apiBaseUrl());
         assertThat(store.findRepositories(server, "Team/Subgroup/Project")).containsExactly(repository);
-        assertThat(store.findRepositories(server, "team/subgroup/project")).isEmpty();
+        assertThat(store.findRepositories(server, "team/subgroup/project")).containsExactly(repository);
+        assertThat(store.findRepositories(server, "team/subgroup/other")).isEmpty();
     }
 
     @Test

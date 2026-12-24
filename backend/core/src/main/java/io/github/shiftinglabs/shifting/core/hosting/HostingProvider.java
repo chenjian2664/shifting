@@ -21,27 +21,24 @@ import java.util.regex.Pattern;
 
 public enum HostingProvider
 {
-    GITHUB(true, "x-access-token", "/issues/", "/pull/", "/commit/", ImmutableList.of(
+    GITHUB("x-access-token", "/issues/", "/pull/", "/commit/", ImmutableList.of(
             ".github/pull_request_template.md", ".github/PULL_REQUEST_TEMPLATE.md", "pull_request_template.md", "PULL_REQUEST_TEMPLATE.md",
             "docs/pull_request_template.md", "docs/PULL_REQUEST_TEMPLATE.md")),
     // GitLab before 17.1 accepts an OAuth token over Git only with the user oauth2; personal tokens take any user.
-    GITLAB(false, "oauth2", "/-/issues/", "/-/merge_requests/", "/-/commit/",
+    GITLAB("oauth2", "/-/issues/", "/-/merge_requests/", "/-/commit/",
             ImmutableList.of(".gitlab/merge_request_templates/Default.md"));
 
     // GitLab carries out only a line whose very first character is the slash.
     private static final Pattern COMMAND = Pattern.compile("^/(?=\\w)", Pattern.MULTILINE);
 
-    private final boolean pathsIgnoreCase;
     private final String gitUser;
     private final String issuesPath;
     private final String pullRequestsPath;
     private final String commitsPath;
     private final List<String> pullRequestTemplates;
 
-    HostingProvider(boolean pathsIgnoreCase, String gitUser, String issuesPath, String pullRequestsPath, String commitsPath,
-            List<String> pullRequestTemplates)
+    HostingProvider(String gitUser, String issuesPath, String pullRequestsPath, String commitsPath, List<String> pullRequestTemplates)
     {
-        this.pathsIgnoreCase = pathsIgnoreCase;
         this.gitUser = gitUser;
         this.issuesPath = issuesPath;
         this.pullRequestsPath = pullRequestsPath;
@@ -53,12 +50,6 @@ public enum HostingProvider
     public String gitUser()
     {
         return gitUser;
-    }
-
-    /** Whether two repository paths that differ only in case name the same repository on this provider. */
-    public boolean pathsIgnoreCase()
-    {
-        return pathsIgnoreCase;
     }
 
     /** The web page of issue {@code number} in the repository at {@code path} on a server of this provider. */

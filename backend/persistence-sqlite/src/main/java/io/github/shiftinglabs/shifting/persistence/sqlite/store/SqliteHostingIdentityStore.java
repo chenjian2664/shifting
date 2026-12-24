@@ -174,9 +174,7 @@ public class SqliteHostingIdentityStore
         HostingUrls.checkRepositoryPath(fullPath);
         return instances.findByProviderAndWebBaseUrl(server.provider(), server.webBaseUrl().toASCIIString())
                 .filter(instance -> instance.toDomain().apiBaseUrl().equals(server.apiBaseUrl()))
-                .stream().flatMap(instance -> (server.provider().pathsIgnoreCase()
-                        ? repositories.findByInstanceIdAndFullPathIgnoreCase(instance.getId(), fullPath)
-                        : repositories.findByInstanceIdAndFullPath(instance.getId(), fullPath)).stream())
+                .stream().flatMap(instance -> repositories.findByInstanceIdAndFullPathIgnoreCase(instance.getId(), fullPath).stream())
                 .map(HostingRepositoryEntity::toDomain).collect(toImmutableList());
     }
 }

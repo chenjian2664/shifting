@@ -308,8 +308,7 @@ class AgendaDone
 
     private Optional<Long> repositoryId(Workspace workspace, String repo)
     {
-        String monitored = workspace.monitoredRepository().fullName();
-        if (workspace.provider().pathsIgnoreCase() ? monitored.equalsIgnoreCase(repo) : monitored.equals(repo)) {
+        if (workspace.monitoredRepository().fullName().equalsIgnoreCase(repo)) {
             return workspaces.findHostingRepositoryId(workspace.id());
         }
         List<HostingRepository> matches = identities.findRepositories(workspace.server(), repo);

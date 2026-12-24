@@ -25,6 +25,4 @@ public interface HostingRepositoryJpaRepository
     Optional<HostingRepositoryEntity> findByInstanceIdAndRemoteId(long instanceId, String remoteId);
 
     List<HostingRepositoryEntity> findByInstanceIdAndFullPathIgnoreCase(long instanceId, String fullPath);
-
-    List<HostingRepositoryEntity> findByInstanceIdAndFullPath(long instanceId, String fullPath);
 }
