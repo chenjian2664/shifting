@@ -35,12 +35,15 @@ public interface PullRequestTaskJpaRepository
 
     List<PullRequestTaskEntity> findByWorkspaceIdAndNumber(String workspaceId, int number);
 
-    @Query("SELECT a.id AS taskId, a.number AS number FROM PullRequestTaskEntity a WHERE a.workspaceId = :workspaceId AND a.id IN :taskIds")
-    List<AssignedNumber> findAssignedNumbers(@Param("workspaceId") String workspaceId, @Param("taskIds") Set<String> taskIds);
+    /** Without the context that each task started with, which can be long. */
+    @Query("SELECT a.id AS taskId, a.repo AS repo, a.number AS number FROM PullRequestTaskEntity a WHERE a.workspaceId = :workspaceId AND a.id IN :taskIds")
+    List<Assigned> findAssigned(@Param("workspaceId") String workspaceId, @Param("taskIds") Set<String> taskIds);
 
-    interface AssignedNumber
+    interface Assigned
     {
         String getTaskId();
+
+        String getRepo();
 
         int getNumber();
     }

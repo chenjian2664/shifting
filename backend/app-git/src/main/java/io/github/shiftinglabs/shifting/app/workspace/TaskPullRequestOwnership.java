@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRows;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -107,7 +108,7 @@ public class TaskPullRequestOwnership
         if (task.workspaceId().flatMap(workspaces::findById).filter(workspace -> workspace.monitoredRepository().fullName().equalsIgnoreCase(repo)).isEmpty()) {
             return false;
         }
-        if (assignments.findByTaskId(task.id().toString()).filter(assigned -> assigned.repo().equalsIgnoreCase(repo) && assigned.number() == number).isPresent()) {
+        if (assigned(task).filter(assigned -> assigned.number() == number).isPresent()) {
             return !open || find(task.workspaceId().orElseThrow(), number).filter(TaskPullRequestOwnership::isOpen).isPresent();
         }
         TaskWorktree worktree = task.taskWorktree().orElseThrow(() -> new AgentConflictException("Task worktree is unavailable"));
@@ -158,10 +159,15 @@ public class TaskPullRequestOwnership
     /** The row of each pull request a saved link or the assignment ties the task to; empty for one that is not stored. */
     private List<Optional<PullRequest>> worksOn(AgentTask task)
     {
-        String id = task.id().toString();
         return Stream.concat(
-                links.from(WorkLink.task(id)).stream().filter(link -> link.kind() == WORKS_ON).map(link -> stored(link.to())),
-                assignments.findByTaskId(id).stream().map(assigned -> find(assigned.workspaceId(), assigned.number()))).collect(toImmutableList());
+                links.from(WorkLink.task(task.id().toString())).stream().filter(link -> link.kind() == WORKS_ON).map(link -> stored(link.to())),
+                assigned(task).stream().map(assigned -> find(assigned.workspaceId(), assigned.number()))).collect(toImmutableList());
+    }
+
+    /** The task's assignment, while its workspace still watches that repository: a fork and its upstream use the same numbers. */
+    private Optional<PullRequestTask> assigned(AgentTask task)
+    {
+        return assignments.findByTaskId(task.id().toString()).filter(assigned -> names(assigned.workspaceId(), assigned.repo()));
     }
 
     /** Every interactive task that works or worked on the workspace's pull request. */
@@ -197,8 +203,7 @@ public class TaskPullRequestOwnership
     public Optional<WorkLink> startedFrom(AgentTask task)
     {
         String workspaceId = task.workspaceId().orElseThrow();
-        return assignments.findByTaskId(task.id().toString()).filter(assigned -> names(workspaceId, assigned.repo()))
-                .flatMap(assigned -> find(workspaceId, assigned.number()))
+        return assigned(task).flatMap(assigned -> find(workspaceId, assigned.number()))
                 .filter(pr -> !pr.createdAt().isAfter(task.createdAt()))
                 .flatMap(pr -> link(WorkLink.task(task.id().toString()), CAME_FROM, workspaceId, workspaceId, pr.number(), task.createdAt()));
     }
@@ -224,7 +229,7 @@ public class TaskPullRequestOwnership
     {
         String id = task.id().toString();
         String workspaceId = task.workspaceId().orElseThrow();
-        Optional<Integer> assigned = assignments.findByTaskId(id).map(PullRequestTask::number);
+        Optional<Integer> assigned = assigned(task).map(PullRequestTask::number);
         Set<String> branch = task.taskWorktree().map(TaskWorktree::generatedBranch).stream().collect(toImmutableSet());
         // A task that was started from a pull request may have opened another one since.
         return Stream.concat(owned.stream(), assigned.isPresent() ? branchPullRequests(task).stream() : Stream.empty())
@@ -303,10 +308,14 @@ public class TaskPullRequestOwnership
             return ImmutableMap.of();
         }
         Set<String> ids = tasks.stream().map(task -> task.id().toString()).collect(toImmutableSet());
-        Map<String, Integer> assigned = assignments.findAssignedNumbers(workspaceId, ids);
-        Map<Integer, PullRequest> byNumber = pullRequests.findByHostingRepository(repositoryId.orElseThrow(), ImmutableSet.copyOf(assigned.values()));
+        Map<String, PullRequestRef> assigned = assignments.findAssigned(workspaceId, ids);
+        // As for a single task. Most of them name the same repository, so each path is looked up once.
+        Set<String> watched = assigned.values().stream().map(PullRequestRef::repoFullName).distinct().filter(path -> names(workspaceId, path)).collect(toImmutableSet());
+        Map<String, Integer> numbers = assigned.entrySet().stream().filter(entry -> watched.contains(entry.getValue().repoFullName()))
+                .collect(toImmutableMap(Map.Entry::getKey, entry -> entry.getValue().number()));
+        Map<Integer, PullRequest> byNumber = pullRequests.findByHostingRepository(repositoryId.orElseThrow(), ImmutableSet.copyOf(numbers.values()));
         Map<String, PullRequest> linked = new HashMap<>();
-        assigned.forEach((taskId, number) -> Optional.ofNullable(byNumber.get(number)).ifPresent(pr -> linked.put(taskId, pr)));
+        numbers.forEach((taskId, number) -> Optional.ofNullable(byNumber.get(number)).ifPresent(pr -> linked.put(taskId, pr)));
 
         Map<String, String> branches = new HashMap<>();
         for (AgentTask task : tasks) {
@@ -322,8 +331,7 @@ public class TaskPullRequestOwnership
 
     public Optional<List<PullRequest>> assignedPullRequests(AgentTask task)
     {
-        return assignments.findByTaskId(task.id().toString())
-                .map(pr -> find(pr.workspaceId(), pr.number()).stream().collect(toImmutableList()));
+        return assigned(task).map(pr -> find(pr.workspaceId(), pr.number()).stream().collect(toImmutableList()));
     }
 
     public List<String> branches(TaskWorktree worktree)

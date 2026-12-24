@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -209,8 +210,7 @@ class TestTaskPullRequestOwnership
         when(assignments.findAll("workspace", 7)).thenReturn(ImmutableList.of(new PullRequestTask(renamed, "workspace", "owner/before", 7, "context"),
                 new PullRequestTask(upstream, "workspace", "upstream/repo", 7, "context")));
         // The fork watched its upstream until it was unlinked; both have a pull request #7.
-        when(identities.findRepositories(HostingServer.GITHUB_COM, "upstream/repo")).thenReturn(ImmutableList.of(new HostingRepository(43, 1, "43", "upstream/repo",
-                URI.create("https://github.com/upstream/repo"), URI.create("https://github.com/upstream/repo.git"), Optional.empty(), Optional.empty())));
+        unlinkedUpstream();
 
         assertThat(ownership.taskIds("workspace", 7)).containsExactly(renamed);
         assertThat(ownership.names("workspace", "Owner/Repo")).isTrue();
@@ -341,8 +341,7 @@ class TestTaskPullRequestOwnership
 
         // The assignment is of the upstream that the workspace watched before.
         when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "upstream/repo", 7, "context")));
-        when(identities.findRepositories(HostingServer.GITHUB_COM, "upstream/repo")).thenReturn(ImmutableList.of(new HostingRepository(43, 1, "43", "upstream/repo",
-                URI.create("https://github.com/upstream/repo"), URI.create("https://github.com/upstream/repo.git"), Optional.empty(), Optional.empty())));
+        unlinkedUpstream();
         assertThat(ownership.startedFrom(task)).isEmpty();
     }
 
@@ -435,8 +434,8 @@ class TestTaskPullRequestOwnership
         PullRequest closed = pullRequest(4, "closed", PullRequest.Origin.OTHER);
         PullRequest open = pullRequest(5, "open", PullRequest.Origin.OTHER);
         var page = ImmutableList.of(task, other);
-        when(assignments.findAssignedNumbers("workspace", ImmutableSet.of(taskId.toString(), otherId.toString())))
-                .thenReturn(ImmutableMap.of(taskId.toString(), 3, otherId.toString(), 4));
+        when(assignments.findAssigned("workspace", ImmutableSet.of(taskId.toString(), otherId.toString())))
+                .thenReturn(ImmutableMap.of(taskId.toString(), PullRequestRef.of("owner", "repo", 3), otherId.toString(), PullRequestRef.of("owner", "before", 4)));
         when(pullRequests.findByHostingRepository(42L, ImmutableSet.of(3, 4))).thenReturn(ImmutableMap.of(4, closed));
         when(pullRequests.findByHostingHeadRefs(42L, ImmutableSet.of(worktree.generatedBranch()))).thenReturn(ImmutableList.of(closed, open));
 
@@ -444,6 +443,48 @@ class TestTaskPullRequestOwnership
         PullRequest assigned = pullRequest(3, "merged", PullRequest.Origin.OTHER);
         when(pullRequests.findByHostingRepository(42L, ImmutableSet.of(3, 4))).thenReturn(ImmutableMap.of(3, assigned));
         assertThat(ownership.linkedPullRequests("workspace", page)).isEqualTo(ImmutableMap.of(taskId.toString(), assigned));
+    }
+
+    @Test
+    void anAssignmentOfTheUnlinkedUpstreamIsNotTheForksPullRequestWithItsNumber()
+    {
+        // The task was started on upstream/repo#12, which merged. Its workspace has watched the fork since.
+        unlinkedUpstream();
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "upstream/repo", 12, "context")));
+        WorkLink worked = new WorkLink(WorkLink.task(taskId.toString()), WORKS_ON, WorkLink.pullRequest(43, 12), "workspace", NOW, "upstream/repo#12 Task", Optional.empty());
+        saved.add(worked);
+        when(pullRequests.findByHostingRepository(43L, 12)).thenReturn(Optional.of(pullRequest(12, "merged", PullRequest.Origin.OTHER)));
+
+        assertThat(ownership.over(task)).as("the fork has no #12").isTrue();
+        PullRequest forks = onBranch(12, "someone-elses", NOW.minusSeconds(60));
+        when(pullRequests.findByHostingRepository(42L, 12)).thenReturn(Optional.of(forks));
+        when(pullRequests.findByHostingRepository(42L, ImmutableSet.of(12))).thenReturn(ImmutableMap.of(12, forks));
+        when(assignments.findAssigned("workspace", ImmutableSet.of(taskId.toString()))).thenReturn(ImmutableMap.of(taskId.toString(), PullRequestRef.of("upstream", "repo", 12)));
+
+        assertThat(ownership.over(task)).isTrue();
+        assertThat(ownership.assignedPullRequests(task)).isEmpty();
+        assertThat(ownership.linkedPullRequest(task)).isEmpty();
+        assertThat(ownership.linkedPullRequests("workspace", ImmutableList.of(task))).isEmpty();
+        assertThat(ownership.workLinks(task)).containsExactly(worked);
+        ownership.found(task, ImmutableList.of(forks));
+        assertThat(saved).containsExactly(worked);
+    }
+
+    @Test
+    void theTaskStillOwnsItsAssignedPullRequestAfterTheRepositoryWasRenamed()
+    {
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/before", 7, "context")));
+        assertThat(ownership.owns(task, "owner/repo", 7, false)).isTrue();
+        unlinkedUpstream();
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "upstream/repo", 7, "context")));
+        assertThat(ownership.owns(task, "owner/repo", 7, false)).isFalse();
+    }
+
+    /** Shifting knows upstream/repo as another repository than the one that the workspace watches. */
+    private void unlinkedUpstream()
+    {
+        when(identities.findRepositories(HostingServer.GITHUB_COM, "upstream/repo")).thenReturn(ImmutableList.of(new HostingRepository(43, 1, "43", "upstream/repo",
+                URI.create("https://github.com/upstream/repo"), URI.create("https://github.com/upstream/repo.git"), Optional.empty(), Optional.empty())));
     }
 
     @Test

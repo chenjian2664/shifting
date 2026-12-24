@@ -74,6 +74,7 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
@@ -992,6 +993,9 @@ class TestSqliteAgentStores
         assertThat(pullRequestTasks.find("workspace", "GROUP/PLATFORM/REPO", 7)).contains(assignment);
         assertThat(pullRequestTasks.findByTaskId(task.id().toString())).contains(assignment);
         assertThat(pullRequestTasks.find("another-workspace", "group/platform/repo", 7)).isEmpty();
+        assertThat(pullRequestTasks.findAssigned("workspace", ImmutableSet.of(task.id().toString(), other.id().toString())))
+                .isEqualTo(ImmutableMap.of(task.id().toString(), PullRequestRef.of("group", "platform/repo", 7)));
+        assertThat(pullRequestTasks.findAssigned("another-workspace", ImmutableSet.of(task.id().toString()))).isEmpty();
 
         // A development task's local runs go with it; a review task's runs stay with the review.
         insertLocalRun("run-task", task.id().toString());

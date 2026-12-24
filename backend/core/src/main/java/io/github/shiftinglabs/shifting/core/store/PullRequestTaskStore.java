@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.core.store;
 
+import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 
 import java.util.List;
@@ -30,7 +31,8 @@ public interface PullRequestTaskStore
 
     Optional<PullRequestTask> findByTaskId(String taskId);
 
-    Map<String, Integer> findAssignedNumbers(String workspaceId, Set<String> taskIds);
+    /** The pull request that each of these tasks is assigned to, if any, with the repository's path then. */
+    Map<String, PullRequestRef> findAssigned(String workspaceId, Set<String> taskIds);
 
     void insert(PullRequestTask assignment);
 

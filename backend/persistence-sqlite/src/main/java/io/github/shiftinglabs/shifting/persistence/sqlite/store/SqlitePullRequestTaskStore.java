@@ -13,11 +13,12 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
+import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.PullRequestTaskEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PullRequestTaskJpaRepository;
-import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PullRequestTaskJpaRepository.AssignedNumber;
+import io.github.shiftinglabs.shifting.persistence.sqlite.repository.PullRequestTaskJpaRepository.Assigned;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,9 +67,10 @@ public class SqlitePullRequestTaskStore
     }
 
     @Override
-    public Map<String, Integer> findAssignedNumbers(String workspaceId, Set<String> taskIds)
+    public Map<String, PullRequestRef> findAssigned(String workspaceId, Set<String> taskIds)
     {
-        return repository.findAssignedNumbers(workspaceId, taskIds).stream().collect(toImmutableMap(AssignedNumber::getTaskId, AssignedNumber::getNumber));
+        return repository.findAssigned(workspaceId, taskIds).stream()
+                .collect(toImmutableMap(Assigned::getTaskId, row -> PullRequestRef.parse(row.getRepo() + "#" + row.getNumber()).orElseThrow()));
     }
 
     @Override
