@@ -21,8 +21,9 @@
 .work-head.is-beside:not(:has(> .pull-detail__views)) { padding-bottom: var(--space-2); }
 .work-head__tools { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 :root .work-head__tools [data-slot="button"][data-size="icon-sm"] { width: 28px; height: 28px; }
-:root .work-head__tools > :not(.merge-button) [data-slot="button"]:not([data-variant="default"], [data-variant="outline"]), :root .work-head__tools > [data-slot="button"][data-variant="ghost"] { color: var(--muted-foreground); }
-:root .work-head__tools [data-slot="button"][data-variant="ghost"]:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) { color: var(--foreground); }
+/* The review sheet hangs from its button here, and its own buttons are no tools of the header. */
+:root .work-head__tools > :not(.merge-button, dialog) [data-slot="button"]:not([data-variant="default"], [data-variant="outline"]), :root .work-head__tools > [data-slot="button"][data-variant="ghost"] { color: var(--muted-foreground); }
+:root .work-head__tools [data-slot="button"][data-variant="ghost"]:is(:hover, [aria-pressed="true"], [aria-expanded="true"]):not(dialog *) { color: var(--foreground); }
 :root .work-head__tools .star-button.is-starred { color: var(--warning); }
 :root .work-head__tools [data-slot="button"][data-size="sm"] { height: 28px; }
 .work-head__details { position: relative; display: flex; }

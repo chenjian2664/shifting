@@ -447,7 +447,7 @@ export async function runDraftCommentEdit(): Promise<string> {
     assert(button('.pr-review-sheet__footer .is-primary').disabled && confirmations.length === 0 && published === 0,
       'An uncertain comment must never be retried on opening the sheet');
     confirm().click(); confirm().click(); await settle();
-    assert(confirm().disabled && Number(confirmations.length) === 1, 'Confirmation must prevent duplicate requests while saving');
+    assert(confirm().ariaBusy === 'true' && Number(confirmations.length) === 1, 'Confirmation must prevent duplicate requests while saving');
     finishConfirmation(); await settle();
     assert(host.textContent?.includes(confirmationError) && !confirm().disabled && button('.pr-review-sheet__footer .is-primary').disabled,
       'Failed confirmation must keep the comment unconfirmed and allow retrying the local action');

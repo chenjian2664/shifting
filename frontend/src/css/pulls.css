@@ -413,7 +413,6 @@
 .pr-review-choice span { display: flex; flex-direction: column; line-height: 20px; }
 .pr-review-choice strong { font-size: var(--ui-font-size); font-weight: var(--font-weight-medium); }
 .pr-review-choice small { color: var(--action-foreground); font-size: var(--font-size-sm); line-height: 18px; }
-.pr-review-sheet__error { border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent); border-radius: var(--radius-md); background: var(--destructive-subtle); color: var(--destructive); padding: var(--space-2-5) var(--space-3); font-size: var(--ui-font-size); }
 .pr-queue-removal { margin-top: var(--space-2); overflow-wrap: anywhere; color: var(--muted-foreground); }
 .pr-queue-removal p { margin: 0 0 var(--space-2); }
 .pr-queue-removal__toggle { display: inline-flex; align-items: center; gap: var(--space-1); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); padding: var(--space-1) var(--space-2); font: inherit; cursor: pointer; }
@@ -433,6 +432,7 @@
   border-top: 1px solid var(--border);
   padding: var(--space-4) var(--space-5);
 }
+.pr-review-sheet__footer > .dialog-error { flex: 1 0 100%; margin: 0; }
 .pr-review-sheet__count {
   margin-right: auto;
   color: var(--action-foreground);
@@ -588,7 +588,8 @@
 .pr-outgoing { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); color: var(--destructive); font-size: var(--font-size-sm); }
 .pr-outgoing__why { min-width: var(--space-16); flex: 1 1 0; overflow: hidden; font-size: var(--font-size-sm); text-overflow: ellipsis; white-space: nowrap; }
 .pr-outgoing__acts { display: inline-flex; flex: none; gap: var(--space-1); margin-left: auto; }
-.lrc-message__head:has(> .pr-outgoing) { flex-wrap: nowrap; }
+/* In a narrow page the ways on go below, where they can be pressed, and the name stays. */
+.pr-card__header:has(> .pr-outgoing) { flex-wrap: wrap; padding-block: var(--space-1); }
 .lrc-message__head > .user-avatar-trigger { flex-shrink: 1; min-width: 0; }
 .lrc-message__head > .user-avatar-trigger > strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* An open menu hangs over the edge of its card and over the cards below, until it has faded. */

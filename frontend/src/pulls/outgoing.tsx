@@ -117,12 +117,15 @@ export function useOutgoing(subject: Subject, is: (to: Destination) => boolean, 
   const page = wordsOf(subject);
   const read = () => on(page);
   const list = useSyncExternalStore(page.listen, read, read).filter(each => is(each.to));
-  const arrived = new Map<Outgoing, Shown>();
+  const arrived = new Map<Outgoing, Shown>(), taken = new Set<Shown>();
   for (const each of list) {
-    const shown = there.find(one => became(each, one) && ![...arrived.values()].includes(one));
-    if (shown !== undefined) arrived.set(each, shown);
+    // Words that were not taken and stand there by now, because they were sent anew, are not a second comment.
+    const again = each.state === 'failed', shown = there.find(one => became(each, one) && (again || !taken.has(one)));
+    if (shown === undefined) continue;
+    arrived.set(each, shown);
+    if (!again) taken.add(shown);
   }
-  useEffect(() => arrived.forEach((shown, each) => each.drop(shown.remoteId)));
+  useEffect(() => arrived.forEach((shown, each) => each.drop(each.state === 'failed' ? null : shown.remoteId)));
   return arrived.size === 0 ? list : list.filter(each => !arrived.has(each));
 }
 
@@ -132,6 +135,9 @@ export const unsentCount = (): number => [...turns.keys()].flatMap(on).filter(ea
 /** What was written into the conversation of this page and is not known to have arrived. */
 export const unconfirmedComments = (subject: Subject): string[] => on(wordsOf(subject))
   .filter(each => each.to.kind === 'comment' && each.state !== 'sent').map(each => each.body);
+
+/** What a host makes of a review. GitLab has no such thing: the words become a comment there, and the approval a note. */
+export const reviewsOf = ({ recentActivity }: Pick<PullRequestDetailDto, 'recentActivity'>) => recentActivity.filter(each => ['reviewed', 'commented', 'system_note'].includes(each.eventType));
 
 /** What the host will show for the words, before it does: a comment, a review, or the thread that a comment on lines opens. */
 export function outgoingActivity(outgoing: Outgoing): Activity {

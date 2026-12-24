@@ -1025,10 +1025,10 @@ export async function runReviewSheet(): Promise<string> {
     calls.length = 0;
     events.length = 0;
     closed = false;
-    publicationProblem = 'Comment publication is uncertain; check GitHub before retrying';
+    publicationProblem = 'The pull request was locked';
     mount({ ...draft, body: 'Keep my review summary.' });
     await submit();
-    assert(!closed && host.querySelector('[role="alert"]')?.textContent === publicationProblem
+    assert(!closed && host.querySelector('[role="alert"]')?.textContent === `Not sent. ${publicationProblem}`
       && host.querySelector<HTMLTextAreaElement>('textarea')?.value === 'Keep my review summary.'
       && !host.querySelector<HTMLButtonElement>('.pr-review-sheet__footer .is-primary')?.disabled
       && host.querySelector('.pr-review-sheet__pending')?.textContent?.includes('Promoted finding text') === true,
@@ -1061,13 +1061,13 @@ export async function runReviewSheet(): Promise<string> {
       mount({ ...draft, body: 'Sent once', event: 'APPROVE', version: 4,
         reviewPublication: { state: 'UNCERTAIN', remoteReviewId: null, remoteCommentId: null, url: null, at: '2026-09-06T16:21:00Z' } }, false);
       await settle();
-      assert(textarea()?.disabled === true && textarea()?.value === 'Sent once' && primary()?.disabled === true
+      assert(textarea()?.readOnly === true && textarea()?.value === 'Sent once' && primary()?.disabled === true
         && host.querySelector('.pr-review-sheet__review-delivery')?.textContent?.includes('Delivery unconfirmed') === true,
       'Review text with an unknown outcome is shown as sent, locked, and cannot be submitted again');
       calls.length = 0;
       delivery(posted ? 'Confirmed posted' : 'Confirmed not posted')?.click();
       await settle();
-      assert(calls.join(' | ') === `confirm v4 ${posted ? 'posted' : 'missing'}` && textarea()?.disabled === false
+      assert(calls.join(' | ') === `confirm v4 ${posted ? 'posted' : 'missing'}` && textarea()?.readOnly === false
         && textarea()?.value === (posted ? '' : 'Sent once') && host.querySelector('.pr-review-sheet__review-delivery') === null,
       `Confirming unlocks the text, and a posted one is cleared: ${calls.join(' | ')}`);
     }

@@ -65,6 +65,7 @@ import type { LocalReviewThreads } from './local-review/types';
 import { useLocalReviewThreads } from './local-review/useLocalReviewThreads';
 import MarkdownBody from './MarkdownBody';
 import MarkdownEditor, { MarkdownComposer } from './MarkdownEditor';
+import { reviewsOf, send } from './outgoing';
 import {
   canSubmitReview,
   exactPullNumber,
@@ -1455,6 +1456,13 @@ function PullActionSheet({ number, busy, onClose, children, footer }: {
   </dialog>;
 }
 
+/** A small button of the sheet that changes the draft, and waits while its own `action` is being saved. */
+function DraftButton({ action, saving, disabled, ...props }: ComponentProps<typeof Button> & { action: string; saving: string | null }) {
+  return <Button variant="ghost" size="sm" type="button" className="pr-review-sheet__edit" pending={saving === action} disabled={saving !== action && disabled} {...props} />;
+}
+
+const VERDICTS = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' } as const;
+
 type DeliveryCheck = {
   draft: ReviewDraftDto;
   status: 'checking' | 'failed' | 'ambiguous' | 'missing' | 'posted' | 'restored' | 'moved';
@@ -1530,11 +1538,15 @@ export function ReviewDialog({
   const [selectedEvent, setEvent] = useState<ReviewEvent>(authored ? 'COMMENT' : draft?.event ?? 'COMMENT');
   const event = authored || (!requestChanges && selectedEvent === 'REQUEST_CHANGES') ? 'COMMENT' : selectedEvent;
   const [submitting, setSubmitting] = useState(false);
-  const [saving, setSaving] = useState(false);
+  /** What is being saved, for the button that waits for it. */
+  const [saving, setSaving] = useState<string | null>(null);
   const [unsavedClose, setUnsavedClose] = useState(false);
   const [commentEdit, setCommentEdit] = useState<{ key: string; body: string; version: number } | null>(null);
-  const busy = submitting || saving || command.loading;
-  const [actionError, setError] = useState<string | null>(null);
+  const busy = submitting || saving !== null || command.loading;
+  const [actionError, setActionError] = useState<string | null>(null);
+  /** The error is why the review was not sent. */
+  const [notSent, setNotSent] = useState(false);
+  const setError = useCallback((text: string | null) => { setActionError(text); setNotSent(false); }, []);
   const error = actionError ?? draftError;
   const draftComments = draft?.items.filter(item => !item.published && (item.included || item.publication !== null)) ?? [];
   // Review text stays as sent until delivery is settled.
@@ -1559,7 +1571,7 @@ export function ReviewDialog({
   const earlierCommentsNeedText = event === 'REQUEST_CHANGES' && draftComments.length > 0
     && !draftComments.some(comment => comment.replyToCommentId != null || comment.commitId === reviewedHead);
   const bodyRequired = earlierCommentsNeedText || (event !== 'APPROVE' && draftComments.length === 0);
-  const failed = useCallback((value: unknown) => setError(errorMessage(value)), []);
+  const failed = useCallback((value: unknown) => setError(errorMessage(value)), [setError]);
 
   // Draft writes notify every view. Publication can also resolve the originating findings.
   const reloadReview = useCallback(() => {
@@ -1606,7 +1618,7 @@ export function ReviewDialog({
       return;
     }
     inFlight.current = true;
-    setSaving(true);
+    setSaving('close');
     setUnsavedClose(false);
     setError(null);
     try {
@@ -1621,14 +1633,14 @@ export function ReviewDialog({
     }
     finally {
       inFlight.current = false;
-      setSaving(false);
+      setSaving(null);
     }
-  }, [commentEdit, reviewSend, body, event, draft, refreshDraft, reloadReview, onClose, bridge, detail.repo, detail.number, failed]);
+  }, [commentEdit, reviewSend, body, event, draft, refreshDraft, reloadReview, onClose, bridge, detail.repo, detail.number, failed, setError]);
 
-  const writeDraft = useCallback(async (write: (loaded: ReviewDraftDto) => Promise<void>) => {
+  const writeDraft = useCallback(async (what: string, write: (loaded: ReviewDraftDto) => Promise<void>) => {
     if (draft === null || inFlight.current) return;
     inFlight.current = true;
-    setSaving(true);
+    setSaving(what);
     setError(null);
     try {
       await write(draft);
@@ -1639,16 +1651,16 @@ export function ReviewDialog({
     }
     finally {
       inFlight.current = false;
-      setSaving(false);
+      setSaving(null);
     }
-  }, [draft, failed, reloadReview]);
+  }, [draft, failed, reloadReview, setError]);
 
-  const removeComment = (itemId: string) => writeDraft(async loaded => {
+  const removeComment = (itemId: string) => writeDraft(`remove:${itemId}`, async loaded => {
     showDraft(await bridge.removeReviewDraftComment(detail.repo, detail.number, savedDraft.current?.version ?? loaded.version, itemId));
     reloadReview();
   });
 
-  const confirmDelivery = (itemId: string, posted: boolean) => writeDraft(async loaded => {
+  const confirmDelivery = (itemId: string, posted: boolean) => writeDraft(`${posted ? 'posted' : 'missing'}:${itemId}`, async loaded => {
     const version = savedDraft.current?.version ?? loaded.version;
     const updated = posted
       ? await bridge.confirmReviewDraftCommentPosted(detail.repo, detail.number, version, itemId)
@@ -1667,13 +1679,13 @@ export function ReviewDialog({
     showDraft(updated);
   }, [authored, body, event, showDraft]);
 
-  const confirmReview = (posted: boolean) => writeDraft(async loaded => {
+  const confirmReview = (posted: boolean) => writeDraft(`${posted ? 'posted' : 'missing'}:review`, async loaded => {
     const updated = await bridge.confirmReviewDraftReview(detail.repo, detail.number, savedDraft.current?.version ?? loaded.version, posted);
     showDelivery(loaded, updated);
     if (posted) reloadReview();
   });
 
-  const checkDelivery = useCallback((restoreMissing: boolean, destination?: string) => writeDraft(async loaded => {
+  const checkDelivery = useCallback((restoreMissing: boolean, destination?: string) => writeDraft('check', async loaded => {
     setDelivery({ draft: loaded, status: 'checking' });
     try {
       const target: [string?] = destination === undefined ? [] : [destination];
@@ -1703,13 +1715,13 @@ export function ReviewDialog({
   const cancelCommentEdit = () => { setCommentEdit(null); setError(null); };
   const saveComment = async (save: (text: string, version: number) => void | Promise<void>) => {
     if (commentEdit === null || !commentEdit.body.trim()) return;
-    await writeDraft(async () => {
+    await writeDraft('edit', async () => {
       await save(commentEdit.body.trim(), commentEdit.version);
       setCommentEdit(null);
     });
   };
   const hasOutgoing = outgoing.length > 0;
-  const viewer = useViewer(hasOutgoing);
+  const viewer = useViewer(true);
   const needsSnapshot = outgoing.some(({ comment }) => comment.replyToCommentId == null && comment.commitId !== null && !comment.codeLines?.length
     && (comment.side === 'RIGHT' || comment.source === 'AGENT_FINDING'));
   const snapshot = useReviewCommentDiff(detail.repo, needsSnapshot ? detail.number : undefined, detail.headSha ?? '');
@@ -1720,14 +1732,17 @@ export function ReviewDialog({
     setSubmitting(true);
     setError(null);
     try {
-      // Everything leaves through the draft, which reserves each comment and the review text, so
-      // Post comment now or a retry after an unknown outcome cannot send them again. Written
-      // comments retain their commits in the same draft; the backend sends one batch per commit.
-      if (!reviewedHead) throw new Error('Refresh the pull request before submitting a review.');
-      const saved = savedDraft.current;
-      if (saved === null) throw new Error('The review draft loaded after you started editing. Close and reopen to review its latest text.');
-      savedDraft.current = await bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event);
-      await bridge.submitReviewDraft(detail.repo, detail.number, savedDraft.current.version, body.trim(), event, reviewedHead);
+      // The review stands in the conversation from here on. Its words stay here too until GitHub has them.
+      await send(detail, { to: { kind: 'review', state: VERDICTS[event] }, body: body.trim(), viewer, there: reviewsOf(detail) }, { held: true, post: async () => {
+        // Everything leaves through the draft, which reserves each comment and the review text, so
+        // Post comment now or a retry after an unknown outcome cannot send them again. Written
+        // comments retain their commits in the same draft; the backend sends one batch per commit.
+        if (!reviewedHead) throw new Error('Refresh the pull request before submitting a review.');
+        const saved = savedDraft.current;
+        if (saved === null) throw new Error('The review draft loaded after you started editing. Close and reopen to review its latest text.');
+        savedDraft.current = await bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event);
+        await bridge.submitReviewDraft(detail.repo, detail.number, savedDraft.current.version, body.trim(), event, reviewedHead);
+      } });
       recordAttentionAction(pullRequestAttentionKey(detail), event === 'COMMENT' ? 'comment' : 'review',
         event === 'COMMENT' ? Math.max(1, draftComments.length + Number(body.trim().length > 0)) : 1);
       reloadReview();
@@ -1740,7 +1755,10 @@ export function ReviewDialog({
       else say(`${event === 'APPROVE' ? 'Approved' : event === 'REQUEST_CHANGES' ? 'Changes requested on' : 'Review posted on'} #${detail.number}`);
     }
     catch (value) {
+      // Its page was left meanwhile, so the sheet is not there to say it. The draft keeps the words.
+      if (bodyRef.current === null) say(`Couldn’t send your review of #${detail.number}. ${errorMessage(value)}`);
       failed(value);
+      setNotSent(true);
       setSubmitting(false);
       reloadReview();
     }
@@ -1754,10 +1772,11 @@ export function ReviewDialog({
   const submitLabel = run?.then === undefined ? verdict : `${verdict} and ${run.then}`;
   return (
     <PullActionSheet number={detail.number} busy={busy} onClose={close} footer={<>
+        {error && <p className="dialog-error" role="alert">{notSent && !unconfirmed && 'Not sent. '}{error}</p>}
         {(unconfirmed || status === 'restored' || status === 'moved' || status === 'posted') && <div className="pr-review-sheet__delivery">
           <span role="status">{deliveryMessage}</span>
-          {checkable && status !== 'checking' && status !== null && <>
-            <button type="button" disabled={busy || commentEdit !== null} onClick={() => { void checkDelivery(false); }}>Check again</button>
+          {checkable && status !== null && <>
+            <Button variant="outline" type="button" pending={saving === 'check'} disabled={saving !== 'check' && (busy || commentEdit !== null)} onClick={() => { void checkDelivery(false); }}>Check again</Button>
             {status === 'missing' && !stale && <button type="button" disabled={busy || commentEdit !== null}
               onClick={() => { void checkDelivery(true, moveToHead ?? undefined); }}>{moveToHead ? 'Move to current commit' : 'Return all to pending'}</button>}
           </>}
@@ -1767,15 +1786,13 @@ export function ReviewDialog({
           {outgoing.length} pending {outgoing.length === 1 ? 'comment' : 'comments'}
         </span>}
         {unsavedClose && <button className="pr-review-sheet__discard" type="button" disabled={busy} onClick={() => { reloadReview(); onClose(); }}>Close without saving</button>}
-        <button type="button" disabled={busy} onClick={() => { void close(); }}>Close</button>
-        <button className="is-primary" type="button"
-          disabled={busy || unconfirmed || commentEdit !== null || (bodyRequired && !body.trim())}
+        <Button variant="ghost" type="button" pending={saving === 'close'} disabled={saving !== 'close' && busy} onClick={() => { void close(); }}>Close</Button>
+        <Button className="is-primary" type="button" pending={submitting}
+          disabled={!submitting && (busy || unconfirmed || commentEdit !== null || (bodyRequired && !body.trim()))}
           title={commentEdit !== null ? 'Save or cancel the comment edit before submitting.' : undefined}
-          onClick={() => { void submit(); }}>
-          {submitting ? 'Submitting…' : submitLabel}
-        </button>
+          onClick={() => { void submit(); }}>{submitLabel}</Button>
     </>}>
-        <MarkdownComposer value={body} repository={detail.repo} preview={bodyPreview} textareaRef={bodyRef} busy={submitting || saving || reviewSend !== null}
+        <MarkdownComposer value={body} repository={detail.repo} preview={bodyPreview} textareaRef={bodyRef} busy={submitting || saving !== null || reviewSend !== null}
           onChange={text => { edited.current = true; setBody(text); }} onPreviewChange={next => {
             setBodyPreview(next);
             if (next) command.dismiss();
@@ -1786,7 +1803,7 @@ export function ReviewDialog({
               className="agt-compose__input"
               rows={1}
               hidden={bodyPreview}
-              disabled={submitting || saving || reviewSend !== null}
+              readOnly={submitting || saving !== null || reviewSend !== null}
               value={body}
               placeholder="Leave a comment on this pull request…"
               aria-label="Review comment"
@@ -1802,12 +1819,12 @@ export function ReviewDialog({
         {reviewSend !== null && <div className="pr-review-sheet__review-delivery">
           <span className="pull-diff-pending__badge">{reviewSend === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Sending…'}</span>
           {manual && reviewSend === 'UNCERTAIN' && <>
-            <button className="pr-review-sheet__edit" type="button" disabled={busy || commentEdit !== null}
+            <DraftButton action="posted:review" saving={saving} disabled={busy || commentEdit !== null}
               title="I found this review on the remote. Mark it posted so it is never sent again."
-              onClick={() => { void confirmReview(true); }}>Confirmed posted</button>
-            <button className="pr-review-sheet__edit" type="button" disabled={busy || commentEdit !== null}
+              onClick={() => { void confirmReview(true); }}>Confirmed posted</DraftButton>
+            <DraftButton action="missing:review" saving={saving} disabled={busy || commentEdit !== null}
               title="I checked the remote and this review is not there. Unlock it without sending it."
-              onClick={() => { void confirmReview(false); }}>Confirmed not posted</button>
+              onClick={() => { void confirmReview(false); }}>Confirmed not posted</DraftButton>
           </>}
         </div>}
         <div className="pr-review-sheet__verdict" role="radiogroup" aria-label="Review decision">
@@ -1854,16 +1871,16 @@ export function ReviewDialog({
                       : publication?.state === 'RESERVED' ? 'Sending…' : 'Pending'}</span></>}
                   menu={<>
                     {manual && publication?.state === 'UNCERTAIN' && <>
-                      <button className="pr-review-sheet__edit" type="button" disabled={busy || commentEdit !== null}
+                      <DraftButton action={`posted:${key}`} saving={saving} disabled={busy || commentEdit !== null}
                         title="I found this comment on the remote. Mark it posted so it is never sent again."
-                        onClick={() => { void confirmDelivery(key, true); }}>Confirmed posted</button>
-                      <button className="pr-review-sheet__edit" type="button" disabled={busy || commentEdit !== null}
+                        onClick={() => { void confirmDelivery(key, true); }}>Confirmed posted</DraftButton>
+                      <DraftButton action={`missing:${key}`} saving={saving} disabled={busy || commentEdit !== null}
                         title="I checked the remote and this comment is not there. Return it to pending without sending it."
-                        onClick={() => { void confirmDelivery(key, false); }}>Confirmed not posted</button>
+                        onClick={() => { void confirmDelivery(key, false); }}>Confirmed not posted</DraftButton>
                     </>}
                     <button className="pr-review-sheet__edit" type="button" disabled={busy || locked || commentEdit !== null}
                       onClick={() => { setError(null); setCommentPreview(false); setCommentEdit({ key, body: comment.body, version: draft?.version ?? 0 }); }}>Edit</button>
-                    <button className="pr-review-sheet__remove" type="button" disabled={busy || locked || commentEdit !== null} onClick={remove}>Remove</button>
+                    <DraftButton className="pr-review-sheet__remove" action={`remove:${key}`} saving={saving} disabled={busy || locked || commentEdit !== null} onClick={remove}>Remove</DraftButton>
                   </>}>
                   {commentEdit?.key === key ? <MarkdownEditor
                     textareaRef={commentRef} preview={commentPreview} onPreviewChange={setCommentPreview}
@@ -1873,14 +1890,13 @@ export function ReviewDialog({
                     betterWords={<BetterWordsButton text={commentEdit.body} textareaRef={commentRef} repository={detail.repo} workspaceId={review?.workspaceId}
                       disabled={busy || commentPreview} onError={value => setError(value === null ? null : errorMessage(value))} />}>
                     <Button variant="ghost" type="button" disabled={busy} onClick={cancelCommentEdit}>Cancel</Button>
-                    <Button type="button" disabled={busy || !commentEdit.body.trim()} onClick={() => { void saveComment(save); }}>{saving ? 'Saving…' : 'Save'}</Button>
+                    <Button type="button" pending={saving === 'edit'} disabled={saving !== 'edit' && (busy || !commentEdit.body.trim())} onClick={() => { void saveComment(save); }}>Save</Button>
                   </MarkdownEditor> : <MarkdownBody posted body={comment.body} repository={detail.repo} />}
                 </ReviewThreadMessage>
               </ReviewThreadCard>;
             })}
           </div>
         )}
-        {error && <div className="pr-review-sheet__error" role="alert">{error}</div>}
     </PullActionSheet>
   );
 }

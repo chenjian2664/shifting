@@ -1,0 +1,505 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { flushSync } from 'react-dom';
+import { arrived, assert, button, changeInput, headerChoice, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { createFixtureRoot } from '../../fixtures/reactFixture';
+import type { Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
+import { IssueOverview } from '../../workspaces/WorkspaceIssuesScreen';
+import { reviewDraftFixture } from '../agent-review/fixtures/review';
+import { remotePullRequest } from '../model';
+import PullsScreen from '../PullsScreen';
+import { prDetail, timelineActivity, timelineComment } from './pullRequest';
+import '../../css/base.css';
+import '../../css/tailwind.css';
+import '../../css/issues.css';
+
+const AT = '2026-10-01T00:00:00Z';
+type Entry = PullRequestDetailDto['recentActivity'][number];
+const comment = (remoteId: number, actor: string, body: string): Entry => timelineActivity({ actor, eventType: 'commented', timestamp: AT, body, remoteId });
+const thread = (remoteId: number, line: number, ...comments: { remoteId: number; actor: string; body: string }[]): Entry => timelineActivity({ remoteId, timestamp: AT },
+  { path: 'src/One.ts', line, originalLine: line, side: 'RIGHT', resolved: false, comments: comments.map((each, index) => timelineComment({ ...each, inReplyToId: index === 0 ? null : comments[0].remoteId, timestamp: AT })) });
+const lines = (from: number) => Array.from({ length: 30 }, (_, line) => `+line ${from + line}`);
+const fileOf = (...added: string[]): DiffFileDto => ({ filename: 'src/One.ts', status: 'added', additions: added.length, deletions: 0, patch: `@@ -0,0 +1,${added.length} @@\n${added.join('\n')}` });
+const commit = (sha: string, parentSha: string): DiffCommitDto => ({ sha, parentSha, message: sha, author: 'dana-park', authoredAt: AT });
+
+/** GitHub, which takes words once it is let, or refuses them. It makes `reviewed` of a review, and GitLab, which has none, a comment. */
+let github: { activity: Entry[]; calls: string[]; refuses: string | null; files: DiffFileDto[]; commits: DiffCommitDto[]; additions: number; reviewed: (body: string, state: string) => Entry };
+let login = 'jordan';
+/** What the rows of the server that is asked begin after: two servers can have a repository of the same name. */
+let rows = 0;
+let gate: ReturnType<typeof Promise.withResolvers<void>> | null = null;
+let page: ReturnType<typeof createFixtureRoot>;
+let number = 100, ids = 900;
+
+const detail = () => prDetail({ id: rows + number, repo: 'owner/repo', number, title: 'Shorter waits', author: 'dana-park', body: 'What it is about.', recentActivity: github.activity, additions: github.additions,
+  viewerCanWrite: true, reviewers: [{ login: 'jordan', avatarUrl: null, state: 'PENDING' }] });
+/** A write GitHub answers when it may; what it did to the pull request before it failed to answer is `anyway`. */
+const write = async (call: string, take: () => void): Promise<PullRequestDetailDto> => {
+  github.calls.push(call);
+  await gate?.promise;
+  if (github.refuses !== null) throw new Error(github.refuses);
+  take();
+  return detail();
+};
+const reply = (root: number, body: string) => { github.activity = github.activity.map(each => each.payload.comments[0]?.remoteId !== root ? each
+  : { ...each, payload: { ...each.payload, comments: [...each.payload.comments, timelineComment({ remoteId: ids++, actor: 'jordan', body, inReplyToId: root })] } }); };
+
+async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): Promise<void> {
+  number++;
+  gate = null;
+  rows = 0;
+  github = { activity, calls: [], refuses: null, files: [fileOf(...lines(1))], commits: [commit('one', 'base')], additions: 30,
+    reviewed: (body, state) => timelineActivity({ actor: 'jordan', eventType: 'reviewed', timestamp: AT, body, remoteId: ids++ }, { state }), ...over };
+  const bridge = {
+    getUserProfile: async () => ({ login, name: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0, bio: null, location: null, company: null, email: null }),
+    getWorkspaceHostingViewer: async () => 'jordan',
+    fetchWorkspaceHostingAttention: async () => ({ login: 'jordan', pullRequests: [] }),
+    fetchAttentionPrs: async () => ({ etag: null, prs: [] }),
+    fetchPrs: async () => ({ pullRequests: [{ ...remotePullRequest(detail(), 'jordan'), origin: 'REVIEW_REQUESTED' as const }], page: 0, pageSize: 50, totalPullRequests: 1, openPullRequests: 1, hasMore: false }),
+    onPullRequestsSynced: () => () => {},
+    listWorkspaces: async () => [],
+    findAgentReview: async () => null,
+    findPullRequestTask: async () => null,
+    listAgentReviews: async () => [],
+    listLocalReviewComments: async () => [],
+    getReviewDraft: async (repo, wanted) => reviewDraftFixture({ repo, number: wanted, version: 0 }),
+    saveReviewDraft: async (repo, wanted, version, body, event) => reviewDraftFixture({ repo, number: wanted, version: version + 1, body, event }),
+    submitReviewDraft: async (repo, wanted, version, body, event) => {
+      await write(`review ${event} ${body}`, () => { github.activity = [...github.activity, github.reviewed(body, event === 'APPROVE' ? 'APPROVED' : 'COMMENTED')]; });
+      return reviewDraftFixture({ repo, number: wanted, version: version + 1 });
+    },
+    fetchPullRequestDetailByRef: async () => detail(),
+    refreshPullRequestDetailByRef: async () => ({ full: true as const, detail: detail(), status: null }),
+    refreshAllPullRequestDetailByRef: async () => { github.calls.push('look'); return detail(); },
+    fetchPrDiffFiles: async () => github.files,
+    fetchPrDiffCommits: async () => github.commits,
+    recordRecentTouch: async () => {},
+    saveRecentDraft: async ({ body }) => { github.calls.push(`remember ${body}`); },
+    commentPr: (_repo, _number, body) => write(`comment ${body}`, () => { github.activity = [...github.activity, comment(ids++, 'jordan', body)]; }),
+    replyToReviewComment: (_repo, _number, root, body) => write(`reply ${body}`, () => reply(root, body)),
+    postPrReviewComment: (_repo, _number, sent: InlineReviewCommentDto) => write(`line ${sent.line} ${sent.body}`, () => { github.activity = [...github.activity, thread(ids++, sent.line, { remoteId: ids++, actor: 'jordan', body: sent.body })]; }),
+    editPrComment: (_repo, _number, target, id, body) => write(`edit ${target} ${body}`, () => { github.activity = github.activity.map(each => each.remoteId === id ? { ...each, body } : each); }),
+    setReviewThreadResolved: async () => { await write('resolve', () => {}); },
+    closePr: async () => { await write('close', () => {}); },
+  } satisfies Partial<Bridge>;
+  Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
+  page = createFixtureRoot();
+  page.host.style.cssText = 'width: 1250px; height: 700px; display: flex';
+  await look();
+}
+async function look(): Promise<void> {
+  flushSync(() => page.root.render(<PullsScreen initialPr={{ repo: 'owner/repo', number }} />));
+  await until(() => shown('.pr-composer') !== undefined, 'The page must show');
+  await settle(); await settle();
+}
+
+const shown = <T extends HTMLElement>(selector: string): T | undefined => [...page.host.querySelectorAll<T>(selector)].find(each => each.checkVisibility());
+const need = <T extends HTMLElement>(selector: string): T => {
+  const found = shown<T>(selector);
+  assert(found !== undefined, `Nothing shown matches ${selector}`);
+  return found;
+};
+const show = async (label: 'Overview' | 'Changes') => { need<HTMLButtonElement>(`[role="tab"][aria-label^="${label}"]`).click(); await settle(); await settle(); };
+const box = () => need<HTMLTextAreaElement>('textarea[aria-label="Add a comment"]');
+const cards = () => [...page.host.querySelectorAll<HTMLElement>('.pr-comment-card')].filter(each => each.checkVisibility());
+const says = (card: Element | undefined) => card?.textContent ?? '';
+const topOf = (node: Element) => Math.round(node.getBoundingClientRect().top * 10) / 10;
+const wrote = () => github.calls.filter(each => !each.startsWith('remember'));
+const waits = async (ms: number) => { await new Promise(done => setTimeout(done, ms)); await settle(); };
+const hold = () => { gate = Promise.withResolvers<void>(); return gate; };
+const type = async (field: HTMLTextAreaElement, words: string) => { field.focus(); changeInput(field, words); await settle(); };
+const editing = (field: HTMLTextAreaElement) => document.activeElement === field && !field.readOnly && !field.disabled;
+
+/** A line's box in Changes. */
+async function writeOn(line: number, words: string): Promise<HTMLTextAreaElement> {
+  await show('Changes');
+  await until(() => shown('.pull-diff-code') !== undefined, 'The files must show');
+  button(`Add a comment on new line ${line}`, page.host).click();
+  await until(() => shown('.is-review-composer textarea') !== undefined, 'The line’s box must open');
+  const field = need<HTMLTextAreaElement>('.is-review-composer textarea');
+  await type(field, words);
+  return field;
+}
+const rowOver = (node: Element | null | undefined) => {
+  let row = node?.closest('tr')?.previousElementSibling ?? null;
+  while (row !== null && !row.hasAttribute('data-diff-row')) row = row.previousElementSibling;
+  return row?.getAttribute('data-diff-row');
+};
+
+const issue = () => ({ id: number, epicId: '', number, title: 'Waits grow too long', body: 'It polls for ten minutes.', author: 'dana-park', authorAvatarUrl: '', htmlUrl: `https://github.com/owner/repo/issues/${number}`,
+  labels: [], assignees: [], commentCount: 0, createdAt: AT, updatedAt: AT });
+
+function Issue({ timeline, workspaceId = 'workspace-1' }: { timeline: WorkspaceIssueTimelineEventDto[]; workspaceId?: string }) {
+  return <div className="pull-detail__body" style={{ height: 600, width: 800 }}><IssueOverview issue={issue()} metadata={null} timeline={timeline} participants={[]} repository="owner/repo"
+    workspaceId={workspaceId} timelineLoading={false} onLook={async () => { github.calls.push('look'); return timeline; }}
+    onComment={async body => { await write(`issue ${body}`, () => {}); }} /></div>;
+}
+
+export const run = () => runScenarios([
+  ['A comment stands there at once, and the box stays where it is with the keyboard in it', async () => {
+    for (const there of [0, 12]) {
+      await open(Array.from({ length: there }, (_, index) => comment(index + 1, 'dana-park', `Comment ${index}.`)));
+      await type(box(), 'Good point.\n\nThe test covers it now.');
+      need('.review-comment-scroll').scrollTop = 10_000;
+      await settle(); await settle();
+      const field = box(), at = topOf(field), answer = hold();
+      button('Comment', need('.pr-composer')).click();
+      await Promise.resolve();
+      assert(cards().length === there + 1 && says(cards().at(-1)).includes('The test covers it now.'), 'The words must stand there at once');
+      assert(field.value === '' && editing(field), 'The box must be empty, with the keyboard in it');
+      const second = new PointerEvent('pointerdown', { bubbles: true, cancelable: true });
+      button('Comment', need('.pr-composer')).dispatchEvent(second);
+      assert(second.defaultPrevented, 'The second press of a double one must not take the keyboard out of it');
+      const drift = () => Math.abs(topOf(field) - at);
+      for (let frame = 0; frame < 10; frame++) { await settle(); assert(drift() <= 1, `The box must not move with ${there} comments: ${topOf(field)} against ${at}`); }
+      await waits(200);
+      assert(says(cards().at(-1)).includes('Sending…') && cards().at(-1)?.querySelector('.pr-card__menu') === null, 'It must say that it is being sent, and offer nothing to do with it yet');
+      changeInput(field, 'And the next one'); await settle();
+      answer.resolve(); await waits(20);
+      assert(cards().length === there + 1 && says(cards().at(-1)).includes('now') && !says(cards().at(-1)).includes('Sending…'), `GitHub’s own card must take its place: ${says(cards().at(-1))}`);
+      assert(drift() <= 1 && box() === field && box().value === 'And the next one' && editing(field), `Nothing else may change: ${topOf(field)} against ${at}`);
+      assert(wrote().join() === 'comment Good point.\n\nThe test covers it now.', `It must be sent once: ${wrote().join()}`);
+      if (there === 0) page.dispose();
+    }
+  }],
+  ['It rises from behind the box, and just stands there with less motion', async () => {
+    const match = window.matchMedia;
+    for (const less of [false, true]) {
+      window.matchMedia = query => query.includes('reduced-motion') ? { matches: less } as MediaQueryList : match.call(window, query);
+      await open();
+      await type(box(), 'Done');
+      hold();
+      // What had just been read still fades in.
+      await arrived(need('.pr-timeline'));
+      button('Comment', need('.pr-composer')).click();
+      await Promise.resolve();
+      const rising = need('.pr-timeline').getAnimations();
+      assert(rising.length === (less ? 0 : 1) && (less || rising[0].effect?.getTiming().duration === 180), `${less ? 'Nothing may travel' : 'It must rise for 180 ms'}: ${rising.length}`);
+      if (!less) page.dispose();
+    }
+    window.matchMedia = match;
+  }],
+  ['One that was not sent keeps its words, and goes back into the box or out again', async () => {
+    await open();
+    github.refuses = 'GitHub did not answer in time.';
+    await type(box(), 'First'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    assert(says(cards()[0]).includes('Not sent') && says(cards()[0]).includes('GitHub did not answer in time.') && says(cards()[0]).includes('First'), `It must say so, with the reason: ${says(cards()[0])}`);
+    assert(github.calls.at(-1) === 'remember First', 'Recent must remember what never arrived');
+    await type(box(), 'Second');
+    const edit = textButton('Edit', cards()[0]);
+    edit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    edit.click(); await settle(); await settle();
+    assert(cards().length === 0 && box().value === 'First\n\nSecond' && editing(box()) && box().selectionStart === 5, `Edit must put the words back in front, with the caret behind them: ${box().value} at ${box().selectionStart}`);
+    // GitHub had taken it all the same.
+    await type(box(), 'Third'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    github.activity = [comment(1, 'jordan', 'Third')]; github.refuses = null; github.calls = [];
+    textButton('Try again', cards()[0]).click(); await waits(20);
+    assert(github.calls.filter(each => each !== 'remember ').join() === 'look' && cards().length === 1 && says(cards()[0]).includes('Third') && !says(cards()[0]).includes('Not sent'),
+      `Trying again must look first, and not send what is there: ${github.calls.join()} | ${cards().map(says).join(' | ')}`);
+    github.refuses = 'GitHub did not answer in time.';
+    await type(box(), 'Fourth'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    github.refuses = null; github.calls = [];
+    textButton('Try again', cards()[1]).click(); await waits(20);
+    assert(wrote().join() === 'look,comment Fourth' && cards().length === 2, `What is not there must be sent: ${wrote().join()}`);
+  }],
+  ['A long name and a long reason leave both ways on in reach', async () => {
+    login = 'jordan-with-a-long-login-name-here';
+    try {
+      await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
+      // As narrow as the window makes it with the list and the work beside it.
+      need('.pull-detail').style.width = '360px'; await settle(); await settle();
+      github.refuses = 'GitHub did not answer in time, as the connection was closed after thirty seconds of waiting for a reply.';
+      await type(box(), 'Hello'); button('Comment', need('.pr-composer')).click(); await waits(20);
+      need<HTMLButtonElement>('.lrc__ask').click(); await settle();
+      await type(need('textarea[aria-label="Reply to review thread"]'), 'It is'); textButton('Reply', need('.is-composing')).click(); await waits(20);
+      const heads = [need('.pr-comment-card > .pr-card__header'), need('.lrc-message__head:has(> .pr-outgoing)')];
+      const fits = () => heads.forEach(head => {
+        const end = head.getBoundingClientRect().right, wide = (part: string) => head.querySelector<HTMLElement>(part)?.offsetWidth ?? 0;
+        assert(head.scrollWidth <= head.clientWidth && textButton('Try again', head).getBoundingClientRect().right <= end && wide('.pr-outgoing__why') >= 60 && wide('strong') >= 40,
+          `The name, the start of the reason, Edit and Try again must fit: ${head.scrollWidth} in ${head.clientWidth}, name ${wide('strong')}`);
+      });
+      fits();
+      await writeOn(4, 'And this?'); button('Comment now', need('.is-review-composer')).click(); await waits(20);
+      heads.splice(0, 2, need('.is-review-thread .lrc-message__head:has(> .pr-outgoing)'));
+      fits();
+    }
+    finally { login = 'jordan'; }
+  }],
+  ['How it went is there when you come back from somewhere else', async () => {
+    await open();
+    await type(box(), 'Off it goes');
+    const answer = hold();
+    button('Comment', need('.pr-composer')).click(); await settle();
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
+    github.refuses = 'You are offline.';
+    answer.resolve(); await waits(20);
+    await look();
+    assert(says(cards()[0]).includes('Off it goes') && says(cards()[0]).includes('Not sent') && says(cards()[0]).includes('You are offline.'), `It must say so: ${says(cards()[0])}`);
+    github.refuses = null;
+    textButton('Try again', cards()[0]).click(); await settle();
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await waits(20);
+    await look();
+    assert(cards().length === 1 && !says(cards()[0]).includes('Not sent') && wrote().filter(each => each.startsWith('comment')).length === 2, `Once GitHub has it, it stands there once: ${cards().map(says).join(' | ')}`);
+  }],
+  ['A pull request of the same name on another server has none of the words', async () => {
+    await open();
+    github.refuses = 'You are offline.';
+    await type(box(), 'Not for others'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    await type(box(), 'Nor is this');
+    rows = 5_000;
+    flushSync(() => page.root.render(<PullsScreen key="mirror" initialPr={{ repo: 'owner/repo', number }} repositoryScope={{ workspaceId: 'mirror', repository: 'owner/repo' }} />));
+    await until(() => shown('.pr-composer') !== undefined, 'The other one must show');
+    assert(box().value === '' && cards().length === 0, `Nothing may stand there: ${box().value} | ${cards().map(says).join(' | ')}`);
+    rows = 0; await look();
+    assert(box().value === 'Nor is this' && says(cards()[0]).includes('Not for others'), `And all be back where it was written: ${box().value} | ${cards().map(says).join(' | ')}`);
+  }],
+  ['Two in a row go out in their order, and one in the same words is another one', async () => {
+    await open([comment(1, 'jordan', '+1')]);
+    const answer = hold();
+    for (const words of ['+1', '+1', 'Done']) {
+      await type(box(), words);
+      box().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true })); await settle();
+    }
+    assert(cards().length === 4 && wrote().join() === 'comment +1', `All of them must stand there, and one be on its way: ${wrote().join()}`);
+    answer.resolve(); await waits(50);
+    assert(wrote().join() === 'comment +1,comment +1,comment Done' && cards().map(card => card.querySelector('.markdown-body')?.textContent?.trim()).join() === '+1,+1,+1,Done',
+      `Each must be sent once and shown once: ${wrote().join()} | ${cards().map(says).join(' | ')}`);
+  }],
+  ['Words written anew after a failure stand there once', async () => {
+    await open();
+    github.refuses = 'GitHub did not answer in time.';
+    await type(box(), 'Looks good'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    github.refuses = null;
+    await type(box(), 'Looks good'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    assert(cards().length === 1 && !says(cards()[0]).includes('Not sent') && github.activity.length === 1, `GitHub has them once, and so must the page: ${cards().map(says).join(' | ')}`);
+  }],
+  ['A reply stands in its thread, and its box stays for the next', async () => {
+    await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
+    need<HTMLButtonElement>('.lrc__ask').click(); await settle();
+    const field = need<HTMLTextAreaElement>('textarea[aria-label="Reply to review thread"]');
+    await type(field, 'It is');
+    const at = topOf(field), answer = hold();
+    textButton('Reply', need('.is-composing')).click(); await settle();
+    const messages = () => [...need('.pr-inline-thread').querySelectorAll('.lrc-message')].map(says);
+    assert(messages().length === 2 && messages()[1].includes('It is') && field.value === '' && editing(field) && Math.abs(topOf(field) - at) <= 1,
+      `The reply must stand there and the box stay: ${messages().join(' | ')}, ${topOf(field)} against ${at}`);
+    answer.resolve(); await waits(20);
+    assert(messages().length === 2 && !messages()[1].includes('Sending…') && need('.pr-inline-thread').querySelectorAll('.lrc-message__menu').length === 2, 'GitHub’s own must take its place');
+    github.refuses = 'The branch was deleted.';
+    await type(field, 'And one more'); textButton('Reply', need('.is-composing')).click(); await waits(20);
+    assert(messages()[2].includes('Not sent') && messages()[2].includes('The branch was deleted.'), 'One that was not sent must say so');
+    textButton('Edit', need('.lrc-message:has(> .lrc-message__head > .pr-outgoing)')).click(); await settle(); await settle();
+    assert(need<HTMLTextAreaElement>('textarea[aria-label="Reply to review thread"]').value === 'And one more' && messages().length === 2 && editing(field), 'Edit must put it back into the thread’s box');
+    changeInput(field, ''); await settle();
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(shown('textarea[aria-label="Reply to review thread"]') === undefined, 'Escape must close the empty box');
+  }],
+  ['An edited comment shows its new words at once, and keeps them when they were not taken', async () => {
+    await open([comment(1, 'jordan', 'Old words')]);
+    const edit = async () => { need<HTMLButtonElement>('.pr-comment-card .pr-card-actions__trigger').click(); await settle(); textButton('Edit', need('.pr-card-actions.is-open')).click(); await settle(); };
+    await edit();
+    await type(need('textarea[aria-label="Edit comment"]'), 'New words');
+    const answer = hold();
+    textButton('Update comment', need('.pr-comment-card')).click(); await waits(200);
+    assert(shown('textarea[aria-label="Edit comment"]') === undefined && says(cards()[0]).includes('New words') && says(cards()[0]).includes('Sending…'), `The new words must stand there: ${says(cards()[0])}`);
+    answer.resolve(); await waits(20);
+    assert(says(cards()[0]).includes('New words') && !says(cards()[0]).includes('Sending…') && cards()[0].querySelector('.pr-card__menu') !== null, 'And be its words from then on');
+    github.refuses = 'You are offline.';
+    await edit();
+    await type(need('textarea[aria-label="Edit comment"]'), 'Better words'); textButton('Update comment', need('.pr-comment-card')).click(); await waits(20);
+    assert(says(cards()[0]).includes('Better words') && says(cards()[0]).includes('Not sent') && says(cards()[0]).includes('You are offline.'), 'Not taken, it must keep them and say why');
+    textButton('Edit', cards()[0]).click(); await settle();
+    assert(need<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]').value === 'Better words', 'Edit must open the editor with them');
+    textButton('Cancel', cards()[0]).click(); await settle();
+    assert(says(cards()[0]).includes('New words') && !says(cards()[0]).includes('Not sent'), 'And Cancel show the comment as it is');
+  }],
+  ['The same words on another line do not stand in for the ones that were not sent', async () => {
+    await open();
+    github.refuses = 'You are offline.';
+    await writeOn(10, 'Same here.'); button('Comment now', need('.is-review-composer')).click(); await waits(20);
+    button('Cancel', need('.is-review-composer')).click(); await settle();
+    github.refuses = null;
+    await writeOn(20, 'Same here.'); button('Comment now', need('.is-review-composer')).click(); await waits(20);
+    const rows = [...page.host.querySelectorAll('.is-review-thread')].map(row => `${rowOver(row)?.split(':').at(-1)} ${says(row).includes('Not sent') ? 'not sent' : 'there'}`).join();
+    assert(rows === '10 not sent,20 there', `Each line must keep its own: ${rows}`);
+  }],
+  ['A comment on a line stands at its line, goes along with it, and comes back to it', async () => {
+    await open();
+    const field = await writeOn(10, 'Why ten?'), at = topOf(field);
+    let answer = hold();
+    button('Comment now', need('.is-review-composer')).click(); await settle();
+    const sent = () => need('.is-review-thread');
+    assert(says(sent()).includes('Why ten?') && rowOver(sent()) === 'src/One.ts:RIGHT:10' && field.value === '' && editing(field) && Math.abs(topOf(field) - at) <= 1,
+      `The comment must stand under its line and the box stay: ${topOf(field)} against ${at}`);
+    answer.resolve(); await waits(20);
+    assert(page.host.querySelectorAll('.is-review-thread').length === 1 && !says(sent()).includes('Sending…') && textButton('Resolve', sent()) !== null, 'GitHub’s own thread must take its place');
+    github.refuses = 'GitHub did not answer in time.';
+    await type(field, 'And why not eleven?'); button('Comment now', need('.is-review-composer')).click(); await waits(20);
+    const failed = () => [...page.host.querySelectorAll<HTMLElement>('.is-review-thread')].find(row => says(row).includes('Not sent'));
+    assert(says(failed()).includes('And why not eleven?') && rowOver(failed()) === 'src/One.ts:RIGHT:10', 'One that was not sent must say so at its line');
+    await type(field, 'Half a thought');
+    assert(textButton('Edit', failed()).disabled && textButton('Edit', failed()).title.startsWith('Send or cancel'), 'Edit must not write over other words');
+    button('Cancel', need('.is-review-composer')).click(); await settle();
+    // Two lines come in above it.
+    github.files = [fileOf('+first', '+second', ...lines(1))]; github.commits = [commit('one', 'base'), commit('two', 'one')]; github.additions = 32;
+    (await headerChoice('Refresh', page.host)).click();
+    await until(() => rowOver(failed()) === 'src/One.ts:RIGHT:12', `It must go along with its line: ${rowOver(failed())}`);
+    textButton('Edit', failed()).click(); await settle(); await settle();
+    const back = need<HTMLTextAreaElement>('.is-review-composer textarea');
+    assert(failed() === undefined && back.value === 'And why not eleven?' && editing(back) && rowOver(back) === 'src/One.ts:RIGHT:12', 'Edit must put it back at its line');
+    github.refuses = null; answer = hold(); answer.resolve(); github.calls = [];
+    button('Comment now', need('.is-review-composer')).click(); await waits(20);
+    assert(wrote().join() === 'line 12 And why not eleven?', `It must go out for its line as it is now: ${wrote().join()}`);
+  }],
+  ['A thread GitHub does not resolve comes back and says why', async () => {
+    await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
+    await show('Changes');
+    await until(() => shown('.is-review-thread') !== undefined, 'The thread must stand in the code');
+    github.refuses = 'GitHub did not answer in time.';
+    const answer = hold();
+    textButton('Resolve', need('.is-review-thread')).click(); await settle();
+    assert(shown('.is-review-thread') === undefined, 'A resolved thread must leave the code');
+    answer.resolve(); await waits(20);
+    assert(says(need('.is-review-thread')).includes('Not resolved. GitHub did not answer in time.'), `It must come back with the reason: ${says(need('.is-review-thread'))}`);
+    github.refuses = null;
+    textButton('Resolve', need('.is-review-thread')).click(); await waits(20);
+    assert(shown('.is-review-thread') === undefined, 'And leave when it is resolved');
+  }],
+  ['A thread resolved right after a reply does not come back with the reply’s answer', async () => {
+    await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
+    await show('Changes');
+    await until(() => shown('.is-review-thread') !== undefined, 'The thread must stand in the code');
+    need<HTMLButtonElement>('.lrc__ask').click(); await settle();
+    await type(need('textarea[aria-label="Reply to review thread"]'), 'It is not');
+    const reply = hold();
+    textButton('Reply', need('.is-composing')).click(); await settle();
+    textButton('Cancel', need('.is-composing')).click(); await settle();
+    const resolve = hold();
+    textButton('Resolve', need('.is-review-thread')).click(); await settle();
+    reply.resolve(); await waits(20);
+    assert(wrote().join() === 'reply It is not,resolve' && shown('.is-review-thread') === undefined, `The thread must stay away: ${says(shown('.is-review-thread'))}`);
+    resolve.resolve(); await waits(20);
+    assert(shown('.is-review-thread') === undefined, 'Also once it is resolved');
+  }],
+  ['Close with comment closes once the comment was taken', async () => {
+    await open();
+    await type(box(), 'Not this way');
+    const answer = hold();
+    const close = () => need<HTMLButtonElement>('.pr-composer__close');
+    close().click(); await settle();
+    assert(wrote().join() === 'comment Not this way' && close().textContent?.includes('Close with comment') === true && close().ariaBusy === 'true', `It must wait for the comment: ${wrote().join()}, ${close().textContent}`);
+    answer.resolve(); await waits(20);
+    assert(wrote().join().startsWith('comment Not this way,close'), `Then it closes: ${wrote().join()}`);
+    github.refuses = 'You are offline.'; github.calls = [];
+    await type(box(), 'Again'); close().click(); await waits(20);
+    assert(wrote().join() === 'comment Again' && says(cards().at(-1)).includes('Not sent'), 'A comment that was not taken must leave the pull request open');
+  }],
+  ['A review stands in the conversation at once, and its sheet keeps the words until GitHub has them', async () => {
+    await open();
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    const sheet = () => need('.pr-review-sheet'), field = need<HTMLTextAreaElement>('textarea[aria-label="Review comment"]');
+    await type(field, 'Looks good now.');
+    [...sheet().querySelectorAll<HTMLInputElement>('input[type="radio"]')][1].click(); await settle();
+    field.focus();
+    github.refuses = 'The pull request was locked.';
+    let answer = hold();
+    textButton('Approve', sheet()).click(); await waits(200);
+    assert(field.readOnly && document.activeElement === field && field.value === 'Looks good now.' && textButton('Approve', sheet()).ariaBusy === 'true', 'The sheet must wait with its words and the caret in them');
+    assert(says(cards().at(-1)).includes('approved these changes') && says(cards().at(-1)).includes('Sending…'), `The review must stand in the conversation: ${cards().map(says).join(' | ')}`);
+    answer.resolve(); await waits(20);
+    assert(cards().length === 0 && says(need('.pr-review-sheet .dialog-error')) === 'Not sent. The pull request was locked.' && editing(field), `Not taken, it must be the sheet’s alone again: ${says(need('.pr-review-sheet .dialog-error'))}`);
+    github.refuses = null; answer = hold(); answer.resolve();
+    textButton('Approve', sheet()).click(); await waits(50);
+    assert(shown('.pr-review-sheet') === undefined && cards().length === 1 && says(cards()[0]).includes('approved these changes') && !says(cards()[0]).includes('Sending…'), `Taken, the sheet must close: ${cards().map(says).join(' | ')}`);
+  }],
+  ['A review’s words stand there once, also where the host makes a comment of them', async () => {
+    await open([comment(1, 'jordan', 'Looks good now.')], { reviewed: body => comment(ids++, 'jordan', body) });
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    await type(need('textarea[aria-label="Review comment"]'), 'Looks good now.');
+    [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')][1].click(); await settle();
+    const answer = hold();
+    textButton('Approve', need('.pr-review-sheet')).click(); await waits(200);
+    assert(cards().length === 2 && says(cards()[1]).includes('Sending…'), `An older comment in the same words is another one: ${cards().map(says).join(' | ')}`);
+    answer.resolve(); await waits(50);
+    assert(shown('.pr-review-sheet') === undefined && cards().length === 2 && !cards().map(says).join().includes('approved these changes'), `Only the comment must be left of it: ${cards().map(says).join(' | ')}`);
+  }],
+  ['A picture from another site is a link until the host has the words', async () => {
+    const words = 'See ![Chart](https://charts.example/a.png)', shows = () => ['img[src*="charts.example"]', 'a[href*="charts.example"]'].map(each => page.host.querySelectorAll(each).length).join();
+    const said = (remoteId: number, body: string): WorkspaceIssueTimelineEventDto => ({ remoteId, event: 'commented', actor: 'jordan', timestamp: AT, body, payload: { ...comment(remoteId, 'jordan', body).payload } });
+    await open([comment(1, 'jordan', 'Old words')]);
+    let answer = hold();
+    await type(box(), words); button('Comment', need('.pr-composer')).click(); await settle();
+    assert(shows() === '0,1', `On its way: ${shows()}`);
+    github.refuses = 'You are offline.'; answer.resolve(); await waits(20);
+    assert(says(cards()[1]).includes('Not sent') && shows() === '0,1', `Not sent, others never see them: ${shows()}`);
+    need<HTMLButtonElement>('.pr-comment-card .pr-card-actions__trigger').click(); await settle(); textButton('Edit', need('.pr-card-actions.is-open')).click(); await settle();
+    await type(need('textarea[aria-label="Edit comment"]'), words); textButton('Update comment', need('.pr-comment-card')).click(); await waits(20);
+    assert(shows() === '0,2', `In an edit: ${shows()}`);
+    await writeOn(10, words); button('Comment now', need('.is-review-composer')).click(); await waits(20);
+    assert(says(need('.is-review-thread')).includes('Not sent') && need('.is-review-thread').querySelector('a[href*="charts.example"]') !== null && page.host.querySelector('img[src*="charts.example"]') === null, 'And on a line');
+    page.dispose();
+    page = createFixtureRoot();
+    flushSync(() => page.root.render(<Issue timeline={[said(1, 'Old words')]} />)); await settle(); await settle();
+    answer = hold();
+    await type(box(), words); button('Comment', need('.pr-composer')).click(); await settle();
+    assert(shows() === '0,1', `On an issue: ${shows()}`);
+    answer.resolve(); await waits(20);
+  }],
+  ['An issue’s comment does the same', async () => {
+    await open();
+    page.dispose();
+    const said = (remoteId: number, body: string): WorkspaceIssueTimelineEventDto => ({ remoteId, event: 'commented', actor: 'jordan', timestamp: AT, body, payload: { ...comment(remoteId, 'jordan', body).payload } });
+    page = createFixtureRoot();
+    const render = (timeline: WorkspaceIssueTimelineEventDto[]) => flushSync(() => page.root.render(<Issue timeline={timeline} />));
+    render([]); await settle(); await settle();
+    await type(box(), 'Happens to me too');
+    const field = box(), at = topOf(field), answer = hold();
+    button('Comment', need('.pr-composer')).click(); await waits(200);
+    const issueCards = () => [...page.host.querySelectorAll('.issue-comment')].map(says);
+    assert(issueCards().length === 1 && issueCards()[0].includes('Sending…') && field.value === '' && editing(field) && Math.abs(topOf(field) - at) <= 1, `${issueCards().join()}, ${topOf(field)} against ${at}`);
+    answer.resolve(); await waits(20);
+    render([said(1, 'Happens to me too')]); await settle();
+    assert(issueCards().length === 1 && !issueCards()[0].includes('Sending…'), 'GitHub’s own must take its place');
+    github.refuses = 'You are offline.';
+    await type(box(), 'And again'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    assert(issueCards()[1].includes('Not sent'), 'One that was not sent must say so');
+    flushSync(() => page.root.render(<Issue timeline={[]} workspaceId="mirror" />)); await settle();
+    assert(issueCards().length === 0, `And stand on no issue of that name on another server: ${issueCards().join()}`);
+    // GitLab can have a merge request of the same number.
+    page.dispose();
+    page = createFixtureRoot();
+    await look();
+    assert(cards().length === 0, `It must not stand on the pull request of that number: ${cards().map(says).join(' | ')}`);
+    page.dispose();
+    page = createFixtureRoot();
+    render([said(1, 'Happens to me too')]); await settle(); await settle();
+    github.refuses = null; github.calls = [];
+    textButton('Try again', page.host).click(); await waits(20);
+    assert(wrote().join() === 'look,issue And again', `Trying again must look first: ${wrote().join()}`);
+  }],
+  ['A review that was not sent says so also when its page was left', async () => {
+    await open();
+    const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+    window.addEventListener('shifting:said', hear);
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')][1].click(); await settle();
+    github.refuses = 'You are offline.';
+    const answer = hold();
+    textButton('Approve', need('.pr-review-sheet')).click(); await settle();
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
+    answer.resolve(); await waits(20);
+    window.removeEventListener('shifting:said', hear);
+    assert(said.join() === `Couldn’t send your review of #${number}. You are offline.`, `Nobody may think that it is approved: ${said.join() || 'nothing said'}`);
+  }],
+], () => page.dispose());

@@ -52,7 +52,7 @@ import { LabelBadge } from './PullMetadata';
 import { ReactionPicker, Reactions, useReactionAction, type ReactionAction } from './PullReactions';
 import { useOpened } from './useOpened';
 import { mergePullRequestWriteDetail, updatePullReactionDetail, type PullDetailUpdater } from './pullDetail';
-import { type Activity, type Outgoing, outgoingActivity, OutgoingMark, send, unconfirmedComments, useOutgoing } from './outgoing';
+import { type Activity, type Outgoing, outgoingActivity, OutgoingMark, reviewsOf, send, unconfirmedComments, useOutgoing } from './outgoing';
 import PullHistory from './PullHistory';
 import { hiddenThreadCount, PrivateThreadControls, PrivateThreadForward, privateThreadKey, PrivateThreadTab, withMention, type PrivateThreads } from './PrivateThread';
 import type { PrivateThreadsChoice } from './PullRequestHeader';
@@ -127,7 +127,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
   const state = detail.state ?? pr.state;
   const said = commentsOf(detail);
   const comments = useOutgoing(pr, to => to.kind === 'comment', said);
-  const reviews = useOutgoing(pr, to => to.kind === 'review', detail.recentActivity.filter(each => each.eventType === 'reviewed'));
+  const reviews = useOutgoing(pr, to => to.kind === 'review', reviewsOf(detail));
   const timeline: ({ kind: 'remote'; activities: Activity[]; key: string; at: string }
     | { kind: 'local'; thread: LocalReviewThreadDto; key: string; at: string })[] = [
     ...groupTimelineActivities([...detail.recentActivity, ...[...reviews, ...comments].map(outgoingActivity)]).map((activities, index) => ({
@@ -200,14 +200,10 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
               await onRefresh();
             }
           : undefined}
-        onSend={async body => {
-          const taken = await send(pr, { to: { kind: 'comment' }, body, viewer, there: said }, {
-            post: () => submitPullRequestComment(bridge, pr.repo, pr.number, body, onDetailChange),
-            look: async () => commentsOf(await readAgain(bridge, pr, onDetailUpdate)),
-          });
-          void saveDraft(pr);
-          return taken;
-        }}
+        onSend={body => send(pr, { to: { kind: 'comment' }, body, viewer, there: said }, {
+          post: () => submitPullRequestComment(bridge, pr.repo, pr.number, body, onDetailChange),
+          look: async () => commentsOf(await readAgain(bridge, pr, onDetailUpdate)),
+        }).finally(() => { void saveDraft(pr); })}
       />
     </ReviewCommentIndex>
   </ReviewDraftStorage>;
@@ -670,8 +666,8 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     void send(pr, { to: { kind: 'reply', thread: rootCommentId }, body: words, viewer: viewerLogin === undefined ? null : { login: viewerLogin, avatarUrl: null }, there: payload.comments }, {
       post: async () => {
         const detail = await bridge.replyToReviewComment(pr.repo, pr.number, rootCommentId, words);
-        // The answer already holds the reply in its thread, so the page shows it without reading the pull request again.
-        onDetailUpdate(pr.repo, pr.number, () => detail);
+        // The answer already holds the reply in its thread, so the page shows it without reading the pull request again. What was done here meanwhile stays.
+        onDetailUpdate(pr.repo, pr.number, current => mergePullRequestWriteDetail(current, detail));
         recordAttentionAction(pullRequestAttentionKey(pr), 'comment');
       },
       look: async () => (await readAgain(bridge, pr, onDetailUpdate)).recentActivity

@@ -34,6 +34,7 @@ import { reviewDraftFixture, reviewFixture } from './agent-review/fixtures/revie
 import { timelineActivity, timelineComment, pr, prDetail } from './fixtures/pullRequest';
 import type { PrivateThreads } from './PrivateThread';
 import { PullRequestWorkspaceProvider } from './PullRequestWorkspace';
+import { wordsOf } from './ReviewDrafts';
 import { activeMention, matchingMentions, mentionCandidates, replaceMention } from './useMentions';
 
 /** New lines 41 (context) through 44, as GitHub records a thread's diff_hunk. */
@@ -42,7 +43,11 @@ const COMMENTED_HUNK = '@@ -41,4 +41,18 @@ default long getMemoryUsage()\n {\n+ 
 // Static markup opens nothing, so every menu counts as opened once and shows what it offers.
 vi.mock('./useOpened', () => ({ useOpened: () => true }));
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // What one test sent is still on its way for the next.
+  wordsOf(pullRequest()).write('outgoing', undefined);
+});
 
 describe('PullOverview', () => {
   it('shows queue-removal reasons with collapsed failed checks in the timeline and behind Merge', () => {
@@ -415,7 +420,7 @@ describe('PullOverview', () => {
     expect(html).toContain('>Clarify the cancellation commit message.</textarea>');
     expect(html).toContain('<input type="radio" name="review-event" checked=""/><span><strong>Request changes</strong>');
     expect(html).toContain('pr-better-words" type="button" aria-busy="false"');
-    expect(html).toContain('class="is-primary" type="button">Request changes</button>');
+    expect(submitButton(html)).toEqual({ label: 'Request changes', disabled: false });
   });
 
   it('turns a saved change request into a comment where the provider has no change requests', () => {
@@ -441,12 +446,12 @@ describe('PullOverview', () => {
     const props: Parameters<typeof ReviewDialog>[0] = { pr: { ...pullRequest(), origin: 'OTHER' }, detail: detail(), review,
       onClose: () => {}, onReviewSubmitted: () => {} };
     const blocked = renderToStaticMarkup(<ReviewDialog {...props} />);
-    expect(blocked).toContain('class="is-primary" type="button" disabled="">Request changes');
+    expect(submitButton(blocked)).toEqual({ label: 'Request changes', disabled: true });
     expect(blocked).toContain('Add review text to request changes when your comments are on earlier commits.');
 
     review.draft.body = 'Please address the earlier comment.';
     const ready = renderToStaticMarkup(<ReviewDialog {...props} />);
-    expect(ready).toContain('class="is-primary" type="button">Request changes');
+    expect(submitButton(ready)).toEqual({ label: 'Request changes', disabled: false });
     expect(ready).not.toContain('Add review text to request changes');
   });
 
@@ -465,7 +470,7 @@ describe('PullOverview', () => {
       onClose={() => {}} onReviewSubmitted={() => {}} />);
 
     const action = { COMMENT: 'Post review', APPROVE: 'Approve', REQUEST_CHANGES: 'Request changes' }[comment.event];
-    expect(html).toContain(`class="is-primary" type="button">${action}</button>`);
+    expect(submitButton(html)).toEqual({ label: action, disabled: false });
     expect(html).toContain('1 pending comment');
     expect(html).not.toContain('Add review text to request changes');
   });
@@ -483,10 +488,10 @@ describe('PullOverview', () => {
     expect(html).not.toContain('View pull request');
     expect(html).toContain('Saved comment');
     expect(html).toContain('class="pr-review-sheet__edit" type="button" disabled=""');
-    expect(html).toContain('class="pr-review-sheet__remove" type="button" disabled=""');
-    expect(html).toContain('class="is-primary" type="button" disabled="">Post review');
-    expect(html).not.toContain('>Confirmed not posted</button>');
-    expect(html).not.toContain('>Confirmed posted</button>');
+    expect(html).toMatch(/<button[^>]* pr-review-sheet__remove [^>]*type="button" disabled=""/);
+    expect(submitButton(html)).toEqual({ label: 'Post review', disabled: true });
+    expect(html).not.toContain('>Confirmed not posted</span>');
+    expect(html).not.toContain('>Confirmed posted</span>');
   });
 
   it.each(['UNCERTAIN', 'RESERVED'] as const)('locks review text and verdict whose send is %s', state => {
@@ -495,21 +500,21 @@ describe('PullOverview', () => {
       reviewPublication: { state, remoteReviewId: null, remoteCommentId: null, url: null, at: review.createdAt } });
     const html = renderToStaticMarkup(<ReviewDialog pr={{ ...pullRequest(), origin: 'OTHER' }} detail={detail()} review={review}
       onClose={() => {}} onReviewSubmitted={() => {}} />);
-    expect(html).toMatch(/<textarea[^>]* disabled=""[^>]*>Sent once<\/textarea>/);
+    expect(html).toMatch(/<textarea[^>]* readOnly=""[^>]*>Sent once<\/textarea>/);
     expect(html).toContain('<input type="radio" disabled="" name="review-event" checked=""/><span><strong>Approve</strong>');
     expect(html).toContain(state === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Sending…');
     expect(html).toContain(state === 'UNCERTAIN' ? 'Checking delivery on GitHub' : 'Sending your review');
-    expect(html).toContain('class="is-primary" type="button" disabled="">Approve');
-    expect(html).not.toContain('>Confirmed posted</button>');
-    expect(html).not.toContain('>Confirmed not posted</button>');
+    expect(submitButton(html)).toEqual({ label: 'Approve', disabled: true });
+    expect(html).not.toContain('>Confirmed posted</span>');
+    expect(html).not.toContain('>Confirmed not posted</span>');
 
     const gitlab = renderToStaticMarkup(<PullRequestWorkspaceProvider
       server={{ provider: 'GITLAB', webBaseUrl: 'https://git.example.com', apiBaseUrl: 'https://git.example.com/api/v4' }}>
       <ReviewDialog pr={pullRequest()} detail={detail()} review={review} onClose={() => {}} onReviewSubmitted={() => {}} />
     </PullRequestWorkspaceProvider>);
     expect(gitlab).not.toContain('Checking delivery on GitHub');
-    expect(gitlab.includes('>Confirmed posted</button>')).toBe(state === 'UNCERTAIN');
-    expect(gitlab.includes('>Confirmed not posted</button>')).toBe(state === 'UNCERTAIN');
+    expect(gitlab.includes('>Confirmed posted</span>')).toBe(state === 'UNCERTAIN');
+    expect(gitlab.includes('>Confirmed not posted</span>')).toBe(state === 'UNCERTAIN');
   });
 
   it('submits body-only findings through the durable draft and reloads its cleared prose', async () => {
@@ -577,7 +582,7 @@ describe('PullOverview', () => {
     expect(html).toContain('<strong>Comment</strong>');
     expect(html).not.toContain('<strong>Approve</strong>');
     expect(html).not.toContain('<strong>Request changes</strong>');
-    expect(html).toContain('<button class="is-primary" type="button" disabled="">Post review</button>');
+    expect(submitButton(html)).toEqual({ label: 'Post review', disabled: true });
   });
 
   it('renders chronological variants and a resolved thread under the header', () => {
@@ -1484,6 +1489,12 @@ describe('PullOverview', () => {
     }, 'bob')).toBe(false);
   });
 });
+
+/** What the button that sends the review says, and whether it can. */
+function submitButton(html: string): { label?: string; disabled?: boolean } {
+  const [, attributes, label] = /<button([^>]* is-primary [^>]*)><span class="slate-wait__label">([^<]*)</.exec(html) ?? [];
+  return { label, disabled: attributes?.includes('disabled=""') };
+}
 
 function captureReviewControls(props: Parameters<typeof ReviewDialog>[0]): { submit: () => void; close: () => void } {
   const captured: { controls?: { submit: () => void; close: () => void } } = {};
