@@ -182,13 +182,14 @@ export async function run() {
       tick('owner/service'); await settle();
       button('Add website').click();
       await until(() => document.querySelector('dialog [role=alert]') !== null, 'A name that is none says why');
-      changeInput(element('dialog input:not([type=checkbox])'), 'wiki.demo.example');
+      // As the browser names it, by which the backend knows its pages.
+      changeInput(element('dialog input:not([type=checkbox])'), 'https://Wiki.Straße.example/start');
       await until(() => document.querySelector('.setw-source__tasks') !== null, 'The tasks that have a page of it are named before it is saved');
       button('All repositories').click(); await settle();
       assert(element('dialog').textContent?.includes('Its pages then count as public'), 'Opening a website to all says what that means');
       button('Chosen').click(); await settle();
       button('Add website').click();
-      await until(() => rows().includes('wiki.demo.example: and everything under it · 1 repository'), 'The website has its row');
+      await until(() => rows().includes('wiki.xn--strae-oqa.example: and everything under it · 1 repository'), `The website has its row: ${rows()}`);
     },
     async 'lets go of repositories that are gone, and of a website'() {
       await mount(limited);

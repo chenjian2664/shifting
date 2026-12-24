@@ -21,6 +21,7 @@ import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
 import type { SourceLimitDto, SourceTaskDto, WorkspaceDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
+import { host } from '../webAddress';
 import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { workspaceName } from '../workspaces/workspaceName';
 import { AddAction, Dialog, Segmented, SettingsCard } from './primitives';
@@ -135,7 +136,9 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
 }) {
   const kind = source?.kind ?? 'WEB';
   const [website, setWebsite] = useState('');
-  const id = source?.id ?? website.trim();
+  // As the browser names it, which is not always how it is typed.
+  const typed = website.trim();
+  const id = source?.id ?? (typed === '' ? '' : host(typed.includes('://') ? typed : `https://${typed}`));
   // A website is added to keep it out of something.
   const [all, setAll] = useState(saved?.allRepositories ?? source !== null);
   const [chosen, setChosen] = useState(saved?.workspaceIds ?? []);
