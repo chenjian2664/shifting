@@ -45,7 +45,7 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         CAME_FROM,
         /** The task opened the pull request, was started on it, or has it on its branch. */
         WORKS_ON,
-        /** The task's agent opened the other thing. */
+        /** The task's agent opened the other thing, or was told at its start what that one, an earlier task, answered last. */
         READ,
         /** The user named the other thing in their own words. */
         NAMED,

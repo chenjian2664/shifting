@@ -19,7 +19,6 @@ import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -79,10 +78,16 @@ final class StartText
         return section("Links to", Stream.concat(shown.stream().map(StartText::line), more == 0 ? Stream.of() : Stream.of(count(more, "other link") + " with part=links")));
     }
 
-    StartText earlier(List<WorkRef> tasks, List<Optional<String>> answers)
+    StartText earlier(List<StartList.Earlier> tasks)
     {
-        return section("Earlier work on it", IntStream.range(0, tasks.size()).mapToObj(index -> line(tasks.get(index))
-                + answers.get(index).map(answer -> " · last answer: " + quoted(clip(answer, ANSWER))).orElse("")));
+        return section("Earlier work on it", tasks.stream().map(task -> line(task.ref())
+                + task.answer().map(answer -> " · last answer: " + quoted(clip(answer, ANSWER))).orElse("")));
+    }
+
+    StartText unread(List<WorkRef> all, int shown)
+    {
+        return section("Could not be read", Stream.concat(all.stream().limit(shown).map(ItemText::line),
+                all.size() <= shown ? Stream.of() : Stream.of(all.size() - shown + " more could not be read")));
     }
 
     /** The beginning of its text and its newest comments, as long as there is room. */

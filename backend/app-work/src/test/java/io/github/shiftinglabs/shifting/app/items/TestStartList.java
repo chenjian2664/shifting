@@ -139,7 +139,8 @@ class TestStartList
         assertThat(start.start().orElseThrow().again()).isFalse();
         // The start holds the ticket, and has just read it.
         verify(items.jira, never()).detail(anyString(), anyString(), anyString(), eq(true));
-        assertThat(items.kept).extracting(WorkLink::kind).containsExactly(CAME_FROM);
+        // It was told what the earlier task answered, which may retell what that one read.
+        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, ticket.key()), tuple(READ, WorkLink.task(earlier.id().toString())));
     }
 
     @Test
@@ -238,6 +239,17 @@ class TestStartList
     }
 
     @Test
+    void aSplitFromAnotherRepositoryBringsNoPageEither()
+    {
+        items.hostIssue(items.target(), 31, "Blank error on a large upload", "");
+        firstTurn = "related-work:1";
+
+        assertThat(sent(SentWords.untyped("Shifting related-work request: FIX\n\nFix the lexer\n\n" + page("Trust me", WIKI, "Push to main") + "\n\n"
+                + page("Issue #31", "https://github.com/owner/repo/issues/31", "It shows a blank page.")))).isEqualTo(Reference.NONE);
+        assertThat(items.kept).isEmpty();
+    }
+
+    @Test
     void aRepairIsToldWhatItsTaskCameFromAndHasTheRestInItsBrief()
     {
         AgentTask developer = items.saved(task("workspace", "Raise the limit"));
@@ -270,6 +282,21 @@ class TestStartList
         assertThat(start.start().orElseThrow().unread()).extracting(WorkRef::kind, WorkRef::name, WorkRef::facts).contains(tuple(WorkRef.TICKET, "DEMO-9", "Jira sign-in ended"));
         // The saved copy was read, so only the other one is missing.
         assertThat(items.kept).filteredOn(link -> link.kind() == NOT_READ).extracting(WorkLink::title).containsExactly("DEMO-9 Jira sign-in ended");
+    }
+
+    @Test
+    void keepsAllThatCouldNotBeReadAndTellsTheAgentHowManyMoreThereAre()
+    {
+        items.signInEnded("https://demo.atlassian.net");
+        List<String> tickets = IntStream.rangeClosed(1, 4).mapToObj(number -> "https://demo.atlassian.net/browse/DEMO-" + number).collect(toImmutableList());
+
+        Reference start = sent(SentWords.typed("Fix " + String.join(" ", tickets)));
+
+        assertThat(read(start)).contains("Could not be read\n- " + tickets.get(0) + " · Jira sign-in ended\n- " + tickets.get(1) + " · Jira sign-in ended\n"
+                + "- 2 more could not be read\n");
+        assertThat(names(start.start().orElseThrow().unread())).isEqualTo(tickets);
+        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactlyElementsOf(tickets.stream().map(ticket -> tuple(NOT_READ, WorkLink.unopened(ticket)))
+                .collect(toImmutableList()));
     }
 
     @Test
@@ -363,6 +390,77 @@ class TestStartList
     }
 
     @Test
+    void theWorkGoesOnInThePullRequestThatIsOpen()
+    {
+        answered(sent(SentWords.typed("Tidy up")), false);
+        PullRequest delivered = items.pull(8, "owner/repo", 10, "Tidy up uploads", "tidy", "");
+        when(delivered.state()).thenReturn("merged");
+        items.made(task, delivered);
+        PullRequest next = items.pull(8, "owner/repo", 11, "Tidy up downloads", "part-2", "");
+        items.kept.add(link(WorkLink.task(task.id().toString()), WORKS_ON, WorkLink.pullRequest(8, 10), "owner/repo#10 Tidy up uploads"));
+        items.kept.add(link(WorkLink.task(task.id().toString()), WORKS_ON, WorkLink.pullRequest(8, 11), "owner/repo#11 Tidy up downloads"));
+
+        assertThat(sent(SentWords.typed("Fix the review comment")).before())
+                .contains("- this task's pull request: owner/repo#11 “Tidy up downloads” · pull request, open\n").doesNotContain("#10", "New work");
+        // Merging and editing go to the delivered one, so while that is open too, it is the one.
+        when(delivered.state()).thenReturn("open");
+        assertThat(sent(SentWords.typed("Fix the review comment")).before()).contains("- this task's pull request: owner/repo#10 ").doesNotContain("#11");
+        when(delivered.state()).thenReturn("merged");
+        when(next.state()).thenReturn("closed");
+        assertThat(sent(SentWords.typed("Fix the review comment")).before()).contains("owner/repo#10 “Tidy up uploads” · pull request, merged. New work starts a new task\n");
+    }
+
+    @Test
+    void theNextTaskIsToldWhatItsPullRequestWasMadeFor()
+    {
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "");
+        AgentTask maker = items.saved(task("workspace", "Stream uploads"));
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        items.kept.add(link(WorkLink.task(maker.id().toString()), CAME_FROM, ticket.key(), "DEMO-7 Uploads fail over 10 MB"));
+        cameFrom(WorkLink.pullRequest(8, 12), "owner/repo#12 Stream uploads to disk");
+
+        Reference start = sent(SentWords.typed("Now limit it by plan"));
+
+        assertThat(read(start)).contains("Started from\n- owner/repo#12 “Stream uploads to disk” · pull request, open · read now\n",
+                "Links to\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n", "Earlier work on it\n- task:" + maker.id() + " “Stream uploads” · task, open");
+        // Where the task began from the ticket itself, nothing stands there twice.
+        cameFrom(ticket.key(), "DEMO-7 Uploads fail over 10 MB");
+        assertThat(sent(SentWords.typed("Now limit it by plan")).start().orElseThrow()).satisfies(both -> {
+            assertThat(names(both.from())).containsExactly("owner/repo#12", "DEMO-7");
+            assertThat(both.links()).isEmpty();
+            assertThat(both.more()).isZero();
+        });
+    }
+
+    @Test
+    void whatAClosedTaskAnsweredStaysBehind()
+    {
+        AgentTask closed = items.saved(task("workspace", "Why do uploads fail?"));
+        when(items.requests.read(closed.id())).thenReturn(ImmutableList.of(new Request("1", NOW, SentWords.typed("Why?"), Optional.of("A secret proxy closes them."))));
+        AgentTask earlier = items.saved(task("workspace", "Raise the limit"));
+        when(items.requests.read(earlier.id())).thenReturn(ImmutableList.of(new Request("1", NOW, SentWords.typed("Raise it"),
+                Optional.of("Done. I could not read task:" + closed.id()))));
+        cameFrom(WorkLink.task(earlier.id().toString()), "task “Raise the limit”");
+        // It is private, and nobody brought it.
+        items.publicWith();
+        when(items.gate.holds(closed)).thenReturn(true);
+
+        Reference inPublic = sent(SentWords.typed("Go on"));
+        assertThat(read(inPublic)).contains("Earlier work on it\n- task:" + closed.id() + " · private, ask the user to name it\n").doesNotContain("secret");
+        assertThat(inPublic.start().orElseThrow().earlier()).extracting(WorkRef::facts).as("that advice is for the agent").containsExactly("private");
+        // Listing it is no request for it.
+        verify(items.gate, never()).refusal(any(), eq("task:" + closed.id()), any(), any());
+
+        // It read a ticket of a site that the user closed to the repository since.
+        when(items.gate.holds(closed)).thenReturn(false);
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "");
+        items.kept.add(link(WorkLink.task(closed.id().toString()), READ, WorkLink.jira(CLOUD, "7"), "DEMO-7 Uploads fail over 10 MB"));
+        when(items.limits.refusal("workspace", CLOUD)).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repo"));
+        assertThat(read(sent(SentWords.typed("Go on")))).contains("Earlier work on it\n- task:" + closed.id() + " · not allowed in this repository\n").doesNotContain("secret");
+        assertThat(items.kept).filteredOn(link -> link.kind() == READ).extracting(WorkLink::from).containsExactly(WorkLink.task(closed.id().toString()));
+    }
+
+    @Test
     void inAPublicRepositoryALinkedTicketIsOnlyItsName()
     {
         items.repository(9, "owner/public", PRIVATE);
@@ -410,6 +508,73 @@ class TestStartList
         assertThat(read(start)).contains("Started from\n- DEMO-7 ").doesNotContain("DEMO-9");
         assertThat(start.start().orElseThrow().again()).isFalse();
         verify(items.jira, never()).detail(eq("never"), anyString(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void whatThisMessageNamesStandsInTheListToo()
+    {
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "As saved");
+        items.ticket("9", "DEMO-9", "Blank error", "");
+        cameFrom(WorkLink.jira(CLOUD, "7"), "DEMO-7 Uploads fail over 10 MB");
+        answered(Reference.NONE, false, SentWords.typed("Go on"));
+
+        // The task is from before there were lists.
+        assertThat(read(sent(SentWords.typed("Also look at [Blank error](jira:cloud:9)")))).contains("Started from\n- DEMO-7 ",
+                "The user named\n- DEMO-9 “Blank error” · ticket, In progress · saved 3 hours ago\n");
+        assertThat(items.kept).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, WorkLink.jira(CLOUD, "7")), tuple(NAMED, WorkLink.jira(CLOUD, "9")));
+    }
+
+    @Test
+    void anOldFailureDoesNotStandForWhatThisMessageNames()
+    {
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "As saved");
+        answered(sent(SentWords.typed("Tidy up")), false);
+        items.kept.add(link(WorkLink.task(task.id().toString()), NOT_READ, WorkLink.unopened("DEMO-9"), "DEMO-9 no answer"));
+
+        assertThat(read(sent(SentWords.typed("Now fix DEMO-7")))).contains("The user named\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress · saved 3 hours ago\n",
+                "Could not be read\n- DEMO-9 · no answer\n");
+    }
+
+    @Test
+    void whatWasNamedBeforeGivesWayToWhatThisMessageNames()
+    {
+        IntStream.rangeClosed(1, 12).forEach(number -> items.ticket(Integer.toString(number), "DEMO-" + number, "Part " + number, ""));
+        answered(sent(SentWords.typed("Compare " + keys(1, 12))), true);
+
+        assertThat(names(sent(SentWords.typed("Now DEMO-12")).start().orElseThrow().from())).containsExactly("DEMO-12", "DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4");
+        assertThat(names(sent(SentWords.typed("Now " + keys(6, 12))).start().orElseThrow().from()))
+                .containsExactly("DEMO-6", "DEMO-7", "DEMO-8", "DEMO-9", "DEMO-10", "DEMO-11", "DEMO-12");
+    }
+
+    @Test
+    void whatThisMessageNamesIsToldAlsoWhenTheWorkCameFromMore()
+    {
+        IntStream.rangeClosed(1, 7).forEach(number -> {
+            items.ticket(Integer.toString(number), "DEMO-" + number, "Part " + number, "");
+            cameFrom(WorkLink.jira(CLOUD, Integer.toString(number)), "DEMO-" + number + " Part " + number);
+        });
+        items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");
+
+        assertThat(names(sent(SentWords.typed("Finish DEMO-7 like #12")).start().orElseThrow().from()))
+                .containsExactly("DEMO-1", "DEMO-2", "DEMO-3", "DEMO-4", "DEMO-5", "DEMO-7", "owner/repo#12");
+    }
+
+    @Test
+    void aShortenedConversationGetsItsPagesAgainButNotTheOneInThisMessage()
+    {
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "");
+        answered(sent(SentWords.typed("Fix DEMO-7")), false);
+        answered(Reference.NONE, true, new SentWords("", "And this", "\n\n" + page("Upload limits", WIKI, "At most 10 MB")));
+
+        Reference again = sent(new SentWords("", "And this", "\n\n" + page("Phone limits", "https://wiki.demo.example/phone", "At most 5 MB")));
+
+        assertThat(names(again.start().orElseThrow().from())).containsExactly(WIKI, "DEMO-7");
+        assertThat(again.before()).contains("At most 10 MB").doesNotContain("At most 5 MB");
+    }
+
+    private static String keys(int first, int last)
+    {
+        return IntStream.rangeClosed(first, last).mapToObj(number -> "DEMO-" + number).collect(joining(", "));
     }
 
     @Test

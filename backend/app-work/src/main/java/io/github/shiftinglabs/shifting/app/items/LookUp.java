@@ -79,7 +79,7 @@ public class LookUp
     private static final String TEXT_NAMES = "Its text names";
     private static final String COMMENTS_NAME = "Its comments name";
     static final String NAMED_BY = "Pull requests that name it";
-    static final String CAME = "Came from";
+    private static final String CAME = "Came from";
     static final String WORKED = "Worked on in";
     static final String REQUESTS = "Pull requests";
     static final String OPENED = "Read";
