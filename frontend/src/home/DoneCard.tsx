@@ -176,7 +176,7 @@ export function LessonRow({ lesson, onChanged }: { lesson: LessonDraftDto; onCha
                 <Pencil size={14} aria-hidden="true" />Edit
               </Button>
               <span className="assistant-spacer" />
-              <IconButton label="Discard" title="Discard this draft; nothing is kept" disabled={sending !== null} onClick={() => send(false, null)}>
+              <IconButton label="Discard" title="Discard this draft; nothing is kept" pending={sending === 'discard'} disabled={sending === 'keep'} onClick={() => send(false, null)}>
                 <X size={14} aria-hidden="true" />
               </IconButton>
             </>

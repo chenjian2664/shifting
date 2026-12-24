@@ -14,6 +14,7 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import { Spinner } from './slate/spinner';
+import { useWaiting } from './slate/waiting';
 import './cards.css';
 
 export type CardTone = 'blue' | 'amber' | 'red' | 'green' | 'neutral' | 'orange' | 'purple';
@@ -48,20 +49,26 @@ export function Card({ compact = false, selected = false, className = '', ...pro
 
 
 /** A small action on a card; it never opens the card it sits on. */
-export function IconButton({ label, title = label, tone, pressed, disabled, onClick, children }: {
+export function IconButton({ label, title = label, tone, pressed, pending = false, off = false, disabled, onClick, children }: {
   label: string;
   title?: string;
   /** Ack turns green and danger red under the pointer; active is an on toggle, and selected the chosen one of a set. */
   tone?: 'ack' | 'danger' | 'active' | 'selected';
   pressed?: boolean;
+  /** Its action is under way: it waits in place, as Slate's Button does. */
+  pending?: boolean;
+  /** It takes no press now, but keeps the keyboard, and its tip can say why. */
+  off?: boolean;
   disabled?: boolean;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
 }): React.JSX.Element {
+  const waiting = useWaiting(pending);
   return (
-    <button type="button" className={`card-iconbtn${tone === undefined ? '' : ` is-${tone}`}`} title={title} aria-label={label}
-      aria-pressed={pressed} disabled={disabled} onClick={(event) => { event.stopPropagation(); onClick(event); }}>
-      {children}
+    <button type="button" className={`card-iconbtn${tone === undefined ? '' : ` is-${tone}`}${off ? ' is-off' : ''}`} title={title} aria-label={label} aria-pressed={pressed}
+      aria-disabled={pending || off || undefined} aria-busy={pending || undefined} disabled={disabled}
+      onClick={(event) => { event.stopPropagation(); if (!pending && !off) onClick(event); }}>
+      {waiting ? <Spinner /> : children}
     </button>
   );
 }

@@ -76,19 +76,23 @@
   cursor: pointer;
 }
 
-.card-iconbtn:hover:not(:disabled) {
-  background: var(--hover);
+.card-iconbtn:hover:not(:disabled, .is-off) {
+  background-color: var(--hover);
   color: var(--foreground);
 }
 
 .card-iconbtn.is-ack:hover:not(:disabled) {
-  background: var(--success-subtle);
+  background-color: var(--success-subtle);
   color: var(--success-text);
 }
 
 .card-iconbtn.is-danger:hover:not(:disabled) {
-  background: var(--destructive-subtle);
+  background-color: var(--destructive-subtle);
   color: var(--destructive);
+}
+
+.card-iconbtn:active:not(:disabled, [aria-disabled='true']) {
+  background-image: linear-gradient(var(--press) 0 0);
 }
 
 .card-iconbtn.is-active {
@@ -98,11 +102,11 @@
 /* The chosen one of a set, such as a list's style: filled, as a pressed toggle is. */
 .card-iconbtn.is-selected,
 .card-iconbtn.is-selected:hover:not(:disabled) {
-  background: var(--selection-fill);
+  background-color: var(--selection-fill);
   color: var(--foreground);
 }
 
-.card-iconbtn:disabled {
+.card-iconbtn:is(:disabled, .is-off) {
   opacity: 0.35;
   cursor: not-allowed;
 }

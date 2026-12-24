@@ -54,6 +54,13 @@ describe('card base', () => {
       + '<div class="item-row__meta">alice authored</div>Latest</div>2d</div>');
   });
 
+  it('lets a button wait, or take no press, without letting go of the keyboard', () => {
+    expect(renderToStaticMarkup(<IconButton label="Remove" pending onClick={() => {}}>x</IconButton>))
+      .toBe('<button type="button" class="card-iconbtn" title="Remove" aria-label="Remove" aria-disabled="true" aria-busy="true">x</button>');
+    expect(renderToStaticMarkup(<IconButton label="Move up" title="Choose All to move work" off onClick={() => {}}>x</IconButton>))
+      .toBe('<button type="button" class="card-iconbtn is-off" title="Choose All to move work" aria-label="Move up" aria-disabled="true">x</button>');
+  });
+
   it('turns a card’s ring inside, where a list would cut it off', () => {
     expect(css).toContain(':is(.card, .card-row):focus-visible { outline-offset: -2px; }');
   });
