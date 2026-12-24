@@ -2806,6 +2806,9 @@ export type CommentWordChoice = { style: 'LIKE_YOU' | 'SHORTER' | 'CLEARER'; tex
 
 export type WindowState = { fullScreen: boolean; focused: boolean };
 
+/** Where a start is: the work can show, or why it can't yet once a start failed. `busy` is this Mac having more to do than it has processors. */
+export type OpeningState = { ready: boolean; failure: string | null; busy: boolean };
+
 /** What work on this Mac needs beyond the app: Java and the backend, the editor, and Codex. */
 export type PartName = 'engine' | 'editor' | 'codex';
 /** A part's download: its bytes so far, the check that follows, and how it ended. */
@@ -2833,6 +2836,15 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
   titleBar: boolean;
   /** Work on this Mac is waiting for its engine, which downloads before Shifting starts again with it. */
   gettingReady: boolean;
+  /** The opening screen, which the window shows until the work can. */
+  opening: {
+    /** This version, on its first start after an update. */
+    updatedTo: string | null;
+    state: () => Promise<OpeningState>;
+    onChanged: (callback: () => void) => () => void;
+    tryAgain: () => Promise<void>;
+    showLog: () => Promise<void>;
+  };
   /** What work on this Mac needs beyond the app, each downloaded the first time it's needed. */
   parts: {
     list: () => Promise<PartInfo[]>;

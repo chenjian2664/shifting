@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { EventEmitter } from 'node:events';
-import type { PullRequestDto, ReminderDto } from './types';
+import type { OpeningState, PullRequestDto, ReminderDto } from './types';
 import { reminderNotice, type AppNotice } from './notices/contracts';
 import { reviewFixture } from './pulls/agent-review/fixtures/review';
 
@@ -27,12 +27,13 @@ vi.mock('./notices/host', () => ({ NoticeHost: class {
 
 const desktop = vi.hoisted(() => ({
   ready: vi.fn(async () => true),
-  reportBackendFailure: vi.fn(),
+  restartBackend: vi.fn(async () => {}),
   startNotices: vi.fn(),
   listeners: new Map<string, () => Promise<void>>(),
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   windows: [] as EventEmitter[],
   focusWindow: vi.fn(),
+  showWindow: vi.fn(),
   notifications: [] as EventEmitter[],
   constructNotification: vi.fn(),
   show: vi.fn(),
@@ -51,12 +52,13 @@ vi.mock('electron', async () => {
     app: {
       setName: vi.fn(), commandLine: { appendSwitch: vi.fn() }, requestSingleInstanceLock: () => true,
       on: (event: string, listener: () => Promise<void>) => desktop.listeners.set(event, listener),
-      getAppPath: () => process.cwd(), getPath: () => desktop.userData, getVersion: () => 'test', setAboutPanelOptions: vi.fn(),
+      getAppPath: () => process.cwd(), getPath: () => desktop.userData, getVersion: () => 'test', setAboutPanelOptions: vi.fn(), isReady: () => true,
     },
     BrowserWindow: class extends EventEmitter {
       constructor() { super(); desktop.windows.push(this); }
       webContents = Object.assign(new EventEmitter(), { send: desktop.send, setWindowOpenHandler: vi.fn(), focus: vi.fn(), isDestroyed: () => false });
       focus = desktop.focusWindow;
+      show = desktop.showWindow;
       isFocused = () => false;
       setWindowButtonVisibility = vi.fn();
       isDestroyed = () => false;
@@ -85,7 +87,7 @@ vi.mock('electron', async () => {
 vi.mock('./backendSession', () => ({ sessionToken: () => 'test-session' }));
 vi.mock('./backendProcess', () => ({
   backendBase: () => 'http://127.0.0.1:9527',
-  spawnBackend: vi.fn(), waitForBackendReady: desktop.ready, reportBackendFailure: desktop.reportBackendFailure, killBackend: vi.fn(),
+  spawnBackend: async () => {}, waitForBackendReady: desktop.ready, startFailure: () => 'It stopped.', restartBackend: desktop.restartBackend, killBackend: vi.fn(),
 }));
 
 const pr: PullRequestDto = {
@@ -104,7 +106,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   desktop.ready.mockReset().mockResolvedValue(true);
   desktop.startNotices.mockClear();
-  desktop.reportBackendFailure.mockClear();
+  desktop.restartBackend.mockClear();
+  desktop.showWindow.mockClear();
   desktop.windows.length = 0;
   desktop.focusWindow.mockClear();
   desktop.notifications.length = 0;
@@ -135,37 +138,57 @@ async function start(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
 
-it('defers activation until backend readiness and appearance load, then allows reopening', async () => {
+const opening = () => desktop.handlers.get('opening:state')?.({}) as OpeningState;
+
+it('opens the window at once and shows the work once the backend and its appearance are there', async () => {
   let ready!: (value: boolean) => void;
   desktop.ready.mockImplementationOnce(() => new Promise<boolean>(resolve => { ready = resolve; }));
   let appearance!: (value: Response) => void;
   vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>(resolve => { appearance = resolve; }));
   await import('./main');
-  await desktop.listeners.get('activate')?.();
   const startup = desktop.listeners.get('ready')?.();
+  expect(desktop.windows).toHaveLength(1);
+  // It comes up with its first frame.
+  expect(desktop.showWindow).not.toHaveBeenCalled();
+  desktop.windows[0].emit('ready-to-show');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(desktop.showWindow).toHaveBeenCalledOnce();
   await desktop.listeners.get('activate')?.();
-  await desktop.listeners.get('activate')?.();
-  expect(desktop.windows).toHaveLength(0);
+  expect(desktop.focusWindow).toHaveBeenCalledOnce();
+  expect(desktop.windows).toHaveLength(1);
+  expect(opening()).toMatchObject({ ready: false, failure: null });
 
   ready(true);
   await vi.advanceTimersByTimeAsync(0);
   expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:9527/api/settings/app', expect.anything());
-  await desktop.listeners.get('activate')?.();
-  expect(desktop.windows).toHaveLength(0);
+  expect(opening().ready).toBe(false);
   appearance(new Response(JSON.stringify({ theme: 'DARK' })));
   await startup;
-  expect(desktop.windows).toHaveLength(1);
-  await desktop.listeners.get('activate')?.();
-  expect(desktop.focusWindow).toHaveBeenCalledOnce();
-  expect(desktop.windows).toHaveLength(1);
+  expect(opening()).toMatchObject({ ready: true, failure: null });
+  expect(desktop.send).toHaveBeenCalledWith('opening:changed');
+  // The next start's window opens in this theme, and knows an update by the version.
+  expect(JSON.parse(fs.readFileSync(path.join(desktop.userData, 'last-start.json'), 'utf8'))).toEqual({ theme: 'DARK', version: 'test' });
 
   desktop.windows[0].emit('closed');
   await desktop.listeners.get('activate')?.();
-  await vi.advanceTimersByTimeAsync(0);
   expect(desktop.windows).toHaveLength(2);
 });
 
-it.each([false, true])('does not open a window after quitting during startup (backend ready: %s)', async backendReady => {
+it('leaves a window closed during the start closed, until the Dock asks for it', async () => {
+  let ready!: (value: boolean) => void;
+  desktop.ready.mockImplementationOnce(() => new Promise<boolean>(resolve => { ready = resolve; }));
+  await import('./main');
+  const startup = desktop.listeners.get('ready')?.();
+  await vi.advanceTimersByTimeAsync(0);
+  desktop.windows[0].emit('closed');
+  ready(true);
+  await startup;
+  expect(desktop.windows).toHaveLength(1);
+  await desktop.listeners.get('activate')?.();
+  expect(desktop.windows).toHaveLength(2);
+});
+
+it.each([false, true])('starts nothing after quitting during startup (backend ready: %s)', async backendReady => {
   let ready!: (value: boolean) => void;
   desktop.ready.mockImplementationOnce(() => new Promise<boolean>(resolve => { ready = resolve; }));
   await import('./main');
@@ -174,9 +197,26 @@ it.each([false, true])('does not open a window after quitting during startup (ba
   ready(backendReady);
   await startup;
   await desktop.listeners.get('activate')?.();
-  expect(desktop.windows).toHaveLength(0);
+  expect(desktop.windows).toHaveLength(1);
+  expect(opening().ready).toBe(false);
   expect(desktop.startNotices).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('says why a start failed, and starts the backend again on Try again', async () => {
+  desktop.ready.mockResolvedValueOnce(false);
+  await start();
+  expect(opening()).toMatchObject({ ready: false, failure: 'It stopped.' });
+  expect(desktop.startNotices).not.toHaveBeenCalled();
+  desktop.handlers.get('opening:try-again')?.({});
+  expect(opening()).toMatchObject({ ready: false, failure: null });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(desktop.restartBackend).toHaveBeenCalledOnce();
+  expect(opening().ready).toBe(true);
+  expect(desktop.startNotices).toHaveBeenCalledOnce();
+  // Nothing of the failed start goes on asking.
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(desktop.ready).toHaveBeenCalledTimes(2);
 });
 
 it('starts background features once after a backend becomes ready beyond the startup deadline', async () => {
@@ -185,7 +225,7 @@ it('starts background features once after a backend becomes ready beyond the sta
   const queries = vi.spyOn(IdeViews.prototype, 'startQueries').mockImplementation(() => {});
   await start();
   expect(desktop.windows).toHaveLength(1);
-  expect(desktop.reportBackendFailure).toHaveBeenCalledOnce();
+  expect(opening().failure).toBe('It stopped.');
   expect(desktop.startNotices).not.toHaveBeenCalled();
   expect(queries).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(5000);

@@ -83,6 +83,13 @@ const bridge: Bridge = {
   canWorkHere: process.platform === 'darwin',
   titleBar: process.platform !== 'darwin',
   gettingReady: process.argv.includes('--shifting-getting-ready'),
+  opening: {
+    updatedTo: process.argv.find(argument => argument.startsWith('--shifting-updated-to='))?.slice('--shifting-updated-to='.length) ?? null,
+    state: invoke('opening:state'),
+    onChanged: callback => subscribe('opening:changed', callback),
+    tryAgain: invoke('opening:try-again'),
+    showLog: invoke('opening:log'),
+  },
   parts: {
     list: invoke('parts:list'),
     fetch: invoke('parts:fetch'),

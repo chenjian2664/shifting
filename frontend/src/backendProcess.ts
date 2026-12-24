@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { app, dialog } from 'electron';
-import { ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { ChildProcess, execFile, spawn } from 'node:child_process';
+import { appendFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -24,11 +25,15 @@ import { needsPart, partHome } from './parts';
 declare const __SHIFTING_JIRA_AUTH_URL__: string;
 
 const PORT_MESSAGE = 'SHIFTING_BACKEND_PORT=';
+/** Where the backend logs, as its application.properties names it. */
+export const BACKEND_LOG = path.join(homedir(), 'Library', 'Logs', 'Shifting', 'backend.log');
 
 let child: ChildProcess | null = null;
 let failure: string | null = null;
 let readinessFailure: string | null = null;
 let reported = false;
+// Until it first answers, the window's opening screen says why it can't.
+let answered = false;
 let stderrTail = '';
 let stopping = false;
 // A window onto a Cloud host calls the host's backend through the Mac app's forwarder, and a client through its own once that
@@ -73,23 +78,21 @@ const PATH_MARKER = '__SHIFTING_PATH__';
  * while the codex, claude, npm, node and gh CLIs the backend runs live on the
  * shell PATH. `-i` matters: zsh only reads .zshrc when interactive, and that is
  * where nvm and similar version managers install themselves. The marker
- * separates the answer from whatever the rc files print on startup.
+ * separates the answer from whatever the rc files print on startup. The window
+ * draws meanwhile, so this never holds the main process.
  */
-export function loginShellPath(): string | null {
+export function loginShellPath(): Promise<string | null> {
   const shell = process.env.SHELL;
-  if (!shell) return null;
-  try {
-    const out = execFileSync(shell, ['-ilc', `printf '%s%s' ${PATH_MARKER} "$PATH"`], {
-      encoding: 'utf8',
-      timeout: 5_000,
-      stdio: ['ignore', 'pipe', 'ignore'],
+  if (!shell) return Promise.resolve(null);
+  return new Promise(resolve => {
+    // An interactive shell ignores SIGTERM.
+    const probe = execFile(shell, ['-ilc', `printf '%s%s' ${PATH_MARKER} "$PATH"`], { encoding: 'utf8', timeout: 5_000, killSignal: 'SIGKILL' }, (error, out) => {
+      const marker = error ? -1 : out.lastIndexOf(PATH_MARKER);
+      resolve(marker < 0 ? null : out.slice(marker + PATH_MARKER.length).trim() || null);
     });
-    const marker = out.lastIndexOf(PATH_MARKER);
-    if (marker < 0) return null;
-    return out.slice(marker + PATH_MARKER.length).trim() || null;
-  } catch {
-    return null;
-  }
+    // A question an rc file asks finds no one to answer it.
+    probe.stdin?.end();
+  });
 }
 
 /** The login shell's PATH, then the inherited one, then the fallback dirs, deduped in order. */
@@ -102,14 +105,15 @@ export function mergedPath(shellPath: string | null, currentPath: string | undef
  * Spawn the packaged Spring Boot JAR as a child process, with the Java runtime beside it in the engine: a part of its own, or in a
  * full build's Resources. In dev mode, we skip this — run Spring Boot manually from IntelliJ or via dev.sh.
  */
-export function spawnBackend(): void {
+export async function spawnBackend(): Promise<void> {
   // A first start has none until its person chooses work on this Mac, which then waits for its engine to download.
   if (!app.isPackaged || isClient || firstStart || needsPart('engine')) return;
   if (child) return;
 
   // The backend inherits this PATH, and so does every CLI it spawns. Dev runs
   // start from a shell that already has it, so only the packaged app probes.
-  process.env.PATH = mergedPath(loginShellPath(), process.env.PATH);
+  process.env.PATH = mergedPath(await loginShellPath(), process.env.PATH);
+  if (child || stopping) return;
 
   const engine = partHome('engine');
   const jar = path.join(engine, 'shifting-backend.jar');
@@ -204,10 +208,29 @@ export function spawnBackend(): void {
     backendUrl = null;
     if (!stopping) {
       failure ??= `The Shifting backend exited with ${signal ? `signal ${signal}` : `code ${code}`}.\n\n${stderrTail.trim()}`;
-      reportBackendFailure();
+      if (answered) reportBackendFailure();
+      // Its own log starts only once Spring is up, so what came before that is added for Show the log.
+      else appendFile(BACKEND_LOG, `${new Date().toISOString()} ${failure}\n`).catch(() => { /* the opening screen still says why */ });
     }
     child = null;
   });
+}
+
+/** Why the backend didn't start, in the opening screen's words; the log has the rest. */
+export function startFailure(): string {
+  if (stderrTail.includes('Another Shifting backend')) return 'Another copy of Shifting is still open and uses the same data. Quit it, then try again.';
+  if (failure?.startsWith('Could not start')) return 'The Java it brings along can’t run. Install Shifting again, then open it.';
+  return failure ? 'What runs your work stopped while it was starting. The log says why.' : 'What runs your work has not answered yet. The log says how far it got.';
+}
+
+/** Starts the backend again after a start that failed, or one that never answered. */
+export async function restartBackend(): Promise<void> {
+  await stopBackend();
+  stopping = false;
+  failure = null;
+  readinessFailure = null;
+  stderrTail = '';
+  await spawnBackend();
 }
 
 /** Show the recorded failure once, if there is one. */
@@ -219,10 +242,13 @@ export function reportBackendFailure(): void {
 }
 
 export function killBackend(): void {
+  // Told to end while it starts, Java finishes its whole start first and keeps the data folder from the next one. Nothing runs before the
+  // port is announced that needs an orderly end.
+  const signal = backendUrl === null ? 'SIGKILL' : 'SIGTERM';
   stopping = true;
   backendUrl = null;
   if (child && !child.killed) {
-    child.kill('SIGTERM');
+    child.kill(signal);
   }
 }
 
@@ -259,13 +285,14 @@ export async function waitForBackendReady(timeoutMs = 30_000): Promise<boolean> 
         if (res.ok && await res.text() === 'Shifting-backend ok' && !failure && backendUrl === address) {
           readinessFailure = null;
           reported = false;
+          answered = true;
           return true;
         }
       } catch {
         // not up yet
       }
     }
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise((r) => setTimeout(r, 100));
   }
   readinessFailure = `The Shifting backend ${backendUrl ? `did not answer on ${backendUrl}` : 'did not report its port'}`
     + ` within ${Math.round(timeoutMs / 1000)}s.`

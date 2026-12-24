@@ -16,10 +16,11 @@ import { PassThrough } from 'node:stream';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // An install whose work runs on this Mac: its data folder holds what a start left, which the mocked check finds.
-const mocks = vi.hoisted(() => ({ app: { isPackaged: true, getPath: () => '/test/userData' }, showErrorBox: vi.fn(), spawn: vi.fn(), execFileSync: vi.fn(),
+const mocks = vi.hoisted(() => ({ app: { isPackaged: true, getPath: () => '/test/userData' }, showErrorBox: vi.fn(), spawn: vi.fn(), execFile: vi.fn(), appendFile: vi.fn(async () => {}),
   existsSync: vi.fn(), needsPart: vi.fn() }));
 vi.mock('electron', () => ({ app: mocks.app, dialog: { showErrorBox: mocks.showErrorBox } }));
-vi.mock('node:child_process', () => ({ spawn: mocks.spawn, execFileSync: mocks.execFileSync }));
+vi.mock('node:child_process', () => ({ spawn: mocks.spawn, execFile: mocks.execFile }));
+vi.mock('node:fs/promises', () => ({ appendFile: mocks.appendFile }));
 vi.mock('node:fs', () => ({ existsSync: mocks.existsSync, default: { existsSync: mocks.existsSync } }));
 // A full build's Resources carry the engine, the editor and Codex.
 vi.mock('./parts', () => ({ needsPart: mocks.needsPart, partHome: () => '/test/resources' }));
@@ -33,6 +34,13 @@ afterAll(() => {
 
 let child: EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
 let fetchMock: ReturnType<typeof vi.fn>;
+/** What the login shell prints, or how it fails. */
+function shellSays(answer: string | Error): void {
+  mocks.execFile.mockImplementation((_shell: string, _args: string[], _options: object, done: (error: Error | null, out: string) => void) => {
+    queueMicrotask(() => { if (typeof answer === 'string') done(null, answer); else done(answer, ''); });
+    return { stdin: { end: vi.fn() } };
+  });
+}
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
@@ -48,6 +56,7 @@ beforeEach(() => {
     stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(),
   });
   mocks.spawn.mockReturnValue(child);
+  shellSays(new Error('no login shell here'));
   fetchMock = vi.fn().mockImplementation(async () => new Response('Shifting-backend ok'));
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -64,7 +73,7 @@ describe('backend port discovery', () => {
     vi.stubEnv('JAVA_HOME', '/missing/jdk');
     vi.stubEnv('PATH', '/no-system-java');
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     expect(mocks.needsPart).toHaveBeenCalledWith('engine');
     expect(mocks.spawn).toHaveBeenCalledWith('/test/resources/jre/bin/java',
       expect.arrayContaining([`-Dshifting.launcher-pid=${process.pid}`, '-jar', '/test/resources/shifting-backend.jar']), expect.any(Object));
@@ -72,7 +81,7 @@ describe('backend port discovery', () => {
 
   it('starts to clean memory only above what stays in use, as the dev launcher does', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     const settings = (args: string[]) => args.filter(arg => arg.startsWith('-X')).sort();
     const packaged = settings(mocks.spawn.mock.calls[0]?.[1] as string[]);
     const percent = (name: string) => Number(packaged.find(arg => arg.startsWith(`-XX:${name}=`))?.split('=')[1]);
@@ -86,17 +95,17 @@ describe('backend port discovery', () => {
   it('runs the Codex the release carries, whatever codex is on the PATH', async () => {
     vi.stubEnv('PATH', '/opt/homebrew/bin:/usr/bin');
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     expect(mocks.spawn.mock.calls[0]?.[2].env.SHIFTING_CODEX_EXECUTABLE).toBe('/test/resources/codex/bin/codex');
   });
 
   it('gives the backend the login shell PATH that a Finder launch lacks', async () => {
     vi.stubEnv('SHELL', '/bin/zsh');
     vi.stubEnv('PATH', '/usr/bin:/bin');
-    mocks.execFileSync.mockReturnValue('rc noise\n__SHIFTING_PATH__/Users/me/.nvm/bin:/usr/bin');
+    shellSays('rc noise\n__SHIFTING_PATH__/Users/me/.nvm/bin:/usr/bin');
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
-    expect(mocks.execFileSync).toHaveBeenCalledWith('/bin/zsh', ['-ilc', expect.stringContaining('$PATH')], expect.objectContaining({ timeout: 5_000 }));
+    await backend.spawnBackend();
+    expect(mocks.execFile).toHaveBeenCalledWith('/bin/zsh', ['-ilc', expect.stringContaining('$PATH')], expect.objectContaining({ timeout: 5_000, killSignal: 'SIGKILL' }), expect.any(Function));
     const path = String(mocks.spawn.mock.calls[0][2].env.PATH).split(':');
     expect(path.slice(0, 3)).toEqual(['/Users/me/.nvm/bin', '/usr/bin', '/bin']);
     expect(path).toContain('/opt/homebrew/bin');
@@ -104,23 +113,23 @@ describe('backend port discovery', () => {
 
   it('still adds the usual tool folders when the login shell probe fails', async () => {
     vi.stubEnv('PATH', '/usr/bin:/bin');
-    mocks.execFileSync.mockImplementation(() => { throw new Error('timed out'); });
+    shellSays(new Error('timed out'));
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     expect(String(mocks.spawn.mock.calls[0][2].env.PATH).split(':')).toEqual(expect.arrayContaining(['/usr/bin', '/opt/homebrew/bin', '/usr/local/bin']));
   });
 
   it('waits for work on this Mac to get its engine, which main downloads first, rather than failing', async () => {
     mocks.needsPart.mockImplementation((name: string) => name === 'engine');
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     expect(mocks.spawn).not.toHaveBeenCalled();
     expect(() => backend.backendBase()).toThrow('has not reported its port yet');
   });
 
   it('reports an unusable bundled executable without falling back to system Java', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     child.emit('error', new Error('permission denied'));
     expect(await backend.waitForBackendReady()).toBe(false);
     backend.reportBackendFailure();
@@ -130,7 +139,7 @@ describe('backend port discovery', () => {
 
   it.each([9527, 41234])('waits for the child to report port %s before connecting', async port => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     const ready = backend.waitForBackendReady();
     await vi.advanceTimersByTimeAsync(300);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -153,13 +162,13 @@ describe('backend port discovery', () => {
     vi.stubGlobal('__SHIFTING_JIRA_AUTH_URL__', 'https://auth.example.test');
     vi.stubEnv('SHIFTING_JIRA_AUTH_URL', runtime ?? '');
     if (runtime === undefined) delete process.env.SHIFTING_JIRA_AUTH_URL;
-    const backend = await import('./backendProcess'); backend.spawnBackend();
+    const backend = await import('./backendProcess'); await backend.spawnBackend();
     expect(mocks.spawn.mock.calls[0]?.[2].env.SHIFTING_JIRA_AUTH_URL).toBe(expected);
   });
   it('leaves Jira unavailable when neither build nor runtime provides a service', async () => {
     vi.stubEnv('SHIFTING_JIRA_AUTH_URL', '');
     delete process.env.SHIFTING_JIRA_AUTH_URL;
-    const backend = await import('./backendProcess'); backend.spawnBackend();
+    const backend = await import('./backendProcess'); await backend.spawnBackend();
     expect(mocks.spawn.mock.calls[0]?.[2].env.SHIFTING_JIRA_AUTH_URL).toBe('');
   });
 
@@ -167,7 +176,7 @@ describe('backend port discovery', () => {
     mocks.app.isPackaged = false;
     vi.stubEnv('SHIFTING_BACKEND_PORT', '42345');
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     expect(mocks.spawn).not.toHaveBeenCalled();
     expect(await backend.waitForBackendReady()).toBe(true);
     expect(backend.backendBase()).toBe('http://127.0.0.1:42345');
@@ -176,13 +185,13 @@ describe('backend port discovery', () => {
   it('ignores a development port in the packaged app', async () => {
     vi.stubEnv('SHIFTING_BACKEND_PORT', '42345');
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     expect(() => backend.backendBase()).toThrow('has not reported its port');
   });
 
   it.each(['0', '65536', '9527/path'])('rejects invalid announced port %s', async port => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     child.stdout.write(`SHIFTING_BACKEND_PORT=${port}\n`);
     expect(await backend.waitForBackendReady()).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -191,7 +200,7 @@ describe('backend port discovery', () => {
 
   it('rejects a successful HTTP response from a different application', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     child.stdout.write('SHIFTING_BACKEND_PORT=9527\n');
     fetchMock.mockImplementation(async () => new Response('another application'));
     const ready = backend.waitForBackendReady(300);
@@ -201,7 +210,7 @@ describe('backend port discovery', () => {
 
   it('times out without contacting any port if the child never announces one', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     const ready = backend.waitForBackendReady(300);
     await vi.advanceTimersByTimeAsync(300);
     expect(await ready).toBe(false);
@@ -214,8 +223,9 @@ describe('backend port discovery', () => {
 
   it('forgets the address when its child exits and reports the failure once', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     child.stdout.write('SHIFTING_BACKEND_PORT=41234\n');
+    expect(await backend.waitForBackendReady()).toBe(true);
     child.emit('exit', 1, null);
     expect(await backend.waitForBackendReady()).toBe(false);
     expect(() => backend.backendBase()).toThrow('exited with code 1');
@@ -223,9 +233,49 @@ describe('backend port discovery', () => {
     expect(mocks.showErrorBox).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves a start that fails to the opening screen, with the reason in the log', async () => {
+    const backend = await import('./backendProcess');
+    await backend.spawnBackend();
+    child.stderr.write('Another Shifting backend (pid 12) is already using /data.\nQuit it before starting Shifting again.\n');
+    child.emit('exit', 1, null);
+    expect(await backend.waitForBackendReady()).toBe(false);
+    expect(backend.startFailure()).toBe('Another copy of Shifting is still open and uses the same data. Quit it, then try again.');
+    expect(mocks.showErrorBox).not.toHaveBeenCalled();
+    expect(mocks.appendFile).toHaveBeenCalledWith(expect.stringMatching(/Library\/Logs\/Shifting\/backend\.log$/), expect.stringContaining('already using /data'));
+  });
+
+  it('starts again after a start that failed, forgetting why it did', async () => {
+    const backend = await import('./backendProcess');
+    await backend.spawnBackend();
+    child.emit('exit', 1, null);
+    expect(await backend.waitForBackendReady()).toBe(false);
+    await backend.restartBackend();
+    expect(mocks.spawn).toHaveBeenCalledTimes(2);
+    child.stdout.write('SHIFTING_BACKEND_PORT=41234\n');
+    expect(await backend.waitForBackendReady()).toBe(true);
+  });
+
+  it('ends a backend that is still starting at once, so the next start finds its data free', async () => {
+    const backend = await import('./backendProcess');
+    await backend.spawnBackend();
+    backend.killBackend();
+    expect(child.kill).toHaveBeenCalledWith('SIGKILL');
+  });
+
+  it('starts nothing once the app quits while the login shell is still answering', async () => {
+    vi.stubEnv('SHELL', '/bin/zsh');
+    const backend = await import('./backendProcess');
+    const starting = backend.spawnBackend();
+    backend.killBackend();
+    await starting;
+    expect(mocks.spawn).not.toHaveBeenCalled();
+  });
+
   it('does not report an intentional shutdown as a failure', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
+    child.stdout.write('SHIFTING_BACKEND_PORT=41234\n');
+    expect(await backend.waitForBackendReady()).toBe(true);
     backend.killBackend();
     child.emit('exit', null, 'SIGTERM');
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
@@ -234,7 +284,9 @@ describe('backend port discovery', () => {
 
   it('waits for backend exit rather than treating a shutdown signal as completion', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
+    child.stdout.write('SHIFTING_BACKEND_PORT=41234\n');
+    expect(await backend.waitForBackendReady()).toBe(true);
     let stopped = false;
     const stopping = backend.stopBackend().then(() => { stopped = true; });
     await vi.advanceTimersByTimeAsync(1000);
@@ -249,7 +301,7 @@ describe('backend port discovery', () => {
 
   it('refuses to claim shutdown on timeout, then can wait for the same backend on retry', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     const timeout = expect(backend.stopBackend()).rejects.toThrow('has not finished shutting down');
     await vi.advanceTimersByTimeAsync(60_000); await timeout;
     const retry = backend.stopBackend();
@@ -259,7 +311,7 @@ describe('backend port discovery', () => {
 
   it('retains the backend after a signal failure so a retry cannot mistake it for an exited process', async () => {
     const backend = await import('./backendProcess');
-    backend.spawnBackend();
+    await backend.spawnBackend();
     child.kill.mockImplementationOnce(() => { child.emit('error', new Error('Signal failed')); return false; });
     await expect(backend.stopBackend()).rejects.toThrow('Signal failed');
     let stopped = false;

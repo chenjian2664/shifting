@@ -4,8 +4,36 @@
     <meta charset="UTF-8"/>
     <meta name="color-scheme" content="light dark"/>
     <title>Shifting</title>
+    <link rel="stylesheet" href="/src/css/opening.css"/>
 </head>
 <body>
+<!-- The opening screen: the window's first frame, drawn before any script runs. Opening.tsx says more in it and takes it away. The mark is assets/logo.svg. -->
+<div id="opening">
+    <div class="opening__lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="opening__mark">
+        <svg viewBox="0 0 100 100" width="72" height="72" role="img" aria-label="Shifting is opening">
+            <defs>
+                <linearGradient id="opening-tile" x1="15.8%" y1="-9.2%" x2="84.2%" y2="109.2%">
+                    <stop offset="0%" stop-color="#7C3AED"/>
+                    <stop offset="52%" stop-color="#9A2EBE"/>
+                    <stop offset="100%" stop-color="#B92C90"/>
+                </linearGradient>
+            </defs>
+            <rect width="100" height="100" rx="12.121" fill="url(#opening-tile)"/>
+            <g fill="none" stroke="#FFFFFF" stroke-width="3.788" stroke-linecap="round">
+                <circle class="opening__ring" cx="50" cy="50" r="31.818" stroke-width="3.03" stroke-linecap="butt" transform="rotate(-90 50 50)"/>
+                <line class="opening__stroke" x1="37.121" y1="37.879" x2="43.182" y2="62.121"/>
+                <line class="opening__stroke" x1="46.97" y1="37.879" x2="53.03" y2="62.121" stroke="#FACC15"/>
+                <line class="opening__stroke" x1="56.818" y1="37.879" x2="62.879" y2="62.121"/>
+            </g>
+        </svg>
+        <div class="opening__light" aria-hidden="true">
+            <svg viewBox="0 0 100 100" width="72" height="72">
+                <circle cx="50" cy="50" r="31.818" fill="none" stroke="#FFFFFF" stroke-width="3.03" stroke-linecap="round" stroke-dasharray="44 155.92"/>
+            </svg>
+        </div>
+    </div>
+</div>
 <div id="root"></div>
 <script type="module" src="/src/renderer.tsx"></script>
 </body>

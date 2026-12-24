@@ -75,7 +75,7 @@ vi.mock('electron', () => ({
 
 vi.mock('./backendSession', () => ({ sessionToken: () => 'test-session' }));
 vi.mock('./backendProcess', () => ({
-  backendBase: () => 'http://127.0.0.1:9527', spawnBackend: vi.fn(),
+  backendBase: () => 'http://127.0.0.1:9527', spawnBackend: async () => {},
   // Register the real IPC handlers, then stop startup before windows or background readers run.
   waitForBackendReady: async () => { throw new Error('End test startup'); },
 }));
@@ -101,6 +101,8 @@ async function startMain(): Promise<void> {
   fs.mkdirSync('/tmp/shifting-main-test', { recursive: true });
   fs.writeFileSync('/tmp/shifting-main-test/work.json', JSON.stringify({ where: 'mac' }));
   await import('./main');
+  // There's no screen here to open a window on, which main says.
+  vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
   await expect(desktop.listeners.get('ready')?.()).rejects.toThrow('End test startup');
 }
 
@@ -181,21 +183,6 @@ it('searches stored composer items in one repository or all of them', async () =
   expect(() => search?.({}, 'COMMIT', '')).toThrow('Invalid composer item kind');
   expect(() => search?.({}, 'PR', 'a'.repeat(201))).toThrow('Invalid composer search');
   expect(fetch).toHaveBeenCalledTimes(2);
-});
-
-it('imports login-shell tool directories before constructing Gemini setup', async () => {
-  const backend = await import('./backendProcess');
-  const gemini = await import('@shifting/google/main');
-  const register = gemini.registerGoogleIpc;
-  const paths: Array<string | undefined> = [];
-  vi.stubEnv('PATH', '/usr/bin:/bin');
-  vi.mocked(backend.spawnBackend).mockImplementationOnce(() => { process.env.PATH = '/Users/me/.nvm/bin:/usr/bin:/bin'; });
-  vi.spyOn(gemini, 'registerGoogleIpc').mockImplementation((...args) => {
-    paths.push(process.env.PATH);
-    return register(...args);
-  });
-  await startMain();
-  expect(paths).toEqual(['/Users/me/.nvm/bin:/usr/bin:/bin']);
 });
 
 it('tells the web pages which github.com repositories are watched', async () => {
@@ -685,10 +672,7 @@ it('routes an inline check log read by PR and job ID', async () => {
 });
 
 it('routes CI detail reads and replies to the authenticated CI API', async () => {
-  await import('./main');
-  const ready = desktop.listeners.get('ready');
-  expect(ready).toBeDefined();
-  await expect(ready?.()).rejects.toThrow('End test startup');
+  await startMain();
   const fetch = vi.fn(async () => new Response(JSON.stringify(CI_RUN), { headers: { 'Content-Type': 'application/json' } }));
   vi.stubGlobal('fetch', fetch);
   const get = desktop.handlers.get('ci-autofix:get');

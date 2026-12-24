@@ -137,6 +137,7 @@ import { readPicked, savedName, type PickedFile } from './agents/imageFiles';
 import { fenced, uploadLine } from './agents/pageBlocks';
 import type {
   AppPreferencesDto,
+  AppThemeDto,
   AutomationLevel,
   AgentApprovalDecision,
   LidClosedStatus,
@@ -153,6 +154,7 @@ import type {
   HostingServerDto,
   IssueAttentionRead,
   LinkedWorkChoice,
+  OpeningState,
   QueueAgentInputRequest,
   PrAttentionRead,
   PullRequestDto,
@@ -173,13 +175,16 @@ import type {
 } from './types';
 import {
   backendBase,
+  BACKEND_LOG,
   killBackend,
-  reportBackendFailure,
+  restartBackend,
   setBackendUrl,
   spawnBackend,
+  startFailure,
   stopBackend,
   waitForBackendReady,
 } from './backendProcess';
+import { keepLastStart, lastStart } from './lastStart';
 import { ClientLink, linkKey } from './clientLink';
 import { sessionToken } from './backendSession';
 import { refuseLaunchOptions } from './launchOptions';
@@ -209,7 +214,11 @@ let prNotificationState: PrNotificationState | null = null;
 let prNotificationTimer: ReturnType<typeof setInterval> | undefined;
 let backendRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
 let backendServicesStarted = false;
+// The window is there from the start; what needs the app's pages in it waits until the work is.
 let startupComplete = false;
+let opening: Pick<OpeningState, 'ready' | 'failure'> = { ready: false, failure: null };
+/** This version, on its first start after an update. */
+let updatedTo: string | null = null;
 // Work on this Mac waiting for its engine, which downloads before Shifting starts again with it.
 let gettingReady = false;
 let quitting = false;
@@ -521,6 +530,7 @@ app.on('open-url', (event, url) => {
 
 // ponytail: a pull request link that launches Shifting can reach the page before it listens; then nothing opens.
 async function openPendingLinks(): Promise<void> {
+  if (!startupComplete || pendingLinks.length === 0) return;
   await ensureWindow();
   if (!mainWindow || mainWindow.isDestroyed() || pendingLinks.length === 0) return;
   for (const url of pendingLinks.splice(0)) {
@@ -646,8 +656,14 @@ function windowBackground(): string {
   return nativeTheme.shouldUseDarkColors ? '#09090b' : '#ffffff';
 }
 
+function setTheme(theme: AppThemeDto | undefined): void {
+  nativeTheme.themeSource = theme === 'DARK' ? 'dark' : theme === 'LIGHT' ? 'light' : 'system';
+}
+
 function applyAppearance(preferences: AppPreferencesDto): AppPreferencesDto {
-  nativeTheme.themeSource = preferences.theme === 'DARK' ? 'dark' : preferences.theme === 'LIGHT' ? 'light' : 'system';
+  setTheme(preferences.theme);
+  // The next start's window opens in it, before the backend can say.
+  keepLastStart({ theme: preferences.theme });
   return preferences;
 }
 
@@ -681,9 +697,13 @@ async function openAssistantAnywhere(): Promise<void> {
   mainWindow?.webContents.send('assistant:toggle', !front);
 }
 
+/** The window, for what shows something in it: nothing yet while the work starts. */
 function ensureWindow(): Promise<void> {
-  // Startup owns the first window; macOS activation can arrive while the backend is still starting.
-  if (!startupComplete || quitting) return Promise.resolve();
+  return startupComplete ? openWindow() : Promise.resolve();
+}
+
+function openWindow(): Promise<void> {
+  if (quitting) return Promise.resolve();
   if (mainWindow && !mainWindow.isDestroyed()) return Promise.resolve();
   pendingWindow ??= createWindow().finally(() => { pendingWindow = null; });
   return pendingWindow;
@@ -691,7 +711,9 @@ function ensureWindow(): Promise<void> {
 
 async function createWindow(): Promise<void> {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-  mainWindow = new BrowserWindow({
+  const window = mainWindow = new BrowserWindow({
+    // It comes up with its first frame, not blank before it.
+    show: false,
     width: Math.min(1600, width),
     height: Math.min(1000, height),
     minWidth: 1000,
@@ -707,10 +729,16 @@ async function createWindow(): Promise<void> {
       // A window onto a Cloud host tells its pages whose window it is; a client, that it joins your account itself.
       additionalArguments: clientHost !== null ? ['--shifting-client', `--shifting-client-host=${encodeURIComponent(JSON.stringify(clientHost))}`]
         : [...workRuns === 'host' ? ['--shifting-client', '--shifting-client-link'] : [], firstStart ? '--shifting-first-start' : `--shifting-work-runs=${workRuns}`,
-          ...gettingReady ? ['--shifting-getting-ready'] : []],
+          ...gettingReady ? ['--shifting-getting-ready'] : [], ...updatedTo === null ? [] : [`--shifting-updated-to=${updatedTo}`]],
     },
     ...(clientHost === null ? {} : { title: clientHost.name }),
   });
+  let shown = false;
+  const show = () => {
+    if (!shown && !window.isDestroyed()) window.show();
+    shown = true;
+  };
+  window.once('ready-to-show', show);
   // Its name, not the page's, names a Cloud host's window in the Window menu and Mission Control.
   if (clientHost !== null) mainWindow.on('page-title-updated', event => event.preventDefault());
   if (process.platform === 'darwin') mainWindow.setWindowButtonVisibility(false);
@@ -775,7 +803,10 @@ async function createWindow(): Promise<void> {
       path.join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`),
     );
   }
-  appNotices.attach(mainWindow);
+  if (window.isDestroyed()) return;
+  // A page that drew nothing still gets its window.
+  show();
+  appNotices.attach(window);
 }
 
 /** The session secret never leaves main; the renderer only ever sees parsed results. */
@@ -1027,6 +1058,9 @@ function registerIpc(): void {
   registerCompanionIpc(ipcMain, () => mainWindow, companion);
   registerStarredPagesIpc(ipcMain, () => mainWindow, new StarredPages(() => path.join(app.getPath('userData'), 'starred-pages.json')));
   ipcMain.handle('window:state', () => windowState());
+  ipcMain.handle('opening:state', (): OpeningState => ({ ...opening, busy: os.loadavg()[0] > os.cpus().length }));
+  ipcMain.handle('opening:try-again', () => { void tryAgain(); });
+  ipcMain.handle('opening:log', () => shell.openPath(BACKEND_LOG));
   ipcMain.handle('window:control', (_event, action: string) => {
     if (!mainWindow) return;
     if (action === 'close') mainWindow.close();
@@ -3093,19 +3127,52 @@ function startBackendServices(): void {
   prNotificationTimer = setInterval(() => { void pollPrNotifications(); }, 5_000);
 }
 
-async function recoverBackend(): Promise<void> {
-  if (quitting) return;
-  try {
-    if (await waitForBackendReady(1000)) {
-      if (quitting) return;
-      await backendJson<AppPreferencesDto>(`${backendBase()}/api/settings/app`)
-        .then(applyAppearance).catch(error => console.warn('Unable to load appearance; following system', error));
-      startBackendServices();
-      return;
-    }
+function showOpening(next: typeof opening): void {
+  opening = next;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('opening:changed');
+}
+
+/** The app's pages can show: links from other apps open in them from now on. */
+function startupDone(): void {
+  startupComplete = true;
+  showOpening({ ready: true, failure: null });
+  void openPendingLinks();
+}
+
+/** A backend that is only slow answers within this; one still silent then is said to have failed, and asked on. */
+const START_LIMIT = 60_000;
+let startAttempt = 0;
+/**
+ * Waits for the backend, then shows the work and starts what reads it. The window shows the opening meanwhile, and why the work isn't there
+ * once waiting fails; a client's screens show from the start and say where it stands themselves.
+ */
+async function showWork(limit = START_LIMIT): Promise<void> {
+  clearTimeout(backendRecoveryTimer);
+  const attempt = ++startAttempt;
+  const ready = await waitForBackendReady(limit);
+  if (quitting || attempt !== startAttempt) return;
+  if (!ready) {
+    if (!startupComplete) showOpening({ ready: false, failure: startFailure() });
+    backendRecoveryTimer = setTimeout(() => { void showWork(1000); }, 5_000);
+    return;
   }
-  catch (error) { console.warn('Unable to check backend readiness', error); }
-  if (!quitting) backendRecoveryTimer = setTimeout(() => { void recoverBackend(); }, 5_000);
+  await backendJson<AppPreferencesDto>(`${backendBase()}/api/settings/app`)
+    .then(applyAppearance).catch(error => console.warn('Unable to load appearance; following system', error));
+  if (quitting || attempt !== startAttempt) return;
+  keepLastStart({ version: app.getVersion() });
+  if (!startupComplete) startupDone();
+  startBackendServices();
+}
+
+/** Try again on the opening screen. */
+async function tryAgain(): Promise<void> {
+  if (startupComplete || opening.failure === null) return;
+  clearTimeout(backendRecoveryTimer);
+  startAttempt++;
+  showOpening({ ready: false, failure: null });
+  try { await restartBackend(); }
+  catch (error) { console.warn('Unable to start the backend again', error); }
+  await showWork();
 }
 
 app.on('ready', async () => {
@@ -3116,32 +3183,31 @@ app.on('ready', async () => {
   nativeTheme.on('updated', () => {
     for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(windowBackground());
   });
+  const last = lastStart();
+  setTheme(last.theme);
+  if (last.version !== undefined && last.version !== app.getVersion()) updatedTo = app.getVersion();
   // An update's parts go in place before the backend runs one; work on this Mac without its engine gets that first.
   settleParts();
   gettingReady = workRuns === 'mac' && needsPart('engine');
-  // Packaged startup restores the login-shell PATH before IPC services discover tools such as Gemini.
-  spawnBackend();
   registerIpc();
-  // A client has a backend once it's in its account and its Cloud host answers, its first screen saying where it stands meanwhile;
-  // a first start has none until its person chooses where work runs, which starts the app again, as getting the engine does.
-  if (workRuns === 'host') await startClientLink(clientLinkHelper);
-  const local = !isClient && !firstStart && !gettingReady;
-  const backendReady = local && await waitForBackendReady();
-  if (quitting) return;
-  if (!backendReady && local) reportBackendFailure();
-  else if (backendReady) {
-    await backendJson<AppPreferencesDto>(`${backendBase()}/api/settings/app`)
-      .then(applyAppearance).catch(error => console.warn('Unable to load appearance; following system', error));
+  // The window shows the opening while the backend starts, which takes seconds.
+  void openWindow().catch(error => console.warn('Unable to open the window', error));
+  if (!isClient && !firstStart && !gettingReady) {
+    void spawnBackend().catch(error => console.warn('Unable to start the backend', error));
+    await showWork();
+  }
+  else {
+    // A client has a backend once it's in its account and its Cloud host answers, its first screen saying where it stands meanwhile;
+    // a first start has none until its person chooses where work runs, which starts the app again, as getting the engine does.
+    if (workRuns === 'host') await startClientLink(clientLinkHelper);
+    if (quitting) return;
+    startupDone();
+    if (gettingReady) getEngine();
+    else if (!firstStart) backendRecoveryTimer = setTimeout(() => { void showWork(1000); }, 5_000);
   }
   if (quitting) return;
-  startupComplete = true;
-  await ensureWindow();
-  void openPendingLinks();
   // Either way of working keeps the app up to date; a window the Mac app opens onto its host leaves that to the Mac app.
   if (clientBackend === null) appUpdater.start();
-  if (backendReady) startBackendServices();
-  else if (gettingReady) getEngine();
-  else if (!firstStart) backendRecoveryTimer = setTimeout(() => { void recoverBackend(); }, 5_000);
 });
 
 /** Downloads the engine, then starts Shifting again to run it; a download that stops waits for the window's Try again. */
@@ -3234,7 +3300,7 @@ app.on('activate', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.focus();
   }
-  else {
-    void ensureWindow();
+  else if (app.isReady()) {
+    void openWindow();
   }
 });

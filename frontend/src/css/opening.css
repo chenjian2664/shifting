@@ -1,0 +1,75 @@
+/* The opening screen, linked from index.html so it draws before the app's script and styles run. */
+@import './tokens.css';
+
+/* Above everything the app draws. The whole screen moves the window, as nothing else is there to press. */
+#opening {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+/* Where the window's own row draws its buttons, which take this place once the script runs. */
+.opening__lights {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  display: flex;
+  gap: 8px;
+}
+.opening__lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.opening__lights i:nth-child(2) { background: #febc2e; }
+.opening__lights i:nth-child(3) { background: #28c840; }
+.has-title-bar .opening__lights { display: none; }
+
+/* The mark keeps the middle; words hang under it, so they never move it. */
+.opening__mark { position: absolute; top: 50%; left: 50%; width: 72px; height: 72px; margin: -52px 0 0 -36px; }
+.opening__mark svg { display: block; }
+.opening__words { position: absolute; top: calc(50% + 44px); left: 50%; width: 420px; margin-left: -210px; text-align: center; animation: opening-words 0.2s ease-out backwards; }
+.opening__words p { margin: 0; color: var(--muted-foreground); text-wrap: balance; }
+.opening__words h1 { margin: 0 0 4px; font-size: 16px; font-weight: 500; line-height: 24px; }
+.opening__words div { display: flex; justify-content: center; gap: 8px; margin-top: 16px; }
+@keyframes opening-words { from { opacity: 0; transform: translateY(4px); } }
+
+/* The mark draws itself once, then the ring steps back and one light travels round it until the work is there. The light turns as an
+   HTML box, so the page isn't redrawn for each of its frames. */
+.opening__ring {
+  stroke-dasharray: 199.92;
+  animation: opening-draw 0.85s cubic-bezier(0.22, 0.85, 0.3, 1) 0.1s backwards, opening-dim 0.3s 1.35s forwards;
+}
+.opening__stroke { stroke-dasharray: 24.99; animation: opening-draw 0.4s cubic-bezier(0.3, 0.8, 0.35, 1) backwards; }
+.opening__stroke:nth-child(2) { animation-delay: 0.45s; }
+.opening__stroke:nth-child(3) { animation-delay: 0.57s; }
+.opening__stroke:nth-child(4) { animation-delay: 0.69s; }
+.opening__light { position: absolute; inset: 0; opacity: 0; animation: opening-appear 0.3s 1.35s forwards, opening-turn 1.4s linear infinite; }
+@keyframes opening-draw { from { stroke-dashoffset: var(--opening-line, 199.92); } }
+.opening__stroke { --opening-line: 24.99; }
+@keyframes opening-dim { to { stroke-opacity: 0.28; } }
+@keyframes opening-appear { to { opacity: 1; } }
+@keyframes opening-turn { to { transform: rotate(360deg); } }
+
+/* A start that failed: nothing is on its way, so nothing moves. */
+#opening.is-failed .opening__ring { animation: none; stroke-opacity: 0.28; }
+#opening.is-failed .opening__light { animation: none; }
+
+/* The hand-over: the mark goes first, then the app's first screen comes in. */
+#opening.is-leaving { background: transparent; pointer-events: none; -webkit-app-region: no-drag; }
+#opening.is-leaving :is(.opening__lights, .opening__words) { display: none; }
+#opening.is-leaving .opening__mark { opacity: 0; animation: opening-leave 0.12s ease-in; }
+@keyframes opening-leave { from { opacity: 1; } to { opacity: 0; transform: scale(0.95); } }
+/* `translate` rather than `transform`, which some of these already use. */
+.is-arriving :is(.browser-rail, .app-sidebar) { animation: opening-from-left 0.22s ease-out 0.08s backwards; }
+.is-arriving :is(.app-content, .setup-shell, .ask-dock) { animation: opening-from-below 0.22s ease-out 0.1s backwards; }
+@keyframes opening-from-left { from { opacity: 0; translate: -8px 0; } }
+@keyframes opening-from-below { from { opacity: 0; translate: 0 8px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  #opening, #opening *,
+  .is-arriving :is(.browser-rail, .app-sidebar, .app-content, .setup-shell, .ask-dock) { animation: none; }
+}

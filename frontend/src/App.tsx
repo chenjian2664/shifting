@@ -47,6 +47,7 @@ import { openGitHubLink, pullRequestFromRoute, pullRequestRoute, zoomReference, 
 import InAppBrowser from './InAppBrowser';
 import { BesideEdge, besideFits, besideWidth, readBeside, readBesideWidth, saveBeside, useWindowWidth } from './PageBeside';
 import LogoLoading from './LogoLoading';
+import { useLeaveOpening } from './Opening';
 import { navigationShortcutDirection, type NavigationMode } from './navigationHistory';
 import HostingOnboarding from './hosting/HostingOnboarding';
 import SetupFlow from './onboarding/SetupFlow';
@@ -352,6 +353,10 @@ function AppContent() {
   }, []);
 
   useEffect(() => { void initialize(); }, [initialize]);
+  // The opening screen covers the app until there's a page to show.
+  const leaveOpening = useLeaveOpening();
+  const drawn = status !== 'checking' || startupError !== null;
+  useEffect(() => { if (drawn) leaveOpening(); }, [drawn, leaveOpening]);
 
   // A GitHub sign-in added or removed in Settings brings Home back or takes it away without a restart.
   useEffect(() => {

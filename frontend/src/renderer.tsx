@@ -20,6 +20,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App';
 import ClientGate from './ClientGate';
 import GettingReady from './GettingReady';
+import Opening from './Opening';
 import WorkChoice from './WorkChoice';
 import './index.css';
 import './scrollbarFade';
@@ -36,5 +37,5 @@ const root = createRoot(container);
 
 // Text laid out before Geist loads would reflow when it arrives and move what is being read.
 // A first start asks where work runs; a client of your account shows the app once it's in, onto its Cloud host.
-void Promise.allSettled([...document.fonts].map(font => font.load())).then(() => root.render(window.bridge.firstStart ? <WorkChoice />
-  : window.bridge.gettingReady ? <GettingReady /> : window.bridge.clientLink ? <ClientGate><App /></ClientGate> : <App />));
+const first = window.bridge.firstStart ? <WorkChoice /> : window.bridge.gettingReady ? <GettingReady /> : window.bridge.clientLink ? <ClientGate><App /></ClientGate> : null;
+void Promise.allSettled([...document.fonts].map(font => font.load())).then(() => root.render(<Opening drawnAtOnce={first !== null}>{first ?? <App />}</Opening>));
