@@ -385,6 +385,23 @@ class TestTaskPullRequestOwnership
     }
 
     @Test
+    void aStrangersPullRequestWithTheCopiedBranchNameNeverTakesThePlaceOfTheUsersOwn()
+    {
+        PullRequest copied = pullRequest(99, "open", PullRequest.Origin.OTHER);
+        for (String state : ImmutableList.of("open", "merged")) {
+            PullRequest own = pullRequest(12, state, PullRequest.Origin.AUTHORED);
+            when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(own, copied));
+            when(pullRequests.findByHostingHeadRefs(42L, ImmutableSet.of(worktree.generatedBranch()))).thenReturn(ImmutableList.of(own, copied));
+            assertThat(ownership.linkedPullRequest(task)).contains(own);
+            assertThat(ownership.linkedPullRequests("workspace", ImmutableList.of(task))).isEqualTo(ImmutableMap.of(taskId.toString(), own));
+        }
+
+        // Nor once the user closed their own.
+        when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(pullRequest(12, "closed", PullRequest.Origin.AUTHORED), copied));
+        assertThat(ownership.linkedPullRequest(task)).isEmpty();
+    }
+
+    @Test
     void aTaskIsOverOnceItEndedOrEveryPullRequestItWorksOnDid()
     {
         assertThat(ownership.over(task)).as("nothing came of it yet").isFalse();

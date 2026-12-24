@@ -422,13 +422,16 @@ public class TaskPullRequestOwnership
 
     /**
      * An open pull request is the one the task works on; without one, the merged one is what it delivered. A closed, unmerged
-     * row is never linked. Within each state the newest number wins.
+     * row is never linked. Within each state the newest number wins. Anyone can give a pull request the name of a task's branch, so beside
+     * the user's own no other one counts.
      */
     static Optional<PullRequest> newestLive(List<PullRequest> pullRequests)
     {
+        List<PullRequest> own = pullRequests.stream().filter(pr -> pr.origin() == PullRequest.Origin.AUTHORED).collect(toImmutableList());
+        List<PullRequest> rows = own.isEmpty() ? pullRequests : own;
         Comparator<PullRequest> newest = comparingInt(PullRequest::number);
-        return pullRequests.stream().filter(pr -> !"merged".equals(pr.state()) && !"closed".equals(pr.state())).max(newest)
-                .or(() -> pullRequests.stream().filter(pr -> "merged".equals(pr.state())).max(newest));
+        return rows.stream().filter(pr -> !"merged".equals(pr.state()) && !"closed".equals(pr.state())).max(newest)
+                .or(() -> rows.stream().filter(pr -> "merged".equals(pr.state())).max(newest));
     }
 
     /** The row of the pull request a saved link names. */
