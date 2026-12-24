@@ -111,7 +111,8 @@ export async function run() {
         assert(logins === 0 && !connected, 'Failed installation must not start sign-in');
         button('Install and sign in', view.host).click();
         await until(() => installs === 2, 'Installation was not retryable');
-        assert(button('Installing GitLab CLI…', view.host).disabled && button('Create access token', view.host).disabled, 'Installation must disable connection controls');
+        await until(() => view.host.textContent?.includes('Installing GitLab CLI…') === true, 'The page must say what takes so long');
+        assert(button('Install and sign in', view.host).ariaBusy === 'true' && button('Create access token', view.host).disabled, 'Installation waits in its button and disables the other connection controls');
         installation.resolve({ ready: true, homebrewAvailable: true });
         await until(() => connected, 'Successful installation did not continue to browser sign-in');
         assert(Number(logins) === 1 && element<HTMLInputElement>('[aria-label="GitLab personal access token"]', view.host).value === '', 'Guided sign-in must not require a token');
@@ -132,8 +133,8 @@ export async function run() {
       window.bridge = bridge as Bridge;
       try {
         flushSync(() => view.root.render(<GitLabConnectionForm onConnected={() => {}} />));
-        await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'CLI check failed', 'Check failure was not shown');
-        button('Check again', view.host).click();
+        await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Couldn’t look for the GitLab CLICLI check failedTry again', 'Check failure was not shown');
+        button('Try again', view.host).click();
         await until(() => view.host.textContent?.includes('Open Homebrew setup') === true, 'Missing Homebrew guidance');
         button('Open Homebrew setup', view.host).click(); await settle();
         assert(opened[0] === 'https://brew.sh' && !element<HTMLInputElement>('[aria-label="GitLab personal access token"]', view.host).disabled, 'Homebrew guidance must retain token fallback');
@@ -170,7 +171,8 @@ export async function run() {
         changeInput(element<HTMLInputElement>('[aria-label="GitLab server"]', view.host), `${SERVER.webBaseUrl}/`);
         await settle(); button('Sign in with GitLab', view.host).click();
         await until(() => requests.length === 2, 'CLI login did not start');
-        assert(button('Waiting for GitLab…', view.host).disabled && button('Create access token', view.host).disabled, 'Login must disable connection controls');
+        await until(() => view.host.textContent?.includes('Waiting for GitLab…') === true, 'The page must say what it waits for');
+        assert(button('Sign in with GitLab', view.host).ariaBusy === 'true' && button('Create access token', view.host).disabled, 'Login waits in its button and disables the other connection controls');
         assert(element<HTMLInputElement>('[aria-label="GitLab personal access token"]', view.host).value === '', 'CLI login must not require a token');
         login.resolve(); await until(() => connected !== undefined, 'CLI login did not select its account');
         assert(requests[1].webBaseUrl === SERVER.webBaseUrl && requests[1].apiBaseUrl === SERVER.apiBaseUrl, 'CLI login lost the private port or prefix');
@@ -361,7 +363,11 @@ export async function run() {
         changeInput(field, 'missing');
         await until(() => view.host.textContent?.includes('No repository matches “missing”.') === true, 'Empty search was not shown');
         changeInput(field, 'failure');
-        await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Project search failed', 'Search failure was not shown');
+        await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Couldn’t search your projectsProject search failedTry again', 'Search failure was not shown');
+        assert(!view.host.textContent?.includes('No repository matches'), 'A search that failed has not found nothing');
+        const failed = searches.length;
+        button('Try again', view.host).click();
+        await until(() => searches.length === failed + 1 && searches.at(-1)?.query === 'failure', 'Another try must search for the same');
         changeInput(field, 'project');
         await until(() => view.host.querySelector('.modal-repo-row') !== null, 'Search did not recover');
         assert(view.host.querySelector('[role="alert"]') === null && searches.at(-1)?.accountId === 2, 'Recovery lost the selected account');
@@ -403,11 +409,14 @@ export async function run() {
       try {
         flushSync(() => view.root.render(<GitLabSettings />));
         await until(() => view.host.textContent?.includes('developer-2') === true, 'Accounts did not load');
-        button('Disconnect', accountCard(view.host, 'developer-2')).click();
-        await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Disconnect failed', 'Disconnect failure was not shown');
+        const dialog = () => view.host.querySelector<HTMLDialogElement>('dialog[open]');
+        button('Disconnect', accountCard(view.host, 'developer-2')).click(); await settle();
+        assert(dialog()?.textContent?.startsWith('Disconnect developer-2?') === true && disconnected.length === 0, 'Disconnect must ask first and name the account');
+        button('Disconnect', dialog() ?? view.host).click();
+        await until(() => dialog()?.querySelector('[role="alert"]')?.textContent === 'Disconnect failed', 'Disconnect failure was not shown');
         assert(accountCard(view.host, 'developer-2').textContent?.includes('Connected'), 'Failed disconnect removed the account');
-        button('Disconnect', accountCard(view.host, 'developer-2')).click();
-        await until(() => accountCard(view.host, 'developer-2').textContent?.includes('Disconnected') === true, 'Successful disconnect did not update the card');
+        button('Disconnect', dialog() ?? view.host).click();
+        await until(() => dialog() === null && accountCard(view.host, 'developer-2').textContent?.includes('Disconnected') === true, 'Successful disconnect did not update the card');
         assert(disconnected.join(',') === '2,2' && accountCard(view.host, 'developer-1').textContent?.includes('Connected'), 'Disconnect changed the wrong account');
         assert(view.host.querySelector('[role="alert"]') === null, 'Successful retry retained the error');
       } finally { view.dispose(); }
@@ -446,7 +455,7 @@ export async function run() {
         assert(chosen().textContent?.includes('Connected') && checked.join(',') === '2,2,2', 'Checks must preserve the connection and target account');
         failure = true;
         button('Check permissions', chosen()).click();
-        await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Reconnect this account', 'Check failure did not show its actionable reason');
+        await until(() => chosen().querySelector('[role="alert"] > span')?.textContent === 'Not checked. Reconnect this account', 'Check failure did not show its actionable reason');
         assert(!chosen().textContent?.includes('Permissions verified'), 'A failed recheck must clear its previous verified result');
       } finally { view.dispose(); }
     }],

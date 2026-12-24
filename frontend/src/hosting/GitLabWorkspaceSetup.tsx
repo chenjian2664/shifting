@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Loading } from '@shifting/ui/slate';
-import { useCallback, useEffect, useState } from 'react';
+import { Failure, Loading, Spinner, useWaiting } from '@shifting/ui/slate';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import RepoAvatar from '../RepoAvatar';
 import ErrorDetails from '../ErrorDetails';
 import { Clickable } from '../cards/Card';
@@ -25,24 +25,26 @@ export default function GitLabWorkspaceSetup({ initialWorkspace, onAdded }: { in
   const [query, setQuery] = useState(initialWorkspace ? `${initialWorkspace.selectedOwner}/${initialWorkspace.selectedRepo}` : '');
   const [repositories, setRepositories] = useState<HostingRepositoryDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unread, setUnread] = useState<string | null>(null);
   const [adding, setAdding] = useState<number | null>(null);
+  const waits = useWaiting(adding !== null);
   const [error, setError] = useState<string | null>(null);
   const selectAccount = useCallback((value: HostingConnectionDto) => {
-    setAccount(value); setRepositories([]); setLoading(true); setError(null);
+    setAccount(value); setRepositories([]); setLoading(true); setUnread(null); setError(null);
   }, []);
 
+  const searches = useRef(0);
+  const search = useCallback(async () => {
+    if (account === null) return;
+    const mine = ++searches.current;
+    const end = (rows: HostingRepositoryDto[], why: string | null) => { if (mine === searches.current) { setRepositories(rows); setUnread(why); setLoading(false); } };
+    await window.bridge.searchHostingRepositories(account.account.id, query.trim(), 30).then(rows => end(rows, null), (failure: unknown) => end([], errorMessage(failure)));
+  }, [account, query]);
   useEffect(() => {
     if (account === null) return;
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      setLoading(true); setError(null);
-      void window.bridge.searchHostingRepositories(account.account.id, query.trim(), 30)
-        .then(rows => { if (!cancelled) setRepositories(rows); })
-        .catch(failure => { if (!cancelled) { setRepositories([]); setError(errorMessage(failure)); } })
-        .finally(() => { if (!cancelled) setLoading(false); });
-    }, 250);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [account, query]);
+    const timer = window.setTimeout(() => { setLoading(true); setError(null); void search(); }, 250);
+    return () => { searches.current += 1; window.clearTimeout(timer); };
+  }, [account, search]);
 
   const watch = async (repository: HostingRepositoryDto) => {
     if (account === null || adding !== null) return;
@@ -64,7 +66,8 @@ export default function GitLabWorkspaceSetup({ initialWorkspace, onAdded }: { in
       </div>
       {error !== null && <ErrorDetails message={error} className="modal__empty" />}
       <div className="modal__list">
-        {loading ? <Loading className="px-5 py-6 text-center">Searching…</Loading> : repositories.map(repository => {
+        {loading ? <Loading className="px-5 py-6 text-center">Searching…</Loading>
+          : unread !== null ? <Failure className="py-6" title="Couldn’t search your projects" why={unread} onRetry={search} /> : repositories.map(repository => {
           const slash = repository.fullPath.lastIndexOf('/');
           return <Clickable className="modal-repo-row" key={repository.id} label={`Watch ${repository.fullPath}`} onOpen={() => { void watch(repository); }}>
             <RepoAvatar owner={repository.fullPath.slice(0, slash)} repo={repository.fullPath.slice(slash + 1)} size={28} radius={7} github={false} />
@@ -72,10 +75,10 @@ export default function GitLabWorkspaceSetup({ initialWorkspace, onAdded }: { in
               <div className="modal-repo-row__head"><span className="modal-repo-row__name">{repository.fullPath}</span></div>
               <div className="modal-repo-row__meta">{repository.defaultBranch === null ? 'No default branch' : `branch ${repository.defaultBranch}`}</div>
             </div>
-            <span className="modal-repo-row__pill">{adding === repository.id ? 'Watching…' : 'Watch'}</span>
+            <span className="modal-repo-row__pill">{waits && adding === repository.id ? <Spinner label="Watching" /> : 'Watch'}</span>
           </Clickable>;
         })}
-        {!loading && repositories.length === 0 && error === null && <div className="modal__empty">
+        {!loading && repositories.length === 0 && unread === null && <div className="modal__empty">
           {query.trim() === '' ? 'No matching repositories.' : `No repository matches “${query.trim()}”.`}
         </div>}
       </div>
