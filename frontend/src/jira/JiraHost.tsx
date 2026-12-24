@@ -13,7 +13,7 @@
  */
 
 import { Button } from '@shifting/ui/slate';
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Flag, Play, RefreshCw, Unlink, X } from 'lucide-react';
 import { IconButton } from '@shifting/ui/cards';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -186,37 +186,52 @@ function JiraLaunchContent({ issue, workspace, launch, draft, replaces, send, on
   const [busy, setBusy] = useState(false);
   const covered = useContext(LayerCovered);
   const dialog = useJiraDialog(covered);
-  const refresh = async () => {
+  const refresh = async (follow: boolean) => {
     setRefreshing(true); setError(null);
     try {
       const detail = await window.bridge.getJiraIssue(jiraIssueLocation(issue), true);
       setError(detail.error); onChanged(detail);
-      if (detail.issue.task !== null && detail.issue.task.ended !== true && detail.issue.task.id !== replaces) window.location.hash = workspaceAgentTaskRoute(detail.issue.task.workspaceId, detail.issue.task.id);
+      if (follow && detail.issue.task !== null && detail.issue.task.ended !== true && detail.issue.task.id !== replaces) window.location.hash = workspaceAgentTaskRoute(detail.issue.task.workspaceId, detail.issue.task.id);
     }
     catch (cause) { setError(errorMessage(cause)); }
     finally { setRefreshing(false); }
   };
+  // A start can move the ticket before it is stopped or fails, and only the ticket as it is now can be sent again.
+  const ended = useRef(refresh);
+  ended.current = refresh;
+  // Not to the task it may still show: that one is on its way out, and the words are here.
+  const onEnded = useCallback(() => { void ended.current(false); }, []);
   return <dialog ref={dialog} aria-label={`Develop ${issue.key}`} className="jira-launch" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <header><h2>Develop {issue.key}</h2><span className="jira-spacer" /><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Refresh development source" title="Refresh ticket context" disabled={busy || refreshing} onClick={() => { void refresh(); }}><RefreshCw size={16} /></Button><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close development" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
+    <header><h2>Develop {issue.key}</h2><span className="jira-spacer" /><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Refresh development source" title="Refresh ticket context" disabled={busy || refreshing} onClick={() => { void refresh(true); }}><RefreshCw size={16} /></Button><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close development" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
     <p>{issue.title}</p><JiraWorkspaceBadge workspace={workspace} />
     {launch === undefined && <p className="jira-muted">Starting moves a To Do ticket to In Progress. When this task publishes a PR, Shifting posts the link and a short status update on Jira.</p>}
     {error && <div className="ws-error" role="alert">{error}</div>}
-    <JiraLaunchComposer key={workspace.id} issue={issue} workspaceId={workspace.id} launch={launch} draft={draft} replaces={replaces} send={send} refreshing={refreshing} onBusy={setBusy} />
+    <JiraLaunchComposer key={workspace.id} issue={issue} workspaceId={workspace.id} launch={launch} draft={draft} replaces={replaces} send={send} refreshing={refreshing} onBusy={setBusy} onEnded={onEnded} />
   </dialog>;
 }
-function JiraLaunchComposer({ issue, workspaceId, launch, draft, replaces, send, onBusy, refreshing }: {
-  issue: JiraIssue; workspaceId: string; launch?: ItemStartChoice; draft?: string; replaces?: string; send?: boolean; onBusy: (busy: boolean) => void; refreshing: boolean;
+function JiraLaunchComposer({ issue, workspaceId, launch, draft, replaces, send, onBusy, onEnded, refreshing }: {
+  issue: JiraIssue; workspaceId: string; launch?: ItemStartChoice; draft?: string; replaces?: string; send?: boolean; onBusy: (busy: boolean) => void;
+  /** A start ended without a task, so its message is in the box again or can be sent once more. */
+  onEnded: () => void; refreshing: boolean;
 }) {
+  const created = useRef(false);
   const onOpenTask = useCallback((id: string) => { window.location.hash = workspaceAgentTaskRoute(workspaceId, id); }, [workspaceId]);
   const creation = useAgentTaskCreation({ workspaceId, bridge, sourceJira: issue, initialLaunch: launch, given: draft, replaces, autoStart: send, onOpenTask, onOpenCreatedTask: task => {
+    created.current = true;
     recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, 'prompt');
     window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id);
   } });
   const { composer, start } = creation;
   const openSettings = () => { window.location.hash = settingsRoute('ws-agents', workspaceId); };
-  const busy = composer.busy || start !== null && start.trouble?.over !== true;
+  const starting = start !== null && start.trouble?.over !== true;
+  const busy = composer.busy || starting;
   useEffect(() => { onBusy(busy); }, [busy, onBusy]);
-  if (start !== null) return <StartingAgentTask {...composer} start={start} onOpenSettings={openSettings} />;
+  const wasStarting = useRef(false);
+  useEffect(() => {
+    if (wasStarting.current && !starting && !created.current) onEnded();
+    wasStarting.current = starting;
+  }, [starting, onEnded]);
+  if (start !== null) return <StartingAgentTask {...composer} start={refreshing ? { ...start, onRetry: undefined } : start} onOpenSettings={openSettings} />;
   return <>{creation.error && <div className="ws-error" role="alert">{creation.error}</div>}
     <TaskComposer {...composer} blocker={refreshing ? 'Refreshing ticket context…' : composer.blocker} onOpenSettings={openSettings} /></>;
 }

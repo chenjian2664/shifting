@@ -455,6 +455,46 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       assert(created.workspaceId === 'workspace' && created.jiraSource?.issueId === issue.id && created.itemSettings?.updates?.commentOnClose
         && created.itemSettings.updates.commentOnPublish && created.itemSettings.closeRule?.mode === 'ASK', 'Start sends both Jira comment settings and the close rule');
     },
+    async 'moves a ticket whose own repository was closed to its site'() {
+      const assignment = () => document.querySelector('dialog.jira-assignment[open]');
+      await mountPreview();
+      issue = { ...issue, workspace: { id: 'workspace', name: 'Repository' } }; detail = jiraDetail(issue);
+      const options = window.bridge.itemStartOptions;
+      window.bridge.itemStartOptions = async ref => ({ ...await options(ref), closedWorkspaceIds: ['workspace'] });
+      const mounted = root; flushSync(() => mounted?.render(<Ticket key="assigned" />));
+      const workspace = () => element<HTMLButtonElement>('.ticket-page__facts > button', page(), 'The ticket names its repository');
+      await until(() => workspace().textContent === 'Repository');
+      workspace().click(); await until(() => assignment() !== null && !select('Workspace').disabled);
+      assert(select('Workspace').value === '' && assignButton().disabled, `Its own is no choice any more, and none is chosen for the user: ${select('Workspace').value}`);
+      choose(select('Workspace'), 'other-workspace'); await settle(); assignButton().click();
+      await until(() => assignment() === null && workspace().textContent === 'Connectors');
+    },
+    async 'sends a start again that failed after it had moved the ticket'() {
+      await mountPreview(); const pane = page();
+      button('Start task', pane).click(); await until(() => document.querySelector('.start-item select') !== null);
+      choose(select('Workspace'), 'workspace'); await until(() => !button('Start task', startDialog()).disabled);
+      const seen: (string | undefined)[] = [];
+      const create = window.bridge.createAgentTask;
+      window.bridge.createAgentTask = async request => {
+        seen.push(request.jiraSource?.updatedAt);
+        if (seen.length === 1) {
+          // The task that did not start can still stand on the ticket for a moment.
+          issue = { ...issue, updatedAt: '2026-09-27T09:00:00Z', status: { id: '3', name: 'In Progress', category: 'indeterminate' }, task: { id: 'going', workspaceId: 'workspace', ended: false } }; detail = jiraDetail(issue);
+          throw new Error('Could not synchronize the repository');
+        }
+        if (request.jiraSource?.updatedAt !== issue.updatedAt) throw new Error('Refresh the ticket before starting');
+        return create(request);
+      };
+      const before = window.location.hash;
+      button('Start task', startDialog()).click();
+      await until(() => document.body.textContent?.includes('The task did not start') === true, 'The start fails');
+      await until(() => [...document.querySelectorAll('button')].some(each => each.textContent?.trim() === 'Try again') && calls.some(call => call.name === 'detail' && call.args[1] === true), 'The ticket is read again');
+      await settle();
+      assert(window.location.hash === before, `The user stays with their words: ${window.location.hash}`);
+      button('Try again').click();
+      await until(() => taskRequest !== null, `It starts with the ticket as it is now: ${seen.join()}`);
+      assert(seen.at(-1) === '2026-09-27T09:00:00Z', `Not as it was: ${seen.join()}`);
+    },
     async 'edits instructions without assigning the ticket until send'() {
       await mountPreview(); const pane = page();
       button('Start task', pane).click(); await until(() => document.querySelector('.start-item select') !== null);
