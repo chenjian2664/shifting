@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Activity } from 'react';
 import { flushSync } from 'react-dom';
 import { assert, button, changeInput, element, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
@@ -240,6 +241,163 @@ async function openFromNotice(): Promise<void> {
   finally { dispose(); }
 }
 
+async function readsHealAndButtonsWait(): Promise<void> {
+  const all = turn(1);
+  let view: ArtifactViewDto = { artifact: { id: 'one', title: 'One conversation', updatedAt: occurredAt, working: true, story: null }, pages: [], questions: [], pendingApprovals: [],
+    offers: [{ id: 'offer', turnId: 'turn-1', title: 'A page about it', covers: 'What it is', state: 'SHOWN' }] };
+  let listed = false, read = false, answer = (): void => { throw new Error('Nothing waits'); };
+  const failed = new Error('The backend is busy');
+  window.bridge = {
+    listArtifacts: async () => { if (!listed) throw failed; return [{ artifact: view.artifact, pages: 0 }]; },
+    onArtifactReading: () => () => undefined,
+    viewArtifact: async () => { if (!read) throw failed; return view; },
+    artifactEvents: async (_workspace, _artifact, _before, after) => {
+      const events = all.filter(event => event.sequence > Number(after ?? 0));
+      return { events, firstSequence: events[0]?.sequence ?? null, lastSequence: events.at(-1)?.sequence ?? null, beforeCursor: null, afterCursor: null, latestSequence: all.length };
+    },
+    answerArtifactOffer: () => new Promise(resolve => { answer = () => resolve(view); }),
+  } satisfies Partial<Bridge> as unknown as Bridge;
+  const { root, host, dispose } = createFixtureRoot();
+  const timers = controlPolls(), alert = () => host.querySelector('[role="alert"]')?.textContent ?? null;
+  host.style.cssText = 'height:650px;width:950px';
+  try {
+    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    await until(() => alert() === 'Couldn’t load your conversationsThe backend is busyTry again', 'A list that could not be read says so');
+    listed = true;
+    button('Try again', host).click();
+    await until(() => host.querySelector('.artifacts-row') !== null, 'Try again reads it');
+    element<HTMLButtonElement>('.artifacts-row', host).click();
+    await until(() => alert() === 'Couldn’t load this conversationThe backend is busyTry again', 'So does a conversation');
+    assert(!host.textContent?.includes('No activity yet.'), 'It does not claim that there is nothing');
+    read = true;
+    button('Try again', host).click();
+    await until(() => host.textContent?.includes('Answer 1') === true, 'And it reads again');
+    read = false;
+    timers.tick();
+    await settle();
+    assert(alert() === null && host.textContent?.includes('Answer 1') === true, 'A poll that fails says nothing');
+    read = true;
+    view = { ...view, artifact: { ...view.artifact, working: false } };
+    timers.tick();
+    await until(() => !button('Make the page', host).disabled, 'The next one goes on');
+    button('Make the page', host).click();
+    await settle();
+    assert(button('Make the page', host).getAttribute('aria-busy') === 'true' && button('Not yet', host).disabled, 'The pressed button waits, and the other can not be pressed');
+    answer();
+    await until(() => button('Make the page', host).getAttribute('aria-busy') === null, 'It can be pressed again after the answer');
+  }
+  finally { dispose(); timers.restore(); }
+}
+
+async function olderPageWaitsForItsReader(): Promise<void> {
+  const all = Array.from({ length: 300 }, (_, index) => turn(index + 1)).flat();
+  const view: ArtifactViewDto = { artifact: { id: 'one', title: 'One conversation', updatedAt: occurredAt, working: true, story: null }, offers: [], pages: [], questions: [], pendingApprovals: [] };
+  let busy = true, reads = 0;
+  window.bridge = {
+    listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
+    onArtifactReading: () => () => undefined,
+    viewArtifact: async () => { reads++; return view; },
+    artifactEvents: async (_workspace, _artifact, before, after) => {
+      if (before !== undefined && busy) throw new Error('The backend is busy');
+      const events = before !== undefined ? all.filter(event => event.sequence < Number(before)).slice(-400) : all.slice(-400).filter(event => event.sequence > Number(after ?? 0));
+      return { events, firstSequence: events[0]?.sequence ?? null, lastSequence: events.at(-1)?.sequence ?? null, beforeCursor: null, afterCursor: null, latestSequence: all.length };
+    },
+  } satisfies Partial<Bridge> as unknown as Bridge;
+  const { root, host, dispose } = createFixtureRoot();
+  const timers = controlPolls(), alert = () => host.querySelector('[role="alert"]')?.textContent ?? null;
+  host.style.cssText = 'height:650px;width:950px';
+  try {
+    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />));
+    await until(() => host.querySelector('.artifacts-row') !== null, 'The conversation is listed');
+    element<HTMLButtonElement>('.artifacts-row', host).click();
+    await until(() => host.textContent?.includes('Answer 300') === true, 'The newest part shows');
+    const transcript = element<HTMLDivElement>('.agt-transcript', host);
+    const older = async () => {
+      transcript.scrollTop = 0;
+      transcript.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }));
+      await until(() => alert() === 'Couldn’t load more activityThe backend is busyTry again', 'An older part that could not be read says so');
+    };
+    await older();
+    const before = reads;
+    timers.tick();
+    await until(() => reads > before, 'The poll goes on');
+    await settle();
+    assert(alert() !== null, 'A poll that works does not stand for what the reader asked for');
+    busy = false;
+    button('Try again', host).click();
+    await until(() => host.querySelector('[data-history-anchor="turn-101"]') !== null && alert() === null, 'Try again reads it');
+    busy = true;
+    await older();
+    button('Latest', host).click();
+    await until(() => alert() === null, 'Back at the end nobody misses it');
+  }
+  finally { dispose(); timers.restore(); }
+}
+
+/** What fails while its page is not on screen: the words come back with it, and its buttons work again. */
+async function wordsOutliveThePage(): Promise<void> {
+  const question: AgentPendingApprovalDto = {
+    approvalId: 'path', taskId: 'one', turnId: 'turn-1', source, occurredAt, title: 'Which path?', approvalKind: 'OTHER', expiresAt: '2027-10-20T00:05:00Z',
+    scope: ['AskUserQuestion'], sandboxed: false, actionable: true, availableDecisions: ['ALLOW_ONCE', 'DENY'],
+    detail: JSON.stringify({ questions: [{ question: 'Which path?', header: 'Path', multiSelect: false, options: [{ label: 'Read path', description: 'Follow reads' }] }] }),
+  };
+  const asked = { schemaVersion: 2 as const, taskId: 'one', turnId: 'turn-1', occurredAt, source };
+  const all: AgentEventEnvelope[] = [...turn(1).slice(0, 2), { ...asked, eventId: 'question', sequence: 3, type: 'approval_requested', payload: { approvalId: 'path', title: question.title, detail: question.detail,
+    approvalKind: 'OTHER', scope: question.scope, sandboxed: false, actionable: true, availableDecisions: ['ALLOW_ONCE', 'DENY'] } }];
+  let view: ArtifactViewDto = { artifact: { id: 'one', title: 'One conversation', updatedAt: occurredAt, working: true, story: null }, offers: [], pages: [], questions: ['path'], pendingApprovals: [question] };
+  let refuse = (): void => { throw new Error('Nothing waits'); };
+  const fails = () => new Promise<never>((_resolve, reject) => { refuse = () => reject(new Error('The backend is busy')); });
+  window.bridge = {
+    listArtifacts: async () => [{ artifact: view.artifact, pages: 0 }],
+    onArtifactReading: () => () => undefined,
+    viewArtifact: async () => view,
+    artifactEvents: async (_workspace, _artifact, _before, after) => {
+      const events = all.filter(event => event.sequence > Number(after ?? 0));
+      return { events, firstSequence: events[0]?.sequence ?? null, lastSequence: events.at(-1)?.sequence ?? null, beforeCursor: null, afterCursor: null, latestSequence: all.length };
+    },
+    startArtifact: fails, sendArtifact: fails, stopArtifact: fails,
+  } satisfies Partial<Bridge> as unknown as Bridge;
+  const { root, host, dispose } = createFixtureRoot();
+  const timers = controlPolls(), box = () => element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
+  const show = (shown: boolean) => flushSync(() => root.render(<Activity mode={shown ? 'visible' : 'hidden'}><ArtifactsPage workspaceId="workspace" /></Activity>));
+  const away = async () => { show(false); await settle(); refuse(); await settle(); show(true); await settle(); };
+  host.style.cssText = 'height:650px;width:950px';
+  try {
+    show(true);
+    await until(() => host.querySelector('.artifacts-row') !== null, 'The conversation is listed');
+    changeInput(box(), 'Where are filters applied?');
+    await settle();
+    button('Send message', host).click();
+    await away();
+    assert(box().value === 'Where are filters applied?' && !button('Send message', host).disabled && host.textContent?.includes('The backend is busy') === true, 'A start that failed meanwhile can be tried again, and says why');
+
+    element<HTMLButtonElement>('.artifacts-row', host).click();
+    await until(() => host.querySelector('.agt-ask textarea') !== null, 'The question waits');
+    button('Stop', host).click();
+    await away();
+    assert(!button('Stop', host).disabled && host.textContent?.includes('The backend is busy') === true, 'So can a Stop');
+
+    changeInput(element<HTMLTextAreaElement>('.agt-ask textarea', host), 'The write path');
+    await settle();
+    all.push({ ...asked, eventId: 'resolved', sequence: 4, type: 'approval_resolved', payload: { approvalId: 'path', outcome: 'EXPIRED', forTask: false } },
+      { ...asked, eventId: 'ended', sequence: 5, type: 'lifecycle', payload: { phase: 'TURN_COMPLETED', message: 'Completed' } });
+    view = { ...view, artifact: { ...view.artifact, working: false }, questions: [], pendingApprovals: [] };
+    timers.tick();
+    await until(() => box().value === 'The write path', 'An answer whose time ran out goes on in the message box');
+
+    button('Send message', host).click();
+    await settle();
+    assert(box().value === '', 'It is on its way');
+    button('Back to Artifacts', host).click();
+    await settle();
+    refuse();
+    await settle();
+    element<HTMLButtonElement>('.artifacts-row', host).click();
+    await until(() => host.querySelector('.agt-transcript') !== null && box().value === 'The write path', 'Words that did not get through wait for the conversation to open again');
+  }
+  finally { dispose(); timers.restore(); }
+}
+
 async function keepsOrDiscardsAStoryDraft(): Promise<void> {
   const story = (state: 'DRAFT' | 'KEPT' | 'DISCARDED') => ({ key: 'change:owner/repo#41', kind: 'CHANGE' as const,
     items: [{ subject: 'owner/repo#41', title: 'Push down LIKE predicates' }], state });
@@ -391,6 +549,28 @@ async function answerDuringRead(): Promise<void> {
   finally { pendingRead?.resolve(); dispose(); timers.restore(); }
 }
 
+/** What is written while a conversation is being started is its next message. */
+async function wordsGoOnInTheConversation(): Promise<void> {
+  const view: ArtifactViewDto = { artifact: { id: 'new', title: 'What is a checkpoint?', updatedAt: occurredAt, working: false, story: null }, offers: [], pages: [], questions: [], pendingApprovals: [] };
+  const started = Promise.withResolvers<ArtifactViewDto>();
+  window.bridge = {
+    listArtifacts: async () => [], onArtifactReading: () => () => undefined, viewArtifact: async () => view, startArtifact: () => started.promise,
+    artifactEvents: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
+  } satisfies Partial<Bridge> as unknown as Bridge;
+  const { root, host, dispose } = createFixtureRoot(), box = () => element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
+  try {
+    flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />)); await settle();
+    changeInput(box(), 'What is a checkpoint?'); await settle();
+    button('Send message', host).click(); await settle();
+    changeInput(box(), 'What is a checkpoint? And when is it written?'); await settle();
+    started.resolve(view);
+    await until(() => host.querySelector('[aria-label="Back to Artifacts"]') !== null, 'The conversation opens');
+    await settle();
+    assert(box().value === 'And when is it written?' && document.activeElement === box(), `What came after the question waits in its box: ${box().value}`);
+  }
+  finally { dispose(); }
+}
+
 export async function run(): Promise<boolean> {
   await boundedHistory();
   await approvalAuthority();
@@ -398,5 +578,9 @@ export async function run(): Promise<boolean> {
   await answerDuringRead();
   await openFromNotice();
   await keepsOrDiscardsAStoryDraft();
+  await readsHealAndButtonsWait();
+  await olderPageWaitsForItsReader();
+  await wordsOutliveThePage();
+  await wordsGoOnInTheConversation();
   return true;
 }

@@ -15,8 +15,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import ArtifactsPage, { openArtifact } from './ArtifactsPage';
 
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('keeps the box at the top until it knows that nothing is listed', () => {
+  vi.stubGlobal('window', { innerWidth: 1280 });
+  expect(renderToStaticMarkup(<ArtifactsPage workspaceId="w1" />)).toContain('class="artifacts-list"');
+});
+
 describe('a conversation started from Home', () => {
-  afterEach(() => { vi.unstubAllGlobals(); });
 
   it('opens in its own workspace’s Artifacts', () => {
     const location = { hash: '' };

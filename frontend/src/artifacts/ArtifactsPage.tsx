@@ -11,13 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Spinner } from '@shifting/ui/slate';
 import { ArrowLeft, BookOpen, Clock, FileText, Files, MessagesSquare, TriangleAlert } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useFocusBreakSurface } from '../focus/background';
 import { AgentConversation, ConversationComposer, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
+import { LostMark } from '../agents/TaskTopBar';
 import { messageArrived, type PendingMessage } from '../agents/model';
 import { addToDraft } from '../agents/pageBlocks';
 import { prepareAgentInput, usePreparedAgentInput } from '../agents/preparedInput';
@@ -85,15 +86,20 @@ function ConversationList({ workspaceId, onOpen }: { workspaceId: string; onOpen
   usePoll(refresh, rows?.some(row => row.artifact.working) ?? false, LIST_POLL_MS);
 
   const [draft, setDraft] = useState('');
+  const written = useRef(draft);
+  written.current = draft;
   const [sending, setSending] = useState(false);
-  // Success opens the conversation, which replaces this list, so only a failure hands the box back.
+  // Success opens the conversation, which replaces this list, so only a failure hands the box back. What was written since goes on there.
   const start = () => {
     const text = draft.trim();
     if (text === '' || sending) return;
     setStartError(null);
     setSending(true);
-    window.bridge.startArtifact(workspaceId, text).then(view => onOpen(view.artifact.id, view), failure => {
-      if (!live.current) return;
+    window.bridge.startArtifact(workspaceId, text).then(view => {
+      const more = written.current.startsWith(draft) ? written.current.slice(draft.length).trim() : '';
+      if (more !== '') prepareAgentInput(view.artifact.id, more);
+      onOpen(view.artifact.id, view);
+    }, failure => {
       setStartError(errorMessage(failure));
       setSending(false);
     });
@@ -101,13 +107,13 @@ function ConversationList({ workspaceId, onOpen }: { workspaceId: string; onOpen
   return <section className="artifacts-page" aria-label="Artifacts">
     <header className="artifacts-bar"><span className="artifacts-bar__title">Artifacts</span></header>
     <div className="artifacts-scroll">
-      <div className={`artifacts-list${rows !== null && rows.length > 0 ? '' : ' is-empty'}`}>
+      <div className={`artifacts-list${rows?.length === 0 ? ' is-empty' : ''}`}>
         <ConversationComposer value={draft} onChange={setDraft} onSend={start} onStop={() => {}} onSteer={() => {}} onQueue={() => {}}
           running={false} sending={sending} disabled={false} sendEnabled={draft.trim() !== '' && !sending}
           steerEnabled={false} queueEnabled={false} models={[]} model={null} connection="open" placeholder="Ask about this repository or request a page…" turnControls={false} />
         {startError !== null && <Notice text={startError} />}
-        {error !== null ? <p className="artifacts-hint" role="alert">{error}</p>
-          : rows !== null && rows.length > 0 && <div className="artifacts-rows">
+        {rows === null ? error !== null && <Failure title="Couldn’t load your conversations" why={error} onRetry={refresh} />
+          : rows.length > 0 && <div className="artifacts-rows">
               {rows.map(({ artifact, pages }) => <button key={artifact.id} type="button" className="artifacts-row" onClick={() => onOpen(artifact.id, null)}>
                 {artifact.story === null ? <MessagesSquare size={16} className="artifacts-row__icon" aria-hidden="true" />
                   : <BookOpen size={16} className="artifacts-row__icon" aria-label="Story" />}
@@ -131,7 +137,8 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
 }) {
   const [view, setView] = useState<ArtifactViewDto | null>(initial);
   const [events, setEvents] = useState<AgentEventEnvelope[]>([]);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  /** The last read that failed. What a poll reads heals by itself; an older or a newer part waits for the reader who asked for it. */
+  const [missed, setMissed] = useState<{ why: string; direction: 'poll' | 'older' | 'newer' | 'latest' } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   usePreparedAgentInput(artifactId, text => setDraft(current => addToDraft(current, text)));
@@ -172,6 +179,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
       const asked = ++latest.current;
       // Once history is visible, the once-a-second poll stays silent.
       if (direction !== 'poll' || held.current === null) setLoading(true);
+      const ended = (miss: typeof missed) => setMissed(current => direction === 'poll' && (current?.direction === 'older' || current?.direction === 'newer') ? current : miss);
       try {
         const next = await window.bridge.viewArtifact(workspaceId, artifactId);
         if (!live.current) return;
@@ -192,10 +200,10 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
           if (page.events.length > 0 || previous === null || direction === 'latest') setEvents(joined);
         }
         if (asked === latest.current) setView(next);
-        setLoadError(null);
+        ended(null);
       }
       catch (failure) {
-        if (live.current) setLoadError(errorMessage(failure));
+        if (live.current) ended({ why: errorMessage(failure), direction });
       }
       finally {
         reading.current = null;
@@ -207,7 +215,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   }, [artifactId, live, workspaceId]);
   useEffect(() => { void refresh(); }, [refresh]);
   const working = view?.artifact.working ?? false;
-  usePoll(refresh, working || pending !== null || held.current?.afterCursor != null && following.current, VIEW_POLL_MS);
+  usePoll(refresh, working || pending !== null || (missed?.direction === 'poll' && held.current !== null) || held.current?.afterCursor != null && following.current, VIEW_POLL_MS);
   const now = useNow(working);
 
   // The sent message shows at once, until its own event arrives.
@@ -222,6 +230,8 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
     onLoad: direction => { void refresh(direction); }, onFollow: value => {
       const resumed = value && !following.current;
       following.current = value;
+      // At the end no other part is missed.
+      if (value) setMissed(current => current?.direction === 'poll' ? current : null);
       if (resumed) void refresh('latest');
     } };
   const scroll = useConversationHistory(events, null, history);
@@ -249,7 +259,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   const act = (work: Promise<ArtifactViewDto>): Promise<void> => {
     setNotice(null);
     return work.then(adopt, failure => {
-      if (live.current) setNotice(errorMessage(failure));
+      setNotice(errorMessage(failure));
       throw failure;
     });
   };
@@ -267,7 +277,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
       else prepareAgentInput(artifactId, text);
     });
   };
-  const answer = (offerId: string, accept: boolean) => { act(window.bridge.answerArtifactOffer(workspaceId, artifactId, offerId, accept)).catch(() => {}); };
+  const answer = (offerId: string, accept: boolean) => act(window.bridge.answerArtifactOffer(workspaceId, artifactId, offerId, accept)).catch(() => {});
   const decide: ApprovalDecider = (approvalId, decision, answers) =>
     window.bridge.answerArtifactQuestion(workspaceId, artifactId, approvalId, decision !== 'DENY', answers ?? {}).then(adopt);
   const stop = () => {
@@ -275,7 +285,11 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
     window.bridge.stopArtifact(workspaceId, artifactId).catch(failure => { setStoppingTurn(null); setNotice(errorMessage(failure)); });
   };
   // A discarded story leaves the list, so the conversation closes behind it.
-  const decideStory = (keep: boolean) => { act(window.bridge.decideArtifactStory(workspaceId, artifactId, keep)).then(() => { if (!keep) onBack(); }, () => {}); };
+  const [deciding, setDeciding] = useState<'keep' | 'discard' | null>(null);
+  const decideStory = (keep: boolean) => {
+    setDeciding(keep ? 'keep' : 'discard');
+    act(window.bridge.decideArtifactStory(workspaceId, artifactId, keep)).then(() => { if (!keep) onBack(); }, () => {}).finally(() => setDeciding(null));
+  };
 
   const container = useRef<HTMLElement>(null);
   const { width, startResize } = useResizablePane(window.innerWidth < 1100 ? 340 : 420, 300, () => (container.current?.clientWidth ?? 1000) - 360);
@@ -291,6 +305,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
           <ArrowLeft size={16} aria-hidden="true" />
         </button>
         <span className="artifacts-bar__title">{view?.artifact.title}</span>
+        <LostMark lost={missed?.direction === 'poll' && held.current !== null} />
       </header>
       {view?.artifact.story?.state === 'DRAFT' && (
         <div className="artifacts-story" role="group" aria-label="Story draft">
@@ -298,8 +313,8 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
           <span className="artifacts-story__text" title="Shifting drafted this story from your finished work. Keep it, discard it, or ask below for a change.">
             Story draft from your finished work
           </span>
-          <Button variant="outline" size="sm" type="button" className="artifacts-button is-accent" onClick={() => decideStory(true)}>Keep</Button>
-          <Button variant="outline" size="sm" type="button" className="artifacts-button" onClick={() => decideStory(false)}>Discard</Button>
+          <Button variant="outline" size="sm" type="button" className="artifacts-button is-accent" pending={deciding === 'keep'} disabled={deciding === 'discard'} onClick={() => decideStory(true)}>Keep</Button>
+          <Button variant="outline" size="sm" type="button" className="artifacts-button" pending={deciding === 'discard'} disabled={deciding === 'keep'} onClick={() => decideStory(false)}>Discard</Button>
         </div>
       )}
       <AgentConversation label="Conversation" turns={turns} durableTurns={NO_RECORDS} models={[]} now={now} scroll={scroll} connection="open"
@@ -308,7 +323,9 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
         onToggleTurn={(id, open) => setTurnChoice(current => ({ ...current, [id]: open }))}
         onToggleActivity={(id, open) => setActivityChoice(current => ({ ...current, [id]: open }))}
         onDecide={decide} turnFooter={marks}
-        transcriptFooter={<>{marks(null)}{loadError !== null && <Notice text={loadError} />}</>}>
+        empty={missed !== null ? <Failure title="Couldn’t load this conversation" why={missed.why} onRetry={() => refresh('latest')} /> : view === null ? null : undefined}
+        transcriptFooter={marks(null)}>
+        {missed !== null && missed.direction !== 'poll' && held.current !== null && <Failure line title="Couldn’t load more activity" why={missed.why} onRetry={() => refresh(missed.direction)} />}
         {notice !== null && <div className="artifacts-notice"><Notice text={notice} /></div>}
         <ConversationComposer composerRef={box} value={draft} onChange={setDraft} onSend={submit} onStop={stop} onSteer={() => {}} onQueue={() => {}}
           running={working} sending={pending !== null} disabled={false} sendEnabled={draft.trim() !== '' && !working && pending === null}
@@ -327,8 +344,14 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
 /** What a turn made beside its answer: the page it offered, as a card until answered, and each page version it saved. */
 function TurnMarks({ offers, pages, shown, working, onShow, onAnswer }: {
   offers: ArtifactOfferDto[]; pages: ArtifactPageDto[]; shown: string | null; working: boolean;
-  onShow: (pageId: string) => void; onAnswer: (offerId: string, accept: boolean) => void;
+  onShow: (pageId: string) => void; onAnswer: (offerId: string, accept: boolean) => Promise<void>;
 }) {
+  const [answering, setAnswering] = useState<{ id: string; accept: boolean } | null>(null);
+  const reply = (id: string, accept: boolean) => {
+    const sent = answering?.id === id ? answering.accept : null;
+    return { pending: sent === accept, disabled: working || (sent !== null && sent !== accept),
+      onClick: () => { setAnswering({ id, accept }); void onAnswer(id, accept).finally(() => setAnswering(null)); } };
+  };
   if (offers.length === 0 && pages.length === 0) return null;
   return <div className="artifacts-marks">
     {pages.map(page => <button key={page.id} type="button" className={`artifacts-pageline${page.id === shown ? ' is-shown' : ''}`} title={`Show v${page.version} in the panel`}
@@ -349,8 +372,8 @@ function TurnMarks({ offers, pages, shown, working, onShow, onAnswer }: {
           </div>
         </div>
         <div className="artifacts-offer__actions">
-          <Button variant="outline" size="sm" type="button" className="artifacts-button is-accent" disabled={working} onClick={() => onAnswer(offer.id, true)}>Make the page</Button>
-          <Button variant="outline" size="sm" type="button" className="artifacts-button" disabled={working} onClick={() => onAnswer(offer.id, false)}>Not yet</Button>
+          <Button variant="outline" size="sm" type="button" className="artifacts-button is-accent" {...reply(offer.id, true)}>Make the page</Button>
+          <Button variant="outline" size="sm" type="button" className="artifacts-button" {...reply(offer.id, false)}>Not yet</Button>
         </div>
       </div>)}
   </div>;
@@ -473,9 +496,6 @@ export function ArtifactFrame({ workspaceId, artifactId, pageId, pages, bare = f
   useEffect(() => () => { void window.bridge.showArtifact(null, null).catch(() => {}); }, []);
 
   return <div className="artifacts-page__view" data-native-view="" ref={element}>
-    {error !== null && <div className="artifacts-panel__placeholder" role="alert">
-      <span>This page could not be opened: {error}</span>
-      <Button variant="outline" size="sm" type="button" className="artifacts-button" onClick={() => { setError(null); setAttempt(value => value + 1); }}>Try again</Button>
-    </div>}
+    {error !== null && <Failure title="Couldn’t open this page" why={error} onRetry={() => { setError(null); setAttempt(value => value + 1); }} />}
   </div>;
 }

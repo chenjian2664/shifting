@@ -364,7 +364,7 @@ const counted = await until(async () => { const titles = await text('.artifacts-
 const hiddenOnList = await until(() => !artifactView.view.getVisible(), 'the page to hide');
 
 await open('Snapshots and manifests');
-const missing = await until(() => inApp("document.querySelector('.artifacts-page__view [role=alert] span')?.textContent ?? ''"), 'the missing page');
+const missing = await until(() => inApp("document.querySelector('.artifacts-page__view [role=alert]')?.textContent ?? ''"), 'the missing page');
 await click('[aria-label="Back to Artifacts"]');
 await open('Explain manifests');
 const failure = await until(() => inApp("document.querySelector('.agt-error')?.textContent ?? ''"), 'the failure');
@@ -435,7 +435,7 @@ contextBridge.exposeInMainWorld('bridge', {
       kept: 'And the write path?',
       counted: ['Deletes on read112m ago', 'Snapshots and manifests11h ago', 'Explain manifests2d ago'],
       hiddenOnList: true,
-      missing: 'This page could not be opened: This page no longer exists',
+      missing: 'Couldn’t open this pageThis page no longer existsTry again',
       failure: 'Claude turn timed out',
       started: ['Where are dynamic filters applied?'],
       writesOn: true,

@@ -80,14 +80,6 @@
 /* With nothing listed yet, the box waits in the middle of the page, as a new task's does. */
 .artifacts-list.is-empty { margin: auto; }
 
-.artifacts-hint {
-  margin: 0;
-  padding-left: var(--space-4);
-  color: var(--muted-foreground);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
-}
-
 .artifacts-rows {
   display: flex;
   flex-direction: column;
@@ -382,14 +374,4 @@
   gap: var(--space-2);
   color: var(--muted-foreground);
   font-size: var(--ui-font-size);
-}
-
-.artifacts-page__view > .artifacts-panel__placeholder {
-  position: absolute;
-  inset: 0;
-  flex-direction: column;
-  padding: var(--space-4);
-  gap: var(--space-3);
-  text-align: center;
-  overflow-wrap: anywhere;
 }
