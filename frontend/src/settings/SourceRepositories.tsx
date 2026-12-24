@@ -27,7 +27,7 @@ import { workspaceName } from '../workspaces/workspaceName';
 import { AddAction, Dialog, Segmented, SettingsCard } from './primitives';
 import { settingsRoute } from './routes';
 
-type Source = { kind: SourceLimitDto['kind']; id: string; name: string; detail: string };
+type Source = { kind: SourceLimitDto['kind']; id: string; name: string; detail: string | null };
 
 /** Which repositories may use something: every one, also those you watch later, or the ones with a tick. */
 export function RepositoryChoice({ label, workspaces, publicIds = [], all, chosen, onChange }: {
@@ -85,7 +85,11 @@ function useSourceLimits() {
 /** Settings → Jira → Sites: which repositories may use each site's tickets. */
 export function JiraSites({ sites }: { sites: JiraSite[] }) {
   const limits = useSourceLimits();
-  const connected = [...new Map(sites.map((site): [string, Source] => [site.id, { kind: 'JIRA', id: site.id, name: site.name, detail: jiraSiteDomain(site) }])).values()];
+  const connected = [...new Map(sites.map((site): [string, Source] => {
+    const domain = jiraSiteDomain(site);
+    // A site connected with a token has no name of its own.
+    return [site.id, { kind: 'JIRA', id: site.id, name: site.name, detail: site.name === domain ? null : domain }];
+  })).values()];
   // Tickets that are saved stay when their account is removed, and so does what they may be used for.
   const left = (limits.lines ?? []).filter(line => line.kind === 'JIRA' && !line.allRepositories && !connected.some(site => site.id === line.id))
     .map((line): Source => ({ kind: 'JIRA', id: line.id, name: line.host, detail: 'Not connected' }));
@@ -119,7 +123,7 @@ function Sources({ title, sources, limits, adds = false, foot }: {
           {source.kind === 'JIRA' ? <Ticket size={16} className="setw-source-icon" aria-hidden="true" /> : <Globe size={16} className="setw-source-icon" aria-hidden="true" />}
           <div className="setw-row-main">
             <div className="setw-row-title">{source.name}</div>
-            <div className="setw-row-sub">{source.detail}{lines !== null && ` · ${summary(lineOf(source))}`}</div>
+            <div className="setw-row-sub">{[source.detail, lines === null ? null : summary(lineOf(source))].filter(Boolean).join(' · ')}</div>
           </div>
           {lines !== null && <div className="setw-row-controls">
             <Button variant="outline" type="button" className="setw-btn" aria-label={`Edit ${source.name}`} onClick={() => setOpen(source)}>Edit</Button></div>}
@@ -164,7 +168,7 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
       ? <Button variant="ghost" type="button" className="setw-btn is-quiet" title="Every repository may use it again" disabled={busy} onClick={() => void remove()}>Remove</Button> : undefined}
     onConfirm={() => void save()} onCancel={() => { if (!busy) onClose(); }}>
     <div className="setw-source">
-      {source !== null ? <div className="setw-row-sub">{source.detail}</div>
+      {source !== null ? source.detail !== null && <div className="setw-row-sub">{source.detail}</div>
         : <label className="setw-source__field"><span>Website</span>
           <input placeholder="wiki.demo.example" value={website} disabled={busy} autoFocus spellCheck={false} onChange={event => setWebsite(event.target.value)} /></label>}
       {error !== null && <div className="setw-error" role="alert">{error}{repositories === null
