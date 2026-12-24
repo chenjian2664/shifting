@@ -506,8 +506,9 @@ public class SqlitePullRequestStore
                 return;
             }
             // Review decisions use different summary/detail semantics; their source fingerprints detect actual review changes.
+            // The first push time a row learns is not a push: as activity, it would outdate the checks and the discussion read along with it.
             if (ciChanged
-                    || !Objects.equals(entity.getHeadPushedAt(), headPushedAt)
+                    || entity.getHeadPushedAt() != null && !entity.getHeadPushedAt().equals(headPushedAt)
                     || activityFingerprints.entrySet().stream().anyMatch(entry -> previousFingerprints.containsKey(entry.getKey())
                     && !Objects.equals(previousFingerprints.get(entry.getKey()), entry.getValue()))) {
                 entity.setActivityAt(Instant.now());

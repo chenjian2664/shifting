@@ -247,6 +247,28 @@ class TestSqlitePullRequestWorkspaceScope
         assertThat(checkTime(row)).isAfter(failedOnNextPush);
     }
 
+    @Test
+    void aPushIsActivityButLearningWhenTheHeadWasPushedIsNot()
+    {
+        PullRequest row = saveObserved(pullRequest(1, "owner/project", 1));
+        Instant pushed = row.updatedAt().minusSeconds(60);
+
+        // What a first detail read finds was there before it.
+        observePush(row, pushed);
+        PullRequest read = store.findById(row.id()).orElseThrow();
+        assertThat(read.headPushedAt()).isEqualTo(pushed);
+        assertThat(read.activityAt()).isEqualTo(row.activityAt());
+
+        observePush(row, pushed.plusSeconds(30));
+        assertThat(store.findById(row.id()).orElseThrow().activityAt()).isAfter(row.activityAt());
+    }
+
+    private void observePush(PullRequest row, Instant pushedAt)
+    {
+        store.updateEnrichment(row.id(), row.updatedAt(), Optional.empty(), 1, 0, 0, true, "clean", pushedAt, "feature",
+                ImmutableList.of(), PullRequest.Origin.AUTHORED, Optional.empty(), Optional.empty(), ImmutableMap.of());
+    }
+
     private void observeChecks(PullRequest row, Optional<PullRequestDetail.CiStatus> status, Instant pushedAt, String version)
     {
         store.updateEnrichment(row.id(), row.updatedAt(), status, 1, 0, 0, true, "clean", pushedAt, "feature",

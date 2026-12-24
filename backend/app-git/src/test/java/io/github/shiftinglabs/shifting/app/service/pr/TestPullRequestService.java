@@ -3042,6 +3042,28 @@ class TestPullRequestService
     }
 
     @Test
+    void aFirstReadsChecksAreReadAgainOnlyWhenItsCardsCiChanges()
+    {
+        cacheDetail(null, PrDetailFreshness.unknown());
+        // No summary has set its CI yet.
+        AtomicReference<PullRequest> row = new AtomicReference<>(attentionPullRequest(12, null, null, null, null, REVIEWED_AT));
+        when(store.findByHostingRepository(20, 7)).thenAnswer(invocation -> Optional.of(row.get()));
+        when(requests.refresh(session, 20, 7, false)).thenReturn(snapshot(pullRequest(), rawAt(REVIEWED_AT)));
+        when(actions.refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any()))
+                .thenReturn(new PrCheckRunsFetch(stored().checkRuns(), Optional.empty(), Optional.empty()));
+        PullRequestRead route = service.prepareRead("owner/repo", 7);
+
+        service.getPullRequestDetail(route);
+        service.refreshOpenedPullRequestDetailFromRemote(route);
+        verify(actions).refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any());
+
+        row.set(attentionPullRequest(12, null, null, null, PullRequestDetail.CiStatus.FAILING, Instant.now().plusSeconds(1)));
+        service.refreshOpenedPullRequestDetailFromRemote(route);
+        verify(actions, times(2)).refreshPrCheckRuns(eq("pat"), eq("owner"), eq("repo"), eq("head"), anyList(), any(), any());
+        verify(requests).refresh(session, 20, 7, false);
+    }
+
+    @Test
     void readsTwoFirstPreviewsAtATimeWhileAStoredOneNeverWaits()
             throws Exception
     {
