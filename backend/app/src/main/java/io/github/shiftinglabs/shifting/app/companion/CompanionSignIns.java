@@ -122,7 +122,7 @@ public class CompanionSignIns
             }
         }
         if (signIns.isEmpty()) {
-            throw new CompanionCommandExecutor.Refused("This Mac has no " + ("GITLAB".equals(provider) ? "GitLab" : "GitHub") + " sign-in for its watched repositories");
+            throw new CompanionRefused("This Mac has no " + ("GITLAB".equals(provider) ? "GitLab" : "GitHub") + " sign-in for its watched repositories");
         }
         return signIns;
     }
@@ -144,7 +144,7 @@ public class CompanionSignIns
             });
         }
         if (signIns.isEmpty()) {
-            throw new CompanionCommandExecutor.Refused("This Mac isn't signed in to Jira");
+            throw new CompanionRefused("This Mac isn't signed in to Jira");
         }
         return signIns;
     }
@@ -160,7 +160,7 @@ public class CompanionSignIns
             throw new IllegalStateException("Sign-ins could not be written", impossible);
         }
         if (sealed.length() > MAX_SEALED) {
-            throw new CompanionCommandExecutor.Refused("This Mac has too many sign-ins to send at once");
+            throw new CompanionRefused("This Mac has too many sign-ins to send at once");
         }
         return sealed;
     }

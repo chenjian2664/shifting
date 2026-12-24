@@ -45,7 +45,6 @@ import io.github.shiftinglabs.shifting.app.agenda.QueueFixes;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantFindings;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantService;
 import io.github.shiftinglabs.shifting.app.calendar.ReminderService;
-import io.github.shiftinglabs.shifting.app.companion.CompanionCommandExecutor.Outcome;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Act;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Card;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.CloseWork;
@@ -148,16 +147,16 @@ class TestCompanionHomeActions
             reviews, reviewFindings, mock(ReviewFixService.class), findings, pulls, log, threads, assistant, fixes, reminders, closer, Clock.fixed(NOW, ZoneOffset.UTC));
     private final AtomicInteger authorized = new AtomicInteger();
     private final AtomicReference<ContinueTask> sent = new AtomicReference<>();
-    private final Function<ContinueTask, Outcome> words = input -> {
+    private final Function<ContinueTask, CompanionOutcome> words = input -> {
         sent.set(input);
-        return new Outcome("Follow-up accepted by the task", new CompanionRequest.Result("turn", TURN, Optional.of("workspace")), false);
+        return new CompanionOutcome("Follow-up accepted by the task", new CompanionRequest.Result("turn", TURN, Optional.of("workspace")), false);
     };
 
     @Test
     void refusesAnOptionTheCardNoLongerOffersBeforeAnythingIsAuthorized()
     {
         offers(CARD, option("allowOnce", new Decide(APPROVAL, true, false, ImmutableMap.of())));
-        assertThatThrownBy(() -> run(CARD, "deny", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage("This card has changed");
+        assertThatThrownBy(() -> run(CARD, "deny", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage("This card has changed");
         when(home.offered("decision:gone")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> run("decision:gone", "allowOnce", Optional.empty())).hasMessage("This card has changed");
         offers("pick:pr:owner/repo#12", new Option("open", "Open", "Opened", Optional.empty(), true, Optional.empty()));
@@ -211,7 +210,7 @@ class TestCompanionHomeActions
         pending(ImmutableList.of(ProviderApprovalRequest.Decision.ALLOW_ONCE, ProviderApprovalRequest.Decision.ALLOW_FOR_TASK, ProviderApprovalRequest.Decision.DENY));
         offers(CARD, option("allowForTask", new Decide(APPROVAL, true, true, ImmutableMap.of())),
                 option("answer", new Decide(APPROVAL, true, false, ImmutableMap.of("Which retry limit?", ""))));
-        Outcome outcome = run(CARD, "allowForTask", Optional.empty());
+        CompanionOutcome outcome = run(CARD, "allowForTask", Optional.empty());
         assertThat(outcome.message()).isEqualTo("Done allowForTask");
         assertThat(outcome.result()).isEqualTo(new CompanionRequest.Result("homeAction", CARD, Optional.empty()));
         ArgumentCaptor<ResolveApprovalCommand> command = ArgumentCaptor.forClass(ResolveApprovalCommand.class);
@@ -248,14 +247,14 @@ class TestCompanionHomeActions
                 RepositoryIdentity.valueOf("owner/repo"), Path.of("/tmp/task-worktree"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW)));
         offers("notice:question:" + TURN, option("choice.0", new Words("workspace", TASK, Optional.of("Rebase now"))),
                 option("answer", new Words("workspace", TASK, Optional.empty())));
-        Outcome outcome = run("notice:question:" + TURN, "choice.0", Optional.empty());
+        CompanionOutcome outcome = run("notice:question:" + TURN, "choice.0", Optional.empty());
         assertThat(sent.get().text()).isEqualTo("Rebase now");
         assertThat(outcome.result().kind()).isEqualTo("homeAction");
         assertThat(outcome.result().workspaceId()).contains("workspace");
         run("notice:question:" + TURN, "answer", Optional.of("Rebase after the release"));
         assertThat(sent.get().text()).isEqualTo("Rebase after the release");
         when(home.checking("notice:question:" + TURN)).thenReturn(true);
-        assertThatThrownBy(() -> run("notice:question:" + TURN, "choice.0", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class)
+        assertThatThrownBy(() -> run("notice:question:" + TURN, "choice.0", Optional.empty())).isInstanceOf(CompanionRefused.class)
                 .hasMessage("Shifting is checking what changed. Try again in a moment");
         assertThat(sent.get().text()).isEqualTo("Rebase after the release");
     }
@@ -299,11 +298,11 @@ class TestCompanionHomeActions
         when(home.offered(pick)).thenReturn(Optional.empty());
 
         when(agenda.setAside("pr:owner/repo#41", AgendaDay.Mark.TOMORROW)).thenReturn(true);
-        assertThat(run(pick, "tomorrow", Optional.empty())).isEqualTo(new Outcome("Tomorrow", new CompanionRequest.Result("homeAction", pick, Optional.empty()), false));
+        assertThat(run(pick, "tomorrow", Optional.empty())).isEqualTo(new CompanionOutcome("Tomorrow", new CompanionRequest.Result("homeAction", pick, Optional.empty()), false));
         assertThat(authorized).hasValue(1);
         // The opposite mark never counts, nor does any other step, nor words.
         for (String option : ImmutableList.of("less", "review", "start", "rerun")) {
-            assertThatThrownBy(() -> run(pick, option, Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class)
+            assertThatThrownBy(() -> run(pick, option, Optional.empty())).isInstanceOf(CompanionRefused.class)
                     .hasMessage("That pick is no longer on today's list");
         }
         assertThatThrownBy(() -> run(pick, "tomorrow", Optional.of("words"))).hasMessage("That pick is no longer on today's list");
@@ -325,7 +324,7 @@ class TestCompanionHomeActions
         when(home.logged(card)).thenReturn(Optional.empty());
         when(home.offered(card)).thenReturn(Optional.empty());
 
-        assertThat(run(card, "dismiss", Optional.empty())).isEqualTo(new Outcome("Dismissed", new CompanionRequest.Result("homeAction", card, Optional.empty()), false));
+        assertThat(run(card, "dismiss", Optional.empty())).isEqualTo(new CompanionOutcome("Dismissed", new CompanionRequest.Result("homeAction", card, Optional.empty()), false));
         assertThat(authorized).hasValue(1);
         verify(home, never()).setHidden(any(), anyBoolean());
         // Any step that acts is refused, so nothing the Mac already did runs twice.
@@ -341,10 +340,10 @@ class TestCompanionHomeActions
         when(home.offered(pick)).thenReturn(Optional.empty());
         when(agenda.setAside("pr:owner/repo#41", AgendaDay.Mark.TOMORROW)).thenReturn(true);
         Runnable unpaired = () -> {
-            throw new CompanionCommandExecutor.Refused("This phone is no longer paired");
+            throw new CompanionRefused("This phone is no longer paired");
         };
         assertThatThrownBy(() -> actions.run(new HomeAction(pick, "tomorrow", Optional.empty(), ImmutableList.of()), "companion:key", unpaired, words))
-                .isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage("This phone is no longer paired");
+                .isInstanceOf(CompanionRefused.class).hasMessage("This phone is no longer paired");
         verifyNoInteractions(log);
     }
 
@@ -407,13 +406,13 @@ class TestCompanionHomeActions
                 WorkspaceException.repositoryNotReady());
         for (RuntimeException refusal : refusals) {
             doThrow(refusal).when(fixes).fix("pr:owner/repo#41", Optional.empty(), Optional.empty());
-            assertThatThrownBy(() -> run(card, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage(refusal.getMessage())
+            assertThatThrownBy(() -> run(card, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage(refusal.getMessage())
                     .hasCause(refusal);
             assertThat(refusal.getMessage()).as("fits two lines on the phone").hasSizeLessThanOrEqualTo(90);
         }
         // A provider's diagnostic is written for the Mac's settings, so the phone reads one sentence for every provider.
         doThrow(modelNotReady()).when(fixes).fix("pr:owner/repo#41", Optional.empty(), Optional.empty());
-        assertThatThrownBy(() -> run(card, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage(MODEL_NOT_READY);
+        assertThatThrownBy(() -> run(card, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage(MODEL_NOT_READY);
     }
 
     @Test
@@ -429,7 +428,7 @@ class TestCompanionHomeActions
                 new ResponseStatusException(HttpStatus.BAD_GATEWAY));
         for (RuntimeException failure : failures) {
             doThrow(failure).when(fixes).fix("pr:owner/repo#41", Optional.empty(), Optional.empty());
-            assertThatThrownBy(() -> run(card, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class)
+            assertThatThrownBy(() -> run(card, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class)
                     .hasMessage("The fix could not start; check the pull request and the development model on the Mac").hasCause(failure);
         }
     }
@@ -444,10 +443,10 @@ class TestCompanionHomeActions
                 WorkspaceException.repositoryNotReady());
         for (RuntimeException refusal : refusals) {
             doThrow(refusal).when(reviews).start("workspace", "owner/repo", 12, ImmutableList.of(), Optional.empty());
-            assertThatThrownBy(() -> run(card, "review", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage(refusal.getMessage());
+            assertThatThrownBy(() -> run(card, "review", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage(refusal.getMessage());
         }
         doThrow(modelNotReady()).when(reviews).start("workspace", "owner/repo", 12, ImmutableList.of(), Optional.empty());
-        assertThatThrownBy(() -> run(card, "review", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage(MODEL_NOT_READY);
+        assertThatThrownBy(() -> run(card, "review", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage(MODEL_NOT_READY);
         doThrow(new IllegalStateException("The snapshot could not be read")).when(reviews).start("workspace", "owner/repo", 12, ImmutableList.of(), Optional.empty());
         assertThatThrownBy(() -> run(card, "review", Optional.empty())).hasMessage("The review could not start; check the review model on the Mac");
     }
@@ -458,25 +457,25 @@ class TestCompanionHomeActions
         String pick = "pick:issue:owner/repo#61";
         offers(pick, option("startTask", new Start("issue:owner/repo#61", true)));
         doThrow(new IllegalArgumentException("That item is not on today's list")).when(agenda).start("issue:owner/repo#61");
-        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage("That item is not on today's list");
+        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage("That item is not on today's list");
         String notReady = "The development agent isn't ready; check Settings → Models on the Mac";
         doThrow(new ResponseStatusException(HttpStatus.CONFLICT, notReady)).when(agenda).start("issue:owner/repo#61");
-        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage(notReady);
+        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage(notReady);
         doThrow(new ResponseStatusException(HttpStatus.CONFLICT)).when(agenda).start("issue:owner/repo#61");
-        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class)
+        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class)
                 .hasMessage("The task could not start; check the pick and the development model on the Mac");
         // Anything else may have happened after the task began, so it is never reported as refused.
         doThrow(new IllegalStateException("The worktree could not be prepared")).when(agenda).start("issue:owner/repo#61");
-        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isNotInstanceOf(CompanionCommandExecutor.Refused.class);
+        assertThatThrownBy(() -> run(pick, "startTask", Optional.empty())).isNotInstanceOf(CompanionRefused.class);
 
         // An item outside today's list starts through its own first message; no ready model starts nothing.
         String queued = "queue:issue:owner/repo#62";
         offers(queued, option("startTask", new Start("issue:owner/repo#62", false)));
-        assertThatThrownBy(() -> run(queued, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class)
+        assertThatThrownBy(() -> run(queued, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class)
                 .hasMessage("The development model on the Mac isn't ready");
         String notLoaded = "That issue is not loaded; refresh its repository's issues on the Mac";
         when(starts.item("issue:owner/repo#62")).thenThrow(new IllegalArgumentException(notLoaded));
-        assertThatThrownBy(() -> run(queued, "startTask", Optional.empty())).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage(notLoaded);
+        assertThatThrownBy(() -> run(queued, "startTask", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage(notLoaded);
     }
 
     @Test
@@ -488,7 +487,7 @@ class TestCompanionHomeActions
                 option("postFindings", new CompanionHomeContract.Findings("review", ImmutableList.of("F-1", "F-2", "F-3"), false)));
         when(threads.open("pr:owner/repo#58")).thenReturn("4f6c2f0e-6f1d-4b8e-9d3a-1c2b3d4e5f60");
         assertThatThrownBy(() -> run("result:" + TURN, "ask", Optional.empty())).hasMessage("Write it first");
-        Outcome asked = run("result:" + TURN, "ask", Optional.of("Why only the recent ones?"));
+        CompanionOutcome asked = run("result:" + TURN, "ask", Optional.of("Why only the recent ones?"));
         assertThat(asked.result().kind()).isEqualTo("assistantMessage");
         assertThat(asked.result().id()).isEqualTo("4f6c2f0e-6f1d-4b8e-9d3a-1c2b3d4e5f60");
         verify(assistant).send(eq("4f6c2f0e-6f1d-4b8e-9d3a-1c2b3d4e5f60"), eq("Why only the recent ones?"), eq(ImmutableList.of("finished:" + TURN)),
@@ -564,7 +563,7 @@ class TestCompanionHomeActions
                 when(turn.state()).thenReturn(TurnState.COMPLETED);
             };
             assertThatThrownBy(() -> actions.run(new HomeAction("notice:stuck:1", option, Optional.empty(), ImmutableList.of()), "companion:key", ends, words))
-                    .isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage("That turn is no longer running");
+                    .isInstanceOf(CompanionRefused.class).hasMessage("That turn is no longer running");
         }
         assertThat(authorized).hasValue(2);
         // Cancelling an ended turn would stop the turns that follow it, and a restart's words would start one more.
@@ -631,12 +630,12 @@ class TestCompanionHomeActions
         verify(pulls).updateReviewerRequest(route, "riley", true);
     }
 
-    private Outcome run(String card, String option, Optional<String> text)
+    private CompanionOutcome run(String card, String option, Optional<String> text)
     {
         return run(card, option, text, ImmutableList.of());
     }
 
-    private Outcome run(String card, String option, Optional<String> text, List<String> findings)
+    private CompanionOutcome run(String card, String option, Optional<String> text, List<String> findings)
     {
         return actions.run(new HomeAction(card, option, text, findings), "companion:key", authorized::incrementAndGet, words);
     }

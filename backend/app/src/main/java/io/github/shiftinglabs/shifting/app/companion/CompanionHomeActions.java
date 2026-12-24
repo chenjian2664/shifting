@@ -37,8 +37,6 @@ import io.github.shiftinglabs.shifting.app.agenda.QueueFixes;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantFindings;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantService;
 import io.github.shiftinglabs.shifting.app.calendar.ReminderService;
-import io.github.shiftinglabs.shifting.app.companion.CompanionCommandExecutor.Outcome;
-import io.github.shiftinglabs.shifting.app.companion.CompanionCommandExecutor.Refused;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Act;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Ask;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.AskFinding;
@@ -66,6 +64,7 @@ import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.StopT
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Words;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.ContinueTask;
 import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.HomeAction;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.InWorkspace;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.home.CardThreads;
 import io.github.shiftinglabs.shifting.app.home.HomeDecisions;
@@ -85,7 +84,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -95,11 +93,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
+import static io.github.shiftinglabs.shifting.app.companion.CompanionOutcome.done;
+import static io.github.shiftinglabs.shifting.app.companion.CompanionRefused.answered;
+import static io.github.shiftinglabs.shifting.app.companion.CompanionRefused.require;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -171,7 +172,7 @@ public class CompanionHomeActions
      * @param authorize checks the request is still current and its pairing still holds; it runs before anything changes
      * @param words sends words to a task as the phone's own follow-up does
      */
-    Outcome run(HomeAction action, String key, Runnable authorize, Function<ContinueTask, Outcome> words)
+    CompanionOutcome run(HomeAction action, String key, Runnable authorize, Function<ContinueTask, CompanionOutcome> words)
     {
         if (action.card().startsWith(REMINDER)) {
             return remind(action, authorize);
@@ -183,193 +184,217 @@ public class CompanionHomeActions
             return gone(action, authorize);
         }
         Option option = offered.orElseThrow().stream().filter(each -> each.id().equals(action.option())).findFirst()
-                .orElseThrow(() -> new Refused("This card has changed"));
-        require(option.act().isPresent(), "That opens on the phone");
-        boolean asks = option.act().orElseThrow() instanceof Ask || option.act().orElseThrow() instanceof AskFinding;
-        boolean worded = asks || option.id().equals("answer");
-        require(action.text().isPresent() == worded || option.id().equals("reply"), worded ? "Write it first" : "That option takes no words");
-        Act act = asks ? option.act().orElseThrow() : action.text().map(text -> worded(option.act().orElseThrow(), text)).orElse(option.act().orElseThrow());
-        // A review's Post sends the findings the user left in their review.
-        if (act instanceof Findings findings && !findings.fix() && !action.findings().isEmpty()) {
-            List<String> chosen = findings.labels().stream().filter(action.findings()::contains).collect(toImmutableList());
-            require(!chosen.isEmpty(), "Those findings are no longer open");
-            act = new Findings(findings.reviewId(), chosen, false);
-        }
-        String done = option.done();
-        String label = option.label();
-        Optional<String> workspace = switch (act) {
-            case Words value -> Optional.of(value.workspaceId());
-            case Held value -> Optional.of(value.workspaceId());
-            case Review value -> Optional.of(value.workspaceId());
-            case Pull value -> Optional.of(value.workspaceId());
-            case ResolveThread value -> Optional.of(value.workspaceId());
-            case ReplyInThread value -> Optional.of(value.workspaceId());
-            case RequestReview value -> Optional.of(value.workspaceId());
-            case CloseWork value -> Optional.of(value.workspaceId());
-            default -> Optional.empty();
-        };
-        Optional<Outcome> outcome = switch (act) {
-            case Decide value -> {
-                decide(value, authorize);
-                yield Optional.empty();
-            }
-            case Words value -> {
-                // The phone cannot show what moved, so its answer waits for the check that will say whether the question still stands.
-                require(!home.checking(action.card()), "Shifting is checking what changed. Try again in a moment");
-                yield Optional.of(words.apply(new ContinueTask(value.workspaceId(), value.taskId(),
-                        checked(() -> tasks.find(TaskId.valueOf(value.taskId())).orElseThrow(), "That task is no longer available").version(), value.text().orElseThrow())));
-            }
-            case StopTurn value -> {
-                stop(value.taskId(), value.turnId(), authorize);
-                yield Optional.empty();
-            }
-            case Restart value -> {
-                goOn(stop(value.taskId(), value.turnId(), authorize), value.words());
-                yield Optional.empty();
-            }
-            case Held value -> {
-                AgentTask task = checked(() -> tasks.find(TaskId.valueOf(value.taskId())).filter(found -> found.workspaceId().filter(value.workspaceId()::equals).isPresent())
-                        .orElseThrow(), "That task is no longer available");
-                require(!reviewFixes.held(task).isEmpty(), "Those replies are no longer held");
-                authorize.run();
-                if (value.post()) {
-                    reviewFixes.postNow(task);
-                }
-                else {
-                    reviewFixes.keepBack(task);
-                }
-                yield Optional.empty();
-            }
-            case Mark value -> {
-                authorize.run();
-                value.refs().forEach(ref -> checked(() -> agenda.mark(ref, value.mark()), "That pick is no longer on today's list"));
-                yield Optional.empty();
-            }
-            case Rate value -> {
-                authorize.run();
-                agenda.rate(value.worth());
-                yield Optional.empty();
-            }
-            case GotIt value -> {
-                authorize.run();
-                checked(() -> home.seen(value.ref(), value.seen()), "That pick is no longer on today's list");
-                yield Optional.empty();
-            }
-            case Hold value -> {
-                authorize.run();
-                checked(() -> agenda.hold(value.ref(), value.until(), value.time(), Optional.empty()), "That item can no longer be set aside");
-                yield Optional.empty();
-            }
-            case Start value -> {
-                authorize.run();
-                // Both refuse before starting anything when the pick is gone or no model is ready; a failure after that needs checking.
-                try {
-                    if (value.pick()) {
-                        agenda.start(value.ref());
-                    }
-                    else {
-                        TaskId id = new TaskId(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)));
-                        starts.start(starts.item(value.ref()), Optional.empty(), id, key).orElseThrow(() -> new Refused("The development model on the Mac isn't ready"));
-                    }
-                }
-                catch (IllegalArgumentException | ResponseStatusException refused) {
-                    throw Refused.of(refused, "The task could not start; check the pick and the development model on the Mac");
-                }
-                yield Optional.empty();
-            }
-            case Fix value -> {
-                authorize.run();
-                checked(() -> fixes.fix(value.ref(), Optional.empty(), home.questionNote(value.ref())),
-                        "The fix could not start; check the pull request and the development model on the Mac");
-                yield Optional.empty();
-            }
-            case Review value -> {
-                authorize.run();
-                AgentReviewProjection review = checked(() -> reviews.start(value.workspaceId(), value.repo(), value.number(), ImmutableList.of(), Optional.empty()),
-                        "The review could not start; check the review model on the Mac");
-                // An open review that is idle runs again on what was pushed since, as the Mac's own Review does.
-                if (review.activeTurn().isEmpty() && review.runs().stream().noneMatch(run -> run.active())) {
-                    reviews.update(review.review().id());
-                }
-                yield Optional.empty();
-            }
-            case Pull value -> {
-                pull(value, authorize);
-                yield Optional.empty();
-            }
-            case ResolveThread value -> {
-                PullRequestRead route = checked(() -> pulls.prepareRead(value.workspaceId(), value.repo(), value.number()), "The pull request is no longer available");
-                authorize.run();
-                pulls.setReviewThreadResolved(route, value.rootCommentId(), value.resolved());
-                yield Optional.empty();
-            }
-            case ReplyInThread value -> {
-                String reply = value.text().filter(text -> !text.isBlank()).orElseThrow(() -> new Refused("Write a reply first"));
-                PullRequestRead route = checked(() -> pulls.prepareRead(value.workspaceId(), value.repo(), value.number()), "The pull request is no longer available");
-                authorize.run();
-                pulls.replyToReviewComment(route, value.rootCommentId(), reply);
-                yield Optional.empty();
-            }
-            case RequestReview value -> {
-                PullRequestRead route = checked(() -> pulls.prepareRead(value.workspaceId(), value.repo(), value.number()), "The pull request is no longer available");
-                authorize.run();
-                pulls.updateReviewerRequest(route, value.login(), value.requested());
-                yield Optional.empty();
-            }
-            case Findings value -> {
-                authorize.run();
-                if (value.fix()) {
-                    findings.fix(AgendaRefs.review(value.reviewId()), value.labels(), key);
-                }
-                else {
-                    findings.post(AgendaRefs.review(value.reviewId()), value.labels());
-                }
-                yield Optional.empty();
-            }
-            case ResumeReview value -> {
-                authorize.run();
-                checked(() -> reviews.resume(value.reviewId()), "The review is no longer open");
-                yield Optional.empty();
-            }
-            case Hide value -> {
-                authorize.run();
-                home.setHidden(value.cardId(), value.hidden());
-                yield Optional.empty();
-            }
+                .orElseThrow(() -> new CompanionRefused("This card has changed"));
+        Act act = chosen(option, action);
+        boolean uncertain = false;
+        switch (act) {
             case Ask value -> {
-                authorize.run();
-                String conversation = threads.open(value.thread());
-                assistant.send(conversation, action.text().orElseThrow(), value.visible(), value.onScreen(), key, authorize);
-                yield Optional.of(new Outcome("Asked the Assistant", new CompanionRequest.Result("assistantMessage", conversation, Optional.empty()), false));
+                return ask(value, action.text(), key, authorize);
             }
-            case AskFinding value -> {
-                authorize.run();
-                checked(() -> reviewFindings.ask(value.reviewId(), Optional.of(value.findingId()), value.revision(), action.text().orElseThrow(), key),
-                        "The review can no longer be asked");
-                yield Optional.empty();
-            }
-            case CloseWork value -> {
-                authorize.run();
-                checked(() -> value.close() ? closer.close(value.workspaceId(), value.workItemId()) : closer.dismiss(value.workspaceId(), value.workItemId()),
-                        value.close() ? "It couldn't be closed; see the work item" : "That work item changed; read it again");
-                yield Optional.empty();
-            }
-            case ResolveFinding value -> {
-                authorize.run();
-                checked(() -> value.resolved() ? reviewFindings.resolveFinding(value.reviewId(), value.findingId(), value.version(), "")
-                        : reviewFindings.reopenFinding(value.reviewId(), value.findingId(), value.version()), "That finding changed; read it again");
-                yield Optional.empty();
-            }
-        };
-        if (outcome.isPresent() && act instanceof Ask) {
-            return outcome.orElseThrow();
+            case Words value -> uncertain = say(value, action.card(), words).uncertain();
+            case AskFinding value -> askFinding(value, action.text(), key, authorize);
+            case Decide value -> decide(value, authorize);
+            case StopTurn value -> stop(value.taskId(), value.turnId(), authorize);
+            case Restart value -> goOn(stop(value.taskId(), value.turnId(), authorize), value.words());
+            case Held value -> postOrKeepBack(value, authorize);
+            case Mark value -> mark(value, authorize);
+            case GotIt value -> gotIt(value, authorize);
+            case Hold value -> hold(value, authorize);
+            case Rate value -> rate(value, authorize);
+            case Hide value -> hide(value, authorize);
+            case Start value -> start(value, key, authorize);
+            case Fix value -> fix(value, authorize);
+            case Pull value -> pull(value, authorize);
+            case ResolveThread value -> resolveThread(value, authorize);
+            case ReplyInThread value -> replyInThread(value, authorize);
+            case RequestReview value -> requestReview(value, authorize);
+            case Review value -> review(value, authorize);
+            case ResumeReview value -> resumeReview(value, authorize);
+            case Findings value -> postOrFix(value, key, authorize);
+            case ResolveFinding value -> resolveFinding(value, authorize);
+            case CloseWork value -> closeWork(value, authorize);
         }
         // Rating the day, and asking or resolving a finding, decide nothing the log keeps.
         if (!(act instanceof Rate || act instanceof AskFinding || act instanceof ResolveFinding)) {
-            logged.ifPresent(card -> record(action, done, card, label));
+            logged.ifPresent(card -> record(action, option.done(), card, option.label()));
         }
-        CompanionRequest.Result result = new CompanionRequest.Result("homeAction", action.card(), workspace);
-        return new Outcome(done, result, outcome.map(Outcome::uncertain).orElse(false));
+        Optional<String> workspace = act instanceof InWorkspace named ? Optional.of(named.workspaceId()) : Optional.empty();
+        return new CompanionOutcome(option.done(), new CompanionRequest.Result("homeAction", action.card(), workspace), uncertain);
+    }
+
+    /** What the option does, with the phone user's own words and findings in it. */
+    private static Act chosen(Option option, HomeAction action)
+    {
+        Act act = option.act().orElseThrow(() -> new CompanionRefused("That opens on the phone"));
+        boolean asks = act instanceof Ask || act instanceof AskFinding;
+        boolean worded = asks || option.id().equals("answer");
+        require(action.text().isPresent() == worded || option.id().equals("reply"), worded ? "Write it first" : "That option takes no words");
+        if (!asks && action.text().isPresent()) {
+            return worded(act, action.text().orElseThrow());
+        }
+        // A review's Post sends the findings the user left in their review.
+        if (act instanceof Findings findings && !findings.fix() && !action.findings().isEmpty()) {
+            List<String> kept = findings.labels().stream().filter(action.findings()::contains).collect(toImmutableList());
+            require(!kept.isEmpty(), "Those findings are no longer open");
+            return new Findings(findings.reviewId(), kept, false);
+        }
+        return act;
+    }
+
+    private CompanionOutcome ask(Ask ask, Optional<String> question, String key, Runnable authorize)
+    {
+        authorize.run();
+        String conversation = threads.open(ask.thread());
+        assistant.send(conversation, question.orElseThrow(), ask.visible(), ask.onScreen(), key, authorize);
+        return done("Asked the Assistant", "assistantMessage", conversation, Optional.empty());
+    }
+
+    private CompanionOutcome say(Words said, String card, Function<ContinueTask, CompanionOutcome> words)
+    {
+        // The phone cannot show what moved, so its answer waits for the check that will say whether the question still stands.
+        require(!home.checking(card), "Shifting is checking what changed. Try again in a moment");
+        long version = answered(() -> tasks.find(TaskId.valueOf(said.taskId())).orElseThrow(), "That task is no longer available").version();
+        return words.apply(new ContinueTask(said.workspaceId(), said.taskId(), version, said.text().orElseThrow()));
+    }
+
+    private void askFinding(AskFinding finding, Optional<String> question, String key, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> reviewFindings.ask(finding.reviewId(), Optional.of(finding.findingId()), finding.revision(), question.orElseThrow(), key),
+                "The review can no longer be asked");
+    }
+
+    private void postOrKeepBack(Held held, Runnable authorize)
+    {
+        AgentTask task = answered(() -> tasks.find(TaskId.valueOf(held.taskId())).filter(found -> found.workspaceId().filter(held.workspaceId()::equals).isPresent())
+                .orElseThrow(), "That task is no longer available");
+        require(!reviewFixes.held(task).isEmpty(), "Those replies are no longer held");
+        authorize.run();
+        if (held.post()) {
+            reviewFixes.postNow(task);
+        }
+        else {
+            reviewFixes.keepBack(task);
+        }
+    }
+
+    private void mark(Mark mark, Runnable authorize)
+    {
+        authorize.run();
+        mark.refs().forEach(ref -> answered(() -> agenda.mark(ref, mark.mark()), "That pick is no longer on today's list"));
+    }
+
+    private void gotIt(GotIt pick, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> home.seen(pick.ref(), pick.seen()), "That pick is no longer on today's list");
+    }
+
+    private void hold(Hold item, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> agenda.hold(item.ref(), item.until(), item.time(), Optional.empty()), "That item can no longer be set aside");
+    }
+
+    private void rate(Rate day, Runnable authorize)
+    {
+        authorize.run();
+        agenda.rate(day.worth());
+    }
+
+    private void hide(Hide card, Runnable authorize)
+    {
+        authorize.run();
+        home.setHidden(card.cardId(), card.hidden());
+    }
+
+    private void start(Start item, String key, Runnable authorize)
+    {
+        authorize.run();
+        // Both refuse before starting anything when the pick is gone or no model is ready; a failure after that needs checking.
+        try {
+            if (item.pick()) {
+                agenda.start(item.ref());
+            }
+            else {
+                starts.start(starts.item(item.ref()), Optional.empty(), new TaskId(stableId(key)), key)
+                        .orElseThrow(() -> new CompanionRefused("The development model on the Mac isn't ready"));
+            }
+        }
+        catch (IllegalArgumentException | ResponseStatusException refused) {
+            throw CompanionRefused.of(refused, "The task could not start; check the pick and the development model on the Mac");
+        }
+    }
+
+    private void fix(Fix pull, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> fixes.fix(pull.ref(), Optional.empty(), home.questionNote(pull.ref())),
+                "The fix could not start; check the pull request and the development model on the Mac");
+    }
+
+    private void resolveThread(ResolveThread thread, Runnable authorize)
+    {
+        PullRequestRead route = route(thread.workspaceId(), thread.repo(), thread.number());
+        authorize.run();
+        pulls.setReviewThreadResolved(route, thread.rootCommentId(), thread.resolved());
+    }
+
+    private void replyInThread(ReplyInThread thread, Runnable authorize)
+    {
+        String reply = thread.text().filter(text -> !text.isBlank()).orElseThrow(() -> new CompanionRefused("Write a reply first"));
+        PullRequestRead route = route(thread.workspaceId(), thread.repo(), thread.number());
+        authorize.run();
+        pulls.replyToReviewComment(route, thread.rootCommentId(), reply);
+    }
+
+    private void requestReview(RequestReview request, Runnable authorize)
+    {
+        PullRequestRead route = route(request.workspaceId(), request.repo(), request.number());
+        authorize.run();
+        pulls.updateReviewerRequest(route, request.login(), request.requested());
+    }
+
+    private void review(Review pull, Runnable authorize)
+    {
+        authorize.run();
+        AgentReviewProjection review = answered(() -> reviews.start(pull.workspaceId(), pull.repo(), pull.number(), ImmutableList.of(), Optional.empty()),
+                "The review could not start; check the review model on the Mac");
+        // An open review that is idle runs again on what was pushed since, as the Mac's own Review does.
+        if (review.activeTurn().isEmpty() && review.runs().stream().noneMatch(run -> run.active())) {
+            reviews.update(review.review().id());
+        }
+    }
+
+    private void resumeReview(ResumeReview review, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> reviews.resume(review.reviewId()), "The review is no longer open");
+    }
+
+    private void postOrFix(Findings chosen, String key, Runnable authorize)
+    {
+        authorize.run();
+        if (chosen.fix()) {
+            findings.fix(AgendaRefs.review(chosen.reviewId()), chosen.labels(), key);
+        }
+        else {
+            findings.post(AgendaRefs.review(chosen.reviewId()), chosen.labels());
+        }
+    }
+
+    private void resolveFinding(ResolveFinding finding, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> finding.resolved() ? reviewFindings.resolveFinding(finding.reviewId(), finding.findingId(), finding.version(), "")
+                : reviewFindings.reopenFinding(finding.reviewId(), finding.findingId(), finding.version()), "That finding changed; read it again");
+    }
+
+    private void closeWork(CloseWork work, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> work.close() ? closer.close(work.workspaceId(), work.workItemId()) : closer.dismiss(work.workspaceId(), work.workItemId()),
+                work.close() ? "It couldn't be closed; see the work item" : "That work item changed; read it again");
     }
 
     /**
@@ -377,7 +402,7 @@ public class CompanionHomeActions
      * earlier tap, is done: it answers as that tap did, with nothing done, logged or learned again, and so is a card's Clear. Anything
      * else is refused, so a pick that became a card, needs the user in a new way or is finished is never set aside by a tap made before.
      */
-    private Outcome gone(HomeAction action, Runnable authorize)
+    private CompanionOutcome gone(HomeAction action, Runnable authorize)
     {
         boolean pick = action.card().startsWith(PICK) && PICK_OPTIONS.contains(action.option());
         Optional<AgendaDay.Mark> mark = switch (action.option()) {
@@ -390,22 +415,21 @@ public class CompanionHomeActions
         if (pick && action.text().isEmpty() && mark.filter(value -> agenda.setAside(ref, value)).isPresent()
                 && home.home().cards().stream().noneMatch(card -> card.id().equalsIgnoreCase("needs:" + AgendaRefs.id(ref)))) {
             authorize.run();
-            return new Outcome(action.option().equals("less") ? "Fewer picks like this" : "Tomorrow",
-                    new CompanionRequest.Result("homeAction", action.card(), Optional.empty()), false);
+            return done(action.option().equals("less") ? "Fewer picks like this" : "Tomorrow", "homeAction", action.card(), Optional.empty());
         }
         // A Clear on a card that is gone, cleared or answered on the Mac meanwhile, leaves it gone as the user wanted; nothing more is done.
         if (!pick && action.option().equals("dismiss") && action.text().isEmpty()) {
             authorize.run();
-            return new Outcome("Dismissed", new CompanionRequest.Result("homeAction", action.card(), Optional.empty()), false);
+            return done("Dismissed", "homeAction", action.card(), Optional.empty());
         }
-        throw new Refused(pick ? "That pick is no longer on today's list" : "This card has changed");
+        throw new CompanionRefused(pick ? "That pick is no longer on today's list" : "This card has changed");
     }
 
     /**
      * Done or Snooze from a reminder's alert. One already done, moved on, edited to another time or deleted, here or on the Mac, is left as
      * it is: the tap answers as done, so a late Done never marks a repeating reminder's next time.
      */
-    private Outcome remind(HomeAction action, Runnable authorize)
+    private CompanionOutcome remind(HomeAction action, Runnable authorize)
     {
         require(action.text().isEmpty() && (action.option().equals("done") || action.option().equals("snooze")), "This card has changed");
         String[] parts = action.card().substring(REMINDER.length()).split(":", -1);
@@ -415,14 +439,14 @@ public class CompanionHomeActions
         Optional<Reminder> current = reminders.find(parts[0]).filter(reminder -> reminder.doneAt().isEmpty() && reminder.at().equals(at));
         authorize.run();
         if (current.isEmpty()) {
-            return new Outcome("Already done", result, false);
+            return new CompanionOutcome("Already done", result, false);
         }
         if (action.option().equals("done")) {
             reminders.done(parts[0]);
-            return new Outcome("Done", result, false);
+            return new CompanionOutcome("Done", result, false);
         }
         reminders.snooze(parts[0], Optional.empty());
-        return new Outcome("Snoozed for 10 minutes", result, false);
+        return new CompanionOutcome("Snoozed for 10 minutes", result, false);
     }
 
     /** Keeps the decision for both Finished tabs; the step already ran, so a log that fails only loses its row. */
@@ -448,7 +472,7 @@ public class CompanionHomeActions
      */
     private AgentTurn stop(String taskId, String turnId, Runnable authorize)
     {
-        AgentTurn turn = checked(() -> turns.get(TurnId.valueOf(turnId)), "That turn is no longer available");
+        AgentTurn turn = answered(() -> turns.get(TurnId.valueOf(turnId)), "That turn is no longer available");
         require(turn.taskId().toString().equals(taskId) && turn.state().active(), "That turn is no longer running");
         authorize.run();
         require(turns.cancelActive(turn.id()).isPresent(), "That turn is no longer running");
@@ -493,14 +517,14 @@ public class CompanionHomeActions
             case Words value -> new Words(value.workspaceId(), value.taskId(), Optional.of(text));
             case Pull value -> new Pull(value.write(), value.workspaceId(), value.repo(), value.number(), Optional.of(text));
             case ReplyInThread value -> new ReplyInThread(value.workspaceId(), value.repo(), value.number(), value.rootCommentId(), Optional.of(text));
-            default -> throw new Refused("That option takes no words");
+            default -> throw new CompanionRefused("That option takes no words");
         };
     }
 
     /** Answers the card while it still waits, with an answer it offers, as its own buttons do on the Mac. */
     private void decide(Decide decide, Runnable authorize)
     {
-        AgentApproval approval = checked(() -> approvals.find(ApprovalId.valueOf(decide.approvalId())).orElseThrow(), "That decision is no longer available");
+        AgentApproval approval = answered(() -> approvals.find(ApprovalId.valueOf(decide.approvalId())).orElseThrow(), "That decision is no longer available");
         require(approval.pending() && clock.millis() < approval.request().expiresAt().toEpochMilli(), "That decision expired or was already answered");
         ProviderApprovalRequest card = approval.request().providerRequest();
         ProviderApprovalRequest.Decision offered = !decide.allow() ? ProviderApprovalRequest.Decision.DENY
@@ -517,8 +541,8 @@ public class CompanionHomeActions
     /** Writes on the pull request as its page's own control does, from its head as read again now. */
     private void pull(Pull pull, Runnable authorize)
     {
-        PullRequestRead route = checked(() -> pulls.prepareRead(pull.workspaceId(), pull.repo(), pull.number()), "The pull request is no longer available");
-        PullRequestDetail detail = checked(() -> pulls.refreshForAction(route), "The pull request could not be refreshed");
+        PullRequestRead route = route(pull.workspaceId(), pull.repo(), pull.number());
+        PullRequestDetail detail = answered(() -> pulls.refreshForAction(route), "The pull request could not be refreshed");
         require(detail.mergedAt() == null && "open".equalsIgnoreCase(detail.state()), "This pull request is no longer open");
         authorize.run();
         switch (pull.write()) {
@@ -532,26 +556,13 @@ public class CompanionHomeActions
             }
             case "rerun" -> pulls.rerunFailedChecks(route);
             case "mergeBase", "rebase" -> pulls.updateBranch(route, detail.headSha(), pull.write().equals("rebase"));
-            case "comment" -> pulls.commentOnPullRequest(route, pull.text().filter(text -> !text.isBlank()).orElseThrow(() -> new Refused("Write a reply first")));
+            case "comment" -> pulls.commentOnPullRequest(route, pull.text().filter(text -> !text.isBlank()).orElseThrow(() -> new CompanionRefused("Write a reply first")));
             default -> throw new IllegalStateException("Unknown pull request write " + pull.write());
         }
     }
 
-    private static void require(boolean condition, String message)
+    private PullRequestRead route(String workspaceId, String repo, int number)
     {
-        if (!condition) {
-            throw new Refused(message);
-        }
-    }
-
-    /** A refusal says why in its own words; {@code reason} stands in for any other failure. */
-    private static <T> T checked(Supplier<T> operation, String reason)
-    {
-        try {
-            return operation.get();
-        }
-        catch (RuntimeException unavailable) {
-            throw Refused.of(unavailable, reason);
-        }
+        return answered(() -> pulls.prepareRead(workspaceId, repo, number), "The pull request is no longer available");
     }
 }

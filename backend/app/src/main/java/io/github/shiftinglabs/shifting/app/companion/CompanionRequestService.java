@@ -238,10 +238,10 @@ public class CompanionRequestService
             }
             ran = true;
             try {
-                CompanionCommandExecutor.Outcome outcome = commands.execute(request, accepted);
+                CompanionOutcome outcome = commands.execute(request, accepted);
                 ledger.settle(id, outcome.uncertain() ? CompanionRequest.State.UNCERTAIN : CompanionRequest.State.COMPLETED, outcome.message(), Optional.of(outcome.result()));
             }
-            catch (CompanionCommandExecutor.Refused refused) {
+            catch (CompanionRefused refused) {
                 // A refusal with a cause puts a user-facing message over an unexpected failure.
                 if (refused.getCause() != null) {
                     log.warn("Refused companion request {}", id, refused);

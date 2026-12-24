@@ -196,7 +196,7 @@ class TestCompanionRequestService
     {
         CompanionRequestsFixture test = new CompanionRequestsFixture();
         test.service.accept(CompanionRequestsFixture.golden());
-        when(test.commands.execute(any(), any())).thenThrow(new CompanionCommandExecutor.Refused("Enable Assistant on the Mac before sending a message"));
+        when(test.commands.execute(any(), any())).thenThrow(new CompanionRefused("Enable Assistant on the Mac before sending a message"));
         test.service.recover();
         test.service.dispatch();
         CompanionRequestContract.Receipt receipt = test.service.receipts().receipts().getFirst();
@@ -211,7 +211,7 @@ class TestCompanionRequestService
     {
         CompanionRequestsFixture test = new CompanionRequestsFixture();
         test.service.accept(CompanionRequestsFixture.golden());
-        when(test.commands.execute(any(), any())).thenReturn(new CompanionCommandExecutor.Outcome("Message accepted by Assistant",
+        when(test.commands.execute(any(), any())).thenReturn(new CompanionOutcome("Message accepted by Assistant",
                 new CompanionRequest.Result("assistantMessage", "message", Optional.empty()), false));
         test.service.recover();
         test.service.dispatch();
@@ -260,7 +260,7 @@ class TestCompanionRequestService
         CompanionRequestsFixture test = new CompanionRequestsFixture();
         test.service.accept(CompanionRequestsFixture.golden());
         CompanionRequest accepted = test.rows.get(ID);
-        when(test.commands.execute(any(), any())).thenReturn(new CompanionCommandExecutor.Outcome("Task accepted by the Mac",
+        when(test.commands.execute(any(), any())).thenReturn(new CompanionOutcome("Task accepted by the Mac",
                 new CompanionRequest.Result("task", "task", Optional.of("workspace")), false));
         test.service.recover();
         test.service.dispatch();
@@ -351,7 +351,7 @@ class TestCompanionRequestService
         CompanionRequestsFixture test = new CompanionRequestsFixture();
         List<Runnable> started = new ArrayList<>();
         doAnswer(call -> started.add(call.getArgument(0))).when(test.executor).execute(any());
-        when(test.commands.execute(any(), any())).thenReturn(new CompanionCommandExecutor.Outcome("Kept for tomorrow",
+        when(test.commands.execute(any(), any())).thenReturn(new CompanionOutcome("Kept for tomorrow",
                 new CompanionRequest.Result("homeAction", "pick:pr:owner/repo#41", Optional.empty()), false));
         test.service.recover();
         // Admission starts an answer at once, with no wait for the sweep.

@@ -130,11 +130,11 @@ class TestCompanionSignIns
         // Another host's token is never read, let alone sent.
         clearInvocations(connections);
         assertThatThrownBy(() -> signIns.seal(key, "GITLAB", REQUEST))
-                .isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessageContaining("no GitLab sign-in");
+                .isInstanceOf(CompanionRefused.class).hasMessageContaining("no GitLab sign-in");
         verifyNoInteractions(connections);
         when(connections.readSession(7)).thenThrow(new IllegalStateException("signed out"));
         assertThatThrownBy(() -> signIns.seal(key, "GITHUB", REQUEST))
-                .isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessageContaining("no GitHub sign-in");
+                .isInstanceOf(CompanionRefused.class).hasMessageContaining("no GitHub sign-in");
     }
 
     @Test
@@ -167,7 +167,7 @@ class TestCompanionSignIns
 
         clearInvocations(jiraCredentials);
         when(jira.list()).thenReturn(ImmutableList.of());
-        assertThatThrownBy(() -> signIns.seal(key, "JIRA", REQUEST)).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage("This Mac isn't signed in to Jira");
+        assertThatThrownBy(() -> signIns.seal(key, "JIRA", REQUEST)).isInstanceOf(CompanionRefused.class).hasMessage("This Mac isn't signed in to Jira");
         verify(jiraCredentials, never()).find(anyString());
     }
 

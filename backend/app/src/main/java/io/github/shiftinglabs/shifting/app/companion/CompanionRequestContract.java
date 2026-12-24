@@ -127,8 +127,45 @@ public final class CompanionRequestContract
             SendQueuedNow, RemoveQueued, FindingAction, SubmitReview, AddRepository, RemoveRepository, LinkWorkItem, SetWorkItemCloseRule, AnswerWorkItemClose,
             DraftWork, CreateWork, ChangePullRequest, ChangeIssue, ChooseFlow {}
 
+    /** Names a workspace of this Mac. Deleting what a request names refuses the request too, so each says what that is through one of these. */
+    interface InWorkspace
+    {
+        String workspaceId();
+    }
+
+    /** Names an agent task of this Mac. */
+    interface InTask
+    {
+        String taskId();
+    }
+
+    /** Names an Assistant conversation of this Mac. */
+    interface InConversation
+    {
+        String conversationId();
+    }
+
+    /** Names a pull request, and with it the workspace of its repository. */
+    interface OnPullRequest
+            extends InWorkspace
+    {
+        PullRequestTarget target();
+
+        @Override
+        default String workspaceId()
+        {
+            return target().workspaceId();
+        }
+    }
+
+    /** Names what runs: a task's turn or an Assistant reply. */
+    interface OnExecution
+    {
+        ExecutionTarget target();
+    }
+
     public record AssistantMessage(@JsonProperty("conversationID") String conversationId, String text, AssistantContext context)
-            implements Operation
+            implements Operation, InConversation
     {
         public AssistantMessage
         {
@@ -155,7 +192,7 @@ public final class CompanionRequestContract
     }
 
     public record StartTask(@JsonProperty("workspaceID") String workspaceId, String prompt)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public StartTask
         {
@@ -176,7 +213,7 @@ public final class CompanionRequestContract
     }
 
     public record ContinueTask(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("taskID") String taskId, long expectedTaskVersion, String text)
-            implements Operation
+            implements Operation, InWorkspace, InTask
     {
         public ContinueTask
         {
@@ -189,7 +226,7 @@ public final class CompanionRequestContract
 
     /** Queues words to run after the task's current turn, as the Mac's Run next does. */
     public record QueueTask(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("taskID") String taskId, long expectedTaskVersion, String text)
-            implements Operation
+            implements Operation, InWorkspace, InTask
     {
         public QueueTask
         {
@@ -203,7 +240,7 @@ public final class CompanionRequestContract
     /** Sends a queued input into the running turn now, as the Mac's Send now does. */
     public record SendQueuedNow(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("taskID") String taskId,
             @JsonProperty("queuedInputID") String queuedInputId, @JsonProperty("turnID") String turnId)
-            implements Operation
+            implements Operation, InWorkspace, InTask
     {
         public SendQueuedNow
         {
@@ -217,7 +254,7 @@ public final class CompanionRequestContract
     /** Takes a queued input out of the task's queue before it runs. */
     public record RemoveQueued(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("taskID") String taskId,
             @JsonProperty("queuedInputID") String queuedInputId)
-            implements Operation
+            implements Operation, InWorkspace, InTask
     {
         public RemoveQueued
         {
@@ -236,7 +273,7 @@ public final class CompanionRequestContract
     public record LinkWorkItem(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("workItemID") String workItemId,
             @JsonProperty(value = "expectedRevision", required = true) long expectedRevision, String link, String key,
             @JsonProperty(value = "linked", required = true) boolean linked)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public LinkWorkItem
         {
@@ -258,7 +295,7 @@ public final class CompanionRequestContract
     public record SetWorkItemCloseRule(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("workItemID") String workItemId,
             @JsonProperty(value = "expectedRevision", required = true) long expectedRevision, Optional<String> mode, Optional<String> status,
             @JsonProperty(value = "comment", required = true) boolean comment)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public SetWorkItemCloseRule
         {
@@ -294,7 +331,7 @@ public final class CompanionRequestContract
     public record CreateWork(@JsonProperty("conversationID") String conversationId, @JsonProperty("workspaceID") String workspaceId,
             @JsonProperty("connectionID") Optional<String> connectionId, @JsonProperty("cloudID") Optional<String> cloudId, Optional<String> project,
             @JsonProperty("issueTypeID") Optional<String> issueTypeId)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public CreateWork
         {
@@ -315,7 +352,7 @@ public final class CompanionRequestContract
 
     /** Makes a change on a pull request with this computer's own sign-in, as the phone would make it on GitHub itself. */
     public record ChangePullRequest(PullRequestTarget target, PullRequestChange change)
-            implements Operation
+            implements Operation, OnPullRequest
     {
         public ChangePullRequest
         {
@@ -336,7 +373,7 @@ public final class CompanionRequestContract
 
     /** Makes a change on an issue of the workspace's repository with this computer's own sign-in. */
     public record ChangeIssue(@JsonProperty("workspaceID") String workspaceId, int number, IssueChange change)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public ChangeIssue
         {
@@ -479,7 +516,7 @@ public final class CompanionRequestContract
     /** Closes a work item's issue or ticket now ({@code close}), or answers Not now. */
     public record AnswerWorkItemClose(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("workItemID") String workItemId,
             @JsonProperty(value = "close", required = true) boolean close)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public AnswerWorkItemClose
         {
@@ -495,7 +532,7 @@ public final class CompanionRequestContract
      */
     public record StartWorkItem(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("workItemID") String workItemId,
             @JsonProperty(value = "expectedRevision", required = true) long expectedRevision, CompanionWorkItemContract.Source source, Optional<String> prompt)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public StartWorkItem
         {
@@ -514,7 +551,7 @@ public final class CompanionRequestContract
      * @param commits consecutive pull request commits, oldest first, to review instead of the whole change; empty for all of it
      */
     public record StartReview(PullRequestTarget target, List<String> commits)
-            implements Operation
+            implements Operation, OnPullRequest
     {
         public StartReview
         {
@@ -536,7 +573,7 @@ public final class CompanionRequestContract
      */
     public record FindingAction(PullRequestTarget target, @JsonProperty("reviewID") String reviewId, @JsonProperty("findingID") String findingId, String action,
             int revision, long version, Optional<String> text)
-            implements Operation
+            implements Operation, OnPullRequest
     {
         public static final Set<String> ACTIONS = ImmutableSet.of("add", "remove", "post", "ask", "dismiss");
 
@@ -561,7 +598,7 @@ public final class CompanionRequestContract
      * @param event {@code COMMENT}, {@code APPROVE} or {@code REQUEST_CHANGES}
      */
     public record SubmitReview(PullRequestTarget target, @JsonProperty("reviewID") String reviewId, String event, Optional<String> body)
-            implements Operation
+            implements Operation, OnPullRequest
     {
         public SubmitReview
         {
@@ -613,7 +650,7 @@ public final class CompanionRequestContract
 
     /** Brings a task up on this Mac's screen; the desktop opens it once the receipt says the Mac accepted the request. */
     public record OpenTask(@JsonProperty("workspaceID") String workspaceId, @JsonProperty("taskID") String taskId)
-            implements Operation
+            implements Operation, InWorkspace, InTask
     {
         public OpenTask
         {
@@ -643,7 +680,7 @@ public final class CompanionRequestContract
 
     /** Removes a repository from this computer: its copy, worktrees and tasks. The repository itself stays where it's hosted. */
     public record RemoveRepository(@JsonProperty("workspaceID") String workspaceId, String repository)
-            implements Operation
+            implements Operation, InWorkspace
     {
         public RemoveRepository
         {
@@ -658,7 +695,7 @@ public final class CompanionRequestContract
             permits TaskTarget, ReplyTarget {}
 
     public record TaskTarget(@JsonProperty("taskID") String taskId, @JsonProperty("turnID") String turnId)
-            implements ExecutionTarget
+            implements ExecutionTarget, InTask
     {
         public TaskTarget
         {
@@ -668,7 +705,7 @@ public final class CompanionRequestContract
     }
 
     public record ReplyTarget(@JsonProperty("conversationID") String conversationId, @JsonProperty("replyID") String replyId)
-            implements ExecutionTarget
+            implements ExecutionTarget, InConversation
     {
         public ReplyTarget
         {
@@ -678,7 +715,7 @@ public final class CompanionRequestContract
     }
 
     public record Stop(ExecutionTarget target)
-            implements Operation
+            implements Operation, OnExecution
     {
         public Stop
         {
@@ -687,7 +724,7 @@ public final class CompanionRequestContract
     }
 
     public record Steer(ExecutionTarget target, String text)
-            implements Operation
+            implements Operation, OnExecution
     {
         public Steer
         {
@@ -724,7 +761,7 @@ public final class CompanionRequestContract
 
     public record ReplyToDecision(@JsonProperty("decisionID") String decisionId, @JsonProperty("taskID") String taskId, @JsonProperty("turnID") String turnId,
             long sourceDeadline, DecisionAnswer answer)
-            implements Operation
+            implements Operation, InTask
     {
         public ReplyToDecision
         {

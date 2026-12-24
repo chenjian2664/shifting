@@ -53,7 +53,7 @@ struct Composer: View {
   @FocusState private var focused: Bool
 
   /// The longest Assistant message a Mac takes, in Java's `String.length()`, which is UTF-16 units. It must match
-  /// `AssistantService.MAXIMUM_TEXT`, which the Mac's `CompanionCommandExecutor` checks before a new chat exists: a message it refuses
+  /// `AssistantService.MAXIMUM_TEXT`, which the Mac's `CompanionAssistantCommands` checks before a new chat exists: a message it refuses
   /// there can't be read again once its chat is left. Both sides' tests use the same samples.
   static let maximumMessageUnits = 16 * 1024
 

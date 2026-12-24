@@ -17,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.InWorkspace;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 
 import java.time.Instant;
@@ -328,7 +329,7 @@ public final class CompanionHomeContract
 
     /** Closes a work item's issue or ticket now ({@code close}), or answers Not now, as the work item's own buttons do. */
     public record CloseWork(String workspaceId, String workItemId, boolean close)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     /**
      * Answers a task's card.
@@ -346,7 +347,7 @@ public final class CompanionHomeContract
 
     /** Sends the task these words, as its composer does; empty words take the phone user's own. */
     public record Words(String workspaceId, String taskId, Optional<String> text)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     public record StopTurn(String taskId, String turnId)
             implements Act {}
@@ -361,7 +362,7 @@ public final class CompanionHomeContract
 
     /** Posts the replies Auto-Review fix holds, or keeps them back. */
     public record Held(String workspaceId, String taskId, boolean post)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     /** Marks picks; an empty mark lets stored facts decide again. */
     public record Mark(List<String> refs, Optional<AgendaDay.Mark> mark)
@@ -400,7 +401,7 @@ public final class CompanionHomeContract
 
     /** Starts the agent review of a pull request, or runs the open one on what was pushed since. */
     public record Review(String workspaceId, String repo, int number)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     /**
      * A write on the pull request, as its page's own control makes it.
@@ -409,7 +410,7 @@ public final class CompanionHomeContract
      * @param text a comment's words; the phone user's edit replaces them
      */
     public record Pull(String write, String workspaceId, String repo, int number, Optional<String> text)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     /**
      * Resolves a review thread on a pull request, or opens it again.
@@ -417,7 +418,7 @@ public final class CompanionHomeContract
      * @param rootCommentId the thread's first comment, by which the host finds the thread
      */
     public record ResolveThread(String workspaceId, String repo, int number, long rootCommentId, boolean resolved)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     /**
      * Posts a reply in a review thread on a pull request, where the words it answers were.
@@ -426,11 +427,11 @@ public final class CompanionHomeContract
      * @param text the reply's words; the phone user's edit replaces them
      */
     public record ReplyInThread(String workspaceId, String repo, int number, long rootCommentId, Optional<String> text)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     /** Asks someone to review a pull request, or takes the request back. */
     public record RequestReview(String workspaceId, String repo, int number, String login, boolean requested)
-            implements Act {}
+            implements Act, InWorkspace {}
 
     /** Posts a review's open findings to its pull request, or sends them to the task that wrote it. */
     public record Findings(String reviewId, List<String> labels, boolean fix)

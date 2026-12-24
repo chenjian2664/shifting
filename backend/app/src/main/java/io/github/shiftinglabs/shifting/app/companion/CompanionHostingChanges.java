@@ -106,7 +106,7 @@ public class CompanionHostingChanges
         PullRequestWriter writer = unsaved.writer(repository);
         return switch (change) {
             case ReviewChange review -> {
-                ReviewVerdict verdict = ReviewVerdict.parse(review.event()).orElseThrow(() -> new CompanionCommandExecutor.Refused("GitHub takes no such review"));
+                ReviewVerdict verdict = ReviewVerdict.parse(review.event()).orElseThrow(() -> new CompanionRefused("GitHub takes no such review"));
                 writer.submitReview(target, number, verdict, review.body(), ImmutableList.of(), head);
                 yield "reviewed";
             }
@@ -154,7 +154,7 @@ public class CompanionHostingChanges
             }
             case ViewedChange viewed -> {
                 String token = token(target);
-                String id = github.pullRequestNodeId(token, pullRequest).orElseThrow(() -> new CompanionCommandExecutor.Refused("GitHub no longer shows this pull request"));
+                String id = github.pullRequestNodeId(token, pullRequest).orElseThrow(() -> new CompanionRefused("GitHub no longer shows this pull request"));
                 github.setFileViewed(token, id, viewed.path(), viewed.viewed());
                 yield viewed.viewed() ? "viewed" : "unviewed";
             }
@@ -193,7 +193,7 @@ public class CompanionHostingChanges
         if (result.autoMergeEnabled()) {
             return "autoMergeEnabled";
         }
-        throw new CompanionCommandExecutor.Refused(result.message() == null ? "GitHub didn't merge it" : result.message());
+        throw new CompanionRefused(result.message() == null ? "GitHub didn't merge it" : result.message());
     }
 
     // ponytail: GitHub.com only, as the phone's own changes are; GitLab repositories keep changing from the phone until the Mac can rerun a
@@ -201,7 +201,7 @@ public class CompanionHostingChanges
     private static String token(HostingTarget target)
     {
         if (!target.access().server().equals(HostingServer.GITHUB_COM)) {
-            throw new CompanionCommandExecutor.Refused("Make this change from the phone; the Mac makes it only on GitHub");
+            throw new CompanionRefused("Make this change from the phone; the Mac makes it only on GitHub");
         }
         return target.access().token();
     }

@@ -73,7 +73,7 @@ class TestCompanionHostingChanges
         assertThat(changes.pullRequest(route, HEAD, "main", new MergeChange())).isEqualTo("mergeQueued");
 
         when(pulls.mergePullRequest(route, 9, "queue", HEAD)).thenReturn(new MergeResult(null, false, "Required checks have not passed"));
-        assertThatThrownBy(() -> changes.pullRequest(route, HEAD, "main", new MergeChange())).isInstanceOf(CompanionCommandExecutor.Refused.class)
+        assertThatThrownBy(() -> changes.pullRequest(route, HEAD, "main", new MergeChange())).isInstanceOf(CompanionRefused.class)
                 .hasMessage("Required checks have not passed");
 
         assertThat(changes.pullRequest(route, HEAD, "main", new ReviewChange("APPROVE", ""))).isEqualTo("reviewed");
@@ -121,7 +121,7 @@ class TestCompanionHostingChanges
     void anotherHostKeepsItsChangesOnThePhone()
     {
         PullRequestRead route = route(HostingProvider.GITLAB, "https://gitlab.com", "https://gitlab.com/api/v4");
-        assertThatThrownBy(() -> changes.pullRequest(route, HEAD, null, new ReactChange("IC_1", "HEART", true))).isInstanceOf(CompanionCommandExecutor.Refused.class)
+        assertThatThrownBy(() -> changes.pullRequest(route, HEAD, null, new ReactChange("IC_1", "HEART", true))).isInstanceOf(CompanionRefused.class)
                 .hasMessage("Make this change from the phone; the Mac makes it only on GitHub");
         verify(github, never()).setReaction(anyString(), anyString(), anyString(), anyBoolean());
         verify(pulls, never()).mergePullRequest(any(), anyLong(), anyString(), anyString());

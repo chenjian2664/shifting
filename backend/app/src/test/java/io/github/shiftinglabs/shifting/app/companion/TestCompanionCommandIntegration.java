@@ -421,7 +421,7 @@ class TestCompanionCommandIntegration
                 assertThatThrownBy(() -> actions.run(new HomeAction("notice:stuck", option, Optional.empty(), ImmutableList.of()), "companion:" + option, goesOn,
                         _ -> {
                             throw new AssertionError("Sends no words");
-                        })).as(option).isInstanceOf(CompanionCommandExecutor.Refused.class).hasMessage("That turn is no longer running");
+                        })).as(option).isInstanceOf(CompanionRefused.class).hasMessage("That turn is no longer running");
                 assertThat(turns.require(stuck.id()).state()).isEqualTo(TurnState.COMPLETED);
                 assertThat(turns.findActive(taskId)).hasValueSatisfying(turn -> {
                     assertThat(turn.id()).isEqualTo(following.get().id());
