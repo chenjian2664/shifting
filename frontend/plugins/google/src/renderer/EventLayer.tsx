@@ -24,7 +24,12 @@ import PersonMark from './PersonMark';
 
 /** An event on a calendar grid: the account it was read with, and its calendar's colour and name. */
 export type EventItem = { profile: string; event: GoogleEvent; color: string; calendar: string };
-type Open = EventItem & { left: number; top: number; maxHeight: number };
+/**
+ * The event whose card is open; what was read of it: its details, or why they could not be read; and what the card asks, whether that is on
+ * its way to Google, and why Google refused it.
+ */
+type Open = EventItem & { left: number; top: number; maxHeight: number; detail: GoogleEventDetail | null; error: string | null; review: Review; writing: boolean;
+  writeError: string | null };
 type Form = { profile: string; calendarId: string; title: string; day: string; startTime: string; endTime: string; allDay: boolean; guests: string[]; description: string;
   meet: boolean };
 /** `saved` runs once Google took a new event the dialog was opened with, such as one the Assistant offered. */
@@ -53,13 +58,10 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
 } {
   const { bridge } = useGoogleHost();
   const [open, setOpen] = useState<Open | null>(null);
-  const [detail, setDetail] = useState<GoogleEventDetail | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [review, setReview] = useState<Review>(null);
-  const [writing, setWriting] = useState(false);
-  const [writeError, setWriteError] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
 
+  /** Changes one event's card, or closes it with null. When a late answer comes, it may be gone, or another's in its place, which stays as it is. */
+  const patch = ({ event }: EventItem, change: Partial<Open> | null) => setOpen(now => now?.event === event ? change && { ...now, ...change } : now);
   const pick = (item: EventItem, click: MouseEvent<HTMLElement>) => {
     const host = body.current?.getBoundingClientRect();
     const rect = click.currentTarget.getBoundingClientRect();
@@ -68,16 +70,16 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
     const left = rect.left - host.left - width - 12 >= 8 ? rect.left - host.left - width - 12 : Math.min(rect.right - host.left + 12, host.width - width - 8);
     // Beside the event, and high enough that a long invite fits; it scrolls only when the window is shorter than the invite.
     const top = Math.max(12, Math.min(rect.top - host.top - 40, host.height - 640));
-    setOpen({ ...item, left: Math.max(8, left), top, maxHeight: host.height - top - 12 });
-    setDetail(null); setDetailError(null); setReview(null); setWriteError(null);
+    setOpen({ ...item, left: Math.max(8, left), top, maxHeight: host.height - top - 12, detail: null, error: null, review: null, writing: false, writeError: null });
     bridge.readGoogleEvent(item.profile, item.event.calendarId, item.event.id)
-      .then(read => setDetail(read)).catch(cause => setDetailError(errorText(cause, 'The event could not be read.')));
+      .then(detail => patch(item, { detail }), cause => patch(item, { error: errorText(cause, 'The event could not be read.') }));
   };
-  const close = () => { setOpen(null); setDetail(null); setReview(null); setWriteError(null); };
+  const close = () => setOpen(null);
 
-  const write = async (action: () => Promise<void>) => {
-    setWriting(true); setWriteError(null);
-    try { await action(); close(); await onChanged(); } catch (cause) { setWriteError(errorText(cause, 'Google Calendar did not take that change.')); } finally { setWriting(false); }
+  const write = async (item: EventItem, action: () => Promise<void>) => {
+    patch(item, { writing: true, writeError: null });
+    try { await action(); patch(item, null); await onChanged(); }
+    catch (cause) { patch(item, { writing: false, writeError: errorText(cause, 'Google Calendar did not take that change.') }); }
   };
 
   const newForm = (): Form => {
@@ -116,18 +118,17 @@ export function useEventLayer({ accounts, calendars, body, day, onChanged }: {
     pick,
     create,
     createFrom,
-    popover: open && <EventPopover open={open} detail={detail} error={detailError} review={review} writing={writing} writeError={writeError} editing={dialog !== null}
-      onClose={close} onReview={setReview}
-      onReply={reply => { void write(() => bridge.answerGoogleInvite(open.profile, open.event.calendarId, open.event.id, reply)); }}
-      onDelete={() => { void write(() => bridge.deleteGoogleEvent(open.profile, open.event.calendarId, open.event.id)); }}
-      onEdit={() => { if (detail) setDialog({ form: editForm(detail, open.profile), editing: detail.event, review: false, saving: false, error: null }); }} />,
+    popover: open && <EventPopover key={`${open.profile}|${open.event.calendarId}|${open.event.id}`} open={open} editing={dialog !== null}
+      onClose={close} onReview={review => patch(open, { review })}
+      onReply={reply => { void write(open, () => bridge.answerGoogleInvite(open.profile, open.event.calendarId, open.event.id, reply)); }}
+      onDelete={() => { void write(open, () => bridge.deleteGoogleEvent(open.profile, open.event.calendarId, open.event.id)); }}
+      onEdit={() => { if (open.detail) setDialog({ form: editForm(open.detail, open.profile), editing: open.detail.event, review: false, saving: false, error: null }); }} />,
     dialog: dialog && <EventDialog dialog={dialog} accounts={accounts} calendars={calendars} onChange={setDialog} onSave={() => { void save(); }} onClose={() => setDialog(null)} />,
   };
 }
 
-function EventPopover({ open, detail, error, review, writing, writeError, editing, onClose, onReview, onReply, onDelete, onEdit }: {
-  open: Open; detail: GoogleEventDetail | null; error: string | null;
-  review: Review; writing: boolean; writeError: string | null;
+function EventPopover({ open, editing, onClose, onReview, onReply, onDelete, onEdit }: {
+  open: Open;
   /** The dialog that changes it is open over it, and has the keys and the presses. */
   editing: boolean;
   onClose: () => void; onReview: (review: Review) => void;
@@ -136,10 +137,12 @@ function EventPopover({ open, detail, error, review, writing, writeError, editin
   const host = useGoogleHost();
   const [allGuests, setAllGuests] = useState(false);
   const [allText, setAllText] = useState(false);
+  // The card and its questions name the event that was picked, which is the one they act on; its details only fill in.
+  const { event, detail, error, review, writing, writeError } = open;
+  const { myReply, mine } = detail?.event ?? event;
+  const invite = myReply !== null && !mine;
   // A press elsewhere never answers what it asks, and nothing closes it while a change is sent.
-  const dismiss = usePopoverDismiss(event => { if (!writing && (review === null || event.type === 'keydown')) onClose(); });
-  const event = detail?.event ?? open.event;
-  const invite = event.myReply !== null && !event.mine;
+  const dismiss = usePopoverDismiss(press => { if (!writing && (review === null || press.type === 'keydown')) onClose(); });
   const guests = detail?.attendees ?? [];
   const tally = (reply: GoogleReply) => guests.filter(person => person.reply === reply).length;
   const yes = tally('ACCEPTED'); const no = tally('DECLINED'); const waiting = tally('NEEDS_ACTION') + tally('TENTATIVE');
@@ -212,8 +215,8 @@ function EventPopover({ open, detail, error, review, writing, writeError, editin
     </div>}
     {!review && detail && (invite ? <div className="gw-pop-foot">
       <span className="gw-muted">Going?</span>
-      {(['ACCEPTED', 'DECLINED', 'TENTATIVE'] as const).map(reply => <Button key={reply} variant="outline" size="sm" type="button" aria-pressed={event.myReply === reply}
-        className={event.myReply === reply ? 'gw-picked' : ''} onClick={() => onReview({ kind: 'reply', reply })}>{REPLY_WORD[reply]}</Button>)}
+      {(['ACCEPTED', 'DECLINED', 'TENTATIVE'] as const).map(reply => <Button key={reply} variant="outline" size="sm" type="button" aria-pressed={myReply === reply}
+        className={myReply === reply ? 'gw-picked' : ''} onClick={() => onReview({ kind: 'reply', reply })}>{REPLY_WORD[reply]}</Button>)}
       <span className="gw-grow" />{ask}
     </div> : ask && <div className="gw-pop-foot gw-end">{ask}</div>)}
   </div>;

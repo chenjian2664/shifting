@@ -199,7 +199,7 @@ button.gw-dots:hover { background: var(--hover); color: var(--foreground); }
 .gw-review { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--card-pad-y) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
 .gw-quote-line { margin-top: var(--space-1); padding-left: var(--space-3); border-left: 2px solid var(--border); color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 .gw-sendfail { display: flex; align-items: flex-start; gap: var(--space-3); }
-.gw-stack-2 { display: flex; flex: 1; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
+.gw-stack-2 { display: flex; flex: 1; flex-direction: column; gap: var(--space-0-5); min-width: 0; overflow-wrap: anywhere; }
 .gw-sub { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
 
 /* An event: its calendar's own colour, its popover, and the dialog that creates or changes it. */

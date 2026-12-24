@@ -180,6 +180,8 @@ const DETAILS: Record<string, GoogleEventDetail> = {
       guest('Sam Ortiz', 'sam@example.com', 'ACCEPTED'), guest('Alex Morgan', 'alex@example.com', 'ACCEPTED', { optional: true })] },
 };
 let created: GoogleEventDraft[];
+/** What an event's read waits for before it answers. */
+let beforeRead: (eventId: string) => Promise<void>;
 
 /** The Calendar page's view of the two accounts: each calendar keyed by its account and coloured in list order, and their events as meetings. */
 function calendarSources(hidden: ReadonlySet<string>): CalendarSourcesDto {
@@ -203,7 +205,7 @@ async function mountCalendar(assistantOn = false) {
   root?.unmount();
   document.body.innerHTML = '<div id="root" style="height:100vh"></div>';
   status = ready([account(ONE, 'jamie@example.com'), account(TWO, 'jamie.lee@example.org')]);
-  calls = []; created = [];
+  calls = []; created = []; beforeRead = async () => undefined;
   const hidden = new Set<string>();
   const today = isoOf(new Date());
   const bridge: Partial<Bridge> = {
@@ -220,7 +222,7 @@ async function mountCalendar(assistantOn = false) {
     // The Assistant's composer reads whether dictation is on.
     getVoiceSettings: async () => ({ enabled: false, spoken: null, written: null }),
     onVoiceChanged: () => () => undefined,
-    readGoogleEvent: async (_profile, _calendarId, eventId) => structuredClone(DETAILS[eventId]),
+    readGoogleEvent: async (_profile, _calendarId, eventId) => { await beforeRead(eventId); return structuredClone(DETAILS[eventId]); },
     answerGoogleInvite: async (_profile, _calendarId, eventId, reply) => { calls.push(`answer ${eventId} ${reply}`); },
     deleteGoogleEvent: async (_profile, _calendarId, eventId) => { calls.push(`delete ${eventId}`); },
     createGoogleEvent: async (_profile, draft) => { created.push(draft); },
@@ -439,6 +441,25 @@ export async function run() {
       assert(calls.length === 0, 'Nothing is sent before Send reply');
       button('Send reply').click(); await settle(); await settle();
       assert(calls.includes('answer review ACCEPTED'), 'Send reply answers the invite');
+    },
+    async 'keeps a card on its own event when another one’s details come late'() {
+      for (const answers of [true, false]) {
+        await mountCalendar();
+        let late = () => {};
+        beforeRead = id => id !== 'review' ? Promise.resolve() : new Promise((resolve, reject) => { late = () => answers ? resolve() : reject(new Error('Google did not answer.')); });
+        eventButton('Design review').click(); await settle();
+        const heading = () => element('.gw-pop h3').textContent;
+        assert(heading() === 'Design review' && text().includes('Reading the event'), 'A card names its event before its details are read');
+        eventButton('Release go/no-go').click(); await settle(); await settle();
+        assert(heading() === 'Release go/no-go' && text().includes('4 guests'), 'Another event opens with its own details');
+        late(); await settle(); await settle();
+        assert(heading() === 'Release go/no-go' && text().includes('4 guests') && document.querySelector('.gw-pop [role="alert"]') === null,
+          `The first one's late ${answers ? 'details' : 'failure'} stay off its card`);
+        button('Delete event').click(); await settle();
+        assert(text().includes('Delete Release go/no-go?'), 'The question names the event that is open');
+        button('Yes, delete event').click(); await settle(); await settle();
+        assert(calls.join() === 'delete gonogo', `and that is the one deleted: ${calls.join()}`);
+      }
     },
     async 'deletes my own event after review and tells whether guests hear of it'() {
       await mountCalendar();
