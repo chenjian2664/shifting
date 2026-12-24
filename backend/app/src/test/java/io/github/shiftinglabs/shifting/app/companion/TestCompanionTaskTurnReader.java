@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
+import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
@@ -166,6 +167,22 @@ class TestCompanionTaskTurnReader
                 Optional.of(new TypedPart(0, 0))));
 
         assertThat(reader.turns("workspace", id.toString(), Optional.empty()).turns().getFirst().request().orElseThrow().text()).isEqualTo("Implement Fix upload timeout");
+    }
+
+    @Test
+    void whatAnAutomationAskedForHasItsLabelToo()
+    {
+        AgentTurn asked = finished(turn(0), TurnState.COMPLETED);
+        AgentTurn commit = finished(turn(1).withDevelopmentOrigin(new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.AUTO_COMMIT, asked.id())), TurnState.COMPLETED);
+        AgentTurn repair = finished(turn(2).withDevelopmentOrigin(new DevelopmentTurnOrigin(DevelopmentTurnOrigin.Kind.PRIVACY_REPAIR, asked.id())), TurnState.COMPLETED);
+        when(turns.list(id)).thenReturn(ImmutableList.of(repair, commit, asked));
+        user(asked, "Parallelize manifest reads in plugin/storage.");
+        user(commit, "Commit this task's changes.");
+        user(repair, "Look for private information.");
+
+        assertThat(reader.turns("workspace", id.toString(), Optional.empty()).turns()).extracting(turn -> turn.request().orElseThrow().label())
+                .containsExactly(Optional.empty(), Optional.of(new RequestLabel("Auto commit", "Working changes")),
+                        Optional.of(new RequestLabel("Check for private information", "Publication privacy")));
     }
 
     @Test

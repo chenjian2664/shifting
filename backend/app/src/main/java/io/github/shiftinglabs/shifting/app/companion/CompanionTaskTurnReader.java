@@ -317,7 +317,8 @@ public class CompanionTaskTurnReader
         boolean truncated = !shownRequest.equals(request) || !shownAnswer.equals(answer);
         List<Step> rows = steps.stream().map(Found::step).toList();
         return new Turn(turn.id().toString(), state(turn), turn.startedAt().orElse(turn.createdAt()).toEpochMilli(), turn.endedAt().map(Instant::toEpochMilli),
-                shownRequest.map(words -> new Request(words, evidence.label(taskId, turn.id().toString(), request.orElseThrow()))),
+                shownRequest.map(words -> new Request(words, turn.developmentOrigin().map(CompanionResultEvidence::label)
+                        .or(() -> evidence.label(taskId, turn.id().toString(), request.orElseThrow())))),
                 shown(turn, rows), rows.size(), shownAnswer,
                 snapshot.map(frozen -> frozen.files().stream().limit(TURN_FILES).map(file -> new FileChange(text(file.path(), 1024), file.added(), file.removed()))
                         .collect(toImmutableList())).orElseGet(() -> files.values().stream().limit(TURN_FILES).collect(toImmutableList())),

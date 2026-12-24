@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.companion;
 
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeService;
@@ -82,16 +83,28 @@ public class CompanionResultEvidence
 
     private static final Pattern CONFLICT_FIX = Pattern.compile(
             "^# Merge conflict fix request\n\nPull request: (\\S+#\\d+)\nBase branch: ([^\n]+)\nConflicting files:\n((?:- [^\n]*\n)+)\n");
+    private static final Pattern CI_FIX = Pattern.compile("^Verified current CI context:\n- Pull request: (\\S+/\\S+#\\d+)\n");
 
     /**
-     * How the Mac's request cards name a request it generated, from the review run that owns the turn or a conflict fix's header;
-     * the user's own words have no label.
+     * How the Mac's request cards name a request it generated, from the review run that owns the turn or the header of a conflict or
+     * CI fix; the user's own words have no label.
      */
     public Optional<RequestLabel> label(TaskId taskId, String turnId, String text)
     {
         Optional<RequestLabel> review = reviews.findReviewByTask(taskId.toString()).flatMap(found -> reviews.listRuns(found.id()).stream()
                 .filter(run -> run.turnIds().contains(turnId)).findFirst().map(run -> new RequestLabel(action(found, run, turnId), topic(found))));
-        return review.or(() -> conflictFix(text));
+        return review.or(() -> conflictFix(text)).or(() -> ciFix(text));
+    }
+
+    /** The same for what Shifting asks the agent for after the user's own turn. The phone knows an automation's request by its action. */
+    public static RequestLabel label(DevelopmentTurnOrigin origin)
+    {
+        return switch (origin.kind()) {
+            case AUTO_COMMIT -> new RequestLabel("Auto commit", "Working changes");
+            case PRIVACY_REPAIR -> new RequestLabel("Check for private information", "Publication privacy");
+            case CREATE_DRAFT_PR -> new RequestLabel("Publish to a pull request", "This task’s branch");
+            case REFINE_SUMMARY -> new RequestLabel("Refresh the summary", "Current code and commit history");
+        };
     }
 
     private static String action(AgentReview review, ReviewRun run, String turnId)
@@ -121,6 +134,12 @@ public class CompanionResultEvidence
         long files = header.group(3).equals("- Not listed\n") ? 0 : header.group(3).lines().count();
         String count = files == 0 ? "" : files == 1 ? " · 1 file" : " · " + files + " files";
         return Optional.of(new RequestLabel("Fix conflicts", CompanionReadBounds.text(header.group(1) + " · onto " + header.group(2) + count, 512)));
+    }
+
+    private static Optional<RequestLabel> ciFix(String text)
+    {
+        Matcher header = CI_FIX.matcher(text);
+        return header.find() ? Optional.of(new RequestLabel("Fix CI", CompanionReadBounds.text(header.group(1), 512))) : Optional.empty();
     }
 
     public Evidence of(AgentTask task)

@@ -152,6 +152,8 @@ class TestCompanionResultEvidence
         when(reviews.findReviewByTask(id.toString())).thenReturn(Optional.empty());
         String fix = "# Merge conflict fix request\n\nPull request: owner/repo#12\nBase branch: main\nConflicting files:\n- a.java\n- b.java\n\nRebase this task's branch";
         assertThat(evidence.label(id, "first", fix)).contains(new RequestLabel("Fix conflicts", "owner/repo#12 · onto main · 2 files"));
+        assertThat(evidence.label(id, "first", "Verified current CI context:\n- Pull request: owner/repo#12\n- Remote head: 1f2e3d4 (fix/dates)\n"))
+                .contains(new RequestLabel("Fix CI", "owner/repo#12"));
         assertThat(evidence.label(id, "first", "Fix the flaky date picker test")).isEmpty();
     }
 
