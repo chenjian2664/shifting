@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.home;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
@@ -20,6 +21,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -32,8 +34,10 @@ import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
+import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
@@ -60,6 +64,8 @@ import static java.util.stream.Collectors.joining;
 @Service
 public class DecisionHistory
 {
+    private static final String YOU_ASKED = "You asked the dev agent";
+
     private final TaskPullRequestOwnership ownership;
     private final WorkOrigins origins;
     private final AgentTaskStore tasks;
@@ -82,14 +88,43 @@ public class DecisionHistory
         this.reviews = requireNonNull(reviews, "reviews is null");
     }
 
-    /** `reviewId` is the private review the entry is the result of, whose comments a card can open. */
-    public record Entry(String id, Instant at, String label, String text, Optional<String> taskId, Optional<String> reviewId)
+    /**
+     * @param reviewId the private review the entry is the result of, whose comments a card can open
+     * @param links what the entry names and can open, in the order its text says them
+     * @param facts what a pull request that ended took
+     */
+    public record Entry(String id, Instant at, String label, String text, Optional<String> taskId, Optional<String> reviewId,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<WorkRef> links, @JsonInclude(JsonInclude.Include.NON_EMPTY) Optional<Facts> facts)
     {
+        public Entry
+        {
+            links = ImmutableList.copyOf(links);
+        }
+
         public Entry(String id, Instant at, String label, String text, Optional<String> taskId)
         {
             this(id, at, label, text, taskId, Optional.empty());
         }
+
+        public Entry(String id, Instant at, String label, String text, Optional<String> taskId, Optional<String> reviewId)
+        {
+            this(id, at, label, text, taskId, reviewId, ImmutableList.of(), Optional.empty());
+        }
+
+        Entry withLinks(List<WorkRef> links)
+        {
+            return new Entry(id, at, label, text, taskId, reviewId, links, facts);
+        }
     }
+
+    /**
+     * Each count is empty when it is not known.
+     *
+     * @param turns the turns of the pull request's tasks, with those that repaired its checks
+     * @param reviews how often people other than its author reviewed it again after the first time
+     * @param repairs how often failed checks passed again
+     */
+    public record Facts(Optional<Integer> turns, Optional<Integer> reviews, Optional<Integer> repairs) {}
 
     /** A PR may have had several tasks, each with what it started from. A task may already have a private review when it opens its first PR. */
     public List<Entry> read(String work, Optional<String> workspaceId, Set<String> taskIds, Set<String> reviewIds)
@@ -125,19 +160,23 @@ public class DecisionHistory
             review.sourceTaskId().ifPresent(linked::add);
         }
         for (String value : linked) {
-            TaskId id;
-            try {
-                id = TaskId.valueOf(value);
-            }
-            catch (IllegalArgumentException ignored) {
-                continue;
-            }
             // Two workspaces can watch one repository, and either may have worked on its pull request.
-            tasks.find(id).filter(task -> task.workspaceId().equals(workspaceId) || pullKey.isPresent()
+            taskId(value).flatMap(tasks::find).filter(task -> task.workspaceId().equals(workspaceId) || pullKey.isPresent()
                             && task.workspaceId().flatMap(owner -> ownership.key(owner, pull.orElseThrow().number())).equals(pullKey))
                     .ifPresent(task -> addTask(task, pull, pullKey, entries));
         }
         return entries.stream().sorted(comparing(Entry::at).thenComparing(Entry::id)).collect(toImmutableList());
+    }
+
+    /** Not every id that Home saved with a row is a task's. */
+    static Optional<TaskId> taskId(String value)
+    {
+        try {
+            return Optional.of(TaskId.valueOf(value));
+        }
+        catch (IllegalArgumentException notATask) {
+            return Optional.empty();
+        }
     }
 
     private boolean matches(AgentReview review, Optional<PullRequestRef> pull, Set<String> linked, Set<String> reviewIds)
@@ -185,21 +224,65 @@ public class DecisionHistory
         }
         addOrigin(WorkLink.task(id.toString()), Optional.of(task), pullKey, entries);
         Map<String, String> answers = new HashMap<>();
-        Map<String, Integer> counts = new HashMap<>();
-        try {
-            for (TaskRequests.Request message : requests.read(id)) {
-                String turn = message.turnId();
-                String key = "request:" + turn + ":" + counts.merge(turn, 1, Integer::sum);
-                entries.add(new Entry(key, message.at(), message.typed() ? "You asked the dev agent" : "Shifting asked the dev agent", message.quoted(),
-                        Optional.of(id.toString())));
-                message.answer().ifPresent(answer -> answers.put(turn, answer));
-            }
-        }
-        catch (AgentStorageException unavailable) {
-            // Turn reports and questions survive independently of the message log.
+        for (Message message : messages(id)) {
+            TaskRequests.Request request = message.request();
+            entries.add(new Entry(message.row(), request.at(), request.typed() ? YOU_ASKED : "Shifting asked the dev agent", request.quoted(), Optional.of(id.toString())));
+            request.answer().ifPresent(answer -> answers.put(request.turnId(), answer));
         }
         for (AgentTurn turn : turns.list(id)) {
             turn.endedAt().ifPresent(at -> addTurn(turn, at, Optional.ofNullable(answers.get(turn.id().toString())), entries));
+        }
+    }
+
+    /**
+     * What stays of a task in a pull request's history once the task is deleted: what it came from, that it worked on it, the user's own words
+     * without what stood beside them, and its last answer.
+     */
+    List<Entry> kept(AgentTask task, String pullKey)
+    {
+        String id = task.id().toString();
+        List<Entry> entries = new ArrayList<>();
+        addOrigin(WorkLink.task(id), Optional.of(task), Optional.of(pullKey), entries);
+        entries.add(workedOn(task));
+        List<Message> messages = messages(task.id());
+        messages.stream().filter(message -> message.request().typed())
+                .forEach(message -> entries.add(new Entry(message.row(), message.request().at(), YOU_ASKED, message.request().message().words().strip(), Optional.of(id))));
+        lastAnswer(task, messages).ifPresent(entries::add);
+        return entries;
+    }
+
+    static Entry workedOn(AgentTask task)
+    {
+        String id = task.id().toString();
+        return new Entry(DecisionEvent.workedOn(id), task.createdAt(), "Worked on", task.laneId().value(), Optional.of(id));
+    }
+
+    private Optional<Entry> lastAnswer(AgentTask task, List<Message> messages)
+    {
+        Optional<String> id = Optional.of(task.id().toString());
+        List<AgentTurn> ended = turns.list(task.id()).reversed().stream().filter(turn -> turn.endedAt().isPresent()).collect(toImmutableList());
+        Map<String, String> answers = new HashMap<>();
+        messages.forEach(message -> message.request().answer().ifPresent(answer -> answers.put(message.request().turnId(), answer)));
+        return ended.stream().filter(turn -> answers.containsKey(turn.id().toString())).findFirst()
+                .map(turn -> new Entry("finished:" + turn.id(), turn.endedAt().orElseThrow(), "Dev agent", answers.get(turn.id().toString()), id))
+                // A task whose log is gone still has its final answer.
+                .or(() -> ended.stream().findFirst().flatMap(turn -> task.summary().map(TaskSummary::finalResponse).filter(text -> !text.isBlank())
+                        .map(text -> new Entry("finished:" + turn.id(), turn.endedAt().orElseThrow(), "Dev agent", text, id))));
+    }
+
+    /** A message to a task's agent and the id of its row. One turn can hold several. */
+    private record Message(String row, TaskRequests.Request request) {}
+
+    /** The messages, oldest first. Without the log there are none, but turn reports and questions survive it. */
+    private List<Message> messages(TaskId id)
+    {
+        Map<String, Integer> counts = new HashMap<>();
+        try {
+            return requests.read(id).stream().map(request -> new Message("request:" + request.turnId() + ":" + counts.merge(request.turnId(), 1, Integer::sum), request))
+                    .collect(toImmutableList());
+        }
+        catch (AgentStorageException unavailable) {
+            return ImmutableList.of();
         }
     }
 

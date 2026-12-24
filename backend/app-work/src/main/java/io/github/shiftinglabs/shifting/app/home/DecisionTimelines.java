@@ -20,25 +20,34 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.home.DecisionHistory.Entry;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.items.WorkRefs;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
 import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 
@@ -46,15 +55,23 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class DecisionTimelines
 {
+    // As long as a saved row may be.
+    private static final int TITLE = 1000;
+    private static final int TEXT = 65_536;
+
     private final DecisionEventStore events;
     private final DecisionHistory history;
     private final AgentTaskStore tasks;
     private final WorkspaceStore workspaces;
     private final PullRequestStore pulls;
     private final TaskPullRequestOwnership ownership;
+    private final PullRequestStory stories;
+    private final WorkOrigins origins;
+    private final WorkRefs refs;
+    private final WorkLinkStore links;
 
     public DecisionTimelines(DecisionEventStore events, DecisionHistory history, AgentTaskStore tasks, WorkspaceStore workspaces, PullRequestStore pulls,
-            TaskPullRequestOwnership ownership)
+            TaskPullRequestOwnership ownership, PullRequestStory stories, WorkOrigins origins, WorkRefs refs, WorkLinkStore links)
     {
         this.events = requireNonNull(events, "events is null");
         this.history = requireNonNull(history, "history is null");
@@ -62,6 +79,10 @@ public class DecisionTimelines
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.pulls = requireNonNull(pulls, "pulls is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
+        this.stories = requireNonNull(stories, "stories is null");
+        this.origins = requireNonNull(origins, "origins is null");
+        this.refs = requireNonNull(refs, "refs is null");
+        this.links = requireNonNull(links, "links is null");
     }
 
     public void record(List<DecisionEvent> observations)
@@ -85,11 +106,22 @@ public class DecisionTimelines
                 }
             }
         }
-        events.save(observations);
+        // Home can still show a task that was just deleted. What stays of it is saved already.
+        Set<String> deleted = observations.stream().flatMap(event -> event.taskId().stream()).distinct().filter(this::deleted).collect(toImmutableSet());
+        events.save(observations.stream().filter(event -> event.taskId().filter(deleted::contains).isEmpty()).collect(toImmutableList()));
     }
 
-    /** Everything kept about a pull request or a task, newest first, also when no card on Home ever showed it. */
-    public List<Entry> timeline(String work)
+    private boolean deleted(String taskId)
+    {
+        return DecisionHistory.taskId(taskId).filter(id -> tasks.find(id).isEmpty()).isPresent();
+    }
+
+    /**
+     * Everything kept about a pull request or a task, newest first, also when no card on Home ever showed it.
+     *
+     * @param story whether to add what a pull request's own page tells besides
+     */
+    public List<Entry> timeline(String work, boolean story)
     {
         List<DecisionEvent> saved = events.history(work).stream().filter(this::sameRepository).collect(toImmutableList());
         Set<String> taskIds = saved.stream().flatMap(event -> event.taskId().stream()).collect(toImmutableSet());
@@ -100,13 +132,55 @@ public class DecisionTimelines
         String shown = saved.isEmpty() ? work : saved.getFirst().work();
         Optional<String> workspaceId = saved.isEmpty() ? workspace(work) : saved.getFirst().workspaceId();
         history.read(shown, workspaceId, taskIds, reviewIds).forEach(entry -> entries.put(entry.id(), entry));
+        if (story) {
+            AgendaRefs.numbered(shown).filter(_ -> workspaceId.isPresent()).ifPresent(pull -> stories.add(workspaceId.orElseThrow(), pull.number(), saved, entries));
+        }
+        else {
+            // Home tells of a task's work by its messages. Only a story has this row, also once the task is deleted.
+            entries.keySet().removeIf(id -> DecisionEvent.worker(id).isPresent());
+        }
         return entries.values().stream().sorted(comparing(Entry::at).reversed().thenComparing(Entry::id)).collect(toImmutableList());
     }
 
-    /** A renamed repository keeps its history. One that the workspace watched before has pull requests with the same numbers. */
+    /** The pull requests whose history keeps something of the task when it is deleted. */
+    public List<WorkRef> keptIn(AgentTask task)
+    {
+        return ownership.workLinks(task).stream().flatMap(link -> pullRequest(link).stream()).collect(toImmutableList());
+    }
+
+    /** Saves what stays of a task that is about to be deleted. One without a pull request leaves nothing. */
+    public void keep(AgentTask task)
+    {
+        List<WorkLink> worked = ownership.workLinks(task);
+        if (worked.isEmpty()) {
+            return;
+        }
+        worked.forEach(links::save);
+        origins.keep(task);
+        events.keep(task.id().toString(), worked.stream().flatMap(link -> pullRequest(link).stream().flatMap(pull -> kept(task, link, pull))).collect(toImmutableList()));
+    }
+
+    private Optional<WorkRef> pullRequest(WorkLink link)
+    {
+        return refs.pullRequest(link.to(), pulls.findByHostingRepository(WorkLink.repositoryId(link.to()).orElseThrow(), WorkLink.pullRequestNumber(link.to()).orElseThrow()));
+    }
+
+    private Stream<DecisionEvent> kept(AgentTask task, WorkLink link, WorkRef pull)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
+        String work = "pr:" + workspaceId + ":" + pull.name().toLowerCase(Locale.ROOT).replace('!', '#');
+        return history.kept(task, link.to()).stream().map(row -> new DecisionEvent(work, Optional.of(workspaceId), row.taskId(), Optional.empty(), row.id(),
+                // Nothing else will tell what the task was called.
+                clip(DecisionEvent.worker(row.id()).isPresent() ? task.title() : pull.title(), TITLE), row.label(), ellipsize(row.text(), TEXT), row.at()));
+    }
+
+    /**
+     * A renamed repository keeps its history. One that the workspace watched before has pull requests with the same numbers. A pull request
+     * outside every workspace is saved by its own row.
+     */
     private boolean sameRepository(DecisionEvent event)
     {
-        return AgendaRefs.numbered(event.work()).filter(pull -> pull.workspaceId().filter(workspace -> !ownership.names(workspace, pull.repo())).isPresent()).isEmpty();
+        return event.workspaceId().filter(workspace -> AgendaRefs.numbered(event.work()).filter(pull -> !ownership.names(workspace, pull.repo())).isPresent()).isEmpty();
     }
 
     /** The workspace a pull request's or a task's key names; none for an account's own pull request, which has no local task. */
@@ -143,7 +217,14 @@ public class DecisionTimelines
                     : pulls.findById(rowId(pull));
             return row.filter(pr -> pr.number() == pull.number() && pr.repo().equalsIgnoreCase(pull.repo()))
                     .filter(pr -> pr.closedAt() == null && pr.mergedAt() == null && !"closed".equalsIgnoreCase(pr.state()) && !"merged".equalsIgnoreCase(pr.state())).isPresent();
-        }).collect(toImmutableList());
+        }).map(this::withoutDeletedTask).collect(toImmutableList());
+    }
+
+    /** Nobody should ask for the log of a task that was deleted. */
+    private DecisionEvent withoutDeletedTask(DecisionEvent event)
+    {
+        return event.taskId().filter(this::deleted).isEmpty() ? event
+                : new DecisionEvent(event.work(), event.workspaceId(), Optional.empty(), event.reviewId(), event.id(), event.title(), event.label(), event.text(), event.at());
     }
 
     // Outside a workspace, the scope holds both the account and the local PR row, so even this list needs no hosting session.

@@ -49,7 +49,10 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FRO
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TestWorkOrigins
@@ -175,6 +178,39 @@ class TestWorkOrigins
         when(links.from(deleted)).thenReturn(ImmutableList.of(link(deleted, WorkLink.slack("slack:C1:1"), "Slack, #support")));
 
         assertThat(origins.of(key, Optional.empty())).isEmpty();
+    }
+
+    @Test
+    void theLineGoesOnThroughADeletedTaskThatHadAPullRequest()
+    {
+        String key = WorkLink.task(task("Limit by plan").id().toString());
+        String gone = TaskId.random().toString();
+        String deleted = WorkLink.task(gone);
+        when(links.from(key)).thenReturn(ImmutableList.of(link(key, deleted, "task “Raise the limit”")));
+        when(links.from(deleted)).thenReturn(ImmutableList.of(link(deleted, TICKET, "DEMO-7 Uploads fail over 10 MB"),
+                new WorkLink(deleted, WORKS_ON, WorkLink.pullRequest(42, 7), "ws1", NOW, "owner/repo#7 Raise the limit", Optional.empty())));
+
+        assertThat(origins.of(key, Optional.empty())).extracting(WorkLink::to).containsExactly(deleted, TICKET);
+        assertThat(origins.of(deleted, Optional.empty())).extracting(WorkLink::to).containsExactly(TICKET);
+        assertThat(origins.deleted("task:" + gone)).isTrue();
+        assertThat(origins.deleted("task:" + WorkLink.taskId(key).orElseThrow())).isFalse();
+        assertThat(origins.deleted("DEMO-7")).isFalse();
+    }
+
+    @Test
+    void savesAStartThatIsKeptWithTheTask()
+    {
+        AgentTask fix = task("Raise the limit");
+        String key = WorkLink.task(fix.id().toString());
+        when(tickets.findByTaskId(fix.id().toString())).thenReturn(Optional.of(new JiraIssueTask(fix.id().toString(), "ws1", new JiraIssueSource("connection", "cloud", "10042",
+                "DEMO-7", "https://demo.atlassian.net/browse/DEMO-7", "Uploads fail over 10 MB", "", NOW), "Implement DEMO-7", NOW)));
+        // What that came from has links of its own.
+        when(links.from(TICKET)).thenReturn(ImmutableList.of(link(TICKET, WorkLink.slack("slack:C1:1"), "Slack, #support")));
+
+        origins.keep(fix);
+
+        verify(links).save(new WorkLink(key, CAME_FROM, TICKET, "ws1", NOW, "DEMO-7 Uploads fail over 10 MB", Optional.of("https://demo.atlassian.net/browse/DEMO-7")));
+        verify(links, times(1)).save(any());
     }
 
     private static WorkItem item(AgentTask task, Instant linked)

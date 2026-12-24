@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
@@ -51,6 +52,7 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON
 import static java.util.Comparator.comparingInt;
 import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
+import static java.util.function.Function.identity;
 
 /**
  * Which pull requests an interactive task has, by its assignment or else its branches, and which tasks a pull request has, by saved links,
@@ -162,15 +164,27 @@ public class TaskPullRequestOwnership
      */
     public void found(AgentTask task, List<PullRequest> owned)
     {
+        own(task, owned).forEach(links::save);
+    }
+
+    /** The pull requests the task works or worked on: those that are saved, and those that a refresh would find for it now. */
+    public List<WorkLink> workLinks(AgentTask task)
+    {
+        Stream<WorkLink> saved = links.from(WorkLink.task(task.id().toString())).stream().filter(link -> link.kind() == WORKS_ON);
+        return Stream.concat(saved, own(task, pullRequests(task))).collect(toImmutableMap(WorkLink::to, identity(), (first, _) -> first)).values().asList();
+    }
+
+    private Stream<WorkLink> own(AgentTask task, List<PullRequest> owned)
+    {
         String id = task.id().toString();
         String workspaceId = task.workspaceId().orElseThrow();
         Optional<Integer> assigned = assignments.findByTaskId(id).map(PullRequestTask::number);
         Set<String> branch = task.taskWorktree().map(TaskWorktree::generatedBranch).stream().collect(toImmutableSet());
         // A task that was started from a pull request may have opened another one since.
-        Stream.concat(owned.stream(), assigned.isPresent() ? branchPullRequests(task).stream() : Stream.empty())
+        return Stream.concat(owned.stream(), assigned.isPresent() ? branchPullRequests(task).stream() : Stream.empty())
                 .filter(pr -> assigned.filter(number -> number == pr.number()).isPresent() || pr.headRef() != null && branch.contains(pr.headRef())
                         || pr.createdAt().isAfter(task.createdAt()) && taskIds(workspaceId, pr.number()).stream().allMatch(id::equals))
-                .forEach(pr -> worksOn(id, workspaceId, pr.number()));
+                .flatMap(pr -> workLink(id, workspaceId, pr.number()).stream());
     }
 
     /** Saves that Shifting opened the pull request for the task, or delivered to it. */
@@ -195,7 +209,12 @@ public class TaskPullRequestOwnership
 
     private void worksOn(String taskId, String workspaceId, int number)
     {
-        link(WorkLink.task(taskId), WORKS_ON, workspaceId, workspaceId, number, clock.instant()).ifPresent(links::save);
+        workLink(taskId, workspaceId, number).ifPresent(links::save);
+    }
+
+    private Optional<WorkLink> workLink(String taskId, String workspaceId, int number)
+    {
+        return link(WorkLink.task(taskId), WORKS_ON, workspaceId, workspaceId, number, clock.instant());
     }
 
     /** A link from something in {@code ownerId} to a pull request, with its title once Shifting has it; none when the workspace has no repository. */

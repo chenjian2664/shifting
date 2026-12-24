@@ -59,4 +59,9 @@ public interface DecisionEventJpaRepository
     @Modifying
     @Query("DELETE FROM DecisionEventEntity e WHERE e.work = :work")
     void deleteWork(String work);
+
+    // SQLite gives the id of a deleted row to the next one, which must not meet the old row again.
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM DecisionEventEntity e WHERE e.taskId = :taskId")
+    void deleteTask(String taskId);
 }

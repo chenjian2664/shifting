@@ -68,6 +68,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.context.ContextBuildService;
 import io.github.shiftinglabs.shifting.app.discussion.HeldReply;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
+import io.github.shiftinglabs.shifting.app.home.DecisionTimelines;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
@@ -88,6 +89,7 @@ import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAsk;
 import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.store.AssistantStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.TaskListDetailsStore;
@@ -172,6 +174,7 @@ public class AgentController
     private final InteractiveTaskNaming naming;
     private final TaskListDetailsStore taskListDetails;
     private final AssistantStore assistant;
+    private final DecisionTimelines timelines;
 
     public AgentController(
             AgentTaskService taskService,
@@ -205,7 +208,8 @@ public class AgentController
             InteractiveTaskNaming naming,
             TaskListDetailsStore taskListDetails,
             ReviewRound reviewRound,
-            AssistantStore assistant)
+            AssistantStore assistant,
+            DecisionTimelines timelines)
     {
         this.taskService = requireNonNull(taskService, "taskService is null");
         this.contextBuilds = requireNonNull(contextBuilds, "contextBuilds is null");
@@ -239,6 +243,7 @@ public class AgentController
         this.taskListDetails = requireNonNull(taskListDetails, "taskListDetails is null");
         this.reviewRound = requireNonNull(reviewRound, "reviewRound is null");
         this.assistant = requireNonNull(assistant, "assistant is null");
+        this.timelines = requireNonNull(timelines, "timelines is null");
     }
 
     /**
@@ -410,7 +415,7 @@ public class AgentController
     {
         for (int attempt = 1; ; attempt++) {
             try {
-                taskService.find(taskId).ifPresent(this::delete);
+                taskService.find(taskId).ifPresent(task -> delete(task, () -> {}));
                 return;
             }
             catch (RuntimeException failure) {
@@ -474,9 +479,20 @@ public class AgentController
         return taskResponse(updated);
     }
 
+    /** The pull requests in whose history something of these tasks stays when they are deleted. */
+    @GetMapping("/tasks/kept-in")
+    public List<WorkRef> keptIn(@RequestParam String workspaceId, @RequestParam List<String> taskIds)
+    {
+        checkArgument(taskIds.size() <= 100, "At most 100 tasks can be asked about");
+        return taskIds.stream().flatMap(id -> taskService.find(TaskId.valueOf(id)).stream())
+                .filter(task -> task.interactive() && task.workspaceId().equals(Optional.of(workspaceId)))
+                .flatMap(task -> timelines.keptIn(task).stream()).distinct().collect(toImmutableList());
+    }
+
     /**
      * Removes a task and everything Shifting keeps for it, generated branch included: the one place
      * that branch may be destroyed. Delivery children stop first; repeating the request is a no-op.
+     * What the user asked in it and its last answer stay in the history of its pull request.
      */
     @DeleteMapping("/tasks/{taskId}")
     public ResponseEntity<Void> deleteTask(@PathVariable String taskId, @RequestParam String workspaceId)
@@ -489,11 +505,11 @@ public class AgentController
         catch (AgentTaskNotFoundException alreadyGone) {
             return ResponseEntity.noContent().build();
         }
-        delete(task);
+        delete(task, () -> timelines.keep(task));
         return ResponseEntity.noContent().build();
     }
 
-    private void delete(AgentTask task)
+    private void delete(AgentTask task, Runnable lastLook)
     {
         TaskId id = task.id();
         String correlationId = UUID.randomUUID().toString();
@@ -503,7 +519,7 @@ public class AgentController
         }
         startupRecovery.deleteAfterVerifiedStop(id, () -> {
             ciAutofix.deleteDevelopment(id);
-            completionService.delete(id);
+            completionService.delete(id, lastLook);
         });
         log.info("Deleted task {} (correlation {})", id, correlationId);
     }

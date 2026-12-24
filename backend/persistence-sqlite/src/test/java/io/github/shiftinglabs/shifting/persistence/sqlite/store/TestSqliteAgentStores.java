@@ -73,12 +73,14 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.AgentTurnFailureKind;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
+import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.LocalRun;
 import io.github.shiftinglabs.shifting.persistence.sqlite.NativeSql;
+import io.github.shiftinglabs.shifting.persistence.sqlite.entity.DecisionEventEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
 import org.junit.jupiter.api.Test;
@@ -110,6 +112,7 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.mockito.Mockito.mock;
 
@@ -124,6 +127,9 @@ class TestSqliteAgentStores
 
     @Autowired
     private SqliteWorkLinkStore links;
+
+    @Autowired
+    private SqliteDecisionEventStore decisionEvents;
 
     @Autowired
     private SqliteAgentTurnStore turnStore;
@@ -1025,6 +1031,55 @@ class TestSqliteAgentStores
         taskStore.delete(other.id());
         assertThat(entityManager.createQuery("select r.id from LocalRunEntity r", String.class).getResultList()).containsExactly("run-review");
         assertThat(entityManager.createQuery("select o.id from LocalRunOutputEntity o", String.class).getResultList()).containsExactly("run-review");
+    }
+
+    @Test
+    void aDeletedTaskLeavesOnlyWhatWasKeptForItsPullRequest()
+    {
+        Instant now = Instant.parse("2026-08-16T00:00:00Z");
+        AgentTask kept = newTask(now);
+        AgentTask other = newTask(now);
+        AgentTask next = newTask(now);
+        String ticket = WorkLink.jira("cloud", "10042");
+        String pull = WorkLink.pullRequest(42, 7);
+        for (AgentTask task : ImmutableList.of(kept, other, next)) {
+            taskStore.insert(task);
+        }
+        for (AgentTask task : ImmutableList.of(kept, other)) {
+            String id = task.id().toString();
+            for (WorkLink.Kind kind : WorkLink.Kind.values()) {
+                links.save(new WorkLink(WorkLink.task(id), kind, kind == WorkLink.Kind.WORKS_ON ? pull : ticket, "workspace", now, "DEMO-7", Optional.empty()));
+            }
+            links.save(new WorkLink(WorkLink.task(next.id().toString()), WorkLink.Kind.CAME_FROM, WorkLink.task(id), "workspace", now, "task “Task”", Optional.empty()));
+            links.save(new WorkLink(WorkLink.task(next.id().toString()), WorkLink.Kind.READ, WorkLink.task(id), "workspace", now, "task:1 Task", Optional.empty()));
+            decisionEvents.save(ImmutableList.of(
+                    new DecisionEvent("pr:workspace:owner/repo#7", Optional.of("workspace"), Optional.of(id), Optional.empty(), "approval:" + id, "Title", "Approval requested",
+                            "mvn verify", now),
+                    // Saved while nobody knew its pull request.
+                    new DecisionEvent("task:" + id, Optional.of("elsewhere"), Optional.of(id), Optional.empty(), "question:" + id, "Title", "Question", "Which one?", now)));
+            entityManager.createQuery("""
+                    insert into TaskDiscussionEntity (id, taskId, turnId, quoteHash, createdAt, payload, version) values (:id, :id, 'turn', 'hash', :at, '{}', 0)
+                    """).setParameter("id", id).setParameter("at", now).executeUpdate();
+            entityManager.createQuery("insert into TalkShareEntity (id, taskId, talk, createdAt, payload) values (:id, :id, 'talk', :at, '{}')")
+                    .setParameter("id", id).setParameter("at", now).executeUpdate();
+        }
+        DecisionEvent worked = new DecisionEvent("pr:workspace:owner/repo#7", Optional.of("workspace"), Optional.of(kept.id().toString()), Optional.empty(),
+                DecisionEvent.workedOn(kept.id().toString()), "Task", "Worked on", "codex", now);
+        decisionEvents.keep(kept.id().toString(), ImmutableList.of(worked));
+
+        taskStore.delete(kept.id());
+        taskStore.delete(other.id());
+        entityManager.clear();
+
+        String left = WorkLink.task(kept.id().toString());
+        assertThat(links.from(left)).extracting(WorkLink::kind).containsExactly(WorkLink.Kind.CAME_FROM, WorkLink.Kind.WORKS_ON);
+        assertThat(links.from(WorkLink.task(other.id().toString()))).isEmpty();
+        assertThat(links.from(WorkLink.task(next.id().toString()))).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(WorkLink.Kind.CAME_FROM, left));
+        assertThat(entityManager.createQuery("select e from DecisionEventEntity e", DecisionEventEntity.class).getResultList()).extracting(DecisionEventEntity::toDomain)
+                .containsExactly(worked);
+        for (String entity : ImmutableList.of("TaskDiscussionEntity", "TalkShareEntity")) {
+            assertThat(entityManager.createQuery("select count(*) from " + entity, Long.class).getSingleResult()).as(entity).isZero();
+        }
     }
 
     private void insertLocalRun(String id, String taskId)

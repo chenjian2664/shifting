@@ -21,21 +21,30 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.home.DecisionHistory.Entry;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.items.WorkRefs;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -55,13 +64,20 @@ class TestDecisionTimelines
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final PullRequestStore pulls = mock(PullRequestStore.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
-    private final DecisionTimelines timelines = new DecisionTimelines(events, history, tasks, workspaces, pulls, ownership);
+    private final PullRequestStory stories = mock(PullRequestStory.class);
+    private final WorkOrigins origins = mock(WorkOrigins.class);
+    private final WorkRefs refs = mock(WorkRefs.class);
+    private final WorkLinkStore links = mock(WorkLinkStore.class);
+    private final DecisionTimelines timelines = new DecisionTimelines(events, history, tasks, workspaces, pulls, ownership, stories, origins, refs, links);
 
     @Test
     void thePullRequestOutlivesItsTaskAndUsesOnlyItsOwnCachedRow()
     {
-        DecisionEvent review = new DecisionEvent(PULL, WORKSPACE, Optional.of(TaskId.random().toString()), Optional.of("review"), "verdict", "Title", "Reviewed", "Ready", NOW);
+        TaskId reviewer = TaskId.random();
+        DecisionEvent review = new DecisionEvent(PULL, WORKSPACE, Optional.of(reviewer.toString()), Optional.of("review"), "verdict", "Title", "Reviewed", "Ready", NOW);
         DecisionEvent account = new DecisionEvent(ACCOUNT_PULL, Optional.empty(), Optional.empty(), Optional.empty(), "comment", "Title", "Comment", "Ready?", NOW);
+        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(tasks.find(reviewer)).thenReturn(Optional.of(task));
         timelines.record(ImmutableList.of(review, account));
         verify(events).save(ImmutableList.of(review, account));
         when(events.latest()).thenReturn(ImmutableList.of(review, account));
@@ -72,6 +88,12 @@ class TestDecisionTimelines
         when(pulls.findById(17L)).thenReturn(Optional.of(discovered));
 
         assertThat(timelines.open()).containsExactly(review, account);
+        // Nobody should ask for the log of a task that is gone, and Home may not know yet that it is.
+        when(tasks.find(reviewer)).thenReturn(Optional.empty());
+        DecisionEvent outlived = new DecisionEvent(PULL, WORKSPACE, Optional.empty(), Optional.of("review"), "verdict", "Title", "Reviewed", "Ready", NOW);
+        assertThat(timelines.open()).containsExactly(outlived, account);
+        timelines.record(ImmutableList.of(review, account));
+        verify(events).save(ImmutableList.of(account));
         when(watched.state()).thenReturn("closed");
         assertThat(timelines.open()).containsExactly(account);
         when(discovered.state()).thenReturn("MERGED");
@@ -100,10 +122,11 @@ class TestDecisionTimelines
     {
         TaskId id = TaskId.random();
         DecisionEvent result = new DecisionEvent("task:" + id, WORKSPACE, Optional.of(id.toString()), Optional.empty(), "result", "Task", "Finished turn", "Done", NOW);
+        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(tasks.find(id)).thenReturn(Optional.of(task));
         timelines.record(ImmutableList.of(result));
         verify(events).save(ImmutableList.of(result));
         when(events.latest()).thenReturn(ImmutableList.of(result));
-        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
         when(tasks.listLive()).thenReturn(ImmutableList.of(task));
         when(task.id()).thenReturn(id);
         when(task.state()).thenReturn(TaskState.OPEN);
@@ -137,7 +160,7 @@ class TestDecisionTimelines
         Entry request = new Entry("request:dev", NOW.plusSeconds(1), "You asked", "Cover the empty input.", Optional.of(dev));
         when(history.read(PULL, WORKSPACE, ImmutableSet.of(dev, reviewer), ImmutableSet.of("review"))).thenReturn(ImmutableList.of(request, answer));
 
-        assertThat(timelines.timeline("task:" + dev)).containsExactly(
+        assertThat(timelines.timeline("task:" + dev, false)).containsExactly(
                 new Entry("comment", comment.at(), "Comment", "Another case?", Optional.empty()),
                 answer,
                 request,
@@ -152,18 +175,98 @@ class TestDecisionTimelines
         when(workspaces.findById("workspace")).thenReturn(Optional.of(workspace));
         Entry request = new Entry("request:dev", NOW, "You asked", "Cover the empty input.", Optional.of("dev"));
         when(history.read(PULL, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).thenReturn(ImmutableList.of(request));
-        assertThat(timelines.timeline(PULL)).containsExactly(request);
+        assertThat(timelines.timeline(PULL, false)).containsExactly(request);
 
         TaskId id = TaskId.random();
         AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
         when(task.workspaceId()).thenReturn(WORKSPACE);
         when(tasks.find(id)).thenReturn(Optional.of(task));
         when(history.read("task:" + id, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).thenReturn(ImmutableList.of(request));
-        assertThat(timelines.timeline("task:" + id)).containsExactly(request);
+        assertThat(timelines.timeline("task:" + id, false)).containsExactly(request);
 
         // An account's own pull request outside every workspace has no task here.
-        assertThat(timelines.timeline(ACCOUNT_PULL)).isEmpty();
+        assertThat(timelines.timeline(ACCOUNT_PULL, false)).isEmpty();
         verify(history).read(ACCOUNT_PULL, Optional.empty(), ImmutableSet.of(), ImmutableSet.of());
+        verifyNoInteractions(stories);
+    }
+
+    @Test
+    void anAccountsOwnPullRequestKeepsItsSavedRows()
+    {
+        DecisionEvent comment = new DecisionEvent(ACCOUNT_PULL, Optional.empty(), Optional.empty(), Optional.empty(), "comment", "Title", "Comment", "Ready?", NOW);
+        when(events.history(ACCOUNT_PULL)).thenReturn(ImmutableList.of(comment));
+
+        Entry shown = new Entry("comment", NOW, "Comment", "Ready?", Optional.empty());
+        assertThat(timelines.timeline(ACCOUNT_PULL, false)).containsExactly(shown);
+        assertThat(timelines.timeline(ACCOUNT_PULL, true)).containsExactly(shown);
+        verifyNoInteractions(stories);
+    }
+
+    @Test
+    void onlyAStoryTellsWhichTasksWorkedOnThePullRequest()
+    {
+        when(ownership.names("workspace", "owner/repo")).thenReturn(true);
+        String gone = TaskId.random().toString();
+        String deleted = DecisionEvent.workedOn(gone);
+        DecisionEvent worked = new DecisionEvent(PULL, WORKSPACE, Optional.of(gone), Optional.empty(), deleted, "Raise the limit", "Worked on", "codex", NOW);
+        DecisionEvent asked = new DecisionEvent(PULL, WORKSPACE, Optional.empty(), Optional.empty(), "request:1:1", "Title", "You asked the dev agent", "Raise it", NOW);
+        when(events.history(PULL)).thenReturn(ImmutableList.of(worked, asked));
+
+        assertThat(timelines.timeline(PULL, false)).extracting(Entry::id).containsExactly("request:1:1");
+        verifyNoInteractions(stories);
+
+        doAnswer(call -> {
+            Map<String, Entry> rows = call.getArgument(3);
+            rows.put("result:PULL:8:42", new Entry("result:PULL:8:42", NOW.plusSeconds(60), "Merged", "the same day", Optional.empty()));
+            return null;
+        }).when(stories).add(eq("workspace"), eq(42), eq(ImmutableList.of(worked, asked)), any());
+        assertThat(timelines.timeline(PULL, true)).extracting(Entry::id).containsExactly("result:PULL:8:42", deleted, "request:1:1");
+    }
+
+    @Test
+    void whatStaysOfATaskIsSavedForEachOfItsPullRequests()
+    {
+        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        TaskId id = TaskId.random();
+        when(task.id()).thenReturn(id);
+        when(task.workspaceId()).thenReturn(WORKSPACE);
+        when(task.title()).thenReturn("Raise the limit");
+        String key = WorkLink.task(id.toString());
+        WorkLink first = new WorkLink(key, WorkLink.Kind.WORKS_ON, WorkLink.pullRequest(8, 42), "workspace", NOW, "Owner/Repo#42 Limits", Optional.empty());
+        WorkLink second = new WorkLink(key, WorkLink.Kind.WORKS_ON, WorkLink.pullRequest(8, 43), "workspace", NOW, "Owner/Repo#43 More limits", Optional.empty());
+        when(ownership.workLinks(task)).thenReturn(ImmutableList.of(first, second));
+        WorkRef limits = WorkRef.of(WorkRef.PULL_REQUEST, "Owner/Repo#42", "Limits");
+        WorkRef more = WorkRef.of(WorkRef.PULL_REQUEST, "Owner/Repo!43", "More limits");
+        when(refs.pullRequest(first.to(), Optional.empty())).thenReturn(Optional.of(limits));
+        when(refs.pullRequest(second.to(), Optional.empty())).thenReturn(Optional.of(more));
+        String worked = DecisionEvent.workedOn(id.toString());
+        Optional<String> dev = Optional.of(id.toString());
+        when(history.kept(task, first.to())).thenReturn(ImmutableList.of(new Entry(worked, NOW, "Worked on", "codex", dev),
+                new Entry("request:1:1", NOW, "You asked the dev agent", "x".repeat(70_000), dev)));
+        when(history.kept(task, second.to())).thenReturn(ImmutableList.of(new Entry(worked, NOW, "Worked on", "codex", dev)));
+
+        assertThat(timelines.keptIn(task)).containsExactly(limits, more);
+        verifyNoInteractions(links, origins, events);
+
+        timelines.keep(task);
+
+        verify(links).save(first);
+        verify(links).save(second);
+        verify(origins).keep(task);
+        // A longer text would make the delete fail.
+        verify(events).keep(id.toString(), ImmutableList.of(
+                new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), worked, "Raise the limit", "Worked on", "codex", NOW),
+                new DecisionEvent(PULL, WORKSPACE, dev, Optional.empty(), "request:1:1", "Limits", "You asked the dev agent", "x".repeat(65_535) + "…", NOW),
+                new DecisionEvent("pr:workspace:owner/repo#43", WORKSPACE, dev, Optional.empty(), worked, "Raise the limit", "Worked on", "codex", NOW)));
+    }
+
+    @Test
+    void aTaskWithoutAPullRequestLeavesNothing()
+    {
+        AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
+        assertThat(timelines.keptIn(task)).isEmpty();
+        timelines.keep(task);
+        verifyNoInteractions(links, origins, events, history);
     }
 
     @Test

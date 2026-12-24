@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
@@ -45,6 +46,7 @@ import java.util.stream.Stream;
 
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -113,10 +115,27 @@ public class WorkOrigins
                 .isPresent();
     }
 
-    /** A deleted task leaves the line, also when a version without saved links deleted it. */
+    /** Saves what the task came from for the time after it: a start from an issue, a ticket or a work item is kept with the task and goes with it. */
+    public void keep(AgentTask task)
+    {
+        direct(WorkLink.task(task.id().toString())).forEach(links::save);
+    }
+
+    /** Whether this names a task that was deleted, so nothing opens it any more. */
+    boolean deleted(String name)
+    {
+        return AgendaRefs.kind(name) == AgendaRefs.Kind.TASK && deletedTask(AgendaRefs.id(name));
+    }
+
+    private boolean deletedTask(String id)
+    {
+        return tasks.find(TaskId.valueOf(id)).isEmpty();
+    }
+
+    /** A deleted task leaves the line, unless it had a pull request: then it is still known what it came from. */
     private boolean kept(String key)
     {
-        return WorkLink.taskId(key).filter(id -> tasks.find(TaskId.valueOf(id)).isEmpty()).isEmpty();
+        return WorkLink.taskId(key).filter(this::deletedTask).isEmpty() || links.from(key).stream().anyMatch(link -> link.kind() == WORKS_ON);
     }
 
     /** What a start button carried comes before what the user attached to it. */

@@ -429,7 +429,14 @@ public final class DefaultAgentCompletionService
     @Override
     public void delete(TaskId taskId)
     {
+        delete(taskId, () -> {});
+    }
+
+    @Override
+    public void delete(TaskId taskId, Runnable lastLook)
+    {
         requireNonNull(taskId, "taskId is null");
+        requireNonNull(lastLook, "lastLook is null");
         if (taskStore.find(taskId).isPresent()) {
             runtimeRegistry.retireIdleSessions(taskId, true);
         }
@@ -450,6 +457,7 @@ public final class DefaultAgentCompletionService
             // Refused here, not by the row delete below: by then the checkout and transcript would already be gone.
             taskStore.requireDeletable(taskId);
             AgentTask prepared = prepareIdleWorktree(task);
+            lastLook.run();
             prepared.taskWorktree().filter(ignored -> prepared.ownsWorktree()).ifPresent(worktreeService::delete);
             resourceService.delete(taskId);
             unitOfWork.execute(() -> {

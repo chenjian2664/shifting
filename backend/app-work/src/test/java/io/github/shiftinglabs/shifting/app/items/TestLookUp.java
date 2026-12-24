@@ -70,6 +70,23 @@ class TestLookUp
     }
 
     @Test
+    void aDeletedTaskStillLeadsToWhatItsPullRequestCameFrom()
+    {
+        items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "");
+        AgentTask maker = task("workspace", "Stream uploads");
+        items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
+        String gone = WorkLink.task(maker.id().toString());
+        String key = WorkLink.jira(ItemsFixture.CLOUD, "10042");
+        when(items.origins.deleted("task:" + maker.id())).thenReturn(true);
+        when(items.origins.of(eq(gone), any())).thenReturn(ImmutableList.of(link(gone, CAME_FROM, key, "DEMO-7 Uploads fail over 10 MB")));
+        when(items.links.to(key)).thenReturn(ImmutableList.of(link(gone, CAME_FROM, key, "DEMO-7 Uploads fail over 10 MB")));
+
+        assertThat(items.open("owner/repo#12")).contains("Came from: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n")
+                .doesNotContain("task:" + maker.id(), "left out");
+        assertThat(items.open("DEMO-7")).doesNotContain("task:" + maker.id(), "left out");
+    }
+
+    @Test
     void theTaskThatAsksIsNoNews()
     {
         ItemsFixture.Ticket ticket = items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "").startedIn(items.task);

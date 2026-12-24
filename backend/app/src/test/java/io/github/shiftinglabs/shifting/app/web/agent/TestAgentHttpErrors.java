@@ -64,6 +64,7 @@ import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.context.ContextBuildService;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
+import io.github.shiftinglabs.shifting.app.home.DecisionTimelines;
 import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
@@ -92,6 +93,7 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.TaskListDetailsStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -138,6 +140,7 @@ class TestAgentHttpErrors
     private AgentCompletionService completionService;
     private CiAutofixStore ciRuns;
     private CiAutofixService ci;
+    private final DecisionTimelines timelines = mock(DecisionTimelines.class);
     private final ManagedWorktreeService managedWorktrees = mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE));
 
     @BeforeEach
@@ -211,7 +214,8 @@ class TestAgentHttpErrors
                 mock(InteractiveTaskNaming.class),
                 mock(TaskListDetailsStore.class),
                 mock(ReviewRound.class),
-                mock(AssistantStore.class));
+                mock(AssistantStore.class),
+                timelines);
         mvc = standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
@@ -307,7 +311,7 @@ class TestAgentHttpErrors
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO),
                 Instant.parse("2026-08-16T00:00:00Z"));
         when(taskService.getInteractive("workspace-1", taskId)).thenReturn(task);
-        doThrow(new AgentConflictException("Task has an active turn")).when(completionService).delete(taskId);
+        doThrow(new AgentConflictException("Task has an active turn")).when(completionService).delete(eq(taskId), any());
 
         mvc.perform(delete("/agent/tasks/{taskId}", taskId.toString()).queryParam("workspaceId", "workspace-1"))
                 .andExpect(status().isConflict());
@@ -321,7 +325,7 @@ class TestAgentHttpErrors
         when(taskService.getInteractive("workspace-1", taskId)).thenThrow(new AgentTaskNotFoundException(taskId));
         mvc.perform(delete("/agent/tasks/{taskId}", taskId.toString()).queryParam("workspaceId", "workspace-1"))
                 .andExpect(status().isNoContent());
-        verify(completionService).delete(taskId);
+        verify(completionService).delete(eq(taskId), any());
     }
 
     @Test
@@ -407,7 +411,12 @@ class TestAgentHttpErrors
         order.verify(turnService).stopImpact(task.id());
         order.verify(turnService).stopRuntime(task.id(), "owner-generation");
         order.verify(ci).deleteDevelopment(task.id());
-        order.verify(completionService).delete(task.id());
+        ArgumentCaptor<Runnable> lastLook = ArgumentCaptor.forClass(Runnable.class);
+        order.verify(completionService).delete(eq(task.id()), lastLook.capture());
+        // What stays is saved once nothing refuses the delete any more.
+        verifyNoInteractions(timelines);
+        lastLook.getValue().run();
+        verify(timelines).keep(task);
     }
 
     @Test
@@ -420,7 +429,7 @@ class TestAgentHttpErrors
 
         mvc.perform(delete("/agent/tasks/{taskId}", task.id()).queryParam("workspaceId", "workspace-1"))
                 .andExpect(status().isConflict());
-        verify(completionService, never()).delete(any());
+        verify(completionService, never()).delete(any(), any());
     }
 
     @Test

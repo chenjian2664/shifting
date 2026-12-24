@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class TestSqliteDecisionEventStore
         extends AbstractTestTransactionalSqliteStore
@@ -115,6 +116,25 @@ class TestSqliteDecisionEventStore
         assertThat(store.history(other.work())).containsExactly(other);
         assertThat(store.history(TASK)).containsExactly(question);
         assertThat(store.latest()).containsExactly(question, other);
+    }
+
+    @Test
+    void whatStaysOfADeletedTaskTakesThePlaceOfEverythingElseThatNamesIt()
+    {
+        DecisionEvent others = new DecisionEvent(PULL, Optional.of("ws"), Optional.of("reviewer"), Optional.empty(), "review:1", "Update", "Review", "Clear", FIRST);
+        store.save(ImmutableList.of(event(PULL, "finished:1", "Done, see the pull request", 5), event(PULL, "approval:1", "mvn verify", 2), others));
+
+        DecisionEvent answer = event(PULL, "finished:1", "Reads the limit from the settings.", 4);
+        DecisionEvent elsewhere = event("pr:ws:owner/repo#43", "finished:1", "Reads the limit from the settings.", 4);
+        store.keep("dev", ImmutableList.of(event(PULL, "finished:0", "Two ways are possible.", 1)));
+        // The delete can fail after this. The task may have gone on until it is asked for again.
+        store.keep("dev", ImmutableList.of(answer, elsewhere));
+        entities.flush();
+        entities.clear();
+
+        assertThat(store.history(PULL)).containsExactly(answer, others);
+        assertThat(store.history(elsewhere.work())).containsExactly(elsewhere);
+        assertThatThrownBy(() -> store.keep("dev", ImmutableList.of(others))).isInstanceOf(IllegalArgumentException.class);
     }
 
     private static DecisionEvent event(String work, String id, String text, int seconds)

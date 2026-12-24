@@ -428,7 +428,8 @@ public class LookUp
         Set<String> seen = Sets.newHashSet(lower(item.name()), lower(AgendaRefs.task(viewer.task().id().toString())));
         List<Item.Link> all = Stream.of(before, by, made, item.links().stream(), after, opened, text.stream().map(name -> new Item.Link(TEXT_NAMES, name)),
                         comments.stream().map(name -> new Item.Link(COMMENTS_NAME, name)))
-                .flatMap(each -> each).map(link -> usual(viewer, link)).filter(link -> !link.name().isBlank() && seen.add(lower(link.name()))).collect(toImmutableList());
+                .flatMap(each -> each).map(link -> usual(viewer, link)).filter(link -> !link.name().isBlank() && !origins.deleted(link.name()) && seen.add(lower(link.name())))
+                .collect(toImmutableList());
         // The task's own list opens nothing: it may have read a thing while everyone could.
         if (item.restricted() && !own) {
             // An agent's answer names what anybody told that agent, and work and tasks take an issue's title. What such a text names leads nowhere.

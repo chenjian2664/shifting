@@ -48,10 +48,13 @@ import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequest;
 import io.github.shiftinglabs.shifting.core.hosting.HostingPullRequestSnapshot;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
+import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
+import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.Test;
@@ -68,6 +71,7 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
@@ -99,6 +103,12 @@ class TestAgentTaskHttpApi
 
     @Autowired
     private ApplicationEventPublisher events;
+
+    @Autowired
+    private WorkLinkStore links;
+
+    @Autowired
+    private DecisionEventStore decisionEvents;
 
     @Test
     void aSelectedMcpServerReachesTheAgentAndLeavesTheNextTurnWhenDeselected()
@@ -496,11 +506,126 @@ class TestAgentTaskHttpApi
         assertThat(history(490)).isEmpty();
     }
 
-    private List<String> history(int number)
+    @Test
+    void whatTheUserAskedOutlivesATaskThatHasAPullRequest()
+            throws Exception
+    {
+        String taskId = startFromCard("Raise the upload limit");
+        startTurn(taskId, "Say why it failed", "second");
+        awaitContinuationSettled(taskId);
+        String task = "/agent/tasks/" + taskId + "?workspaceId=" + workspaceId;
+        String keptIn = "/agent/tasks/kept-in?workspaceId=" + workspaceId + "&taskIds=" + taskId;
+        assertThat(get(keptIn).getBody()).isEmpty();
+        links.save(new WorkLink(WorkLink.task(taskId), WorkLink.Kind.CAME_FROM, WorkLink.slack("slack:C1:1"), workspaceId, Instant.now(), "Slack, #support", Optional.empty()));
+        links.save(new WorkLink(WorkLink.task(taskId), WorkLink.Kind.READ, WorkLink.jira("cloud", "10042"), workspaceId, Instant.now(), "DEMO-7 Uploads fail", Optional.empty()));
+        // Its branch alone tells which pull request it has.
+        saveListed(REPOSITORY, ImmutableList.of(fetchedPullRequest(491, tasks.get(TaskId.valueOf(taskId)).taskWorktree().orElseThrow().generatedBranch())));
+        observed(taskId, "pr:" + workspaceId + ":" + REPOSITORY + "#491", "approval:1", "mvn verify");
+        assertThat(get(keptIn).getBody()).hasSize(1);
+        assertThat(get(keptIn).getBody().get(0).required("name").asText()).isEqualTo(REPOSITORY + "#491");
+
+        // The history of Home stays as it is, down to the fields of a row.
+        JsonNode plain = timeline(491, false);
+        assertThat(plain).allSatisfy(row -> assertThat(row.fieldNames()).toIterable().containsExactly("id", "at", "label", "text", "taskId", "reviewId"));
+        assertThat(history(491)).contains("Approval requested: mvn verify", "You asked the dev agent: Say why it failed").noneMatch(row -> row.startsWith("Worked on"));
+        JsonNode story = timeline(491, true);
+        JsonNode worked = row(story, "agent:" + taskId);
+        assertThat(worked.required("text").asText()).isEqualTo("codex");
+        assertThat(worked.required("taskId").asText()).isEqualTo(taskId);
+        assertThat(worked.required("links").get(0).required("workspaceId").asText()).isEqualTo(workspaceId);
+        assertThat(worked.required("links").get(0).required("facts").asText()).isEqualTo("2 turns");
+        assertThat(row(story, "read:" + taskId).required("text").asText()).isEqualTo("DEMO-7");
+        assertThat(row(story, "started:TASK:" + taskId).required("links").get(0).required("name").asText()).isEqualTo("Slack, #support");
+
+        assertThat(delete(task).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        List<String> left = history(491);
+        assertThat(left).hasSize(4).contains("Started from: Slack, #support", "You asked the dev agent: Raise the upload limit", "You asked the dev agent: Say why it failed");
+        assertThat(left.getFirst()).startsWith("Dev agent: deterministic: ").contains("Say why it failed");
+        JsonNode after = timeline(491, true);
+        assertThat(after).hasSize(5);
+        JsonNode named = row(after, "agent:" + taskId).required("links").get(0);
+        assertThat(named.required("facts").asText()).isEqualTo("deleted");
+        assertThat(named.required("workspaceId").isNull()).isTrue();
+        assertThat(row(after, "started:TASK:" + taskId).required("links")).hasSize(1);
+        assertThat(links.from(WorkLink.task(taskId))).extracting(WorkLink::kind).containsExactlyInAnyOrder(WorkLink.Kind.CAME_FROM, WorkLink.Kind.WORKS_ON);
+        assertThat(get(keptIn).getBody()).isEmpty();
+        // Updates still lists the open pull request, and Home may show the task for a moment longer.
+        assertThat(get("/api/home/timelines").getBody()).filteredOn(row -> row.required("work").asText().endsWith("#491")).singleElement()
+                .satisfies(row -> assertThat(row.required("taskId").isNull()).isTrue());
+        observed(taskId, "pr:" + workspaceId + ":" + REPOSITORY + "#491", "approval:1", "mvn verify");
+        // Deleting what is already gone changes nothing.
+        assertThat(delete(task).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(history(491)).isEqualTo(left);
+    }
+
+    @Test
+    void aTaskWithoutAPullRequestLeavesNothing()
+            throws Exception
+    {
+        String taskId = startFromCard("Why do uploads fail?");
+        links.save(new WorkLink(WorkLink.task(taskId), WorkLink.Kind.CAME_FROM, WorkLink.slack("slack:C1:1"), workspaceId, Instant.now(), "Slack, #support", Optional.empty()));
+        observed(taskId, "task:" + taskId, "question:1", "Which proxy?");
+        assertThat(decisionEvents.history("task:" + taskId)).hasSize(1);
+
+        assertThat(delete("/agent/tasks/" + taskId + "?workspaceId=" + workspaceId).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+
+        assertThat(decisionEvents.history("task:" + taskId)).isEmpty();
+        assertThat(links.from(WorkLink.task(taskId))).isEmpty();
+    }
+
+    @Test
+    void aStoryTellsHowThePullRequestEnded()
+            throws Exception
+    {
+        FetchedPullRequest open = fetchedPullRequest(492, "limits");
+        Instant merged = open.createdAt().plus(Duration.ofDays(2));
+        saveListed(REPOSITORY, ImmutableList.of(new FetchedPullRequest(open.remoteId(), open.repo(), open.number(), open.title(), open.author(), open.htmlUrl(), open.createdAt(),
+                merged, open.origin(), open.labels(), open.labelColors(), false, "merged", merged, merged, open.requestedReviewers(), null, null, open.headRef())));
+        assertThat(timeline(492, false)).isEmpty();
+
+        JsonNode story = timeline(492, true);
+        assertThat(story).hasSize(1);
+        assertThat(story.get(0).required("label").asText()).isEqualTo("Merged");
+        assertThat(story.get(0).required("text").asText()).isEqualTo("after 2 days");
+        assertThat(story.get(0).has("links")).isFalse();
+        // Nobody has read its reviews yet.
+        assertThat(story.get(0).required("facts")).isEqualTo(objectMapper.readTree("{\"turns\": 0, \"reviews\": null, \"repairs\": 0}"));
+    }
+
+    /** A task whose first message holds more than the user typed. */
+    private String startFromCard(String words)
+            throws Exception
+    {
+        Map<String, Object> request = new HashMap<>(createTaskBody("codex", "test-model", words + "\n\nAsked in a card that said:\n“Uploads fail”"));
+        request.put("typed", words);
+        return post("/agent/tasks", request, null).getBody().required("id").asText();
+    }
+
+    /** As Home saves what a card showed. */
+    private void observed(String taskId, String work, String id, String text)
+            throws Exception
+    {
+        assertThat(post("/api/home/timeline", ImmutableList.of(ImmutableMap.of("work", work, "workspaceId", workspaceId, "taskId", taskId, "id", id, "title", "Uploads",
+                "label", "Approval requested", "text", text, "at", Instant.now().toString())), null).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    }
+
+    private static JsonNode row(JsonNode rows, String id)
+    {
+        return StreamSupport.stream(rows.spliterator(), false).filter(row -> row.required("id").asText().equals(id)).findFirst()
+                .orElseThrow(() -> new AssertionError("No " + id + " in " + rows));
+    }
+
+    private JsonNode timeline(int number, boolean story)
     {
         String work = URLEncoder.encode("pr:" + workspaceId + ":" + REPOSITORY + "#" + number, UTF_8);
-        JsonNode rows = rest.exchange(URI.create(url("/api/home/timeline?work=" + work)), HttpMethod.GET, new HttpEntity<>(headers()), JsonNode.class).getBody();
-        return StreamSupport.stream(rows.spliterator(), false).map(row -> row.required("label").asText() + ": " + row.required("text").asText()).toList();
+        URI address = URI.create(url("/api/home/timeline?work=" + work + (story ? "&story=true" : "")));
+        return rest.exchange(address, HttpMethod.GET, new HttpEntity<>(headers()), JsonNode.class).getBody();
+    }
+
+    private List<String> history(int number)
+    {
+        return StreamSupport.stream(timeline(number, false).spliterator(), false).map(row -> row.required("label").asText() + ": " + row.required("text").asText()).toList();
     }
 
     @Test

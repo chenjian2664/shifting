@@ -28,6 +28,8 @@ import static java.util.Objects.requireNonNull;
 public record DecisionEvent(String work, Optional<String> workspaceId, Optional<String> taskId, Optional<String> reviewId,
         String id, String title, String label, String text, Instant at)
 {
+    private static final String WORKED_ON = "agent:";
+
     public DecisionEvent
     {
         checkText(work, "work", 1024);
@@ -39,5 +41,17 @@ public record DecisionEvent(String work, Optional<String> workspaceId, Optional<
         checkText(label, "label", 400);
         checkArgument(requireNonNull(text, "text is null").length() <= 65_536, "text exceeds 65536 characters");
         requireNonNull(at, "at is null");
+    }
+
+    /** The id of the row that says a task worked on a pull request. It is saved with what stays of a deleted task, and only then. */
+    public static String workedOn(String taskId)
+    {
+        return WORKED_ON + taskId;
+    }
+
+    /** The task whose work a row with this id tells about, when it is such a row. */
+    public static Optional<String> worker(String id)
+    {
+        return id.startsWith(WORKED_ON) ? Optional.of(id.substring(WORKED_ON.length())) : Optional.empty();
     }
 }

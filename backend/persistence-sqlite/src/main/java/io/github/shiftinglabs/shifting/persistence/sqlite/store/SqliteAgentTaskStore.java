@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.core.domain.CompanionSourceDeletion;
+import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.AgentTaskEntity;
 import io.github.shiftinglabs.shifting.persistence.sqlite.entity.AgentTurnEntity;
@@ -250,7 +251,18 @@ public class SqliteAgentTaskStore
                 .setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM PullRequestReplacementEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
-        entities.createQuery("DELETE FROM WorkLinkEntity row WHERE row.fromItem = :task OR row.toItem = :task").setParameter("task", WorkLink.task(id)).executeUpdate();
+        // What stays in the history of its pull request was saved before this. Then what the task came from and worked on stays, too, but never what
+        // its agent read. Otherwise nothing stays, not even what Home saved.
+        boolean kept = entities.createQuery("SELECT COUNT(row) FROM DecisionEventEntity row WHERE row.eventId = :worked", Long.class)
+                .setParameter("worked", DecisionEvent.workedOn(id)).getSingleResult() > 0;
+        if (!kept) {
+            entities.createQuery("DELETE FROM DecisionEventEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
+        }
+        entities.createQuery("DELETE FROM WorkLinkEntity row WHERE (row.fromItem = :task OR row.toItem = :task)" + (kept ? " AND row.kind NOT IN ('CAME_FROM', 'WORKS_ON')" : ""))
+                .setParameter("task", WorkLink.task(id)).executeUpdate();
+        // A private talk about one of its answers begins with the conversation up to there.
+        entities.createQuery("DELETE FROM TaskDiscussionEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
+        entities.createQuery("DELETE FROM TalkShareEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM TurnSnapshotEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM IssueTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();
         entities.createQuery("DELETE FROM JiraIssueTaskEntity row WHERE row.id = :taskId").setParameter("taskId", id).executeUpdate();

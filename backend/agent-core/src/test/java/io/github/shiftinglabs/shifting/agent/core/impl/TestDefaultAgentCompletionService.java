@@ -624,6 +624,32 @@ class TestDefaultAgentCompletionService
     }
 
     @Test
+    void takesALastLookOnceNothingRefusesTheDeleteAndBeforeAnythingIsGone()
+    {
+        TaskId claimed = TaskId.random();
+        stores.insert(managedTask(claimed, "Claimed").claimWorktreeMutation(WorktreeMutationClaim.turn(TurnId.random(), NOW), NOW));
+        DefaultAgentCompletionService service = service(Clock.fixed(NOW, ZoneOffset.UTC));
+        List<TaskId> looked = new ArrayList<>();
+        assertThatThrownBy(() -> service.delete(claimed, () -> looked.add(claimed))).isInstanceOf(AgentConflictException.class);
+        assertThat(looked).isEmpty();
+
+        // What it could not save would be lost.
+        assertThatThrownBy(() -> service.delete(taskId, () -> {
+            throw new IllegalStateException("Could not save");
+        })).hasMessage("Could not save");
+        assertThat(stores.find(taskId)).isPresent();
+
+        service.delete(taskId, () -> {
+            assertThat(worktrees.deleted).isEmpty();
+            assertThat(resourceDeletions).isZero();
+            assertThat(stores.find(taskId)).isPresent();
+            looked.add(taskId);
+        });
+        assertThat(looked).containsExactly(taskId);
+        assertThat(stores.find(taskId)).isEmpty();
+    }
+
+    @Test
     void deletesATaskStuckHoldingARecoveryClaim()
     {
         stores.update(stores.find(taskId).orElseThrow()

@@ -103,10 +103,13 @@ public class HomeController
         timelines.record(events);
     }
 
+    /**
+     * @param story whether the answer also tells who worked on a pull request, what they read, how it ended and what came next
+     */
     @GetMapping("/timeline")
-    public List<DecisionHistory.Entry> timeline(@RequestParam String work)
+    public List<DecisionHistory.Entry> timeline(@RequestParam String work, @RequestParam(defaultValue = "false") boolean story)
     {
-        return timelines.timeline(checkText(work, "work", 1024));
+        return timelines.timeline(checkText(work, "work", 1024), story);
     }
 
     @GetMapping("/timelines")

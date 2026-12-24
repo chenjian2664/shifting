@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
+import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
@@ -26,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.ApprovalId;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -207,6 +209,58 @@ class TestDecisionHistory
         assertThat(history.read(PULL, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).containsExactly(
                 new Entry("started:" + key, NOW, "Started from", "Slack, #support → DEMO-7 Uploads fail and task “Raise all limits”", Optional.of(task.id().toString())),
                 new Entry("started:" + pull, NOW.plusSeconds(60), "Started from", "owner/repo#39 Raise the limit", Optional.empty()));
+    }
+
+    @Test
+    void ofADeletedTaskOnlyTheUsersOwnWordsAndTheLastAnswerStay()
+    {
+        String pull = WorkLink.pullRequest(8, 42);
+        String key = WorkLink.task(task.id().toString());
+        when(origins.of(key, Optional.of(pull))).thenReturn(ImmutableList.of(link(key, "DEMO-7 Uploads fail", 9)));
+        TurnId first = TurnId.random();
+        TurnId second = TurnId.random();
+        TurnId last = TurnId.random();
+        List<AgentTurn> all = ImmutableList.of(ended(first, 10), ended(second, 20), ended(last, 30));
+        when(turns.list(task.id())).thenReturn(all);
+        when(requests.read(task.id())).thenReturn(ImmutableList.of(
+                new TaskRequests.Request(first.toString(), NOW, untyped("Implement DEMO-7: Retry uploads."), Optional.of("Two ways are possible.")),
+                new TaskRequests.Request(first.toString(), NOW.plusSeconds(1), typed(" The first. ").followedBy("\n\nAsked in a card that said:\n“Uploads fail”"),
+                        Optional.of("Two ways are possible.")),
+                new TaskRequests.Request(second.toString(), NOW.plusSeconds(11), typed("Limit to three."), Optional.of("Retries three times.")),
+                // The last turn failed before it answered.
+                new TaskRequests.Request(last.toString(), NOW.plusSeconds(21), typed("Thanks. Add a test."), Optional.empty())));
+
+        Optional<String> dev = Optional.of(task.id().toString());
+        assertThat(history.kept(task, pull)).containsExactly(
+                new Entry("started:" + key, NOW, "Started from", "DEMO-7 Uploads fail", dev),
+                new Entry("agent:" + task.id(), NOW, "Worked on", "codex", dev),
+                new Entry("request:" + first + ":2", NOW.plusSeconds(1), "You asked the dev agent", "The first.", dev),
+                new Entry("request:" + second + ":1", NOW.plusSeconds(11), "You asked the dev agent", "Limit to three.", dev),
+                new Entry("request:" + last + ":1", NOW.plusSeconds(21), "You asked the dev agent", "Thanks. Add a test.", dev),
+                new Entry("finished:" + second, NOW.plusSeconds(20), "Dev agent", "Retries three times.", dev));
+    }
+
+    @Test
+    void theFinalAnswerStaysAlsoWithoutTheLog()
+    {
+        TurnId turn = TurnId.random();
+        List<AgentTurn> all = ImmutableList.of(ended(turn, 10));
+        when(turns.list(task.id())).thenReturn(all);
+        when(requests.read(task.id())).thenThrow(new AgentStorageException("Missing log"));
+        assertThat(history.kept(task, WorkLink.pullRequest(8, 42))).extracting(Entry::id).containsExactly("agent:" + task.id());
+
+        AgentTask completed = task.complete(new TaskSummary("Retries three times.", Optional.empty(), AgentMetrics.empty(), Optional.empty(), ImmutableList.of()), NOW,
+                NOW.plusSeconds(60));
+        assertThat(history.kept(completed, WorkLink.pullRequest(8, 42))).last()
+                .isEqualTo(new Entry("finished:" + turn, NOW.plusSeconds(10), "Dev agent", "Retries three times.", Optional.of(task.id().toString())));
+    }
+
+    private static AgentTurn ended(TurnId id, int seconds)
+    {
+        AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(turn.id()).thenReturn(id);
+        when(turn.endedAt()).thenReturn(Optional.of(NOW.plusSeconds(seconds)));
+        return turn;
     }
 
     @Test

@@ -32,6 +32,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static java.util.Objects.requireNonNull;
@@ -88,6 +89,15 @@ public class SqliteDecisionEventStore
             String work = work(event, pulls);
             rows.computeIfAbsent(new Key(work, event.id()), _ -> events.save(new DecisionEventEntity(work, event))).update(event);
         }
+    }
+
+    @Override
+    @Transactional
+    public void keep(String taskId, List<DecisionEvent> kept)
+    {
+        checkArgument(kept.stream().allMatch(event -> event.taskId().equals(Optional.of(taskId))), "Not all of this is of the task");
+        events.deleteTask(taskId);
+        kept.forEach(event -> events.save(new DecisionEventEntity(event.work(), event)));
     }
 
     private record Key(String work, String event) {}

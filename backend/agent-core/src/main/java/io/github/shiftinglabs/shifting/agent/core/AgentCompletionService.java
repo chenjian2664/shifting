@@ -100,4 +100,11 @@ public interface AgentCompletionService
      * @throws AgentConflictException when the task is still running or its worktree is claimed
      */
     void delete(TaskId taskId);
+
+    /**
+     * Removes a task as {@link #delete(TaskId)} does, after a last look at it.
+     *
+     * @param lastLook runs once nothing refuses the delete any more and nothing is gone yet; when it fails, the task stays whole
+     */
+    void delete(TaskId taskId, Runnable lastLook);
 }

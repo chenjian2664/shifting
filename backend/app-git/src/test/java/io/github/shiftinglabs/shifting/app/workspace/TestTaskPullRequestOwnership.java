@@ -190,6 +190,7 @@ class TestTaskPullRequestOwnership
         // Nothing of the task's branches matches any more, and what a task acts on never comes from a saved link.
         assertThat(ownership.pullRequests(task)).isEmpty();
         assertThat(ownership.linkedPullRequest(task)).isEmpty();
+        assertThat(ownership.workLinks(task)).containsExactlyElementsOf(saved);
     }
 
     @Test
@@ -237,10 +238,13 @@ class TestTaskPullRequestOwnership
         when(pullRequests.findByHostingRepository(42L, 5)).thenReturn(Optional.of(assigned));
         when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(pullRequest(9, "open", PullRequest.Origin.AUTHORED)));
 
+        assertThat(ownership.workLinks(task)).extracting(WorkLink::to).containsExactly(WorkLink.pullRequest(42, 5), WorkLink.pullRequest(42, 9));
+        assertThat(saved).isEmpty();
         ownership.found(task, ownership.pullRequests(task));
 
         assertThat(ownership.pullRequests(task)).containsExactly(assigned);
         assertThat(saved).extracting(WorkLink::to).containsExactly(WorkLink.pullRequest(42, 5), WorkLink.pullRequest(42, 9));
+        assertThat(ownership.workLinks(task)).containsExactlyElementsOf(saved);
     }
 
     @Test

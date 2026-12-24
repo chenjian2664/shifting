@@ -22,6 +22,9 @@ public interface DecisionEventStore
     /** Repeated observations update the same event without moving it in time. */
     void save(List<DecisionEvent> events);
 
+    /** Saves what stays of a task that is about to be deleted, in place of everything else that names it. */
+    void keep(String taskId, List<DecisionEvent> events);
+
     /**
      * Newest first. A task with one linked pull request shares its history. A pull request's holds what was saved for its workspace and number
      * under any repository path, since the repository may have been renamed.
