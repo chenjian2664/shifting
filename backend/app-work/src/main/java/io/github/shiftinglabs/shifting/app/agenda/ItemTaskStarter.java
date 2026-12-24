@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -56,6 +57,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
@@ -105,7 +107,7 @@ public class ItemTaskStarter
     }
 
     /** Where a new task starts, with what first message, from which source and with which files, which the message names. */
-    public record Start(String workspaceId, String message, Optional<IssueSourceInput> issue, Optional<JiraSourceInput> jira, Optional<String> workItemId,
+    public record Start(String workspaceId, SentWords message, Optional<IssueSourceInput> issue, Optional<JiraSourceInput> jira, Optional<String> workItemId,
             List<TaskFile> files)
     {
         public Start
@@ -118,21 +120,15 @@ public class ItemTaskStarter
             files = ImmutableList.copyOf(files);
         }
 
-        public Start(String workspaceId, String message, Optional<IssueSourceInput> issue, Optional<JiraSourceInput> jira, Optional<String> workItemId)
+        public Start(String workspaceId, SentWords message, Optional<IssueSourceInput> issue, Optional<JiraSourceInput> jira, Optional<String> workItemId)
         {
             this(workspaceId, message, issue, jira, workItemId, ImmutableList.of());
         }
 
         /** The same start, source and links with {@code text} as its first message. */
-        public Start saying(String text)
+        public Start saying(SentWords text)
         {
             return new Start(workspaceId, text, issue, jira, workItemId, files);
-        }
-
-        /** The same start with {@code text} after its first message. */
-        public Start followedBy(String text)
-        {
-            return new Start(workspaceId, message + text, issue, jira, workItemId, files);
         }
 
         /** The same start with {@code files}, which go into the task's folder before its first turn. */
@@ -164,14 +160,14 @@ public class ItemTaskStarter
         return switch (AgendaRefs.kind(ref)) {
             case WORK -> {
                 WorkItem item = workItems.find(AgendaRefs.id(ref)).orElseThrow(() -> new IllegalArgumentException("That work item is gone"));
-                yield new Start(item.workspaceId(), WORK_ITEM_START.formatted(item.title()), Optional.empty(), Optional.empty(), Optional.of(item.id()));
+                yield new Start(item.workspaceId(), untyped(WORK_ITEM_START.formatted(item.title())), Optional.empty(), Optional.empty(), Optional.of(item.id()));
             }
             case ISSUE -> {
                 AgendaRefs.Numbered numbered = AgendaRefs.numbered(ref).orElseThrow(() -> new IllegalArgumentException("That issue ref is not valid"));
                 Workspace workspace = AgendaRefs.issueWorkspace(numbered, workspaces).orElseThrow(() -> new IllegalArgumentException("That issue's repository is not watched"));
                 RepositoryIssue issue = issues.find(workspaces, workspace, numbered.number())
                         .orElseThrow(() -> new IllegalArgumentException("That issue is not loaded; refresh its repository's issues on the Mac"));
-                yield new Start(workspace.id(), ISSUE_START.formatted(issue.title()), Optional.of(new IssueSourceInput(issue.id(), issue.number(), issue.updatedAt(),
+                yield new Start(workspace.id(), untyped(ISSUE_START.formatted(issue.title())), Optional.of(new IssueSourceInput(issue.id(), issue.number(), issue.updatedAt(),
                         Optional.empty())), Optional.empty(), Optional.empty());
             }
             case JIRA -> {
@@ -183,7 +179,7 @@ public class ItemTaskStarter
                 }
                 String workspace = assigned.orElseThrow(() -> new IllegalArgumentException("Assign that ticket to a repository on the Mac first"));
                 checkArgument(workspaceId.map(workspace::equals).orElse(true), "That ticket belongs to another repository");
-                yield new Start(workspace, JIRA_START.formatted(ticket.key(), ticket.title()), Optional.empty(), Optional.of(new JiraSourceInput(ticket.connectionId(),
+                yield new Start(workspace, untyped(JIRA_START.formatted(ticket.key(), ticket.title())), Optional.empty(), Optional.of(new JiraSourceInput(ticket.connectionId(),
                         ticket.cloudId(), ticket.id(), ticket.key(), ticket.title(), ticket.body(), ticket.updatedAt(), Optional.empty())), Optional.empty());
             }
             default -> throw new IllegalArgumentException("A task starts from a work, issue or jira ref");
@@ -295,7 +291,7 @@ public class ItemTaskStarter
             default -> item(ref);
         };
         checkArgument(item.workspaceId().equals(workspace), "This item belongs to another workspace");
-        Start start = words.map(text -> item.followedBy("\n\nThe user adds: " + text.strip())).orElse(item);
+        Start start = words.map(text -> item.saying(item.message().adding("\n\nThe user adds: ", text.strip(), ""))).orElse(item);
         Optional<DevelopmentAutomation> automation = Optional.of(choice.automation());
         AgentTaskDefaults defaults = new AgentTaskDefaults(Optional.of(choice.model()), choice.effort(), AgentPermissionPolicy.AUTO, Optional.empty(), automation);
         InteractiveTaskStart request = new InteractiveTaskStart(taskId, workspace, start.message(), new AgentLaneId(choice.laneId()), defaults, key, automation,
@@ -333,7 +329,7 @@ public class ItemTaskStarter
     }
 
     /** A task with no item behind it: the user's own words, in a watched repository's workspace. */
-    public Start freeText(String workspaceId, String words)
+    public Start freeText(String workspaceId, SentWords words)
     {
         workspaces.findById(workspaceId).orElseThrow(() -> new IllegalArgumentException("That repository is not watched any more"));
         return new Start(workspaceId, words, Optional.empty(), Optional.empty(), Optional.empty());
@@ -348,7 +344,7 @@ public class ItemTaskStarter
         var sources = item.links().stream().filter(link -> link.reference().kind() == GoalItemKind.ISSUE || link.reference().kind() == GoalItemKind.JIRA).toList();
         checkArgument(sources.size() <= 1, "Choose the work item's source on the Mac");
         if (sources.isEmpty()) {
-            return new Start(workspaceId, WORK_ITEM_START.formatted(item.title()), Optional.empty(), Optional.empty(), Optional.of(id));
+            return new Start(workspaceId, untyped(WORK_ITEM_START.formatted(item.title())), Optional.empty(), Optional.empty(), Optional.of(id));
         }
         WorkItemLink source = sources.getFirst();
         if (source.reference().kind() == GoalItemKind.ISSUE) {
@@ -358,13 +354,13 @@ public class ItemTaskStarter
             int number = Integer.parseInt(source.reference().key().substring(separator + 1));
             RepositoryIssue issue = issues.find(workspaces, workspace, number).orElseThrow(() -> new IllegalArgumentException("Refresh this source issue on the Mac"));
             checkArgument(source.identity().equals(WorkItemLink.issueIdentity(workspace.issueHost(), issue.id())), "Source issue identity changed");
-            return new Start(workspaceId, ISSUE_START.formatted(issue.title()), Optional.of(new IssueSourceInput(issue.id(), issue.number(), issue.updatedAt(),
+            return new Start(workspaceId, untyped(ISSUE_START.formatted(issue.title())), Optional.of(new IssueSourceInput(issue.id(), issue.number(), issue.updatedAt(),
                     Optional.empty())), Optional.empty(), Optional.empty());
         }
         EpicSources.Ticket identity = EpicSources.ticket(source.identity()).orElseThrow();
         JiraIssue ticket = jira.cachedIssue(identity.cloudId(), identity.issueId()).orElseThrow(() -> new IllegalArgumentException("Refresh this source ticket on the Mac"));
         checkArgument(ticket.workspace().filter(value -> value.id().equals(workspaceId)).isPresent(), "Source ticket belongs to another workspace");
-        return new Start(workspaceId, JIRA_START.formatted(ticket.key(), ticket.title()), Optional.empty(), Optional.of(new JiraSourceInput(ticket.connectionId(),
+        return new Start(workspaceId, untyped(JIRA_START.formatted(ticket.key(), ticket.title())), Optional.empty(), Optional.of(new JiraSourceInput(ticket.connectionId(),
                 ticket.cloudId(), ticket.id(), ticket.key(), ticket.title(), ticket.body(), ticket.updatedAt(), Optional.empty())), Optional.empty());
     }
 
@@ -372,7 +368,7 @@ public class ItemTaskStarter
      * Guards the work's revision inside the existing atomic task/source write, after all slow preparation has finished.
      * A {@code prompt} replaces only the first message; the task keeps the item's source and links.
      */
-    public Optional<Started> startWorkItem(Start canonical, Optional<String> prompt, String workItemId, long expectedRevision, TaskId taskId, String key,
+    public Optional<Started> startWorkItem(Start canonical, Optional<SentWords> prompt, String workItemId, long expectedRevision, TaskId taskId, String key,
             Consumer<Runnable> authorizeAdmission, Runnable beforeEffect)
     {
         work.requireNewAttempt(canonical.workspaceId(), workItemId, expectedRevision);

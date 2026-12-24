@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.assistant;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.WorktreeMutationClaim;
@@ -42,6 +43,7 @@ import java.util.UUID;
 import java.util.function.Function;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.oneLine;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -117,7 +119,7 @@ public class AssistantFindings
         List<Optional<String>> waits = each(chosen, "Sent", wanted -> {
             ReviewFinding finding = reviews.findFinding(wanted.id()).orElseThrow(() -> new AssistantWork.Refused(wanted.label() + " is gone"));
             String key = ReviewFixTurns.KEY_PREFIX + UUID.nameUUIDFromBytes((identity + "\n" + finding.id()).getBytes(UTF_8));
-            return send(task.id(), fixRequest(finding, reviewer, task.id().toString()), key);
+            return send(task.id(), typed(FIX_WORDS).followedBy(fixRequest(finding, reviewer, task.id().toString())), key);
         });
         String fixes = chosen.size() == 1 ? "a fix of " + chosen.getFirst().label() : "fixes of " + labels(chosen);
         String title = clip(task.title(), TITLE);
@@ -141,13 +143,13 @@ public class AssistantFindings
     }
 
     /**
-     * The fix request the review page's Request fix sends: the user's ask, then the finding by id and revision, its reviewer and the commit
-     * it read, and how the task reads it and reports back.
+     * What the review page's Request fix sends after the user's ask: the finding by id and revision, its reviewer and the commit it read,
+     * and how the task reads it and reports back.
      */
     static String fixRequest(ReviewFinding finding, String reviewer, String taskId)
     {
         String location = finding.anchor().map(anchor -> anchor.path() + " " + anchor.label() + " (" + anchor.side() + ")").orElse("Whole change");
-        return FIX_WORDS + "\n\n# Review fix request\n\n" + String.join("\n",
+        return "\n\n# Review fix request\n\n" + String.join("\n",
                 "Finding: " + finding.label() + " (" + finding.id() + ") · revision " + finding.revision(),
                 "Title: " + oneLine(finding.title()),
                 "Reviewer: " + oneLine(reviewer),
@@ -187,7 +189,7 @@ public class AssistantFindings
      *
      * @return when it waits, what it waits for
      */
-    private Optional<String> send(TaskId taskId, String request, String key)
+    private Optional<String> send(TaskId taskId, SentWords request, String key)
     {
         Optional<TaskInput.Accepted> earlier = TaskInput.accepted(turns, taskId, key);
         if (earlier.isPresent()) {

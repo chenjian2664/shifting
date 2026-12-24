@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.review;
 
 import com.google.common.io.Resources;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
@@ -26,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.abbreviate;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
@@ -148,9 +150,10 @@ final class ReviewPrompts
      * @param focus the user's own words on what to look for, from a rule or the user's Review click. ponytail: only this first request carries them, so a review whose
      *         provider session is lost forgets them; keep them on the review if that shows.
      */
-    static String reviewRequest(AgentReview review, ReviewRun run, Optional<String> focus)
+    static SentWords reviewRequest(AgentReview review, ReviewRun run, Optional<String> focus)
     {
-        return "Review " + (review.sourceTaskId().isPresent() ? "local development changes in " : review.replay().isPresent() ? "a past change in " : "pull request ")
+        SentWords request = untyped("Review "
+                + (review.sourceTaskId().isPresent() ? "local development changes in " : review.replay().isPresent() ? "a past change in " : "pull request ")
                 + review.repo() + (review.number().isPresent() ? "#" + review.number().getAsInt() : "")
                 + " at frozen head " + abbreviate(run.headSha()) + " (" + run.scope().name().toLowerCase(Locale.ROOT) + " review). "
                 + "Read review_get_context kind assignment and scope before starting; read origin for development or replay context. "
@@ -159,8 +162,8 @@ final class ReviewPrompts
                         + "Use scope.sourceRevision for Git object reads; HEAD alone excludes local edits. Preserve all developer edits and staging. "
                         + "Do not commit, reset, clean, stash, or undo changes for experiments. Run tests without changing source; "
                         + "report the undo test check as BLOCKED because this is a shared checkout." : "")
-                + review.replay().map(replay -> " Replay cutoff: " + replay.cutoff() + ". Do not read later commits, PR discussion or reviews, and do not fetch.").orElse("")
-                + focus.map(words -> " The user's own focus for this review: " + words.strip()).orElse("");
+                + review.replay().map(replay -> " Replay cutoff: " + replay.cutoff() + ". Do not read later commits, PR discussion or reviews, and do not fetch.").orElse(""));
+        return focus.map(words -> request.adding(" The user's own focus for this review: ", words.strip(), "")).orElse(request);
     }
 
     static String stepRequest(ReviewRun run)
@@ -251,16 +254,16 @@ final class ReviewPrompts
      * A question with the talk it continues, oldest first. The talk is repeated because the reviewer's session may not hold it, as after a
      * provider switch or a compaction.
      */
-    static String question(String targetLabel, int targetRevision, ReviewRun run, List<ReviewMessage> talk, String message)
+    static SentWords question(String targetLabel, int targetRevision, ReviewRun run, List<ReviewMessage> talk, String message)
     {
-        return "Question about " + targetLabel + " (revision " + targetRevision + ", reviewed head " + abbreviate(run.headSha()) + "):\n\n"
-                + talkSoFar(targetLabel, talk)
-                + message
-                + "\n\nReply privately with review_reply targeting " + targetLabel
+        return new SentWords("Question about " + targetLabel + " (revision " + targetRevision + ", reviewed head " + abbreviate(run.headSha()) + "):\n\n"
+                + talkSoFar(targetLabel, talk),
+                message,
+                "\n\nReply privately with review_reply targeting " + targetLabel
                 + ". You may revise or withdraw its finding. " + CommentWordsService.SUGGEST
                 + " After an accepted review, save newly validated bugs or concrete improvements separately "
                 + "with review_save_finding and the relevant diff anchors, not as recommendations in this reply. "
-                + "This is a discussion, not a new full review; review_finish is not needed.";
+                + "This is a discussion, not a new full review; review_finish is not needed.");
     }
 
     private static String talkSoFar(String targetLabel, List<ReviewMessage> talk)

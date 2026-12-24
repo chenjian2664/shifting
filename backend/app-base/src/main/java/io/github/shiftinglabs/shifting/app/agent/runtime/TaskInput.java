@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
 import io.github.shiftinglabs.shifting.agent.core.QueueAgentInputCommand;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
@@ -35,7 +36,8 @@ public final class TaskInput
 {
     private TaskInput() {}
 
-    public static Accepted send(AgentTurnService turns, TaskId taskId, long expectedVersion, String message, String key, boolean queue, Optional<DevelopmentAutomation> automation)
+    public static Accepted send(AgentTurnService turns, TaskId taskId, long expectedVersion, SentWords message, String key, boolean queue,
+            Optional<DevelopmentAutomation> automation)
     {
         if (queue) {
             return new Accepted(Optional.empty(), Optional.of(turns.enqueue(

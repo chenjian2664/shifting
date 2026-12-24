@@ -103,6 +103,7 @@ import static com.google.common.collect.Iterables.getOnlyElement;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventOutboxEntry.pendingLifecycle;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventSource.root;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -599,7 +600,7 @@ class TestSqliteAgentStores
         AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), "private-review", settings, now);
         turnStore.insert(turn);
         QueuedAgentInput queued = QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 1, "private-review-next",
-                new BlobRef("queue/input", "text/plain", 5), "later", settings, now);
+                new BlobRef("queue/input", "text/plain", 5), typed("later"), settings, now);
         queueStore.insert(queued);
         entityManager.clear();
 
@@ -693,7 +694,7 @@ class TestSqliteAgentStores
                 .finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), now.plusSeconds(2));
         turnStore.insert(turn);
         QueuedAgentInput queued = QueuedAgentInput.queued(
-                QueuedInputId.random(), task.id(), 1, "automation-queue", new BlobRef("queue/input", "text/plain", 5), "later", settings, now);
+                QueuedInputId.random(), task.id(), 1, "automation-queue", new BlobRef("queue/input", "text/plain", 5), typed("later"), settings, now);
         queueStore.insert(queued);
         taskStore.update(task.withDefaults(task.defaults().withDevelopmentAutomation(DevelopmentAutomation.LOCAL_ONLY), now.plusSeconds(3)));
         NativeSql.update(entityManager, "UPDATE agent_turn SET development_result = ? WHERE id = ?",
@@ -1117,11 +1118,11 @@ class TestSqliteAgentStores
                 metrics,
                 approvals,
                 clock);
-        beforeRestart.start(new StartAgentTurnCommand(task.id(), "current", ImmutableList.of(), "turn-1"));
+        beforeRestart.start(new StartAgentTurnCommand(task.id(), typed("current"), ImmutableList.of(), "turn-1"));
         QueuedAgentInput first = beforeRestart.enqueue(new QueueAgentInputCommand(
-                task.id(), taskStore.find(task.id()).orElseThrow().version(), "queued one", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskStore.find(task.id()).orElseThrow().version(), typed("queued one"), ImmutableList.of(), "queue-1", Optional.empty()));
         QueuedAgentInput second = beforeRestart.enqueue(new QueueAgentInputCommand(
-                task.id(), taskStore.find(task.id()).orElseThrow().version(), "queued two", ImmutableList.of(), "queue-2", Optional.empty()));
+                task.id(), taskStore.find(task.id()).orElseThrow().version(), typed("queued two"), ImmutableList.of(), "queue-2", Optional.empty()));
         entityManager.flush();
         entityManager.clear();
 
@@ -1222,7 +1223,7 @@ class TestSqliteAgentStores
                 position,
                 idempotencyKey,
                 new BlobRef("blobs/queue-" + position, "text/plain; charset=utf-8", 5),
-                "later  on",
+                typed("later  on"),
                 turnSettings(),
                 now);
     }

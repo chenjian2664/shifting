@@ -552,7 +552,7 @@ class TestRelatedWorkspaceWork
         var turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService, times(1)).start(turn.capture());
         assertThat(turn.getValue().taskId()).isEqualTo(pullRequestTask.id());
-        assertThat(turn.getValue().message()).contains("takes over the user's pull request #102", "Rebase onto main and get CI green");
+        assertThat(turn.getValue().message().text()).contains("takes over the user's pull request #102", "Rebase onto main and get CI green");
 
         when(pullRequestTasks.assign(eq("warehouse"), eq("other/project"), eq(103), eq(false), any()))
                 .thenThrow(new IllegalArgumentException("This is someone else's pull request; confirm its task on the Mac first"));
@@ -600,7 +600,7 @@ class TestRelatedWorkspaceWork
         assertThat(created.getValue().defaults().effort()).contains("medium");
         var turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService, times(1)).start(turn.capture());
-        assertThat(turn.getValue().message()).contains("Fix the parse on main, with a test");
+        assertThat(turn.getValue().message().text()).contains("Fix the parse on main, with a test");
         assertThatThrownBy(() -> service.decline("warehouse", offered.linkId())).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("already started");
     }
 
@@ -692,7 +692,7 @@ class TestRelatedWorkspaceWork
         verify(turnService, times(2)).start(resumed.capture());
         assertThat(resumed.getAllValues().getLast().taskId()).isEqualTo(source.id());
         assertThat(resumed.getAllValues().getLast().idempotencyKey()).isEqualTo("split-resume:" + view.linkId());
-        assertThat(resumed.getAllValues().getLast().message()).contains("#915 Pull request 915 merged", "Rebase this branch onto the updated default branch");
+        assertThat(resumed.getAllValues().getLast().message().text()).contains("#915 Pull request 915 merged", "Rebase this branch onto the updated default branch");
         var ended = view(service, view.linkId());
         assertThat(ended.waiting()).isFalse();
         assertThat(ended.waitEnd()).contains(RelatedWorkspaceWork.WaitEnd.MERGED);
@@ -747,7 +747,7 @@ class TestRelatedWorkspaceWork
 
         var resumed = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService, times(2)).start(resumed.capture());
-        assertThat(resumed.getAllValues().getLast().message()).contains("continue now, without waiting");
+        assertThat(resumed.getAllValues().getLast().message().text()).contains("continue now, without waiting");
     }
 
     @Test

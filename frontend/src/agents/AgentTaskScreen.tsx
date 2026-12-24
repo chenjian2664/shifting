@@ -79,8 +79,8 @@ import {
   type DraftSubmissionTracker
 } from './model';
 import { prepareAgentInput, usePreparedAgentInput } from './preparedInput';
-import { splitPages } from './pageBlocks';
-import { commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
+import { addToDraft, messageDraft, splitPages } from './pageBlocks';
+import { commentFixInstructions, commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
 import { turnKey } from './transcript';
 
 interface AgentTaskScreenProps {
@@ -247,7 +247,7 @@ export default function AgentTaskScreen({
       dispatch({ type: 'notice/changed', notice: 'This task\'s model can\'t read pictures, so nothing was added. Pick a model that can, or describe what you see.' });
       return;
     }
-    const message = [composer.read(), text].filter(Boolean).join('\n\n');
+    const message = addToDraft(composer.read(), text);
     // Like any action, what arrives replaces the last notice, such as a page picture refused just before.
     dispatch({ type: 'notice/changed', notice: null });
     submissions.draftChanged(taskId, message, [...draft.attachments, ...attachments].map(attachment => attachment.id));
@@ -734,12 +734,13 @@ export default function AgentTaskScreen({
     attentionAction('update');
   });
 
-  const startTurn = useCallback(async (message: string, attachments: string[], idempotencyKey: string, expectedTaskVersion: number, current: () => boolean, developmentAutomation?: DevelopmentAutomationDto) => {
+  const startTurn = useCallback(async (message: string, typed: string | null, attachments: string[], idempotencyKey: string, expectedTaskVersion: number, current: () => boolean, developmentAutomation?: DevelopmentAutomationDto) => {
     dispatch({ type: 'composer/sending', sending: true });
     try {
       const turn = await live().startAgentTurn({
         taskId,
         message,
+        typed,
         expectedTaskVersion,
         developmentAutomation,
         idempotencyKey,
@@ -829,7 +830,7 @@ export default function AgentTaskScreen({
       };
       let turn: AgentTurnDto;
       try {
-        turn = await startTurn(message, attachmentIds, idempotencyKey, task.version, current, submissionAutomation);
+        turn = await startTurn(message, splitPages(message).words, attachmentIds, idempotencyKey, task.version, current, submissionAutomation);
       }
       catch (failure) {
         if (!current()) {
@@ -913,7 +914,7 @@ export default function AgentTaskScreen({
   const fixKeys = useRef(new Map<string, string>());
   const fixComment = useCallback(async (comment: FixableComment) => {
     const message = commentFixPrompt(comment);
-    await requestTaskFix(live(), fixKeys.current, message, taskId, workspaceId, message);
+    await requestTaskFix(live(), fixKeys.current, message, taskId, workspaceId, message, commentFixInstructions.trim());
     attentionAction('prompt');
     await refreshProjection(stateRef.current.latestTurnId).catch(() => {});
     return 'sent' as const;
@@ -940,6 +941,7 @@ export default function AgentTaskScreen({
       const delivery = await live().steerAgentTurn({
         turnId: turn.id,
         message,
+        typed: splitPages(message).words,
         idempotencyKey,
         attachments: attachmentIds,
       }).catch((failure: unknown) => {
@@ -972,6 +974,7 @@ export default function AgentTaskScreen({
         taskId,
         workspaceId,
         message,
+        typed: splitPages(message).words,
         expectedVersion: task.version,
         developmentAutomation: submissionAutomation,
         idempotencyKey,
@@ -1010,12 +1013,13 @@ export default function AgentTaskScreen({
     try {
       const draft = await live().editAgentQueuedInput(taskId, workspaceId, queuedInputId);
       removeQueuedInput(queuedInputId);
-      composer.write(draft.message);
+      const message = messageDraft(draft.message, draft.typed);
+      composer.write(message);
       dispatch({ type: 'attachments/added', attachments: draft.attachments });
       attentionAction('update');
       const { model, effort, serviceTier, permissionPolicy, developmentAutomation } = draft.settings;
       const defaults = { model, effort, serviceTier, permissionPolicy, developmentAutomation };
-      submissions.draftChanged(taskId, draft.message, draft.attachments.map(attachment => attachment.id));
+      submissions.draftChanged(taskId, message, draft.attachments.map(attachment => attachment.id));
       const task = await live().getAgentTask(taskId, workspaceId);
       if (task.defaults.model !== model || task.defaults.effort !== effort || (task.defaults.serviceTier ?? null) !== (serviceTier ?? null)
         || task.defaults.permissionPolicy !== permissionPolicy || JSON.stringify(task.defaults.developmentAutomation) !== JSON.stringify(developmentAutomation)) {
@@ -1279,7 +1283,7 @@ export default function AgentTaskScreen({
     // The failed turn's key is never reused. The tracker retains this new key only if this reply is
     // ambiguous, so a second confirmed click cannot create a duplicate retry turn.
     const idempotencyKey = submissions.keyFor('retry', task.id, taskId, input.text, attachmentIds);
-    await startTurn(input.text, attachmentIds, idempotencyKey, task.version, isCurrent, developmentAutomation);
+    await startTurn(input.text, input.typed, attachmentIds, idempotencyKey, task.version, isCurrent, developmentAutomation);
   }, sendRequestRef), [providerStatus, providerStatusTurnId, run, startTurn, submissions, taskId]);
 
   // The guards run again on confirmation, so a turn that starts while the question is open cannot be retried behind it.

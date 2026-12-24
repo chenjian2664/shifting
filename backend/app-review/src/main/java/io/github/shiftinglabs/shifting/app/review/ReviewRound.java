@@ -39,6 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.comparingInt;
 import static java.util.Objects.requireNonNull;
@@ -156,7 +157,7 @@ public class ReviewRound
             return;
         }
         AgentReview review = firstReview(task).orElseThrow();
-        TaskInput.send(turns, task.id(), task.version(), message(reviews.findLatestRun(review.id()), openFindings(review)), key(review), false, Optional.empty());
+        TaskInput.send(turns, task.id(), task.version(), untyped(message(reviews.findLatestRun(review.id()), openFindings(review))), key(review), false, Optional.empty());
     }
 
     private Stage stage(AgentTask task)

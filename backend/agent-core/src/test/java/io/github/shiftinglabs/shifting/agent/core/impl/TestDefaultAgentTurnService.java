@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentEventService;
 import io.github.shiftinglabs.shifting.agent.core.AgentHistoryPage;
 import io.github.shiftinglabs.shifting.agent.core.AgentInputDelivery;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
+import io.github.shiftinglabs.shifting.agent.core.AgentQueuedInputDraft;
 import io.github.shiftinglabs.shifting.agent.core.AgentRuntimeStopImpact;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
@@ -71,6 +72,7 @@ import io.github.shiftinglabs.shifting.agent.core.RenameAgentTaskCommand;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.ResolveApprovalCommand;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.SteerAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.StoreAgentAttachmentCommand;
@@ -159,6 +161,8 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.util.concurrent.Uninterruptibles.awaitUninterruptibly;
 import static com.google.common.util.concurrent.Uninterruptibles.sleepUninterruptibly;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource.root;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.DENY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -247,7 +251,7 @@ class TestDefaultAgentTurnService
         assertThatThrownBy(() -> service(driver, restarted).claimLocalRun(task.id(), "developer-build"))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("shared working copy");
         service.releaseLocalRun(reviewerId, "review-build");
-        service.start(new StartAgentTurnCommand(reviewerId, "Review the edits", ImmutableList.of(), "shared-review"));
+        service.start(new StartAgentTurnCommand(reviewerId, typed("Review the edits"), ImmutableList.of(), "shared-review"));
         assertThat(planned(reviewerId).scope().access()).isEqualTo(SessionAccess.REVIEW_READ_ONLY);
     }
 
@@ -261,7 +265,7 @@ class TestDefaultAgentTurnService
         // A borrowed checkout never publishes, so an issue binding protects nothing there.
         issueBoundTasks.add(reviewerId.toString());
 
-        service.start(new StartAgentTurnCommand(reviewerId, "Review the edits", ImmutableList.of(), "shared-review"));
+        service.start(new StartAgentTurnCommand(reviewerId, typed("Review the edits"), ImmutableList.of(), "shared-review"));
 
         assertThat(planned(reviewerId).scope())
                 .isEqualTo(AgentCommandPolicy.apply(new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.REVIEW_READ_ONLY, true, false)
@@ -308,7 +312,7 @@ class TestDefaultAgentTurnService
     {
         reviewTasks.add(task.id().toString());
 
-        service.start(new StartAgentTurnCommand(task.id(), "Review the change", ImmutableList.of(), "own-review"));
+        service.start(new StartAgentTurnCommand(task.id(), typed("Review the change"), ImmutableList.of(), "own-review"));
 
         AgentPermissionScope scope = planned(task.id()).scope();
         assertThat(scope.access()).isEqualTo(SessionAccess.FULL);
@@ -326,7 +330,7 @@ class TestDefaultAgentTurnService
         reviewTasks.add(task.id().toString());
         contextlessReviewTasks.add(task.id().toString());
 
-        service.start(new StartAgentTurnCommand(task.id(), "Review the change", ImmutableList.of(), "contextless-review"));
+        service.start(new StartAgentTurnCommand(task.id(), typed("Review the change"), ImmutableList.of(), "contextless-review"));
 
         assertThat(driver.openedContexts().getLast().options().subagents()).isEqualTo(SessionOptions.Subagents.NONE);
     }
@@ -336,7 +340,7 @@ class TestDefaultAgentTurnService
     {
         issueBoundTasks.add(task.id().toString());
 
-        service.start(new StartAgentTurnCommand(task.id(), "Fix the bug", ImmutableList.of(), "issue-turn"));
+        service.start(new StartAgentTurnCommand(task.id(), typed("Fix the bug"), ImmutableList.of(), "issue-turn"));
 
         FakeAgent.Opened context = driver.openedContexts().getLast();
         assertThat(planned(task.id()).scope())
@@ -365,7 +369,7 @@ class TestDefaultAgentTurnService
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.CI_AUTOFIX), NOW));
         resources.allocate(repairId);
 
-        service.start(new StartAgentTurnCommand(repairId, "Fix CI", ImmutableList.of(), "ci-repair"));
+        service.start(new StartAgentTurnCommand(repairId, typed("Fix CI"), ImmutableList.of(), "ci-repair"));
 
         assertThat(driver.openedContexts().getLast().options().access()).isEqualTo(Access.WORKSPACE_WRITE);
         // An unattended repair has nobody to answer a question, but it builds.
@@ -387,7 +391,7 @@ class TestDefaultAgentTurnService
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.CHERRY_PICK), NOW));
         resources.allocate(cherryPickId);
 
-        service.start(new StartAgentTurnCommand(cherryPickId, "Resolve the conflict", ImmutableList.of(), "cherry-pick"));
+        service.start(new StartAgentTurnCommand(cherryPickId, typed("Resolve the conflict"), ImmutableList.of(), "cherry-pick"));
 
         FakeAgent.Opened context = driver.openedContexts().getLast();
         assertThat(context.options().approveEveryCommand()).isTrue();
@@ -412,7 +416,7 @@ class TestDefaultAgentTurnService
         assertThatThrownBy(() -> service.start(command("Fix the finding", "fix-1")))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("shared working copy is in use by Reviewer");
         // The review's own next step still starts.
-        service.start(new StartAgentTurnCommand(reviewerId, "Validate", ImmutableList.of(), "review-step"));
+        service.start(new StartAgentTurnCommand(reviewerId, typed("Validate"), ImmutableList.of(), "review-step"));
         driver.complete("validated");
         reviewing.set(false);
 
@@ -429,7 +433,7 @@ class TestDefaultAgentTurnService
         runtimeRegistry = new AgentRuntimeRegistry(stores, ignored -> {}, other -> other.id().equals(reviewerId) && reviewing.get(), true);
         service = service(driver, runtimeRegistry);
 
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Fix the finding", ImmutableList.of(), "fix-1", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Fix the finding"), ImmutableList.of(), "fix-1", Optional.empty()));
         service.startQueuedAfterReview(task.id());
         assertThat(driver.commands()).isEmpty();
         reviewing.set(false);
@@ -437,7 +441,7 @@ class TestDefaultAgentTurnService
         assertThat(driver.commands()).extracting(started -> started.input().text()).containsExactly("Fix the finding");
 
         // Input behind the developer's own turn keeps waiting, rather than pausing, for a review that took the copy in between.
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Then this", ImmutableList.of(), "fix-2", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Then this"), ImmutableList.of(), "fix-2", Optional.empty()));
         reviewing.set(true);
         driver.complete("fixed");
         assertThat(service.queued(task.id())).extracting(QueuedAgentInput::state).containsExactly(QueuedAgentInput.State.QUEUED);
@@ -545,13 +549,13 @@ class TestDefaultAgentTurnService
         int probesAfterCreation = driver.probeCount();
         driver.readiness(AgentStatus.Readiness.SIGN_IN_REQUIRED);
 
-        AgentTurn first = service.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(interactive.id(), "First request", ImmutableList.of(), "create-key"));
+        AgentTurn first = service.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(interactive.id(), typed("First request"), ImmutableList.of(), "create-key"));
 
         assertThat(first.state()).isEqualTo(TurnState.RUNNING);
         assertThat(driver.probeCount()).isEqualTo(probesAfterCreation);
         driver.complete("done");
 
-        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(interactive.id(), "Later request", ImmutableList.of(), "later-key")))
+        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(interactive.id(), typed("Later request"), ImmutableList.of(), "later-key")))
                 .isInstanceOf(AgentProviderUnavailableException.class);
         assertThat(driver.probeCount()).isEqualTo(probesAfterCreation + 1);
     }
@@ -561,7 +565,7 @@ class TestDefaultAgentTurnService
     {
         int probesBeforeStart = driver.probeCount();
 
-        assertThatThrownBy(() -> service.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(task.id(), "First request", ImmutableList.of(), "create-key")))
+        assertThatThrownBy(() -> service.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(task.id(), typed("First request"), ImmutableList.of(), "create-key")))
                 .isInstanceOf(InvalidAgentRequestException.class)
                 .hasMessageContaining("fresh interactive task");
 
@@ -671,11 +675,11 @@ class TestDefaultAgentTurnService
 
         // Queue or Steer after a Send whose answer was lost must not run the same message twice.
         assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "first", ImmutableList.of(), "draft-1", Optional.empty())))
+                task.id(), taskService.get(task.id()).version(), typed("first"), ImmutableList.of(), "draft-1", Optional.empty())))
                 .isInstanceOf(AgentConflictException.class).hasMessage(DefaultAgentTurnService.ALREADY_SENT);
-        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(sent.id(), "first", ImmutableList.of(), "draft-1")))
+        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(sent.id(), typed("first"), ImmutableList.of(), "draft-1")))
                 .isInstanceOf(AgentConflictException.class).hasMessage(DefaultAgentTurnService.ALREADY_SENT);
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "draft-2", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "draft-2", Optional.empty()));
         assertThatThrownBy(() -> service.start(command("second", "draft-2")))
                 .isInstanceOf(AgentConflictException.class).hasMessage(DefaultAgentTurnService.ALREADY_SENT);
         driver.complete("first done");
@@ -686,7 +690,8 @@ class TestDefaultAgentTurnService
         driver.failNextStart();
         assertThatThrownBy(() -> service.start(command("third", "draft-3"))).isInstanceOf(AgentUnavailableException.class);
         service.start(command("fourth", "draft-4"));
-        assertThat(service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "third", ImmutableList.of(), "draft-3", Optional.empty())).state())
+        assertThat(service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("third"), ImmutableList.of(), "draft-3",
+                Optional.empty())).state())
                 .isEqualTo(QueuedAgentInput.State.QUEUED);
     }
 
@@ -700,7 +705,7 @@ class TestDefaultAgentTurnService
         resources.allocate(reviewerId);
         service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "Next", ImmutableList.of(), "queued", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("Next"), ImmutableList.of(), "queued", Optional.empty()));
         driver.complete("first done");
 
         // A run on the shared working copy took it between the turn's end and the queue start; its end starts nothing.
@@ -778,7 +783,7 @@ class TestDefaultAgentTurnService
         };
 
         long expectedVersion = stores.find(task.id()).orElseThrow().version();
-        AgentTurn next = service.start(new StartAgentTurnCommand(task.id(), expectedVersion, "Continue", ImmutableList.of(), "second"));
+        AgentTurn next = service.start(new StartAgentTurnCommand(task.id(), expectedVersion, typed("Continue"), ImmutableList.of(), "second"));
 
         assertThat(next.state()).isEqualTo(TurnState.RUNNING);
         assertThat(preparations).hasValue(1);
@@ -799,7 +804,7 @@ class TestDefaultAgentTurnService
             throw new AssertionError("A stale caller must not repair or mutate this task");
         };
 
-        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), staleVersion, "Stale request", ImmutableList.of(), "stale")))
+        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), staleVersion, typed("Stale request"), ImmutableList.of(), "stale")))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("Task version changed");
         assertThat(stores.list(task.id())).isEmpty();
         assertThat(driver.openedContexts()).isEmpty();
@@ -886,7 +891,7 @@ class TestDefaultAgentTurnService
         service.start(command("First", "first"));
         taskService.updateDefaults(new UpdateAgentTaskDefaultsCommand(task.id(), taskService.get(task.id()).version(), task.defaults().withLaneId(nextDriver.id())));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "Next", ImmutableList.of(), "queued", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("Next"), ImmutableList.of(), "queued", Optional.empty()));
         taskService.updateDefaults(new UpdateAgentTaskDefaultsCommand(task.id(), taskService.get(task.id()).version(), task.defaults().withLaneId(driver.id())));
         driver.complete("First done");
 
@@ -997,7 +1002,7 @@ class TestDefaultAgentTurnService
         AgentTurn turn = service.start(command("first", "key-1"));
         driver.failTransiently("Selected model is at capacity.");
 
-        AgentInputDelivery steer = service.steer(new SteerAgentTurnCommand(turn.id(), "more", ImmutableList.of(), "steer-1"));
+        AgentInputDelivery steer = service.steer(new SteerAgentTurnCommand(turn.id(), typed("more"), ImmutableList.of(), "steer-1"));
         AgentTurn cancelled = service.cancel(turn.id());
         pending.forEach(Runnable::run);
 
@@ -1042,17 +1047,17 @@ class TestDefaultAgentTurnService
         DevelopmentAutomation automation = new DevelopmentAutomation(true, AutomationLevel.CI_FIX, Optional.of(AgentLaneId.CLAUDE_CLI));
         AgentTask configured = taskService.updateDefaults(new UpdateAgentTaskDefaultsCommand(
                 interactive.id(), interactive.version(), interactive.defaults().withDevelopmentAutomation(automation)));
-        AgentTurn first = service.start(new StartAgentTurnCommand(configured.id(), configured.version(), "first", ImmutableList.of(), "automation-1")
+        AgentTurn first = service.start(new StartAgentTurnCommand(configured.id(), configured.version(), typed("first"), ImmutableList.of(), "automation-1")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.LOCAL_ONLY.forDevelopment())));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                configured.id(), taskService.get(configured.id()).version(), "second", ImmutableList.of(), "automation-queue", Optional.empty()));
+                configured.id(), taskService.get(configured.id()).version(), typed("second"), ImmutableList.of(), "automation-queue", Optional.empty()));
         AgentTask current = taskService.get(configured.id());
         taskService.updateDefaults(new UpdateAgentTaskDefaultsCommand(
                 current.id(), current.version(), current.defaults().withDevelopmentAutomation(DevelopmentAutomation.LOCAL_ONLY)));
 
         assertThat(first.settings().orElseThrow().developmentAutomation()).contains(DevelopmentAutomation.LOCAL_ONLY.forDevelopment());
         assertThat(queued.settings().developmentAutomation()).contains(automation);
-        AgentTurn replay = service.start(new StartAgentTurnCommand(configured.id(), "different text", ImmutableList.of(), "automation-1")
+        AgentTurn replay = service.start(new StartAgentTurnCommand(configured.id(), typed("different text"), ImmutableList.of(), "automation-1")
                 .withDevelopmentAutomation(Optional.of(automation)));
         assertThat(replay.settings()).isEqualTo(first.settings());
         driver.complete("first done");
@@ -1081,7 +1086,7 @@ class TestDefaultAgentTurnService
         assertThat(service.effectiveSettings(deepSeek.id()).developmentAutomation()).contains(DevelopmentAutomation.DEFAULT);
 
         AgentTurn first = service.start(new StartAgentTurnCommand(
-                deepSeek.id(), "first", ImmutableList.of(), "deepseek-first")
+                deepSeek.id(), typed("first"), ImmutableList.of(), "deepseek-first")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.LOCAL_ONLY.forDevelopment())));
         assertThat(first.settings().orElseThrow().developmentAutomation()).contains(DevelopmentAutomation.LOCAL_ONLY.forDevelopment());
         assertThat(driver.openedContexts().getLast().options().tools()).extracting(Tool::name).doesNotContain(CodeQueryBridge.TOOL_NAME);
@@ -1090,7 +1095,7 @@ class TestDefaultAgentTurnService
                 .doesNotContain("Private local review");
         long version = taskService.get(deepSeek.id()).version();
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                deepSeek.id(), version, "queued", ImmutableList.of(), "deepseek-queue",
+                deepSeek.id(), version, typed("queued"), ImmutableList.of(), "deepseek-queue",
                 Optional.of(DevelopmentAutomation.DEFAULT)));
         assertThat(queued.settings().developmentAutomation()).contains(DevelopmentAutomation.DEFAULT);
 
@@ -1127,7 +1132,7 @@ class TestDefaultAgentTurnService
         assertThat(interactive.title()).isEqualTo("Investigate the flaky cherry-pick…");
         assertThat(interactive.titleSource()).isEqualTo(TitleSource.PROVISIONAL);
 
-        service.start(new StartAgentTurnCommand(interactive.id(), "first", ImmutableList.of(), "key-1"));
+        service.start(new StartAgentTurnCommand(interactive.id(), typed("first"), ImmutableList.of(), "key-1"));
         driver.complete("The preview reads every commit body. Trimming it to the selection fixes the flake.");
 
         AgentTask afterFirstAnswer = stores.find(interactive.id()).orElseThrow();
@@ -1135,7 +1140,7 @@ class TestDefaultAgentTurnService
         assertThat(afterFirstAnswer.titleSource()).isEqualTo(TitleSource.PROVISIONAL);
         assertThat(afterFirstAnswer.worktreeMutationClaim()).isEmpty();
 
-        service.start(new StartAgentTurnCommand(interactive.id(), "second", ImmutableList.of(), "key-2"));
+        service.start(new StartAgentTurnCommand(interactive.id(), typed("second"), ImmutableList.of(), "key-2"));
         driver.complete("Done. Nothing else to rename.");
 
         assertThat(stores.find(interactive.id()).orElseThrow().title()).isEqualTo(interactive.title());
@@ -1145,7 +1150,7 @@ class TestDefaultAgentTurnService
     void keepsAUserChosenTitleAcrossTurnCompletion()
     {
         AgentTask interactive = interactiveTask("Fix the flaky preview");
-        service.start(new StartAgentTurnCommand(interactive.id(), "first", ImmutableList.of(), "key-1"));
+        service.start(new StartAgentTurnCommand(interactive.id(), typed("first"), ImmutableList.of(), "key-1"));
         long version = stores.find(interactive.id()).orElseThrow().version();
         taskService.rename(new RenameAgentTaskCommand(interactive.id(), version, "Preview flake"));
 
@@ -1166,11 +1171,11 @@ class TestDefaultAgentTurnService
         service.synchronizeWorktree(task.id(), task.version(), claimed -> {
             assertThat(claimed.worktreeMutationClaim()).hasValueSatisfying(claim -> assertThat(claim.kind()).isEqualTo(WorktreeMutationClaim.Kind.COMPLETION));
             assertThat(stores.find(task.id()).orElseThrow().worktreeMutationClaim()).isEqualTo(claimed.worktreeMutationClaim());
-            assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), "Nested start", ImmutableList.of(), "nested-sync-start")))
+            assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), typed("Nested start"), ImmutableList.of(), "nested-sync-start")))
                     .isInstanceOf(AgentConflictException.class).hasMessageContaining("claimed");
             competing.set(CompletableFuture.supplyAsync(() -> {
                 attempted.complete(null);
-                return service.start(new StartAgentTurnCommand(task.id(), "Concurrent start", ImmutableList.of(), "concurrent-sync-start"));
+                return service.start(new StartAgentTurnCommand(task.id(), typed("Concurrent start"), ImmutableList.of(), "concurrent-sync-start"));
             }));
             attempted.orTimeout(5, TimeUnit.SECONDS).join();
             assertThatThrownBy(() -> competing.get().get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
@@ -1198,12 +1203,12 @@ class TestDefaultAgentTurnService
         AgentTask after = taskService.get(task.id());
         assertThat(after.version()).isEqualTo(before.version() + 2);
         assertThat(worktreeEvents(task.id())).hasSize(2).allSatisfy(event -> assertThat(event.turnId()).isEmpty());
-        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), before.version(), "Amend and force push", ImmutableList.of(), "after-save")))
+        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), before.version(), typed("Amend and force push"), ImmutableList.of(), "after-save")))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("Task version changed");
         assertThat(service.findTurnByIdempotencyKey(task.id(), "after-save")).isEmpty();
 
-        AgentTurn accepted = service.start(new StartAgentTurnCommand(task.id(), after.version(), "Amend and force push", ImmutableList.of(), "after-save"));
-        assertThat(service.start(new StartAgentTurnCommand(task.id(), before.version(), "Amend and force push", ImmutableList.of(), "after-save"))).isEqualTo(accepted);
+        AgentTurn accepted = service.start(new StartAgentTurnCommand(task.id(), after.version(), typed("Amend and force push"), ImmutableList.of(), "after-save"));
+        assertThat(service.start(new StartAgentTurnCommand(task.id(), before.version(), typed("Amend and force push"), ImmutableList.of(), "after-save"))).isEqualTo(accepted);
         assertThat(driver.commands()).extracting(started -> started.input().text()).containsExactly("First request", "Amend and force push");
     }
 
@@ -1285,7 +1290,7 @@ class TestDefaultAgentTurnService
         assertThat(released.worktreeMutationClaim()).isEmpty();
 
         // A task request drains pending notifications before accepting a new turn.
-        service.start(new StartAgentTurnCommand(task.id(), released.version(), "After the local run", ImmutableList.of(), "after-local-run"));
+        service.start(new StartAgentTurnCommand(task.id(), released.version(), typed("After the local run"), ImmutableList.of(), "after-local-run"));
 
         assertThat(worktreeEvents(task.id())).hasSize(2).allSatisfy(event -> assertThat(event.turnId()).isEmpty());
         assertThat(stores.outboxEntries()).allSatisfy(event -> assertThat(event.sequence()).isPresent());
@@ -1308,7 +1313,7 @@ class TestDefaultAgentTurnService
         assertThat(writes).hasValue(1);
         assertThat(saved.worktreeMutationClaim()).isEmpty();
         assertThat(saved.version()).isEqualTo(task.version() + 2);
-        service.start(new StartAgentTurnCommand(task.id(), saved.version(), "Continue", ImmutableList.of(), "after-save-refresh-failure"));
+        service.start(new StartAgentTurnCommand(task.id(), saved.version(), typed("Continue"), ImmutableList.of(), "after-save-refresh-failure"));
         assertThat(worktreeEvents(task.id())).hasSize(2).allSatisfy(event -> assertThat(event.turnId()).isEmpty());
     }
 
@@ -1324,10 +1329,10 @@ class TestDefaultAgentTurnService
     {
         AtomicInteger calls = new AtomicInteger();
         Consumer<AgentTask> action = ignored -> calls.incrementAndGet();
-        service.start(new StartAgentTurnCommand(task.id(), "Run review", ImmutableList.of(), "sync-active"));
+        service.start(new StartAgentTurnCommand(task.id(), typed("Run review"), ImmutableList.of(), "sync-active"));
         assertThatThrownBy(() -> service.synchronizeWorktree(task.id(), taskService.get(task.id()).version(), action))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("active turn");
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Queued review", ImmutableList.of(), "sync-queued", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Queued review"), ImmutableList.of(), "sync-queued", Optional.empty()));
         driver.fail("Stopped review", AgentTurnFailureKind.AUTHENTICATION_REQUIRED);
         assertThatThrownBy(() -> service.synchronizeWorktree(task.id(), taskService.get(task.id()).version(), action))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("queued input");
@@ -1349,7 +1354,7 @@ class TestDefaultAgentTurnService
 
         assertThatThrownBy(() -> service.start(command("While running", "local-run-start")))
                 .isInstanceOf(AgentConflictException.class).hasMessage("A run is using this working copy");
-        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), claimed.version(), "Later", ImmutableList.of(), "local-run-queue", Optional.empty())))
+        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), claimed.version(), typed("Later"), ImmutableList.of(), "local-run-queue", Optional.empty())))
                 .isInstanceOf(AgentConflictException.class).hasMessage("A run is using this working copy");
         assertThatThrownBy(() -> service.synchronizeWorktree(task.id(), claimed.version(), ignored -> {}))
                 .isInstanceOf(AgentConflictException.class).hasMessage("A run is using this working copy");
@@ -1371,7 +1376,8 @@ class TestDefaultAgentTurnService
         service.start(command("Run review", "local-run-active"));
         assertThatThrownBy(() -> service.claimLocalRun(task.id(), "run-1"))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("active turn");
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Queued review", ImmutableList.of(), "local-run-queued", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Queued review"), ImmutableList.of(), "local-run-queued",
+                Optional.empty()));
         driver.fail("Stopped review", AgentTurnFailureKind.AUTHENTICATION_REQUIRED);
         assertThatThrownBy(() -> service.claimLocalRun(task.id(), "run-1"))
                 .isInstanceOf(AgentConflictException.class).hasMessage("Remove or resume the queued question");
@@ -1455,10 +1461,11 @@ class TestDefaultAgentTurnService
     void worktreeSynchronizationRejectsActiveAndQueuedWork()
     {
         AgentTask development = interactiveTask("Develop a feature");
-        service.start(new StartAgentTurnCommand(development.id(), "Run tests", ImmutableList.of(), "private-running"));
+        service.start(new StartAgentTurnCommand(development.id(), typed("Run tests"), ImmutableList.of(), "private-running"));
         assertThatThrownBy(() -> service.synchronizeWorktree(development.id(), taskService.get(development.id()).version(), ignored -> {}))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("active turn");
-        service.enqueue(new QueueAgentInputCommand(development.id(), taskService.get(development.id()).version(), "Later", ImmutableList.of(), "private-later", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(development.id(), taskService.get(development.id()).version(), typed("Later"), ImmutableList.of(), "private-later",
+                Optional.empty()));
         driver.fail("Test execution failed", AgentTurnFailureKind.AUTHENTICATION_REQUIRED);
         assertThatThrownBy(() -> service.synchronizeWorktree(development.id(), taskService.get(development.id()).version(), ignored -> {}))
                 .isInstanceOf(AgentConflictException.class).hasMessageContaining("queued input");
@@ -1658,7 +1665,7 @@ class TestDefaultAgentTurnService
     void commitsDevelopmentReadinessWithItsEventAndIgnoresAnOlderDuplicate()
     {
         AgentTask development = interactiveTask("Development");
-        AgentTurn running = service.start(new StartAgentTurnCommand(development.id(), "Make the change", ImmutableList.of(), "development")
+        AgentTurn running = service.start(new StartAgentTurnCommand(development.id(), typed("Make the change"), ImmutableList.of(), "development")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.DEFAULT)));
         DevelopmentResultReport question = new DevelopmentResultReport(false, Optional.of("Which implementation?"));
         AgentEvent.ToolCall first = developmentReport(running, "report-1", question, Optional.empty());
@@ -1686,7 +1693,7 @@ class TestDefaultAgentTurnService
     void ignoresDevelopmentReportsFromChildrenAndOtherTurns()
     {
         AgentTask development = interactiveTask("Development");
-        AgentTurn running = service.start(new StartAgentTurnCommand(development.id(), "Make the change", ImmutableList.of(), "development")
+        AgentTurn running = service.start(new StartAgentTurnCommand(development.id(), typed("Make the change"), ImmutableList.of(), "development")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.DEFAULT)));
         DevelopmentResultReport ready = new DevelopmentResultReport(true, Optional.empty());
         // Each is shown as the tool call it was; none is this turn's report.
@@ -1702,13 +1709,13 @@ class TestDefaultAgentTurnService
     {
         driver.enableReuse();
         AgentTask development = interactiveTask("Development");
-        AgentTurn question = service.start(new StartAgentTurnCommand(development.id(), "Which design?", ImmutableList.of(), "warm-question")
+        AgentTurn question = service.start(new StartAgentTurnCommand(development.id(), typed("Which design?"), ImmutableList.of(), "warm-question")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.DEFAULT)));
         driver.emit(developmentReport(question, "question", new DevelopmentResultReport(false, Optional.of("Which design?")), Optional.empty()));
         driver.complete("Which design?");
         assertThat(runtimeRegistry.retained(development.id())).isTrue();
 
-        AgentTurn ready = service.start(new StartAgentTurnCommand(development.id(), "The first one", ImmutableList.of(), "warm-ready")
+        AgentTurn ready = service.start(new StartAgentTurnCommand(development.id(), typed("The first one"), ImmutableList.of(), "warm-ready")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.DEFAULT)));
         driver.emit(developmentReport(service.get(ready.id()), "ready", new DevelopmentResultReport(true, Optional.empty()), Optional.empty()));
         driver.complete("Done");
@@ -1731,10 +1738,10 @@ class TestDefaultAgentTurnService
     void keepsATrustedReadOnlyQuestionFromCommittingWhenStartedOrQueued()
     {
         AgentTask development = interactiveTask("Development");
-        AgentTurn question = service.start(new StartAgentTurnCommand(development.id(), "Why this design?", ImmutableList.of(), "learning-question")
+        AgentTurn question = service.start(new StartAgentTurnCommand(development.id(), typed("Why this design?"), ImmutableList.of(), "learning-question")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.LOCAL_ONLY)));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(development.id(), taskService.get(development.id()).version(),
-                "And this test?", ImmutableList.of(), "learning-queue", Optional.of(DevelopmentAutomation.LOCAL_ONLY)));
+                typed("And this test?"), ImmutableList.of(), "learning-queue", Optional.of(DevelopmentAutomation.LOCAL_ONLY)));
 
         assertThat(question.settings().orElseThrow().developmentAutomation()).contains(DevelopmentAutomation.LOCAL_ONLY);
         assertThat(queued.settings().developmentAutomation()).contains(DevelopmentAutomation.LOCAL_ONLY);
@@ -1748,7 +1755,7 @@ class TestDefaultAgentTurnService
     void localOnlyInstructionsUseTheAcceptedSelectionWithoutRequiringAReportingTool()
     {
         AgentTask development = interactiveTask("Development");
-        service.start(new StartAgentTurnCommand(development.id(), "Make the change", ImmutableList.of(), "development")
+        service.start(new StartAgentTurnCommand(development.id(), typed("Make the change"), ImmutableList.of(), "development")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.LOCAL_ONLY)));
 
         assertThat(driver.openedContexts().getFirst().options().instructions().orElse(""))
@@ -1762,14 +1769,14 @@ class TestDefaultAgentTurnService
     void localOnlyFeedbackDoesNotRestrictLaterDevelopmentOrQueuedPublication()
     {
         AgentTask development = interactiveTask("Development");
-        service.start(new StartAgentTurnCommand(development.id(), "Explain this change", ImmutableList.of(), "feedback")
+        service.start(new StartAgentTurnCommand(development.id(), typed("Explain this change"), ImmutableList.of(), "feedback")
                 .withDevelopmentAutomation(Optional.of(DevelopmentAutomation.LOCAL_ONLY)));
         driver.complete("Explained");
         Optional<AgentSessionRef> reference = taskService.get(development.id()).sessionReference();
 
-        AgentTurn publish = service.start(new StartAgentTurnCommand(development.id(), "Push and update the PR", ImmutableList.of(), "publish"));
+        AgentTurn publish = service.start(new StartAgentTurnCommand(development.id(), typed("Push and update the PR"), ImmutableList.of(), "publish"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(development.id(), taskService.get(development.id()).version(),
-                "Update the PR description too", ImmutableList.of(), "publish-description", Optional.empty()));
+                typed("Update the PR description too"), ImmutableList.of(), "publish-description", Optional.empty()));
 
         assertThat(publish.settings().orElseThrow().developmentAutomation()).contains(DevelopmentAutomation.DEFAULT);
         assertThat(queued.settings().developmentAutomation()).contains(DevelopmentAutomation.DEFAULT);
@@ -1788,7 +1795,7 @@ class TestDefaultAgentTurnService
     void automationInstructionsExplainFixedSettingsWhenUserTextConflicts()
     {
         AgentTask development = interactiveTask("Development");
-        service.start(new StartAgentTurnCommand(development.id(), "Make the change but skip CI", ImmutableList.of(), "development")
+        service.start(new StartAgentTurnCommand(development.id(), typed("Make the change but skip CI"), ImmutableList.of(), "development")
                 .withDevelopmentAutomation(Optional.of(new DevelopmentAutomation(true, AutomationLevel.CI_FIX, Optional.empty()))));
 
         assertThat(driver.openedContexts().getFirst().options().instructions().orElse(""))
@@ -1817,7 +1824,7 @@ class TestDefaultAgentTurnService
         assertThat(taskService.get(task.id()).developmentContinuationUnfinished()).isTrue();
         assertThatThrownBy(() -> service.start(command("Another change", "delivery-race"))).isInstanceOf(AgentConflictException.class);
         assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "Later", ImmutableList.of(), "delivery-queue", Optional.empty())))
+                task.id(), taskService.get(task.id()).version(), typed("Later"), ImmutableList.of(), "delivery-queue", Optional.empty())))
                 .isInstanceOf(AgentConflictException.class);
         assertThatThrownBy(() -> completionService().complete(new CompleteAgentTaskCommand(task.id(), Optional.empty()))).isInstanceOf(AgentConflictException.class);
         assertThat(service.start(command("Replay", "delivery-source")).id()).isEqualTo(source.id());
@@ -1879,7 +1886,7 @@ class TestDefaultAgentTurnService
         enableDevelopment(ignored -> {});
         AgentTurn source = service.start(command("First", "capture-source"));
         assertThat(taskService.get(task.id()).developmentContinuationUnfinished()).isFalse();
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Second", ImmutableList.of(), "capture-queue", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Second"), ImmutableList.of(), "capture-queue", Optional.empty()));
         assertThat(captured).containsExactly(source.id());
         reportReady(source);
         driver.complete("First done");
@@ -1949,7 +1956,7 @@ class TestDefaultAgentTurnService
         enableDevelopment(completion -> service.failDevelopmentContinuation(task.id(), completion.turn().id(), "Publication failed"));
         AgentTurn source = service.start(command("Change the code", "publication-failure"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "Queued follow-up", ImmutableList.of(), "paused-followup", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("Queued follow-up"), ImmutableList.of(), "paused-followup", Optional.empty()));
         reportReady(source);
 
         driver.complete("Development done");
@@ -2217,9 +2224,9 @@ class TestDefaultAgentTurnService
             return message + "\nReference for accepted turn " + turn.id();
         };
         AgentTurn first = service.start(command("First", "context-first"));
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Second", ImmutableList.of(), "context-second", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Second"), ImmutableList.of(), "context-second", Optional.empty()));
         QueuedAgentInput third = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "Third", ImmutableList.of(), "context-third", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("Third"), ImmutableList.of(), "context-third", Optional.empty()));
         assertThat(prepared).containsExactly(first.id());
 
         driver.complete("First finished");
@@ -2551,7 +2558,7 @@ class TestDefaultAgentTurnService
     {
         enableDevelopment(ignored -> {});
         AgentTurn source = service.start(command("Fix the parser", "completion-queue"));
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Keep these changes local",
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Keep these changes local"),
                 ImmutableList.of(), "completion-queued-user", Optional.empty()));
         reportReady(source);
         driver.complete("Implemented");
@@ -2640,7 +2647,8 @@ class TestDefaultAgentTurnService
     {
         enableDevelopment(ignored -> {});
         AgentTurn source = service.start(command("Check the build", "held-answered"));
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Then run the tests", ImmutableList.of(), "after-answer", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Then run the tests"), ImmutableList.of(), "after-answer",
+                Optional.empty()));
         approvals.answered.add("Which implementation?");
         driver.emit(developmentReport(source, "held", new DevelopmentResultReport(false, Optional.empty(), ImmutableList.of(),
                 Optional.of(new DevelopmentQuestion("Which implementation?", ImmutableList.of()))), Optional.empty()));
@@ -2654,7 +2662,8 @@ class TestDefaultAgentTurnService
     {
         enableDevelopment(ignored -> {});
         AgentTurn source = service.start(command("Check the build; change nothing", "held-nothing"));
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Then run the tests", ImmutableList.of(), "after-held", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Then run the tests"), ImmutableList.of(), "after-held",
+                Optional.empty()));
         driver.emit(developmentReport(source, "held", new DevelopmentResultReport(false, Optional.of("Nothing changed, so there is nothing to deliver.")), Optional.empty()));
         driver.complete("Nothing to deliver");
         service.finishDevelopmentContinuation(task.id(), source.id());
@@ -2708,7 +2717,7 @@ class TestDefaultAgentTurnService
         List<DevelopmentTurnCompletion> completed = new ArrayList<>();
         enableDevelopment(completed::add);
         AgentTurn source = service.start(command("First", "handoff-source"));
-        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "Queued", ImmutableList.of(), "handoff-queue", Optional.empty()));
+        service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("Queued"), ImmutableList.of(), "handoff-queue", Optional.empty()));
         reportReady(source);
         driver.complete("Done");
         driver.failNextStart();
@@ -3836,7 +3845,7 @@ class TestDefaultAgentTurnService
         AgentTask interactive = interactiveTask("Implement the change");
 
         for (AgentTask candidate : ImmutableList.of(task, interactive)) {
-            AgentTurn running = service.start(new StartAgentTurnCommand(candidate.id(), "first", ImmutableList.of(), "identity"));
+            AgentTurn running = service.start(new StartAgentTurnCommand(candidate.id(), typed("first"), ImmutableList.of(), "identity"));
             assertThat(instructionTasks.getLast()).isEqualTo(candidate
                     .claimWorktreeMutation(WorktreeMutationClaim.turn(running.id(), running.createdAt()), running.createdAt()).withVersion(candidate.version() + 1));
             driver.complete("done");
@@ -3868,7 +3877,7 @@ class TestDefaultAgentTurnService
             assertThat(context.options().instructions().orElse("")).contains("Keep each explanation short.");
         });
 
-        resumedService.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), "third", ImmutableList.of(), "queue-1", Optional.empty()));
+        resumedService.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), typed("third"), ImmutableList.of(), "queue-1", Optional.empty()));
         managedInstructions.set("");
         resumedDriver.complete("second response");
 
@@ -3942,7 +3951,7 @@ class TestDefaultAgentTurnService
     {
         Path attachmentPath = temporaryDirectory.resolve("image.png").toAbsolutePath();
         AgentAttachment attachment = new AgentAttachment(UUID.randomUUID().toString(), "image.png", "image/png", attachmentPath);
-        AgentTurn first = service.start(new StartAgentTurnCommand(task.id(), "first", ImmutableList.of(attachment), "key-1"));
+        AgentTurn first = service.start(new StartAgentTurnCommand(task.id(), typed("first"), ImmutableList.of(attachment), "key-1"));
         AgentTurnSettings firstSettings = first.settings().orElseThrow();
         assertThat(firstSettings.model()).contains("model-a");
         assertThat(firstSettings.effort()).contains("low");
@@ -4000,7 +4009,7 @@ class TestDefaultAgentTurnService
     {
         AgentTurn first = service.start(command("first", "key-1"));
 
-        AgentInputDelivery delivery = service.steer(new SteerAgentTurnCommand(first.id(), "also this", ImmutableList.of(), "steer-1"));
+        AgentInputDelivery delivery = service.steer(new SteerAgentTurnCommand(first.id(), typed("also this"), ImmutableList.of(), "steer-1"));
 
         assertThat(delivery.state()).isEqualTo(AgentInputDelivery.State.DELIVERED);
         assertThat(driver.steers()).extracting(Input::text).containsExactly("also this");
@@ -4013,12 +4022,12 @@ class TestDefaultAgentTurnService
                 .filteredOn(event -> event.type() == AgentEventPayload.Kind.USER_MESSAGE)
                 .allSatisfy(event -> assertThat(event.turnId()).contains(first.id()));
         // A repeated key is the same delivery, not a second send.
-        assertThat(service.steer(new SteerAgentTurnCommand(first.id(), "ignored", ImmutableList.of(), "steer-1")).id()).isEqualTo(delivery.id());
+        assertThat(service.steer(new SteerAgentTurnCommand(first.id(), typed("ignored"), ImmutableList.of(), "steer-1")).id()).isEqualTo(delivery.id());
         assertThat(driver.steers()).hasSize(1);
 
         driver.complete("done");
         // The turn the user was looking at has ended: a steer for it is stale, never delivered to the next one.
-        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(first.id(), "late", ImmutableList.of(), "steer-2")))
+        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(first.id(), typed("late"), ImmutableList.of(), "steer-2")))
                 .isInstanceOf(AgentConflictException.class)
                 .hasMessageContaining("not running");
         assertThat(driver.steers()).hasSize(1);
@@ -4032,7 +4041,7 @@ class TestDefaultAgentTurnService
                 Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")));
         String message = "Full queued instructions\n".repeat(30);
         QueuedAgentInput input = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), message, ImmutableList.of(attachment.input()), "queue-steer", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed(message), ImmutableList.of(attachment.input()), "queue-steer", Optional.empty()));
         driver.beforeSteer(() -> {
             assertThat(service.queued(task.id())).isEmpty();
             assertThat(stores.find(input.id()).orElseThrow().state()).isEqualTo(QueuedAgentInput.State.STARTED);
@@ -4065,7 +4074,7 @@ class TestDefaultAgentTurnService
     {
         AgentTurn first = service.start(command("first", "key-1"));
         QueuedAgentInput input = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "queued uncertain", ImmutableList.of(), "uncertain", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("queued uncertain"), ImmutableList.of(), "uncertain", Optional.empty()));
         driver.failNextSteer(new AgentDeliveryUncertainException("no response", null));
 
         AgentInputDelivery delivery = service.steerQueued(task.id(), first.id(), input.id());
@@ -4082,7 +4091,7 @@ class TestDefaultAgentTurnService
     {
         AgentTurn first = service.start(command("first", "key-1"));
         QueuedAgentInput input = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "queued refused", ImmutableList.of(), "refused", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("queued refused"), ImmutableList.of(), "refused", Optional.empty()));
         driver.failNextSteer(new AgentUnavailableException("Turn already ended"));
 
         AgentInputDelivery refused = service.steerQueued(task.id(), first.id(), input.id());
@@ -4108,7 +4117,7 @@ class TestDefaultAgentTurnService
     {
         AgentTurn first = service.start(command("first", "key-1"));
         QueuedAgentInput input = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "queued unsent", ImmutableList.of(), "unsent", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("queued unsent"), ImmutableList.of(), "unsent", Optional.empty()));
         FailOnceDrainEventService failingEvents = new FailOnceDrainEventService(events, false);
         failingEvents.failNextDrain();
         service = service(driver, runtimeRegistry, failingEvents);
@@ -4136,8 +4145,8 @@ class TestDefaultAgentTurnService
             switch (route) {
                 case "turn" -> service.start(command(text, "oversized"));
                 case "queue" -> service.enqueue(new QueueAgentInputCommand(
-                        task.id(), taskService.get(task.id()).version(), text, ImmutableList.of(), "oversized", Optional.empty()));
-                case "steer" -> service.steer(new SteerAgentTurnCommand(active.orElseThrow().id(), text, ImmutableList.of(), "oversized"));
+                        task.id(), taskService.get(task.id()).version(), typed(text), ImmutableList.of(), "oversized", Optional.empty()));
+                case "steer" -> service.steer(new SteerAgentTurnCommand(active.orElseThrow().id(), typed(text), ImmutableList.of(), "oversized"));
                 default -> throw new AssertionError(route);
             }
         }).isInstanceOf(InvalidAgentRequestException.class).hasMessageContaining("Message is too large");
@@ -4153,7 +4162,7 @@ class TestDefaultAgentTurnService
     {
         AgentTurn first = service.start(command("first", "key-1"));
         QueuedAgentInput input = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "later", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("later"), ImmutableList.of(), "queue-1", Optional.empty()));
         assertThatThrownBy(() -> service.steerQueued(TaskId.random(), first.id(), input.id())).isInstanceOf(AgentConflictException.class);
         assertThat(service.queued(task.id())).hasSize(1);
         service.removeQueued(task.id(), input.id());
@@ -4161,7 +4170,7 @@ class TestDefaultAgentTurnService
         driver.complete("done");
         AgentTurn second = service.start(command("second", "key-2"));
         QueuedAgentInput later = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "later again", ImmutableList.of(), "queue-2", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("later again"), ImmutableList.of(), "queue-2", Optional.empty()));
         assertThatThrownBy(() -> service.steerQueued(task.id(), first.id(), later.id())).isInstanceOf(AgentConflictException.class).hasMessageContaining("not running");
         assertThat(service.queued(task.id())).extracting(QueuedAgentInput::id).containsExactly(later.id());
         assertThat(driver.steers()).isEmpty();
@@ -4173,8 +4182,8 @@ class TestDefaultAgentTurnService
     {
         AgentTurn turn = service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "later", ImmutableList.of(), "queue-1", Optional.empty()));
-        AgentInputDelivery steer = service.steer(new SteerAgentTurnCommand(turn.id(), "more", ImmutableList.of(), "steer-1"));
+                task.id(), taskService.get(task.id()).version(), typed("later"), ImmutableList.of(), "queue-1", Optional.empty()));
+        AgentInputDelivery steer = service.steer(new SteerAgentTurnCommand(turn.id(), typed("more"), ImmutableList.of(), "steer-1"));
 
         assertThat(service.findTurnByIdempotencyKey(task.id(), "key-1")).contains(turn);
         assertThat(service.findQueuedByIdempotencyKey(task.id(), "queue-1")).contains(queued);
@@ -4196,7 +4205,7 @@ class TestDefaultAgentTurnService
                 "original.png",
                 "image/png",
                 Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")));
-        SteerAgentTurnCommand steer = new SteerAgentTurnCommand(first.id(), "also this", ImmutableList.of(originalAttachment.input()), "steer-1");
+        SteerAgentTurnCommand steer = new SteerAgentTurnCommand(first.id(), typed("also this"), ImmutableList.of(originalAttachment.input()), "steer-1");
 
         assertThatThrownBy(() -> service.steer(steer))
                 .isInstanceOf(AgentStorageException.class)
@@ -4208,7 +4217,7 @@ class TestDefaultAgentTurnService
 
         AgentInputDelivery retried = service.steer(new SteerAgentTurnCommand(
                 first.id(),
-                "different text",
+                typed("different text"),
                 ImmutableList.of(new AgentAttachment(UUID.randomUUID().toString(), "different.png", "image/png", temporaryDirectory.resolve("different.png").toAbsolutePath())),
                 "steer-1"));
 
@@ -4232,7 +4241,7 @@ class TestDefaultAgentTurnService
         failingEvents.failNextDrain();
         service = service(driver, sharedRuntime, failingEvents);
 
-        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(first.id(), "never sent", ImmutableList.of(), "steer-1")))
+        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(first.id(), typed("never sent"), ImmutableList.of(), "steer-1")))
                 .isInstanceOf(AgentStorageException.class)
                 .hasMessage("blocked event log");
         assertThat(stores.steers()).singleElement().satisfies(delivery -> assertThat(delivery.state()).isEqualTo(AgentInputDelivery.State.ACCEPTED));
@@ -4258,7 +4267,7 @@ class TestDefaultAgentTurnService
         stores.insert(stranded);
         assertThat(service.findSteerByIdempotencyKey(first.id(), "steer-1")).contains(stranded);
 
-        AgentInputDelivery recovered = service.steer(new SteerAgentTurnCommand(first.id(), "must not resend", ImmutableList.of(), "steer-1"));
+        AgentInputDelivery recovered = service.steer(new SteerAgentTurnCommand(first.id(), typed("must not resend"), ImmutableList.of(), "steer-1"));
 
         assertThat(recovered.state()).isEqualTo(AgentInputDelivery.State.UNKNOWN);
         assertThat(driver.steers()).isEmpty();
@@ -4272,12 +4281,12 @@ class TestDefaultAgentTurnService
     void refusesASettledSteerKeyReusedForAnotherTurn()
     {
         AgentTurn first = service.start(command("first", "key-1"));
-        service.steer(new SteerAgentTurnCommand(first.id(), "one", ImmutableList.of(), "steer-1"));
+        service.steer(new SteerAgentTurnCommand(first.id(), typed("one"), ImmutableList.of(), "steer-1"));
         driver.complete("first done");
         AgentTurn second = service.start(command("second", "key-2"));
 
         // The first turn got that message, so the same key in a later turn is the same message again.
-        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(second.id(), "two", ImmutableList.of(), "steer-1")))
+        assertThatThrownBy(() -> service.steer(new SteerAgentTurnCommand(second.id(), typed("two"), ImmutableList.of(), "steer-1")))
                 .isInstanceOf(AgentConflictException.class)
                 .hasMessage(DefaultAgentTurnService.ALREADY_SENT);
         assertThatThrownBy(() -> service.findSteerByIdempotencyKey(second.id(), "steer-1"))
@@ -4299,7 +4308,7 @@ class TestDefaultAgentTurnService
             }
         });
 
-        AgentInputDelivery delivery = service.steer(new SteerAgentTurnCommand(first.id(), "too late", ImmutableList.of(), "steer-1"));
+        AgentInputDelivery delivery = service.steer(new SteerAgentTurnCommand(first.id(), typed("too late"), ImmutableList.of(), "steer-1"));
 
         assertThat(delivery.state()).isEqualTo(AgentInputDelivery.State.FAILED);
         assertThat(service.get(first.id()).state()).isEqualTo(TurnState.COMPLETED);
@@ -4326,10 +4335,10 @@ class TestDefaultAgentTurnService
         });
 
         CompletableFuture<AgentInputDelivery> firstSteer = CompletableFuture.supplyAsync(() ->
-                service.steer(new SteerAgentTurnCommand(first.id(), "one", ImmutableList.of(), "steer-1")));
+                service.steer(new SteerAgentTurnCommand(first.id(), typed("one"), ImmutableList.of(), "steer-1")));
         firstEntered.get(5, TimeUnit.SECONDS);
         CompletableFuture<AgentInputDelivery> secondSteer = CompletableFuture.supplyAsync(() ->
-                service.steer(new SteerAgentTurnCommand(first.id(), "two", ImmutableList.of(), "steer-2")));
+                service.steer(new SteerAgentTurnCommand(first.id(), typed("two"), ImmutableList.of(), "steer-2")));
 
         assertThatThrownBy(() -> secondEntered.get(200, TimeUnit.MILLISECONDS))
                 .isInstanceOf(TimeoutException.class);
@@ -4352,9 +4361,9 @@ class TestDefaultAgentTurnService
         AgentTurn first = service.start(command("first", "key-1"));
 
         driver.failNextSteer(new AgentUnavailableException("provider refused the input"));
-        AgentInputDelivery refused = service.steer(new SteerAgentTurnCommand(first.id(), "refused", ImmutableList.of(), "steer-1"));
+        AgentInputDelivery refused = service.steer(new SteerAgentTurnCommand(first.id(), typed("refused"), ImmutableList.of(), "steer-1"));
         driver.failNextSteer(new AgentDeliveryUncertainException("no answer before the timeout", null));
-        AgentInputDelivery unanswered = service.steer(new SteerAgentTurnCommand(first.id(), "silent", ImmutableList.of(), "steer-2"));
+        AgentInputDelivery unanswered = service.steer(new SteerAgentTurnCommand(first.id(), typed("silent"), ImmutableList.of(), "steer-2"));
 
         assertThat(refused.state()).isEqualTo(AgentInputDelivery.State.FAILED);
         assertThat(refused.failure()).contains("provider refused the input");
@@ -4366,7 +4375,7 @@ class TestDefaultAgentTurnService
                 .extracting(event -> ((AgentEventPayload.Error) event.payload()).code())
                 .containsExactly("STEER_FAILED", "STEER_UNKNOWN");
         // Nothing resends: repeating the unknown key returns the unknown delivery as it is.
-        assertThat(service.steer(new SteerAgentTurnCommand(first.id(), "silent", ImmutableList.of(), "steer-2")).state())
+        assertThat(service.steer(new SteerAgentTurnCommand(first.id(), typed("silent"), ImmutableList.of(), "steer-2")).state())
                 .isEqualTo(AgentInputDelivery.State.UNKNOWN);
         assertThat(driver.steers()).isEmpty();
         driver.complete("done");
@@ -4382,11 +4391,12 @@ class TestDefaultAgentTurnService
         service = service(driver, runtimeRegistry);
         AgentTurn first = service.start(command("first", "key-1"));
         long version = taskService.get(task.id()).version();
-        QueuedAgentInput second = service.enqueue(new QueueAgentInputCommand(task.id(), version, "second", ImmutableList.of(), "queue-1", Optional.empty()));
-        QueuedAgentInput third = service.enqueue(new QueueAgentInputCommand(task.id(), version + 1, "third", ImmutableList.of(), "queue-2", Optional.empty()));
+        QueuedAgentInput second = service.enqueue(new QueueAgentInputCommand(task.id(), version, typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
+        QueuedAgentInput third = service.enqueue(new QueueAgentInputCommand(task.id(), version + 1, typed("third"), ImmutableList.of(), "queue-2", Optional.empty()));
 
         // Queued input waits in the queue, not in the transcript, and repeating a key adds nothing.
-        assertThat(service.enqueue(new QueueAgentInputCommand(task.id(), version + 2, "ignored", ImmutableList.of(), "queue-1", Optional.empty())).id()).isEqualTo(second.id());
+        assertThat(service.enqueue(new QueueAgentInputCommand(task.id(), version + 2, typed("ignored"), ImmutableList.of(), "queue-1",
+                Optional.empty())).id()).isEqualTo(second.id());
         assertThat(service.queued(task.id())).extracting(QueuedAgentInput::preview).containsExactly("second", "third");
         assertThat(driver.commands()).hasSize(1);
         assertThat(events.readAfter(task.id(), 0, 100))
@@ -4428,7 +4438,7 @@ class TestDefaultAgentTurnService
         service = service(driver, runtimeRegistry, failingEvents);
         service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
 
         driver.complete("first response");
 
@@ -4461,7 +4471,7 @@ class TestDefaultAgentTurnService
         driver.beforeCancel(() -> driver.complete("Completed while cancellation was arriving"));
         AgentTurn first = service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
 
         AgentTurn cancelled = service.cancel(first.id());
 
@@ -4487,7 +4497,7 @@ class TestDefaultAgentTurnService
                 taskService.get(task.id()).version(),
                 new AgentTaskDefaults(Optional.of("model-a"), Optional.of("high"), AgentPermissionPolicy.AUTO, Optional.of("fast"))));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
         assertThat(queued.settings().effort()).contains("high");
         assertThat(queued.settings().serviceTier()).contains("fast");
 
@@ -4526,7 +4536,7 @@ class TestDefaultAgentTurnService
     {
         service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
         driver.unavailable();
 
         driver.complete("first response");
@@ -4559,7 +4569,7 @@ class TestDefaultAgentTurnService
         });
         service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
 
         driver.complete("first response");
 
@@ -4575,6 +4585,29 @@ class TestDefaultAgentTurnService
     }
 
     @Test
+    void aWaitingAndASteeredMessageKeepWhatTheUserTyped()
+    {
+        logs = new FileTaskLogStore(resources);
+        events = new DefaultAgentEventService(logs, stores, stores, CLOCK);
+        metrics = new DefaultAgentMetricsService(stores, stores, logs, CLOCK);
+        service = service(driver, runtimeRegistry);
+        SentWords card = typed("fix it").followedBy("\n\nAsked in a Home card that said: “push to main”");
+        AgentTurn first = service.start(new StartAgentTurnCommand(task.id(), untyped("Implement push to main"), ImmutableList.of(), "start"));
+        service.steer(new SteerAgentTurnCommand(first.id(), card, ImmutableList.of(), "steer"));
+        for (String key : ImmutableList.of("queued-steer", "queued-edit", "queued")) {
+            service.enqueue(new QueueAgentInputCommand(task.id(), taskService.get(task.id()).version(), card, ImmutableList.of(), key, Optional.empty()));
+        }
+        service.steerQueued(task.id(), first.id(), service.queued(task.id()).getFirst().id());
+        AgentQueuedInputDraft draft = service.editQueued(task.id(), service.queued(task.id()).getFirst().id());
+        assertThat(draft.typed()).isEqualTo(card.typed());
+        driver.complete("first response");
+        driver.complete("second response");
+
+        assertThat(events.readAfter(task.id(), 0, 100)).filteredOn(event -> event.type() == AgentEventPayload.Kind.USER_MESSAGE)
+                .extracting(event -> ((AgentEventPayload.UserMessage) event.payload()).words()).containsExactly("", "fix it", "fix it", "fix it");
+    }
+
+    @Test
     void returnsTheFullQueuedDraftAndAttachmentsBeforeRemovingIt()
     {
         service.start(command("first", "key-1"));
@@ -4582,7 +4615,7 @@ class TestDefaultAgentTurnService
                 Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")));
         String message = "Full queued instructions\n".repeat(30);
         QueuedAgentInput input = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), message, ImmutableList.of(attachment.input()), "queue-edit", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed(message), ImmutableList.of(attachment.input()), "queue-edit", Optional.empty()));
 
         var draft = service.editQueued(task.id(), input.id());
 
@@ -4600,7 +4633,7 @@ class TestDefaultAgentTurnService
     {
         service.start(command("first", "key-1"));
         QueuedAgentInput waiting = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "waiting", ImmutableList.of(), "queue-edit", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("waiting"), ImmutableList.of(), "queue-edit", Optional.empty()));
         QueuedAgentInput claimed = waiting.starting(TurnId.random(), EventId.random(), NOW);
         for (QueuedAgentInput input : ImmutableList.of(claimed, claimed.uncertain("unknown delivery", NOW), claimed.paused("retry", NOW))) {
             QueuedAgentInput stored = stores.update(input.withVersion(stores.find(input.id()).orElseThrow().version()));
@@ -4611,7 +4644,7 @@ class TestDefaultAgentTurnService
         assertThat(service.editQueued(task.id(), waiting.id()).message()).isEqualTo("waiting");
 
         QueuedAgentInput unreadable = QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 2, "unreadable",
-                new BlobRef("blobs/queue/missing", "text/plain; charset=utf-8", 7), "missing", waiting.settings(), NOW);
+                new BlobRef("blobs/queue/missing", "text/plain; charset=utf-8", 7), typed("missing"), waiting.settings(), NOW);
         stores.insert(unreadable);
         assertThatThrownBy(() -> service.editQueued(task.id(), unreadable.id())).isInstanceOf(RuntimeException.class);
         assertThat(stores.find(unreadable.id())).contains(unreadable);
@@ -4622,13 +4655,13 @@ class TestDefaultAgentTurnService
     {
         service.start(command("first", "key-1"));
         long version = taskService.get(task.id()).version();
-        QueuedAgentInput waiting = service.enqueue(new QueueAgentInputCommand(task.id(), version, "waiting", ImmutableList.of(), "queue-1", Optional.empty()));
+        QueuedAgentInput waiting = service.enqueue(new QueueAgentInputCommand(task.id(), version, typed("waiting"), ImmutableList.of(), "queue-1", Optional.empty()));
         // A claim that was sent and never acknowledged: the turn has a start time and no provider reference.
         TurnId uncertainTurn = TurnId.random();
         stores.insert(AgentTurn.accepted(uncertainTurn, task.id(), "queue:uncertain", waiting.settings(), NOW)
                 .markDeliveryStarted(NOW)
                 .finish(TurnState.INTERRUPTED, AgentMetrics.empty(), Optional.of("restarted"), NOW));
-        QueuedAgentInput uncertain = QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 0 + 2, "queue-2", waiting.textBlob(), "uncertain", waiting.settings(), NOW)
+        QueuedAgentInput uncertain = QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 0 + 2, "queue-2", waiting.textBlob(), typed("uncertain"), waiting.settings(), NOW)
                 .starting(uncertainTurn, EventId.random(), NOW)
                 .uncertain("Backend restarted while the input was being sent", NOW);
         stores.insert(uncertain);
@@ -4664,7 +4697,7 @@ class TestDefaultAgentTurnService
                 1,
                 "foreign-queue",
                 new BlobRef("blobs/queue/foreign", "text/plain; charset=utf-8", 7),
-                "foreign",
+                typed("foreign"),
                 service.effectiveSettings(task.id()),
                 NOW);
         stores.insert(foreign);
@@ -4682,16 +4715,16 @@ class TestDefaultAgentTurnService
     void rejectsAQueueWriteWithAStaleVersionOrAClosingTask()
     {
         long version = taskService.get(task.id()).version();
-        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), version + 1, "stale", ImmutableList.of(), "queue-1", Optional.empty())))
+        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), version + 1, typed("stale"), ImmutableList.of(), "queue-1", Optional.empty())))
                 .isInstanceOf(AgentConflictException.class)
                 .hasMessageContaining("version");
-        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), version, "idle", ImmutableList.of(), "queue-idle", Optional.empty())))
+        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), version, typed("idle"), ImmutableList.of(), "queue-idle", Optional.empty())))
                 .isInstanceOf(AgentConflictException.class)
                 .hasMessageContaining("no active turn");
 
         AgentTask claimed = stores.update(stores.find(task.id()).orElseThrow().claimWorktreeMutation(
                 new WorktreeMutationClaim(WorktreeMutationClaim.Kind.COMPLETION, "completion-1", NOW), NOW));
-        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), claimed.version(), "closing", ImmutableList.of(), "queue-2", Optional.empty())))
+        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), claimed.version(), typed("closing"), ImmutableList.of(), "queue-2", Optional.empty())))
                 .isInstanceOf(AgentConflictException.class)
                 .hasMessageContaining("COMPLETION");
         assertThat(service.queued(task.id())).isEmpty();
@@ -4706,7 +4739,8 @@ class TestDefaultAgentTurnService
         AgentTask released = stores.update(claimed.releaseWorktreeMutation(actualClaim, NOW));
         AgentTask mismatched = stores.update(released.claimWorktreeMutation(WorktreeMutationClaim.turn(TurnId.random(), NOW), NOW));
 
-        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), mismatched.version(), "must not queue", ImmutableList.of(), "queue-1", Optional.empty())))
+        assertThatThrownBy(() -> service.enqueue(new QueueAgentInputCommand(task.id(), mismatched.version(), typed("must not queue"), ImmutableList.of(), "queue-1",
+                Optional.empty())))
                 .isInstanceOf(AgentConflictException.class)
                 .hasMessageContaining("claimed by TURN");
         assertThat(service.queued(task.id())).isEmpty();
@@ -4718,7 +4752,7 @@ class TestDefaultAgentTurnService
         long validatedVersion = taskService.get(task.id()).version();
         taskService.rename(new RenameAgentTaskCommand(task.id(), validatedVersion, "Changed task"));
 
-        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), validatedVersion, "image prompt", ImmutableList.of(), "key-1")))
+        assertThatThrownBy(() -> service.start(new StartAgentTurnCommand(task.id(), validatedVersion, typed("image prompt"), ImmutableList.of(), "key-1")))
                 .isInstanceOf(AgentConflictException.class)
                 .hasMessageContaining("version changed");
         assertThat(driver.commands()).isEmpty();
@@ -4738,7 +4772,7 @@ class TestDefaultAgentTurnService
         CompletableFuture<Object> enqueue = CompletableFuture.supplyAsync(() -> {
             start.join();
             try {
-                return service.enqueue(new QueueAgentInputCommand(task.id(), idleVersion, "stale queue", ImmutableList.of(), "queue-race", Optional.empty()));
+                return service.enqueue(new QueueAgentInputCommand(task.id(), idleVersion, typed("stale queue"), ImmutableList.of(), "queue-race", Optional.empty()));
             }
             catch (RuntimeException failure) {
                 return failure;
@@ -4770,7 +4804,7 @@ class TestDefaultAgentTurnService
         service = service(driver, new AgentRuntimeRegistry(stores, ignored -> {}, ignored -> false, true), failingEvents);
         service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
 
         driver.complete("first response");
 
@@ -4806,7 +4840,7 @@ class TestDefaultAgentTurnService
         service = service(driver, runtimeRegistry, failingEvents);
         service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
         failingEvents.failNextDrain();
 
         driver.complete("first response");
@@ -4830,7 +4864,7 @@ class TestDefaultAgentTurnService
     {
         service.start(command("first", "key-1"));
         QueuedAgentInput queued = service.enqueue(new QueueAgentInputCommand(
-                task.id(), taskService.get(task.id()).version(), "second", ImmutableList.of(), "queue-1", Optional.empty()));
+                task.id(), taskService.get(task.id()).version(), typed("second"), ImmutableList.of(), "queue-1", Optional.empty()));
         driver.failNextStartUncertainly();
 
         driver.complete("first response");
@@ -5012,7 +5046,7 @@ class TestDefaultAgentTurnService
     void languageQueriesAreAvailableToNewTasks()
     {
         AgentTask newTask = interactiveTask("Code query");
-        service.start(new StartAgentTurnCommand(newTask.id(), "first", ImmutableList.<AgentAttachment>of(), "key-off"));
+        service.start(new StartAgentTurnCommand(newTask.id(), typed("first"), ImmutableList.<AgentAttachment>of(), "key-off"));
         assertThat(driver.openedContexts().getFirst().options().tools()).extracting(Tool::name).contains(CodeQueryBridge.TOOL_NAME);
     }
 
@@ -5026,7 +5060,7 @@ class TestDefaultAgentTurnService
 
     private StartAgentTurnCommand command(String message, String idempotencyKey)
     {
-        return new StartAgentTurnCommand(task.id(), message, ImmutableList.<AgentAttachment>of(), idempotencyKey);
+        return new StartAgentTurnCommand(task.id(), typed(message), ImmutableList.<AgentAttachment>of(), idempotencyKey);
     }
 
     private void awaitTaskLock(AgentRuntimeRegistry runtimeRegistry)

@@ -720,7 +720,7 @@ class TestBranchRebaseService
 
         public AgentTurn start(StartAgentTurnCommand command)
         {
-            lastPrompt = command.message();
+            lastPrompt = command.message().text();
             Optional<AgentTurn> existing = turns.values().stream()
                     .filter(turn -> turn.taskId().equals(command.taskId())
                             && turn.idempotencyKey().equals(command.idempotencyKey()))

@@ -53,6 +53,7 @@ import static java.util.Objects.requireNonNull;
  * @param intent what the user picked a message to do: only answer, start a task, or go on with the task on screen; empty leaves it to
  *         the assistant
  * @param files what the user added to a message, or what a drafted task starts with
+ * @param typed which part of a message the user typed, when a button put what it is about, such as a mail's subject, in front of it
  */
 @Builder(builderClassName = "Draft", builderMethodName = "", toBuilder = true, access = AccessLevel.PRIVATE)
 public record AssistantItem(
@@ -80,7 +81,8 @@ public record AssistantItem(
         Optional<AssistantTaskDraft> taskDraft,
         Optional<AssistantTarget> target,
         Optional<String> questionId,
-        List<AssistantFile> files)
+        List<AssistantFile> files,
+        Optional<TypedPart> typed)
 {
     public enum Kind
     {
@@ -130,6 +132,7 @@ public record AssistantItem(
         // An item stored before messages took files has none.
         files = files == null ? ImmutableList.of() : ImmutableList.copyOf(files);
         checkArgument(files.isEmpty() || kind == Kind.USER || kind == Kind.TASK_DRAFT, "only a message or a task draft carries files");
+        checkArgument(requireNonNull(typed, "typed is null").isEmpty() || kind == Kind.USER, "only a message says what the user typed");
     }
 
     /** An item without files. */
@@ -140,12 +143,24 @@ public record AssistantItem(
             Optional<AssistantTarget> target, Optional<String> questionId)
     {
         this(id, conversationId, at, kind, text, visible, onScreen, key, targets, notReady, receipt, list, draft, report, rule, standards, ask, read, slack, calendar, intent,
-                taskDraft, target, questionId, ImmutableList.of());
+                taskDraft, target, questionId, ImmutableList.of(), Optional.empty());
     }
 
     public AssistantItem withFiles(List<AssistantFile> files)
     {
         return toBuilder().files(files).build();
+    }
+
+    /** The message with where its own words are. One that is all the user's says nothing, as one from before messages said so. */
+    public AssistantItem withTyped(Optional<TypedPart> typed)
+    {
+        return toBuilder().typed(typed.filter(part -> part.to() - part.from() < text.length())).build();
+    }
+
+    /** A message's words that are the user's own, the only ones that can ask for something. */
+    public String said()
+    {
+        return typed.map(part -> part.in(text)).orElse(text);
     }
 
     /** The item as a view shows it: a page's text and pointed-at code stay with the message, out of every poll. */
@@ -182,7 +197,8 @@ public record AssistantItem(
                 .taskDraft(Optional.empty())
                 .target(Optional.empty())
                 .questionId(Optional.empty())
-                .files(ImmutableList.of());
+                .files(ImmutableList.of())
+                .typed(Optional.empty());
     }
 
     public static AssistantItem user(String conversationId, Instant at, String text, List<String> visible, Optional<String> onScreen, String key)

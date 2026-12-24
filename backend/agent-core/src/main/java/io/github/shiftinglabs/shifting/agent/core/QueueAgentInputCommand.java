@@ -27,13 +27,13 @@ import static java.util.Objects.requireNonNull;
 public record QueueAgentInputCommand(
         TaskId taskId,
         long expectedVersion,
-        String message,
+        SentWords message,
         List<AgentAttachment> attachments,
         String idempotencyKey,
         Optional<DevelopmentAutomation> developmentAutomation,
         Optional<Boolean> useRepositoryContext)
 {
-    public QueueAgentInputCommand(TaskId taskId, long expectedVersion, String message, List<AgentAttachment> attachments,
+    public QueueAgentInputCommand(TaskId taskId, long expectedVersion, SentWords message, List<AgentAttachment> attachments,
             String idempotencyKey, Optional<DevelopmentAutomation> developmentAutomation)
     {
         this(taskId, expectedVersion, message, attachments, idempotencyKey, developmentAutomation, Optional.empty());
@@ -45,7 +45,7 @@ public record QueueAgentInputCommand(
         requireNonNull(useRepositoryContext, "useRepositoryContext is null");
         requireNonNull(taskId, "taskId is null");
         checkArgument(expectedVersion >= 0, "expectedVersion is negative");
-        checkText(message, "message");
+        requireNonNull(message, "message is null");
         attachments = ImmutableList.copyOf(attachments);
         checkText(idempotencyKey, "idempotencyKey");
     }

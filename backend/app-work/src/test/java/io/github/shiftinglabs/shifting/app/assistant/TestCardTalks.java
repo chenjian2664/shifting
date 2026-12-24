@@ -60,6 +60,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.core.discussion.TalkAgent.DEVELOPER;
 import static io.github.shiftinglabs.shifting.core.discussion.TalkAgent.REVIEWER;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -230,7 +231,7 @@ class TestCardTalks
 
     private String words(TalkAgent to, String key, String words, List<String> shared)
     {
-        return talks.words(CARD, CardTalks.input(CARD, key), to, receiver(to), words, shared);
+        return talks.words(CARD, CardTalks.input(CARD, key), to, receiver(to), typed(words), shared).text();
     }
 
     private AgentTask receiver(TalkAgent to)

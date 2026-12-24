@@ -48,7 +48,7 @@ export const isPrivate = ({ id, label }: TimelineEntry): boolean => PRIVATE.test
 export function timelineEvent({ id, label, text }: TimelineEntry): TimelineEventView {
   const prefix = id.slice(0, id.indexOf(':') + 1);
   switch (prefix) {
-    case 'request:': return { icon: 'ask', tone: 'neutral', actor: 'You', action: 'asked Dev agent', attachment: quote(text) };
+    case 'request:': return { icon: 'ask', tone: 'neutral', actor: label.startsWith('Shifting') ? 'Shifting' : 'You', action: 'asked Dev agent', attachment: quote(text) };
     case 'finished:':
       return label === 'Review finished'
         ? { icon: 'review', tone: 'neutral', actor: 'Reviewer', action: 'finished a private review', attachment: quote(text) }

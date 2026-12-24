@@ -515,7 +515,7 @@ class TestDefaultAgentEventService
 
         AgentEventOutboxEntry first = inlineOutbox("first");
         BlobRef message = logStore.writeBlob(task.id(), ByteBuffer.wrap("second".getBytes(StandardCharsets.UTF_8)), "text/plain; charset=utf-8");
-        AgentEventOutboxEntry second = outbox(new AgentEventOutboxPayload.UserMessageBlob(message, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN));
+        AgentEventOutboxEntry second = outbox(new AgentEventOutboxPayload.UserMessageBlob(message, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()));
         outboxStore.insert(first);
         outboxStore.insert(second);
 
@@ -525,7 +525,7 @@ class TestDefaultAgentEventService
         assertThat(firstEnvelope.sequence()).isEqualTo(1);
         assertThat(secondEnvelope.sequence()).isEqualTo(2);
         assertThat(secondEnvelope.occurredAt()).isEqualTo(second.occurredAt());
-        assertThat(secondEnvelope.payload()).isEqualTo(new AgentEventPayload.UserMessage("second", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN));
+        assertThat(secondEnvelope.payload()).isEqualTo(new AgentEventPayload.UserMessage("second", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()));
         assertThat(subscriber.events()).containsExactly(firstEnvelope, secondEnvelope);
         assertThat(subscriber.observedUnpersistedEvent()).isFalse();
         assertThat(subscriber.observedUnmarkedOutboxEvent()).isFalse();

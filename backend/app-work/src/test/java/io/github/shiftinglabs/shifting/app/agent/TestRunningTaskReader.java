@@ -102,6 +102,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -487,7 +488,8 @@ class TestRunningTaskReader
     {
         AgentTask task = task(true);
         AgentTurn finished = turn(task, NOW.minusSeconds(60)).finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), NOW);
-        QueuedAgentInput input = QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 1, "next-message", new BlobRef("input.txt", "text/plain", 4), "Next", SETTINGS, NOW);
+        QueuedAgentInput input = QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 1, "next-message", new BlobRef("input.txt", "text/plain", 4), typed("Next"), SETTINGS,
+                NOW);
         show(task, finished);
         when(queues.listQueued(task.id())).thenReturn(ImmutableList.of(input));
         assertThat(reader.current()).singleElement().satisfies(item -> {

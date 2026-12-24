@@ -37,8 +37,8 @@ export type AskTarget = {
    * start a new review, which is given none of it.
    */
   sharing?: { offers: readonly TalkOfferDto[]; startsReview: boolean };
-  /** Whether the words were taken. `shared` names the messages of the talk with the other agent that go with them. */
-  onSend: (text: string, shared: string[], files: readonly MessageFile[]) => Promise<boolean>;
+  /** Whether the words were taken: `typed` without the line they are about. `shared` names the messages of the talk with the other agent that go with them. */
+  onSend: (text: string, typed: string, shared: string[], files: readonly MessageFile[]) => Promise<boolean>;
 };
 
 /** Words not sent yet: the text, the line of the card they are about, the agent picked for them, whether they share nothing, and their files. */

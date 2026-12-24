@@ -53,6 +53,8 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -92,8 +94,9 @@ class TestDecisionHistory
         when(turn.endedAt()).thenReturn(Optional.of(NOW.plusSeconds(3)));
         when(turns.list(task.id())).thenReturn(ImmutableList.of(turn));
         when(requests.read(task.id())).thenReturn(ImmutableList.of(
-                new TaskRequests.Request(id.toString(), NOW, "Retry uploads.", Optional.of("Done.")),
-                new TaskRequests.Request(id.toString(), NOW.plusSeconds(2), "Limit to three.", Optional.of("Done."))));
+                new TaskRequests.Request(id.toString(), NOW, untyped("Implement DEMO-7: Retry uploads."), Optional.of("Done.")),
+                new TaskRequests.Request(id.toString(), NOW.plusSeconds(2), typed("Limit to three.").followedBy("\n\nAsked in a card that said:\n“Uploads fail”"),
+                        Optional.of("Done."))));
         ApprovalId question = ApprovalId.random();
         ProviderApprovalRequest asked = new ProviderApprovalRequest(ProviderApprovalRequest.Kind.TOOL, "Question",
                 """
@@ -127,11 +130,11 @@ class TestDecisionHistory
         String choices = "Keep delays?\n• Yes — Give the server time to recover.\n• No";
         assertThat(history.read(PULL, WORKSPACE, ImmutableSet.of(), ImmutableSet.of())).containsExactly(
                 new Entry("approval:" + question, NOW, "Question", choices, dev),
-                new Entry("request:" + id + ":1", NOW, "You asked the dev agent", "Retry uploads.", dev),
+                new Entry("request:" + id + ":1", NOW, "Shifting asked the dev agent", "Implement DEMO-7: Retry uploads.", dev),
                 new Entry("resolved:" + question, NOW.plusSeconds(1), "You answered", "Keep delays? Yes", dev),
                 new Entry("approval:" + followUp, NOW.plusMillis(1100), "Question", choices, dev),
                 new Entry("resolved:" + followUp, NOW.plusMillis(1500), "Denied", choices, dev),
-                new Entry("request:" + id + ":2", NOW.plusSeconds(2), "You asked the dev agent", "Limit to three.", dev),
+                new Entry("request:" + id + ":2", NOW.plusSeconds(2), "You asked the dev agent", "Limit to three.\n\n> Asked in a card that said:\n> “Uploads fail”", dev),
                 new Entry("finished:" + id, NOW.plusSeconds(3), "Dev agent", "Done.", dev),
                 new Entry("finished:verdict", NOW.plusSeconds(4), "Review finished", "No new findings.", reviewer, Optional.of(review.id())),
                 new Entry("review-message:q", NOW.plusSeconds(5), "You asked privately", "Safe?", reviewer),

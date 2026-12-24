@@ -151,6 +151,7 @@ import java.util.function.Consumer;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventSource.root;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.ci;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.integrations;
 import static io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrationFixtures.targeting;
@@ -349,7 +350,7 @@ class TestCiAutofixService
         ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService).start(turn.capture());
         assertThat(turn.getValue().idempotencyKey()).isEqualTo(run.attempts().getFirst().id().toString());
-        assertThat(turn.getValue().message())
+        assertThat(turn.getValue().message().text())
                 .contains("- Remote head: " + HEAD + " (feature)")
                 .contains("- Prepared local head: " + HEAD)
                 .contains("- Base: " + BASE + " (main)")
@@ -397,7 +398,7 @@ class TestCiAutofixService
         ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService).start(turn.capture());
         assertThat(turn.getValue().attachments()).isEmpty();
-        assertThat(turn.getValue().message()).contains("read_pull_request_ci", "missing or omitted logs do not mean success")
+        assertThat(turn.getValue().message().text()).contains("read_pull_request_ci", "missing or omitted logs do not mean success")
                 .doesNotContain("Build / compile failed at Compile", "log download failed after one retry");
         verify(ci, never()).rerunFailedJobs(any(), anyInt(), any());
     }
@@ -1014,7 +1015,7 @@ class TestCiAutofixService
         verify(turnService, times(2)).start(turn.capture());
         StartAgentTurnCommand command = turn.getAllValues().getLast();
         assertThat(command.idempotencyKey()).isEqualTo("ci-restart:" + turnId);
-        assertThat(command.message()).startsWith("Verified current CI context:").contains("Shifting restarted while the previous turn was repairing CI");
+        assertThat(command.message().text()).startsWith("Verified current CI context:").contains("Shifting restarted while the previous turn was repairing CI");
     }
 
     @Test
@@ -1915,7 +1916,7 @@ class TestCiAutofixService
         SendCiAutofixMessageCommand command = new SendCiAutofixMessageCommand(run.id(), "  Docker is running now  ", "steer-key", Optional.of(turnId));
 
         assertThat(service.sendMessage(command)).isEqualTo(run);
-        verify(turnService).steer(new SteerAgentTurnCommand(turnId, "Docker is running now", ImmutableList.of(), "steer-key"));
+        verify(turnService).steer(new SteerAgentTurnCommand(turnId, typed("Docker is running now"), ImmutableList.of(), "steer-key"));
         verify(turnService, times(1)).start(any());
         assertThat(store.run).isEqualTo(run);
 
@@ -2029,7 +2030,7 @@ class TestCiAutofixService
         ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService, times(2)).start(turn.capture());
         StartAgentTurnCommand messageTurn = turn.getAllValues().getLast();
-        assertThat(messageTurn.message()).isEqualTo("Please finish resolving the conflict");
+        assertThat(messageTurn.message()).isEqualTo(typed("Please finish resolving the conflict"));
         assertThat(messageTurn.attachments()).isEmpty();
 
         assertThat(service.sendMessage(command)).isEqualTo(resumed);
@@ -2213,7 +2214,7 @@ class TestCiAutofixService
         when(eventService.readMarked(eq(parent.id()), any())).thenAnswer(marked(
                 ImmutableList.of(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, parent.id(), Optional.of(source), root(), NOW,
                         new AgentEventPayload.UserMessage("Follow the attached constraints", ImmutableList.of(new AgentAttachmentReference("scope", "scope.png", "image/png")),
-                                AgentEventPayload.DeliveryKind.TURN)))));
+                                AgentEventPayload.DeliveryKind.TURN, Optional.empty())))));
 
         service.startDevelopment(startCommand("attachment-scope"), parent.id(), publishedPr(), NOW);
 
@@ -2734,7 +2735,8 @@ class TestCiAutofixService
 
         ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService).start(turn.capture());
-        assertThat(turn.getValue().message()).contains("These failed jobs also fail on main and are not caused by this pull request; leave them unchanged:\n- Test / test\n");
+        assertThat(turn.getValue().message().text())
+                .contains("These failed jobs also fail on main and are not caused by this pull request; leave them unchanged:\n- Test / test\n");
         assertThat(run.currentTurnId()).contains(turnId.toString());
     }
 
@@ -2836,7 +2838,7 @@ class TestCiAutofixService
     private static AgentEventEnvelope parentMessage(TaskId parent, TurnId turn, long sequence, String text, AgentEventPayload.DeliveryKind deliveryKind)
     {
         return new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), sequence, parent, Optional.of(turn), root(), NOW,
-                new AgentEventPayload.UserMessage(text, ImmutableList.of(), deliveryKind));
+                new AgentEventPayload.UserMessage(text, ImmutableList.of(), deliveryKind, Optional.empty()));
     }
 
     private PullRequestIdentity publishedPr()

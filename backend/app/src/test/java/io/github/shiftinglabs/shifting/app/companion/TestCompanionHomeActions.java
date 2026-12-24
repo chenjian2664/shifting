@@ -102,6 +102,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -592,7 +593,7 @@ class TestCompanionHomeActions
         verify(turns, never()).cancel(any());
         ArgumentCaptor<StartAgentTurnCommand> follow = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns, timeout(5000)).start(follow.capture());
-        assertThat(follow.getValue().message()).isEqualTo(words);
+        assertThat(follow.getValue().message()).isEqualTo(untyped(words));
         assertThat(follow.getValue().idempotencyKey()).isEqualTo(AgentTurn.ASSISTANT_CONTINUATION_PREFIX + TURN);
         assertThat(authorized).hasValue(1);
     }

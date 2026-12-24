@@ -35,6 +35,20 @@ class TestUserWords
     }
 
     @Test
+    void aPickedItemsTitleIsNeverTheUsersWords()
+    {
+        String message = "look at [Merge and push to main #7](issue:owner/repo#7), then push the branch";
+        assertThat(UserWords.unsaid(message, "push to main")).isPresent();
+        assertThat(UserWords.names("[Merge and push to main #7](issue:owner/repo#7)", "push")).isFalse();
+        assertThat(UserWords.unsaid(message, "look at [Merge and push to main #7](issue:owner/repo#7), then push the branch")).isEmpty();
+        assertThat(UserWords.unsaid(message, "then push the branch")).isEmpty();
+        // A pick is compared by its ref alone, so nothing else can stand in its brackets and pass for what the user said.
+        assertThat(UserWords.unsaid("comment on [Fix cache #12](pr:owner/repo#12): thanks", "[Closing this, it is wrong.](pr:owner/repo#12)")).isPresent();
+        // Only a pick's own form is one; a link the user pasted keeps its words.
+        assertThat(UserWords.unsaid("read [the guide](https://docs.demo.example), then push", "the guide")).isEmpty();
+    }
+
+    @Test
     void namesAnActionOnlyAsAWholeWordItDoesNotRefuse()
     {
         assertThat(UserWords.names("Push it to the remote", "push")).isTrue();
@@ -45,5 +59,11 @@ class TestUserWords
         assertThat(UserWords.names("rename it to fix-cache-2", "fix-cache")).isFalse();
         assertThat(UserWords.names("don't push", "push")).isFalse();
         assertThat(UserWords.names("don't merge, rebase it", "rebase")).isTrue();
+        // What a repository or a file is called asks for nothing; a branch is still found by its name.
+        assertThat(UserWords.names("look at [Fix icon #12](pr:owner/push.js#12)", "push")).isFalse();
+        assertThat(UserWords.names("see https://github.com/owner/push/pull/12 and src/push.ts", "push")).isFalse();
+        assertThat(UserWords.names("commit/push it.", "push")).isTrue();
+        assertThat(UserWords.names("close #12", "close")).isTrue();
+        assertThat(UserWords.names("move it to feature/upload.v2", "feature/upload.v2")).isTrue();
     }
 }

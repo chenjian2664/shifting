@@ -44,6 +44,8 @@ it('keeps picks an edit leaves whole and turns one it changes into plain text', 
   expect(editPicks(draft, 'Then A Fix #1 and Docs')).toBe('Then A [Fix #1](pr:o/r#1) and [Docs](work:w2)');
   expect(editPicks(draft, 'A Fix #1, and Docs')).toBe('A [Fix #1](pr:o/r#1), and [Docs](work:w2)');
   expect(editPicks(draft, 'A Fox #1 and Docs')).toBe('A Fox #1 and [Docs](work:w2)');
+  // Words that end as the label begins leave it whole.
+  expect(editPicks('[Push it nightly #12](pr:o/r#12)', 'Please check Push it nightly #12')).toBe('Please check [Push it nightly #12](pr:o/r#12)');
   expect(editPicks(draft, '')).toBe('');
   expect(editPicks('no picks', 'no picks here')).toBe('no picks here');
 });

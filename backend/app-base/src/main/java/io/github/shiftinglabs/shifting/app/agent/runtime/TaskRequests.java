@@ -17,7 +17,9 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
@@ -34,11 +36,11 @@ import java.util.Set;
 
 import static java.util.Objects.requireNonNull;
 
-/** What the user told a task's agent, with what the agent answered. Turns Shifting sends on its own are left out. */
+/** What a task's agent was asked, with what it answered. What Shifting sends on its own is left out, except for a task's first message. */
 @Component
 public class TaskRequests
 {
-    // Turns Shifting sends on its own, whose words are not the user's.
+    // Turns Shifting sends on its own. A message of one counts only when it holds words of the user's, such as a finding they had fixed.
     private static final List<String> MACHINE_TURNS = ImmutableList.of("review-fix:", "assistant-continuation:", "related-work:", "ci-restart:", "ci-autofix:");
 
     private final AgentTurnStore turns;
@@ -51,48 +53,58 @@ public class TaskRequests
     }
 
     /**
-     * One message the user sent.
+     * One message to the agent.
      *
      * @param turnId the turn it started
+     * @param message what was sent; none of it is the user's when a Start button, a rule or another agent wrote it
      * @param answer the agent's final answer of that turn, once it gave one
      */
-    public record Request(String turnId, Instant at, String words, Optional<String> answer)
+    public record Request(String turnId, Instant at, SentWords message, Optional<String> answer)
     {
         public Request
         {
             requireNonNull(turnId, "turnId is null");
             requireNonNull(at, "at is null");
-            requireNonNull(words, "words is null");
+            requireNonNull(message, "message is null");
             requireNonNull(answer, "answer is null");
+        }
+
+        /** Whether the user typed any of it. */
+        public boolean typed()
+        {
+            return !message.words().isBlank();
         }
     }
 
-    /** The user's messages, oldest first; none once the task's log is no longer kept. */
+    /** The messages, oldest first; none once the task's log is no longer kept. */
     public List<Request> read(TaskId taskId)
     {
-        Set<String> theirs = turns.list(taskId).stream()
+        List<AgentTurn> all = turns.list(taskId);
+        Set<String> theirs = all.stream()
                 .filter(turn -> turn.developmentOrigin().isEmpty() && MACHINE_TURNS.stream().noneMatch(turn.idempotencyKey()::startsWith))
                 .map(turn -> turn.id().toString())
                 .collect(ImmutableSet.toImmutableSet());
+        Optional<String> first = all.stream().findFirst().map(turn -> turn.id().toString());
         Map<String, String> answers = new HashMap<>();
         List<AgentEventEnvelope> said = new ArrayList<>();
         // The log's index gives every turn's words and final answer, however long the task ran.
         for (AgentEventEnvelope event : logs.readMarked(taskId, EnumSet.of(LogMark.USER, LogMark.ANSWER))) {
-            Optional<String> turn = event.turnId().map(Object::toString);
-            if (turn.isEmpty() || !theirs.contains(turn.get())) {
+            if (event.turnId().isEmpty()) {
                 continue;
             }
             if (event.payload() instanceof AgentEventPayload.UserMessage) {
                 said.add(event);
             }
-            event.rootAnswer().ifPresent(answer -> answers.put(turn.get(), answer));
+            event.rootAnswer().ifPresent(answer -> answers.put(event.turnId().orElseThrow().toString(), answer));
         }
         ImmutableList.Builder<Request> requests = ImmutableList.builder();
         for (AgentEventEnvelope event : said) {
-            String words = ((AgentEventPayload.UserMessage) event.payload()).words().strip();
-            if (!words.isEmpty()) {
-                String turn = event.turnId().orElseThrow().toString();
-                requests.add(new Request(turn, event.occurredAt(), words, Optional.ofNullable(answers.get(turn))));
+            AgentEventPayload.UserMessage message = (AgentEventPayload.UserMessage) event.payload();
+            String turn = event.turnId().orElseThrow().toString();
+            // A message from before messages said what the user typed has only its turn to go by.
+            boolean counts = theirs.contains(turn) || message.typed().isPresent() && (!message.words().isBlank() || first.equals(Optional.of(turn)));
+            if (counts) {
+                requests.add(new Request(turn, event.occurredAt(), message.sent(), Optional.ofNullable(answers.get(turn))));
             }
         }
         return requests.build();

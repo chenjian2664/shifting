@@ -25,7 +25,7 @@ import ComposerModelControls from './ComposerModelControls';
 import { shownPicks } from './composerPicks';
 import { ImageAttachment } from './ImageAttachment';
 import type { AgentBridgePort } from './model';
-import { splitPages } from './pageBlocks';
+import { splitPages, startWords } from './pageBlocks';
 import PageChips from './PageChips';
 import PickedText from './PickedText';
 import { prepareAgentInput } from './preparedInput';
@@ -90,7 +90,8 @@ export async function deliverEarlyInput(bridge: AgentBridgePort, task: AgentTask
   let sent = 0;
   try {
     for (; lineUp && sent < typed.input.messages.length; sent++) {
-      await requestTaskFix(bridge, new Map(), 'early', task.id, task.workspaceId, typed.input.messages[sent], 'early:');
+      const message = typed.input.messages[sent];
+      await requestTaskFix(bridge, new Map(), 'early', task.id, task.workspaceId, message, message, 'early:');
     }
   }
   catch {
@@ -164,8 +165,10 @@ function StartLine({ start: { phase, trouble, stopping, onRetry, onEdit }, provi
 }
 
 /** The task's page from the first second: its message, how far the start is, and a composer for what comes next. */
-export function StartingAgentTask({ start, draft, images = [], laneId, providers, models, selection, workItem, sourceAttachment, onOpenSettings }: {
+export function StartingAgentTask({ start, given = null, draft, images = [], laneId, providers, models, selection, workItem, sourceAttachment, onOpenSettings }: {
   start: TaskStart;
+  /** What the Start button wrote in front of the draft. */
+  given?: string | null;
   draft: string;
   images?: DraftImage[];
   laneId: string;
@@ -177,7 +180,8 @@ export function StartingAgentTask({ start, draft, images = [], laneId, providers
   onOpenSettings?: () => void;
 }): JSX.Element {
   const { phase, trouble, early, stopping, onEarlyChange, onStop } = start;
-  const { words, pages } = splitPages(draft.trim());
+  const { words: typed, pages } = splitPages(draft.trim());
+  const words = startWords(given, typed);
   const pictureNames = new Set(pages.flatMap(page => page.kind === 'picture' ? [page.name] : []));
   const shownImages = images.filter(image => !pictureNames.has(image.name));
   const attachments = shownImages.length > 0 && <div className="agt-user__files">

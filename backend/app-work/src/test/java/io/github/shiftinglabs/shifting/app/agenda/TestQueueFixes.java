@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
@@ -24,6 +25,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
@@ -35,6 +37,7 @@ import java.time.ZoneId;
 import java.util.Optional;
 import java.util.UUID;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -74,7 +77,7 @@ class TestQueueFixes
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(started.capture());
         assertThat(started.getValue().taskId()).isEqualTo(taskId);
-        assertThat(started.getValue().message()).startsWith("Address the newest review of this pull request").doesNotContain("The user adds");
+        assertThat(started.getValue().message().text()).startsWith("Address the newest review of this pull request").doesNotContain("The user adds");
         assertThat(started.getValue().idempotencyKey()).isEqualTo("agenda-fix:" + LocalDate.ofInstant(NOW, ZoneId.systemDefault()) + ":" + REF + "@" + NOW.getEpochSecond());
 
         // A second click finds the turn the first one began and sends nothing again.
@@ -108,13 +111,21 @@ class TestQueueFixes
         when(turn.id()).thenReturn(new TurnId(UUID.randomUUID()));
         when(turns.start(any(StartAgentTurnCommand.class))).thenReturn(turn);
 
-        new QueueFixes(agenda, tasks, turns, Clock.fixed(NOW, ZoneId.systemDefault())).fix(REF, Optional.of("  The linux build only; macOS is a known flake. "),
-                Optional.of("Your question “Keep the old flag?” is still open."));
+        QueueFixes fixes = new QueueFixes(agenda, tasks, turns, Clock.fixed(NOW, ZoneId.systemDefault()));
+        fixes.fix(REF, Optional.of("  The linux build only; macOS is a known flake. "), Optional.of(untyped("Your question “Keep the old flag?” is still open.")));
 
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(started.capture());
-        assertThat(started.getValue().message()).startsWith("The checks failed on this pull request's last push.")
-                .endsWith("push.\n\nYour question “Keep the old flag?” is still open.\n\nThe user adds: The linux build only; macOS is a known flake.");
+        assertThat(started.getValue().message()).isEqualTo(new SentWords("Your question “Keep the old flag?” is still open.",
+                "\n\nThe checks failed on this pull request's last push. Find out why, fix the cause, and push."
+                        + "\n\nThe user adds: The linux build only; macOS is a known flake.", ""));
+
+        // An answer that says no does not reach into the fix the same click asks for.
+        fixes.fix(REF, Optional.empty(), Optional.of(new SentWords("You asked: “Keep the old flag?” The user answers: ", "Don't keep it", "")));
+        verify(turns, times(2)).start(started.capture());
+        String words = started.getValue().message().words();
+        assertThat(words).startsWith("Don't keep it\n\nThen: The checks failed");
+        assertThat(UserWords.unsaid(words, "The checks failed on this pull request's last push. Find out why, fix the cause, and push.")).isEmpty();
     }
 
     @Test

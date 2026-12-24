@@ -21,6 +21,7 @@ import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -50,10 +51,10 @@ public final class AgentEventJson
         if (text.length() > MAX_SERIALIZED_BYTES) {
             throw new InvalidAgentRequestException(message);
         }
-        // IDs are fixed-width. Reserve the longest timestamp, sequence and user delivery kind for queued input.
+        // IDs are fixed-width. Reserve the longest timestamp, sequence, typed part and user delivery kind for queued input.
         AgentEventEnvelope preview = new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, new EventId(taskId.value()), Long.MAX_VALUE,
                 taskId, Optional.of(new TurnId(taskId.value())), AgentEventSource.root(), Instant.MAX,
-                new AgentEventPayload.UserMessage(text, attachments, AgentEventPayload.DeliveryKind.QUEUED));
+                new AgentEventPayload.UserMessage(text, attachments, AgentEventPayload.DeliveryKind.QUEUED, Optional.of(new TypedPart(text.length(), text.length()))));
         try {
             if (write(preview).length > MAX_SERIALIZED_BYTES) {
                 throw new InvalidAgentRequestException(message);

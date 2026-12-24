@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.agent.core;
 
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -62,10 +64,11 @@ public record AgentEventOutboxEntry(
             BlobRef text,
             List<AgentAttachmentReference> attachments,
             AgentEventPayload.DeliveryKind deliveryKind,
+            Optional<TypedPart> typed,
             Instant occurredAt)
     {
         return new AgentEventOutboxEntry(eventId, taskId, Optional.of(turnId), root(),
-                new AgentEventOutboxPayload.UserMessageBlob(text, attachments, deliveryKind), occurredAt, Optional.empty());
+                new AgentEventOutboxPayload.UserMessageBlob(text, attachments, deliveryKind, typed), occurredAt, Optional.empty());
     }
 
     public static AgentEventOutboxEntry pendingLifecycle(

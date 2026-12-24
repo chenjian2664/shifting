@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.companion;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
@@ -46,8 +47,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.fits;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.identity;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionReadBounds.text;
@@ -217,6 +220,14 @@ public class CompanionWorkItemReader
         ItemTaskStarter.Start start = starts.workItem(workspaceId, id);
         checkArgument(source(start).equals(expected), "Work source changed; refresh before starting");
         return start;
+    }
+
+    /** A first message from the phone, whose box starts with the title of the item or of the issue or ticket it tracks, and a period. */
+    public SentWords asked(String id, String prompt)
+    {
+        WorkItem item = items.find(id).orElseThrow();
+        String source = source(catalog.watchedWorkspace(item.workspaceId()), item).title();
+        return SentWords.past(prompt, Stream.of(item.title(), source).filter(title -> !title.isBlank()).flatMap(title -> Stream.of(title + ".", title)).collect(toImmutableList()));
     }
 
     private SourceView source(Workspace workspace, WorkItem item)

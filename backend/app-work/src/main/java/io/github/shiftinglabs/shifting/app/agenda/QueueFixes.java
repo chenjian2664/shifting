@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.agenda;
 
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.app.agent.PullRequestTaskService;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
 import io.github.shiftinglabs.shifting.core.domain.AgendaItem;
@@ -27,6 +28,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -51,19 +53,21 @@ public class QueueFixes
     }
 
     /**
-     * Sends the fix to the pull request's development task in one message: the changes asked for, the failing checks and the conflict with
-     * its base, whichever it has, then {@code note}, such as the task's own open question, and the user's own {@code extra} words. The same
-     * click again on the same ask sends nothing twice while its fix waits or runs.
+     * Sends the fix to the pull request's development task in one message: {@code note}, such as the task's own open question with the user's
+     * answer, then the changes asked for, the failing checks and the conflict with its base, whichever it has, and the user's own
+     * {@code extra} words. The same click again on the same ask sends nothing twice while its fix waits or runs.
      */
-    public AgendaView fix(String ref, Optional<String> extra, Optional<String> note)
+    public AgendaView fix(String ref, Optional<String> extra, Optional<SentWords> note)
     {
         requireNonNull(ref, "ref is null");
         requireNonNull(note, "note is null");
         AgendaService.Yours yours = agenda.yours(ref).orElseThrow(() -> new IllegalArgumentException("That is not your own pull request in the queue"));
         AgendaItem item = yours.item();
-        String words = words(item.action(), yours.also()).orElseThrow(() -> new IllegalArgumentException("That pull request needs no fix"))
-                + note.map(text -> "\n\n" + text.strip()).orElse("")
+        String asked = words(item.action(), yours.also()).orElseThrow(() -> new IllegalArgumentException("That pull request needs no fix"))
                 + extra.map(text -> "\n\nThe user adds: " + text.strip()).orElse("");
+        // The click asks for the fix, and the note may end with the user's answer, so both are theirs; the question itself is the agent's. A
+        // "don't" in the answer ends before the fix's own sentence.
+        SentWords words = note.map(said -> said.andTyped((said.words().isEmpty() ? "\n\n" : "\n\nThen: ") + asked)).orElseGet(() -> typed(asked));
         AgendaTarget target = item.target();
         String workspaceId = target.workspaceId().orElseThrow(() -> new IllegalArgumentException("The Mac no longer watches that pull request's repository"));
         AgentTask task = pullRequestTasks.assign(workspaceId, target.repo().orElseThrow(), target.number().orElseThrow());
@@ -73,14 +77,14 @@ public class QueueFixes
     }
 
     /** Sends {@code words} to the pull request's development task, opening or making it, once for {@code key}. */
-    public static AgentTask send(PullRequestTaskService pullRequestTasks, AgentTurnService turns, String workspaceId, String repo, int number, String words, String key)
+    public static AgentTask send(PullRequestTaskService pullRequestTasks, AgentTurnService turns, String workspaceId, String repo, int number, SentWords words, String key)
     {
         AgentTask task = pullRequestTasks.assign(workspaceId, repo, number);
         deliver(turns, task, words, key);
         return task;
     }
 
-    private static void deliver(AgentTurnService turns, AgentTask task, String words, String key)
+    private static void deliver(AgentTurnService turns, AgentTask task, SentWords words, String key)
     {
         // A task at work takes the words after its current turn, as a reply to it does.
         TaskInput.accepted(turns, task.id(), key)

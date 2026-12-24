@@ -27,6 +27,7 @@ import io.github.shiftinglabs.codej.Turn;
 import io.github.shiftinglabs.codej.TurnResult;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalId;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.SessionRefs;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
@@ -94,6 +95,7 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static java.util.Objects.requireNonNull;
@@ -337,22 +339,24 @@ public class AssistantService
     public String send(String conversationId, String text, List<String> visible, Optional<String> onScreen, String key, List<String> shared, Optional<AssistantAsk> ask,
             Optional<AssistantItem.Intent> intent, Optional<AssistantTarget> target, Runnable authorize)
     {
-        return send(conversationId, text, visible, onScreen, key, shared, ask, intent, target, ImmutableList.of(), authorize);
+        return send(conversationId, typed(text), visible, onScreen, key, shared, ask, intent, target, ImmutableList.of(), authorize);
     }
 
     /**
+     * @param sent the message, with what a button put in front of the user's words, such as the mail it is about
      * @param added the files the user added, which the conversation keeps once the message is taken
      */
-    public String send(String conversationId, String text, List<String> visible, Optional<String> onScreen, String key, List<String> shared, Optional<AssistantAsk> ask,
+    public String send(String conversationId, SentWords sent, List<String> visible, Optional<String> onScreen, String key, List<String> shared, Optional<AssistantAsk> ask,
             Optional<AssistantItem.Intent> intent, Optional<AssistantTarget> target, List<AssistantFiles.Added> added, Runnable authorize)
     {
         requireNonNull(ask, "ask is null");
         requireNonNull(intent, "intent is null");
         checkArgument(target.filter(pointed -> AgendaRefs.kind(pointed.ref()) == AgendaRefs.Kind.OTHER).isEmpty(), "A pointed-at thing needs an item's ref");
         checkArgument(AssistantConversation.isId(conversationId), "conversationId is not a conversation id");
-        requireNonNull(text, "text is null");
+        requireNonNull(sent, "sent is null");
         requireNonNull(key, "key is null");
         requireNonNull(authorize, "authorize is null");
+        String text = sent.text();
         // A repository's command, or words for an agent of the card it was sent from, goes where it says with no model between, and so do words
         // on a Slack card whose question an agent already has, and words the user picked This task for on a task's page.
         Optional<String> handedTo = handoff.liveTask(onScreen);
@@ -360,20 +364,21 @@ public class AssistantService
         boolean thisTask = intent.filter(AssistantItem.Intent.THIS_TASK::equals).isPresent();
         checkArgument(agent || shared.isEmpty(), "Only words for a card's agent can share its talk");
         if (thisTask || agent || AssistantActions.isTaskCommand(text)) {
-            Optional<AssistantItem> sent = store.items(conversationId).stream().filter(item -> item.key().filter(key::equals).isPresent()).findFirst();
-            if (sent.isPresent()) {
-                return sent.orElseThrow().id();
+            Optional<AssistantItem> earlier = store.items(conversationId).stream().filter(item -> item.key().filter(key::equals).isPresent()).findFirst();
+            if (earlier.isPresent()) {
+                return earlier.orElseThrow().id();
             }
             checkEnabled();
             admit(conversationId, authorize);
             List<AssistantFile> kept = files.keep(conversationId, added);
             // Outside append and slot locks: preparing the task's worktree must not block another conversation.
-            AssistantItem message = AssistantItem.user(conversationId, clock.instant(), text, visible, onScreen, key, Optional.empty(), intent, target).withFiles(kept);
+            AssistantItem message = AssistantItem.user(conversationId, clock.instant(), text, visible, onScreen, key, Optional.empty(), intent, target).withFiles(kept)
+                    .withTyped(sent.typed());
             AssistantItem receipt;
             try {
-                receipt = thisTask ? actions.sendToTaskOnScreen(conversationId, onScreen, text, key, kept)
-                        : handedTo.isPresent() ? actions.sendToHandoff(conversationId, text, handedTo.orElseThrow(), key, kept)
-                        : agent ? actions.sendToAgent(conversationId, text, onScreen, key, shared, kept) : actions.startCommand(conversationId, text, key, kept);
+                receipt = thisTask ? actions.sendToTaskOnScreen(conversationId, onScreen, sent, key, kept)
+                        : handedTo.isPresent() ? actions.sendToHandoff(conversationId, sent, handedTo.orElseThrow(), key, kept)
+                        : agent ? actions.sendToAgent(conversationId, sent, onScreen, key, shared, kept) : actions.startCommand(conversationId, text, key, kept);
             }
             catch (RuntimeException refused) {
                 files.drop(conversationId, kept);
@@ -383,15 +388,15 @@ public class AssistantService
         }
         synchronized (slot) {
             resumeQueued();
-            Optional<AssistantItem> sent = store.items(conversationId).stream().filter(item -> item.key().filter(key::equals).isPresent()).findFirst();
-            if (sent.isPresent()) {
-                return sent.orElseThrow().id();
+            Optional<AssistantItem> earlier = store.items(conversationId).stream().filter(item -> item.key().filter(key::equals).isPresent()).findFirst();
+            if (earlier.isPresent()) {
+                return earlier.orElseThrow().id();
             }
             return start(conversationId, true, () -> {
                 admit(conversationId, authorize);
                 boolean fresh = store.find(conversationId).isEmpty();
                 AssistantItem message = AssistantItem.user(conversationId, clock.instant(), text, visible, onScreen, key, ask, intent, target)
-                        .withFiles(files.keep(conversationId, added));
+                        .withFiles(files.keep(conversationId, added)).withTyped(sent.typed());
                 append(message, true);
                 if (fresh) {
                     retain();
@@ -1060,12 +1065,12 @@ public class AssistantService
         // The message began or moved its conversation, so it is stored.
         AssistantConversation stored = store.find(id).orElseThrow();
         AssistantContext context = new AssistantContext(reader, currentDay(), message.visible(), message.onScreen(), stored.served(), mapper,
-                ref -> following.request(id, ref, message.text(), this::append));
+                ref -> following.request(id, ref, message.said(), this::append));
         // What the user pointed at stays theirs to act on for the rest of the conversation, as a ref the read tool handed out does.
         message.target().ifPresent(pointed -> context.serve(pointed.ref(), new ServedRef("pointed", Optional.empty())));
         run.reading(pageStep(message), context);
         // What the user picked from the composer's lists they named themselves, so a reply may act on it.
-        reader.picked(message.text()).forEach((ref, target) -> context.serve(ref, new ServedRef("picked", Optional.of(target))));
+        reader.picked(message.said()).forEach((ref, target) -> context.serve(ref, new ServedRef("picked", Optional.of(target))));
         // A question still in the queue must not change this reply's tools.
         AssistantCalendar.Mode previous = AssistantCalendar.Mode.NONE;
         for (AssistantItem item : conversation) {
@@ -1246,7 +1251,10 @@ public class AssistantService
             prompt.append('\n').append(files.shown(message));
         }
         message.intent().ifPresent(intent -> prompt.append('\n').append(picked(intent)).append('\n'));
-        return new Prompt(prompt.append("\nThe user's message:\n").append(message.text()).toString(), consumed);
+        if (!message.said().equals(message.text())) {
+            prompt.append("\nTheir whole message, with what a button put beside their words, which asks for nothing:\n").append(message.text()).append('\n');
+        }
+        return new Prompt(prompt.append("\nThe user's message:\n").append(message.said()).toString(), consumed);
     }
 
     /** What the user picked the message to do, which the reply does rather than guess. */

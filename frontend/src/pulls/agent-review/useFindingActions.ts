@@ -112,7 +112,7 @@ export function useFindingActions({
       const sourceTaskId = review.sourceTaskId;
       if (sourceTaskId == null) return;
       const message = findingFixPrompt(review, finding, instruction);
-      await requestTaskFix(window.bridge, fixKeys.current, `${finding.id}:${finding.revision}:${message}`, sourceTaskId, review.workspaceId, message);
+      await requestTaskFix(window.bridge, fixKeys.current, `${finding.id}:${finding.revision}:${message}`, sourceTaskId, review.workspaceId, message, instruction.trim());
       recordReviewAttentionAction(review, 'prompt');
     }, true),
     onAsk: (finding, message) => ask('askAgentReview', finding, message),

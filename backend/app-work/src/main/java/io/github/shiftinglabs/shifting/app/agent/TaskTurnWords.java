@@ -37,8 +37,8 @@ import static java.util.Objects.requireNonNull;
 
 /**
  * Whether words an agent quotes are the user's own request in a development task's current turn, so the action they ask for needs no
- * card: they name the action, are part of a message the user sent in that turn, and are not something it says not to do. A turn
- * Shifting started itself, or one whose message wraps an issue's, a ticket's or a pull request's own text, never authorizes.
+ * card: they name the action, are part of what the user typed in that turn, and are not something it says not to do. A turn Shifting
+ * started itself never authorizes, nor does what a page, an item or the Assistant put beside the words.
  */
 @Component
 public class TaskTurnWords
@@ -74,10 +74,12 @@ public class TaskTurnWords
         if (words.filter(said -> UserWords.names(said, action)).isEmpty()) {
             return Optional.empty();
         }
-        if (turns.findActive(taskId).filter(active -> active.id().equals(turnId) && attended(active)).isEmpty() || wrapsItem(taskId, turnId)) {
+        if (turns.findActive(taskId).filter(active -> active.id().equals(turnId) && attended(active)).isEmpty()) {
             return Optional.empty();
         }
-        return words.filter(said -> messages(taskId, turnId).anyMatch(message -> request.test(message) && UserWords.unsaid(message, said).isEmpty()));
+        return words.filter(said -> messages(taskId, turnId)
+                .filter(message -> message.typed().isPresent() || !wrapsItem(taskId, turnId))
+                .anyMatch(message -> request.test(message.words()) && UserWords.unsaid(message.words(), said).isEmpty()));
     }
 
     /** Whether the user started this turn, not Shifting for them, and has not stopped it. */
@@ -90,17 +92,18 @@ public class TaskTurnWords
     /** Whether the text is part of a message the user sent in that turn, as a reply they dictated is. */
     public boolean typed(TaskId taskId, TurnId turnId, String text)
     {
-        return messages(taskId, turnId).anyMatch(message -> UserWords.inMessage(message, text));
+        return messages(taskId, turnId).anyMatch(message -> UserWords.inMessage(message.words(), text));
     }
 
-    private Stream<String> messages(TaskId taskId, TurnId turnId)
+    private Stream<AgentEventPayload.UserMessage> messages(TaskId taskId, TurnId turnId)
     {
         return logs.readMarked(taskId, EnumSet.of(LogMark.USER)).stream()
                 .filter(event -> event.turnId().filter(turnId::equals).isPresent() && event.source().equals(AgentEventSource.root()))
-                .flatMap(event -> event.payload() instanceof AgentEventPayload.UserMessage message ? Stream.of(message.words()) : Stream.empty());
+                .flatMap(event -> event.payload() instanceof AgentEventPayload.UserMessage message ? Stream.of(message) : Stream.empty());
     }
 
-    // The first message of a task started from an issue, a ticket or a pull request carries their titles and bodies beside any words of the user's.
+    // Before messages said what the user typed, the first one of a task started from an issue, a ticket or a pull request carried their
+    // titles and bodies beside any words of the user's, with nothing to tell them apart.
     private boolean wrapsItem(TaskId taskId, TurnId turnId)
     {
         String id = taskId.toString();

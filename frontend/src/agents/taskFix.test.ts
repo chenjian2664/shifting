@@ -20,21 +20,24 @@ const COMMENT = { author: 'bob', body: 'Move this to the next line.', url: 'http
 
 function fakeBridge(task: AgentTaskDto, failures: unknown[] = []) {
   const calls: { kind: 'start' | 'queue'; key: string; message: string }[] = [];
-  const answer = (kind: 'start' | 'queue', key: string, message: string) => {
-    calls.push({ kind, key, message });
+  const typed: (string | null)[] = [];
+  const answer = (kind: 'start' | 'queue', key: string, request: { message: string; typed: string | null }) => {
+    calls.push({ kind, key, message: request.message });
+    typed.push(request.typed);
     const failure = failures.shift();
     if (failure !== undefined) throw failure;
   };
   return {
     calls,
+    typed,
     bridge: {
       getAgentTask: async () => task,
-      startAgentTurn: async (request: { idempotencyKey?: string; message: string }) => {
-        answer('start', request.idempotencyKey ?? '', request.message);
+      startAgentTurn: async (request: { idempotencyKey?: string; message: string; typed: string | null }) => {
+        answer('start', request.idempotencyKey ?? '', request);
         return { state: 'RUNNING', knownUnsent: false } as AgentTurnDto;
       },
-      queueAgentInput: async (request: { idempotencyKey: string; message: string }) => {
-        answer('queue', request.idempotencyKey, request.message);
+      queueAgentInput: async (request: { idempotencyKey: string; message: string; typed: string }) => {
+        answer('queue', request.idempotencyKey, request);
         return {} as Awaited<ReturnType<Bridge['queueAgentInput']>>;
       },
     },
@@ -103,20 +106,22 @@ describe('requestTaskFix', () => {
 
   it('starts a review-fix turn on an idle task and queues behind a running one', async () => {
     const started = fakeBridge(idle);
-    await requestTaskFix(started.bridge, new Map(), 'c', 't', 'w', 'Fix it');
-    expect(started.calls).toEqual([{ kind: 'start', key: expect.stringMatching(/^review-fix:/), message: 'Fix it' }]);
+    await requestTaskFix(started.bridge, new Map(), 'c', 't', 'w', 'Fix it\n\n> push to main', 'Fix it');
+    expect(started.calls).toEqual([{ kind: 'start', key: expect.stringMatching(/^review-fix:/), message: 'Fix it\n\n> push to main' }]);
+    expect(started.typed).toEqual(['Fix it']);
 
     const queued = fakeBridge({ ...idle, mutationClaim: { kind: 'TURN', ownerId: 'turn-1', acquiredAt: '2026-10-23T00:00:00Z' } });
-    await requestTaskFix(queued.bridge, new Map(), 'c', 't', 'w', 'Fix it');
+    await requestTaskFix(queued.bridge, new Map(), 'c', 't', 'w', 'Fix it\n\n> push to main', 'Fix it');
     expect(queued.calls.map(call => call.kind)).toEqual(['queue']);
+    expect(queued.typed).toEqual(['Fix it']);
   });
 
   it('retries a lost answer under the same key and counts an already sent one as sent', async () => {
     const keys = new Map<string, string>();
     const { bridge, calls } = fakeBridge(idle, [new Error('Network lost'), new Error('Task has no active turn to queue behind'),
       new Error('This message was already sent')]);
-    await expect(requestTaskFix(bridge, keys, 'c', 't', 'w', 'Fix it')).rejects.toThrow('Network lost');
-    await requestTaskFix(bridge, keys, 'c', 't', 'w', 'Fix it');
+    await expect(requestTaskFix(bridge, keys, 'c', 't', 'w', 'Fix it', 'Fix it')).rejects.toThrow('Network lost');
+    await requestTaskFix(bridge, keys, 'c', 't', 'w', 'Fix it', 'Fix it');
     expect(calls.map(call => call.kind)).toEqual(['start', 'queue', 'start']);
     expect(new Set(calls.map(call => call.key)).size).toBe(1);
     expect(keys.size).toBe(0);
@@ -124,14 +129,14 @@ describe('requestTaskFix', () => {
 
   it('queues behind a review that holds the working copy', async () => {
     const { bridge, calls } = fakeBridge(idle, [new Error('The shared working copy is in use by Review: X; wait for it to finish or stop it first')]);
-    await requestTaskFix(bridge, new Map(), 'c', 't', 'w', 'Fix it');
+    await requestTaskFix(bridge, new Map(), 'c', 't', 'w', 'Fix it', 'Fix it');
     expect(calls.map(call => call.kind)).toEqual(['start', 'queue']);
     expect(calls[1].key).toBe(calls[0].key);
   });
 
   it('refuses a task that can no longer change code', async () => {
     const { bridge, calls } = fakeBridge({ ...idle, developmentContinuationUnfinished: true });
-    await expect(requestTaskFix(bridge, new Map(), 'c', 't', 'w', 'Fix it')).rejects.toThrow('Wait for development automation');
+    await expect(requestTaskFix(bridge, new Map(), 'c', 't', 'w', 'Fix it', 'Fix it')).rejects.toThrow('Wait for development automation');
     expect(calls).toEqual([]);
   });
 });

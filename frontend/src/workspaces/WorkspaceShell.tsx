@@ -286,7 +286,7 @@ function WorkspaceContent({ mcpServerId, mcpDraft, mcpAbout, onMcpLaunchTaken, w
             repository={monitoredRepository}
             sourceIssueNumber={sourceIssueNumber}
             launch={startLaunch?.source === (sourceIssueNumber ?? startWork?.itemId) ? startLaunch?.choice : undefined}
-            initialDraft={sourceIssueNumber === null ? startWork?.draft : startDraft}
+            given={sourceIssueNumber === null ? startWork?.draft : startDraft}
             replaces={sourceIssueNumber === null ? undefined : startReplaces}
             workItemId={sourceIssueNumber === null ? startWork?.itemId : undefined}
             mcpServerId={mcpServerId} mcpDraft={mcpDraft} mcpAbout={mcpAbout} onMcpLaunchTaken={onMcpLaunchTaken}

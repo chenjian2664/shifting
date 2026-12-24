@@ -229,7 +229,7 @@ final class ScriptedCherryPickAgent
 
     private AgentTurn start(StartAgentTurnCommand command)
     {
-        prompts.add(command.message());
+        prompts.add(command.message().text());
         Turn scripted = script.poll();
         if (scripted == null) {
             throw new IllegalStateException("no scripted turn remains");

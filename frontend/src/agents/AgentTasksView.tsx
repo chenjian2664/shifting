@@ -19,11 +19,11 @@ import { TaskShortcuts } from './TaskShortcuts';
 import { usePickedDraft } from './usePickedDraft';
 import { prepareNewTaskInput, usePreparedNewTaskInput, type NewTaskInput } from './preparedInput';
 import PageChips from './PageChips';
-import { joinPages, savedPath, splitPages, type PageBlock } from './pageBlocks';
+import { addToDraft, givenBlock, joinPages, savedPath, splitPages, startWords, type PageBlock } from './pageBlocks';
 import { useTaskSuggestions } from './useTaskSuggestions';
 import { editReferenceDraft, referenceDraft, removeReferenceDraft, type ComposerReference } from './composerReference';
 import { notifyJiraChanged, type JiraIssue } from '../jira/contracts';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, Link2, Plus, Trash2 } from 'lucide-react';
 import { DeleteTasksDialog } from './DeleteTasksDialog';
 import { INTERACTIVE_LANE_ID, isDeepSeekKeyLane, laneDefaults, laneLabel, providerAvailable } from '../settings/model';
@@ -110,8 +110,8 @@ interface AgentTasksViewProps {
   /** What the first message is about, from Google Workspace's "Ask about this", shown as a chip above the words. */
   mcpAbout?: About;
   onMcpLaunchTaken?: () => void;
-  /** An instruction prepared for the source issue, which the person reviews before sending. */
-  initialDraft?: string;
+  /** What a button wrote for the source's first message, in place of the usual words. */
+  given?: string;
   /** The source issue's ended task this composer starts another attempt after; the issue's task opens otherwise. */
   replaces?: string;
   /** The work item a task without a source is for; the task the composer creates becomes its attempt. */
@@ -156,7 +156,7 @@ export function creationBlocker(
  * Everything creating a task needs: the list, the catalog, the chosen model, the draft, why
  * creation is blocked, and the create call itself — shared by the Tasks page and the Home hero.
  */
-export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, bridge, onOpenTask, sourceIssueNumber = null, sourceJira = null, onOpenCreatedTask, initialDraft, replaces,
+export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, bridge, onOpenTask, sourceIssueNumber = null, sourceJira = null, onOpenCreatedTask, given: prepared, replaces,
   workItemId, autoStart = false, onAutoStart, taskAttention, active = true }: {
   workspaceId: string;
   repository?: string;
@@ -168,8 +168,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   onOpenTask: (taskId: string) => void;
   sourceIssueNumber?: number | null;
   onOpenCreatedTask?: (task: AgentTaskDto) => void;
-  /** A prepared instruction; the issue's default text does not replace it. */
-  initialDraft?: string;
+  /** What a button wrote for the source's first message, in place of the usual words. Others may have written what is in it. */
+  given?: string;
   /** The source's ended task a new attempt replaces, which the composer does not open. */
   replaces?: string;
   /** The work item a task without a source is for. */
@@ -209,7 +209,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   const [laneId, setLaneId] = useState(initialLaunch?.laneId ?? INTERACTIVE_LANE_ID);
   const [mcpServerIds, setMcpServerIds] = useState<string[]>([]);
   const [selection, setSelection] = useState<TaskModelSelection | null>(null);
-  const [draft, setDraft] = useState(initialDraft ?? (sourceJira === null ? '' : `Implement ${sourceJira.key}: ${sourceJira.title}`));
+  const [draft, setDraft] = useState('');
   const [reference, setReference] = useState<ComposerReference | null>(null);
   const [about, setAbout] = useState<About | null>(null);
   const changeDraft = useCallback((value: string) => {
@@ -226,7 +226,10 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   const [sourceLoading, setSourceLoading] = useState(sourceIssueNumber !== null);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const sourceRequest = useRef(0);
-  const sourceTitle = useRef<string | null>(null);
+  // An item's title is not the user's words, so it never goes into their box: it is a chip beside them, which they can leave out.
+  const [givenLeftOut, leaveOutGiven] = useReducer(() => true, false);
+  const given = givenLeftOut ? null
+    : prepared ?? (sourceJira !== null ? `Implement ${sourceJira.key}: ${sourceJira.title}` : issue !== null ? `Implement ${issue.title}` : null);
   const itemLaunch = initialLaunch && 'itemSettings' in initialLaunch ? initialLaunch : undefined;
   const direct = initialLaunch === undefined && sourceIssueNumber === null && sourceJira === null && workItemId === undefined && !autoStart;
   const previous = useMemo(() => direct ? lastTaskStart(workspaceId) : undefined, [direct, workspaceId]);
@@ -380,9 +383,6 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
         window.location.hash = workspaceAgentTaskRoute(updated.developmentTask.workspaceId, updated.developmentTask.taskId);
         return;
       }
-      const previousTitle = sourceTitle.current;
-      setDraft(current => current === '' || current === `Implement ${previousTitle}` ? `Implement ${updated.title}` : current);
-      sourceTitle.current = updated.title;
       setIssue(updated);
     }
     catch (failure) {
@@ -452,7 +452,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     setImages(imagesRef.current);
     const files = splitPages(input.text).pages.flatMap(page => savedPath(page) ?? []);
     files.forEach((path, index) => { if (input.pageIds[index] !== undefined) pageDrafts.current.set(path, input.pageIds[index]); });
-    setDraft(current => [current, input.text].filter(Boolean).join('\n\n'));
+    setDraft(current => addToDraft(current, input.text));
     setError(null);
   }, [bridge, imagesAccepted]);
   usePreparedNewTaskInput(sourceIssueNumber === null && sourceJira === null && workItemId === undefined ? workspaceId : null, addInput);
@@ -509,8 +509,10 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
   }, [bridge, leaveStart]);
 
   const create = useCallback(async () => {
-    if (busyRef.current || selection === null || automation === null || blocker !== null || draft.trim() === '') return;
-    const message = withAbout(about, draft.trim());
+    const said = draft.trim();
+    if (busyRef.current || selection === null || automation === null || blocker !== null || (said === '' && given === null)) return;
+    const { words, pages } = splitPages(said);
+    const message = given === null ? withAbout(about, said) : joinPages(startWords(given, words), pages);
     const scope = creationScope.current;
     const isCurrent = () => mountedRef.current && creationScope.current === scope;
     const typedMeanwhile = typed.current;
@@ -534,8 +536,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     }, workItemId, itemLaunch?.itemSettings, itemLaunch?.browserNotes);
     const flight = { taskId: request.taskId, idempotencyKey: request.idempotencyKey, stopped: false };
     sending.current = flight;
-    const pageIds = splitPages(message).pages.flatMap(page => pageDrafts.current.get(savedPath(page) ?? '') ?? []);
-    const sent = pageIds.length === 0 ? request : { ...request, draftPageIds: pageIds };
+    const pageIds = pages.flatMap(page => pageDrafts.current.get(savedPath(page) ?? '') ?? []);
+    const sent = { ...request, typed: words, ...(pageIds.length === 0 ? {} : { draftPageIds: pageIds }) };
     // The create call blocks until the first turn is running; the backend names the step it is in meanwhile.
     let watching = true;
     const watch = setInterval(() => {
@@ -625,7 +627,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
         setOperation(null);
       }
     }
-  }, [about, blocker, bridge, changeEarly, clearImages, clearPageDrafts, draft, images, issue, leaveStart, sourceJira, laneId, onOpenCreatedTask, onOpenTask, replaces, savedAutomation, selection, submissions,
+  }, [about, blocker, bridge, changeEarly, clearImages, clearPageDrafts, draft, given, images, issue, leaveStart, sourceJira, laneId, onOpenCreatedTask, onOpenTask, replaces, savedAutomation, selection, submissions,
     automation, setTasks, workItemId, workspaceId, mcpServerIds, itemLaunch, direct]);
 
   // A decided start reaches the composer that opens for it, or one already open on the same work; saying it was taken keeps a composer
@@ -659,6 +661,8 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
       providers: catalog?.providers ?? [],
       models,
       selection,
+      given,
+      onLeaveOutGiven: leaveOutGiven,
       draft,
       reference,
       onReferenceChange: setReference,
@@ -767,7 +771,7 @@ export default function AgentTasksView({
   onOpenSettings,
   launch,
   mcpServerId, mcpDraft, mcpAbout, onMcpLaunchTaken,
-  initialDraft,
+  given,
   replaces,
   workItemId,
   autoStart,
@@ -776,7 +780,7 @@ export default function AgentTasksView({
 }: AgentTasksViewProps): React.JSX.Element {
   // Resolved when used, not when rendered: a static render has no window to reach.
   const live = useCallback((): AgentBridgePort => explicitBridge ?? window.bridge, [explicitBridge]);
-  const creation = useAgentTaskCreation({ workspaceId, repository, initialLaunch: launch, bridge: live, onOpenTask, sourceIssueNumber, onOpenCreatedTask, initialDraft, replaces,
+  const creation = useAgentTaskCreation({ workspaceId, repository, initialLaunch: launch, bridge: live, onOpenTask, sourceIssueNumber, onOpenCreatedTask, given, replaces,
     workItemId, autoStart, onAutoStart, taskAttention, active });
   const { onSelectMcpServers, onDraftChange, onAboutChange } = creation.composer;
   useEffect(() => {
@@ -873,6 +877,9 @@ export type TaskComposerProps = {
   workspaceId?: string;
   /** "owner/repo" the task starts in; given where the words can move to another repository's composer instead. */
   repository?: string;
+  /** What a Start button already says for the first message, as a chip; it alone is enough to send. */
+  given?: string | null;
+  onLeaveOutGiven?: () => void;
   /** The first message; sending it creates the task and names it until the agent answers. */
   draft: string;
   reference?: ComposerReference | null;
@@ -911,7 +918,7 @@ export function artifactsQuestion(draft: string): string | null {
 
 /** The card that creates a task: the first message above its provider, automation and model controls. */
 export function TaskComposer({
-  draft, blocker, laneId, providers, models, selection, onDraftChange, onSelectProvider, onSelectModel, onCreate, onOpenSettings, workspaceId, repository,
+  given = null, onLeaveOutGiven, draft, blocker, laneId, providers, models, selection, onDraftChange, onSelectProvider, onSelectModel, onCreate, onOpenSettings, workspaceId, repository,
   mcpServerIds = [], onSelectMcpServers, images = [], busy = false, attaching = false, onAttach, onPasteImages, onRemoveImage, automation, sourceAttachment, onAskArtifacts,
   backport = false, shortcuts = false, reference = null, onReferenceChange, about = null, onAboutChange,
 }: TaskComposerProps & { backport?: boolean; /** Offers the task commands as buttons. */ shortcuts?: boolean }): React.JSX.Element {
@@ -994,17 +1001,18 @@ export function TaskComposer({
         </div>
       )}
       {sourceAttachment}
-      <Composer {...suggestions.inputProps} variant="fat" className="is-new-task" inputRef={inputRef} aria-label="Describe a task" placeholder="Describe a task…"
+      <Composer {...suggestions.inputProps} variant="fat" className="is-new-task" inputRef={inputRef} aria-label="Describe a task" placeholder={given === null ? 'Describe a task…' : 'Add instructions…'}
         value={visibleDraft} disabled={disabled} busy={busy || asking} onSubmit={submit}
         inlineHighlights={[...(selected === null || reference === null ? [] : [{
           start: selected.start, end: selected.end, className: 'agt-compose__reference',
           link: { href: reference.item.url, title: reference.item.title, onOpen: () => { void window.bridge.openInAppBrowser(reference.item.url); } },
         }]), ...picks.highlights]}
-        submitEnabled={question !== null ? question !== '' && !busy && !asking : !busy && blocker === null && selection !== null && draft.trim() !== ''}
+        submitEnabled={question !== null ? question !== '' && !busy && !asking : !busy && blocker === null && selection !== null && (draft.trim() !== '' || given !== null)}
         submitLabel={question !== null ? 'Ask in Artifacts' : 'Send — creates the task'}
         submitTitle={question !== null ? 'Starts an Artifacts conversation with this question' : 'Sends the first message, which creates the task'}
         header={<>
           <AboutChip about={about} onRemove={() => onAboutChange?.(null)} />
+          {given !== null && <PageChips pages={[givenBlock(given)]} disabled={busy} onRemove={onLeaveOutGiven} />}
           <PageChips pages={pages} thumbnail={name => images.find(image => image.name === name)?.url} disabled={busy} onRemove={removePage} />
           <ComposerAttachments items={images.filter(image => !pictureNames.has(image.name)).map(image => ({ ...image, preview: <ImageAttachment url={image.url} name={image.name} compact /> }))}
             disabled={busy} onRemove={onRemoveImage} />
@@ -1031,7 +1039,7 @@ export function TaskComposer({
           else if (!picks.keyDown(event)) suggestions.inputProps.onKeyDown?.(event);
         }}
         under={<>
-          {repository !== undefined && <RepositoryPicker selected={repository} disabled={busy || images.length > 0 || pages.length > 0} onSelect={choice => {
+          {repository !== undefined && <RepositoryPicker selected={repository} disabled={busy || images.length > 0 || pages.some(page => !('text' in page))} onSelect={choice => {
             if (choice === null || choice.name === repository) return;
             if (draft.trim() !== '') prepareNewTaskInput(choice.id, { text: draft, images: [], pageIds: [] });
             onReferenceChange?.(null);

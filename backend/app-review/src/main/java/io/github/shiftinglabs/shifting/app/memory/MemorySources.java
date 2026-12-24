@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.review.MavenCommands;
 import io.github.shiftinglabs.shifting.app.review.ReviewToolAssignment;
 import io.github.shiftinglabs.shifting.app.utils.ContextText;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.memory.MemorySource;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
@@ -133,11 +134,12 @@ public class MemorySources
                 && command.exitCode().equals(Optional.of(0)) && !command.background() && MavenCommands.typedCommand(command.argv()).equals(typed);
     }
 
-    /** The user's messages in the turn, oldest first. */
+    /** The messages of the turn that hold words of the user's, oldest first. */
     private List<AgentEventEnvelope> userMessages(AgentTask task, TurnId turnId)
     {
         return logs.readMarked(task.id(), EnumSet.of(LogMark.USER)).stream()
                 .filter(envelope -> envelope.turnId().filter(turnId::equals).isPresent() && envelope.source().equals(AgentEventSource.root()))
+                .filter(envelope -> !text(envelope).isBlank())
                 .collect(toImmutableList());
     }
 
@@ -150,7 +152,7 @@ public class MemorySources
 
     private static String text(AgentEventEnvelope envelope)
     {
-        return ((AgentEventPayload.UserMessage) envelope.payload()).words();
+        return UserWords.withoutTitles(((AgentEventPayload.UserMessage) envelope.payload()).words());
     }
 
     /** The quote, or the start of the message the user wrote, within a source's quote limit. */

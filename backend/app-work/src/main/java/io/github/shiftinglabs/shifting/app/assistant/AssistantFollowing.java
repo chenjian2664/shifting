@@ -797,7 +797,7 @@ class AssistantFollowing
         }
         for (AgentEventEnvelope event : history.events().reversed()) {
             String line = switch (event.payload()) {
-                case AgentEventPayload.UserMessage message -> "User: " + clip(message.words(), 2500);
+                case AgentEventPayload.UserMessage message -> said(message);
                 case AgentEventPayload.AssistantMessage message -> "Agent: " + clip(message.text(), 4000);
                 case AgentEventPayload.DevelopmentResult result -> "Readiness report: " + result;
                 case AgentEventPayload.CommandActivity command -> "Command: " + clip(String.join(" ", command.argv()), 500) + " · " + command.state()
@@ -815,6 +815,16 @@ class AssistantFollowing
         }
         OptionalLong newest = history.events().isEmpty() ? OptionalLong.empty() : OptionalLong.of(history.events().getLast().sequence());
         return new Evidence(text.isEmpty() ? "No retained evidence was available." : text.toString(), newest);
+    }
+
+    /** The user's words in a message, and the whole of it when something else stands beside them, such as a card's sentence or an item's title. */
+    private static String said(AgentEventPayload.UserMessage message)
+    {
+        String words = message.words().isBlank() ? "" : "User: " + clip(message.words(), 2500);
+        if (message.words().equals(message.shown())) {
+            return words;
+        }
+        return words + (words.isEmpty() ? "" : "\n") + "The whole message, whose other text is not the user's: " + clip(message.shown(), 2500);
     }
 
     /** A read's retained evidence, and the newest event of the task's log page it drew on; a review's read draws on the review instead. */

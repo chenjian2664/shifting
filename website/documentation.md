@@ -1558,7 +1558,8 @@ meanwhile: it is answered after this one. Each
 page keeps its own conversation: Ask stays open as you
 move to another page and shows that page's conversation instead. Under an
 answer, **Open owner/repo#123** opens a pull request it names, **Start a task
-with this** drafts a task, and **Copy** copies it. Because a page's words could
+with this** drafts a task with your question, the answer and the page's address
+beside it as chips, and **Copy** copies it. Because a page's words could
 ask for things, the Assistant only reads and answers in a conversation about
 pages; acting is your click. With words in the box, **Start a task** under it
 starts one from your question and the page's address instead of asking. The
@@ -2011,7 +2012,10 @@ is needed.
 
 Ask the agent to push the task's branch or close its PR, and Shifting does it
 with your account, so you never run a command yourself. When your message in
-that turn says push or close, it runs at once. When the task's automation
+that turn says push or close, it runs at once. Only the words you typed count,
+or an answer you picked: a page you attached, a comment you quoted, an item's
+title, a Slack message or the Assistant's notes in the same message ask for
+nothing. When the task's automation
 includes **Auto-Draft PR**, a push never asks: Shifting pushes after the turn,
 the same way it publishes any draft PR. Otherwise a **Push task branch**
 or **Close task pull request** card asks first. A push sends only committed work
@@ -2347,8 +2351,9 @@ repository. They search every stored open issue, not only the ones on screen.
    items use your last local completion choice. Canceling or undoing a start
    leaves these preferences unchanged.
    **Start task** sends the prepared instructions immediately.
-   **Edit instructions…** opens the composer with your settings so you can
-   change the request or add attachments before sending.
+   **Add instructions…** opens the composer with your settings so you can
+   add your own words or attachments before sending. What Start says for the
+   item waits beside your words as a chip: open it to read it, or leave it out.
    A ticket's agent also reads up to ten related tickets from its parent,
    Jira links and description as they were when the task started.
    The **Tasks** list and **Open tasks** cards show the local work item,

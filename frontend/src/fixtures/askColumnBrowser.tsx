@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
+import { splitPages } from '../agents/pageBlocks';
 import InAppBrowser from '../InAppBrowser';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../githubReference';
 import { AskTicket, askTicket } from '../jira/askTicket';
@@ -185,8 +186,11 @@ async function asksAboutPages() {
     await until(() => document.querySelector('.ask-read')?.textContent === 'Read 2 pages · Checked owner/repo#123', 'The answer says what it read');
     assert(button('Open owner/repo#123') !== null, 'An answer naming a pull request opens it');
     button('Start a task with this').click();
-    const draft = browser.actions.find(action => action.startsWith('task '));
-    assert(draft === `task Can we tag today?\n\nYes, after [#123](pr:owner/repo#123) merges.\n\nPage: ${DOCS.url}`, `The task starts with the question, answer and page: ${draft}`);
+    const draft = browser.actions.find(action => action.startsWith('task ')) ?? '';
+    const { words, pages } = splitPages(draft.slice('task '.length));
+    assert(words === 'Can we tag today?', `Only the question is the user's own words: ${words}`);
+    assert(pages.map(page => page.kind === 'note' ? page.text : page.kind).join('|') === `Yes, after [#123](pr:owner/repo#123) merges.|${DOCS.url}`,
+      `The answer and the page go beside them: ${draft}`);
   }
   finally { browser.dispose(); }
 }

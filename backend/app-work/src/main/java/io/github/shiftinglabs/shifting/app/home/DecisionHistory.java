@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalDecision;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
@@ -166,7 +167,8 @@ public class DecisionHistory
             for (TaskRequests.Request message : requests.read(id)) {
                 String turn = message.turnId();
                 String key = "request:" + turn + ":" + counts.merge(turn, 1, Integer::sum);
-                entries.add(new Entry(key, message.at(), "You asked the dev agent", message.words(), Optional.of(id.toString())));
+                entries.add(new Entry(key, message.at(), message.typed() ? "You asked the dev agent" : "Shifting asked the dev agent", asked(message.message()),
+                        Optional.of(id.toString())));
                 message.answer().ifPresent(answer -> answers.put(turn, answer));
             }
         }
@@ -176,6 +178,14 @@ public class DecisionHistory
         for (AgentTurn turn : turns.list(id)) {
             turn.endedAt().ifPresent(at -> addTurn(turn, at, Optional.ofNullable(answers.get(turn.id().toString())), entries));
         }
+    }
+
+    /** The user's words, then what stood beside them as a quote. */
+    private static String asked(SentWords message)
+    {
+        String words = message.words().strip();
+        String beside = message.beside();
+        return words.isEmpty() || beside.isEmpty() ? words + beside : words + "\n\n" + beside.lines().map(line -> "> " + line).collect(joining("\n"));
     }
 
     // A task can ask and get a reply while Home is closed. Recover each question and its options from the original turn.

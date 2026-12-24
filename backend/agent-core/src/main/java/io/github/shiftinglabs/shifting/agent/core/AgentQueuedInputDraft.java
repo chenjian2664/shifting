@@ -14,18 +14,25 @@
 package io.github.shiftinglabs.shifting.agent.core;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 
 import java.util.List;
+import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
-/** A removed queue message returned intact for editing in the composer. */
-public record AgentQueuedInputDraft(String message, AgentTurnSettings settings, List<StoredAgentAttachment> attachments)
+/**
+ * A removed queue message returned intact for editing in the composer.
+ *
+ * @param typed which part of the message the user typed; empty only for an input queued before messages said so
+ */
+public record AgentQueuedInputDraft(String message, Optional<TypedPart> typed, AgentTurnSettings settings, List<StoredAgentAttachment> attachments)
 {
     public AgentQueuedInputDraft
     {
         checkText(message, "message");
+        requireNonNull(typed, "typed is null");
         requireNonNull(settings, "settings is null");
         attachments = ImmutableList.copyOf(attachments);
     }

@@ -109,6 +109,7 @@ import java.util.stream.Stream;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.agent.spi.AgentProviderStatus.Readiness.TEMPORARILY_UNAVAILABLE;
 import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.CompletionAction.ACCEPT;
 import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.CompletionAction.COLLECT_EVIDENCE;
@@ -1192,7 +1193,7 @@ public class AgentReviewService
                 accepted = existing.orElseThrow();
             }
             else {
-                accepted = startAssignment(run, new StartAgentTurnCommand(task.id(), ReviewPrompts.stepRequest(run), ImmutableList.of(), key));
+                accepted = startAssignment(run, new StartAgentTurnCommand(task.id(), untyped(ReviewPrompts.stepRequest(run)), ImmutableList.of(), key));
             }
         }
         catch (RuntimeException failure) {

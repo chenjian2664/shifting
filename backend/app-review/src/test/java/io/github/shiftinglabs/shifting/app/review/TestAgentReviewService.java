@@ -38,7 +38,6 @@ import io.github.shiftinglabs.shifting.agent.core.QueueAgentInputCommand;
 import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
-import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskBranches;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
@@ -156,6 +155,8 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.discoveryCandidate;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.perspectives;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
@@ -298,7 +299,7 @@ class TestAgentReviewService
         String reviewId = fixture.service.start(WORKSPACE, REPO, NUMBER, ImmutableList.of(FIRST_COMMIT, SECOND_COMMIT), Optional.empty(),
                 Optional.of("Check the retry path")).review().id();
 
-        verify(fixture.turns).start(argThat(command -> command.message().endsWith(" The user's own focus for this review: Check the retry path")));
+        verify(fixture.turns).start(argThat(command -> command.message().text().endsWith(" The user's own focus for this review: Check the retry path")));
         ReviewRun chosen = fixture.store.listRuns(reviewId).getLast();
         completeCleanReview(fixture, beginValidation(fixture, chosen));
         fixture.service.reconcile(reviewId);
@@ -306,7 +307,7 @@ class TestAgentReviewService
 
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns, atLeast(2)).start(started.capture());
-        assertThat(started.getAllValues().getLast().message()).endsWith(" The user's own focus for this review: Only what changed since")
+        assertThat(started.getAllValues().getLast().message().text()).endsWith(" The user's own focus for this review: Only what changed since")
                 .doesNotContain("Check the retry path");
     }
 
@@ -532,7 +533,7 @@ class TestAgentReviewService
         verify(fixture.models).agentModel(AgentModelType.REVIEW, Optional.of(WORKSPACE));
         verify(fixture.tasks).createShared(argThat(command -> command.startCommit().equals(HEAD) && !command.taskId().equals(source.id())), eq(source.id()));
         assertThat(fixture.service.task(result.review().id()).worktree()).isEqualTo(source.worktree());
-        verify(fixture.turns).start(argThat(command -> command.taskId().equals(TASK_ID) && command.message().contains("includes uncommitted and new files")));
+        verify(fixture.turns).start(argThat(command -> command.taskId().equals(TASK_ID) && command.message().text().contains("includes uncommitted and new files")));
         verify(fixture.refresh, never()).refreshAllDetail(any(PullRequestRead.class));
         verify(fixture.turns, atLeastOnce()).synchronizeWorktree(eq(source.id()), anyLong(), any());
     }
@@ -554,7 +555,7 @@ class TestAgentReviewService
 
         localSource(fixture, source, HEAD);
         fixture.service.reconcile(waiting.review().id());
-        verify(fixture.turns).start(argThat(command -> command.taskId().equals(TASK_ID) && command.message().contains("includes uncommitted and new files")));
+        verify(fixture.turns).start(argThat(command -> command.taskId().equals(TASK_ID) && command.message().text().contains("includes uncommitted and new files")));
         assertThat(fixture.service.get(waiting.review().id()).runs()).singleElement().extracting(ReviewRun::headSha).isEqualTo(HEAD);
     }
 
@@ -846,7 +847,7 @@ class TestAgentReviewService
         // The review request is written by Shifting, so the transcript must not attribute it to the user.
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns, times(1)).start(started.capture());
-        assertThat(started.getValue().message())
+        assertThat(started.getValue().message().text())
                 .contains("Review pull request owner/repo#7")
                 .contains("a1b2c3d")
                 .contains("review_get_context", "assignment and scope", "assignment.guidance")
@@ -1054,7 +1055,7 @@ class TestAgentReviewService
         assertThat(created.getValue().startCommit()).isEqualTo(HEAD);
         ArgumentCaptor<StartAgentTurnCommand> turn = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns).start(turn.capture());
-        assertThat(turn.getValue().message()).startsWith("Review a past change in " + REPO + " at frozen head").contains("Replay cutoff", "origin", "and do not fetch.")
+        assertThat(turn.getValue().message().text()).startsWith("Review a past change in " + REPO + " at frozen head").contains("Replay cutoff", "origin", "and do not fetch.")
                 .doesNotContain("Pull request title: Fix the parser", REPO + "#" + NUMBER);
         assertThat(fixture.service.list(WORKSPACE)).isEmpty();
         assertThat(fixture.service.find(WORKSPACE, REPO, NUMBER)).isEmpty();
@@ -1255,7 +1256,8 @@ class TestAgentReviewService
                 });
                 assertThat(reconciling.await(5, TimeUnit.SECONDS)).isTrue();
                 assertThatThrownBy(() -> reconciled.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-                var localComment = executor.submit(() -> fixture.findings.sendMessage(reviewId, 0, "Explain this line", "local-comment", ReviewFindingService.Delivery.TURN));
+                var localComment = executor.submit(() -> fixture.findings.sendMessage(reviewId, 0, typed("Explain this line"), "local-comment",
+                        ReviewFindingService.Delivery.TURN));
                 assertThatThrownBy(() -> localComment.get(100, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
                 continueStartup.countDown();
                 assertThat(started.get(5, TimeUnit.SECONDS).runs().getLast().state()).isEqualTo(ReviewRun.State.RUNNING);
@@ -1295,7 +1297,7 @@ class TestAgentReviewService
 
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns, times(2)).start(started.capture());
-        assertThat(started.getValue().message()).contains("Question about summary").contains("Why is the parser reset here?");
+        assertThat(started.getValue().message().text()).contains("Question about summary").contains("Why is the parser reset here?");
         assertThat(started.getValue().idempotencyKey()).isEqualTo("review-ask:" + message.id());
         verify(fixture.turns, never()).enqueue(any(QueueAgentInputCommand.class));
     }
@@ -1316,7 +1318,7 @@ class TestAgentReviewService
 
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns, times(2)).start(started.capture());
-        assertThat(started.getValue().message())
+        assertThat(started.getValue().message().text())
                 .contains("User: Is the extra node cheap?\nYou: Cheap per branch, not for 40 branches.\n\nNew question:\nWould you block on it?")
                 .doesNotContain("About another comment");
     }
@@ -1352,7 +1354,7 @@ class TestAgentReviewService
         assertThat(message.runId()).isEqualTo("newer-run");
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns, times(2)).start(started.capture());
-        assertThat(started.getValue().message()).contains("review_reply targeting summary").doesNotContain("Selected card");
+        assertThat(started.getValue().message().text()).contains("review_reply targeting summary").doesNotContain("Selected card");
     }
 
     @ParameterizedTest
@@ -1699,11 +1701,11 @@ class TestAgentReviewService
         verify(fixture.turns, times(2)).start(started.capture());
         assertThat(started.getValue().taskId()).isEqualTo(developerId);
         assertThat(started.getValue().idempotencyKey()).isEqualTo("finding-ask:" + asked.id());
-        assertThat(started.getValue().message()).startsWith("Private review finding finding-1.\n")
+        assertThat(started.getValue().message().text()).startsWith("Private review finding finding-1.\n")
                 .contains("reply_local_review_comment", "leave the finding's state as it is",
                         "Do not edit, commit, push or post anything unless the user's own words below ask for it")
                 .endsWith("\n\nUser comment:\nIs it real?");
-        assertThat(SentWords.of(started.getValue().message())).isEqualTo("Is it real?");
+        assertThat(started.getValue().message().words()).isEqualTo("Is it real?");
 
         // Asked again under its key it is the same question, and no question for the reviewer.
         assertThat(fixture.findings.askDeveloper(reviewId, stored.id(), stored.revision(), "Is it real?", "question-1", developer)).isEqualTo(asked);
@@ -2003,7 +2005,7 @@ class TestAgentReviewService
         verify(fixture.turns, times(2)).start(started.capture());
         assertThat(started.getValue().taskId()).isEqualTo(TASK_ID);
         assertThat(started.getValue().idempotencyKey()).isEqualTo("review-step:" + run.id() + ":2");
-        assertThat(started.getValue().message()).isEqualTo(ReviewPrompts.stepRequest(validating));
+        assertThat(started.getValue().message()).isEqualTo(untyped(ReviewPrompts.stepRequest(validating)));
         verify(fixture.tasks, times(1)).create(any(CreateAgentTaskCommand.class));
     }
 
@@ -2021,7 +2023,7 @@ class TestAgentReviewService
         assertThat(repairing.currentStep().map(ReviewStep::kind)).isNotEqualTo(Optional.of(ReviewStep.Kind.VALIDATE));
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns, times(2)).start(started.capture());
-        assertThat(started.getValue().message()).isEqualTo(ReviewPrompts.stepRequest(repairing));
+        assertThat(started.getValue().message()).isEqualTo(untyped(ReviewPrompts.stepRequest(repairing)));
 
         fixture.store.updateRun(sealInvestigation(repairing.withInvestigation(investigation(), NOW)));
         when(fixture.turns.get(TURN_TWO)).thenReturn(settledTurn(TURN_TWO, TurnState.COMPLETED, Optional.empty()));
@@ -2728,7 +2730,7 @@ class TestAgentReviewService
 
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(fixture.turns, times(3)).start(started.capture());
-        assertThat(started.getValue().message()).isEqualTo(ReviewPrompts.stepRequest(repairing));
+        assertThat(started.getValue().message()).isEqualTo(untyped(ReviewPrompts.stepRequest(repairing)));
         assertThat(started.getValue().idempotencyKey()).isEqualTo("review-step:" + run.id() + ":2:repair");
     }
 
@@ -2739,7 +2741,7 @@ class TestAgentReviewService
         String reviewId = fixture.service.start(WORKSPACE, REPO, NUMBER, ImmutableList.of(), Optional.empty()).review().id();
         ReviewRun run = fixture.store.listRuns(reviewId).getLast();
         ReviewRun validating = beginValidation(fixture, run);
-        AgentTurn repair = fixture.turns.start(new StartAgentTurnCommand(TASK_ID, "Repair coverage", ImmutableList.of(), "review-step:" + run.id() + ":2:repair"));
+        AgentTurn repair = fixture.turns.start(new StartAgentTurnCommand(TASK_ID, typed("Repair coverage"), ImmutableList.of(), "review-step:" + run.id() + ":2:repair"));
         fixture.store.updateRun(validating.replaceCurrentStep(validating.currentStep().orElseThrow().forRepair(), NOW)
                 .withCompletionRepairUsed(NOW).withTurn(repair.id().toString(), NOW));
         when(fixture.turns.get(repair.id())).thenReturn(settledTurn(repair.id(), TurnState.COMPLETED, Optional.empty()));
@@ -4339,7 +4341,7 @@ class TestAgentReviewService
 
     private static QueuedAgentInput queuedInput()
     {
-        return QueuedAgentInput.queued(QUEUED_INPUT, TASK_ID, 1, "review-ask", new BlobRef("queued.txt", "text/plain", 4), "Queued question", SETTINGS, NOW);
+        return QueuedAgentInput.queued(QUEUED_INPUT, TASK_ID, 1, "review-ask", new BlobRef("queued.txt", "text/plain", 4), typed("Queued question"), SETTINGS, NOW);
     }
 
     private static ReviewInvestigation investigation()

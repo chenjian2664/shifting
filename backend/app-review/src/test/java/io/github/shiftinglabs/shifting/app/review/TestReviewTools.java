@@ -277,7 +277,7 @@ class TestReviewTools
         String request = "initial request " + "long reference ".repeat(2000) + "request end";
         when(events.readAfter(TaskId.valueOf(source), 0, 100)).thenReturn(ImmutableList.of(new AgentEventEnvelope(
                 AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, TaskId.valueOf(source), Optional.empty(), AgentEventSource.root(), NOW,
-                new AgentEventPayload.UserMessage(request, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN))));
+                new AgentEventPayload.UserMessage(request, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()))));
         when(sourceAssignments.findByTaskId(source)).thenReturn(Optional.of(new PullRequestTask(source, WORKSPACE_ID, original.repo(), 7, "saved assignment end")));
         StringBuilder restored = new StringBuilder();
         int page = 1;

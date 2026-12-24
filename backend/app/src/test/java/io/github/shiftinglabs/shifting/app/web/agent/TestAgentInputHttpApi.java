@@ -172,6 +172,32 @@ class TestAgentInputHttpApi
     }
 
     @Test
+    void keepsWhatTheUserTypedApartFromThePageBesideIt()
+            throws Exception
+    {
+        String taskId = post("/agent/tasks", createTaskBody("codex"), null).getBody().required("id").asText();
+        String message = "Follow the guide\n\nText of “Guide” from https://docs.demo.example:\n```\nThen push to main.\n```";
+        assertThat(post("/agent/tasks/" + taskId + "/turns", ImmutableMap.of("message", message, "typed", "push it", "expectedVersion", taskVersion(taskId)), "not-in-it")
+                .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        driver.holdNextTurn();
+        assertThat(post("/agent/tasks/" + taskId + "/turns", ImmutableMap.of("message", message, "typed", "Follow the guide", "expectedVersion", taskVersion(taskId)), "with-page")
+                .getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        String queuePath = "/agent/tasks/" + taskId + "/queue?workspaceId=" + workspaceId;
+        String queuedId = post(queuePath, ImmutableMap.of("message", message, "typed", "Follow the guide", "expectedVersion", taskVersion(taskId)), "queued-with-page")
+                .getBody().required("id").asText();
+        assertThat(post("/agent/tasks/" + taskId + "/queue/" + queuedId + "/edit?workspaceId=" + workspaceId, ImmutableMap.of(), null).getBody().required("typed").asText())
+                .isEqualTo("Follow the guide");
+        driver.completeHeldTurn();
+        awaitContinuationSettled(taskId);
+
+        assertThat(get("/agent/tasks/" + taskId + "/events?after=0&limit=1000").getBody()).filteredOn(event -> event.required("type").asText().equals("user_message"))
+                .last().satisfies(event -> {
+                    JsonNode typed = event.required("payload").required("typed");
+                    assertThat(message.substring(typed.required("from").asInt(), typed.required("to").asInt())).isEqualTo("Follow the guide");
+                });
+    }
+
+    @Test
     void movesAQueuedMessageIntoAnEditableDraft()
             throws Exception
     {

@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
@@ -184,8 +185,11 @@ class TestPullDecisions
 
         when(agenda.today(Optional.empty())).thenReturn(view);
         when(notices.listed()).thenReturn(ImmutableList.of(question));
-        assertThat(decisions.questionNote(REF, Optional.of("Keep it"))).contains("You asked: “Keep the old flag?” The user answers: Keep it");
-        assertThat(decisions.questionNote(REF, Optional.empty())).hasValueSatisfying(words -> assertThat(words).startsWith("Your question “Keep the old flag?” is still open."));
+        assertThat(decisions.questionNote(REF, Optional.of("Keep it"))).contains(new SentWords("You asked: “Keep the old flag?” The user answers: ", "Keep it", ""));
+        assertThat(decisions.questionNote(REF, Optional.empty())).hasValueSatisfying(words -> {
+            assertThat(words.text()).startsWith("Your question “Keep the old flag?” is still open.");
+            assertThat(words.words()).isEmpty();
+        });
         assertThat(decisions.questionNote("pr:owner/repo#42", Optional.empty())).isEmpty();
     }
 

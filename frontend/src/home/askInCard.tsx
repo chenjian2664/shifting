@@ -265,16 +265,16 @@ export function useCardThread(key: string, active: boolean) {
   const { talk, complete, reread } = useCardTalk(id, key, view?.items ?? []);
   const rereadTalk = useRef(reread);
   useEffect(() => { rereadTalk.current = reread; });
-  const send = useCallback(async (text: string, visible: string[], onScreen: string | null, shared: string[], files: readonly MessageFile[] = []): Promise<boolean> => {
+  const send = useCallback(async (text: string, typed: string, visible: string[], onScreen: string | null, shared: string[],
+    files: readonly MessageFile[] = []): Promise<boolean> => {
     setSending({ text, at: new Date().toISOString(), files });
     setError(null);
     try {
       const conversation = id ?? await window.bridge.cardThread(key, true);
       if (conversation === null) return false;
       if (id === null) setId(conversation);
-      const message = [conversation, text, visible, onScreen, crypto.randomUUID()] as const;
-      await (files.length > 0 ? window.bridge.sendAssistantMessage(...message, shared, undefined, undefined, undefined, files.map(({ id, title }) => ({ id, title })))
-        : window.bridge.sendAssistantMessage(...message, ...shared.length === 0 ? [] : [shared]));
+      await window.bridge.sendAssistantMessage(conversation, text, visible, onScreen, crypto.randomUUID(), shared.length === 0 ? undefined : shared, undefined, undefined, undefined,
+        files.length === 0 ? undefined : files.map(({ id, title }) => ({ id, title })), typed);
       setView(await window.bridge.getAssistantConversation(conversation));
       return true;
     }
@@ -422,8 +422,8 @@ export function useCardAsk({ id, itemRef, about, agents, visible, reviewer }: {
   const thread = useCardThread(itemRef, active);
   useAskTarget({ id, about, answerer: ASSISTANT, agents, busy: thread.running,
     sharing: agents.length > 1 ? thread.sharing : undefined,
-    error: thread.error, onSend: (text, shared, files) => reviewer !== undefined && namedFirst(text) === 'reviewer' ? reviewer(withoutName(text).trim())
-      : thread.send(text, [visible], itemRef, shared, files) });
+    error: thread.error, onSend: (text, typed, shared, files) => reviewer !== undefined && namedFirst(text) === 'reviewer' ? reviewer(withoutName(text).trim())
+      : thread.send(text, typed, [visible], itemRef, shared, files) });
   return {
     messages: thread.messages,
     active,

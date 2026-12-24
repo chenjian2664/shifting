@@ -81,6 +81,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.configureUser;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.git;
 import static io.github.shiftinglabs.shifting.app.git.GitTestSupport.write;
@@ -186,7 +187,7 @@ class TestLocalRunService
 
         when(reviews.task(REVIEW_ID)).thenReturn(task(Optional.empty()));
         when(turns.queued(worktree.taskId())).thenReturn(ImmutableList.of(QueuedAgentInput.queued(
-                QueuedInputId.random(), worktree.taskId(), 1, "queue-1", new BlobRef("blobs/queue-1", "text/plain; charset=utf-8", 5), "later", settings(), NOW)));
+                QueuedInputId.random(), worktree.taskId(), 1, "queue-1", new BlobRef("blobs/queue-1", "text/plain; charset=utf-8", 5), typed("later"), settings(), NOW)));
         assertBusy("Remove or resume the queued question");
         when(turns.queued(worktree.taskId())).thenReturn(ImmutableList.of());
 

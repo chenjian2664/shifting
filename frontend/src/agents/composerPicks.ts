@@ -49,14 +49,12 @@ export function editPicks(draft: string, next: string): string {
   const longest = Math.min(text.length, next.length);
   let prefix = 0;
   while (prefix < longest && text[prefix] === next[prefix]) prefix++;
-  let suffix = 0;
-  while (suffix < longest - prefix && text[text.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
-  const changed = text.length - suffix;
   const shift = next.length - text.length;
   let draftOut = next;
   for (const pick of [...picks].reverse()) {
     if (pick.end <= prefix) draftOut = draftOut.slice(0, pick.start) + pick.source + draftOut.slice(pick.end);
-    else if (pick.start >= changed) draftOut = draftOut.slice(0, pick.start + shift) + pick.source + draftOut.slice(pick.end + shift);
+    // By its label rather than by where the edit ended: words that end as the label begins look as if they were typed inside it.
+    else if (next.startsWith(text.slice(pick.start, pick.end), pick.start + shift)) draftOut = draftOut.slice(0, pick.start + shift) + pick.source + draftOut.slice(pick.end + shift);
   }
   return draftOut;
 }

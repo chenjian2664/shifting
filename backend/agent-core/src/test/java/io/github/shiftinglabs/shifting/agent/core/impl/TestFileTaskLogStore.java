@@ -89,7 +89,7 @@ class TestFileTaskLogStore
                 new AgentEventPayload.UserMessage(
                         "review this",
                         ImmutableList.of(new AgentAttachmentReference("attachment-1", "diagram.png", "image/png")),
-                        AgentEventPayload.DeliveryKind.TURN),
+                        AgentEventPayload.DeliveryKind.TURN, Optional.empty()),
                 new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "done"),
                 new AgentEventPayload.PlanUpdated(ImmutableList.of(new PlanItem("verify", PlanItemState.IN_PROGRESS))),
                 new AgentEventPayload.ToolActivity("Read", ActivityState.COMPLETED, "read a file", Optional.empty(), Optional.empty()),
@@ -347,7 +347,7 @@ class TestFileTaskLogStore
         ImmutableList.Builder<AgentEventEnvelope> fixture = ImmutableList.builder();
         fixture.add(envelope(1, message("the answer")));
         for (int sequence = 2; sequence <= 30; sequence++) {
-            fixture.add(envelope(sequence, new AgentEventPayload.UserMessage("steer " + sequence, ImmutableList.of(), AgentEventPayload.DeliveryKind.STEER)));
+            fixture.add(envelope(sequence, new AgentEventPayload.UserMessage("steer " + sequence, ImmutableList.of(), AgentEventPayload.DeliveryKind.STEER, Optional.empty())));
         }
         store.appendAll(fixture.build());
 

@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.core.QueueAgentInputCommand;
 import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
@@ -89,6 +90,7 @@ import java.util.OptionalInt;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -184,7 +186,7 @@ class TestLocalReviewService
             StartAgentTurnCommand command = call.getArgument(0);
             assertThat(stored).containsKey("thread");
             assertThat(command.developmentAutomation()).isEmpty();
-            assertThat(command.message()).contains("list_local_review_comments with commentId=", "reply_local_review_comment",
+            assertThat(command.message().text()).contains("list_local_review_comments with commentId=", "reply_local_review_comment",
                     "never quote private feedback in commit messages", "User comment:\nPlease fix this", "locate its current counterpart first", "about 100 words at most")
                     .doesNotContain("newValue", "Selected code (reference only)");
             accepted.put(command.idempotencyKey(), turn);
@@ -199,9 +201,9 @@ class TestLocalReviewService
         String question = ("Please fix this " + "and keep this question intact. ".repeat(400)).strip();
         doAnswer(call -> {
             StartAgentTurnCommand command = call.getArgument(0);
-            assertThat(command.message()).contains("list_local_review_comments with commentId=\"thread\"", "contextOffset")
+            assertThat(command.message().text()).contains("list_local_review_comments with commentId=\"thread\"", "contextOffset")
                     .doesNotContain("newValue").endsWith("User comment:\n" + question);
-            assertThat(command.message().length() - question.length()).isLessThan(1200);
+            assertThat(command.message().text().length() - question.length()).isLessThan(1200);
             assertThat(command.developmentAutomation()).isEmpty();
             return turn;
         }).when(turns).start(any());
@@ -298,7 +300,7 @@ class TestLocalReviewService
     {
         when(turnStore.findActive(taskId)).thenReturn(Optional.of(turn));
         QueuedAgentInput starting = QueuedAgentInput.queued(QueuedInputId.random(), taskId, 1, "queue", new BlobRef("expired.txt", "text/plain", 10),
-                "Please fix this", turn.settings().orElseThrow(), Instant.EPOCH).starting(turn.id(), EventId.random(), Instant.EPOCH);
+                typed("Please fix this"), turn.settings().orElseThrow(), Instant.EPOCH).starting(turn.id(), EventId.random(), Instant.EPOCH);
         QueuedAgentInput queued = starting.started(Instant.EPOCH);
         when(turnStore.find(turn.id())).thenReturn(Optional.of(turn));
         when(turns.enqueue(any())).thenAnswer(call -> {
@@ -349,7 +351,7 @@ class TestLocalReviewService
     {
         when(turnStore.findActive(taskId)).thenReturn(Optional.of(turn));
         QueuedAgentInput paused = QueuedAgentInput.queued(QueuedInputId.random(), taskId, 1, "queued-key", new BlobRef("reply.txt", "text/plain", 10),
-                "Please fix this", turn.settings().orElseThrow(), Instant.EPOCH).paused("Waiting for the agent's development readiness report", Instant.EPOCH);
+                typed("Please fix this"), turn.settings().orElseThrow(), Instant.EPOCH).paused("Waiting for the agent's development readiness report", Instant.EPOCH);
         when(turns.enqueue(any())).thenAnswer(call -> {
             QueueAgentInputCommand command = call.getArgument(0);
             when(queueStore.findQueuedByIdempotencyKey(taskId, command.idempotencyKey())).thenReturn(Optional.of(paused));
@@ -373,7 +375,7 @@ class TestLocalReviewService
         when(turnStore.findActive(taskId)).thenReturn(Optional.of(turn));
         AgentTurn completed = turn.finish(TurnState.COMPLETED, AgentMetrics.empty(), Optional.empty(), Instant.EPOCH);
         QueuedAgentInput started = QueuedAgentInput.queued(QueuedInputId.random(), taskId, 1, "queued-key", new BlobRef("reply.txt", "text/plain", 10),
-                "Please fix this", turn.settings().orElseThrow(), Instant.EPOCH).starting(completed.id(), EventId.random(), Instant.EPOCH).started(Instant.EPOCH);
+                typed("Please fix this"), turn.settings().orElseThrow(), Instant.EPOCH).starting(completed.id(), EventId.random(), Instant.EPOCH).started(Instant.EPOCH);
         when(turnStore.find(completed.id())).thenReturn(Optional.of(completed));
         when(turns.enqueue(any())).thenAnswer(call -> {
             when(queueStore.findQueuedByIdempotencyKey(eq(taskId), anyString())).thenReturn(Optional.of(started));
@@ -441,13 +443,14 @@ class TestLocalReviewService
         AgentReview review = pullRequestReview("review", "workspace", "owner/repo", 7, taskId.toString(), Instant.EPOCH);
         when(reviews.findReviewByTask(taskId.toString())).thenReturn(Optional.of(review));
         doAnswer(call -> {
-            String prompt = call.getArgument(2);
+            String prompt = call.<SentWords>getArgument(2).text();
             assertThat(prompt).contains("reply_local_review_comment", "Answer within this private review").doesNotContain("finish and commit the change");
             accepted.put(call.getArgument(3), turn);
             return null;
-        }).when(reviewFindings).sendMessage(eq("review"), eq(0L), anyString(), anyString(), eq(ReviewFindingService.Delivery.TURN));
+        }).when(reviewFindings).sendMessage(eq("review"), eq(0L), any(), anyString(), eq(ReviewFindingService.Delivery.TURN));
 
         LocalReviewView comment = create(0);
+        assertThat(accepted).hasSize(1);
         assertThat(comment.taskVersion()).isEqualTo(task.version());
         assertThat(comment.laneId()).isEqualTo(task.laneId().value());
         assertThat(service.availableForAgent(taskId.toString())).isTrue();
@@ -612,7 +615,7 @@ class TestLocalReviewService
         doAnswer(call -> {
             StartAgentTurnCommand command = call.getArgument(0);
             assertThat(command.developmentAutomation()).contains(DevelopmentAutomation.LOCAL_ONLY);
-            assertThat(command.message()).contains("Private learning discussion learning-thread", "list_local_review_comments with commentId=\"learning-thread\"",
+            assertThat(command.message().text()).contains("Private learning discussion learning-thread", "list_local_review_comments with commentId=\"learning-thread\"",
                     "reply_local_review_comment", "Do not edit code", "Never commit, push, or publish", "reference evidence", "User comment:")
                     .doesNotContain("Make partition values reusable");
             accepted.put(command.idempotencyKey(), turn);

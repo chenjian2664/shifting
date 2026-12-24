@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.assistant;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.codej.Input;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.app.agenda.ItemTaskStarter;
 import io.github.shiftinglabs.shifting.app.agent.SavedTaskFile;
 import io.github.shiftinglabs.shifting.app.agent.TaskFile;
@@ -101,16 +102,15 @@ public class AssistantFiles
             return start;
         }
         // A new task's folder is empty, so each file keeps its name there.
-        return start.followedBy("\n\n" + files.stream().map(file -> new SavedTaskFile(file.path(), file.bytes()).line(file.title())).collect(joining("\n\n")))
+        String lines = files.stream().map(file -> "\n\n" + new SavedTaskFile(file.path(), file.bytes()).line(file.title())).collect(joining());
+        return start.saying(start.message().followedBy(lines))
                 .with(files.stream().map(file -> copy(conversationId, file)).collect(toImmutableList()));
     }
 
     /** The words for a task that has a folder, naming the message's files, which this copies there. */
-    String into(AgentTask task, String words, String conversationId, List<AssistantFile> files)
+    SentWords into(AgentTask task, SentWords words, String conversationId, List<AssistantFile> files)
     {
-        StringBuilder text = new StringBuilder(words);
-        files.forEach(file -> text.append("\n\n").append(TaskFiles.write(task, copy(conversationId, file)).line(file.title())));
-        return text.toString();
+        return words.followedBy(files.stream().map(file -> "\n\n" + TaskFiles.write(task, copy(conversationId, file)).line(file.title())).collect(joining()));
     }
 
     private TaskFile copy(String conversationId, AssistantFile file)

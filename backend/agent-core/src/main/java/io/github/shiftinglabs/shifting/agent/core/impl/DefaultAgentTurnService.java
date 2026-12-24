@@ -54,6 +54,7 @@ import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputNotFoundException;
 import io.github.shiftinglabs.shifting.agent.core.ReviewTurnInputResolver;
 import io.github.shiftinglabs.shifting.agent.core.SendTiming;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.SteerAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
@@ -82,6 +83,7 @@ import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.core.domain.Failures;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -115,6 +117,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventJson.requireUserMessageFits;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventOutboxEntry.pendingLifecycle;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventOutboxEntry.pendingUserMessage;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.agent.core.impl.AgentEventOutboxDrainer.drainPending;
 import static io.github.shiftinglabs.shifting.agent.core.impl.SteerSettlement.queueSteerKey;
 import static io.github.shiftinglabs.shifting.agent.core.impl.SteerSettlement.recordSteer;
@@ -365,7 +368,7 @@ public final class DefaultAgentTurnService
                     Go on with that answer only. Existing permissions, active rules and frozen delivery settings still apply. Any other
                     decision, a security risk or an uncertain outcome still needs the user.
                     """.formatted(answer, question.text(), because);
-            acceptance = acceptTurnLocked(task, key, message, readAttachments(taskId, settings.attachments()), settings, Optional.empty());
+            acceptance = acceptTurnLocked(task, key, untyped(message), readAttachments(taskId, settings.attachments()), settings, Optional.empty());
         }
         return launchAccepted(acceptance);
     }
@@ -422,7 +425,7 @@ public final class DefaultAgentTurnService
                     Original accepted request:
                     %s
                     """.formatted(request);
-            acceptance = acceptTurnLocked(task, key, message, attachments, settings, Optional.empty());
+            acceptance = acceptTurnLocked(task, key, untyped(message), attachments, settings, Optional.empty());
         }
         return launchAccepted(acceptance);
     }
@@ -553,7 +556,7 @@ public final class DefaultAgentTurnService
             List<AgentAttachment> attachments = readAttachments(taskId, settings.attachments());
             completion = runtimeRegistry.registerDevelopmentTurn(taskId, origin);
             try {
-                acceptance = acceptTurnLocked(task, "development:" + origin.parentUserTurnId() + ":" + origin.kind(), message, attachments, settings, Optional.of(origin));
+                acceptance = acceptTurnLocked(task, "development:" + origin.parentUserTurnId() + ":" + origin.kind(), untyped(message), attachments, settings, Optional.of(origin));
             }
             catch (RuntimeException failure) {
                 completion.completeExceptionally(failure);
@@ -1016,7 +1019,9 @@ public final class DefaultAgentTurnService
     public AgentInputDelivery steer(SteerAgentTurnCommand command)
     {
         requireNonNull(command, "command is null");
-        return steer(command.turnId(), command.idempotencyKey(), (task, turn) -> acceptSteerLocked(task, turn, command, Optional.empty()));
+        AgentTurnInput input = new AgentTurnInput(command.message().text(), command.attachments());
+        return steer(command.turnId(), command.idempotencyKey(),
+                (task, turn) -> acceptSteerLocked(task, turn, input, command.message().typed(), command.idempotencyKey(), Optional.empty()));
     }
 
     @Override
@@ -1036,7 +1041,8 @@ public final class DefaultAgentTurnService
                 throw new AgentConflictException("Queued input is no longer waiting for its first delivery: " + input.id());
             }
             List<AgentAttachment> attachments = readAttachments(taskId, input.settings().attachments());
-            return acceptSteerLocked(task, turn, new SteerAgentTurnCommand(turnId, logStore.readText(taskId, input.textBlob()), attachments, idempotencyKey), Optional.of(input));
+            AgentTurnInput message = new AgentTurnInput(logStore.readText(taskId, input.textBlob()), attachments);
+            return acceptSteerLocked(task, turn, message, input.typed(), idempotencyKey, Optional.of(input));
         });
     }
 
@@ -1129,27 +1135,28 @@ public final class DefaultAgentTurnService
                 : ALREADY_SENT);
     }
 
-    private SteerAcceptance acceptSteerLocked(AgentTask task, AgentTurn turn, SteerAgentTurnCommand command, Optional<QueuedAgentInput> queued)
+    private SteerAcceptance acceptSteerLocked(AgentTask task, AgentTurn turn, AgentTurnInput input, Optional<TypedPart> typed, String idempotencyKey,
+            Optional<QueuedAgentInput> queued)
     {
-        List<AgentAttachmentReference> attachments = references(command.attachments());
-        requireUserMessageFits(task.id(), command.message(), attachments);
+        List<AgentAttachmentReference> attachments = references(input.attachments());
+        requireUserMessageFits(task.id(), input.message(), attachments);
         Instant acceptedAt = Instant.now(clock);
-        BlobRef messageBlob = logStore.writeText(task.id(), command.message());
+        BlobRef messageBlob = logStore.writeText(task.id(), input.message());
         InputDeliveryId deliveryId = InputDeliveryId.random();
         EventId messageEventId = EventId.steerMessage(deliveryId);
-        AgentInputDelivery delivery = AgentInputDelivery.accepted(deliveryId, task.id(), turn.id(), command.idempotencyKey(), acceptedAt);
+        AgentInputDelivery delivery = AgentInputDelivery.accepted(deliveryId, task.id(), turn.id(), idempotencyKey, acceptedAt);
         unitOfWork.execute(() -> {
             steerStore.insert(delivery);
-            queued.ifPresent(input -> {
-                queueStore.update(input.steered(turn.id(), messageEventId, acceptedAt));
+            queued.ifPresent(waiting -> {
+                queueStore.update(waiting.steered(turn.id(), messageEventId, acceptedAt));
                 outboxStore.insert(pendingLifecycle(EventId.random(), task.id(), Optional.of(turn.id()),
                         AgentEventPayload.LifecyclePhase.QUEUE_CHANGED, "Queued input steered into the running turn", acceptedAt));
             });
             outboxStore.insert(pendingUserMessage(messageEventId, task.id(), turn.id(), messageBlob, attachments,
-                    AgentEventPayload.DeliveryKind.STEER, acceptedAt));
+                    AgentEventPayload.DeliveryKind.STEER, typed, acceptedAt));
             return null;
         });
-        return new SteerAcceptance(delivery, messageEventId, new AgentTurnInput(command.message(), command.attachments()));
+        return new SteerAcceptance(delivery, messageEventId, input);
     }
 
     private AgentTurnInput persistedSteerInput(AgentInputDelivery delivery)
@@ -1221,9 +1228,9 @@ public final class DefaultAgentTurnService
                 throw new AgentConflictException(claim.isPresent() ? claim.orElseThrow().conflictMessage() : "Task has no active turn to queue behind: " + task.id());
             }
             List<AgentAttachmentReference> attachments = references(command.attachments());
-            requireUserMessageFits(task.id(), command.message(), attachments);
+            requireUserMessageFits(task.id(), command.message().text(), attachments);
             Instant queuedAt = Instant.now(clock);
-            BlobRef textBlob = logStore.writeText(task.id(), command.message());
+            BlobRef textBlob = logStore.writeText(task.id(), command.message().text());
             long position = queueStore.listQueued(task.id()).stream().mapToLong(QueuedAgentInput::position).max().orElse(0) + 1;
             QueuedAgentInput input = QueuedAgentInput.queued(
                     QueuedInputId.random(),
@@ -1330,7 +1337,7 @@ public final class DefaultAgentTurnService
                 throw new AgentConflictException("Queued input can no longer be edited: " + input.state());
             }
             // Read every resource before removing the row, so an unreadable draft stays queued.
-            AgentQueuedInputDraft draft = new AgentQueuedInputDraft(logStore.readText(taskId, input.textBlob()), input.settings(),
+            AgentQueuedInputDraft draft = new AgentQueuedInputDraft(logStore.readText(taskId, input.textBlob()), input.typed(), input.settings(),
                     input.settings().attachments().stream()
                             .map(reference -> resourceService.readAttachment(taskId, reference.id()))
                             .collect(toImmutableList()));
@@ -1498,7 +1505,7 @@ public final class DefaultAgentTurnService
         EventId deliveryEventId = head.messageEventId().isPresent() ? EventId.random() : messageEventId;
         AgentTask executionTask = selectProvider(task, settings, acceptedAt);
         AgentEventOutboxEntry announcement = head.messageEventId().isEmpty()
-                ? pendingUserMessage(messageEventId, task.id(), turnId, head.textBlob(), settings.attachments(), AgentEventPayload.DeliveryKind.QUEUED, acceptedAt)
+                ? pendingUserMessage(messageEventId, task.id(), turnId, head.textBlob(), settings.attachments(), AgentEventPayload.DeliveryKind.QUEUED, head.typed(), acceptedAt)
                 : pendingLifecycle(deliveryEventId, task.id(), Optional.of(turnId), AgentEventPayload.LifecyclePhase.RETRYING, "Retrying queued input", acceptedAt);
         SendTiming.mark("queue.persist.begin", task.id(), turnId);
         persistAcceptance(executionTask, turn, announcement, () -> queueStore.update(head.starting(turnId, messageEventId, acceptedAt)));
@@ -1665,24 +1672,25 @@ public final class DefaultAgentTurnService
     private TurnAcceptance acceptTurnLocked(
             AgentTask task,
             String idempotencyKey,
-            String message,
+            SentWords message,
             List<AgentAttachment> attachments,
             AgentTurnSettings settings,
             Optional<DevelopmentTurnOrigin> origin)
     {
-        requireUserMessageFits(task.id(), message, settings.attachments());
+        requireUserMessageFits(task.id(), message.text(), settings.attachments());
         TurnId turnId = TurnId.random();
         Instant acceptedAt = Instant.now(clock);
         AgentTurn accepted = AgentTurn.accepted(turnId, task.id(), idempotencyKey, settings, acceptedAt);
         AgentTurn turn = origin.map(accepted::withDevelopmentOrigin).orElse(accepted);
         SendTiming.mark("turn.persist.begin", task.id(), turnId);
-        BlobRef messageBlob = logStore.writeText(task.id(), message);
+        BlobRef messageBlob = logStore.writeText(task.id(), message.text());
         EventId messageEventId = EventId.random();
         AgentTask executionTask = selectProvider(task, settings, acceptedAt);
         persistAcceptance(executionTask, turn,
-                pendingUserMessage(messageEventId, turn.taskId(), turn.id(), messageBlob, settings.attachments(), AgentEventPayload.DeliveryKind.TURN, acceptedAt), () -> {});
+                pendingUserMessage(messageEventId, turn.taskId(), turn.id(), messageBlob, settings.attachments(), AgentEventPayload.DeliveryKind.TURN,
+                        message.typed(), acceptedAt), () -> {});
         SendTiming.mark("turn.persist.end", task.id(), turnId);
-        return new TurnAcceptance(turn, messageEventId, message, attachments);
+        return new TurnAcceptance(turn, messageEventId, message.text(), attachments);
     }
 
     /**

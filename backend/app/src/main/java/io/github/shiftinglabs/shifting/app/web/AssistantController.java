@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.web;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.app.activity.Lately;
 import io.github.shiftinglabs.shifting.app.activity.Medals;
@@ -203,7 +204,8 @@ public class AssistantController
         checkArgument(shared.size() <= SHARED, "shared lists at most %s messages", SHARED);
         shared.forEach(id -> checkText(id, "shared id", REF));
         request.target().ifPresent(target -> checkText(target.ref(), "target ref", REF));
-        return new Accepted(assistant.send(request.conversationId(), request.text(), visible, request.onScreen(), request.key(), shared,
+        SentWords words = SentWords.within(request.text(), request.typed().or(() -> Optional.of(request.text())));
+        return new Accepted(assistant.send(request.conversationId(), words, visible, request.onScreen(), request.key(), shared,
                 request.ask().map(this::question), request.intent(), request.target(), files, () -> {}));
     }
 
@@ -412,10 +414,12 @@ public class AssistantController
      * @param intent what the user picked the message to do in the bar; empty leaves it to the assistant
      */
     /**
+     * @param typed the part of the text the user typed, without what a button put in front of it, such as the subject of a mail it is about;
+     *         missing only from an older app on another of the user's computers
      * @param target what the user pointed at from the bar
      */
-    public record MessageRequest(String conversationId, String text, Optional<List<String>> visible, Optional<String> onScreen, String key, Optional<List<String>> shared,
-            Optional<BrowserQuestion> ask, Optional<AssistantItem.Intent> intent, Optional<AssistantTarget> target) {}
+    public record MessageRequest(String conversationId, String text, Optional<String> typed, Optional<List<String>> visible, Optional<String> onScreen, String key,
+            Optional<List<String>> shared, Optional<BrowserQuestion> ask, Optional<AssistantItem.Intent> intent, Optional<AssistantTarget> target) {}
 
     /** What the user calls a file, and a picture's media type. */
     public record AddedFile(String title, Optional<String> picture) {}

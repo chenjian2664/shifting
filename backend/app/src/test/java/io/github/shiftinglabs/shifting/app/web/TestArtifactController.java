@@ -95,7 +95,7 @@ class TestArtifactController
             throws Exception
     {
         AgentEventEnvelope event = new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 3, TaskId.valueOf(ID), Optional.of(TurnId.random()),
-                AgentEventSource.root(), NOW, new AgentEventPayload.UserMessage("The read path", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN));
+                AgentEventSource.root(), NOW, new AgentEventPayload.UserMessage("The read path", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()));
         when(artifacts.events("workspace", ID, OptionalLong.empty(), OptionalLong.of(2)))
                 .thenReturn(new AgentHistoryPage(ImmutableList.of(event), OptionalLong.of(3), OptionalLong.empty(), 3));
         mvc.perform(get("/api/workspaces/workspace/artifacts/" + ID + "/events").param("after", "2"))

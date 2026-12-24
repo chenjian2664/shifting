@@ -203,12 +203,12 @@ final class BriefFacts
     private static void story(StringBuilder prompt, BriefTasks.Work work, ZoneId zone)
     {
         List<TaskRequests.Request> requests = work.requests();
-        prompt.append("\nWhat the user asked the agent, oldest first, each with the agent's final answer:\n");
+        prompt.append("\nWhat the agent was asked, oldest first, each with its final answer:\n");
         if (requests.size() > REQUESTS) {
             prompt.append("(").append(requests.size() - REQUESTS).append(" earlier requests are not shown.)\n");
         }
         requests.subList(Math.max(0, requests.size() - REQUESTS), requests.size()).forEach(request -> {
-            prompt.append("- ").append(day(request.at(), zone)).append(": ").append(ellipsize(request.words(), EVENT_TEXT)).append('\n');
+            prompt.append("- ").append(day(request.at(), zone)).append(": ").append(ellipsize(request.message().told(), EVENT_TEXT)).append('\n');
             request.answer().map(String::strip).filter(answer -> !answer.isEmpty())
                     .ifPresent(answer -> prompt.append("    The agent answered: ").append(ellipsize(answer, EVENT_TEXT)).append('\n'));
         });

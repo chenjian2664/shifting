@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import jakarta.persistence.AttributeOverride;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
@@ -65,6 +66,11 @@ public class AgentQueuedInputEntity
     @Column(nullable = false)
     private long textBlobSize;
 
+    // Where the user's own words are in the text; null on an input queued before messages said so.
+    private Integer typedFrom;
+
+    private Integer typedTo;
+
     @Embedded
     @AttributeOverride(name = "permissionPolicy", column = @Column(name = "permission_policy", nullable = false))
     @AttributeOverride(name = "maximumRuntimeMillis", column = @Column(name = "maximum_runtime_millis", nullable = false))
@@ -107,6 +113,8 @@ public class AgentQueuedInputEntity
         textBlobPath = input.textBlob().relativePath();
         textBlobMediaType = input.textBlob().mediaType();
         textBlobSize = input.textBlob().size();
+        typedFrom = input.typed().map(TypedPart::from).orElse(null);
+        typedTo = input.typed().map(TypedPart::to).orElse(null);
         settings = new AgentTurnSettingsColumns(input.settings());
         messageEventId = input.messageEventId().map(EventId::toString).orElse(null);
         turnId = input.turnId().map(TurnId::toString).orElse(null);
@@ -118,7 +126,8 @@ public class AgentQueuedInputEntity
     public QueuedAgentInput toDomain()
     {
         return new QueuedAgentInput(
-                QueuedInputId.valueOf(id), TaskId.valueOf(taskId), position, state, idempotencyKey, new BlobRef(textBlobPath, textBlobMediaType, textBlobSize), "Queued input",
+                QueuedInputId.valueOf(id), TaskId.valueOf(taskId), position, state, idempotencyKey, new BlobRef(textBlobPath, textBlobMediaType, textBlobSize),
+                Optional.ofNullable(typedFrom).map(from -> new TypedPart(from, typedTo)), "Queued input",
                 settings.toDomain(), Optional.ofNullable(messageEventId).map(EventId::valueOf), Optional.ofNullable(turnId).map(TurnId::valueOf), Optional.ofNullable(pauseReason),
                 createdAt, updatedAt, version);
     }

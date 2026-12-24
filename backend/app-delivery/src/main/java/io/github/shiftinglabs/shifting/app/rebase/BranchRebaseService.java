@@ -54,6 +54,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.locks.Lock;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static java.util.Objects.requireNonNull;
 
@@ -358,7 +359,7 @@ public class BranchRebaseService
             ownership.requireTask(TaskId.valueOf(rebase.agentTaskId()));
             AgentTurn turn = turns.start(new StartAgentTurnCommand(
                     TaskId.valueOf(rebase.agentTaskId()),
-                    BranchRebasePromptBuilder.resolve(rebase, state, action.attempt(), userNote),
+                    untyped(BranchRebasePromptBuilder.resolve(rebase, state, action.attempt(), userNote)),
                     ImmutableList.of(),
                     action.idempotencyKey()));
             return store.save(rebase.withTurn(turn.id().toString(), clock.instant()));

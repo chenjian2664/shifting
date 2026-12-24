@@ -31,7 +31,7 @@ class TestTaskTitles
                 .isEqualTo("#123 Fix char* with -Xmx and foo_bar");
         assertThat(TaskTitles.provisional("  Fix it  ")).isEqualTo("Fix it");
         // Notes a task reads before the user's words never name it.
-        assertThat(TaskTitles.provisional(SentWords.briefed("c1", "Home reads its lists one after another.", "make Home load faster")))
+        assertThat(TaskTitles.provisional(SentWords.typed("make Home load faster").briefed("c1", "Home reads its lists one after another.").text()))
                 .isEqualTo("make Home load faster");
         // Nothing usable in the message still yields a non-blank name.
         assertThat(TaskTitles.provisional("...")).isEqualTo("...");

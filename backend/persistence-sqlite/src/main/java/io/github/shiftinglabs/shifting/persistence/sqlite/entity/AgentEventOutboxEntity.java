@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -72,6 +73,11 @@ public class AgentEventOutboxEntity
     @Column(nullable = false, columnDefinition = "TEXT")
     private String payloadJson;
 
+    // Where the user's own words are in a message. Columns of their own, since a released version refuses a payload with a field it does not know.
+    private Integer typedFrom;
+
+    private Integer typedTo;
+
     @Column(nullable = false)
     private Instant occurredAt;
 
@@ -91,7 +97,11 @@ public class AgentEventOutboxEntity
         entity.blobBacked = entry.payload() instanceof AgentEventOutboxPayload.UserMessageBlob;
         entity.payloadJson = AGENT.write(switch (entry.payload()) {
             case AgentEventOutboxPayload.Inline inline -> inline.payload();
-            case AgentEventOutboxPayload.UserMessageBlob blob -> blob;
+            case AgentEventOutboxPayload.UserMessageBlob blob -> {
+                entity.typedFrom = blob.typed().map(TypedPart::from).orElse(null);
+                entity.typedTo = blob.typed().map(TypedPart::to).orElse(null);
+                yield blob.withTyped(Optional.empty());
+            }
         }, "event payload");
         checkEventBound(entry.payload(), entity.sourceJson, entity.payloadJson);
         entity.occurredAt = entry.occurredAt();
@@ -116,9 +126,13 @@ public class AgentEventOutboxEntity
 
     public AgentEventOutboxEntry toDomain()
     {
+        AgentEventOutboxPayload payload = decodePayload(AgentEventPayload.Kind.valueOf(payloadKind), blobBacked, payloadJson);
+        if (typedFrom != null && payload instanceof AgentEventOutboxPayload.UserMessageBlob message) {
+            payload = message.withTyped(Optional.of(new TypedPart(typedFrom, typedTo)));
+        }
         return new AgentEventOutboxEntry(
                 EventId.valueOf(eventId), TaskId.valueOf(taskId), Optional.ofNullable(turnId).map(TurnId::valueOf), AGENT.read(sourceJson, AgentEventSource.class, "event source"),
-                decodePayload(AgentEventPayload.Kind.valueOf(payloadKind), blobBacked, payloadJson), occurredAt, Optional.ofNullable(eventSequence));
+                payload, occurredAt, Optional.ofNullable(eventSequence));
     }
 
     static AgentEventOutboxPayload decodePayload(AgentEventPayload.Kind kind, boolean blobBacked, String json)

@@ -69,6 +69,7 @@ import java.util.concurrent.locks.Lock;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.isSha;
@@ -365,10 +366,10 @@ public class RelatedWorkspaceWork
                 ? "Shifting: " + fix + " merged. Rebase this branch onto the updated default branch, then continue the work this task was waiting to finish."
                 : "Shifting: the user chose to continue now, without waiting for " + fix + " to merge. Continue the work this task was waiting to finish.";
         if (turns.findActive(source.id()).isPresent()) {
-            turnService.enqueue(new QueueAgentInputCommand(source.id(), source.version(), message, ImmutableList.of(), key, Optional.empty()));
+            turnService.enqueue(new QueueAgentInputCommand(source.id(), source.version(), untyped(message), ImmutableList.of(), key, Optional.empty()));
         }
         else {
-            turnService.start(new StartAgentTurnCommand(source.id(), message, ImmutableList.of(), key));
+            turnService.start(new StartAgentTurnCommand(source.id(), untyped(message), ImmutableList.of(), key));
         }
     }
 
@@ -439,7 +440,7 @@ public class RelatedWorkspaceWork
                 creator.createRelated(target, request.workspaceId(), message, link.laneId(), link.defaults(), key, request.commit());
                 authorized.run();
                 requireDestination(workspaceId, link);
-                turnService.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(target, message, ImmutableList.of(), key)
+                turnService.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(target, untyped(message), ImmutableList.of(), key)
                         .withDevelopmentAutomation(link.defaults().developmentAutomation()));
                 naming.schedule(target, link.laneId(), link.defaults(), message);
             }
@@ -479,8 +480,8 @@ public class RelatedWorkspaceWork
             authorized.run();
             // A pull request's task the user already opened takes the request as its next message; a new one starts with it.
             StartAgentTurnCommand start = task.version() == 0 && turns.list(task.id()).isEmpty()
-                    ? StartAgentTurnCommand.trustedInitialInteractiveTurn(task.id(), message, ImmutableList.of(), key)
-                    : new StartAgentTurnCommand(task.id(), task.version(), message, ImmutableList.of(), key);
+                    ? StartAgentTurnCommand.trustedInitialInteractiveTurn(task.id(), untyped(message), ImmutableList.of(), key)
+                    : new StartAgentTurnCommand(task.id(), task.version(), untyped(message), ImmutableList.of(), key);
             turnService.start(start.withDevelopmentAutomation(current.defaults().developmentAutomation()));
         }
         return current;

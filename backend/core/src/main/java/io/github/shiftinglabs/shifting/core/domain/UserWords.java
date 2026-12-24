@@ -24,12 +24,21 @@ import java.util.regex.Pattern;
  */
 public final class UserWords
 {
+    /**
+     * An item picked from a composer's list, as a message keeps it: its label, then its ref. The label is the item's title, which other
+     * people may have written, so no check here counts it as the user's words.
+     */
+    public static final Pattern PICK = Pattern.compile("\\[([^\\]\\n]+)\\]\\(((?:pr|issue|jira|work):[^)\\s]+)\\)");
     // Words after one of these, in the same clause, are what the user said not to do: "push to main" in "don't push to main".
     private static final Pattern NEGATION = Pattern.compile("\\b(?:not|never|don't|dont|doesn't|didn't|can't|cannot|won't|wouldn't|shouldn't|mustn't|isn't|aren't|wasn't"
             + "|stop|avoid|without|neither|nor|except|instead of|rather than)\\b");
     // ponytail: a comma or a contrast ends the clause, so "don't push, open a PR" allows the PR, but a list after a comma ("don't push, merge
     // or tag") escapes; asking the user to confirm the words would close that.
     private static final Pattern CLAUSE_END = Pattern.compile("[,.!?;:]|\\b(?:but|then|otherwise)\\b");
+
+    // An address, a file or a ref asks for nothing, even in a repository called push. A branch or another name is still looked for in one.
+    private static final Pattern PLACE = Pattern.compile("\\S*(?:://|:\\S*/|#\\d|/\\S*\\.\\w)\\S*");
+    private static final Pattern PLAIN = Pattern.compile("[a-z ]+");
 
     private UserWords() {}
 
@@ -42,11 +51,14 @@ public final class UserWords
         return saysNot(message, words) ? Optional.of("Your message says not to do that") : Optional.empty();
     }
 
-    /** Whether the words are part of the message, ignoring case and runs of whitespace, and at least two characters long. */
+    /**
+     * Whether the words are part of the message, ignoring case and runs of whitespace, and at least two characters long. A pick in them must
+     * be one the message has: it is compared by its ref alone, so anything could stand in its brackets.
+     */
     public static boolean inMessage(String message, String words)
     {
         String said = normal(words);
-        return said.length() >= 2 && normal(message).contains(said);
+        return said.length() >= 2 && normal(message).contains(said) && PICK.matcher(words).results().allMatch(pick -> message.contains(pick.group()));
     }
 
     /** Whether the message says not to do what the words say, wherever they appear in it. */
@@ -61,15 +73,21 @@ public final class UserWords
      */
     public static boolean names(String words, String action)
     {
-        String said = normal(words);
         String named = normal(action);
+        String said = PLAIN.matcher(named).matches() ? PLACE.matcher(normal(words)).replaceAll(" ") : normal(words);
         return Pattern.compile("(?<![\\w-])" + Pattern.quote(named) + "(?![\\w-])").matcher(said).find() && !negated(said, named);
     }
 
-    /** Lower case, plain apostrophes and single spaces, as the checks compare text. */
+    /** The text with each picked item as its ref alone, since its title is other people's. */
+    public static String withoutTitles(String text)
+    {
+        return PICK.matcher(text).replaceAll("$2");
+    }
+
+    /** Lower case, plain apostrophes, single spaces and no title of a picked item, as the checks compare text. */
     public static String normal(String text)
     {
-        return text.toLowerCase(Locale.ROOT).replace('’', '\'').replaceAll("\\s+", " ").strip();
+        return withoutTitles(text).toLowerCase(Locale.ROOT).replace('’', '\'').replaceAll("\\s+", " ").strip();
     }
 
     /**

@@ -60,6 +60,7 @@ import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
@@ -418,7 +419,8 @@ class TestAgentMaintenance
 
     private static QueuedAgentInput queuedInput(TaskId taskId)
     {
-        return QueuedAgentInput.queued(QueuedInputId.random(), taskId, 1, "queue-1", new BlobRef("blobs/queue-1", "text/plain; charset=utf-8", 5), "later", turnSettings(), NOW);
+        return QueuedAgentInput.queued(QueuedInputId.random(), taskId, 1, "queue-1", new BlobRef("blobs/queue-1", "text/plain; charset=utf-8", 5), typed("later"), turnSettings(),
+                NOW);
     }
 
     @Test

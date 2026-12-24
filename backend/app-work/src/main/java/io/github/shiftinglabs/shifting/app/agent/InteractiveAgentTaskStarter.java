@@ -118,13 +118,14 @@ public class InteractiveAgentTaskStarter
     private AgentTask start(InteractiveTaskStart start, Optional<Admission> admission)
     {
         requireNonNull(start, "start is null");
-        requireUserMessageFits(start.taskId(), start.message(), ImmutableList.of());
+        String message = start.message().text();
+        requireUserMessageFits(start.taskId(), message, ImmutableList.of());
         issueDevelopment.requireAttachedSources(start.taskId(), start.issueSource(), start.jiraSource());
         start.workItemId().ifPresent(id -> workItems.requireAttemptable(start.workspaceId(), id));
         return start.issueSource()
-                .map(source -> issueDevelopment.start(start.workspaceId(), start.taskId(), source, start.message(),
+                .map(source -> issueDevelopment.start(start.workspaceId(), start.taskId(), source, message,
                         accepted -> create(start, Optional.of(accepted), Optional.empty(), admission), admission.isPresent()))
-                .or(() -> start.jiraSource().map(source -> issueDevelopment.start(start.workspaceId(), start.taskId(), source, start.message(),
+                .or(() -> start.jiraSource().map(source -> issueDevelopment.start(start.workspaceId(), start.taskId(), source, message,
                         accepted -> create(start, Optional.empty(), Optional.of(accepted), admission), admission.map(Admission::beforeEffect).orElse(() -> {}),
                         admission.isPresent())))
                 .orElseGet(() -> create(start, Optional.empty(), Optional.empty(), admission));
@@ -134,6 +135,7 @@ public class InteractiveAgentTaskStarter
             Optional<Admission> admission)
     {
         TaskId taskId = start.taskId();
+        String message = start.message().text();
         List<StoreAgentAttachmentCommand> uploads = start.uploads();
         try {
             boolean replay = firstTurn(taskId, start.idempotencyKey()).isPresent();
@@ -144,7 +146,7 @@ public class InteractiveAgentTaskStarter
             taskCreator.create(
                     taskId,
                     start.workspaceId(),
-                    start.message(),
+                    message,
                     start.laneId(),
                     start.defaults(),
                     start.idempotencyKey(),
@@ -152,8 +154,8 @@ public class InteractiveAgentTaskStarter
                     start.initialAutomation(),
                     source,
                     jiraSource,
-                    source.<Consumer<AgentTask>>map(accepted -> prepared -> issueDevelopment.persistTask(prepared, accepted, start.message()))
-                            .or(() -> jiraSource.map(accepted -> prepared -> issueDevelopment.persistTask(prepared, accepted, start.message())))
+                    source.<Consumer<AgentTask>>map(accepted -> prepared -> issueDevelopment.persistTask(prepared, accepted, message))
+                            .or(() -> jiraSource.map(accepted -> prepared -> issueDevelopment.persistTask(prepared, accepted, message)))
                             .or(() -> start.workItemId().map(id -> prepared -> workItems.persistAttempt(prepared, id)))
                             // Core still prepares resources and rolls them back on refusal; this replaces only its default task insert.
                             .or(() -> Optional.of(taskStore::insert))
@@ -192,8 +194,8 @@ public class InteractiveAgentTaskStarter
             });
             AgentTask task = taskService.get(taskId);
             if (!replay) {
-                // A task is named, and its prompt filed, by the user's words, never by notes it reads before them.
-                String words = SentWords.of(start.message());
+                // A task is named, and its prompt filed, by its message, never by notes it reads before that.
+                String words = SentWords.shown(message);
                 String context = source.map(issue -> "Issue #" + issue.number() + ": " + issue.title() + "\n" + issue.body()
                                 + "\n\nUser request:\n" + words)
                         .or(() -> jiraSource.map(issue -> "Jira " + issue.key() + ": " + issue.title() + "\n" + issue.body()

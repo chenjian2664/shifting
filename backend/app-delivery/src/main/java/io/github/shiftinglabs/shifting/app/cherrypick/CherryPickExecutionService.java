@@ -87,6 +87,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks.createOrGet;
 import static io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks.repositoryIdentity;
 import static io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks.requireReady;
@@ -675,7 +676,7 @@ public class CherryPickExecutionService
         try {
             AgentTurn turn = turns.start(new StartAgentTurnCommand(
                     TaskId.valueOf(counted.agentTaskId().orElseThrow()),
-                    prompt,
+                    untyped(prompt),
                     ImmutableList.of(),
                     turnKey(counted, current.position(), attempt)));
             return store.save(counted.withTurn(turn.id().toString(), clock.instant()).withLifecycle(CherryPickLifecycle::withoutNotes, clock.instant()));
@@ -710,7 +711,7 @@ public class CherryPickExecutionService
         try {
             turn = turns.start(new StartAgentTurnCommand(
                     TaskId.valueOf(journalled.agentTaskId().orElseThrow()),
-                    prompt,
+                    untyped(prompt),
                     ImmutableList.of(),
                     journalled.id() + ":build:" + attempt));
         }

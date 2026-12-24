@@ -13,9 +13,12 @@
  */
 package io.github.shiftinglabs.shifting.agent.core;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 
 import java.util.List;
+import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
@@ -43,7 +46,8 @@ public sealed interface AgentEventOutboxPayload
     }
 
     /** Keeps message bytes outside SQLite while retaining enough data to materialize the event. */
-    record UserMessageBlob(BlobRef textBlob, List<AgentAttachmentReference> attachments, AgentEventPayload.DeliveryKind deliveryKind)
+    record UserMessageBlob(BlobRef textBlob, List<AgentAttachmentReference> attachments, AgentEventPayload.DeliveryKind deliveryKind,
+            @JsonInclude(JsonInclude.Include.NON_ABSENT) Optional<TypedPart> typed)
             implements AgentEventOutboxPayload
     {
         public UserMessageBlob
@@ -51,6 +55,12 @@ public sealed interface AgentEventOutboxPayload
             requireNonNull(textBlob, "textBlob is null");
             attachments = ImmutableList.copyOf(attachments);
             requireNonNull(deliveryKind, "deliveryKind is null");
+            requireNonNull(typed, "typed is null");
+        }
+
+        public UserMessageBlob withTyped(Optional<TypedPart> part)
+        {
+            return new UserMessageBlob(textBlob, attachments, deliveryKind, part);
         }
 
         @Override

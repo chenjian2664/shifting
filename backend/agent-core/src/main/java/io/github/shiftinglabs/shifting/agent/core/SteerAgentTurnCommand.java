@@ -22,12 +22,12 @@ import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
 /** Input for the turn running now. The turn named is the one the user was looking at; any other is refused. */
-public record SteerAgentTurnCommand(TurnId turnId, String message, List<AgentAttachment> attachments, String idempotencyKey)
+public record SteerAgentTurnCommand(TurnId turnId, SentWords message, List<AgentAttachment> attachments, String idempotencyKey)
 {
     public SteerAgentTurnCommand
     {
         requireNonNull(turnId, "turnId is null");
-        checkText(message, "message");
+        requireNonNull(message, "message is null");
         attachments = ImmutableList.copyOf(attachments);
         checkText(idempotencyKey, "idempotencyKey");
     }

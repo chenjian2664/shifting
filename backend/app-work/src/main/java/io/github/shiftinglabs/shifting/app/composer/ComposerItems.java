@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.core.domain.IssueFilter;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -63,8 +64,6 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class ComposerItems
 {
-    /** A pick as the composer writes it: its label, then its ref. */
-    private static final Pattern PICKED = Pattern.compile("\\[([^\\]\\n]+)\\]\\(((?:pr|issue|jira|work):[^)\\s]+)\\)");
     /** A Jira ticket's browser address: its site's host, then its key. */
     private static final Pattern TICKET_LINK = Pattern.compile("https://([^/\\s]+)/browse/([A-Za-z][A-Za-z0-9_]*-[1-9][0-9]*)\\b");
     /** The tool name a linked ticket's read from Jira shows under in the turn. */
@@ -162,14 +161,14 @@ public class ComposerItems
     /** The message as it reads, each pick as its label. */
     public static String shown(String message)
     {
-        return PICKED.matcher(message).replaceAll(match -> Matcher.quoteReplacement(match.group(1)));
+        return UserWords.PICK.matcher(message).replaceAll(match -> Matcher.quoteReplacement(match.group(1)));
     }
 
     /** The refs of the items a message picked, in order, each once. */
     public static List<String> picked(String message)
     {
         Set<String> refs = new LinkedHashSet<>();
-        Matcher matcher = PICKED.matcher(message);
+        Matcher matcher = UserWords.PICK.matcher(message);
         while (matcher.find()) {
             refs.add(matcher.group(2));
         }
@@ -185,7 +184,7 @@ public class ComposerItems
     public String describe(String message, BiConsumer<String, AgentEventPayload.ToolActivity> reading)
     {
         // Browser evidence and assistant notes cannot select another ticket or trigger a remote read.
-        String words = SentWords.of(message);
+        String words = SentWords.shown(message);
         Set<String> refs = new LinkedHashSet<>(picked(words));
         refs.addAll(linkedTickets(words, reading));
         List<String> described = refs.stream().map(this::described).flatMap(Optional::stream).collect(toImmutableList());

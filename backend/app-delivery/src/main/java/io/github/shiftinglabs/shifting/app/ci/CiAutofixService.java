@@ -110,6 +110,8 @@ import java.util.function.Predicate;
 import static com.google.common.base.Ascii.truncate;
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.agent.runtime.WorkflowAgentTasks.requireReady;
 import static io.github.shiftinglabs.shifting.app.ci.CiPullRequestScope.matchesPullRequestScope;
 import static io.github.shiftinglabs.shifting.app.ci.CiPullRequestScope.requireExpectedPullRequest;
@@ -683,7 +685,7 @@ public class CiAutofixService
         repairWorkspace.inspectWorktree(task, run);
 
         ownership.require(run);
-        AgentTurn turn = turnService.start(new StartAgentTurnCommand(task.id(), command.message().strip(), ImmutableList.of(), command.idempotencyKey()));
+        AgentTurn turn = turnService.start(new StartAgentTurnCommand(task.id(), typed(command.message().strip()), ImmutableList.of(), command.idempotencyKey()));
         CiAutofixRun resumed = run.resume(Instant.now(clock))
                 .linkUserTurn(turn.id().toString(), Instant.now(clock));
         return store.update(resumed);
@@ -707,7 +709,7 @@ public class CiAutofixService
             }
             repairWorkspace.requireOpenTask(run);
             ownership.require(run);
-            delivery = turnService.steer(new SteerAgentTurnCommand(target, command.message().strip(), ImmutableList.of(), command.idempotencyKey()));
+            delivery = turnService.steer(new SteerAgentTurnCommand(target, typed(command.message().strip()), ImmutableList.of(), command.idempotencyKey()));
         }
         switch (delivery.state()) {
             case DELIVERED -> { return run; }
@@ -1021,7 +1023,7 @@ public class CiAutofixService
             String prompt = promptBuilder.build(snapshot, run.attempts().getLast(), run.scope().baseRef(), inheritedFailures.forPrompt(run, snapshot))
                     + "\nShifting restarted while the previous turn was repairing CI, so the worktree may hold its unfinished changes."
                     + " Check them and continue this repair.\n";
-            AgentTurn resumed = turnService.start(new StartAgentTurnCommand(task.id(), prompt, ImmutableList.of(), "ci-restart:" + interrupted.id()));
+            AgentTurn resumed = turnService.start(new StartAgentTurnCommand(task.id(), untyped(prompt), ImmutableList.of(), "ci-restart:" + interrupted.id()));
             return Optional.of(store.update(run.clearCurrentTurn(interrupted.id().toString(), now).linkUserTurn(resumed.id().toString(), now)));
         }
         catch (RuntimeException failure) {
@@ -1544,7 +1546,7 @@ public class CiAutofixService
         repairWorkspace.inspectWorktree(task, run);
         ownership.require(run);
         String prompt = promptBuilder.build(snapshot, attempt, run.scope().baseRef(), inheritedFailures.forPrompt(run, snapshot));
-        AgentTurn turn = turnService.start(new StartAgentTurnCommand(task.id(), prompt, ImmutableList.of(), attempt.id().toString()));
+        AgentTurn turn = turnService.start(new StartAgentTurnCommand(task.id(), untyped(prompt), ImmutableList.of(), attempt.id().toString()));
         return store.update(run.linkAttemptTurn(attempt.id(), turn.id().toString(), Instant.now(clock)));
     }
 

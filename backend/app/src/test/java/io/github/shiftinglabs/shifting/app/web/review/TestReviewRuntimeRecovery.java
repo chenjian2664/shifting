@@ -97,6 +97,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -366,8 +367,8 @@ class TestReviewRuntimeRecovery
         when(reviews.get(REVIEW_ID)).thenReturn(projection());
         controller.message(REVIEW_ID, "send", new ReviewHttpModels.MessageRequest("Explain the change", Optional.of("TURN"), null));
         controller.message(REVIEW_ID, "queue", new ReviewHttpModels.MessageRequest("Check the next line", Optional.of("QUEUE"), null));
-        verify(findings).sendMessage(REVIEW_ID, task().version(), "Explain the change", "send", ReviewFindingService.Delivery.TURN);
-        verify(findings).sendMessage(REVIEW_ID, task().version(), "Check the next line", "queue", ReviewFindingService.Delivery.QUEUE);
+        verify(findings).sendMessage(REVIEW_ID, task().version(), typed("Explain the change"), "send", ReviewFindingService.Delivery.TURN);
+        verify(findings).sendMessage(REVIEW_ID, task().version(), typed("Check the next line"), "queue", ReviewFindingService.Delivery.QUEUE);
         verifyNoInteractions(turns);
     }
 
@@ -533,7 +534,7 @@ class TestReviewRuntimeRecovery
 
         controller.message(REVIEW_ID, "steer-1", new ReviewHttpModels.MessageRequest("Check cancellation too", Optional.of("STEER"), shown.toString()));
 
-        verify(turns).steer(new SteerAgentTurnCommand(shown, "Check cancellation too", ImmutableList.of(), "steer-1"));
+        verify(turns).steer(new SteerAgentTurnCommand(shown, typed("Check cancellation too"), ImmutableList.of(), "steer-1"));
         assertThatThrownBy(() -> controller.message(REVIEW_ID, "steer-2", new ReviewHttpModels.MessageRequest("Elsewhere", Optional.of("STEER"), foreign.toString())))
                 .isInstanceOf(ReviewInvalidRequestException.class).hasMessageContaining("does not belong");
         assertThatThrownBy(() -> controller.message(REVIEW_ID, "steer-3", new ReviewHttpModels.MessageRequest("Whichever", Optional.of("STEER"), null)))

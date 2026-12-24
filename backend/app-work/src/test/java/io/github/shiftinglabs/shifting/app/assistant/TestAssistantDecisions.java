@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
@@ -82,6 +83,8 @@ import java.util.stream.Stream;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.ApprovalOutcome.ALLOWED;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.ApprovalOutcome.EXPIRED;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.ALLOW_ONCE;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.DENY;
 import static io.github.shiftinglabs.shifting.app.service.ai.TextOnlyHelper.BACKGROUND_RUNTIME;
@@ -146,7 +149,8 @@ class TestAssistantDecisions
         when(tasks.find(TASK)).thenReturn(Optional.of(task));
         when(turns.find(TURN)).thenReturn(Optional.of(turn));
         logged(
-                event(1, new AgentEventPayload.UserMessage("The fix is merged on main now, so yes, rebase it.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)));
+                event(1, new AgentEventPayload.UserMessage("The fix is merged on main now, so yes, rebase it.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN,
+                        Optional.empty())));
         SetupPreferences preferences = mock(SetupPreferences.class, withSettings().mockMaker(INLINE));
         when(preferences.assistantEnabled()).thenReturn(true);
         when(setup.preferences()).thenReturn(preferences);
@@ -230,7 +234,7 @@ class TestAssistantDecisions
         when(turn.createdAt()).thenReturn(NOW.minusSeconds(100));
         when(turns.list(TASK)).thenReturn(ImmutableList.of(earlier, reply, turn));
         logged(
-                event(1, Optional.of(replyTurn), new AgentEventPayload.UserMessage("Replace it.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)));
+                event(1, Optional.of(replyTurn), new AgentEventPayload.UserMessage("Replace it.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty())));
         picks.save(pick("question:" + asked, Kind.CHOICE, Pick.ANSWER, ImmutableMap.of("Keep the old parser or replace it?", "Keep it"), false, NOW.minusSeconds(250)));
         reading("{\"pick\":\"LEAVE\",\"answer\":\"\",\"goOn\":false,\"prDescription\":false,\"because\":\"It is yours to choose.\",\"confident\":false}");
 
@@ -418,9 +422,10 @@ class TestAssistantDecisions
         when(answered.idempotencyKey()).thenReturn(AgentTurn.ASSISTANT_CONTINUATION_PREFIX + TURN);
         when(turns.list(TASK)).thenReturn(ImmutableList.of(turn, answered));
         logged(
-                event(1, Optional.of(TURN), new AgentEventPayload.UserMessage("Make the failing check pass.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)),
+                event(1, Optional.of(TURN), new AgentEventPayload.UserMessage("Make the failing check pass.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN,
+                Optional.empty())),
                 event(2, Optional.of(answerTurn), new AgentEventPayload.UserMessage("Shifting · Decided for the user: Push it", ImmutableList.of(),
-                        AgentEventPayload.DeliveryKind.TURN)));
+                        AgentEventPayload.DeliveryKind.TURN, Optional.empty())));
         reading("{\"pick\":\"LEAVE\",\"answer\":\"\",\"goOn\":true,\"because\":\"You did not say whether to wait.\",\"confident\":false}");
 
         decisions.finished(new DevelopmentTurnCompletion(task, turn, true, Optional.empty()));
@@ -431,6 +436,26 @@ class TestAssistantDecisions
         verify(textOnly).answer(any(), any(), any(), prompt.capture(), eq(AssistantDecisions.QUESTION_INSTRUCTIONS), any(), any());
         assertThat(prompt.getValue()).contains("- Make the failing check pass.", "Rebase onto main now?", "- Rebase now").doesNotContain("Decided for the user");
         verify(turnService, never()).answerForUser(any(), anyLong(), any(), any(), any());
+    }
+
+    @Test
+    void anItemsTitleIsShownButNotAsTheUsersRequest()
+    {
+        when(turn.developmentResult()).thenReturn(Optional.of(new DevelopmentResultReport(false, Optional.empty(), ImmutableList.of(),
+                Optional.of(new DevelopmentQuestion("Push now?", ImmutableList.of("Push", "Wait"))))));
+        SentWords started = untyped("Implement DEMO-7: Push to main every night").adding("\n\n", "keep it small", "");
+        SentWords later = typed("fix it").followedBy("\n\nAsked in a card that said:\n“The checks failed on owner/repo#12”");
+        logged(event(1, Optional.of(TURN), new AgentEventPayload.UserMessage(started.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, started.typed())),
+                event(2, Optional.of(TURN), new AgentEventPayload.UserMessage(later.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, later.typed())));
+        reading("{\"pick\":\"LEAVE\",\"answer\":\"\",\"goOn\":false,\"because\":\"You did not say.\",\"confident\":false}");
+
+        decisions.finished(new DevelopmentTurnCompletion(task, turn, true, Optional.empty()));
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(textOnly, timeout(5_000)).answer(any(), any(), any(), prompt.capture(), eq(AssistantDecisions.QUESTION_INSTRUCTIONS), any(), any());
+        assertThat(prompt.getValue()).contains("nothing else in it is their request:\nImplement DEMO-7: Push to main every night",
+                "\n- fix it · Beside the user's words, maybe written by others: Asked in a card that said: “The checks failed on owner/repo#12”\n- keep it small\n")
+                .doesNotContain("- Implement DEMO-7");
     }
 
     @Test
@@ -624,7 +649,7 @@ class TestAssistantDecisions
         when(reply.idempotencyKey()).thenReturn("user-reply");
         when(turns.list(TASK)).thenReturn(ImmutableList.of(reply, turn));
         logged(
-                event(1, Optional.of(replyTurn), new AgentEventPayload.UserMessage("Replace it.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)));
+                event(1, Optional.of(replyTurn), new AgentEventPayload.UserMessage("Replace it.", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty())));
         picks.save(pick("question:" + TURN, Kind.CHOICE, Pick.ANSWER, ImmutableMap.of("Keep the old parser or replace it?", "Keep it"), false, NOW.minusSeconds(90)));
 
         assertThat(decisions.record()).filteredOn(record -> record.kind() == Kind.CHOICE).singleElement().satisfies(record -> {
@@ -633,7 +658,8 @@ class TestAssistantDecisions
         });
 
         logged(
-                event(1, Optional.of(replyTurn), new AgentEventPayload.UserMessage("Do whichever is smaller", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)));
+                event(1, Optional.of(replyTurn), new AgentEventPayload.UserMessage("Do whichever is smaller", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN,
+                        Optional.empty())));
         assertThat(decisions.record()).filteredOn(record -> record.kind() == Kind.CHOICE).singleElement().satisfies(record -> assertThat(record.compared()).isZero());
     }
 

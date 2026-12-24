@@ -379,7 +379,7 @@ export function createPreviewBridge(
       const index = previewQueue.findIndex(input => input.id === queuedInputId);
       if (index < 0) throw new Error('Queued input not found');
       const [input] = previewQueue.splice(index, 1);
-      return { message: input.preview, settings: input.settings, attachments: [] };
+      return { message: input.preview, typed: input.preview, settings: input.settings, attachments: [] };
     },
     removeAgentQueuedInput: async (taskId, id, queuedInputId) => {
       record('removeAgentQueuedInput', taskId, id, queuedInputId);

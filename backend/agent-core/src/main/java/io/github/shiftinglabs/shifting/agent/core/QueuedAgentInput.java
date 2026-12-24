@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.agent.core;
 
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
+
 import java.time.Instant;
 import java.util.Optional;
 
@@ -30,6 +32,8 @@ import static java.util.Objects.requireNonNull;
  * the ones in force when the request was queued, so a default changed later does not rewrite it.
  * A claimed row keeps its first message event across a known-unsent retry, so the transcript never
  * duplicates that user message.
+ *
+ * @param typed which part of the text the user typed; empty only for an input queued before messages said so
  */
 public record QueuedAgentInput(
         QueuedInputId id,
@@ -38,6 +42,7 @@ public record QueuedAgentInput(
         State state,
         String idempotencyKey,
         BlobRef textBlob,
+        Optional<TypedPart> typed,
         String preview,
         AgentTurnSettings settings,
         Optional<EventId> messageEventId,
@@ -57,6 +62,7 @@ public record QueuedAgentInput(
         requireNonNull(state, "state is null");
         checkText(idempotencyKey, "idempotencyKey");
         requireNonNull(textBlob, "textBlob is null");
+        requireNonNull(typed, "typed is null");
         checkText(preview, "preview");
         requireNonNull(settings, "settings is null");
         requireNonNull(messageEventId, "messageEventId is null");
@@ -77,11 +83,10 @@ public record QueuedAgentInput(
             long position,
             String idempotencyKey,
             BlobRef textBlob,
-            String text,
+            SentWords message,
             AgentTurnSettings settings,
             Instant now)
     {
-        checkText(text, "text");
         return new QueuedAgentInput(
                 id,
                 taskId,
@@ -89,7 +94,8 @@ public record QueuedAgentInput(
                 State.QUEUED,
                 idempotencyKey,
                 textBlob,
-                preview(text),
+                message.typed(),
+                preview(message.text()),
                 settings,
                 Optional.empty(),
                 Optional.empty(),
@@ -99,10 +105,10 @@ public record QueuedAgentInput(
                 0);
     }
 
-    /** The first line or so of the user's words, which is all the queue strip shows. */
+    /** The first line or so of the message, which is all the queue strip shows. */
     public static String preview(String text)
     {
-        String flat = SentWords.of(text).strip().replaceAll("\\s+", " ");
+        String flat = SentWords.shown(text).strip().replaceAll("\\s+", " ");
         if (flat.codePointCount(0, flat.length()) <= PREVIEW_LENGTH) {
             return flat;
         }
@@ -194,7 +200,7 @@ public record QueuedAgentInput(
 
     public QueuedAgentInput withVersion(long updatedVersion)
     {
-        return new QueuedAgentInput(id, taskId, position, state, idempotencyKey, textBlob, preview, settings,
+        return new QueuedAgentInput(id, taskId, position, state, idempotencyKey, textBlob, typed, preview, settings,
                 messageEventId, turnId, pauseReason, createdAt, updatedAt, updatedVersion);
     }
 
@@ -202,14 +208,14 @@ public record QueuedAgentInput(
     public QueuedAgentInput withPreview(String text)
     {
         checkText(text, "text");
-        return new QueuedAgentInput(id, taskId, position, state, idempotencyKey, textBlob, preview(text), settings,
+        return new QueuedAgentInput(id, taskId, position, state, idempotencyKey, textBlob, typed, preview(text), settings,
                 messageEventId, turnId, pauseReason, createdAt, updatedAt, version);
     }
 
     private QueuedAgentInput copy(State updatedState, Optional<EventId> updatedMessageEventId, Optional<TurnId> updatedTurnId, Optional<String> updatedPauseReason, Instant now)
     {
         requireNonNull(now, "now is null");
-        return new QueuedAgentInput(id, taskId, position, updatedState, idempotencyKey, textBlob, preview, settings,
+        return new QueuedAgentInput(id, taskId, position, updatedState, idempotencyKey, textBlob, typed, preview, settings,
                 updatedMessageEventId, updatedTurnId, updatedPauseReason, createdAt, now, version);
     }
 

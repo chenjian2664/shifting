@@ -134,7 +134,7 @@ import { registerCompanionIpc } from './companion/ipc';
 import { StarredPages, registerStarredPagesIpc } from './starredPages';
 import { clipboardImagePng, MAX_ATTACHMENT_BYTES } from './agents/clipboardImage';
 import { readPicked, savedName, type PickedFile } from './agents/imageFiles';
-import { uploadLine } from './agents/pageBlocks';
+import { fenced, uploadLine } from './agents/pageBlocks';
 import type {
   AppPreferencesDto,
   AutomationLevel,
@@ -355,9 +355,7 @@ const MAX_DRAFT_FILE_BYTES = 40 * 1024 * 1024;
 
 /** The page's text in a message: its line, then the text in a fence longer than any it holds. */
 function pageTextMessage(page: { title: string; url: string; text: string }): string {
-  const longest = Math.max(2, ...[...page.text.matchAll(/`+/g)].map(run => run[0].length));
-  const fence = '`'.repeat(longest + 1);
-  return `${textLine(page)}\n${fence}\n${page.text}\n${fence}`;
+  return `${textLine(page)}\n${fenced(page.text)}`;
 }
 
 function retainDraftImages(images: Omit<AgentDraftAttachmentDto, 'id'>[]): AgentDraftAttachmentDto[] {
@@ -1290,6 +1288,7 @@ function registerIpc(): void {
     backendJson(taskUrl(request.taskId, '/turns'), {
       ...jsonInit('POST', {
         message: request.message,
+        typed: request.typed,
         expectedVersion: request.expectedTaskVersion,
         developmentAutomation: request.developmentAutomation,
         attachments: request.attachments ?? [],
@@ -1299,11 +1298,12 @@ function registerIpc(): void {
     }).then((turn) => parseAgentTurn(turn)));
   ipcMain.handle('agent:turns:steer', (_event, request: SteerAgentTurnRequest) =>
     backendJson(`${backendBase()}/agent/turns/${encodeURIComponent(request.turnId)}/steer`,
-      jsonInit('POST', { message: request.message, attachments: request.attachments ?? [] }, { 'Idempotency-Key': request.idempotencyKey }))
+      jsonInit('POST', { message: request.message, typed: request.typed, attachments: request.attachments ?? [] }, { 'Idempotency-Key': request.idempotencyKey }))
       .then((delivery) => parseAgentInputDelivery(delivery)));
   ipcMain.handle('agent:queue:add', (_event, request: QueueAgentInputRequest) =>
     backendJson(taskUrl(request.taskId, '/queue', { workspaceId: request.workspaceId }), jsonInit('POST', {
       message: request.message,
+      typed: request.typed,
       attachments: request.attachments ?? [],
       expectedVersion: request.expectedVersion,
       developmentAutomation: request.developmentAutomation,
@@ -2314,8 +2314,8 @@ function registerIpc(): void {
     backendJson(`${backendBase()}/api/assistant/conversations/${encodeURIComponent(String(conversationId))}/agents${typeof onScreen === 'string'
       ? `?${new URLSearchParams({ onScreen })}` : ''}`, { headers: agentHeaders() }));
   ipcMain.handle('assistant:send', (_event, conversationId: unknown, text: unknown, visible: unknown, onScreen: unknown, key: unknown, shared: unknown, ask: unknown,
-    intent: unknown, target: unknown, files: { id: string; title: string }[] = []) => {
-    const message = { conversationId, text, visible, onScreen, key, shared, ask, intent, target };
+    intent: unknown, target: unknown, files: { id: string; title: string }[] = [], typed: unknown) => {
+    const message = { conversationId, text, typed, visible, onScreen, key, shared, ask, intent, target };
     return backendJson(`${backendBase()}/api/assistant/messages`, withFiles(message, files, agentHeaders()));
   });
   ipcMain.handle('assistant:stop', (_event, conversationId: unknown) =>

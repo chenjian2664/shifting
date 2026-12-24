@@ -18,7 +18,6 @@ import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
-import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
@@ -59,6 +58,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -250,7 +250,7 @@ class TestComposerItems
         assertThat(describe(message)).isEqualTo(message + described);
         String picked = "Compare https://demo.atlassian.net/browse/DEMO-7 with [Demo ticket DEMO-7](jira:cloud:10042)";
         assertThat(describe(picked)).isEqualTo(picked + described);
-        String briefed = SentWords.briefed("chat", picked, "Fix this");
+        String briefed = typed("Fix this").briefed("chat", picked).text();
         assertThat(describe(briefed)).isEqualTo(briefed);
         assertThat(steps).isEmpty();
     }

@@ -70,6 +70,7 @@ import java.util.Optional;
 import java.util.concurrent.locks.Lock;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.isSha;
 import static java.nio.charset.StandardCharsets.UTF_8;
@@ -230,7 +231,7 @@ public class ContextBuildService
                     discardCheckWork(tasks.get(id), build.baselineSha(), false);
                 }
                 coordinator.getObject().watch(build);
-                turns.start(new StartAgentTurnCommand(id, prompt(build), ImmutableList.of(), build.turnKey()));
+                turns.start(new StartAgentTurnCommand(id, untyped(prompt(build)), ImmutableList.of(), build.turnKey()));
             }
             catch (RuntimeException failure) {
                 recordGap(workspaceId, build.taskId(), "The run could not start or its response was interrupted: " + failure.getClass().getSimpleName());

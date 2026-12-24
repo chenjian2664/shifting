@@ -1346,6 +1346,8 @@ export type CreateAgentTaskRequest = {
   workspaceId: string;
   /** The first message; it creates the task and names it until the agent answers. */
   message: string;
+  /** The part of the message the user typed or picked as an answer, the only part that counts as their words; empty when a button wrote all of it. */
+  typed: string;
   laneId: string;
   defaults: AgentTaskDefaultsDto;
   /** Opaque native-picker drafts; Electron resolves their bytes only when sending. */
@@ -1360,6 +1362,8 @@ export type StartAgentTurnRequest = {
   developmentAutomation?: DevelopmentAutomationDto;
   taskId: string;
   message: string;
+  /** As in {@link CreateAgentTaskRequest}; null for a message sent again from before messages said so, whose words the backend tells by the earlier rule. */
+  typed: string | null;
   /** Defaults must be the version the composer displayed, not a later cross-window update. */
   expectedTaskVersion: number;
   /** Makes a retried start return the original turn instead of creating a second one. */
@@ -1372,6 +1376,8 @@ export type StartAgentTurnRequest = {
 export type SteerAgentTurnRequest = {
   turnId: string;
   message: string;
+  /** As in {@link CreateAgentTaskRequest}. */
+  typed: string;
   idempotencyKey: string;
   attachments?: string[];
 };
@@ -1385,6 +1391,8 @@ export type QueueAgentInputRequest = {
   taskId: string;
   workspaceId: string;
   message: string;
+  /** As in {@link CreateAgentTaskRequest}. */
+  typed: string;
   expectedVersion: number;
   idempotencyKey: string;
   attachments?: string[];
@@ -1395,6 +1403,8 @@ export type AgentQueuedInputDto = ReturnType<typeof agentContracts.parseAgentQue
 
 export type AgentQueuedInputDraftDto = {
   message: string;
+  /** The part of the message the user typed. */
+  typed: string;
   settings: AgentTurnSettingsDto;
   attachments: AgentAttachmentDto[];
 };
@@ -2475,6 +2485,8 @@ export type AssistantItemDto = {
    * user's words, or why the reply failed.
    */
   text: string;
+  /** Where the user's own words are in a message that also holds a chip's line or a quoted comment; null when it is all theirs. */
+  typed?: { from: number; to: number } | null;
   /** Where each ref a reply names opens; only refs the conversation served. */
   targets: Record<string, AgendaTargetDto>;
   /** Whether a failure is the model not being ready, which Settings fixes. */
@@ -3621,8 +3633,10 @@ export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge &
    * The reply runs in the background; the same key twice adds the message once. A conversation id the bar made up begins a new one.
    * `files` were picked or pasted as drafts and go by their ids.
    */
-  sendAssistantMessage: (conversationId: string, text: string, visible: string[], onScreen: string | null, key: string, shared?: string[], ask?: AssistantAskDto,
-    intent?: AssistantIntent, target?: AssistantTargetDto, files?: { id: string; title: string }[])
+  sendAssistantMessage: (conversationId: string, text: string, visible: string[], onScreen: string | null, key: string, shared: string[] | undefined,
+    ask: AssistantAskDto | undefined, intent: AssistantIntent | undefined, target: AssistantTargetDto | undefined, files: { id: string; title: string }[] | undefined,
+    /** The part of the text the user typed, without a chip's line or a quoted comment in front of it; only that part counts as their words. */
+    typed: string)
     => Promise<{ itemId: string }>;
   /** What became of a conversation's messages to the agents of the card `onScreen`, and what the next one to each would share. */
   cardTalk: (conversationId: string, onScreen: string | null) => Promise<CardTalkDto>;

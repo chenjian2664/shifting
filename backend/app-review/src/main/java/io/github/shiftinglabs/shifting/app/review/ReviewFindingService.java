@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskService;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.SendTiming;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskInput;
@@ -44,6 +45,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.idle;
 import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.latestFindingsRun;
 import static io.github.shiftinglabs.shifting.app.review.AgentReviewService.requireOpen;
@@ -136,7 +138,8 @@ public class ReviewFindingService
                     .filter(said -> said.findingId().equals(findingId))
                     .sorted(Comparator.comparing(ReviewMessage::createdAt))
                     .collect(toImmutableList());
-            String prompt = developer.isPresent() ? developerPrompt(label, text) : ReviewPrompts.question(label, targetRevision, run, talk, text) + reassessmentNote;
+            SentWords prompt = developer.isPresent() ? typed(text).precededBy(developerPrompt(label))
+                    : ReviewPrompts.question(label, targetRevision, run, talk, text).followedBy(reassessmentNote);
             AgentTask task = developer.orElseGet(() -> tasks.get(TaskId.valueOf(review.taskId())));
             TaskId taskId = task.id();
             // A synchronous launch can resolve this discussion before start returns its turn ID.
@@ -175,7 +178,7 @@ public class ReviewFindingService
     }
 
     /** The task's conversation shows only what follows "User comment:", as it does for a private note. */
-    private static String developerPrompt(String findingId, String question)
+    private static String developerPrompt(String findingId)
     {
         return "Private review finding " + findingId + ".\n"
                 + "Read list_local_review_comments with commentId=\"" + findingId + "\" for the finding, its evidence and its discussion. "
@@ -185,7 +188,7 @@ public class ReviewFindingService
                 + "Put the answer first, in plain words and about 100 words at most; add detail only when the user asks for it. "
                 + CommentWordsService.SUGGEST + " "
                 + "Never put the finding or its discussion in pull request comments, reviews, the pull request's description or commit messages."
-                + "\n\nUser comment:\n" + question;
+                + "\n\nUser comment:\n";
     }
 
     private ReviewMessage attachQuestionDelivery(ReviewMessage question, TaskInput.Accepted accepted)
@@ -208,7 +211,7 @@ public class ReviewFindingService
     }
 
     /** Admits a discussion input under the same lock as review head updates and closure. */
-    public void sendMessage(String reviewId, long expectedTaskVersion, String message, String idempotencyKey, Delivery delivery)
+    public void sendMessage(String reviewId, long expectedTaskVersion, SentWords message, String idempotencyKey, Delivery delivery)
     {
         SendTiming.mark("review.lock.wait", "-", "-", reviewId);
         withLock(locks.lock(reviewId), () -> {

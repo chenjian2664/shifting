@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static io.github.shiftinglabs.shifting.core.review.ReviewStep.Kind.INVESTIGATE;
 import static io.github.shiftinglabs.shifting.core.review.ReviewStep.Kind.VALIDATE;
@@ -288,7 +289,7 @@ class TestReviewToolAssignment
 
     private static QueuedAgentInput queued(QueuedInputId id, AgentTurn turn, String key)
     {
-        return QueuedAgentInput.queued(id, TASK_ID, 1, key, new BlobRef("question.txt", "text/plain", 1), "Question", SETTINGS, NOW)
+        return QueuedAgentInput.queued(id, TASK_ID, 1, key, new BlobRef("question.txt", "text/plain", 1), typed("Question"), SETTINGS, NOW)
                 .starting(turn.id(), EventId.random(), NOW);
     }
 

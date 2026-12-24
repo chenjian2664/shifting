@@ -277,7 +277,7 @@ async function fixFindings(reviewId: string, findings: DigestFinding[]): Promise
     const finding = review.findings.find(each => each.id === wanted.id);
     if (finding === undefined) continue;
     const message = findingFixPrompt(review, finding, FIX_WORDS);
-    await requestTaskFix(window.bridge, keys, `${finding.id}:${finding.revision}:${message}`, taskId, review.workspaceId, message);
+    await requestTaskFix(window.bridge, keys, `${finding.id}:${finding.revision}:${message}`, taskId, review.workspaceId, message, FIX_WORDS);
   }
   recordReviewAttentionAction(review, 'prompt');
   return taskId;
@@ -661,8 +661,8 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
       } };
       case 'merge': return mergeAction(notice, pull, name, digest, host);
       case 'fix-ci': return { id: 'fix-ci', label: 'Let Shifting fix CI', icon: Wrench, run: words(
-        `Checks are failing on PR #${pull?.number}: ${failing.map(check => check.url === null ? check.name : `${check.name} (${check.url})`).join(', ')}. Read their logs and fix them.`,
-        'Fixing CI') };
+        // The checks' names are not the user's words; the agent lists the failing ones itself.
+        `Checks are failing on PR #${pull?.number}. Read their logs and fix them.`, 'Fixing CI') };
       case 'push':
       case 'close': {
         const offer = OFFERED[recommended === 'push' ? 'PUSH' : 'CLOSE'];

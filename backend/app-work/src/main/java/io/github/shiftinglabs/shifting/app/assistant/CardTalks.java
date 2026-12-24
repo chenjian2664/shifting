@@ -18,6 +18,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -129,7 +130,7 @@ class CardTalks
      * The words as their agent gets them: after where to read what the user shares with them. The copy is saved first. An agent that lost
      * its conversation is also told of the copies it was given before.
      */
-    String words(String conversationId, String input, TalkAgent to, AgentTask receiver, String words, List<String> shared)
+    SentWords words(String conversationId, String input, TalkAgent to, AgentTask receiver, SentWords words, List<String> shared)
     {
         ImmutableList.Builder<TalkShare> copies = ImmutableList.builder();
         if (receiver.sessionReference().isEmpty()) {
@@ -142,7 +143,7 @@ class CardTalks
             copies.add(shares.save(copy(input), receiver, unseen(conversationId, to, Optional.of(receiver)), shared));
         }
         List<TalkShare> linked = copies.build();
-        return linked.isEmpty() ? words : link(to, linked) + words;
+        return linked.isEmpty() ? words : words.precededBy(link(to, linked));
     }
 
     /** The conversation shows only what follows "User comment:", as it does for a private note. */

@@ -76,6 +76,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -726,7 +727,7 @@ class TestAgentTaskHttpApi
                 .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
         driver.holdNextTurn();
-        var workflowTurn = turns.start(new StartAgentTurnCommand(workflowTaskId, "Research", ImmutableList.of(), "workflow-owned-turn"));
+        var workflowTurn = turns.start(new StartAgentTurnCommand(workflowTaskId, typed("Research"), ImmutableList.of(), "workflow-owned-turn"));
         try {
             assertThat(post("/agent/turns/" + workflowTurn.id() + "/steer", ImmutableMap.of("message", "Change the assignment"), "workflow-steer")
                     .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);

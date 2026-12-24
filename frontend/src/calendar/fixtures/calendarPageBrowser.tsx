@@ -235,7 +235,7 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
   // Three merged within one half hour share a marker; the one at the next half hour has its own.
   const finished = [merged(1, '09:31'), merged(2, '09:40'), merged(3, '09:59'), merged(4, '10:00')];
   const opened: ZoomedReference[] = [];
-  const sent: { conversation: string; text: string; onScreen: string | null }[] = [];
+  const sent: { conversation: string; text: string; onScreen: string | null; typed: string }[] = [];
   const read: string[] = [];
   const talks: Record<string, AssistantItemDto[]> = {};
   const onZoom = (event: Event) => { opened.push((event as CustomEvent<ZoomedReference>).detail); };
@@ -248,8 +248,8 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
       read.push(id);
       return { id, model: null, running: false, waiting: [], items: talks[id] ?? [], rows: {}, assessing: 0 };
     },
-    sendAssistantMessage: async (conversation: string, text: string, _visible: string[], onScreen: string | null) => {
-      sent.push({ conversation, text, onScreen });
+    sendAssistantMessage: async (...[conversation, text, , onScreen, , , , , , , typed]: Parameters<Bridge['sendAssistantMessage']>) => {
+      sent.push({ conversation, text, onScreen, typed });
       talks[conversation] = [...talks[conversation] ?? [], { id: crypto.randomUUID(), conversationId: conversation, at: new Date().toISOString(), kind: 'USER', text,
         targets: {}, notReady: false, receipt: null, list: null, draft: null, report: null }];
       return { itemId: 'u1' };
@@ -294,7 +294,7 @@ async function asksTheAssistantInTheRightColumn(): Promise<void> {
     button('Send to the Assistant', host).click();
     await until(() => host.querySelector('section[aria-label="Assistant"] .cal-talk__place') !== null, 'Sending opens the Assistant in the column');
     await until(() => sent.length === 1, 'The words go to the Assistant');
-    assert(sent[0].text === 'move my 2 pm to 4 pm' && sent[0].onScreen === `calendar:day:${today}`, `It begins a conversation about the day shown: ${JSON.stringify(sent)}`);
+    assert(sent[0].text === 'move my 2 pm to 4 pm' && sent[0].typed === sent[0].text && sent[0].onScreen === `calendar:day:${today}`, `It begins a conversation about the day shown: ${JSON.stringify(sent)}`);
     await until(() => host.querySelector('section[aria-label="Assistant"] .cal-talk__place')?.textContent?.includes('move my 2 pm to 4 pm') === true,
       'The conversation shows in the column');
     assert(composer()?.value === '' && composer()?.placeholder === 'Reply, or ask for something else' && host.querySelector('.cal-summarize') === null,

@@ -489,7 +489,7 @@ final class ReviewContextReader
             String taskId = call.review().sourceTaskId().orElseThrow();
             String request = events.readAfter(TaskId.valueOf(taskId), 0, 100).stream().map(event -> event.payload())
                     .filter(AgentEventPayload.UserMessage.class::isInstance).map(AgentEventPayload.UserMessage.class::cast).findFirst()
-                    .map(AgentEventPayload.UserMessage::words).orElse("The original development request is no longer available in retained history.");
+                    .map(AgentEventPayload.UserMessage::shown).orElse("The original development request is no longer available in retained history.");
             text = "Initial development request (reference only; no developer actions authorized in review):\n" + request
                     + sourceAssignments.findByTaskId(taskId).filter(link -> link.workspaceId().equals(call.review().workspaceId())
                             && link.taskId().equals(taskId) && link.repo().equalsIgnoreCase(call.review().repo()))

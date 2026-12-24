@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AutomationLevel;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentCapabilities;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -49,6 +50,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -108,15 +111,15 @@ class TestItemTaskStarter
         assertThat(sent.getValue().defaults().effort()).contains("medium");
         assertThat(sent.getValue().laneId().value()).isEqualTo("claude");
         assertThat(sent.getValue().initialAutomation()).contains(DevelopmentAutomation.DEFAULT);
-        assertThat(sent.getValue().message()).isEqualTo("Implement DEMO-7: Remember filters");
+        assertThat(sent.getValue().message()).isEqualTo(untyped("Implement DEMO-7: Remember filters"));
         // The user's own words from the card follow the item's first message.
         starts.startConfigured(ref, choice, TaskId.random(), "start with words", Optional.of(" Keep the saved filters "));
         ArgumentCaptor<InteractiveTaskStart> briefed = ArgumentCaptor.forClass(InteractiveTaskStart.class);
         verify(starter, times(2)).start(briefed.capture(), any(), any(), any());
-        assertThat(briefed.getValue().message()).isEqualTo("Implement DEMO-7: Remember filters\n\nThe user adds: Keep the saved filters");
+        assertThat(briefed.getValue().message()).isEqualTo(new SentWords("Implement DEMO-7: Remember filters\n\nThe user adds: ", "Keep the saved filters", ""));
 
         InteractiveTaskStart original = sent.getValue();
-        InteractiveTaskStart edited = new InteractiveTaskStart(TaskId.random(), "ws", "Keep the existing filters", original.laneId(), original.defaults(), "custom",
+        InteractiveTaskStart edited = new InteractiveTaskStart(TaskId.random(), "ws", typed("Keep the existing filters"), original.laneId(), original.defaults(), "custom",
                 original.initialAutomation(), Optional.empty(), original.jiraSource(), Optional.empty(), ImmutableList.of(), ImmutableList.of());
         starts.startConfigured(edited, choice.itemSettings());
         verify(starter).start(eq(edited), any(), any(), any());
@@ -157,10 +160,10 @@ class TestItemTaskStarter
                 mock(WorkItemService.class));
         ItemTaskStarter.Start canonical = starts.workItem("ws1", "work");
 
-        starts.startWorkItem(canonical, Optional.of("Only the cart page"), "work", 2, new TaskId(UUID.randomUUID()), "edited", Runnable::run, () -> {});
+        starts.startWorkItem(canonical, Optional.of(typed("Only the cart page")), "work", 2, new TaskId(UUID.randomUUID()), "edited", Runnable::run, () -> {});
         starts.startWorkItem(canonical, Optional.empty(), "work", 2, new TaskId(UUID.randomUUID()), "usual", Runnable::run, () -> {});
 
-        assertThat(sent).extracting(InteractiveTaskStart::message).containsExactly("Only the cart page", canonical.message());
+        assertThat(sent).extracting(InteractiveTaskStart::message).containsExactly(typed("Only the cart page"), canonical.message());
         assertThat(sent).extracting(InteractiveTaskStart::workItemId).containsOnly(Optional.of("work"));
     }
 

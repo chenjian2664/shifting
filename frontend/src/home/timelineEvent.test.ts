@@ -20,6 +20,7 @@ describe('timelineEvent', () => {
   it('writes requests and answers as actor, verb and a quote', () => {
     expect(timelineEvent(row('request:t1:1', 'You asked the dev agent', 'Retry the 503s'))).toEqual(
       { icon: 'ask', tone: 'neutral', actor: 'You', action: 'asked Dev agent', attachment: { kind: 'quote', text: 'Retry the 503s' } });
+    expect(timelineEvent(row('request:t1:1', 'Shifting asked the dev agent', 'Implement Retry the 503s'))).toMatchObject({ actor: 'Shifting', action: 'asked Dev agent' });
     expect(timelineEvent(row('finished:t1', 'Dev agent', 'Done.'))).toMatchObject({ actor: 'Dev agent', action: 'answered' });
     expect(timelineEvent(row('finished:t1', 'Review finished', 'One finding'))).toMatchObject({ actor: 'Reviewer', action: 'finished a private review' });
   });

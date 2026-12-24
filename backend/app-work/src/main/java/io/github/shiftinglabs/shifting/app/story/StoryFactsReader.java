@@ -319,9 +319,13 @@ public class StoryFactsReader
         moments.add(moment(task.createdAt(), StoryFacts.Kind.STARTED, "You started the agent task \"" + task.title() + "\""));
         for (TaskRequests.Request request : requests.read(task.id())) {
             Optional<String> answer = request.answer().map(text -> clip(text, DETAIL));
-            moments.add(request.words().endsWith("?")
-                    ? new StoryFacts.Moment(request.at(), StoryFacts.Kind.ASKED, clip("You asked the agent: " + request.words(), TEXT), answer)
-                    : new StoryFacts.Moment(request.at(), StoryFacts.Kind.GUIDED, clip("You told the agent: " + request.words(), TEXT), answer));
+            if (!request.typed()) {
+                moments.add(new StoryFacts.Moment(request.at(), StoryFacts.Kind.STARTED, clip("The agent was sent: " + request.message().beside(), TEXT), answer));
+                continue;
+            }
+            moments.add(request.message().words().strip().endsWith("?")
+                    ? new StoryFacts.Moment(request.at(), StoryFacts.Kind.ASKED, clip("You asked the agent: " + request.message().told(), TEXT), answer)
+                    : new StoryFacts.Moment(request.at(), StoryFacts.Kind.GUIDED, clip("You told the agent: " + request.message().told(), TEXT), answer));
         }
         moments.addAll(decisions(task, homeWorkspace));
         for (TaskDiscussion discussion : discussions.listByTask(task.id().toString())) {

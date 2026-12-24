@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -73,6 +74,8 @@ import java.util.function.Supplier;
 
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.CANCELLED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Outcome.FAILED;
@@ -496,7 +499,7 @@ public class RuleWork
             return run.skip("Nothing to fix any more");
         }
         Workspace workspace = watched(pr).orElseThrow(() -> new IllegalStateException(NOT_WATCHED));
-        AgentTask task = QueueFixes.send(pullRequestTasks, turnService, workspace.id(), pr.repo(), pr.number(), words.orElseThrow() + "\n\n" + rule.rule().body(),
+        AgentTask task = QueueFixes.send(pullRequestTasks, turnService, workspace.id(), pr.repo(), pr.number(), typed(words.orElseThrow() + "\n\n" + rule.rule().body()),
                 "rule:" + rule.id() + ":" + run.key());
         return run.started(FIX + task.id()).finished(STARTED);
     }
@@ -531,8 +534,9 @@ public class RuleWork
             return run.skip("Good by your rules");
         }
         List<String> failing = checked.orElseThrow().failing();
-        String words = "Shifting checked this work against your rules for a good pull request, and it is not good yet."
-                + (failing.isEmpty() ? "" : failing.stream().map(line -> "\n- " + line).collect(joining("", " These rules fail:", ""))) + "\n\n" + rule.rule().body();
+        SentWords words = untyped("Shifting checked this work against your rules for a good pull request, and it is not good yet."
+                + (failing.isEmpty() ? "" : failing.stream().map(line -> "\n- " + line).collect(joining("", " These rules fail:", ""))))
+                .adding("\n\n", rule.rule().body(), "");
         String sent = "rule:" + rule.id() + ":" + run.key();
         TaskInput.accepted(turnService, taskId, sent)
                 .orElseGet(() -> TaskInput.send(turnService, taskId, found.version(), words, sent, found.worktreeMutationClaim().isPresent(), Optional.empty()));
@@ -545,7 +549,9 @@ public class RuleWork
         String ref = run.key().startsWith("jira:") ? run.key() : "issue:" + run.subject();
         String key = "rule:" + rule.id() + ":" + run.key();
         TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(key.getBytes(UTF_8)));
-        return starter.start(starter.item(ref).followedBy("\n\n" + rule.rule().body()), Optional.empty(), taskId, key, DevelopmentAutomation.COMMIT_ONLY)
+        ItemTaskStarter.Start item = starter.item(ref);
+        // This task only commits, so the rule's text stays outside the user's words: a rule that says push must not make it one.
+        return starter.start(item.saying(item.message().followedBy("\n\n" + rule.rule().body())), Optional.empty(), taskId, key, DevelopmentAutomation.COMMIT_ONLY)
                 .map(started -> started.fresh() ? run.started(TASK + started.task().id()) : run.skip("Already has a task"))
                 .orElseGet(() -> run.skip("The agent is not ready"));
     }

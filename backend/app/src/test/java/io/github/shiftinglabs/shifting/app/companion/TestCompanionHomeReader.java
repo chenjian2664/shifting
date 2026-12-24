@@ -465,7 +465,7 @@ class TestCompanionHomeReader
         assertThat(reader.resultVerdict(finished)).isEqualTo(checks.verdict());
         assertThat(checks.facts()).containsExactly(new Fact("circle-x", "1 check failing", "risk", false), new Fact("file-diff", "+420 −30 · 6 files", "neutral", false));
         assertThat(checks.options()).extracting(Option::id).containsExactly("fixChecks", "rerunChecks");
-        assertThat(((Words) checks.options().getFirst().act().orElseThrow()).text().orElseThrow()).contains("ManifestReaderIT (https://ci.example.com/1)");
+        assertThat(((Words) checks.options().getFirst().act().orElseThrow()).text()).contains("Checks are failing on PR #52. Read their logs and fix them.");
         assertThat(checks.options().get(1).act()).contains(new Pull("rerun", "workspace", "owner/repo", 52, Optional.empty()));
     }
 

@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef } from 'react';
 import type { AgentAttachmentDto, AgentDraftAttachmentDto } from '../types';
+import { addToDraft } from './pageBlocks';
 
 const pending = new Map<string, { text: string; attachments: AgentAttachmentDto[] }>();
 const CHANGED = 'shifting:prepared-agent-input';
@@ -20,7 +21,7 @@ const CHANGED = 'shifting:prepared-agent-input';
 /** Local draft handoff only. The existing composer retains its explicit Send/Queue/Steer actions. */
 export function prepareAgentInput(taskId: string, text: string, attachments: AgentAttachmentDto[] = []): void {
   const previous = pending.get(taskId);
-  pending.set(taskId, { text: [previous?.text, text].filter(Boolean).join('\n\n'), attachments: [...previous?.attachments ?? [], ...attachments] });
+  pending.set(taskId, { text: addToDraft(previous?.text ?? '', text), attachments: [...previous?.attachments ?? [], ...attachments] });
   window.dispatchEvent(new Event(CHANGED));
 }
 
@@ -48,7 +49,7 @@ const pendingNew = new Map<string, NewTaskInput>();
 export function prepareNewTaskInput(workspaceId: string, input: NewTaskInput): void {
   const previous = pendingNew.get(workspaceId);
   pendingNew.set(workspaceId, {
-    text: [previous?.text, input.text].filter(Boolean).join('\n\n'),
+    text: addToDraft(previous?.text ?? '', input.text),
     images: [...previous?.images ?? [], ...input.images],
     pageIds: [...previous?.pageIds ?? [], ...input.pageIds],
   });

@@ -352,10 +352,11 @@ public class AgentController
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
-    static String taskMessage(InteractiveAgentHttpContract.CreateTaskRequest request, AssistantStore assistant)
+    static SentWords taskMessage(InteractiveAgentHttpContract.CreateTaskRequest request, AssistantStore assistant)
     {
+        SentWords message = SentWords.within(request.message(), request.typed());
         if (request.browserNotes().isEmpty()) {
-            return request.message();
+            return message;
         }
         var notes = request.browserNotes().orElseThrow();
         JiraSourceInput source = request.jiraSource().orElseThrow();
@@ -372,7 +373,7 @@ public class AgentController
                 .filter(item -> item.questionId().filter(question.id()::equals).isPresent())
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("The browser reply is unavailable for this question."));
         String context = "Earlier question in the browser\n" + ellipsize(question.text(), 1000) + "\n\nAssistant reply\n" + ellipsize(reply.text(), 3000);
-        return SentWords.briefed(notes.conversationId(), context, request.message());
+        return message.briefed(notes.conversationId(), context);
     }
 
     @GetMapping("/tasks/start-options")
@@ -701,7 +702,7 @@ public class AgentController
         AgentTurn turn = turnService.start(new StartAgentTurnCommand(
                 id,
                 request.expectedVersion().getAsLong(),
-                request.message(),
+                request.words(),
                 attachments,
                 idempotencyKey).withDevelopmentAutomation(replay ? Optional.empty() : submissionAutomation(taskService.get(id), request.developmentAutomation())));
         if (!replay) {
@@ -770,7 +771,7 @@ public class AgentController
         checkArgument(taskService.get(turnService.get(id).taskId()).interactive(), "Workflow-owned tasks cannot accept interactive input");
         var repeated = turnService.findSteerByIdempotencyKey(id, idempotencyKey);
         List<AgentAttachment> attachments = repeated.isPresent() ? ImmutableList.of() : attachments(turnService.get(id), request.attachments());
-        AgentInputDelivery delivery = turnService.steer(new SteerAgentTurnCommand(id, request.message(), attachments, idempotencyKey));
+        AgentInputDelivery delivery = turnService.steer(new SteerAgentTurnCommand(id, request.words(), attachments, idempotencyKey));
         TaskId taskId = delivery.taskId();
         if (repeated.isEmpty()) {
             recordPrompt(taskId.toString(), idempotencyKey, request.message());
@@ -795,7 +796,7 @@ public class AgentController
         QueuedAgentInput queued = turnService.enqueue(new QueueAgentInputCommand(
                 id,
                 request.expectedVersion().getAsLong(),
-                request.message(),
+                request.words(),
                 attachments,
                 idempotencyKey,
                 replay ? Optional.empty() : submissionAutomation(task, request.developmentAutomation()),
@@ -830,7 +831,8 @@ public class AgentController
         TaskId id = TaskId.valueOf(taskId);
         taskService.getInteractive(workspaceId, id);
         var draft = turnService.editQueued(id, QueuedInputId.valueOf(queuedInputId));
-        return new InteractiveAgentHttpContract.QueuedInputDraftResponse(draft.message(), InteractiveAgentHttpContract.settings(draft.settings()),
+        return new InteractiveAgentHttpContract.QueuedInputDraftResponse(draft.message(), new SentWords(draft.message(), draft.typed()).words(),
+                InteractiveAgentHttpContract.settings(draft.settings()),
                 draft.attachments().stream().map(AgentHttpModels::attachment).collect(toImmutableList()));
     }
 

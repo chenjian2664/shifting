@@ -88,6 +88,7 @@ import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -546,14 +547,16 @@ class TestCompanionTaskReader
         when(tasks.find(id)).thenReturn(Optional.of(task));
         when(turns.findActive(id)).thenReturn(Optional.of(active));
         BlobRef blob = new BlobRef("blobs/input.txt", "text/plain", 3);
-        AgentEventOutboxEntry wrongTurn = AgentEventOutboxEntry.pendingUserMessage(EventId.random(), id, TurnId.random(), blob, ImmutableList.of(), DeliveryKind.TURN, NOW);
+        AgentEventOutboxEntry wrongTurn = AgentEventOutboxEntry.pendingUserMessage(EventId.random(), id, TurnId.random(), blob, ImmutableList.of(), DeliveryKind.TURN,
+                Optional.empty(), NOW);
         when(outbox.firstUserMessage(id, active.id())).thenReturn(Optional.of(wrongTurn));
         assertThat(reader.detail("workspace", id.toString()).currentTurn().orElseThrow().request()).isEmpty();
         AgentEventOutboxEntry wrongTask = AgentEventOutboxEntry.pendingUserMessage(
-                EventId.random(), TaskId.random(), active.id(), blob, ImmutableList.of(), DeliveryKind.TURN, NOW);
+                EventId.random(), TaskId.random(), active.id(), blob, ImmutableList.of(), DeliveryKind.TURN, Optional.empty(), NOW);
         when(outbox.firstUserMessage(id)).thenReturn(Optional.of(wrongTask));
         assertThat(reader.detail("workspace", id.toString()).originalRequest()).isEmpty();
-        AgentEventOutboxEntry steer = AgentEventOutboxEntry.pendingUserMessage(EventId.random(), id, active.id(), blob, ImmutableList.of(), DeliveryKind.STEER, NOW);
+        AgentEventOutboxEntry steer = AgentEventOutboxEntry.pendingUserMessage(EventId.random(), id, active.id(), blob, ImmutableList.of(), DeliveryKind.STEER, Optional.empty(),
+                NOW);
         when(outbox.firstUserMessage(id, active.id())).thenReturn(Optional.of(steer));
         assertThat(reader.detail("workspace", id.toString()).currentTurn().orElseThrow().request()).isEmpty();
         AgentEventOutboxEntry child = new AgentEventOutboxEntry(EventId.random(), id, Optional.of(active.id()),
@@ -569,7 +572,7 @@ class TestCompanionTaskReader
         }
         when(deliveries.latestDelivered(id, active.id())).thenReturn(ImmutableList.of());
         AgentEventOutboxEntry oversized = AgentEventOutboxEntry.pendingUserMessage(EventId.random(), id, active.id(),
-                new BlobRef("blobs/too-large.txt", "text/plain", 1024 * 1024 + 1), ImmutableList.of(), DeliveryKind.TURN, NOW);
+                new BlobRef("blobs/too-large.txt", "text/plain", 1024 * 1024 + 1), ImmutableList.of(), DeliveryKind.TURN, Optional.empty(), NOW);
         when(outbox.firstUserMessage(id, active.id())).thenReturn(Optional.of(oversized));
         assertThat(reader.detail("workspace", id.toString()).currentTurn().orElseThrow().request()).isEmpty();
         verify(logs, never()).readBlob(any(), any());
@@ -585,7 +588,7 @@ class TestCompanionTaskReader
         when(turns.findActive(id)).thenReturn(Optional.of(retry));
         AgentEventOutboxEntry earlier = message(turn("known-unsent"), "Queued request", DeliveryKind.QUEUED);
         BlobRef blob = ((AgentEventOutboxPayload.UserMessageBlob) earlier.payload()).textBlob();
-        QueuedAgentInput claim = QueuedAgentInput.queued(queuedId, id, 1, "queued", blob, "Queued request", active.settings().orElseThrow(), NOW)
+        QueuedAgentInput claim = QueuedAgentInput.queued(queuedId, id, 1, "queued", blob, typed("Queued request"), active.settings().orElseThrow(), NOW)
                 .starting(retryId, earlier.eventId(), NOW);
         when(queues.find(queuedId)).thenReturn(Optional.of(claim));
         when(outbox.find(earlier.eventId())).thenReturn(Optional.of(earlier));
@@ -622,7 +625,7 @@ class TestCompanionTaskReader
         byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
         BlobRef blob = new BlobRef("blobs/" + UUID.randomUUID() + ".txt", "text/plain", bytes.length);
         when(logs.readBlob(turn.taskId(), blob)).thenAnswer(ignored -> ByteBuffer.wrap(bytes));
-        return AgentEventOutboxEntry.pendingUserMessage(EventId.random(), turn.taskId(), turn.id(), blob, ImmutableList.of(), kind, NOW);
+        return AgentEventOutboxEntry.pendingUserMessage(EventId.random(), turn.taskId(), turn.id(), blob, ImmutableList.of(), kind, Optional.empty(), NOW);
     }
 
     private AgentTurn turn(String key)

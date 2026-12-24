@@ -46,7 +46,8 @@ const NO_ITEMS: AssistantItemDto[] = [];
 /** ⌘J: the bar takes the caret, or gives it back when it has it with nothing typed. `only`, for ⌥Space from another app, only takes it. */
 export const focusAskBar = (only = false): void => { window.dispatchEvent(new CustomEvent<boolean>(FOCUS_EVENT, { detail: only })); };
 
-type Outgoing = { conversation: string; text: string; screen: string | null; from: 'bar' | 'reply'; intent?: AssistantIntent; target?: AssistantTargetDto; files: readonly MessageFile[] };
+/** `lead` is what the bar says in front of the words: what they are about, and where a task starts. */
+type Outgoing = { conversation: string; text: string; lead?: string; screen: string | null; from: 'bar' | 'reply'; intent?: AssistantIntent; target?: AssistantTargetDto; files: readonly MessageFile[] };
 
 /** A row under the bar: something to do with what it points at, or a conversation to go on with. */
 type Choice = { kind: 'verb'; verb: Verb } | { kind: 'conversation'; summary: AssistantSummaryDto };
@@ -250,7 +251,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   useEffect(() => {
     if (outgoing === null || outgoing.conversation !== conversation) return;
     setOutgoing(null);
-    void send(outgoing.text, [], outgoing.screen, undefined, outgoing.intent, outgoing.target, outgoing.files).then(sent => {
+    void send(outgoing.text, [], outgoing.screen, undefined, outgoing.intent, outgoing.target, outgoing.files, outgoing.lead).then(sent => {
       if (!sent) {
         // The field comes back with the words, over the reason they did not go.
         if (outgoing.from === 'bar') {
@@ -278,16 +279,16 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   // The bar asks anew unless a conversation is picked to go on with; a follow-up goes from the answer's own box.
   const ask = (intent?: AssistantIntent, into: string = crypto.randomUUID(), words?: string) => {
     // The stored words, which keep each pick's link; the field shows only their titles. A verb sends its own words, then the typed ones.
-    const said = (words ?? draft).trim();
+    const text = (words ?? draft).trim();
     // The Assistant starts a task in the repository the words or the page name, so one picked here is said in front of them.
-    const text = said !== '' && runsIn !== null && runsIn !== onScreenRepo && (intent === 'TASK' || intent === 'BRIEF') ? `In ${runsIn}: ${said}` : said;
+    const place = runsIn !== null && runsIn !== onScreenRepo && (intent === 'TASK' || intent === 'BRIEF') ? `In ${runsIn}: ` : '';
     if (!chatEnabled || text === '' || sending) return;
     setConversation(into);
     setOpen(true);
     setFailure(null);
     openedAt.current = Date.now();
     // The backend takes what the target is and shows, not the bar's own kind for it.
-    setOutgoing({ conversation: into, text: withAbout(about, text), screen, from: 'bar', intent, files,
+    setOutgoing({ conversation: into, text, lead: withAbout(about, place), screen, from: 'bar', intent, files,
       target: target === null ? undefined : { ref: target.ref, label: target.label, excerpt: target.excerpt } });
   };
   const followUp = () => {

@@ -53,6 +53,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.MockMakers.INLINE;
@@ -258,8 +259,8 @@ class TestResultDigestService
         when(turn.developmentResult()).thenReturn(Optional.of(new DevelopmentResultReport(false, Optional.of("Investigation only; nothing to publish."))));
         when(turns.find(turnId)).thenReturn(Optional.of(turn));
         when(requests.read(task)).thenReturn(ImmutableList.of(
-                new TaskRequests.Request("first", NOW, "Why does this UPDATE fail? Draft my reply.", Optional.of("It fails because the column is varchar.")),
-                new TaskRequests.Request(turnId.toString(), NOW, "Add the error to the draft", Optional.of("The draft, with the error: …"))));
+                new TaskRequests.Request("first", NOW, typed("Why does this UPDATE fail? Draft my reply."), Optional.of("It fails because the column is varchar.")),
+                new TaskRequests.Request(turnId.toString(), NOW, typed("Add the error to the draft"), Optional.of("The draft, with the error: …"))));
 
         ResultDigest asked = service.digest(new ResultDigestService.Request("question:" + turnId, "workspace", Optional.empty(), Optional.empty(), Optional.of(turnId.toString())));
 

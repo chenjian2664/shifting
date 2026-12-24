@@ -526,6 +526,7 @@ async function offersWhatEnterDoes(): Promise<void> {
     enter(field());
     await until(() => view.calls.sent.length === 8, 'Enter starts the task');
     assert(sent(7)[1] === 'In acme/gateway: drop the old cache' && sent(7)[7] === 'TASK', `The task is told its repository: ${JSON.stringify(sent(7))}`);
+    assert(view.calls.sent[7][10] === 'drop the old cache', `A repository's name is not the user's words: ${JSON.stringify(sent(7))}`);
   }
   finally { view.dispose(); }
 }
@@ -2737,6 +2738,7 @@ async function asksAboutOneLine(): Promise<void> {
     enter(askInput(view.host));
     await until(() => sent.length === 1 && view.host.querySelector('.card-thread__answer') !== null, 'The question is answered');
     assert(sent[0][1] === '@reviewer > Failed check: catalog-tests\n\nIs it flaky?' && line() === null, `The name leads, then the line, then the words: ${JSON.stringify(sent[0][1])}`);
+    assert(sent[0][10] === 'Is it flaky?', `Only the words count as the user's, not the line they are about: ${JSON.stringify(sent[0][10])}`);
     const asked = element('.card-thread__asked', view.host, 'The conversation has the question');
     assert(asked.querySelector('.card-thread__quoted')?.textContent === 'Failed check: catalog-tests'
       && asked.querySelector('.card-thread__bubble')?.textContent === 'You, to the Reviewer: Is it flaky?', `It shows the line over the question: ${asked.textContent}`);
@@ -3912,7 +3914,7 @@ async function sharesACardsTalk(): Promise<void> {
       `They come back with it: ${askInput(view.host).value} ${note()}`);
     enter(askInput(view.host));
     await until(() => sent.length === 1 && view.host.querySelector('.card-thread')?.textContent?.includes('Only for the first writer.') === true, 'The reviewer answers');
-    assert(sent[0][1] === '@reviewer Do you agree?' && sent[0].length === 5 && view.host.querySelector('.shared-talk__count') === null, `Only the words went: ${JSON.stringify(sent[0])}`);
+    assert(sent[0][1] === '@reviewer Do you agree?' && sent[0][5] === undefined && view.host.querySelector('.shared-talk__count') === null, `Only the words went: ${JSON.stringify(sent[0])}`);
 
     // The next words share again, and a refused send keeps them and shows what changed.
     view.change({ offers: [{ to: 'DEVELOPER', messages: [], total: 0, receiver: null }, { to: 'REVIEWER', messages: view.first, total: 2, receiver: null }] });

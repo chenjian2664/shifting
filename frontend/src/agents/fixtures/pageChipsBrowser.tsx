@@ -98,6 +98,7 @@ async function taskComposer(): Promise<string> {
     await until(() => bridge.commands.some(command => command.name === 'startAgentTurn'), 'Send starts a turn');
     const request = bridge.commands.find(command => command.name === 'startAgentTurn')?.args[0] as StartAgentTurnRequest;
     assert(request.message === `Here's the failing run.\n\n${PICTURE}\n\n${TEXT}`, 'The agent gets the words, then each page\'s line and text: ' + JSON.stringify(request.message));
+    assert(request.typed === 'Here\'s the failing run.', 'Only the words count as the user\'s: ' + JSON.stringify(request.typed));
     assert(JSON.stringify(request.attachments) === JSON.stringify(['page-picture']), 'The picture goes along: ' + JSON.stringify(request.attachments));
     const bubble = await (async () => {
       for (let frame = 0; frame < 30 && ![...host.querySelectorAll('.agt-user__bubble')].some(each => each.textContent?.includes('the failing run')); frame++) await settle();
@@ -216,7 +217,8 @@ async function newTask(): Promise<string> {
     send.click();
     await until(() => bridge.commands.some(command => command.name === 'createAgentTask'), 'Send creates the task');
     const request = bridge.commands.find(command => command.name === 'createAgentTask')?.args[0] as CreateAgentTaskRequest;
-    assert(request.message === `Why does publish fail?\n\n${FILE}`, 'The message ends with the page\'s line: ' + JSON.stringify(request.message));
+    assert(request.message === `Why does publish fail?\n\n${FILE}` && request.typed === 'Why does publish fail?',
+      'The message ends with the page\'s line, which is not the user\'s words: ' + JSON.stringify(request));
     assert(JSON.stringify(request.draftPageIds) === '["page-1"]', 'The page\'s text goes with the new task: ' + JSON.stringify(request.draftPageIds));
     return 'a new task takes a page and sends its text with it';
   }

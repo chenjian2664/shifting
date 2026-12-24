@@ -90,6 +90,8 @@ export type AgentEventEnvelope =
     text: string;
     attachments: Array<{ id: string; name: string; mediaType: string }>;
     deliveryKind: typeof DELIVERY_KINDS[number];
+    /** Where in the text the user's own words are; none on a message logged before messages said so. */
+    typed?: { from: number; to: number } | null;
   }>
   | AgentEvent<'assistant_message', {
     messageKind: typeof MESSAGE_KINDS[number];
@@ -277,6 +279,11 @@ function validatePayload(type: typeof EVENT_TYPES[number], value: unknown, index
         stringValue(item.mediaType, 'attachment.mediaType');
       });
       enumValue(payload.deliveryKind, DELIVERY_KINDS, 'userMessage.deliveryKind');
+      if (payload.typed != null) {
+        const typed = objectValue(payload.typed, 'userMessage.typed');
+        integerValue(typed.from, 'userMessage.typed.from');
+        integerValue(typed.to, 'userMessage.typed.to');
+      }
       break;
     case 'assistant_message':
       enumValue(payload.messageKind, MESSAGE_KINDS, 'assistantMessage.messageKind');

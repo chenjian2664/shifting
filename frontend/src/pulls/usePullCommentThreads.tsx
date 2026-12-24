@@ -17,7 +17,7 @@ import { createPortal } from 'react-dom';
 import AddRepoModal from '../AddRepoModal';
 import { useAgentAvailability } from '../agents/availability';
 import { useTaskDiscussions } from '../agents/discussions/useTaskDiscussions';
-import { commentFixPrompt, requestTaskFix } from '../agents/taskFix';
+import { commentFixInstructions, commentFixPrompt, requestTaskFix } from '../agents/taskFix';
 import { settingsRoute } from '../settings/routes';
 import type { AgentTaskDto, PullRequestDto } from '../types';
 import type { AgentReviewDto } from './agent-review/contracts';
@@ -102,7 +102,7 @@ export function usePullCommentThreads({ pr, fixable, workspaceId, review, task, 
         if (current.current === scope) onReload();
       }
       const message = commentFixPrompt(comment);
-      await requestTaskFix(window.bridge, fixKeys.current, message, target.taskId, target.workspaceId, message);
+      await requestTaskFix(window.bridge, fixKeys.current, message, target.taskId, target.workspaceId, message, commentFixInstructions.trim());
       return target;
     },
     ask: async (key, question, to, shared = []) => {

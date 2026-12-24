@@ -343,7 +343,10 @@ describe('deriving runtime status', () => {
       }),
     };
 
-    expect(retryableInput(idleAfterFailure)).toMatchObject({ text: 'Review the authentication change' });
+    // A message from before messages said what the user typed says nothing either when it is sent again.
+    expect(retryableInput(idleAfterFailure)).toMatchObject({ text: 'Review the authentication change', typed: null });
+    const marked = idleAfterFailure.events.map(event => event.type === 'user_message' ? { ...event, payload: { ...event.payload, typed: { from: 0, to: 6 } } } : event);
+    expect(retryableInput({ ...idleAfterFailure, events: marked })).toMatchObject({ text: 'Review the authentication change', typed: 'Review' });
     const steeredAfterStart = apply(withMessage, [{
       ...message,
       eventId: 'steer-after-start',

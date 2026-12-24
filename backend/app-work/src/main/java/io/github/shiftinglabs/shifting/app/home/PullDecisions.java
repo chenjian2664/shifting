@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
@@ -51,6 +52,7 @@ import java.util.Set;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -294,11 +296,11 @@ public class PullDecisions
     }
 
     /** The words a fix of the user's own pull request carries about its task's open question, with the user's answer when they gave one. */
-    public Optional<String> questionNote(String ref, Optional<String> answer)
+    public Optional<SentWords> questionNote(String ref, Optional<String> answer)
     {
         return current().stream().filter(decision -> decision.lead().filter((WAIT + ref)::equals).isPresent()).findFirst().flatMap(PullDecision::question)
-                .map(question -> answer.map(text -> "You asked: “" + question.text() + "” The user answers: " + text.strip())
-                        .orElse("Your question “" + question.text() + "” is still open. Ask it again if it still matters after this."));
+                .map(question -> answer.map(text -> new SentWords("You asked: “" + question.text() + "” The user answers: ", text.strip(), ""))
+                        .orElseGet(() -> untyped("Your question “" + question.text() + "” is still open. Ask it again if it still matters after the work below.")));
     }
 
     /** The notices as alerts give them: a result waits quietly while another agent works on its pull request, and tells the user once that is done. */

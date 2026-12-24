@@ -34,17 +34,19 @@ export default function PageChips({ pages, thumbnail, onRemove, disabled = false
     <div className="ctx-chips page-chips">
       {pages.map((page, index) => {
         const picture = page.kind === 'picture' ? thumbnail?.(page.name) : undefined;
-        return <ContextChip key={`${index}:${page.source.length}`} name={page.title} detail={pageDetail(page)}
+        // A note of one line is its own title, so there is nothing more to open.
+        const opens = 'text' in page && page.text !== page.title;
+        return <ContextChip key={`${index}:${page.source.length}`} name={page.title} detail={'text' in page && !opens ? undefined : pageDetail(page)}
           icon={picture !== undefined ? <img className="page-chips__thumb" src={picture} alt="" />
             : page.kind === 'picture' ? <Image size={14} aria-hidden="true" /> : <FileText size={14} aria-hidden="true" />}
           title={savedPath(page) === null ? page.url : `${page.url}\nSaved as ${savedPath(page)}; the agent reads the parts it needs.`.trim()}
-          open={page.kind === 'text' ? open === index : undefined}
-          onOpen={page.kind === 'text' ? () => setOpen(current => current === index ? null : index) : undefined}
+          open={opens ? open === index : undefined}
+          onOpen={opens ? () => setOpen(current => current === index ? null : index) : undefined}
           removeLabel={`Leave out ${page.title}`}
           onRemove={onRemove === undefined || disabled ? undefined : () => { setOpen(null); onRemove(page); }} />;
       })}
-      {shown?.kind === 'text' && <div className="page-chips__text" role="region" aria-label={`Text of ${shown.title}`}>
-        <span className="page-chips__from">{shown.url}</span>
+      {shown !== undefined && 'text' in shown && <div className="page-chips__text" role="region" aria-label={`Text of ${shown.title}`}>
+        {shown.url !== '' && <span className="page-chips__from">{shown.url}</span>}
         <pre>{shown.text}</pre>
       </div>}
     </div>

@@ -263,9 +263,11 @@ class TestDevelopmentCiOwnership
         when(tasks.find(parent.id())).thenReturn(Optional.of(parent));
         when(turns.list(parent.id())).thenReturn(ImmutableList.of(first, second));
         when(events.readMarked(eq(parent.id()), any())).thenAnswer(marked(ImmutableList.of(
-                event(parent.id(), first, 1, new AgentEventPayload.UserMessage("Fix the requested code", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)),
+                event(parent.id(), first, 1, new AgentEventPayload.UserMessage("Fix the requested code", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN,
+                Optional.empty())),
                 event(parent.id(), first, 2, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "Changed the default.")),
-                event(parent.id(), second, 3, new AgentEventPayload.UserMessage("Keep the old default supported", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)),
+                event(parent.id(), second, 3, new AgentEventPayload.UserMessage("Keep the old default supported", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN,
+                Optional.empty())),
                 event(parent.id(), second, 4, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "Both defaults work now.")))));
         AgentTask repair = task(FORK);
         when(store.findByAgentTaskId(repair.id().toString())).thenReturn(Optional.of(run(parent, FORK, Optional.of(parent.id().toString()))));
@@ -391,7 +393,7 @@ class TestDevelopmentCiOwnership
         when(turns.find(id)).thenReturn(Optional.of(turn));
         when(turns.list(parent.id())).thenReturn(ImmutableList.of(turn));
         AgentEventEnvelope input = new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, parent.id(), Optional.of(id), root(), NOW,
-                new AgentEventPayload.UserMessage("Fix the requested code", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN));
+                new AgentEventPayload.UserMessage("Fix the requested code", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()));
         when(events.readMarked(eq(parent.id()), any())).thenAnswer(marked(ImmutableList.of(input)));
     }
 

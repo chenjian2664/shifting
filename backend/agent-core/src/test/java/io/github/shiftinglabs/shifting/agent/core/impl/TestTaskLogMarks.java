@@ -161,10 +161,10 @@ class TestTaskLogMarks
                 Optional.empty());
         return ImmutableList.of(
                 envelope(1, first, root(), new AgentEventPayload.Lifecycle(LifecyclePhase.TURN_STARTED, "Turn started")),
-                envelope(2, first, root(), new AgentEventPayload.UserMessage("Fix the flaky retry test", ImmutableList.of(), DeliveryKind.TURN)),
+                envelope(2, first, root(), new AgentEventPayload.UserMessage("Fix the flaky retry test", ImmutableList.of(), DeliveryKind.TURN, Optional.empty())),
                 envelope(3, first, root(), new AgentEventPayload.ToolActivity("Read", ActivityState.COMPLETED, "read a file", Optional.empty(), Optional.empty())),
                 envelope(4, first, root(), new AgentEventPayload.AssistantMessage(MessageKind.COMMENTARY, MessagePhase.FINAL, "Looking at the retry loop")),
-                envelope(5, first, root(), new AgentEventPayload.UserMessage("Keep the old timeout", ImmutableList.of(), DeliveryKind.STEER)),
+                envelope(5, first, root(), new AgentEventPayload.UserMessage("Keep the old timeout", ImmutableList.of(), DeliveryKind.STEER, Optional.empty())),
                 envelope(6, first, root(), new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "The test waits for the retry now.")),
                 envelope(7, first, subagent, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "Reviewed: no findings.")),
                 envelope(8, first, root(), new AgentEventPayload.Lifecycle(LifecyclePhase.TURN_COMPLETED, "Turn completed")));
@@ -174,7 +174,7 @@ class TestTaskLogMarks
     {
         return ImmutableList.of(
                 envelope(9, second, root(), new AgentEventPayload.Lifecycle(LifecyclePhase.TURN_STARTED, "Turn started")),
-                envelope(10, second, root(), new AgentEventPayload.UserMessage("Now rebase onto main", ImmutableList.of(), DeliveryKind.QUEUED)),
+                envelope(10, second, root(), new AgentEventPayload.UserMessage("Now rebase onto main", ImmutableList.of(), DeliveryKind.QUEUED, Optional.empty())),
                 envelope(11, second, root(), new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "Rebased.")),
                 envelope(12, second, root(), new AgentEventPayload.Lifecycle(LifecyclePhase.INTERRUPTED, "Interrupted")));
     }

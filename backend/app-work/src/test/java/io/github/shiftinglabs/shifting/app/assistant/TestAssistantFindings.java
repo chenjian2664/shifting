@@ -49,6 +49,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -129,7 +130,7 @@ class TestAssistantFindings
         ReviewFinding finding = stored("f1", 1, "Cache keeps\nevicted   entries",
                 Optional.of(new ReviewAnchor("src/cache.ts", "RIGHT", 40, 42, ImmutableList.of(), ImmutableList.of())));
 
-        assertThat(AssistantFindings.fixRequest(finding, "Claude  Code", "task-1")).isEqualTo("""
+        assertThat("Fix this finding." + AssistantFindings.fixRequest(finding, "Claude  Code", "task-1")).isEqualTo("""
                 Fix this finding.
 
                 # Review fix request
@@ -161,8 +162,9 @@ class TestAssistantFindings
         verify(turns, times(2)).start(started.capture());
         List<StartAgentTurnCommand> requests = started.getAllValues();
         assertThat(requests).extracting(StartAgentTurnCommand::taskId).containsOnly(DEVELOPER);
-        assertThat(requests.getFirst().message()).isEqualTo(AssistantFindings.fixRequest(reviews.findFinding("f1").orElseThrow(), "Claude Code", DEVELOPER.toString()));
-        assertThat(requests.getLast().message()).contains("Finding: F-2 (f2) · revision 4").contains("Title: Eviction skips pinned keys");
+        assertThat(requests.getFirst().message()).isEqualTo(typed("Fix this finding.")
+                .followedBy(AssistantFindings.fixRequest(reviews.findFinding("f1").orElseThrow(), "Claude Code", DEVELOPER.toString())));
+        assertThat(requests.getLast().message().text()).contains("Finding: F-2 (f2) · revision 4").contains("Title: Eviction skips pinned keys");
         // Reviewers' words, which authorize the task to do nothing else, and one key per finding.
         assertThat(requests).extracting(StartAgentTurnCommand::idempotencyKey).allMatch(key -> key.startsWith("review-fix:")).doesNotHaveDuplicates();
 
@@ -206,7 +208,7 @@ class TestAssistantFindings
         assertThat(findings.fix(REF, ImmutableList.of("F-1"), "call").line()).isEqualTo("Requested a fix of F-1 from “Fix cache eviction”");
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(started.capture());
-        assertThat(started.getValue().message()).contains("Source development task: " + DEVELOPER);
+        assertThat(started.getValue().message().text()).contains("Source development task: " + DEVELOPER);
 
         when(pullRequestTasks.find("ws1", "example/harbor", 12)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> findings.fix(REF, ImmutableList.of("F-1"), "call")).hasMessage("This pull request has no development task; start it first, or post them");

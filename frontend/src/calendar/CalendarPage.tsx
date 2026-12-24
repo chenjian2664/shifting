@@ -28,7 +28,7 @@ import { useTodayAgenda, type PickMark } from '../home/useTodayAgenda';
 import { isoDay } from '../recent/model';
 import { moveTab } from '../tabNavigation';
 import type { CalendarMeetingDto, CalendarMeetingsDto, CalendarRangeDto, CalendarSourcesDto, ReminderDto, ReportSpan, WeeklyReportDto } from '../types';
-import { withAbout, type About } from '../ContextChip';
+import type { About } from '../ContextChip';
 import { DayView, usePickPopover, type DayViewProps } from './DayView';
 import { datedDays, reportSpan, spanLabel, stepCursor, storySubjects, viewSpan, viewTitle, type CalendarData, type CalendarView } from './model';
 import { ReminderForm, ReminderPopover, reminderKey } from './Reminders';
@@ -244,7 +244,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const composer = useRef<HTMLTextAreaElement>(null);
   // The conversation the right column shows, and a message waiting for the column to switch to the conversation it begins.
   const [conversation, setConversation] = useState<string | null>(null);
-  const [outgoing, setOutgoing] = useState<{ conversation: string; text: string } | null>(null);
+  const [outgoing, setOutgoing] = useState<{ conversation: string; text: string; about: About | null } | null>(null);
   // A conversation nobody wrote in yet, read in place of one while none is shown.
   const [blank] = useState(() => crypto.randomUUID());
   // The span's report, open over the grid.
@@ -368,10 +368,9 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const talking = column === 'assistant' && conversation !== null;
   const askAssistant = (text: string) => {
     setAskError(null);
-    const message = withAbout(about, text);
     if (talking) {
       setHistory(false);
-      void assistant.send(message, [], screen).then(taken => {
+      void assistant.send(text, [], screen, undefined, undefined, undefined, [], about?.words).then(taken => {
         if (!taken) return;
         setDraft(current => current.trim() === text ? '' : current);
         setAbout(null);
@@ -380,7 +379,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     }
     const begun = crypto.randomUUID();
     setConversation(begun);
-    setOutgoing({ conversation: begun, text: message });
+    setOutgoing({ conversation: begun, text, about });
     setColumn('assistant');
     setHistory(false);
     setSheet(false);
@@ -402,7 +401,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   useEffect(() => {
     if (outgoing === null || outgoing.conversation !== conversation) return;
     setOutgoing(null);
-    void send(outgoing.text, [], screen);
+    void send(outgoing.text, [], screen, undefined, undefined, undefined, [], outgoing.about?.words);
   }, [outgoing, conversation, send, screen]);
   useEffect(() => () => setCalendarScreen(null), []);
   // An event the Assistant offered opens in the editor here, filled in.

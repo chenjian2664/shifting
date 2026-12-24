@@ -744,8 +744,11 @@ export function parseAgentQueuedInput(value: unknown, path = 'queuedInput') {
 export function parseAgentQueuedInputDraft(value: unknown): AgentQueuedInputDraftDto {
   const source = object(value, 'queuedInputDraft');
   const attachments = list(source.attachments, 'queuedInputDraft.attachments');
+  const message = text(source.message, 'queuedInputDraft.message');
   return {
-    message: text(source.message, 'queuedInputDraft.message'),
+    message,
+    // An older host has taken the message out of the queue by now, so it comes back whole.
+    typed: optionalText(source.typed, 'queuedInputDraft.typed') ?? message,
     settings: parseAgentTurnSettings(source.settings, 'queuedInputDraft.settings'),
     attachments: attachments.map((entry, index) => parseAgentAttachment(entry, `queuedInputDraft.attachments[${index}]`)),
   };

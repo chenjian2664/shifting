@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnService;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskState;
@@ -81,6 +82,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.AGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.DISAGREED;
 import static io.github.shiftinglabs.shifting.core.domain.RuleRun.Verdict.EDITED;
@@ -521,7 +523,7 @@ class TestRuleWork
         RuleRun issue = RuleRun.suggested("rule-2", "issue:900:github.com", "acme/warehouse#12", "Fix the importer", AT);
         String key = "rule:rule-2:issue:900:github.com";
         TaskId taskId = new TaskId(UUID.nameUUIDFromBytes(key.getBytes(UTF_8)));
-        ItemTaskStarter.Start start = new ItemTaskStarter.Start("ws1", "Implement Fix the importer", Optional.empty(), Optional.empty(), Optional.empty());
+        ItemTaskStarter.Start start = new ItemTaskStarter.Start("ws1", typed("Implement Fix the importer"), Optional.empty(), Optional.empty(), Optional.empty());
         AgentTask task = created(taskId, Optional.of("ws1"), true, "Fix the importer", new AgentLaneId("claude"), new RepositoryIdentity("acme", "warehouse"),
                 Path.of("/tmp/rule-work"), AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), AT);
         when(starter.item("issue:acme/warehouse#12")).thenReturn(start);
@@ -529,7 +531,7 @@ class TestRuleWork
                 .thenReturn(Optional.of(new ItemTaskStarter.Started(task, true, "Claude", DevelopmentAutomation.COMMIT_ONLY)));
 
         work.start(view("rule-2", TASK_RULE), issue);
-        verify(starter).start(eq(start.followedBy("\n\nDraft a plan.")), eq(Optional.empty()), eq(taskId), eq(key), eq(DevelopmentAutomation.COMMIT_ONLY));
+        verify(starter).start(eq(start.saying(start.message().followedBy("\n\nDraft a plan."))), eq(Optional.empty()), eq(taskId), eq(key), eq(DevelopmentAutomation.COMMIT_ONLY));
         assertThat(runs.findByRule("rule-2")).containsExactly(issue.started("task:" + taskId));
         assertThat(work.starting(issue)).isFalse();
 
@@ -560,7 +562,7 @@ class TestRuleWork
         work.start(view("rule-1", FIX_RULE), chore);
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService).start(started.capture());
-        assertThat(started.getValue().message()).startsWith("The checks failed").endsWith("Change only what the fix needs.");
+        assertThat(started.getValue().message().text()).startsWith("The checks failed").endsWith("Change only what the fix needs.");
         assertThat(started.getValue().idempotencyKey()).isEqualTo("rule:rule-1:pr:21:rule:1:chore:failing:0");
         // The pull request's task also carries the user's own turns, so the run names it without claiming its results.
         assertThat(runs.findByRule("rule-1")).containsExactly(chore.started("fix:" + taskId).finished(RuleRun.Outcome.STARTED));
@@ -594,8 +596,8 @@ class TestRuleWork
         work.start(view("rule-1", CHECK_RULE), first);
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turnService).start(started.capture());
-        assertThat(started.getValue().message()).isEqualTo("Shifting checked this work against your rules for a good pull request, and it is not good yet. These rules fail:"
-                + "\n- New behavior and bug fixes come with tests: nothing tests RetryPolicy\n\nFix what makes each rule fail, then finish.");
+        assertThat(started.getValue().message()).isEqualTo(new SentWords("Shifting checked this work against your rules for a good pull request, and it is not good yet. "
+                + "These rules fail:\n- New behavior and bug fixes come with tests: nothing tests RetryPolicy\n\n", "Fix what makes each rule fail, then finish.", ""));
         assertThat(started.getValue().idempotencyKey()).isEqualTo("rule:rule-1:" + first.key());
         assertThat(runs.findByRule("rule-1")).containsExactly(first.started("check:" + taskId).finished(RuleRun.Outcome.STARTED));
 

@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.agent;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentAutomation;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StoreAgentAttachmentCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
@@ -29,7 +30,7 @@ import static java.util.Objects.requireNonNull;
 public record InteractiveTaskStart(
         TaskId taskId,
         String workspaceId,
-        String message,
+        SentWords message,
         AgentLaneId laneId,
         AgentTaskDefaults defaults,
         String idempotencyKey,

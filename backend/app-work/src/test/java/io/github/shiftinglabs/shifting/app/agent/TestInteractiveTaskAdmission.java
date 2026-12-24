@@ -41,6 +41,7 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -69,7 +70,7 @@ class TestInteractiveTaskAdmission
     private final AgentTaskDefaults defaults = AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO);
     private final AgentTask task = created(id, Optional.of("workspace"), true, "Work", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("example/project"),
             Path.of("/tmp/companion-work"), defaults, Instant.EPOCH);
-    private final InteractiveTaskStart input = new InteractiveTaskStart(id, "workspace", "Canonical", AgentLaneId.CODEX_CLI, defaults, "companion:request",
+    private final InteractiveTaskStart input = new InteractiveTaskStart(id, "workspace", typed("Canonical"), AgentLaneId.CODEX_CLI, defaults, "companion:request",
             Optional.empty(), Optional.empty(), Optional.empty(), Optional.of("work"), ImmutableList.of(), ImmutableList.of());
 
     @Test
@@ -101,7 +102,7 @@ class TestInteractiveTaskAdmission
     @Test
     void freeTextAdmissionGuardsTheDefaultInsertAfterPreparation()
     {
-        InteractiveTaskStart free = new InteractiveTaskStart(id, "workspace", "User prompt", AgentLaneId.CODEX_CLI, defaults, "companion:request",
+        InteractiveTaskStart free = new InteractiveTaskStart(id, "workspace", typed("User prompt"), AgentLaneId.CODEX_CLI, defaults, "companion:request",
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), ImmutableList.of(), ImmutableList.of());
         when(creator.create(any(), anyString(), anyString(), any(), any(), anyString(), any(), any(), any(), any(), any())).thenAnswer(call -> {
             call.<Optional<Consumer<AgentTask>>>getArgument(10).orElseThrow().accept(task);
@@ -153,7 +154,7 @@ class TestInteractiveTaskAdmission
     {
         AgentTask inWorktree = created(id, Optional.of("workspace"), true, "Work", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("example/project"),
                 worktree, defaults, Instant.EPOCH);
-        InteractiveTaskStart withPage = new InteractiveTaskStart(id, "workspace", "Read .shifting-pages/run-42.txt", AgentLaneId.CODEX_CLI, defaults, "page:request",
+        InteractiveTaskStart withPage = new InteractiveTaskStart(id, "workspace", typed("Read .shifting-pages/run-42.txt"), AgentLaneId.CODEX_CLI, defaults, "page:request",
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), ImmutableList.of(),
                 ImmutableList.of(new TaskFile("run-42.txt", "npm ERR! 403".getBytes(UTF_8))));
         when(creator.create(any(), anyString(), anyString(), any(), any(), anyString(), any(), any(), any(), any(), any())).thenReturn(inWorktree);

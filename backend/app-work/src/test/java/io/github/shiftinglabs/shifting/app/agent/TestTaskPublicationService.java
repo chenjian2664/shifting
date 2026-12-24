@@ -363,7 +363,8 @@ class TestTaskPublicationService
     {
         remoteHead = Optional.of(HEAD);
         when(git.inspectPublication(eq(worktree), any())).thenAnswer(ignored -> new DevelopmentPublicationFacts(remoteHead, ImmutableList.of(new PullRequestIdentity(
-                PullRequestRef.of("owner", "repo", 11), "https://github.com/owner/repo/pull/11", HEAD_REPOSITORY, BRANCH, HEAD, BASE_REPOSITORY, "main", BASE, state, true, author))));
+                PullRequestRef.of("owner", "repo", 11), "https://github.com/owner/repo/pull/11", HEAD_REPOSITORY, BRANCH, HEAD, BASE_REPOSITORY, "main", BASE, state, true,
+                        author))));
         Prepared prepared = service.createPullRequest(id, turn.id(), new PullRequestRequest("Fix ordering", ""), Optional.empty());
         assertThat(prepared.authorization()).isPresent();
         assertThat(prepared.execute().get()).isEqualTo("https://github.com/owner/repo/pull/11 already tracks this branch; nothing was created.");
@@ -1043,7 +1044,7 @@ class TestTaskPublicationService
     private void userSaid(TaskLogStore logs, String text)
     {
         AgentEventEnvelope event = new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, id, Optional.of(turn.id()),
-                AgentEventSource.root(), Instant.EPOCH, new AgentEventPayload.UserMessage(text, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN));
+                AgentEventSource.root(), Instant.EPOCH, new AgentEventPayload.UserMessage(text, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()));
         when(logs.readMarked(eq(id), any())).thenReturn(ImmutableList.of(event));
     }
 

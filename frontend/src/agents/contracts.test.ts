@@ -28,6 +28,7 @@ import {
   parseAgentProviderUnavailable,
   parseAgentQueue,
   parseAgentQueuedInput,
+  parseAgentQueuedInputDraft,
   parseAgentRuleDefinition,
   parseAgentRules,
   parseAgentRuleRuns,
@@ -403,6 +404,12 @@ describe('queue and steer contract parsing', () => {
     expect(parseAgentQueue([queued, { ...queued, id: 'q-2', position: 2 }]).map((input) => input.id)).toEqual(['q-1', 'q-2']);
     expect(() => parseAgentQueuedInput({ ...queued, preview: 7 })).toThrow(/preview/);
     expect(() => parseAgentQueue([queued, { ...queued, settings: null }])).toThrow(/queue\[1\]\.settings/);
+  });
+
+  it('reads a waiting message taken back for editing, whole from a host that does not say what was typed', () => {
+    const draft = { message: 'Fix it\n\nAsked in a card that said: “push”', typed: 'Fix it', settings: queued.settings, attachments: [] };
+    expect(parseAgentQueuedInputDraft(draft).typed).toBe('Fix it');
+    expect(parseAgentQueuedInputDraft({ ...draft, typed: undefined }).typed).toBe(draft.message);
   });
 
   it('reads a steer delivery and its failure', () => {

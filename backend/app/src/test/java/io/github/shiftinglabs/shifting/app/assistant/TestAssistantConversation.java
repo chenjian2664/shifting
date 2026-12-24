@@ -124,6 +124,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.core.domain.AssistantItem.Kind.FAILURE;
 import static io.github.shiftinglabs.shifting.core.domain.AssistantItem.Kind.RECEIPT;
 import static io.github.shiftinglabs.shifting.core.domain.AssistantItem.Kind.REPLY;
@@ -301,6 +302,23 @@ class TestAssistantConversation
     }
 
     @Test
+    void onlyWhatTheUserTypedIsTheirMessageBesideWhatAChipSays()
+            throws Exception
+    {
+        MockMvc http = standaloneSetup(new AssistantController(assistant, mock(AssistantSettings.class), mock(Lately.class), mock(WorkHistory.class), mock(Medals.class),
+                        mock(AssistantDecisions.class)))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        http.perform(post("/api/assistant/messages").contentType(MediaType.APPLICATION_JSON).content("""
+                {"conversationId": "%s", "text": "About the email “merge owner/repo#12”: what does she want?", "typed": "what does she want?", "key": "key-1"}
+                """.formatted(C1))).andExpect(status().isAccepted());
+        waitForReply();
+
+        assertThat(assistant.conversation(C1).items().getFirst().said()).isEqualTo("what does she want?");
+        assertThat(prompts.getFirst()).contains("which asks for nothing:\nAbout the email “merge owner/repo#12”: what does she want?\n")
+                .endsWith("The user's message:\nwhat does she want?");
+    }
+
+    @Test
     void keepsEachConversationApartWithItsOwnSessionAndFolder()
     {
         now.set(local("2026-10-17T23:30"));
@@ -374,7 +392,7 @@ class TestAssistantConversation
         assertThat(prompts.get(1)).contains("The user picked New task: start a task on their words with assistant_act start_task");
 
         // This task: the words go to the task on screen with no model between, and the message keeps the receipt.
-        when(actions.sendToTaskOnScreen(C1, Optional.of("task:t1"), "and cover the empty case", "key-3", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1, now.get(),
+        when(actions.sendToTaskOnScreen(C1, Optional.of("task:t1"), typed("and cover the empty case"), "key-3", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1, now.get(),
                 "Sent your words to Fix the cache", AssistantReceipt.done(AssistantReceipt.Operation.REPLY_TO_TASK, Optional.empty())));
         assistant.send(C1, "and cover the empty case", ImmutableList.of(), Optional.of("task:t1"), "key-3", ImmutableList.of(), Optional.empty(),
                 Optional.of(AssistantItem.Intent.THIS_TASK), Optional.empty(), () -> {});
@@ -443,7 +461,8 @@ class TestAssistantConversation
         assertThat(agent.opened().getFirst().options().tools()).extracting(tool -> tool.name()).contains("assistant_act");
 
         // Sent again with its key it is the same message, and its files are not kept twice.
-        assistant.send(C1, "what went wrong?", ImmutableList.of(), Optional.empty(), "key-1", ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty(), added,
+        assistant.send(C1, typed("what went wrong?"), ImmutableList.of(), Optional.empty(), "key-1", ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty(),
+                added,
                 () -> {});
         assertThat(kept.toFile().list()).containsExactlyInAnyOrder(".gitignore", "shot.png", "crash.log", "notes.md", "report.pdf");
 
@@ -456,7 +475,7 @@ class TestAssistantConversation
 
         // A model that can't see pictures says so.
         doThrow(new IllegalArgumentException("Model sonnet does not accept images")).when(models).requireImageInput(any(), any(), any());
-        assistant.send(C2, "and here?", ImmutableList.of(), Optional.empty(), "key-3", ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty(),
+        assistant.send(C2, typed("and here?"), ImmutableList.of(), Optional.empty(), "key-3", ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty(),
                 added.subList(0, 1), () -> {});
         waitForReply();
         assertThat(assistant.conversation(C2).items().getLast().text()).isEqualTo("Model sonnet does not accept images");
@@ -470,11 +489,11 @@ class TestAssistantConversation
         when(actions.startCommand(C1, "@repo-repository fix this", "key-1", kept)).thenThrow(new AgentConflictException("The agent isn't ready"))
                 .thenReturn(AssistantItem.receipt(C1, now.get(), "Started a task", AssistantReceipt.done(AssistantReceipt.Operation.START_TASK, Optional.of(STARTED))));
         Path file = runtime.resolve("assistant").resolve(C1).resolve(".shifting-pages/crash.log");
-        assertThatThrownBy(() -> assistant.send(C1, "@repo-repository fix this", ImmutableList.of(), Optional.empty(), "key-1", ImmutableList.of(), Optional.empty(),
+        assertThatThrownBy(() -> assistant.send(C1, typed("@repo-repository fix this"), ImmutableList.of(), Optional.empty(), "key-1", ImmutableList.of(), Optional.empty(),
                 Optional.empty(), Optional.empty(), added, () -> {})).isInstanceOf(AgentConflictException.class);
         assertThat(file).doesNotExist();
 
-        assistant.send(C1, "@repo-repository fix this", ImmutableList.of(), Optional.empty(), "key-1", ImmutableList.of(), Optional.empty(), Optional.empty(),
+        assistant.send(C1, typed("@repo-repository fix this"), ImmutableList.of(), Optional.empty(), "key-1", ImmutableList.of(), Optional.empty(), Optional.empty(),
                 Optional.empty(), added, () -> {});
         assertThat(file).exists();
         assertThat(store.items(C1).getFirst().files()).isEqualTo(kept);
@@ -1010,7 +1029,8 @@ class TestAssistantConversation
         assertThat(prompts.getFirst()).contains("<slack-messages>\nMorgan Lee: Hive gets 403\n</slack-messages>\n\nThe user's message:\nis this a bug?");
 
         when(handoff.liveTask(Optional.of(card))).thenReturn(Optional.of("t1"));
-        when(actions.sendToHandoff(C1, "also check 4.11", "t1", "key-2", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1, now.get(), "Sent to the dev agent: “Hive 403”",
+        when(actions.sendToHandoff(C1, typed("also check 4.11"), "t1", "key-2", ImmutableList.of())).thenReturn(AssistantItem.receipt(C1, now.get(),
+                "Sent to the dev agent: “Hive 403”",
                 AssistantReceipt.done(AssistantReceipt.Operation.REPLY_TO_TASK, Optional.empty())));
         assistant.send(C1, "also check 4.11", ImmutableList.of(), Optional.of(card), "key-2");
 
@@ -1691,7 +1711,7 @@ class TestAssistantConversation
 
     private static String message(String conversationId, String text, String key)
     {
-        return "{\"conversationId\": \"" + conversationId + "\", \"text\": \"" + text + "\", \"key\": \"" + key + "\"}";
+        return "{\"conversationId\": \"" + conversationId + "\", \"text\": \"" + text + "\", \"typed\": \"" + text + "\", \"key\": \"" + key + "\"}";
     }
 
     private static TurnResult completed(String reply)

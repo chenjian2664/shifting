@@ -17,6 +17,7 @@ import { flushSync } from 'react-dom';
 import type { AgentTaskDto, AgentTurnDto, Bridge, ModelSettingsDto, PullRequestConflictsDto, StartAgentTurnRequest } from '../../types';
 import { element as fixtureElement, assert, settle, until } from '../../fixtures/harness';
 import { NO_AGENT_CAPABILITIES } from '../../agents/capabilities';
+import { conflictFixInstructions } from '../../agents/taskFix';
 import type { ConflictFixTarget } from '../ConflictFix';
 import MergeBox from '../MergeBox';
 import { prDetail } from './pullRequest';
@@ -94,7 +95,7 @@ export async function run(): Promise<string> {
     assert(host.textContent?.includes('Rebases onto release/next and resolves 1 file') === true, 'The row says what the agent will do');
     click('Fix conflicts');
     await until(() => host.textContent?.includes('Sent to the developer') === true, 'An existing developer task gets the request in one click');
-    assert(turns.length === 1 && turns[0].taskId === 'dev' && turns[0].idempotencyKey.startsWith('conflict-fix:')
+    assert(turns.length === 1 && turns[0].taskId === 'dev' && turns[0].typed === conflictFixInstructions && turns[0].idempotencyKey.startsWith('conflict-fix:')
       && turns[0].message.startsWith('# Merge conflict fix request\n\nPull request: owner/repo#9\nBase branch: release/next\nConflicting files:\n- src/A.java\n'),
     'The request names the PR, base and files, and counts as the user\'s own words');
     assert(assigned.length === 0 && [...host.querySelectorAll('button')].some(button => button.textContent === 'Open task'), 'Sent leaves a way to the task');

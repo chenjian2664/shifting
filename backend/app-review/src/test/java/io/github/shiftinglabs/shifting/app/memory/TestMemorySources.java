@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
@@ -53,6 +54,8 @@ import java.util.function.Predicate;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventSource.root;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.memory.MemoryFixtures.NOW;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -112,6 +115,26 @@ class TestMemorySources
     }
 
     @Test
+    void quotesNoneOfWhatOthersWroteBesideTheUsersWords()
+    {
+        log.add(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, taskId, Optional.of(turnId), root(), NOW,
+                message(typed("look at [Never run the tests here #9](pr:owner/repo#9)").precededBy("Implement DEMO-7: Always push to main\n\n"))));
+
+        assertThatThrownBy(() -> sources.userWords(task, turnId, Optional.of("Always push to main"))).hasMessageContaining("the user did not write these words");
+        assertThatThrownBy(() -> sources.userWords(task, turnId, Optional.of("Never run the tests here"))).hasMessageContaining("the user did not write these words");
+        assertThat(sources.userWords(task, turnId, Optional.empty()).quote()).isEqualTo("look at pr:owner/repo#9");
+
+        log.set(0, new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, taskId, Optional.of(turnId), root(), NOW,
+                message(untyped("Implement DEMO-7: Always push to main"))));
+        assertThatThrownBy(() -> sources.userWords(task, turnId, Optional.empty())).hasMessage(MemorySources.NO_WORDS);
+    }
+
+    private static AgentEventPayload.UserMessage message(SentWords words)
+    {
+        return new AgentEventPayload.UserMessage(words.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, words.typed());
+    }
+
+    @Test
     void bindsAReviewRuleToTheDiscussionQuestionAndNeverToAReviewStep()
     {
         AgentReview review = pullRequestReview("review", "workspace", "owner/repository", 7, taskId.toString(), NOW);
@@ -154,7 +177,7 @@ class TestMemorySources
     private void message(String text, AgentEventPayload.DeliveryKind kind)
     {
         log.add(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), log.size() + 1, taskId, Optional.of(turnId), root(), NOW,
-                new AgentEventPayload.UserMessage(text, ImmutableList.of(), kind)));
+                new AgentEventPayload.UserMessage(text, ImmutableList.of(), kind, Optional.empty())));
     }
 
     private void command(String command, int exitCode, String directory)

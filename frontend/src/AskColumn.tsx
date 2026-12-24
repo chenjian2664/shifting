@@ -20,6 +20,7 @@ import { JiraIcon } from '@shifting/jira/renderer';
 import { stopwatch } from '@shifting/ui/displayText';
 import { AskTicket, ticketSite } from './jira/askTicket';
 import { zoomReference } from './githubReference';
+import { noteBlock } from './agents/pageBlocks';
 import { linkRefs, openAssistant, refFromHref } from './assistant/model';
 import { useAssistant } from './assistant/useAssistant';
 import { openTarget } from './home/TodayList';
@@ -336,7 +337,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                 </>}
                 end={<RoleModel type="BROWSER" />}>
                 {draft.trim() !== '' && <button type="button" className="agt-compose__chip" title="Starts a task on your words instead of asking" onClick={() => {
-                  onStartTask([draft.trim(), front !== null && thisPage ? `Page: ${front.url}` : null].filter(Boolean).join('\n\n'));
+                  onStartTask([draft.trim(), front !== null && thisPage ? noteBlock('The page I was on', front.url) : null].filter(Boolean).join('\n\n'));
                   unsent = null;
                 }}><Play size={16} aria-hidden="true" />Start a task</button>}
               </Composer>
@@ -424,7 +425,11 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
       const question = original ?? items.slice(0, index).findLast(each => each.kind === 'USER');
       const pull = Object.values(item.targets).find(target => target.kind === 'PULL' && target.repo !== null && target.number !== null);
       const page = question?.ask?.pages[0]?.url;
-      const draft = [question?.text, item.text, page === undefined ? null : `Page: ${page}`].filter(Boolean).join('\n\n');
+      const typed = question?.typed;
+      // The answer and the address go beside the question as chips: only what the user typed in it is their own words.
+      const draft = [typed == null ? question?.text : question?.text.slice(typed.from, typed.to),
+        typed == null || question === undefined ? null : noteBlock('What I asked', question.text),
+        noteBlock('What Ask answered', item.text), page === undefined ? null : noteBlock('The page I asked about', page)].filter(Boolean).join('\n\n');
       return <div key={item.id} className="ask-answer">
         <div className="ask-who"><Sparkle size={14} aria-hidden="true" />Assistant</div>
         {item.read && <span className="ask-read"><Check size={12} aria-hidden="true" />{item.read}</span>}

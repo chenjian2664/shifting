@@ -288,7 +288,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     }
   };
   const ask = async (body: string) => {
-    if (await talk.send(body, [], card.key, [])) {
+    if (await talk.send(body, body, [], card.key, [])) {
       type('');
       addressAssistant(false);
     }
@@ -315,6 +315,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     finally { setDraftingTicket(false); }
   };
   const followUp = () => {
+    // The agent's own draft is not the user's question.
+    if (drafted) put('', false);
     addressAssistant(true);
     requestAnimationFrame(() => box.current?.focus());
   };

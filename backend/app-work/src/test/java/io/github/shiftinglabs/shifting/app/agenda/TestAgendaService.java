@@ -79,6 +79,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -689,7 +690,7 @@ class TestAgendaService
     {
         agenda.today(Optional.empty());
         assertThat(store.find(LocalDate.ofInstant(MORNING, ZONE)).orElseThrow().items()).extracting(item -> item.ref()).doesNotContain("work:w22");
-        ItemTaskStarter.Start start = new ItemTaskStarter.Start("ws1", "Develop this work item", Optional.empty(), Optional.empty(), Optional.of("w22"));
+        ItemTaskStarter.Start start = new ItemTaskStarter.Start("ws1", typed("Develop this work item"), Optional.empty(), Optional.empty(), Optional.of("w22"));
         ItemTaskStarter.Started started = new ItemTaskStarter.Started(mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE)), true, "Claude Sonnet",
                 DevelopmentAutomation.DEFAULT);
         when(starts.item("work:w22")).thenReturn(start);
@@ -721,7 +722,7 @@ class TestAgendaService
         assigned.add(new Ask(ISSUE, "assigned_issue", "Cache tag lookups per connection", Optional.of("sam"), false, Optional.of(MORNING.minus(Duration.ofDays(1))),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()));
         assertThat(agenda.today(Optional.empty()).items()).extracting(AgendaView.Item::ref).doesNotContain(ISSUE);
-        ItemTaskStarter.Start start = new ItemTaskStarter.Start("ws1", "Develop this issue", Optional.empty(), Optional.empty(), Optional.empty());
+        ItemTaskStarter.Start start = new ItemTaskStarter.Start("ws1", typed("Develop this issue"), Optional.empty(), Optional.empty(), Optional.empty());
         when(starts.item(ISSUE)).thenReturn(start);
         when(starts.start(eq(start), eq(Optional.empty()), any(), anyString())).thenReturn(Optional.of(new ItemTaskStarter.Started(
                 mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE)), true, "Claude Sonnet", DevelopmentAutomation.DEFAULT)));

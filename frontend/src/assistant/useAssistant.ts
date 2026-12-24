@@ -34,8 +34,8 @@ export type Assistant = {
   /** A foreground reply is being written in the selected conversation. */
   busy: boolean;
   /** Resolves whether the message was taken, so the composer keeps a draft that was not. */
-  send: (text: string, visible: string[], onScreen: string | null, ask?: AssistantAskDto, intent?: AssistantIntent, target?: AssistantTargetDto,
-    files?: readonly MessageFile[]) => Promise<boolean>;
+  send: (typed: string, visible: string[], onScreen: string | null, ask?: AssistantAskDto, intent?: AssistantIntent, target?: AssistantTargetDto,
+    files?: readonly MessageFile[], lead?: string) => Promise<boolean>;
   stop: () => void;
   retry: () => void;
   /** Reads the conversation again, such as after a card's button left a receipt. */
@@ -99,14 +99,16 @@ export function useAssistant(open: boolean, conversation: string): Assistant {
     }
   }, [conversation, load]);
 
-  const send = useCallback(async (text: string, visible: string[], onScreen: string | null, ask?: AssistantAskDto, intent?: AssistantIntent,
-    target?: AssistantTargetDto, files: readonly MessageFile[] = []) => {
+  /** `lead` is what the bar says in front of the words, such as the mail they are about: only `typed` counts as the user's. */
+  const send = useCallback(async (typed: string, visible: string[], onScreen: string | null, ask?: AssistantAskDto, intent?: AssistantIntent,
+    target?: AssistantTargetDto, files: readonly MessageFile[] = [], lead = '') => {
+    const text = lead + typed;
     const old = pending.current;
     const message = old !== null && old.conversation === conversation && old.text === text ? old : { conversation, text, key: crypto.randomUUID() };
     pending.current = message;
     setSending(true);
-    const sent = await act(() => window.bridge.sendAssistantMessage(conversation, text, visible, onScreen, message.key, undefined, ask, intent, target,
-      ...files.length === 0 ? [] : [files.map(({ id, title }) => ({ id, title }))]));
+    const added = files.length === 0 ? undefined : files.map(({ id, title }) => ({ id, title }));
+    const sent = await act(() => window.bridge.sendAssistantMessage(conversation, text, visible, onScreen, message.key, undefined, ask, intent, target, added, typed));
     if (sent) pending.current = null;
     setSending(false);
     return sent;

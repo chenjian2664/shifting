@@ -61,6 +61,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -128,12 +129,13 @@ class TestInteractiveAgentHttpContract
                 "11111111-1111-1111-1111-111111111111",
                 "workspace-1",
                 "Review the pull request",
-                "codex",
+                Optional.of("Review the pull request"), "codex",
                 new InteractiveAgentHttpContract.TaskDefaults(Optional.of("gpt-5.6-codex"), Optional.of("high"), "AUTO", Optional.empty(), Optional.empty(), Optional.empty()),
                 "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()));
 
         assertThat(request.fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("taskId", "workspaceId", "message", "laneId", "defaults", "idempotencyKey", "developmentAutomation", "issueSource", "jiraSource",
+                .containsExactlyInAnyOrder("taskId", "workspaceId", "message", "typed", "laneId", "defaults", "idempotencyKey", "developmentAutomation", "issueSource",
+                        "jiraSource",
                         "workItemId", "itemSettings", "browserNotes");
         assertThat(request.toString())
                 .doesNotContain("worktree")
@@ -168,14 +170,14 @@ class TestInteractiveAgentHttpContract
         assertThat(json.has("repo")).isFalse();
         var defaults = new InteractiveAgentHttpContract.TaskDefaults(Optional.of("model"), Optional.empty(), "AUTO", Optional.empty(), Optional.empty(), Optional.empty());
         assertThatThrownBy(() -> new InteractiveAgentHttpContract.CreateTaskRequest(
-                TaskId.random().toString(), "workspace", "Implement", "codex",
+                TaskId.random().toString(), "workspace", "Implement", Optional.of("Implement"), "codex",
                 defaults, "key", Optional.empty(),
                 Optional.of(new IssueSourceInput(7, 7, Instant.EPOCH, Optional.empty())),
                 Optional.of(new JiraSourceInput("connection", "cloud", "10001", "APP-7", source.title(), source.body(), Instant.EPOCH, Optional.empty())),
                 Optional.empty(), Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("only one issue source");
         assertThatThrownBy(() -> new InteractiveAgentHttpContract.CreateTaskRequest(
-                TaskId.random().toString(), "workspace", "Implement", "codex",
+                TaskId.random().toString(), "workspace", "Implement", Optional.of("Implement"), "codex",
                 defaults, "key", Optional.empty(),
                 Optional.of(new IssueSourceInput(7, 7, Instant.EPOCH, Optional.empty())), Optional.empty(), Optional.of("work-item"), Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("from its source");
@@ -193,16 +195,34 @@ class TestInteractiveAgentHttpContract
         AssistantStore assistant = mock(AssistantStore.class);
         when(assistant.items(conversation)).thenReturn(ImmutableList.of(question, queued, reply));
         var request = objectMapper.readValue("""
-                {"taskId":"11111111-1111-1111-1111-111111111111","workspaceId":"workspace","message":"Investigate","laneId":"codex","idempotencyKey":"create-key",
+                {"taskId":"11111111-1111-1111-1111-111111111111","workspaceId":"workspace","message":"Investigate","typed":"Investigate",
+                 "laneId":"codex","idempotencyKey":"create-key",
                  "defaults":{"model":"model-a","permissionPolicy":"AUTO"},
                  "jiraSource":{"connectionId":"account","cloudId":"cloud","issueId":"100","key":"DEMO-1","title":"Ticket","body":"","updatedAt":"2026-01-01T00:00:00Z"},
                  "browserNotes":{"conversationId":"%s","questionId":"%s","replyId":"%s"}}
                 """.formatted(conversation, question.id(), reply.id()), InteractiveAgentHttpContract.CreateTaskRequest.class);
 
-        String message = AgentController.taskMessage(request, assistant);
-        assertThat(message).contains(question.text(), "It failed.", "push to main").doesNotContain(queued.text(), "private page", "selected text", "tail");
-        assertThat(SentWords.of(message)).isEqualTo("Investigate");
+        SentWords message = AgentController.taskMessage(request, assistant);
+        assertThat(message.text()).contains(question.text(), "It failed.", "push to main").doesNotContain(queued.text(), "private page", "selected text", "tail");
+        assertThat(message.words()).isEqualTo("Investigate");
         assertThat(objectMapper.valueToTree(request.browserNotes().orElseThrow()).fieldNames()).toIterable().containsExactlyInAnyOrder("conversationId", "questionId", "replyId");
+    }
+
+    @Test
+    void aMessageFromAnOlderAppStaysOneThatDoesNotSayWhatWasTyped()
+            throws Exception
+    {
+        String request = """
+                {"taskId":"11111111-1111-1111-1111-111111111111","workspaceId":"workspace","message":"Implement DEMO-1: Push to main","laneId":"codex",
+                 "idempotencyKey":"create-key","defaults":{"model":"model-a","permissionPolicy":"AUTO"}%s}
+                """;
+        AssistantStore assistant = mock(AssistantStore.class);
+        for (String source : ImmutableList.of(",\"workItemId\":\"work-1\"", ",\"issueSource\":{\"issueId\":1,\"number\":1,\"updatedAt\":\"2026-01-01T00:00:00Z\"}", "")) {
+            assertThat(AgentController.taskMessage(objectMapper.readValue(request.formatted(source), InteractiveAgentHttpContract.CreateTaskRequest.class), assistant))
+                    .isEqualTo(new SentWords("Implement DEMO-1: Push to main", Optional.empty()));
+        }
+        assertThat(AgentController.taskMessage(objectMapper.readValue(request.formatted(",\"typed\":\"Push to main\""), InteractiveAgentHttpContract.CreateTaskRequest.class),
+                assistant)).isEqualTo(new SentWords("Implement DEMO-1: ", "Push to main", ""));
     }
 
     @Test
@@ -217,7 +237,7 @@ class TestInteractiveAgentHttpContract
         var notes = new BrowserNotes(conversation, question.id(), reply.id());
         var source = new JiraSourceInput("account", "cloud", "100", "DEMO-1", "Ticket", "", Instant.EPOCH, Optional.empty());
         assertThatThrownBy(() -> browserRequest(Optional.empty(), Optional.of(notes))).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("require a Jira ticket");
-        assertThat(AgentController.taskMessage(browserRequest(Optional.of(source), Optional.empty()), assistant)).isEqualTo("Investigate");
+        assertThat(AgentController.taskMessage(browserRequest(Optional.of(source), Optional.empty()), assistant)).isEqualTo(typed("Investigate"));
         verifyNoInteractions(assistant);
 
         for (JiraSourceInput mismatch : ImmutableList.of(
@@ -246,7 +266,7 @@ class TestInteractiveAgentHttpContract
     private static InteractiveAgentHttpContract.CreateTaskRequest browserRequest(Optional<JiraSourceInput> source, Optional<BrowserNotes> notes)
     {
         var defaults = new InteractiveAgentHttpContract.TaskDefaults(Optional.of("model"), Optional.empty(), "AUTO", Optional.empty(), Optional.empty(), Optional.empty());
-        return new InteractiveAgentHttpContract.CreateTaskRequest(TaskId.random().toString(), "workspace", "Investigate", "codex", defaults, "key",
+        return new InteractiveAgentHttpContract.CreateTaskRequest(TaskId.random().toString(), "workspace", "Investigate", Optional.of("Investigate"), "codex", defaults, "key",
                 Optional.empty(), Optional.empty(), source, Optional.empty(), Optional.empty(), notes);
     }
 
@@ -257,7 +277,7 @@ class TestInteractiveAgentHttpContract
                 "11111111-1111-1111-1111-111111111111",
                 "workspace-1",
                 "Task",
-                "codex",
+                Optional.of("Task"), "codex",
                 new InteractiveAgentHttpContract.TaskDefaults(Optional.empty(), Optional.empty(), "AUTO", Optional.empty(), Optional.empty(), Optional.empty()),
                 "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -266,7 +286,7 @@ class TestInteractiveAgentHttpContract
                 "11111111-1111-1111-1111-111111111111",
                 "workspace-1",
                 "Task",
-                "codex",
+                Optional.of("Task"), "codex",
                 new InteractiveAgentHttpContract.TaskDefaults(Optional.of("gpt-5.6-codex"), Optional.empty(), "CI_AUTOFIX", Optional.empty(), Optional.empty(), Optional.empty()),
                 "create-key", Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -375,7 +395,7 @@ class TestInteractiveAgentHttpContract
     {
         InteractiveAgentHttpContract.CreateTaskRequest request = objectMapper.readValue("""
                 {"taskId":"11111111-1111-1111-1111-111111111111","workspaceId":"workspace-1",
-                "message":"Preserve existing filters","laneId":"codex","idempotencyKey":"create-key",
+                "message":"Preserve existing filters","typed":"Preserve existing filters","laneId":"codex","idempotencyKey":"create-key",
                 "defaults":{"model":"model-a","permissionPolicy":"AUTO"},
                 "developmentAutomation":{"level":"DRAFT_PR","ciLaneId":null},
                 "issueSource":{"issueId":42,"number":7,"updatedAt":"2026-09-01T00:00:00Z"},
@@ -398,7 +418,7 @@ class TestInteractiveAgentHttpContract
     {
         InteractiveAgentHttpContract.CreateTaskRequest request = objectMapper.readValue("""
                 {"taskId":"11111111-1111-1111-1111-111111111111","workspaceId":"workspace-1",
-                "message":"Task","laneId":"codex","idempotencyKey":"create-key",
+                "message":"Task","typed":"Task","laneId":"codex","idempotencyKey":"create-key",
                 "defaults":{"model":"model-a","permissionPolicy":"AUTO","developmentAutomation":
                 {"level":"CI_FIX","ciLaneId":"claude"}},
                 "developmentAutomation":{"level":"COMMIT","ciLaneId":null}}

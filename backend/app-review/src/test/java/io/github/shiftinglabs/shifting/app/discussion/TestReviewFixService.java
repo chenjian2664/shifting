@@ -79,6 +79,7 @@ import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -152,7 +153,7 @@ class TestReviewFixService
         verify(turns).start(started.capture());
         assertThat(started.getValue().idempotencyKey()).isEqualTo("review-fix:" + task.id() + ":11");
         assertThat(ReviewFixTurns.isFixTurn(turn(started.getValue().idempotencyKey()))).isTrue();
-        assertThat(started.getValue().message()).contains("commentId 11: ", "Rename it.", "commentId 21: ", "Null check missing.", "typed by hand", "\n- static import\n")
+        assertThat(started.getValue().message().text()).contains("commentId 11: ", "Rename it.", "commentId 21: ", "Null check missing.", "typed by hand", "\n- static import\n")
                 .doesNotContain("commentId 32", "Typo.", "Old.", "Before the task.", "commentId 71", "gist");
         assertThat(rows.values()).extracting(ReviewFixReply::commentId, ReviewFixReply::rootCommentId).containsExactly(
                 tuple(11L, 10L), tuple(21L, 20L));
@@ -617,7 +618,8 @@ class TestReviewFixService
 
     private QueuedAgentInput queued(String key)
     {
-        return QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 1, key, new BlobRef("queue/input.txt", "text/plain", 1), "Review fix request", settings(), CREATED);
+        return QueuedAgentInput.queued(QueuedInputId.random(), task.id(), 1, key, new BlobRef("queue/input.txt", "text/plain", 1), typed("Review fix request"), settings(),
+                CREATED);
     }
 
     private static AgentTurnSettings settings()

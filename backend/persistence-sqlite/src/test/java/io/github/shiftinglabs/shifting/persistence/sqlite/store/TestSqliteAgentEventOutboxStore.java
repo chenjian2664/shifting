@@ -197,7 +197,8 @@ class TestSqliteAgentEventOutboxStore
                 taskId,
                 Optional.of(turnId),
                 AgentEventSource.root(),
-                new AgentEventOutboxPayload.UserMessageBlob(new BlobRef("blobs/message.txt", "text/plain", 7), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN),
+                new AgentEventOutboxPayload.UserMessageBlob(new BlobRef("blobs/message.txt", "text/plain", 7), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN,
+                Optional.empty()),
                 NOW,
                 Optional.empty());
 
@@ -269,9 +270,9 @@ class TestSqliteAgentEventOutboxStore
         TurnId nextTurn = TurnId.random();
         BlobRef blob = new BlobRef("blobs/request.txt", "text/plain", 12);
         AgentEventOutboxEntry first = AgentEventOutboxEntry.pendingUserMessage(EventId.random(), task, firstTurn, blob,
-                ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, NOW);
+                ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty(), NOW);
         AgentEventOutboxEntry next = AgentEventOutboxEntry.pendingUserMessage(EventId.random(), task, nextTurn, blob,
-                ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, NOW.minusSeconds(1));
+                ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty(), NOW.minusSeconds(1));
         store.insert(inlineEntry(EventId.random(), task));
         store.insert(first);
         store.markAppended(first.eventId(), 1);
@@ -348,7 +349,7 @@ class TestSqliteAgentEventOutboxStore
                 new AgentEventOutboxPayload.UserMessageBlob(
                         new BlobRef("blobs/events/oversized-message.txt", "text/plain", AgentEventEnvelope.MAX_SERIALIZED_BYTES),
                         ImmutableList.of(),
-                        AgentEventPayload.DeliveryKind.TURN),
+                        AgentEventPayload.DeliveryKind.TURN, Optional.empty()),
                 NOW,
                 Optional.empty());
 
@@ -391,7 +392,7 @@ class TestSqliteAgentEventOutboxStore
                 new AgentEventOutboxPayload.UserMessageBlob(
                         new BlobRef("blobs/events/message.txt", "text/plain", 12),
                         ImmutableList.of(new AgentAttachmentReference("attachment-1", "image.png", "image/png")),
-                        AgentEventPayload.DeliveryKind.QUEUED),
+                        AgentEventPayload.DeliveryKind.QUEUED, Optional.empty()),
                 NOW,
                 Optional.empty());
     }

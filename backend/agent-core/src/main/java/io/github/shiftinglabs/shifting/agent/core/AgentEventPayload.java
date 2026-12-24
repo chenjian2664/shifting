@@ -17,6 +17,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -58,7 +59,12 @@ public sealed interface AgentEventPayload
         };
     }
 
-    record UserMessage(String text, List<AgentAttachmentReference> attachments, DeliveryKind deliveryKind)
+    /**
+     * A message the agent was sent.
+     *
+     * @param typed which part of the text the user typed; empty only for a message logged before messages said so
+     */
+    record UserMessage(String text, List<AgentAttachmentReference> attachments, DeliveryKind deliveryKind, Optional<TypedPart> typed)
             implements AgentEventPayload
     {
         public UserMessage
@@ -66,12 +72,26 @@ public sealed interface AgentEventPayload
             checkText(text, "text");
             attachments = ImmutableList.copyOf(attachments);
             requireNonNull(deliveryKind, "deliveryKind is null");
+            requireNonNull(typed, "typed is null");
+            checkArgument(typed.filter(part -> part.to() > text.length()).isEmpty(), "The typed part ends after the message");
         }
 
-        /** What the user wrote. Not a getter name, so it is never serialized into the log. */
+        /** What the user typed, the only part that is theirs. Not a getter name, so it is never serialized into the log; the same holds below. */
         public String words()
         {
-            return SentWords.of(text);
+            return sent().words();
+        }
+
+        /** The message as it was sent. */
+        public SentWords sent()
+        {
+            return new SentWords(text, typed);
+        }
+
+        /** The message as its readers show it, also what a button, a page or Shifting wrote beside the user's words. */
+        public String shown()
+        {
+            return SentWords.shown(text);
         }
     }
 

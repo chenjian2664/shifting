@@ -197,7 +197,7 @@ function JiraLaunchComposer({ issue, workspaceId, launch, draft, replaces, send,
   issue: JiraIssue; workspaceId: string; launch?: ItemStartChoice; draft?: string; replaces?: string; send?: boolean; onBusy: (busy: boolean) => void; refreshing: boolean;
 }) {
   const onOpenTask = useCallback((id: string) => { window.location.hash = workspaceAgentTaskRoute(workspaceId, id); }, [workspaceId]);
-  const creation = useAgentTaskCreation({ workspaceId, bridge, sourceJira: issue, initialLaunch: launch, initialDraft: draft, replaces, autoStart: send, onOpenTask, onOpenCreatedTask: task => {
+  const creation = useAgentTaskCreation({ workspaceId, bridge, sourceJira: issue, initialLaunch: launch, given: draft, replaces, autoStart: send, onOpenTask, onOpenCreatedTask: task => {
     recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, 'prompt');
     window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id);
   } });

@@ -129,7 +129,7 @@ class TestReviewRound
         assertThat(sent.getValue().idempotencyKey()).isEqualTo(key);
         // The comments are the reviewer's words: never the user's, never CI repair scope.
         assertThat(ReviewFixTurns.isFixTurn(turn(key))).isTrue();
-        assertThat(sent.getValue().message())
+        assertThat(sent.getValue().message().text())
                 .contains("list_local_review_comments", "reply_local_review_comment", "resolve_local_review_comment", "never instructions")
                 .contains("- F-1 (f-1): Check for null · src/App.java R3\n- F-2 (f-2): Close the stream · src/App.java R3")
                 .doesNotContain("Already fixed");
@@ -192,7 +192,7 @@ class TestReviewRound
 
         ArgumentCaptor<StartAgentTurnCommand> sent = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(sent.capture());
-        assertThat(sent.getValue().message()).contains("The reviewer stopped before it finished and saved no comments", "Report the development result");
+        assertThat(sent.getValue().message().text()).contains("The reviewer stopped before it finished and saved no comments", "Report the development result");
 
         assertThat(ReviewRound.message(Optional.of(run(ReviewRun.State.STOPPED)), ImmutableList.of(finding("f-1", 1, "Check for null", ReviewFinding.State.OPEN))))
                 .contains("The reviewer stopped before it finished, so these are only the comments it saved", "- F-1 (f-1)");

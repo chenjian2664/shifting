@@ -746,13 +746,13 @@ export type TaskCreationTracker = {
     workItemId?: string,
     itemSettings?: CreateAgentTaskRequest['itemSettings'],
     browserNotes?: CreateAgentTaskRequest['browserNotes'],
-  ) => CreateAgentTaskRequest;
+  ) => Omit<CreateAgentTaskRequest, 'typed'>;
   settled: (taskId: string) => void;
 };
 
 /** Keeps both halves of create-and-start stable until the composite request answers durably. */
 export function createTaskCreationTracker(createKey: () => string = () => globalThis.crypto.randomUUID()): TaskCreationTracker {
-  let retained: { signature: string; request: CreateAgentTaskRequest } | null = null;
+  let retained: { signature: string; request: Omit<CreateAgentTaskRequest, 'typed'> } | null = null;
   return {
     requestFor(workspaceId, message, laneId, defaults, draftAttachmentIds = [], developmentAutomation, issueSource, jiraSource, workItemId, itemSettings, browserNotes) {
       const signature = JSON.stringify([
@@ -867,7 +867,7 @@ export function unloadedTurnIds(state: AgentTaskState): string[] {
   return ids;
 }
 
-export type RetryableInput = { text: string; attachments: AgentAttachmentReferenceDto[] };
+export type RetryableInput = { text: string; typed: string | null; attachments: AgentAttachmentReferenceDto[] };
 
 /** The durable input a Retry would resend, only after its exact turn is quiescent and unambiguous. */
 export function retryableInput(state: AgentTaskState): RetryableInput | null {
@@ -880,5 +880,7 @@ export function retryableInput(state: AgentTaskState): RetryableInput | null {
   }
   const event = state.events.findLast(event => event.type === 'user_message'
     && event.turnId === state.turn?.id && event.payload.deliveryKind !== 'STEER');
-  return event?.type === 'user_message' ? { text: event.payload.text, attachments: event.payload.attachments } : null;
+  if (event?.type !== 'user_message') return null;
+  const { text, typed, attachments } = event.payload;
+  return { text, typed: typed == null ? null : text.slice(typed.from, typed.to), attachments };
 }

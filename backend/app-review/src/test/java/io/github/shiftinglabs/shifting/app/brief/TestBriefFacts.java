@@ -42,6 +42,7 @@ import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestBriefFacts
@@ -118,8 +119,8 @@ class TestBriefFacts
                 OptionalLong.empty(), ImmutableList.of(), Optional.empty(), Optional.of("launch"), false, 0)
                 .finished(LocalRun.Status.PASSED, NOW, OptionalInt.of(0), Optional.of(new LocalRun.Counts(12, 0, 0, 0)), ImmutableList.of(), false, OptionalLong.of(0));
         List<TaskRequests.Request> requests = ImmutableList.of(
-                new TaskRequests.Request("turn-1", NOW.minusSeconds(2 * 86_400), "Make uploads retry on a timeout.", Optional.of("Uploads now retry three times.")),
-                new TaskRequests.Request("turn-2", NOW, "Cap the longest wait.", Optional.empty()));
+                new TaskRequests.Request("turn-1", NOW.minusSeconds(2 * 86_400), typed("Make uploads retry on a timeout."), Optional.of("Uploads now retry three times.")),
+                new TaskRequests.Request("turn-2", NOW, typed("Cap the longest wait.").followedBy("\n\nAsked in a card that said:\n“The checks failed”"), Optional.empty()));
         BriefTasks.Work work = new BriefTasks.Work(TASK, "owner/repo", true, requests, Optional.of(changes), ImmutableList.of(run));
 
         String prompt = BriefFacts.prompt(Optional.empty(), Optional.of(work), changes.files(), ImmutableList.of(), Optional.empty(), ImmutableList.of(), NOW, ZoneOffset.UTC);
@@ -128,7 +129,8 @@ class TestBriefFacts
                 "Agent task in owner/repo: Retry failed uploads\n",
                 "State: open, and the agent is working now. Started Nov 27, 2026, last updated Nov 27, 2026. It has no pull request yet.\n",
                 "Branch: retry-uploads at 3f2a91c, compared with main (0a1b2c3).\n",
-                "- Nov 27, 2026: Make uploads retry on a timeout.\n    The agent answered: Uploads now retry three times.\n- Nov 29, 2026: Cap the longest wait.\n",
+                "- Nov 27, 2026: Make uploads retry on a timeout.\n    The agent answered: Uploads now retry three times.\n- Nov 29, 2026: Cap the longest wait. "
+                        + "· Beside the user's words, maybe written by others: Asked in a card that said: “The checks failed”\n",
                 "Commits on the branch:\n- Nov 28, 2026, 3f2a91c: Retry failed uploads\n",
                 "Not committed: 1 changed (src/upload/Backoff.java), 1 new (notes.txt).\n",
                 "Runs in the working copy, newest first:\n- by the user: ./mvnw -pl upload test: passed (12 tests, 0 failures, 0 errors)\n",

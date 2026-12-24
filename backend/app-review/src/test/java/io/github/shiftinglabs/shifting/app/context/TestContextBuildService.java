@@ -223,7 +223,7 @@ class TestContextBuildService
         order.verify(tasks).create(any(CreateAgentTaskCommand.class));
         order.verify(coordinator).watch(bound);
         order.verify(turns).start(start.capture());
-        assertThat(start.getValue().message()).contains("in directory " + DIRECTORY + " of owner/repository", "save candidate gaps",
+        assertThat(start.getValue().message().text()).contains("in directory " + DIRECTORY + " of owner/repository", "save candidate gaps",
                         "repository_context_read with kind SELECTION", "writes no files and runs no builds", "Never commit, push, comment on or file anything")
                 .doesNotContain("Specs to check against");
     }
@@ -257,7 +257,7 @@ class TestContextBuildService
         verify(git).run(checkout, "clean", "--quiet", "--force", "-d", "--");
         ArgumentCaptor<StartAgentTurnCommand> starts = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns, times(2)).start(starts.capture());
-        assertThat(starts.getAllValues().get(1).message()).contains("Reproduce one spec check candidate", "repository_context_read with kind SELECTION",
+        assertThat(starts.getAllValues().get(1).message().text()).contains("Reproduce one spec check candidate", "repository_context_read with kind SELECTION",
                         "repository_context_spec_result", "without cd, pipes, redirects or &&", "Never commit, push, comment on or file anything")
                 .doesNotContain("Candidate c1: Gap", "readIds");
 
@@ -337,7 +337,7 @@ class TestContextBuildService
         assertThat(created.getValue().title()).isEqualTo("Learn from owner/repository");
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(started.capture());
-        assertThat(started.getValue().message()).startsWith("Learn repository memory for owner/repository").contains("repository_context_harvest_save");
+        assertThat(started.getValue().message().text()).startsWith("Learn repository memory for owner/repository").contains("repository_context_harvest_save");
 
         finishTurn(TurnState.COMPLETED, true);
         ContextBuildView settled = service.get(WORKSPACE);
@@ -359,7 +359,7 @@ class TestContextBuildService
         assertThat(created.getValue().title()).isEqualTo("Read the guides of owner/repository");
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(started.capture());
-        assertThat(started.getValue().message()).startsWith("Read the project guides of owner/repository").contains("- CONTRIBUTING.md (2 KiB)")
+        assertThat(started.getValue().message().text()).startsWith("Read the project guides of owner/repository").contains("- CONTRIBUTING.md (2 KiB)")
                 .contains("repository_context_guides_save");
 
         finishTurn(TurnState.FAILED, true);
@@ -376,7 +376,7 @@ class TestContextBuildService
         assertThat(view.build().orElseThrow().kind()).isEqualTo("FOLD");
         ArgumentCaptor<StartAgentTurnCommand> started = ArgumentCaptor.forClass(StartAgentTurnCommand.class);
         verify(turns).start(started.capture());
-        assertThat(started.getValue().message()).startsWith("Fold the repository memory of owner/repository").contains("repository_context_fold_save");
+        assertThat(started.getValue().message().text()).startsWith("Fold the repository memory of owner/repository").contains("repository_context_fold_save");
         finishTurn(TurnState.COMPLETED, true);
         assertThat(service.get(WORKSPACE).build().orElseThrow().outcome()).isEqualTo(ContextBuildService.Outcome.SAVED);
         verify(folds).finish(argThat(build -> build.workId().equals("fold-1")), eq(true));

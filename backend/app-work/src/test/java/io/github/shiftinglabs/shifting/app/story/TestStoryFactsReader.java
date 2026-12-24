@@ -28,6 +28,7 @@ import io.github.shiftinglabs.shifting.agent.core.ApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
@@ -80,6 +81,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
@@ -148,13 +151,14 @@ class TestStoryFactsReader
         when(turns.list(task.id())).thenReturn(both);
         // The log's index reaches a turn however deep in the log it sits; the story once stopped after 20,000 events.
         List<AgentEventEnvelope> logged = ImmutableList.of(
-                event(task.id(), mine, 1, "2026-11-03T09:00", new AgentEventPayload.UserMessage("Push LIKE down. Which joins can move?", ImmutableList.of(),
-                        AgentEventPayload.DeliveryKind.TURN)),
+                event(task.id(), mine, 1, "2026-11-03T08:59", message(untyped("Implement DEMO-7: Push down LIKE"))),
+                event(task.id(), mine, 2, "2026-11-03T09:00",
+                        message(typed("Push LIKE down. Which joins can move?").followedBy("\n\nText of “Joins” from https://docs.demo.example"))),
                 event(task.id(), mine, 25_000, "2026-11-03T09:30", new AgentEventPayload.AssistantMessage(AgentEventPayload.MessageKind.ANSWER,
                         AgentEventPayload.MessagePhase.FINAL, "Joins on equal keys can move.")),
                 // Shifting's own fix turn speaks for itself, not for the user.
                 event(task.id(), machine, 25_001, "2026-11-09T09:00", new AgentEventPayload.UserMessage("Fix the review comment", ImmutableList.of(),
-                        AgentEventPayload.DeliveryKind.TURN)));
+                        AgentEventPayload.DeliveryKind.TURN, Optional.empty())));
         when(logs.readMarked(eq(task.id()), any())).thenAnswer(invocation -> logged.stream()
                 .filter(event -> LogMark.of(event).filter(invocation.<Set<LogMark>>getArgument(1)::contains).isPresent()).toList());
         ApprovalId question = ApprovalId.random();
@@ -197,13 +201,20 @@ class TestStoryFactsReader
         assertThat(read.facts().moments()).extracting(StoryFacts.Moment::kind, StoryFacts.Moment::text, StoryFacts.Moment::detail).containsExactly(
                 tuple(StoryFacts.Kind.STARTED, "You opened #41, Push down LIKE predicates", Optional.empty()),
                 tuple(StoryFacts.Kind.STARTED, "You started the agent task \"Pushdown for the connector\"", Optional.empty()),
-                tuple(StoryFacts.Kind.ASKED, "You asked the agent: Push LIKE down. Which joins can move?", Optional.of("Joins on equal keys can move.")),
+                tuple(StoryFacts.Kind.STARTED, "The agent was sent: Implement DEMO-7: Push down LIKE", Optional.of("Joins on equal keys can move.")),
+                tuple(StoryFacts.Kind.ASKED, "You asked the agent: Push LIKE down. Which joins can move? · Beside the user's words, maybe written by others: "
+                        + "Text of “Joins” from https://docs.demo.example", Optional.of("Joins on equal keys can move.")),
                 tuple(StoryFacts.Kind.ASKED, "You asked the Assistant: What do other databases push down?",
                         Optional.of("Two connectors push LIKE down only with a known collation.")),
                 tuple(StoryFacts.Kind.DECIDED, "The agent asked: Keep the old API?", Optional.of("You answered: Keep it")),
                 tuple(StoryFacts.Kind.FIXED, "A failed check on #41 was fixed", Optional.empty()),
                 tuple(StoryFacts.Kind.MERGED, "#41 merged", Optional.empty()),
                 tuple(StoryFacts.Kind.LEARNED, "You kept a lesson: Push down only what the server evaluates the same way.", Optional.empty()));
+    }
+
+    private static AgentEventPayload.UserMessage message(SentWords words)
+    {
+        return new AgentEventPayload.UserMessage(words.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, words.typed());
     }
 
     @Test

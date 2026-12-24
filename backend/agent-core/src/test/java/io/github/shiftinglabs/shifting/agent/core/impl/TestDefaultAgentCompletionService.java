@@ -70,6 +70,7 @@ import java.util.function.UnaryOperator;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventSource.root;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -572,7 +573,7 @@ class TestDefaultAgentCompletionService
                 position,
                 idempotencyKey,
                 new BlobRef("blobs/queue-" + position, "text/plain; charset=utf-8", 5),
-                "later",
+                typed("later"),
                 turnSettings(),
                 NOW);
     }

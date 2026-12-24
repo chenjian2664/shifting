@@ -90,7 +90,7 @@ export function StartItemDialog({ itemRef, title, allowEdit = false, browserNote
   const disabled = !ready || options === null || draft === null;
   if (covered) return null;
   return <ConfirmDialog title="Start task" confirmLabel="Start task" confirmDisabled={disabled} onConfirm={() => confirm(true)} onCancel={onCancel}
-    extraAction={allowEdit && <Button variant="ghost" size="sm" className="sh-button sh-button--ghost start-item__edit" type="button" disabled={disabled} onClick={() => confirm(false)}>Edit instructions…</Button>}>
+    extraAction={allowEdit && <Button variant="ghost" size="sm" className="sh-button sh-button--ghost start-item__edit" type="button" disabled={disabled} onClick={() => confirm(false)}>Add instructions…</Button>}>
     <div className="start-item">
       <div className="start-item__subject">{title}</div>
       {error !== null ? <div role="alert">{error} <Button variant="outline" size="sm" className="sh-button" onClick={() => setReload(value => value + 1)}>Try again</Button></div>

@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentApproval;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.ApprovalId;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -350,7 +351,7 @@ public class CompanionHomeReader
     }
 
     /** What a fix says of the open question its task had. */
-    Optional<String> questionNote(String ref)
+    Optional<SentWords> questionNote(String ref)
     {
         return pullDecisions.questionNote(ref, Optional.empty());
     }
@@ -903,7 +904,7 @@ public class CompanionHomeReader
                 pull.map(CompanionHomeReader::pullFacts).orElse(ImmutableList.of()), options, context, Optional.empty());
     }
 
-    /** Fix the failing checks through the task, in the words the Mac's Let Shifting fix CI sends, or run them again. */
+    /** Fix the failing checks through the task, in the words the Mac's Let Shifting fix CI sends, or run them again. The checks' names are not the user's. */
     private List<Option> checkOptions(AppNotice notice, ResultDigest.Pull pull)
     {
         List<ResultDigest.Check> failing = failing(pull);
@@ -911,8 +912,7 @@ public class CompanionHomeReader
         if (failing.isEmpty() || ref.isEmpty()) {
             return ImmutableList.of();
         }
-        String words = "Checks are failing on PR #" + pull.number() + ": " + failing.stream().map(check -> check.url().map(url -> check.name() + " (" + url + ")")
-                .orElse(check.name())).collect(joining(", ")) + ". Read their logs and fix them.";
+        String words = "Checks are failing on PR #" + pull.number() + ". Read their logs and fix them.";
         String agent = tasks.find(TaskId.valueOf(notice.taskId())).map(task -> RunningTask.agent(task.laneId())).orElse("the agent");
         return ImmutableList.of(
                 new Option("fixChecks", "Ask " + agent + " to fix it", "Fix requested", Optional.empty(), false,

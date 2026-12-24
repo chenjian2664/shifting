@@ -60,6 +60,7 @@ import java.util.function.Predicate;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 import static java.util.function.Predicate.not;
@@ -510,7 +511,7 @@ public class ReviewFixService
         if (turnStore.findActive(task.id()).isPresent() || task.developmentContinuationUnfinished()) {
             return;
         }
-        TaskInput.send(turns, task.id(), task.version(), prompt(pr, threads, words.samples(task.workspaceId(), pr.repo(), pr.number())), key, false, Optional.empty());
+        TaskInput.send(turns, task.id(), task.version(), untyped(prompt(pr, threads, words.samples(task.workspaceId(), pr.repo(), pr.number()))), key, false, Optional.empty());
     }
 
     static String prompt(PullRequest pr, List<ReviewThreadItem> threads, List<String> samples)

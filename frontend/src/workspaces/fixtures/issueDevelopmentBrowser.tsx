@@ -106,6 +106,9 @@ function fixture() {
   return { bridge, workspaceId, created, opened, get issue() { return issue; }, set issue(value: DevelopmentIssue) { issue = value; }, get epicWrites() { return epicWrites; } };
 }
 
+/** What Start says for the task, as its chip in the new-task box names it. */
+const givenText = (host: ParentNode): string | null => host.querySelector('.is-new-task .ctx-chip__name')?.textContent ?? null;
+
 async function issueToTask(): Promise<void> {
   const f = fixture();
   const host = document.createElement('div'); document.body.append(host);
@@ -135,7 +138,7 @@ async function issueToTask(): Promise<void> {
     choose(dialogSelect(host, 'Automation'), 'REVIEW_FIX');
     host.querySelector<HTMLInputElement>('.start-item__updates input')?.click();
     choose(dialogSelect(host, 'Close issue'), 'ASK'); await settle();
-    button(host, 'Edit instructions…').click(); await settle();
+    button(host, 'Add instructions…').click(); await settle();
     const pending = takeEpicStart(f.workspaceId);
     assert(pending && 'issue' in pending && pending.issue === 7 && pending.send === false, 'Card must route to its workspace issue composer');
     const started = pending.launch;
@@ -160,13 +163,15 @@ async function issueToTask(): Promise<void> {
     button(host, 'Open issue: upstream/app#7').focus(); await settle();
     assert(f.created.length === 0 && document.querySelector('.ref-card')?.textContent?.includes('Preserve the existing upload API.') === true, 'Opening composer must preview context without starting');
     const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
-    assert(input !== null && input.value === 'Implement Fix upload timeout', 'Existing composer must be prefilled');
+    assert(input !== null && input.value === '' && givenText(host) === 'Implement Fix upload timeout' && !button(host, 'Send — creates the task').disabled,
+      `The issue’s title waits as a chip beside the user’s own empty box, and is enough to send: ${givenText(host)}`);
     changeInput(input, 'Keep the public API stable'); await settle();
     const send = button(host, 'Send — creates the task'); send.click(); send.click(); await settle();
     assert(Number(f.created.length) === 2 && f.created[0] === f.created[1], 'Lost response and double click must replay the same accepted request');
     const request = f.created[0];
     assert(request.issueSource?.issueId === 7001 && request.workspaceId === f.workspaceId, 'Creation must retain upstream issue and fork workspace');
-    assert(request.message === 'Keep the public API stable', 'User instructions must survive');
+    assert(request.message === 'Implement Fix upload timeout\n\nKeep the public API stable' && request.typed === 'Keep the public API stable',
+      'The user’s instructions follow the issue’s, and only they count as the user’s words');
     assert(request.laneId === 'claude' && request.defaults.model === 'gpt-5.6-codex-mini' && request.defaults.effort === 'medium',
       'The task must launch on the confirmed provider, model and effort');
     assert(request.developmentAutomation?.level === 'REVIEW_FIX' && request.itemSettings?.updates?.commentOnPublish
@@ -201,7 +206,7 @@ async function startIssueFromDetail(): Promise<void> {
       autoStart={pending.send} bridge={f.bridge} onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
     const [request] = f.created;
-    assert(f.created.length === 1 && request.message === 'Implement Fix upload timeout' && request.issueSource?.issueId === f.issue.id
+    assert(f.created.length === 1 && request.message === 'Implement Fix upload timeout' && request.typed === '' && request.issueSource?.issueId === f.issue.id
       && request.itemSettings?.updates?.commentOnPublish === false && request.developmentAutomation?.level === 'DRAFT_PR',
       'The direct start keeps the prepared instructions, issue and confirmed automation');
     flushSync(() => root.render(<WorkspaceIssuesScreen workspaceId={f.workspaceId} repository="upstream/app" initialIssueNumber={7} />));
@@ -231,10 +236,10 @@ async function preparedInstruction(): Promise<void> {
   };
   try {
     flushSync(() => root.render(<AgentTasksView workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge}
-      initialDraft="Retry the upload once on a timeout and add a test that times out today." onOpenTask={() => {}} onOpenReview={() => {}} />));
+      given="Retry the upload once on a timeout and add a test that times out today." onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
     const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
-    assert(input !== null && input.value === 'Retry the upload once on a timeout and add a test that times out today.',
+    assert(input !== null && input.value === '' && givenText(host) === 'Retry the upload once on a timeout and add a test that times out today.',
       'A Goal’s prepared instruction survives the issue loading');
     assert(f.created.length === 0, 'Opening the prepared composer never creates a task');
     button(host, 'Send — creates the task').click(); await settle();
@@ -455,6 +460,7 @@ async function askedFromGoogle(): Promise<void> {
     findButton('Send — creates the task', host).click(); await settle();
     assert(f.created.at(-1)?.defaults?.mcpServerIds?.includes('google-one') === true, 'The task picks the account’s Google Workspace server');
     assert(f.created.at(-1)?.message === `${words}what do they need from me?`, `The chip's words go in front of the message: ${f.created.at(-1)?.message}`);
+    assert(f.created.at(-1)?.typed === 'what do they need from me?', `The email's subject is not the user's words: ${f.created.at(-1)?.typed}`);
   } finally {
     root.unmount(); host.remove();
     window.bridge = bridge as Bridge;
@@ -469,7 +475,7 @@ async function anotherAttempt(): Promise<void> {
   window.location.hash = '';
   try {
     flushSync(() => root.render(<AgentTasksView workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge} replaces="ended-task"
-      initialDraft="Retry the upload with a longer timeout." onOpenTask={() => {}} onOpenReview={() => {}} />));
+      given="Retry the upload with a longer timeout." onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
     assert(window.location.hash === '', 'Another attempt keeps the composer open over the ended task');
     button(host, 'Send — creates the task').click(); await settle();
@@ -489,12 +495,22 @@ async function workAttempt(): Promise<void> {
   const root = createRoot(host);
   window.location.hash = '';
   try {
-    flushSync(() => root.render(<AgentTasksView workspaceId={f.workspaceId} bridge={f.bridge} workItemId="work-1" initialDraft="Profile the reader"
+    flushSync(() => root.render(<AgentTasksView workspaceId={f.workspaceId} bridge={f.bridge} workItemId="work-1" given="Profile the reader"
       onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
     button(host, 'Send — creates the task').click(); await settle();
     assert(f.created.length === 1 && f.created[0].workItemId === 'work-1' && f.created[0].message === 'Profile the reader' && f.created[0].issueSource === undefined,
       'The task for work without a source names the work and carries no source');
+    changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]', host), '/contribute performance'); await settle();
+    button(host, 'Send — creates the task').click(); await settle();
+    assert(Number(f.created.length) === 2 && f.created[1].message === '/contribute performance\n\nProfile the reader' && f.created[1].typed === '/contribute performance',
+      `A command stays at the start of the message, where it is read: ${JSON.stringify(f.created[1])}`);
+    button(host, 'Leave out Profile the reader').click(); await settle();
+    assert(host.querySelector('.is-new-task .ctx-chip') === null && button(host, 'Send — creates the task').disabled, 'What Start says can be left out, and then the box needs words');
+    changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]', host), 'Only find the cause'); await settle();
+    button(host, 'Send — creates the task').click(); await settle();
+    assert(Number(f.created.length) === 3 && f.created[2].message === 'Only find the cause' && f.created[2].typed === 'Only find the cause' && f.created[2].workItemId === 'work-1',
+      `The task still works on the item, on the user's words alone: ${JSON.stringify(f.created[2])}`);
   }
   finally { flushSync(() => root.unmount()); host.remove(); window.location.hash = ''; }
 }
@@ -507,7 +523,7 @@ async function decidedStart(): Promise<void> {
   let taken = 0;
   const composer = (): HTMLTextAreaElement | null => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
   try {
-    flushSync(() => root.render(<AgentTasksView key="work" workspaceId={f.workspaceId} bridge={f.bridge} workItemId="work-1" initialDraft="Profile the reader" autoStart
+    flushSync(() => root.render(<AgentTasksView key="work" workspaceId={f.workspaceId} bridge={f.bridge} workItemId="work-1" given="Profile the reader" autoStart
       onAutoStart={() => { taken += 1; }} onOpenTask={() => {}} onOpenReview={() => {}}
       onOpenCreatedTask={task => { window.location.hash = workspaceAgentTaskRoute(task.workspaceId, task.id); }} />));
     assert(host.querySelector('.agt-starting [role="status"]')?.textContent === 'Starting' && host.textContent?.includes('Profile the reader') && composer() === null,
@@ -517,24 +533,24 @@ async function decidedStart(): Promise<void> {
       `A decided start is taken once and sends the work's message itself: ${taken} ${JSON.stringify(f.created)}`);
     assert(window.location.hash === workspaceAgentTaskRoute(f.workspaceId, f.created[0].taskId), 'The started task opens');
 
-    flushSync(() => root.render(<AgentTasksView key="issue" workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge} initialDraft="Retry the upload once." autoStart
+    flushSync(() => root.render(<AgentTasksView key="issue" workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge} given="Retry the upload once." autoStart
       onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
     assert(Number(f.created.length) === 2 && f.created[1].issueSource?.issueId === 7001 && f.created[1].message === 'Retry the upload once.',
       'An issue’s decided start waits for the issue and starts as its task');
 
     f.issue = { ...f.issue, developmentTask: { taskId: 'under-way', workspaceId: f.workspaceId } };
-    flushSync(() => root.render(<AgentTasksView key="under-way" workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge} initialDraft="Retry the upload once." autoStart
+    flushSync(() => root.render(<AgentTasksView key="under-way" workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge} given="Retry the upload once." autoStart
       onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
     assert(Number(f.created.length) === 2 && window.location.hash === workspaceAgentTaskRoute(f.workspaceId, 'under-way'),
       'An issue that already has a task opens it, and nothing starts without its source');
 
     f.issue = { ...f.issue, developmentTask: null, isEpic: true };
-    flushSync(() => root.render(<AgentTasksView key="blocked" workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge} initialDraft="Retry the upload once." autoStart
+    flushSync(() => root.render(<AgentTasksView key="blocked" workspaceId={f.workspaceId} sourceIssueNumber={7} bridge={f.bridge} given="Retry the upload once." autoStart
       onOpenTask={() => {}} onOpenReview={() => {}} />));
     await settle(); await settle();
-    assert(Number(f.created.length) === 2 && composer()?.value === 'Retry the upload once.' && host.textContent?.includes('Epics organize work') === true,
+    assert(Number(f.created.length) === 2 && composer()?.value === '' && givenText(host) === 'Retry the upload once.' && host.textContent?.includes('Epics organize work') === true,
       'A decided start that cannot run leaves its message in the composer with the reason');
     f.issue = { ...f.issue, isEpic: false };
     button(host, 'Refresh issue').click(); await settle(); await settle();
@@ -622,7 +638,7 @@ async function localDevelopmentThroughWorkspace(): Promise<void> {
     // A start that asks for review, as a Goal's prepared request does, waits in the composer.
     startEpicWork({ workspaceId: f.workspaceId, itemId: item.id, draft: 'A prepared request' });
     await settle(); await settle();
-    assert(Number(f.created.length) === 1 && composer()?.value === 'A prepared request', `A start without send waits for the user: ${JSON.stringify(f.created)}`);
+    assert(Number(f.created.length) === 1 && composer()?.value === '' && givenText(host) === 'A prepared request', `A start without send waits for the user: ${JSON.stringify(f.created)}`);
     assert(host.querySelector('.agt-compose-dock .agt-issue-attachment')?.textContent?.includes(item.title), 'A prepared work item is visible before sending');
 
     const task = previewTask(f.workspaceId, f.created[0].taskId);

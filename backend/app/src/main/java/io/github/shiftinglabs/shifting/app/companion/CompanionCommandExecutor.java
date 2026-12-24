@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputNotFoundException;
 import io.github.shiftinglabs.shifting.agent.core.ResolveApprovalCommand;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.SteerAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
@@ -123,7 +124,10 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.MESSAGE_PREFIX;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestContract.SHORT_LIFETIME;
 import static java.util.Objects.requireNonNull;
@@ -132,6 +136,9 @@ import static java.util.Objects.requireNonNull;
 @Component
 public class CompanionCommandExecutor
 {
+    /** What the phone fills a new task's box with for an issue the Mac does not track: its title, then its address on a line of its own. */
+    private static final Pattern ISSUE_PREFILL = Pattern.compile("(?s).+?\\n\\n(?:https?://\\S+/issues/\\d+|[\\w.-]+(?:/[\\w.-]+)+#\\d+)(?=\\s|$)");
+
     private final AssistantService assistant;
     private final CompanionHomeActions home;
     private final SetupSettingsService setup;
@@ -279,7 +286,7 @@ public class CompanionCommandExecutor
                 authorize(request, accepted);
                 QueuedAgentInput queued;
                 try {
-                    queued = turns.enqueue(new QueueAgentInputCommand(task.id(), queue.expectedTaskVersion(), queue.text(), ImmutableList.of(), key, Optional.empty(),
+                    queued = turns.enqueue(new QueueAgentInputCommand(task.id(), queue.expectedTaskVersion(), typed(queue.text()), ImmutableList.of(), key, Optional.empty(),
                             Optional.empty()));
                 }
                 // Refused before anything was queued.
@@ -552,7 +559,9 @@ public class CompanionCommandExecutor
 
     private Outcome startTask(Request request, CompanionRequest accepted, StartTask input, String key)
     {
-        ItemTaskStarter.Start start = checked(() -> starts.freeText(input.workspaceId(), input.prompt()), "This workspace is no longer available");
+        Matcher issue = ISSUE_PREFILL.matcher(input.prompt());
+        SentWords words = issue.lookingAt() ? SentWords.past(input.prompt(), ImmutableList.of(issue.group())) : typed(input.prompt());
+        ItemTaskStarter.Start start = checked(() -> starts.freeText(input.workspaceId(), words), "This workspace is no longer available");
         TaskId id = new TaskId(UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)));
         AtomicBoolean effectStarted = new AtomicBoolean(tasks.find(id).isPresent());
         try {
@@ -582,7 +591,8 @@ public class CompanionCommandExecutor
         AtomicBoolean effectStarted = new AtomicBoolean();
         try {
             authorize(request, accepted);
-            ItemTaskStarter.Started started = starts.startWorkItem(start, input.prompt(), input.workItemId(), input.expectedRevision(), id, key,
+            Optional<SentWords> prompt = input.prompt().map(text -> workItems.asked(input.workItemId(), text));
+            ItemTaskStarter.Started started = starts.startWorkItem(start, prompt, input.workItemId(), input.expectedRevision(), id, key,
                     persist -> pairing.authorized(accepted.grantId(), grant -> {
                         // Keep pairing -> SQLite lock order. Preparation and provider calls never run under this monitor.
                         authorize(request, accepted);
@@ -618,7 +628,7 @@ public class CompanionCommandExecutor
             String reviewId = review.orElseThrow().id();
             try {
                 // As the Reviewer composer sends it: under the review lock, only while the review is open.
-                reviewFindings.sendMessage(reviewId, input.expectedTaskVersion(), input.text(), key, ReviewFindingService.Delivery.TURN);
+                reviewFindings.sendMessage(reviewId, input.expectedTaskVersion(), typed(input.text()), key, ReviewFindingService.Delivery.TURN);
             }
             catch (RuntimeException failure) {
                 // sendMessage has no admission callback; a turn under this request's key is what proves the review accepted it.
@@ -631,7 +641,7 @@ public class CompanionCommandExecutor
         }
         AtomicBoolean admissionStarted = new AtomicBoolean();
         try {
-            AgentTurn turn = turns.start(new StartAgentTurnCommand(id, input.expectedTaskVersion(), input.text(), ImmutableList.of(), key), () -> {
+            AgentTurn turn = turns.start(new StartAgentTurnCommand(id, input.expectedTaskVersion(), typed(input.text()), ImmutableList.of(), key), () -> {
                 authorize(request, accepted);
                 admissionStarted.set(true);
             });
@@ -682,7 +692,7 @@ public class CompanionCommandExecutor
                 authorize(request, accepted);
                 AgentInputDelivery sent;
                 try {
-                    sent = turns.steer(new SteerAgentTurnCommand(turn.id(), text, ImmutableList.of(), key));
+                    sent = turns.steer(new SteerAgentTurnCommand(turn.id(), typed(text), ImmutableList.of(), key));
                 }
                 // Both are thrown before anything reaches the provider, so nothing needs checking.
                 catch (AgentConflictException stale) {

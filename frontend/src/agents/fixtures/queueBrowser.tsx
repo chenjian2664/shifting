@@ -34,7 +34,7 @@ async function testSteering(): Promise<string> {
     return () => {};
   };
   for (let index = 0; index < 2; index++) await bridge.queueAgentInput({ taskId: event.taskId, workspaceId: 'workspace-1',
-    expectedVersion: index, message: 'Long queued message '.repeat(40), idempotencyKey: `queue-${index}` });
+    expectedVersion: index, message: 'Long queued message '.repeat(40), typed: 'Long queued message '.repeat(40), idempotencyKey: `queue-${index}` });
   const steer = bridge.steerAgentQueuedInput;
   let attempt = 0;
   bridge.steerAgentQueuedInput = async (...args) => {
@@ -104,7 +104,7 @@ async function testEditing(): Promise<string> {
   const message = 'Full first message\nwith every detail preserved.\n'.repeat(40);
   for (const [index, text] of [message, 'Second queued message'].entries()) {
     await bridge.queueAgentInput({ taskId: event.taskId, workspaceId: 'workspace-1', expectedVersion: index,
-      message: text, idempotencyKey: `edit-${index}` });
+      message: text, typed: text, idempotencyKey: `edit-${index}` });
   }
   const edit = bridge.editAgentQueuedInput;
   let calls = 0;

@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
@@ -123,7 +124,7 @@ public class ResultDigestService
         Optional<String> answer = turn.flatMap(found -> asked.stream().filter(each -> each.turnId().equals(found.id().toString())).findFirst())
                 .flatMap(TaskRequests.Request::answer);
         return new ResultDigest(request.noticeId(), host, request.pullRequest().flatMap(this::pull), review.flatMap(this::review), report, options,
-                asked.stream().findFirst().map(TaskRequests.Request::words), answer);
+                asked.stream().findFirst().map(first -> SentWords.shown(first.message().text())), answer);
     }
 
     private List<TaskRequests.Request> retainedRequests(AgentTurn turn)

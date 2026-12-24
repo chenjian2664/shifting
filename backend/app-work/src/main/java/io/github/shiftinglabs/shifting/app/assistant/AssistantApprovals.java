@@ -90,7 +90,7 @@ final class AssistantApprovals
             return refused("Use the buttons: this one runs outside the sandbox", Fix.BUTTONS);
         }
         boolean deny = decision.equals("deny");
-        Matcher command = APPROVAL_COMMAND.matcher(UserWords.normal(message.text()));
+        Matcher command = APPROVAL_COMMAND.matcher(UserWords.normal(message.said()));
         if (!command.matches() || deny != ImmutableSet.of("deny", "reject").contains(command.group(1))) {
             return refused("Use the card's buttons, or say 'allow once' or 'deny'", Fix.BUTTONS);
         }
@@ -136,11 +136,11 @@ final class AssistantApprovals
             Optional<String> question = question(offered, answer.getKey());
             String chosen = answer.getValue().asText("").strip();
             Optional<String> label = question.flatMap(asked -> option(offered.get(asked), chosen));
-            if (question.isEmpty() || chosen.isEmpty() || !(label.isPresent() || UserWords.inMessage(message.text(), chosen))) {
+            if (question.isEmpty() || chosen.isEmpty() || !(label.isPresent() || UserWords.inMessage(message.said(), chosen))) {
                 return refused("Pick one of the card's options", Fix.BUTTONS);
             }
             // An option the message turns down, such as "the metadata table" in "not the metadata table", is not the user's answer.
-            if (UserWords.saysNot(message.text(), label.orElse(chosen))) {
+            if (UserWords.saysNot(message.said(), label.orElse(chosen))) {
                 return refused("Your message says not to do that");
             }
         }

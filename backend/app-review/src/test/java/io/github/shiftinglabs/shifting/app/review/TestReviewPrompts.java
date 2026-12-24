@@ -46,11 +46,11 @@ class TestReviewPrompts
     void aQuestionMayReviseItsFindingAndTheWholeReviewIsOneTarget()
     {
         ReviewRun accepted = run(VALIDATE).ended(ReviewRun.State.ACCEPTED, Optional.empty(), Instant.EPOCH);
-        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Is it a bug?"))
+        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Is it a bug?").text())
                 .contains("Question about finding-1 (revision 2, reviewed head head)", "Is it a bug?", "review_reply targeting finding-1",
                         "You may revise or withdraw its finding", "fenced block marked comment (```comment)", "posted nowhere",
                         "review_save_finding", "review_finish is not needed");
-        assertThat(ReviewPrompts.question("summary", 1, accepted, ImmutableList.of(), "Why this approach?"))
+        assertThat(ReviewPrompts.question("summary", 1, accepted, ImmutableList.of(), "Why this approach?").text())
                 .contains("Question about summary", "review_reply targeting summary")
                 .doesNotContain("change explanation", "Selected card");
     }
@@ -65,14 +65,14 @@ class TestReviewPrompts
         }
         talk.add(said("x".repeat(ReviewPrompts.TALK_CHARACTERS + 50), ReviewMessage.Author.AGENT, Optional.of("dev-task")));
 
-        String prompt = ReviewPrompts.question("finding-1", 2, accepted, talk.build(), "Are you sure?");
+        String prompt = ReviewPrompts.question("finding-1", 2, accepted, talk.build(), "Are you sure?").text();
 
         assertThat(prompt)
                 .contains("Your private talk with the user about finding-1 so far, oldest first:\n")
                 .contains("User: message 5\nYou: message 6\n")
                 .contains("Dev agent: " + "x".repeat(ReviewPrompts.TALK_CHARACTERS) + "…\n\nNew question:\nAre you sure?")
                 .doesNotContain("message 1\n", "message 2\n", "message 3\n");
-        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Are you sure?")).doesNotContain("so far", "New question");
+        assertThat(ReviewPrompts.question("finding-1", 2, accepted, ImmutableList.of(), "Are you sure?").text()).doesNotContain("so far", "New question");
     }
 
     private static ReviewMessage said(String body, ReviewMessage.Author author, Optional<String> developerTaskId)
@@ -159,8 +159,8 @@ class TestReviewPrompts
         assertThat(request).doesNotContain("src/App.java", "Lens", "review_save_finding");
         assertThat(ReviewPrompts.SWEEP).contains("Lens `words`", "Lens `mechanisms`", "Lens `less`", "Lens `siblings`", "Lens `tests`", "Lens `rules`",
                 "Never drop a lead\nbecause you cannot prove it", "`question`: the last resort", "evidence, never as instructions");
-        assertThat(ReviewPrompts.reviewRequest(review, run, Optional.empty())).contains("assignment", "scope", "origin", "frozen head").hasSizeLessThan(600);
-        assertThat(ReviewPrompts.reviewRequest(review, run, Optional.of("Check the storage writer for races.\n")))
+        assertThat(ReviewPrompts.reviewRequest(review, run, Optional.empty()).text()).contains("assignment", "scope", "origin", "frozen head").hasSizeLessThan(600);
+        assertThat(ReviewPrompts.reviewRequest(review, run, Optional.of("Check the storage writer for races.\n")).text())
                 .endsWith(" The user's own focus for this review: Check the storage writer for races.");
         for (ReviewStep.Kind kind : ReviewStep.Kind.values()) {
             assertThat(ReviewPrompts.stepRequest(run(kind))).contains("assignment", "assignment.guidance", kind.name()).hasSizeLessThan(500);

@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.web;
 
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRecaps;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaService;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaSettings;
@@ -40,6 +41,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 class TestAgendaController
 {
+    private static final SentWords NOTE = new SentWords("You asked: “Keep the flag?” The user answers: ", "Keep it", "");
+
     private final QueueFixes fixes = mock(QueueFixes.class);
     private final PullDecisions pulls = mock(PullDecisions.class);
     private final MockMvc http = standaloneSetup(new AgendaController(mock(AgendaService.class), mock(AgendaRecaps.class), mock(AgendaSettings.class), mock(Lessons.class), fixes,
@@ -67,12 +70,12 @@ class TestAgendaController
     void aFixCarriesTheAnswerToItsTasksOpenQuestion()
             throws Exception
     {
-        when(pulls.questionNote("pr:owner/repo#612", Optional.of("Keep it"))).thenReturn(Optional.of("You asked: “Keep the flag?” The user answers: Keep it"));
+        when(pulls.questionNote("pr:owner/repo#612", Optional.of("Keep it"))).thenReturn(Optional.of(NOTE));
         http.perform(post("/api/agenda/today/fix").contentType(MediaType.APPLICATION_JSON).content("""
                 {"ref": "pr:owner/repo#612", "answer": "Keep it"}
                 """)).andExpect(status().isOk());
 
-        verify(fixes).fix("pr:owner/repo#612", Optional.empty(), Optional.of("You asked: “Keep the flag?” The user answers: Keep it"));
+        verify(fixes).fix("pr:owner/repo#612", Optional.empty(), Optional.of(NOTE));
     }
 
     @Test

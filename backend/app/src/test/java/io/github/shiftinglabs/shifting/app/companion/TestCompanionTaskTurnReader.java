@@ -52,6 +52,7 @@ import io.github.shiftinglabs.shifting.app.companion.CompanionTaskTurnContract.S
 import io.github.shiftinglabs.shifting.app.companion.CompanionTaskTurnContract.Turn;
 import io.github.shiftinglabs.shifting.app.companion.CompanionTaskTurnContract.Turns;
 import io.github.shiftinglabs.shifting.core.domain.TurnSnapshot;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -154,6 +155,17 @@ class TestCompanionTaskTurnReader
         when(evidence.label(id, review.id().toString(), "# Merge conflict fix request")).thenReturn(Optional.of(label));
 
         assertThat(reader.turns("workspace", id.toString(), Optional.empty()).turns().getFirst().request().orElseThrow().label()).contains(label);
+    }
+
+    @Test
+    void aRequestShowsWhatTheButtonSaidWhenTheUserTypedNothing()
+    {
+        AgentTurn started = finished(turn(0), TurnState.COMPLETED);
+        when(turns.list(id)).thenReturn(ImmutableList.of(started));
+        add(started, AgentEventSource.root(), new AgentEventPayload.UserMessage("Implement Fix upload timeout", ImmutableList.of(), DeliveryKind.TURN,
+                Optional.of(new TypedPart(0, 0))));
+
+        assertThat(reader.turns("workspace", id.toString(), Optional.empty()).turns().getFirst().request().orElseThrow().text()).isEqualTo("Implement Fix upload timeout");
     }
 
     @Test
@@ -538,7 +550,7 @@ class TestCompanionTaskTurnReader
 
     private void user(AgentTurn turn, String text)
     {
-        add(turn, AgentEventSource.root(), new AgentEventPayload.UserMessage(text, ImmutableList.of(), DeliveryKind.TURN));
+        add(turn, AgentEventSource.root(), new AgentEventPayload.UserMessage(text, ImmutableList.of(), DeliveryKind.TURN, Optional.empty()));
     }
 
     private void started(AgentTurn turn)

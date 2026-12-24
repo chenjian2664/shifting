@@ -1571,10 +1571,18 @@ one-shot approval. On the user's own open pull request, the task keeps the
 description, title and labels current and answers review threads without
 either: that is the task's standing job, granted when the user starts it. A push that the turn's accepted automation publishes anyway
 needs neither: delivery makes it after the turn, behind its privacy inspection.
-Words count only when they appear in a message the user sent
-in the active turn and that message does not say not to; turns the application
-started, review-fix turns, and the first turn of a task whose message wraps an
-issue's, ticket's or pull request's text never authorize by words. A push sends
+Words count only when the user typed them in a message of the active turn and
+that message does not say not to; turns the application started and review-fix
+turns never authorize by words. Every message to an agent says which part of it
+the user typed, in its event, while it waits in the queue and when it is steered
+into a turn. The fixed words of a button the user pressed and an answer they
+picked are part of that; a page's text, an item's title, a card's sentence, a
+quoted comment, the Assistant's notes and what another agent wrote stand before
+or after it and ask for nothing. A picked item's title inside the typed words
+does not count either.
+A message without that mark counts whole, except for what its agent reads first,
+and not at all in the first turn of a task for an issue, a ticket or a pull
+request. A push sends
 the committed head of the task branch with a lease on the remote head read at
 preparation, and replaces only commits the task once had. A close applies only
 to the task's linked pull request while it is open and authored by the signed-in

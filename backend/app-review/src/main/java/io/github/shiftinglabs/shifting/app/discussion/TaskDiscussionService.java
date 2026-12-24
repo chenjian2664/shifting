@@ -717,7 +717,7 @@ public class TaskDiscussionService
         String latestAnswer = "";
         for (AgentEventEnvelope envelope : logStore.readMarked(taskId, EnumSet.of(LogMark.USER, LogMark.ANSWER))) {
             if (envelope.payload() instanceof AgentEventPayload.UserMessage message) {
-                append(seed, "[user]", message.words());
+                append(seed, "[user]", message.shown());
             }
             else if (envelope.rootAnswer().isPresent()) {
                 String answer = envelope.rootAnswer().orElseThrow();

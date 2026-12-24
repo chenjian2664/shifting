@@ -99,6 +99,7 @@ import java.util.function.Supplier;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -472,7 +473,7 @@ public class CompanionHomeActions
                     Thread.sleep(RESTART_POLL);
                 }
                 long version = tasks.find(stopped.taskId()).orElseThrow().version();
-                turns.start(new StartAgentTurnCommand(stopped.taskId(), version, words, ImmutableList.of(), AgentTurn.ASSISTANT_CONTINUATION_PREFIX + stopped.id()));
+                turns.start(new StartAgentTurnCommand(stopped.taskId(), version, untyped(words), ImmutableList.of(), AgentTurn.ASSISTANT_CONTINUATION_PREFIX + stopped.id()));
             }
             catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();

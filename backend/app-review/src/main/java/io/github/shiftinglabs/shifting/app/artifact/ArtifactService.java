@@ -88,6 +88,7 @@ import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.QUESTION_TOOL;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
@@ -442,7 +443,8 @@ public class ArtifactService
             Artifact working = artifact.working(true, clock.instant()).missing(Optional.empty(), clock.instant());
             store.save(working);
             // A task's turn opens the same way: the message, then the turn's start.
-            write(working, Optional.of(run.turnId), new AgentEventPayload.UserMessage(message, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN));
+            write(working, Optional.of(run.turnId), new AgentEventPayload.UserMessage(message, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN,
+                    typed(message).typed()));
             write(working, Optional.of(run.turnId), lifecycle(AgentEventPayload.LifecyclePhase.TURN_STARTED, "Turn started"));
             executor.execute(() -> {
                 try {

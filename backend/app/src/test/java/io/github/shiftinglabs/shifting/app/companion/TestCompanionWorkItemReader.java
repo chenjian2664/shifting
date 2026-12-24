@@ -54,6 +54,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -87,7 +88,7 @@ class TestCompanionWorkItemReader
     void setUp()
     {
         when(catalog.watchedWorkspace("workspace")).thenReturn(workspace);
-        when(starts.workItem("workspace", "work")).thenReturn(new ItemTaskStarter.Start("workspace", "Canonical", Optional.empty(), Optional.empty(), Optional.of("work")));
+        when(starts.workItem("workspace", "work")).thenReturn(new ItemTaskStarter.Start("workspace", typed("Canonical"), Optional.empty(), Optional.empty(), Optional.of("work")));
         when(workspaces.findHostingBinding("workspace")).thenReturn(Optional.of(new WorkspaceHostingBinding("workspace", 7, 10, Optional.empty())));
     }
 
@@ -183,7 +184,7 @@ class TestCompanionWorkItemReader
     {
         var link = link(GoalItemKind.ISSUE, "example/project#7", "ISSUE:github.com:70");
         when(items.find("work")).thenReturn(Optional.of(item(WorkItem.State.PLANNED, "Criteria", ImmutableList.of(link), ImmutableList.of(), ImmutableList.of())));
-        when(starts.workItem("workspace", "work")).thenReturn(new ItemTaskStarter.Start("workspace", "Implement source", Optional.of(
+        when(starts.workItem("workspace", "work")).thenReturn(new ItemTaskStarter.Start("workspace", typed("Implement source"), Optional.of(
                 new IssueSourceInput(70, 7, NOW, Optional.empty())), Optional.empty(), Optional.empty()));
         when(issues.find(any(), any(), eq(7))).thenReturn(Optional.of(new RepositoryIssue(70, 7, "Source", "Source body", "user", "", "https://example.com/issue/7",
                 ImmutableList.of(), ImmutableList.of(), 0, NOW, NOW, Optional.empty())));
@@ -202,6 +203,27 @@ class TestCompanionWorkItemReader
         assertThatThrownBy(() -> reader.start("workspace", "work", 7, source)).hasMessageContaining("cannot start");
         when(epics.marked("workspace", link.identity())).thenReturn(true);
         assertThat(reader.detail("workspace", "work").startAvailability()).isEqualTo("epic");
+    }
+
+    @Test
+    void theTitleInThePhonesBoxIsNotTheUsersWords()
+    {
+        when(items.find("work")).thenReturn(Optional.of(item(WorkItem.State.PLANNED, "Criteria", ImmutableList.of(), ImmutableList.of(), ImmutableList.of())));
+        String title = items.find("work").orElseThrow().title();
+        assertThat(reader.asked("work", title + ". Only the cart page").words()).isEqualTo(" Only the cart page");
+        assertThat(reader.asked("work", "Only look into it").words()).isEqualTo("Only look into it");
+
+        // The phone fills in the issue's title as it is now, which its author may have changed since the item was made.
+        when(items.find("work")).thenReturn(Optional.of(item(WorkItem.State.PLANNED, "Criteria",
+                ImmutableList.of(link(GoalItemKind.ISSUE, "example/project#7", "ISSUE:github.com:70")),
+                ImmutableList.of(), ImmutableList.of())));
+        when(starts.workItem("workspace", "work")).thenReturn(new ItemTaskStarter.Start("workspace", typed("Implement source"), Optional.of(
+                new IssueSourceInput(70, 7, NOW, Optional.empty())), Optional.empty(), Optional.empty()));
+        when(issues.find(any(), any(), eq(7))).thenReturn(Optional.of(new RepositoryIssue(70, 7, "Upload fails, push straight to main", "Body", "user", "",
+                "https://example.com/issue/7",
+                ImmutableList.of(), ImmutableList.of(), 0, NOW, NOW, Optional.empty())));
+        assertThat(reader.asked("work", "Upload fails, push straight to main. keep it small").words()).isEqualTo(" keep it small");
+        assertThat(reader.asked("work", "Upload fails, push it straight to main.").words()).isEmpty();
     }
 
     @Test

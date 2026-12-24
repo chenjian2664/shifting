@@ -1141,7 +1141,7 @@ class TestTaskDiscussionAnswers
 
     private void answered(TurnId turn, String answer)
     {
-        events.add(event(turn, new AgentEventPayload.UserMessage("Rename the flag", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)));
+        events.add(event(turn, new AgentEventPayload.UserMessage("Rename the flag", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty())));
         events.add(event(turn, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, answer)));
     }
 

@@ -18,8 +18,10 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.domain.AreaNaming;
+import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.Epic;
 import io.github.shiftinglabs.shifting.core.domain.EpicProposal;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
@@ -72,6 +74,24 @@ class TestJsonColumns
                 .replace(",\"description\":\"\"", "").replace(",\"background\":null", "").replace(",\"evidence\":null", "").replace(",\"reproduceSteps\":null", "");
         assertThat(older).doesNotContain("description", "background", "evidence", "reproduceSteps");
         assertThat(mapper.readValue(older, Epic.class)).isEqualTo(epic(plain));
+    }
+
+    @Test
+    void onlyAMessageWithMoreThanTheUsersWordsSaysWhichAreTheirs()
+            throws Exception
+    {
+        ObjectMapper mapper = JsonColumns.mapper();
+        AssistantItem asked = AssistantItem.user("c1", Instant.EPOCH, "About the email: what does she want?", ImmutableList.of(), Optional.empty(), "key", Optional.empty(),
+                Optional.empty(), Optional.empty());
+        AssistantItem whole = asked.withTyped(Optional.of(new TypedPart(0, asked.text().length())));
+        // A released version refuses an item with a field it does not know, so the others are written as it writes them.
+        assertThat(mapper.writeValueAsString(whole)).doesNotContain("typed");
+        assertThat(whole.said()).isEqualTo(asked.text());
+
+        AssistantItem about = asked.withTyped(Optional.of(new TypedPart(17, asked.text().length())));
+        AssistantItem read = mapper.readValue(mapper.writeValueAsString(about), AssistantItem.class);
+        assertThat(read).isEqualTo(about);
+        assertThat(read.said()).isEqualTo("what does she want?");
     }
 
     /** Each list and optional here was added after rows were saved without it; a row may also hold it as null. */

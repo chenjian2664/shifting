@@ -15,7 +15,7 @@ import { Button } from '@shifting/ui/slate';
 import { Bot } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { LaunchFields, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
-import { conflictFixPrompt, requestTaskFix } from '../agents/taskFix';
+import { conflictFixInstructions, conflictFixPrompt, requestTaskFix } from '../agents/taskFix';
 import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import type { PullRequestTaskLink } from '../types';
@@ -31,14 +31,16 @@ export type ConflictFixTarget = {
  * Asks the developer agent for a fix. An existing developer task gets the request in one click, queued behind a running turn; without
  * one, `choice` unfolds a provider, model and effort choice and starts the task on it.
  */
-export function useTaskFix({ target, repo, number, label, message, keyPrefix }: {
+export function useTaskFix({ target, repo, number, label, message, asks, keyPrefix }: {
   /** Null while nothing can take the request, such as before its task is known; then there is no button. */
   target: ConflictFixTarget | null;
   repo: string;
   number: number;
   label: string;
   message: () => string;
-  /** Tells the backend the request is the user's own words, so it authorizes the task's usual delivery. */
+  /** The part of the message that is what the button asks for, so it counts as the user's words. */
+  asks: string;
+  /** Tells the backend the request asks for the task's usual delivery, not only for answers to reviewers. */
   keyPrefix: string;
 }): { button: ReactNode; said: ReactNode; choice: ReactNode; error: ReactNode } {
   const [started, setStarted] = useState<PullRequestTaskLink | null>(null);
@@ -57,7 +59,7 @@ export function useTaskFix({ target, repo, number, label, message, keyPrefix }: 
     try {
       const link = task ?? await window.bridge.assignPullRequestAgent(target.workspaceId, repo, number, false, launch);
       setStarted(link);
-      await requestTaskFix(window.bridge, keys.current, `${repo}#${number}`, link.taskId, link.workspaceId, message(), keyPrefix);
+      await requestTaskFix(window.bridge, keys.current, `${repo}#${number}`, link.taskId, link.workspaceId, message(), asks, keyPrefix);
       setSent(true);
       setChoosing(false);
     }
@@ -86,7 +88,7 @@ export function useTaskFix({ target, repo, number, label, message, keyPrefix }: 
 
 /** Asks the developer agent to rebase and resolve the conflicts. `files` is null while they load or when they could not be read; the request then names none. */
 export const useConflictFix = (target: ConflictFixTarget | null, repo: string, number: number, base: string, files: string[] | null) =>
-  useTaskFix({ target, repo, number, label: 'Fix conflicts', keyPrefix: 'conflict-fix:', message: () => conflictFixPrompt({ repo, number, base, files: files ?? [] }) });
+  useTaskFix({ target, repo, number, label: 'Fix conflicts', asks: conflictFixInstructions, keyPrefix: 'conflict-fix:', message: () => conflictFixPrompt({ repo, number, base, files: files ?? [] }) });
 
 /** The request to fix the conflicts as a row of the merge box, which says what the agent will do. */
 export function ConflictFixRow({ target, repo, number, base, files }: {

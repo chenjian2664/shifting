@@ -155,7 +155,7 @@ class TestRelatedPullRequests
         when(work.incoming("internal", taskId.toString())).thenReturn(Optional.empty());
         when(logs.lastSequence(taskId)).thenReturn(2L);
         when(logs.readMarked(eq(taskId), any())).thenAnswer(marked(ImmutableList.of(
-                event(taskId, 1, new AgentEventPayload.UserMessage("Build on #77", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN)),
+                event(taskId, 1, new AgentEventPayload.UserMessage("Build on #77", ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty())),
                 event(taskId, 2, new AgentEventPayload.AssistantMessage(MessageKind.ANSWER, MessagePhase.FINAL, "Skipped the issue that has open PR #78")))));
 
         new RelatedPullRequests(tasks, work, ownership, store, mock(PullRequestService.class), logs, mock(TaskPullRequestLinkStore.class), Clock.systemUTC())

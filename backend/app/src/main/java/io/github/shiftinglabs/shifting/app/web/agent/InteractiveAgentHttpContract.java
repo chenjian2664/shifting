@@ -24,6 +24,7 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
 import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskSummary;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TurnMemory;
@@ -267,6 +268,7 @@ final class InteractiveAgentHttpContract
             String taskId,
             String workspaceId,
             String message,
+            Optional<String> typed,
             String laneId,
             TaskDefaults defaults,
             String idempotencyKey,
@@ -292,6 +294,7 @@ final class InteractiveAgentHttpContract
             checkText(taskId, "taskId");
             checkText(workspaceId, "workspaceId");
             checkText(message, "message");
+            requireNonNull(typed, "typed is null");
             checkText(laneId, "laneId");
             requireNonNull(defaults, "defaults is null");
             checkText(idempotencyKey, "idempotencyKey");
@@ -440,14 +443,25 @@ final class InteractiveAgentHttpContract
 
     record DevelopmentOrigin(String kind, String parentUserTurnId) {}
 
-    /** Input for the running turn, or for the queue behind it; the version is the one the caller saw. */
-    record InputRequest(String message, List<String> attachments, OptionalLong expectedVersion, Optional<DevelopmentAutomationDto> developmentAutomation)
+    /**
+     * Input for the running turn, or for the queue behind it; the version is the one the caller saw.
+     *
+     * @param typed the part of the message the user typed, or picked as an answer; blank when a button wrote all of it, and missing only from
+     *         an older app on another of the user's computers
+     */
+    record InputRequest(String message, Optional<String> typed, List<String> attachments, OptionalLong expectedVersion, Optional<DevelopmentAutomationDto> developmentAutomation)
     {
         InputRequest
         {
             requireNonNull(developmentAutomation, "developmentAutomation is null");
             checkText(message, "message");
+            requireNonNull(typed, "typed is null");
             attachments = attachments == null ? ImmutableList.of() : ImmutableList.copyOf(attachments);
+        }
+
+        SentWords words()
+        {
+            return SentWords.within(message, typed);
         }
     }
 
@@ -464,7 +478,10 @@ final class InteractiveAgentHttpContract
             Instant createdAt,
             Instant updatedAt) {}
 
-    record QueuedInputDraftResponse(String message, TurnSettings settings, List<AgentHttpModels.AttachmentResponse> attachments) {}
+    /**
+     * @param typed the part of the message the user typed; the composer shows the rest beside it, where it stays out of their words
+     */
+    record QueuedInputDraftResponse(String message, String typed, TurnSettings settings, List<AgentHttpModels.AttachmentResponse> attachments) {}
 
     /** What became of one steer. UNKNOWN is final: the input was sent and nothing says whether it arrived. */
     record InputDeliveryResponse(

@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.converter;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,9 +21,12 @@ import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
+import io.github.shiftinglabs.shifting.core.domain.AssistantItem;
 import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 
 import java.util.List;
+import java.util.Optional;
 
 /** Every JSON column's mapper, so stored values cannot depend on which thread first loaded a codec. */
 public final class JsonColumns
@@ -48,6 +52,13 @@ public final class JsonColumns
         // A list saved as null, or missing from a row saved before the list existed, reads as empty. Lists only: a record has no
         // empty value, so one default for every type would fail on each record field saved as null.
         mapper.configOverride(List.class).setSetterInfo(JsonSetter.Value.forValueNulls(Nulls.AS_EMPTY));
-        return mapper;
+        return mapper.addMixIn(AssistantItem.class, WithoutAbsentTyped.class);
+    }
+
+    /** Only a message with something beside the user's words says where they are: a released version refuses an item with a field it does not know. */
+    private interface WithoutAbsentTyped
+    {
+        @JsonInclude(JsonInclude.Include.NON_ABSENT)
+        Optional<TypedPart> typed();
     }
 }

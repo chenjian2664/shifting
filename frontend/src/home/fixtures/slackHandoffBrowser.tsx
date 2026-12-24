@@ -133,7 +133,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         changeInput(box, 'could you work with a dev agent to confirm both questions?'); await settle();
         button('Ask Assistant', fixture.host).click();
         await until(() => calls.asked.length === 1, 'Ask Assistant sends the words');
-        assert(JSON.stringify(calls.asked[0].slice(0, 4)) === JSON.stringify(['conv-1', 'could you work with a dev agent to confirm both questions?', [], KEY]),
+        assert(JSON.stringify([...calls.asked[0].slice(0, 4), calls.asked[0][10]]) === JSON.stringify(['conv-1', 'could you work with a dev agent to confirm both questions?', [], KEY,
+          'could you work with a dev agent to confirm both questions?']),
           `The words go to the card's conversation, about the card: ${JSON.stringify(calls.asked[0])}`);
         await until(() => box.value === '' && fixture.host.querySelector('.slack-token') === null, 'The box is a Slack reply again after asking');
 
@@ -209,6 +210,9 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => element<HTMLTextAreaElement>('textarea', fixture.host).value.startsWith('1. It ends the hang'), 'Use as reply drafts the reply in the box');
         assert(element('.agt-compose__to', fixture.host).querySelector('.slack-drafted')?.textContent === 'Drafted' && button('Send', fixture.host) !== null,
           'The draft is a Slack reply, marked Drafted at the end of the line that says where it goes');
+        button('Ask a follow-up', fixture.host).click(); await settle();
+        assert(element<HTMLTextAreaElement>('textarea', fixture.host).value === '' && fixture.host.querySelector('.slack-token') !== null,
+          'The agent’s draft does not become the user’s question');
         fixture.dispose();
 
         fixture = show({ ...CARD, handoff: { ...HANDOFF, status: 'FAILED', reason: 'Claude is not signed in', steps: [] } });

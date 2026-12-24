@@ -335,7 +335,8 @@ public final class DefaultAgentEventService
             case AgentEventOutboxPayload.UserMessageBlob blob -> new AgentEventPayload.UserMessage(
                     logStore.readText(entry.taskId(), blob.textBlob()),
                     blob.attachments(),
-                    blob.deliveryKind());
+                    blob.deliveryKind(),
+                    blob.typed());
         };
         return new AgentEventEnvelope(
                 AgentEventEnvelope.CURRENT_SCHEMA_VERSION,

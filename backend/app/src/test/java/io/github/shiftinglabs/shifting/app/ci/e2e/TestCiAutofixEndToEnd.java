@@ -120,6 +120,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.service.credentials.CredentialService.GITHUB_SERVER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -351,7 +352,7 @@ class TestCiAutofixEndToEnd
 
         try {
             String request = "Implement the requested change. Only edit development.txt; do not change workflows or delete remote branches.";
-            AgentTurn initial = turns.start(new StartAgentTurnCommand(source.id(), request, ImmutableList.of(), "development-start"));
+            AgentTurn initial = turns.start(new StartAgentTurnCommand(source.id(), typed(request), ImmutableList.of(), "development-start"));
             CiAutofixRun watching = awaitSettled(source.id());
             assertThat(watching.status()).isEqualTo(CiAutofixRun.Status.ACTIVE);
             assertThat(watching.attempts()).as("the repair waits until the task finished its turn").isEmpty();
@@ -381,7 +382,7 @@ class TestCiAutofixEndToEnd
             assertThat(tasks.get(TaskId.valueOf(repairing.agentTaskId().orElseThrow())).state()).isEqualTo(TaskState.OPEN);
             assertThat(draft).as("the draft is marked ready once every check passes").isFalse();
 
-            turns.start(new StartAgentTurnCommand(source.id(), "Does the repair keep the checked case?", ImmutableList.of(), "development-question"));
+            turns.start(new StartAgentTurnCommand(source.id(), typed("Does the repair keep the checked case?"), ImmutableList.of(), "development-question"));
             awaitSettled(source.id());
             assertThat(E2eGitRepository.git(sourceWorktree, "rev-parse", "HEAD")).isEqualTo(repaired);
             assertThat(E2eGitRepository.git(sourceWorktree, "branch", "--show-current")).isEqualTo(branch);

@@ -435,7 +435,7 @@ class TestTaskJiraBridgeResolver
     private void said(String text)
     {
         AgentEventEnvelope event = new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), 1, id, Optional.of(turn.id()),
-                AgentEventSource.root(), EPOCH, new AgentEventPayload.UserMessage(text, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN));
+                AgentEventSource.root(), EPOCH, new AgentEventPayload.UserMessage(text, ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, Optional.empty()));
         when(logs.readMarked(eq(id), any())).thenReturn(ImmutableList.of(event));
     }
 

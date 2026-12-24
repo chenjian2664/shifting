@@ -13,11 +13,19 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.entity;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventOutboxEntry;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventOutboxPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventSource;
 import io.github.shiftinglabs.shifting.agent.core.AgentStorageException;
+import io.github.shiftinglabs.shifting.agent.core.BlobRef;
+import io.github.shiftinglabs.shifting.agent.core.EventId;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.core.domain.TypedPart;
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,6 +73,19 @@ class TestAgentEventOutboxEntity
                 AgentEventPayload.Kind.TOOL,
                 "{\"name\":\"docs/lookup\",\"state\":\"COMPLETED\",\"summary\":\"docs/lookup\"}");
         assertThat(tool.durationMs()).isEmpty();
+    }
+
+    @Test
+    void keepsWhereTheUsersWordsAreOutsideThePayloadAReleasedVersionReads()
+    {
+        for (Optional<TypedPart> typed : ImmutableList.of(Optional.of(new TypedPart(4, 9)), Optional.<TypedPart>empty())) {
+            AgentEventOutboxEntity entity = AgentEventOutboxEntity.fromDomain(new AgentEventOutboxEntry(EventId.random(), TaskId.random(), Optional.empty(),
+                    AgentEventSource.root(),
+                    new AgentEventOutboxPayload.UserMessageBlob(new BlobRef("aa/bb", "text/plain", 20), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, typed),
+                    Instant.EPOCH, Optional.empty()));
+            assertThat(entity).extracting("payloadJson").asString().doesNotContain("typed");
+            assertThat(((AgentEventOutboxPayload.UserMessageBlob) entity.toDomain().payload()).typed()).isEqualTo(typed);
+        }
     }
 
     private static AgentEventPayload inline(AgentEventPayload.Kind kind, String json)

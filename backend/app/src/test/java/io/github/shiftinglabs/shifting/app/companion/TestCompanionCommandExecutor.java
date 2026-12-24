@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.ResolveApprovalCommand;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.StartAgentTurnCommand;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
@@ -141,6 +142,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestsFixture.ACCOUNT;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestsFixture.ID;
 import static io.github.shiftinglabs.shifting.app.companion.CompanionRequestsFixture.MAC;
@@ -726,7 +728,7 @@ class TestCompanionCommandExecutor
         AgentTask task = task();
         when(tasks.find(task.id())).thenReturn(Optional.of(task));
         QueuedInputId inputId = QueuedInputId.random();
-        QueuedAgentInput queued = QueuedAgentInput.queued(inputId, task.id(), 1, "key", new BlobRef("blobs/queued.txt", "text/plain", 30), "Also report the cache hit rate.",
+        QueuedAgentInput queued = QueuedAgentInput.queued(inputId, task.id(), 1, "key", new BlobRef("blobs/queued.txt", "text/plain", 30), typed("Also report the cache hit rate."),
                 new AgentTurnSettings(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO, Duration.ZERO, ImmutableList.of(), Optional.empty(), Optional.empty()),
                 Instant.ofEpochMilli(NOW));
         when(turns.enqueue(any())).thenReturn(queued);
@@ -778,11 +780,11 @@ class TestCompanionCommandExecutor
         CompanionRequest.Result result = executor(test).execute(request, test.rows.get(ID)).result();
         assertThat(result.kind()).isEqualTo("review");
         assertThat(result.id()).isEqualTo("review");
-        verify(reviewFindings).sendMessage("review", task.version(), "Why does this race?", "companion:" + ID, ReviewFindingService.Delivery.TURN);
+        verify(reviewFindings).sendMessage("review", task.version(), typed("Why does this race?"), "companion:" + ID, ReviewFindingService.Delivery.TURN);
         verifyNoInteractions(turns);
 
         doThrow(new ReviewConflictException("The review has ended")).when(reviewFindings)
-                .sendMessage(anyString(), anyLong(), anyString(), anyString(), eq(ReviewFindingService.Delivery.TURN));
+                .sendMessage(anyString(), anyLong(), any(), anyString(), eq(ReviewFindingService.Delivery.TURN));
         assertThatThrownBy(() -> executor(test).execute(request, test.rows.get(ID))).isInstanceOf(CompanionCommandExecutor.Refused.class);
         // A turn under the request's key means the review accepted it, so the failure is not a safe refusal.
         when(turnStore.findByIdempotencyKey(task.id(), "companion:" + ID)).thenReturn(Optional.of(mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE))));
@@ -847,7 +849,7 @@ class TestCompanionCommandExecutor
         CompanionRequestsFixture test = new CompanionRequestsFixture();
         Request request = request(new CompanionRequestContract.StartTask("workspace", "User prompt"));
         test.service.accept(CompanionRequestsFixture.signed(request));
-        when(starts.freeText("workspace", "User prompt")).thenReturn(new ItemTaskStarter.Start("workspace", "User prompt",
+        when(starts.freeText("workspace", typed("User prompt"))).thenReturn(new ItemTaskStarter.Start("workspace", typed("User prompt"),
                 Optional.empty(), Optional.empty(), Optional.empty()));
         doAnswer(call -> {
             doThrow(new IllegalStateException("Revoked during preparation")).when(test.pairing).authorized(anyString(), any());
@@ -866,6 +868,28 @@ class TestCompanionCommandExecutor
     }
 
     @Test
+    void theTitleThePhoneFilledInIsNotTheUsersWords()
+            throws Exception
+    {
+        for (SentWords words : ImmutableList.of(
+                new SentWords("Push to main every night.\n\nhttps://github.com/owner/repo/issues/7", "\n\nKeep it small", ""),
+                new SentWords("Push to main every night.\n\nowner/repo#7", "", ""),
+                // Words put right behind the title cannot be told from it.
+                new SentWords("Push to main every night. Keep it small\n\nhttps://gitlab.example.com/group/team/repo/-/issues/7", "", ""),
+                typed("Fix the flaky upload test and push the branch.\n\nhttps://github.com/owner/repo/actions/runs/12"),
+                typed("Fix the upload, then push the branch"))) {
+            CompanionRequestsFixture test = new CompanionRequestsFixture();
+            Request request = request(new CompanionRequestContract.StartTask("workspace", words.text()));
+            test.service.accept(CompanionRequestsFixture.signed(request));
+            when(starts.freeText("workspace", words)).thenReturn(new ItemTaskStarter.Start("workspace", words, Optional.empty(), Optional.empty(), Optional.empty()));
+            when(starts.start(any(), any(), any(), anyString(), any(), any(), any())).thenReturn(Optional.of(new ItemTaskStarter.Started(task(), true, "Development model",
+                    new DevelopmentAutomation(false, AutomationLevel.COMMIT, Optional.empty()))));
+            executor(test).execute(request, test.rows.get(ID));
+            verify(starts).freeText("workspace", words);
+        }
+    }
+
+    @Test
     void workItemStartUsesCanonicalSourceAndNeverLosesItsStableOriginalIdentity()
             throws Exception
     {
@@ -873,11 +897,12 @@ class TestCompanionCommandExecutor
         var operation = new CompanionRequestContract.StartWorkItem("workspace", "work", 7, new CompanionWorkItemContract.Local(), Optional.of("Only the cart page"));
         Request request = request(operation);
         test.service.accept(CompanionRequestsFixture.signed(request));
-        var start = new ItemTaskStarter.Start("workspace", "Canonical source prompt", Optional.empty(), Optional.empty(), Optional.of("work"));
+        var start = new ItemTaskStarter.Start("workspace", typed("Canonical source prompt"), Optional.empty(), Optional.empty(), Optional.of("work"));
         when(workItems.start("workspace", "work", 7, operation.source())).thenReturn(start);
+        when(workItems.asked("work", "Only the cart page")).thenReturn(typed("Only the cart page"));
         doAnswer(call -> {
             assertThat(call.<ItemTaskStarter.Start>getArgument(0)).isSameAs(start);
-            assertThat(call.<Optional<String>>getArgument(1)).contains("Only the cart page");
+            assertThat(call.<Optional<SentWords>>getArgument(1)).contains(typed("Only the cart page"));
             assertThat(call.<String>getArgument(5)).isEqualTo("companion:" + ID);
             assertThat(call.<TaskId>getArgument(4)).isEqualTo(new TaskId(UUID.nameUUIDFromBytes(("companion:" + ID).getBytes(StandardCharsets.UTF_8))));
             call.<Consumer<Runnable>>getArgument(6).accept(call.getArgument(7));
@@ -897,7 +922,7 @@ class TestCompanionCommandExecutor
         Request request = request(operation);
         test.service.accept(CompanionRequestsFixture.signed(request));
         when(workItems.start("workspace", "work", 7, operation.source())).thenReturn(
-                new ItemTaskStarter.Start("workspace", "Canonical", Optional.empty(), Optional.empty(), Optional.of("work")));
+                new ItemTaskStarter.Start("workspace", typed("Canonical"), Optional.empty(), Optional.empty(), Optional.of("work")));
         Clock clock = mock(Clock.class);
         when(clock.millis()).thenReturn(NOW);
         doAnswer(call -> {
@@ -930,7 +955,7 @@ class TestCompanionCommandExecutor
         CompanionRequestsFixture test = new CompanionRequestsFixture();
         Request task = request(new CompanionRequestContract.StartTask("workspace", "User prompt"));
         test.service.accept(CompanionRequestsFixture.signed(task));
-        when(starts.freeText("workspace", "User prompt")).thenReturn(new ItemTaskStarter.Start("workspace", "User prompt",
+        when(starts.freeText("workspace", typed("User prompt"))).thenReturn(new ItemTaskStarter.Start("workspace", typed("User prompt"),
                 Optional.empty(), Optional.empty(), Optional.empty()));
         // With no ready model the starter begins nothing.
         assertThatThrownBy(() -> executor(test).execute(task, test.rows.get(ID))).isInstanceOf(CompanionCommandExecutor.Refused.class)
@@ -947,7 +972,7 @@ class TestCompanionCommandExecutor
         Request item = request(operation);
         other.service.accept(CompanionRequestsFixture.signed(item));
         when(workItems.start("workspace", "work", 7, operation.source())).thenReturn(
-                new ItemTaskStarter.Start("workspace", "Canonical", Optional.empty(), Optional.empty(), Optional.of("work")));
+                new ItemTaskStarter.Start("workspace", typed("Canonical"), Optional.empty(), Optional.empty(), Optional.of("work")));
         doThrow(new IllegalArgumentException("Work source changed; refresh before starting"))
                 .when(starts).startWorkItem(any(), any(), anyString(), anyLong(), any(), anyString(), any(), any());
         assertThatThrownBy(() -> executor(other).execute(item, other.rows.get(ID))).isInstanceOf(CompanionCommandExecutor.Refused.class)

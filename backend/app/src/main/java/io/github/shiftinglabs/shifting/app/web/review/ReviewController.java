@@ -66,6 +66,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static java.util.Objects.requireNonNull;
 
@@ -274,9 +275,9 @@ public class ReviewController
         SendTiming.mark("review.request.begin", task.id(), "-", reviewId);
         String delivery = request.delivery().orElse("TURN").toUpperCase(Locale.ROOT);
         switch (delivery) {
-            case "TURN" -> findings.sendMessage(reviewId, task.version(), request.message(), idempotencyKey, ReviewFindingService.Delivery.TURN);
-            case "STEER" -> turns.steer(new SteerAgentTurnCommand(steeredTurn(task, request.turnId()), request.message(), ImmutableList.of(), idempotencyKey));
-            case "QUEUE" -> findings.sendMessage(reviewId, task.version(), request.message(), idempotencyKey, ReviewFindingService.Delivery.QUEUE);
+            case "TURN" -> findings.sendMessage(reviewId, task.version(), typed(request.message()), idempotencyKey, ReviewFindingService.Delivery.TURN);
+            case "STEER" -> turns.steer(new SteerAgentTurnCommand(steeredTurn(task, request.turnId()), typed(request.message()), ImmutableList.of(), idempotencyKey));
+            case "QUEUE" -> findings.sendMessage(reviewId, task.version(), typed(request.message()), idempotencyKey, ReviewFindingService.Delivery.QUEUE);
             default -> throw new ReviewInvalidRequestException("delivery must be TURN, STEER or QUEUE");
         }
         ReviewHttpModels.ReviewResponse response = ReviewHttpModels.review(reviews.get(reviewId));

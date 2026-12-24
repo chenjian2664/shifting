@@ -240,7 +240,7 @@ function Conflicts({ pr, base, fix, target }: { pr: WorkPr; base: string } & Fix
 }
 
 function Checks({ pull, detail, fixes, fix, target, onRefresh }: { pull: PullRequestDto; detail: PullRequestDetailDto; fixes: boolean; onRefresh: () => Promise<void> } & FixProps) {
-  const request = useTaskFix({ target: fixes && fix === null ? target : null, repo: pull.repo, number: pull.number, label: 'Fix', message: () => CHECKS_FIX_PROMPT, keyPrefix: 'checks-fix:' });
+  const request = useTaskFix({ target: fixes && fix === null ? target : null, repo: pull.repo, number: pull.number, label: 'Fix', message: () => CHECKS_FIX_PROMPT, asks: CHECKS_FIX_PROMPT, keyPrefix: 'checks-fix:' });
   return <PullChecks brief pr={pull} detail={detail} onRefresh={onRefresh} tools={fixes && (fix === null ? request.button : <StepButton step={fix} />)}>
     {request.said && <p className="mw-quiet">{request.said}</p>}
     {request.choice}

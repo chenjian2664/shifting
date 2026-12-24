@@ -27,14 +27,14 @@ import static java.util.Objects.requireNonNull;
 public record StartAgentTurnCommand(
         TaskId taskId,
         OptionalLong expectedTaskVersion,
-        String message,
+        SentWords message,
         List<AgentAttachment> attachments,
         String idempotencyKey,
         boolean useTrustedTaskCreationReadiness,
         Optional<DevelopmentAutomation> developmentAutomation,
         Optional<Boolean> useRepositoryContext)
 {
-    public StartAgentTurnCommand(TaskId taskId, OptionalLong expectedTaskVersion, String message, List<AgentAttachment> attachments,
+    public StartAgentTurnCommand(TaskId taskId, OptionalLong expectedTaskVersion, SentWords message, List<AgentAttachment> attachments,
             String idempotencyKey, boolean useTrustedTaskCreationReadiness, Optional<DevelopmentAutomation> developmentAutomation)
     {
         this(taskId, expectedTaskVersion, message, attachments, idempotencyKey, useTrustedTaskCreationReadiness, developmentAutomation, Optional.empty());
@@ -47,7 +47,7 @@ public record StartAgentTurnCommand(
         requireNonNull(useRepositoryContext, "useRepositoryContext is null");
         requireNonNull(expectedTaskVersion, "expectedTaskVersion is null");
         expectedTaskVersion.ifPresent(version -> checkArgument(version >= 0, "expectedTaskVersion is negative"));
-        checkText(message, "message");
+        requireNonNull(message, "message is null");
         attachments = ImmutableList.copyOf(attachments);
         checkText(idempotencyKey, "idempotencyKey");
     }
@@ -57,7 +57,7 @@ public record StartAgentTurnCommand(
      *
      * <p>Core accepts this trust only for a version-zero interactive task with no existing turn.
      */
-    public static StartAgentTurnCommand trustedInitialInteractiveTurn(TaskId taskId, String message, List<AgentAttachment> attachments, String idempotencyKey)
+    public static StartAgentTurnCommand trustedInitialInteractiveTurn(TaskId taskId, SentWords message, List<AgentAttachment> attachments, String idempotencyKey)
     {
         return new StartAgentTurnCommand(taskId, OptionalLong.of(0), message, attachments, idempotencyKey, true, Optional.empty(), Optional.empty());
     }
@@ -68,13 +68,13 @@ public record StartAgentTurnCommand(
     }
 
     /** Starts against an exact task snapshot, for callers that validated its mutable defaults. */
-    public StartAgentTurnCommand(TaskId taskId, long expectedTaskVersion, String message, List<AgentAttachment> attachments, String idempotencyKey)
+    public StartAgentTurnCommand(TaskId taskId, long expectedTaskVersion, SentWords message, List<AgentAttachment> attachments, String idempotencyKey)
     {
         this(taskId, OptionalLong.of(expectedTaskVersion), message, attachments, idempotencyKey, false, Optional.empty());
     }
 
     /** Starts with the latest defaults; suitable when the caller made no decision from them. */
-    public StartAgentTurnCommand(TaskId taskId, String message, List<AgentAttachment> attachments, String idempotencyKey)
+    public StartAgentTurnCommand(TaskId taskId, SentWords message, List<AgentAttachment> attachments, String idempotencyKey)
     {
         this(taskId, OptionalLong.empty(), message, attachments, idempotencyKey, false, Optional.empty());
     }
