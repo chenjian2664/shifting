@@ -25,3 +25,13 @@
 
 /* On Home, a card of its own at the end of what waits: the rule's name, then its question. */
 .rule-card { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* On Home right after the user did the job there: what they did, then the question, in a card over the one they went on to. */
+.rule-done { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2-5); margin-bottom: var(--space-3); padding: var(--space-2-5) var(--space-6) var(--card-pad-y); border: 1px solid var(--border);
+  border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--shadow-sm); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
+.rule-done > header { display: flex; min-width: 0; align-items: center; gap: var(--space-2-5); }
+.rule-done > header > :not(p) { flex: none; }
+.rule-done > header > svg { color: var(--muted-foreground); }
+.rule-done > header > svg.is-merge { color: var(--merged-text); }
+.rule-done > header > p { min-width: 0; flex: 1; overflow: hidden; margin: 0; text-overflow: ellipsis; white-space: nowrap; }
+.rule-done small { color: var(--muted-foreground); font-size: inherit; }

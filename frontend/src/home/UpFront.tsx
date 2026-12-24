@@ -24,7 +24,7 @@ import {
   type LucideIcon } from 'lucide-react';
 import { useRunningTasks } from '../agents/RunningTasks';
 import type { RunningTask } from '../agents/runningTaskModel';
-import { AnswerButtons, ApprovalCard, DeadlineTimer, NoticeCard, useAnswer } from '../assistant/Cards';
+import { AnswerButtons, ApprovalCard, DeadlineTimer, NoticeCard, RuleAsk, useAnswer } from '../assistant/Cards';
 import { ResultCard, type CardHost } from '../assistant/ResultCards';
 import { decisionOrder, waitingCards, type WaitingCard } from '../assistant/model';
 import { headMoved } from '../assistant/results';
@@ -54,7 +54,7 @@ import { CodeComment, DraftFacts, TicketFolds, changesAsked } from './KindFacts'
 import ReviewsLine from '../reviews/ReviewsLine';
 import { LateReview } from '../reviews/LateReview';
 import { reviewOfCard, withoutReviews, type Review } from '../reviews/model';
-import { ruleWords } from '../rules/ruleWords';
+import { ruleCase, ruleJob, ruleWords } from '../rules/ruleWords';
 import { reviewRoute } from '../reviews/route';
 import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
@@ -550,12 +550,18 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const saveFailed = useSaveEvents([...observations, ...agendaEvents, ...holds.flatMap(receiptEvent)]);
   // An answered request stays out until it changes, or until the agent that took it is done without settling it.
   const again = (source: Source, held: Held) => held.doneAt !== null && (worked.get(source.key) ?? 0) > held.doneAt;
-  const natural = all.flatMap(card => liveCard(card, heldNotices, source => {
+  const live = all.flatMap(card => liveCard(card, heldNotices, source => {
     if (source.event !== undefined && holds.some(held => (held.phase === 'running' || held.phase === 'done') && held.covers?.includes(source.event?.id ?? '') && !again(source, held))) return true;
     if (!ran(source.key) || busyOf(source.key) !== null) return false;
     const previous = holds.find(held => held.key === source.key);
     return previous === undefined || !again(source, previous) && (previous.event === undefined || previous.event.id === source.event?.id);
   })).filter(card => !isSlackCard(card) || !handoffLive(card.slack.handoff) || card.key === onScreen.current || card.key === openedHandoff);
+  // What Shifting asks about a rule right after the user did its job here stands over the card they went on to, not among what waits.
+  const justDone = live.flatMap(card => {
+    const done = 'notice' in card ? doneHere(card.notice, holds) : undefined;
+    return done === undefined ? [] : [{ card: card as NoticeItem & QueueCard, done }];
+  }).at(0);
+  const natural = justDone === undefined ? live : live.filter(({ key }) => key !== justDone.card.key);
   covers.current = new Map(natural.map(card => [card.key,
     (card.behind ?? []).flatMap(source => card.merged?.covered.includes(source.key) === true && source.event !== undefined ? [source.event.id] : [])]));
   // A work counts once while any of its requests is still unanswered.
@@ -770,7 +776,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     if (waitingHold === undefined) return;
     undo(waitingHold.key);
     // Its card never left for a part of it; what Updates or Week held comes back where it was.
-    if (waitingHold.key.startsWith('pick:') || waitingHold.key.startsWith(UPDATES_HOLD) || waitingHold.key.startsWith(WEEK_HOLD)
+    if (waitingHold.key.startsWith('pick:') || waitingHold.key === justDone?.card.key || waitingHold.key.startsWith(UPDATES_HOLD) || waitingHold.key.startsWith(WEEK_HOLD)
       || natural.some(card => sourcesOf(card).some(source => isPartOf(source, waitingHold.key)))) return;
     asked = waitingHold.key;
     pick('decide');
@@ -779,7 +785,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const failureId = failure === undefined ? null : `${failure.key}:${failure.at}`;
   const failureSeen = useRef<string | null>(null);
   const failedUpdate = failure?.key.startsWith(UPDATE_START) ? attention.find(item => failure.key === `${UPDATE_START}${item.key}`) : undefined;
-  if (failure !== undefined && !failure.key.startsWith(UPDATES_HOLD) && failureSeen.current !== failureId && engaged === null) {
+  if (failure !== undefined && !failure.key.startsWith(UPDATES_HOLD) && failure.key !== justDone?.card.key && failureSeen.current !== failureId && engaged === null) {
     asked = natural.flatMap(sourcesOf).find(card => isPartOf(card, failure.key))?.key ?? failure.key;
   }
   useEffect(() => { failureSeen.current = failureId; }, [failureId]);
@@ -850,6 +856,8 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       <WorkLine work={work} />
       <ReviewsLine reviews={lined} viewer={login} now={clock} />
       <div className="upfront__stack">
+      {justDone !== undefined && (tab === 'decide' || tab === 'today') && <JustDone card={justDone.card} done={justDone.done} onHold={holdCard} failed={failedOf(justDone.card.key)}
+        acting={acting(justDone.card.key)} />}
       {next !== undefined && <UpNext card={next} position={counted(next) ? `${Math.min(before + (counted(queue[0]) ? 2 : 1), count)} of ${count}` : null} onClick={stepNext} />}
       <div className={`upfront__body is-${tab}`} ref={head}>
         {tab === 'decide' && saveFailed && <div className="home-fold__note" role="status">Couldn’t save some timeline entries.</div>}
@@ -925,6 +933,34 @@ function HoldRing({ left }: { left: number }) {
       <circle cx="8" cy="8" r="6" pathLength="1" />
       <circle className="upfront__ring-left" cx="8" cy="8" r="6" pathLength="1" strokeDasharray={`${left * 1000 / HOLD_MS} 1`} transform="rotate(-90 8 8)" />
     </svg>
+  );
+}
+
+/** What the user did here last that a question about a rule counts; undefined when they did those times somewhere else. */
+export const doneHere = (notice: AppNotice, holds: readonly Held[]): RefItem | undefined =>
+  holds.filter(each => each.phase === 'done').flatMap(each => each.refs ?? []).findLast(({ target }) => ruleCase(notice, targetKey(target)) !== undefined);
+
+/** Right after the user did a rule's job here: what they did, and under it what Shifting asks. */
+function JustDone({ card, done, onHold, failed, acting }: {
+  card: NoticeItem & QueueCard; done: RefItem; onHold: (card: NoticeItem, refs: RefItem[]) => HoldScope['hold']; failed?: string; acting?: Acting;
+}) {
+  const { notice } = card;
+  const ask = notice.ruleAsk;
+  const words = ask == null ? null : ruleWords(ask.rule, ask.cases.length);
+  if (ask == null || words === null) return null;
+  const { icon: Icon } = ruleJob(ask.rule);
+  const title = ruleCase(notice, targetKey(done.target))?.title;
+  return (
+    <HoldContext.Provider value={{ hold: onHold(card, []), failed, acting }}>
+      <section className="rule-done is-request" aria-label="What you just did">
+        <header>
+          <Icon size={16} className={`is-${ask.rule.rule.action.toLowerCase()}`} aria-hidden="true" />
+          <p title={title}>{words.just} {title} <small>{done.key.replace('#', ' #')}</small></p>
+          <Button variant="ghost" size="sm" type="button" onClick={() => openRef(done)}><ArrowUpRight size={14} aria-hidden="true" />Open #{done.target.number}</Button>
+        </header>
+        <RuleAsk notice={notice} onClear={() => void window.bridge.removeAppNotice(notice.id, true)} />
+      </section>
+    </HoldContext.Provider>
   );
 }
 

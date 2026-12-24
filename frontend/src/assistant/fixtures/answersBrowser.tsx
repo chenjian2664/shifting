@@ -18,7 +18,8 @@ import { assert, button, changeInput, controlTimers, element, runScenarios, sett
 import { HOLD_MS } from '../../home/hold';
 import type { AppNotice } from '../../notices/contracts';
 import type { AnswersClickDto, Bridge, ReviewAnswerDto, ReviewAnswersDto } from '../../types';
-import { AnswersOnPage } from '../../pulls/AnswersOnPage';
+import { NoticesOnPage } from '../../pulls/NoticesOnPage';
+import { BUILT_IN, ruleNotice } from '../../rules/fixtures/builtInRules';
 import { NoticeCard } from '../Cards';
 import { SmallCard, SmallCards } from '../SmallCard';
 import '../../index.css';
@@ -50,6 +51,7 @@ function stub(read: () => ReviewAnswersDto | null, shown: AppNotice[] = []): { c
   const write = (name: string) => async (taskId: string) => { calls.push(`${name} ${taskId}`); };
   window.bridge = {
     readReviewAnswers: async () => read(), keepReviewAnswers: write('keep'), stopReviewAnswers: write('stop'), againReviewAnswers: write('again'),
+    turnOnAgentRule: async (id: string) => { calls.push(`on ${id}`); return []; }, notNowAgentRule: async (id: string) => { calls.push(`not now ${id}`); return []; },
     sendReviewAnswers: async (taskId: string, _workspaceId: string, click: AnswersClickDto) => { calls.push(`send ${taskId}`); clicks.push(click); return { commits: 1, replies: 2, failed: 0, changing: false }; },
     changeReviewAnswer: async (taskId: string, _workspaceId: string, commentId: number, said: string) => { calls.push(`change ${taskId} ${commentId} ${said}`); },
     readAppNotices: async () => ({ notices: shown, popupIds: [], viewedIds: [], active: true, maxHeight: 0 }), onAppNotices: () => () => {},
@@ -207,17 +209,48 @@ async function leadsWithTheQuestionInASmallCard(): Promise<void> {
   finally { shown.dispose(); }
 }
 
+/** Merged by hand once more, its page asks whether Shifting does it from now on; the pages of those merged earlier no longer do. */
+async function asksAboutARuleOnThePage(): Promise<void> {
+  const { calls } = stub(() => null, [ruleNotice(BUILT_IN.merge, 5)]);
+  const clock = Date.now;
+  const now = clock();
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  for (const [number, updatedAt] of [[4529, ago(120)], [482, ago(1)]] as const) {
+    const quiet = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={number} updatedAt={updatedAt} /></SmallCards>);
+    assert(quiet.text() === '', `Only where the user just did it: ${quiet.text()}`);
+    quiet.dispose();
+  }
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  const shown = await render(<SmallCards><NoticesOnPage repo="Acme/Warehouse" number={4528} updatedAt={ago(1)} /></SmallCards>);
+  try {
+    await until(() => shown.labels().includes('Yes, from now on'), 'The page asks where the merge was made');
+    assert(shown.text().startsWith('Merge your approved pull requests for you from now on?') && shown.labels().includes('Not now'), `The question leads: ${shown.text()}`);
+    button('Yes, from now on', shown.host).click();
+    await settle();
+    assert(calls.length === 0 && shown.text().includes('Turning it on'), `The yes can still be undone: ${calls.join('|')}`);
+    assert(timers.tick() === 1, 'It turns on after five seconds');
+    await until(() => shown.text() === 'From now on Shifting merges yours once they are approved and checks pass', `The page says what is so from now on: ${shown.text()}`);
+    assert(calls.join('|') === `on builtin-merge-when-ready|remove ${ruleNotice(BUILT_IN.merge, 5).id}`, `One click turns it on once: ${calls.join('|')}`);
+  }
+  finally {
+    shown.dispose();
+    timers.restore();
+    Date.now = clock;
+  }
+}
+
 /** On the pull request’s own page a click waits five seconds with Undo, and what it sent shows although its notice is gone. */
 async function holdsTheClickOnThePage(): Promise<void> {
   const { calls } = stub(() => view('task-page'), [notice('task-page')]);
-  const other = await render(<SmallCards><AnswersOnPage repo="acme/warehouse" number={483} /></SmallCards>);
+  const other = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={483} updatedAt={null} /></SmallCards>);
   assert(other.text() === '', 'Another pull request shows nothing');
   other.dispose();
   const clock = Date.now;
   const now = clock();
   Date.now = () => now;
   const timers = controlTimers(HOLD_MS);
-  const shown = await render(<SmallCards><AnswersOnPage repo="Acme/Warehouse" number={482} /></SmallCards>);
+  const shown = await render(<SmallCards><NoticesOnPage repo="Acme/Warehouse" number={482} updatedAt={null} /></SmallCards>);
   try {
     await until(() => shown.labels().includes('Push and reply'), 'The box shows on its pull request');
     button('Push and reply', shown.host).click();
@@ -249,6 +282,7 @@ const SCENARIOS: Parameters<typeof runScenarios>[0] = [
   ['answers settled elsewhere say so', saysWhenTheyNoLongerWait],
   ['a small card leads with the question', leadsWithTheQuestionInASmallCard],
   ['on the pull request’s page a click waits with Undo and then says what it sent', holdsTheClickOnThePage],
+  ['the page of a pull request asks about the rule whose job the user did there last', asksAboutARuleOnThePage],
 ];
 
 export async function run(): Promise<{ name: string; error?: string }[]> {

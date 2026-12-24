@@ -11,20 +11,24 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { FileDiff } from 'lucide-react';
 import { Timeline as EventRail } from '@shifting/ui/slate';
-import { ActionRow, useAnswer } from '../assistant/Cards';
+import { ActionRow, RuleAsk, useAnswer } from '../assistant/Cards';
 import { useReviewAnswers } from '../assistant/ReviewAnswers';
 import { HeldDone, useNoticeHold } from '../assistant/SmallCard';
 import { WaitingItem, withPeople } from '../home/HomeCard';
 import { HoldContext, holdState, useHoldScope } from '../home/hold';
 import { ANSWERS_NOTICE, type AppNotice } from '../notices/contracts';
 import { useNotices } from '../notices/useNotices';
+import { ruleCase } from '../rules/ruleWords';
 import { useNow } from '../useNow';
 import '../css/upfront.css';
 
-function Box({ notice }: { notice: AppNotice }) {
+type Box = (props: { notice: AppNotice }) => ReactNode;
+
+/** The answers to its reviewers, in the box Home shows. */
+const AnswersBox: Box = ({ notice }) => {
   const now = useNow(true);
   const answer = useAnswer(notice.id);
   const failed = useHoldScope()?.failed;
@@ -43,22 +47,38 @@ function Box({ notice }: { notice: AppNotice }) {
       </EventRail>
     </section>
   );
-}
+};
+
+/** What Shifting asks about a rule right where the user did its job. */
+const RuleBox: Box = ({ notice }) =>
+  <section className="answers-page is-request"><RuleAsk notice={notice} onClear={() => void window.bridge.removeAppNotice(notice.id, true)} /></section>;
 
 /** The box, or for a moment what its click did, since its notice is gone right after. */
-function Answers({ notice, waits }: { notice: AppNotice; waits: boolean }) {
+function Held({ notice, waits, box: Box }: { notice: AppNotice; waits: boolean; box: Box }) {
   const { held, scope } = useNoticeHold(notice);
   const now = useNow(held?.phase === 'done');
   if (held?.phase === 'done') return holdState(held, now) === 'gone' ? null : <div className="answers-page"><HeldDone held={held} /></div>;
   return waits || scope.acting !== undefined ? <HoldContext.Provider value={scope}><Box notice={notice} /></HoldContext.Provider> : null;
 }
 
-/** On a pull request's own page: the answers to its reviewers that wait for the user, in the box Home shows. */
-export function AnswersOnPage({ repo, number }: { repo: string; number: number }) {
-  const key = `${repo}#${number}`.toLowerCase();
-  const waiting = useNotices().find(notice => notice.id.startsWith(ANSWERS_NOTICE) && notice.pullRequest?.toLowerCase() === key);
+/** The notice that waits, or the last one that did. */
+function OnPage({ waiting, box }: { waiting: AppNotice | undefined; box: Box }) {
   const [last, setLast] = useState(waiting);
   if (waiting !== undefined && waiting !== last) setLast(waiting);
   const notice = waiting ?? last;
-  return notice === undefined ? null : <Answers key={notice.id} notice={notice} waits={waiting !== undefined} />;
+  return notice === undefined ? null : <Held key={notice.id} notice={notice} waits={waiting !== undefined} box={box} />;
+}
+
+/** What the user did here changes the pull request at once, so a question about a rule belongs on its page this long; after that it waits on Home. */
+const JUST_MS = 60 * 60_000;
+
+/** On a pull request's own page: the answers to its reviewers that wait for the user, and the question about a rule whose job they just did here. */
+export function NoticesOnPage({ repo, number, updatedAt }: { repo: string; number: number; updatedAt: string | null }) {
+  const key = `${repo}#${number}`.toLowerCase();
+  const notices = useNotices();
+  const moved = updatedAt !== null && Date.now() - Date.parse(updatedAt) < JUST_MS;
+  return <>
+    <OnPage waiting={notices.find(({ id, pullRequest }) => id.startsWith(ANSWERS_NOTICE) && pullRequest?.toLowerCase() === key)} box={AnswersBox} />
+    <OnPage waiting={moved ? notices.find(notice => ruleCase(notice, key) !== undefined) : undefined} box={RuleBox} />
+  </>;
 }

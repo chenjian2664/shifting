@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { CircleDot, Eye, GitBranch, GitCompareArrows, GitMerge, ListTodo, MessageSquareReply, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
+import type { AppNotice } from '../notices/contracts';
 import type { AgentRuleAction, AgentRuleDto, AgentRuleRunDto } from '../types';
 
 type Job = {
@@ -25,6 +26,8 @@ type Offer = Job & {
   question: string;
   /** What the user did by hand each time, where `last` says how often. */
   did: (last: string) => string;
+  /** The same for the newest of those times, before what it was done to. */
+  just: string;
   now: string;
   /** What a yes changes. */
   then: string;
@@ -34,35 +37,35 @@ type Offer = Job & {
 
 const OFFERS: Record<Exclude<AgentRuleAction, 'REBASE' | 'BACKPORT'>, Offer> = {
   ANSWER: { icon: MessageSquareReply, does: 'An agent makes the changes and writes the replies. You send them with one click.',
-    question: 'Prepare answers to your reviewers from now on?', did: last => `You answered the ${last} yourself`,
+    question: 'Prepare answers to your reviewers from now on?', did: last => `You answered the ${last} yourself`, just: 'Answered the reviewers of',
     now: 'You make each change and write each reply.', then: 'An agent makes the changes and writes the replies. You send them with one click.',
     yes: at => `From now on an agent prepares answers to your reviewers${at}` },
   FIX: { icon: Wrench, does: 'An agent makes the fix in the pull request’s task, which asks before it pushes.',
-    question: 'Fix failing checks and conflicts for you from now on?', did: last => `You fixed the ${last} yourself`,
+    question: 'Fix failing checks and conflicts for you from now on?', did: last => `You fixed the ${last} yourself`, just: 'Fixed',
     now: 'You start each fix yourself.', then: 'An agent makes the fix in the pull request’s task, which asks before it pushes.',
     yes: at => `From now on an agent fixes failing checks and conflicts for you${at}` },
   RERUN: { icon: RefreshCw, does: 'It reads the log first. One rerun for each push.',
-    question: 'Rerun checks that failed by chance from now on?', did: last => `You reran the ${last} yourself`,
+    question: 'Rerun checks that failed by chance from now on?', did: last => `You reran the ${last} yourself`, just: 'Reran the checks of',
     now: 'You start every rerun.', then: 'It reads the log first and reruns each push once. A failure your change caused still comes to you.',
     yes: at => `From now on Shifting reruns checks that failed by chance${at}` },
   MERGE: { icon: GitMerge, does: 'It merges yours once they are approved and checks pass.',
-    question: 'Merge your approved pull requests for you from now on?', did: last => `You merged the ${last} yourself`,
+    question: 'Merge your approved pull requests for you from now on?', did: last => `You merged the ${last} yourself`, just: 'Merged',
     now: 'You merge each one yourself.', then: 'It merges yours once they are approved and checks pass. A merge can’t be undone.',
     yes: at => `From now on Shifting merges yours${at} once they are approved and checks pass` },
   REVIEW: { icon: Eye, does: 'An agent reads the change before you do. Its comments stay drafts.',
-    question: 'Prepare your reviews from now on?', did: last => `You reviewed the ${last} yourself`,
+    question: 'Prepare your reviews from now on?', did: last => `You reviewed the ${last} yourself`, just: 'Reviewed',
     now: 'You open each request and start reading.', then: 'An agent reads the change first. What it finds waits for you as drafts that only you see.',
     yes: at => `From now on an agent prepares your reviews${at}` },
   CHECK: { icon: ListTodo, does: 'It returns finished work to its task, twice at most.',
-    question: 'Send back work that breaks your rules from now on?', did: last => `You sent the ${last} back yourself`,
+    question: 'Send back work that breaks your rules from now on?', did: last => `You sent the ${last} back yourself`, just: 'Sent back',
     now: 'You ask for every change yourself.', then: 'It checks finished work against your pull request rules and returns what breaks one, twice at most.',
     yes: at => `From now on Shifting sends back work that breaks your rules${at}` },
   TASK: { icon: CircleDot, does: 'An agent makes a first version on your Mac.',
-    question: 'Start on issues assigned to you from now on?', did: last => `You started the ${last} yourself`,
+    question: 'Start on issues assigned to you from now on?', did: last => `You started the ${last} yourself`, just: 'Started on',
     now: 'You start every task.', then: 'An agent makes a first version on your Mac. Nothing is pushed.',
     yes: at => `From now on an agent starts on issues assigned to you${at}` },
   ALLOW: { icon: ShieldCheck, does: 'It allows the matching requests without asking you.',
-    question: 'Allow these requests for you from now on?', did: last => `You allowed the ${last} yourself`,
+    question: 'Allow these requests for you from now on?', did: last => `You allowed the ${last} yourself`, just: 'Allowed',
     now: 'You answer every request.', then: 'It allows the requests that match the rule, without asking you.',
     yes: at => `From now on Shifting allows the requests that match the rule${at}` },
 };
@@ -91,24 +94,27 @@ export function ruleLabel(rule: AgentRuleDto): string {
   return place === null ? rule.rule.name : `${rule.rule.name} in ${place}`;
 }
 
+/** The time a rule asks on that was about `key`, such as "owner/repo#34"; undefined for a notice that asks about no rule or on other ones. */
+export const ruleCase = ({ ruleAsk }: Pick<AppNotice, 'ruleAsk'>, key: string | null): AgentRuleRunDto | undefined => ruleAsk?.cases.find(({ subject }) => subject.toLowerCase() === key);
+
 /** A question about a rule in words: what Shifting asks, how it goes now and after a yes, and what it asks on. */
-export type RuleWords = { question: string; now: string; then: string; did: string; yes: string };
+export type RuleWords = { question: string; now: string; then: string; did: string; just: string; yes: string };
 
 /** The words of a question asked on `times` cases; null for a job Shifting cannot take over. */
 export function ruleWords(asked: AgentRuleDto, times: number): RuleWords | null {
   const { builtIn, rule: { name, action, authors, labels, paths } } = asked;
   const offer = (OFFERS as Partial<Record<AgentRuleAction, Offer>>)[action];
   if (offer === undefined) return null;
-  const { now, then } = offer;
+  const { now, then, just } = offer;
   const place = rulePlace(asked);
   const at = place === null ? '' : ` in ${place}`;
   // A rule for less than a repository says in its own name for whom, which label or which folder.
   const closer = authors.length > 0 || labels.length > 0 || paths.length > 0;
-  if (place !== null && closer) return { now, then, did: offer.did(`last ${times} of these`), question: `${name}${at} from now on?`, yes: `From now on Shifting does “${name}”${at}` };
+  if (place !== null && closer) return { now, then, just, did: offer.did(`last ${times} of these`), question: `${name}${at} from now on?`, yes: `From now on Shifting does “${name}”${at}` };
   if (builtIn || place !== null) {
-    return { now, then, did: offer.did(place === null ? `last ${times}` : `last ${times} there`), question: offer.question.replace(' from now on?', `${at} from now on?`), yes: offer.yes(at) };
+    return { now, then, just, did: offer.did(place === null ? `last ${times}` : `last ${times} there`), question: offer.question.replace(' from now on?', `${at} from now on?`), yes: offer.yes(at) };
   }
-  return { now, then, did: offer.did(`last ${times}`), question: `Do “${name}” for you from now on?`, yes: `From now on Shifting does “${name}” for you` };
+  return { now, then, just, did: offer.did(`last ${times}`), question: `Do “${name}” for you from now on?`, yes: `From now on Shifting does “${name}” for you` };
 }
 
 /**

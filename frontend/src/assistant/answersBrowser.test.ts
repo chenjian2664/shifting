@@ -16,7 +16,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 testBrowserScenarios([
   {
     name: 'answers to reviewers wait on this Mac until the user sends them, on their card and on the pull request’s page in Chromium',
-    expected: 9, timeout: 30_000,
+    expected: 10, timeout: 30_000,
     fixture: { prefix: 'shifting-answers-', entry: 'src/assistant/fixtures/answersBrowser.tsx', global: 'AnswersTests', styles: true, width: 860, height: 760,
       body: "const results = await window.webContents.executeJavaScript('AnswersTests.run()');" },
   },

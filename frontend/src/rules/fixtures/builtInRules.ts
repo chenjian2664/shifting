@@ -40,10 +40,10 @@ export const BUILT_IN = {
 export const foundIn = (rule: AgentRuleDto, repository: string, fields: Partial<AgentRuleDefinitionDto> = {}): AgentRuleDto => ({ ...rule, id: `found-${rule.rule.action}-${repository}`,
   builtIn: false, found: true, rule: { ...rule.rule, repositories: [repository], ...fields } });
 
-/** What Shifting asks once the user did a rule's job by hand `times` in a row, the newest of them last on Nov 4. */
-export const ruleNotice = (rule: AgentRuleDto, times: number): AppNotice => ({ delivery: 'PASSIVE', deliveryReason: 'You can answer this at any time.', report: null,
+/** What Shifting asks once the user did a rule's job by hand `times` in a row, the newest of them on `newest`, on Nov 4. */
+export const ruleNotice = (rule: AgentRuleDto, times: number, newest = { subject: 'acme/warehouse#4530', title: `Change ${times}` }): AppNotice => ({ delivery: 'PASSIVE', deliveryReason: 'You can answer this at any time.', report: null,
   id: `rule:${rule.id}:1793001600000`, kind: 'QUESTION', taskId: `rule:${rule.id}`, workspaceId: 'rules', turnId: null, reviewId: null,
   title: rule.found ? `${rule.rule.name} in ${rule.rule.repositories[0]}` : rule.rule.name, pullRequest: null, pullRequestTitle: null, changes: null,
   message: `You did this yourself ${times} times in a row. Do it for you from now on?`, repository: 'Rules', laneId: 'rules', occurredAt: '2026-11-04T09:00:00Z',
-  ruleAsk: { rule: { ...rule, inRow: times }, step: 'TURN_ON', cases: Array.from({ length: times }, (_, at) => ({ subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}`,
+  ruleAsk: { rule: { ...rule, inRow: times }, step: 'TURN_ON', cases: Array.from({ length: times }, (_, at) => ({ ...at === 0 ? newest : { subject: `acme/warehouse#${4530 - at}`, title: `Change ${times - at}` },
     occurredAt: new Date(Date.parse('2026-11-04T09:00:00Z') - at * 3_600_000).toISOString(), verdict: 'AGREED', suggestion: false, authorization: null, outcome: null, skipped: null })) } });

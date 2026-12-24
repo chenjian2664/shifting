@@ -1870,6 +1870,70 @@ async function turnsARuleOnFromHome(): Promise<void> {
   }
 }
 
+/** Home once a merge the user clicked there went out, so the next card leads; `tick` lets what is held next run, `stop` gives the clock back. */
+async function mergedOnHome() {
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  const view = upFrontFixture({ question: false, waiting: [QUEUE_MERGE, QUEUE_CHANGES] });
+  let turned: string[] = [];
+  window.bridge = { ...window.bridge, turnOnAgentRule: async (id: string) => { turned = [...turned, id]; return []; },
+    findStoredPullRequest: async (repo: string, number: number) => pr({ id: number, repo, number }), refreshPullRequestDetailByRef: async () => ({}),
+    fetchPullRequestDetailByRef: async (repo: string, number: number) => prDetail({ repo, number, viewerCanWrite: true, headSha: 'abc123' }), fetchMergeMode: async () => ({ mergeQueue: false }),
+    mergePr: async () => ({ merged: true }) } as unknown as Bridge;
+  const decision = () => view.host.querySelector('.upfront__body .upfront-pick')?.getAttribute('aria-label');
+  const tick = () => { now += HOLD_MS; return timers.tick(); };
+  await settle();
+  await settle();
+  buttonIn(element<HTMLElement>(`.upfront-pick[aria-label="${QUEUE_MERGE.item.title}"]`, view.host, 'Decide shows the approved change'), 'Merge')?.click();
+  await settle();
+  assert(tick() > 0, 'The merge runs after its hold');
+  await until(() => barNote(view.host) === 'Merge requested', `The merge went out: ${barNote(view.host)}`);
+  view.queue([QUEUE_CHANGES]);
+  await until(() => decision() === QUEUE_CHANGES.item.title, `The next card leads: ${decision()}`);
+  return { view, decision, tick, turned: () => turned.join(), stop: () => { timers.restore(); Date.now = clock; } };
+}
+
+/** The question about merging whose newest time is the merge of `mergedOnHome`. */
+const MERGED_ASK = ruleNotice(BUILT_IN.merge, 5, { subject: 'Owner/Repository#4021', title: QUEUE_MERGE.item.title });
+
+/**
+ * Merged by hand once more, and Shifting asks right there: what the user did leads, with the question under it, over the card they went on to,
+ * which stays the one decision. When its newest time was somewhere else, the question waits its turn at the end instead.
+ */
+async function asksWhereTheUserJustDidIt(): Promise<void> {
+  const { view, decision, tick, turned, stop } = await mergedOnHome();
+  const count = () => view.host.querySelector('.upfront__tab.is-decide .upfront__tab-count')?.textContent;
+  try {
+    view.notify([ruleNotice(BUILT_IN.merge, 5)]);
+    await settle();
+    assert(view.host.querySelector('.rule-done') === null && count() === '2', `One about another pull request waits its turn: ${count()}`);
+    view.notify([MERGED_ASK]);
+    await settle();
+    const card = element<HTMLElement>('.rule-done', view.host, 'What the user did comes with the question');
+    assert(card.querySelector('header p')?.textContent === `Merged ${QUEUE_MERGE.item.title} repository #4021` && buttonIn(card, 'Open #4021') !== undefined,
+      `It says what the user did: ${card.querySelector('header')?.textContent}`);
+    assert(card.textContent?.includes('Merge your approved pull requests for you from now on?') === true && card.textContent.includes('You merged the last 5 yourself'), `Then it asks: ${card.textContent}`);
+    assert(decision() === QUEUE_CHANGES.item.title && count() === '1' && view.host.querySelector('.upfront-next') === null, `The card the user went on to stays the one decision: ${decision()}, ${count()}`);
+    buttonIn(card, 'Yes, from now on')?.click();
+    await settle();
+    assert(acting(card) === 'Turning it onUndo 5s' && turned() === '', `The yes can still be undone: ${acting(card)}`);
+    element<HTMLButtonElement>('.upfront__undo', view.host, 'The bar can take it back too').click();
+    await settle();
+    assert(tick() === 0 && turned() === '' && decision() === QUEUE_CHANGES.item.title, `Undo leaves everything where it was: ${decision()}`);
+    buttonIn(card, 'Yes, from now on')?.click();
+    await settle();
+    assert(tick() > 0, 'It turns on after its hold');
+    await until(() => view.host.querySelector('.rule-done') === null, 'Answered, it is gone');
+    assert(turned() === 'builtin-merge-when-ready' && barNote(view.host) === 'From now on Shifting merges yours once they are approved and checks pass', `The bar says what is so from now on: ${barNote(view.host)}`);
+  }
+  finally {
+    view.dispose();
+    stop();
+  }
+}
+
 /**
  * A pull request can move after its question was asked: the card says so while Shifting checks it, an answer sent on the old state comes
  * back with what changed, and the next click sends it anyway.
@@ -5326,7 +5390,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
     ['takes actions back newest first', takesActionsBackNewestFirst], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
-    ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome],
+    ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['asks where the user just did it', asksWhereTheUserJustDidIt],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],
     ['names the rule behind each card', namesTheRuleBehindEachCard], ['lists what the Assistant handled', listsWhatTheAssistantHandled],
@@ -5428,7 +5492,7 @@ export async function showListPreview(style: AssistantListStyle | 'tasks' | 'dra
   await new Promise(resolve => setTimeout(resolve, 150));
 }
 
-export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'running' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-rule' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
+export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-card' | 'landing' | 'medal' | 'running' | 'upfront' | 'upfront-today' | 'upfront-approval' | 'upfront-rule' | 'upfront-rule-done' | 'upfront-delivered' | 'upfront-stuck' | 'upfront-checks' | 'upfront-request' | 'upfront-week' | 'upfront-aside' | 'upfront-ask' | 'upfront-queue' | 'upfront-reply' | 'upfront-history' | 'upfront-timeline' | 'upfront-merged' | 'upfront-chore' | 'upfront-finished' | 'ask-who' | 'ask-automation' | 'ask-narrow' | 'ask-approval' | 'ask-reply' | 'ask-line' | 'code-reply' | 'code-changes' | 'comment-list' | 'comment-open' | 'comment-talk' | 'comment-evidence' | 'comment-narrow' | 'thread-open' | 'thread-narrow' | 'share-note' | 'share-off' | 'share-sent' | 'share-narrow' | 'share-fresh' | 'share-thread' | 'updates' | 'upfront-caught' | 'handled-line' | 'handled-open' | 'handled-narrow' | 'handled-free' | 'handled-told' | 'upfront-changes' | 'upfront-moved'): Promise<void> {
   if (name === 'updates') {
     // Updates with the newest in full, on its own.
     preview?.dispose();
@@ -5758,6 +5822,17 @@ export async function showViewPreview(name: 'files-bar' | 'files-sent' | 'files-
     const { dispose } = view;
     preview = { dispose: () => { dispose(); window.bridge = base; } };
     await new Promise(resolve => setTimeout(resolve, 900));
+    return;
+  }
+  if (name === 'upfront-rule-done') {
+    // Home right after the user merged there once more, with the question under what they did.
+    document.body.style.margin = '0';
+    document.body.style.background = 'var(--background)';
+    const { view, stop } = await mergedOnHome();
+    stop();
+    preview = view;
+    view.notify([MERGED_ASK]);
+    await new Promise(resolve => setTimeout(resolve, 400));
     return;
   }
   if (name === 'upfront-week') {

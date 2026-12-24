@@ -25,10 +25,11 @@ import type { AgendaItemDto, AgentRuleRunDto, EventReadDto, PullDecisionDto, Sla
 import { ruleRunHistory } from '../assistant/ResultCards';
 import { BUILT_IN, ruleNotice } from '../rules/fixtures/builtInRules';
 import { pickHistory } from './PickParts';
+import { noticeRefs } from './RefChips';
 import { areaFolder } from './today';
 import { holdChoices } from './QueueHold';
 import { INITIAL_WINDOW, deadlineNext, decideGroup, decideQueue, isFyi, nextWindow, passedAfter, passedBefore, pinnedHead, queueHistory, shownTab, steppedQueue, targetKey,
-  liveCard, sourcesOf, upFrontQueue, updateKey, type WindowState } from './UpFront';
+  doneHere, liveCard, sourcesOf, upFrontQueue, updateKey, type WindowState } from './UpFront';
 import { todayHead, todayProgress } from './TodayCard';
 import { receiptEvent } from './DecisionTimeline';
 import { timelineRows } from './timelineEvent';
@@ -114,6 +115,18 @@ describe('The whole queue', () => {
     const { id, ...asked } = ruleNotice(BUILT_IN.merge, 5);
     const queue = upFrontQueue([result('fyi', 1, 'fyi'), decision(id, 0, asked), decision('question', 2)], [ask(12, 'work', 'merge', '2026-11-24T07:00:00Z')]);
     expect(keys(queue)).toEqual(['question', 'wait:pr:owner/repo#12', id, 'fyi']);
+  });
+
+  it('knows when what the user did here last is one of the times a rule asks on, not while it still waits', () => {
+    const [ref] = noticeRefs(notice('merge', { reviewId: 'r1', pullRequest: 'Owner/Repo#34' }));
+    const ask = ruleNotice(BUILT_IN.merge, 5, { subject: 'owner/repo#34', title: 'Retry the commit' });
+    expect(doneHere(ask, [held({ phase: 'done', refs: [ref] })])).toBe(ref);
+    // A pull request that was ready earlier can be merged last.
+    const [older] = noticeRefs(notice('older', { reviewId: 'r2', pullRequest: 'acme/warehouse#4528' }));
+    expect(doneHere(ask, [held({ phase: 'done', refs: [ref] }), held({ phase: 'done', refs: [older] })])).toBe(older);
+    expect(doneHere(ask, [held({ phase: 'running', refs: [ref] }), held({ phase: 'done' })])).toBeUndefined();
+    expect(doneHere(ruleNotice(BUILT_IN.merge, 5), [held({ phase: 'done', refs: [ref] })])).toBeUndefined();
+    expect(doneHere(notice('question'), [held({ phase: 'done', refs: [ref] })])).toBeUndefined();
   });
 
   it('queues Slack conversations with people\'s asks, the longest waiting first', () => {
