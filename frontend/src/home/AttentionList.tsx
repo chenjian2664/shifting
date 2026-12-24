@@ -281,7 +281,6 @@ export default function AttentionList({
       {toast && (
         <Toast
           key={toast.id}
-          className="is-raised"
           text={toast.text}
           onUndo={() => restore([toast.key])}
           onDismiss={() => setToast(null)}

@@ -500,7 +500,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       })}>
       Stop the remaining agent runtime of this check. Its findings and worktree are kept. {impact.liveProcess ? 'An agent process is still running.' : 'No live agent process was reported.'}
     </ConfirmDialog>}
-    {toast !== null && <Toast key={toast.id} text={toast.text} onDismiss={() => setToast(null)} durationMs={toast.undo === null ? undefined : 8000}
+    {toast !== null && <Toast key={toast.id} text={toast.text} onDismiss={() => setToast(null)}
       onUndo={toast.undo === null ? undefined : () => {
         const id = toast.undo as string;
         setToast(null);

@@ -1387,7 +1387,7 @@ function AppContent() {
           area under the row, would turn clicks on the row's buttons into window drags. */}
       <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={chatsOnly && !inSettings ? undefined : toggleList} canGoBack={canGoBack} canGoForward={canGoForward}
         onBack={() => step(-1, appCovered)} onForward={() => step(1, appCovered)} />
-      {groupNotice && <Toast key={groupNotice.id} text={groupNotice.text} actionLabel="Show" durationMs={8000}
+      {groupNotice && <Toast key={groupNotice.id} text={groupNotice.text} actionLabel="Show"
         onUndo={() => { setGroupNotice(null); openGroup(groupNotice.id); }} onDismiss={() => setGroupNotice(null)} />}
     </div>
     </FocusBreakProvider>

@@ -14,6 +14,7 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { PAGE_MIN_WIDTH } from './AskColumn';
 import { DragEdge } from './DragEdge';
+import { overlaps } from './nativeViews';
 
 /** The app side keeps this much beside a page; a narrower window shows the page over the app. */
 const APP_MIN_WIDTH = 560;
@@ -70,8 +71,6 @@ export function BesideEdge({ width, room, onWidth }: { width: number; room: numb
   return <DragEdge label="Resize the page beside the app" className="beside-edge" width={width} min={PAGE_MIN_WIDTH} max={room - APP_MIN_WIDTH}
     onWidth={onWidth} onDone={saveBesideWidth} />;
 }
-
-const overlaps = (a: DOMRect, b: DOMRect) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
 /**
  * Whether one of the app's menus, lists or non-modal boxes reaches into the page beside it. macOS draws the page above the

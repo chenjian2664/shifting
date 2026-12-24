@@ -286,7 +286,7 @@ function TicketNote() {
   const covered = useContext(LayerCovered);
   const { note, dismiss } = useJiraNote();
   // A move learns whether it can be undone once Jira has made it, and then gets the usual time for it.
-  return covered || note === null ? null : <Toast key={note.key} text={note.text} onUndo={note.undo === null ? undefined : () => { dismiss(); note.undo?.(); }} onDismiss={dismiss} durationMs={note.undo === null ? 8000 : 6000} />;
+  return covered || note === null ? null : <Toast key={note.key} text={note.text} onUndo={note.undo === null ? undefined : () => { dismiss(); note.undo?.(); }} onDismiss={dismiss} durationMs={note.undo === null ? 8000 : undefined} />;
 }
 
 export function JiraIntegration({ children, browserNotes }: { children: ReactNode; browserNotes?: BrowserNotes }) {

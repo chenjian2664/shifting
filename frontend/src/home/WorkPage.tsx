@@ -87,7 +87,7 @@ function Work({ github }: { github: boolean }) {
   const tickets = useJiraTickets(onJira, doneOpen);
   const store = useJiraStore();
   const { profile, loading, work, ticketWork, jira, attentionError, issueAttentionError } = useMyWork({ ended: true, tickets: tickets.issues });
-  const [note, setNote] = useState<{ text: string; undo: () => void } | null>(null);
+  const [note, setNote] = useState<{ id: number; text: string; undo: () => void; keep: () => void } | null>(null);
   const [found, setFound] = useState<{ busy: boolean; error: string | null }>(NOT_FOUND);
 
   const select = useCallback((key: string | null) => { setSelected(key); setAnswering(0); }, [setSelected]);
@@ -224,7 +224,7 @@ function Work({ github }: { github: boolean }) {
               {found.error !== null && <span className="mw-row__note is-error" role="alert">{found.error}</span>}</div>
           )}
           {onJira ? <JiraList tickets={tickets} rows={ticketRows} selected={open?.key ?? null} finding={needle !== ''} doneOpen={doneOpen} onDone={setDoneOpen} disabled={signedOut}
-            onSelect={row => { select(row.key === selected ? null : row.key); tickets.look(row.issue.id); }} onNote={(text, undo) => setNote({ text, undo })} />
+            onSelect={row => { select(row.key === selected ? null : row.key); tickets.look(row.issue.id); }} onNote={(text, undo, keep) => setNote(now => ({ id: (now?.id ?? 0) + 1, text, undo, keep }))} />
             : all.length === 0 && (loading || unread !== null)
             ? <p className="mw-none" role="status">{unread === null ? 'Loading your work…' : `Couldn’t load your work. ${unread}`}</p>
             : <WorkGroups rows={rows} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={open?.key ?? null}
@@ -233,7 +233,7 @@ function Work({ github }: { github: boolean }) {
         {open !== null && <WorkPanel key={open.key} row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={() => select(null)} />}
       </div></>}
       {dialog}
-      {note !== null && !covered && <Toast key={note.text} text={note.text} onUndo={() => { note.undo(); setNote(null); }} onDismiss={() => setNote(null)} durationMs={6000} />}
+      {note !== null && !covered && <Toast key={note.id} text={note.text} onUndo={() => { note.undo(); setNote(null); }} onDismiss={() => { note.keep(); setNote(null); }} />}
     </div>
   );
 }

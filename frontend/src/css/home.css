@@ -504,44 +504,6 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ── Toast ───────────────────────────────────────────────────────
-   Shared by Home's attention list and the Workspaces grid. */
-.sh-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 26px;
-  transform: translateX(-50%);
-  z-index: 110;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border-radius: var(--radius-lg);
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-3-5);
-  box-shadow: var(--shadow-xl);
-  animation: atn-pop 140ms ease-out;
-}
-
-.sh-toast__text {
-  font-size: var(--font-size-sm);
-  white-space: nowrap;
-}
-
-.sh-toast__undo {
-  border: none;
-  background: color-mix(in oklab, currentColor 14%, transparent);
-  color: var(--primary-foreground);
-  font: var(--action-font);
-  border-radius: var(--radius-sm);
-  padding: var(--space-1) var(--space-2);
-  cursor: pointer;
-}
-
-.sh-toast__undo:hover {
-  background: color-mix(in oklab, currentColor 24%, transparent);
-}
-
 .hp-avatar-btn {
   background: none;
   border: none;

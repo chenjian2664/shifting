@@ -1404,8 +1404,6 @@ export function AgentTaskList({
       {toast !== null && (
         <Toast
           key={toast.id}
-          className={active ? 'is-raised' : ''}
-          durationMs={5000}
           text={toast.text}
           onUndo={toast.undo}
           onDismiss={() => setToast(null)}

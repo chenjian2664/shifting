@@ -3226,11 +3226,6 @@ button.agt-item-source:focus-visible { outline: 2px solid var(--ring); outline-o
   font-variant-numeric: tabular-nums;
 }
 
-/* Above the docked composer and the chip row over it. */
-.sh-toast.is-raised {
-  bottom: 170px;
-}
-
 /* What deletion takes and what stays, listed inside the confirmation. */
 .agt-del {
   display: grid;

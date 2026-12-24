@@ -65,7 +65,8 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
   finding: boolean;
   doneOpen: boolean;
   onDone: (open: boolean) => void;
-  onNote: (text: string, undo: () => void) => void;
+  /** Says what was done, with a way back. `keep` is to be called once that is gone. */
+  onNote: (text: string, undo: () => void, keep: () => void) => void;
   /** Nothing can be written, such as while Jira is signed out. */
   disabled: boolean;
 }) {
@@ -131,7 +132,7 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
         <div className="jira-news__kinds" role="group" aria-label="Kinds of change">{counts.map(each => { const Icon = KIND_ICONS[each.id];
           return <button key={each.id} type="button" className="jira-news__kind" aria-pressed={only === each.id} aria-label={`${each.name}, ${each.count}`} title={only === each.id ? 'Show every change' : `Only ${each.name.toLowerCase()}`} onClick={() => setKind(now => now === each.id ? null : each.id)}><Icon size={14} aria-hidden="true" /><span>{each.name}</span><small>{each.count}</small></button>; })}</div>
         {since === 'look' && changed.some(each => each.news.length > 0 || each.asks?.kind === 'merged') && <Button variant="ghost" size="icon-sm" type="button" className="jira-news__seen" aria-label="Mark all as seen" title="Mark all as seen"
-          onClick={() => { const ids = changed.map(each => each.issue.id); setKind(null); onNote(`${ids.length} marked as seen`, tickets.markSeen(ids)); }}><CheckCheck aria-hidden="true" /></Button>}
+          onClick={() => { const ids = changed.map(each => each.issue.id), { undo, keep } = tickets.markSeen(ids); setKind(null); onNote(`${ids.length} marked as seen`, undo, keep); }}><CheckCheck aria-hidden="true" /></Button>}
       </div>
       {listed.map(each => draw(each, newsLines(only === null ? each.news : each.news.filter(change => newsKind(change) === only))))}
       {changed.length === 0 && <p className="jira-news__calm">Nothing changed {SINCE[since]}. New comments, priorities, dates and moves show here first.</p>}

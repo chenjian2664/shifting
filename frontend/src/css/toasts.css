@@ -1,0 +1,60 @@
+/* One place for the toasts of the whole window, over the page and over a web page's bar: a second one stands above the first. */
+.sh-toasts {
+  position: fixed;
+  z-index: 1200;
+  right: var(--page-beside-width, 0px);
+  bottom: 26px;
+  left: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: var(--space-2);
+  /* macOS draws the app's alerts over the window's lower right corner, 340 px wide. A narrow window's toasts, 480 px at most, stand further left. */
+  padding-right: clamp(0px, 1208px - 100vw - var(--page-beside-width, 0px), 340px);
+  pointer-events: none;
+}
+
+/* Where a web page or the editor lies over the foot of the window, in the row that is always the app's. */
+.sh-toasts.is-high {
+  top: 6px;
+  bottom: auto;
+  flex-direction: column;
+}
+
+.sh-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: min(480px, calc(100% - 48px));
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3-5);
+  border-radius: var(--radius-lg);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow: var(--shadow-xl);
+  font-size: var(--font-size-sm);
+  line-height: 20px;
+  pointer-events: auto;
+}
+
+.sh-toast:has(> .sh-toast__undo) { padding: var(--space-1-5) var(--space-1-5) var(--space-1-5) var(--space-3); }
+.sh-toast__text { min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+
+/* The time left for the button. */
+.sh-toast__ring { flex: none; width: 14px; height: 14px; transform: rotate(-90deg); }
+.sh-toast__ring circle { fill: none; stroke: currentColor; stroke-width: 2; opacity: 0.2; }
+.sh-toast__ring circle:last-child { stroke-dasharray: 1; opacity: 0.9; }
+
+.sh-toast__undo {
+  flex: none;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--control-radius);
+  background: color-mix(in oklab, currentColor 14%, transparent);
+  color: inherit;
+  font: var(--action-font);
+  cursor: pointer;
+}
+
+.sh-toast__undo:hover { background: color-mix(in oklab, currentColor 24%, transparent); }

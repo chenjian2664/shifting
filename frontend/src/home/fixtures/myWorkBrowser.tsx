@@ -562,7 +562,36 @@ async function saysWhatChanged(): Promise<void> {
     assert(toast()?.textContent === '3 marked as seenUndo', `And can be taken back: ${toast()?.textContent}`);
     toast()?.querySelector('button')?.click();
     await until(() => grouped(host).startsWith('What changed: ENG-4,ENG-2,ENG-1;'), 'Undo brings it back');
-    assert(calls.filter(call => call.operation === 'seen').length === 1, 'Jira’s reader never heard of it');
+    const seen = () => calls.filter(call => call.operation === 'seen').length;
+    assert(seen() === 1, 'Jira’s reader never heard of it');
+
+    // The toast's own time, which the test lets run out.
+    const timers = controlTimers(6_000);
+    const markAll = async (says: string) => {
+      button('Mark all as seen', host).click();
+      await until(() => grouped(host).startsWith('What changed: ;') && toast()?.textContent === `${says}Undo`, `It says how many: ${toast()?.textContent}`);
+      return toast();
+    };
+    try {
+      (await markAll('3 marked as seen'))?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+      await settle();
+      timers.tick();
+      toast()?.querySelector('button')?.click();
+      await until(() => grouped(host).startsWith('What changed: ENG-4,ENG-2,ENG-1;') && seen() === 1, 'Undo works for as long as the hand keeps it there');
+      await markAll('3 marked as seen');
+      timers.tick();
+      await until(() => toast() === null && seen() === 2, 'Once it is gone, Jira’s reader hears of it');
+      const one = async (text: string) => {
+        held.news[4] = [change('COMMENT', 0, { id: text, at: new Date().toISOString(), actor: SAM, text }), ...held.news[4]];
+        minute();
+        await until(() => host.querySelector('.jira-news__waiting') !== null, 'One more change comes in');
+        element<HTMLButtonElement>('.jira-news__waiting button', host).click();
+        await until(() => grouped(host).startsWith('What changed: ENG-4;'), `and joins the list: ${grouped(host)}`);
+        return markAll('1 marked as seen');
+      };
+      assert(await one('Anything left?') !== await one('Merged, thanks.') && seen() === 3, 'The same words again are a new line, with all of its time, and the first can’t be taken back any more');
+    }
+    finally { timers.restore(); }
   }
   finally { view.dispose(); window.setInterval = every; hide(); }
 }

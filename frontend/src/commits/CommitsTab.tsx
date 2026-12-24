@@ -932,7 +932,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           }}
         />
       )}
-      {started !== null && <Toast key={started.executionId} text="Cherry-pick started" actionLabel="Open task" durationMs={8_000}
+      {started !== null && <Toast key={started.executionId} text="Cherry-pick started" actionLabel="Open task"
         onUndo={() => { window.location.hash = workspaceCherryPickRoute(workspace.id, started.executionId); }} onDismiss={() => setStarted(null)} />}
     </div>
   );

@@ -20,7 +20,6 @@ import { useJiraStore } from './ticketStore';
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const REFRESH_MS = 60_000;
-const SEEN_MS = 6_000;
 const NEWS_FOR = 500;
 
 export type JiraWho = 'mine' | 'team' | 'everyone';
@@ -256,22 +255,18 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
       .filter(issue => listed.who !== 'team' || issue.assignee !== null && !listed.team.out.includes(issue.assignee.accountId));
   }, [done, list, listed.team.out, listed.who]);
 
-  // Marking everything as seen reaches Jira's reader only once Undo is gone.
-  const marking = useRef<{ timer: number; run: () => void } | null>(null);
-  useEffect(() => () => { if (marking.current !== null) { window.clearTimeout(marking.current.timer); marking.current.run(); } }, []);
-  const markSeen = useCallback((ids: string[]): (() => void) => {
-    if (marking.current !== null) { window.clearTimeout(marking.current.timer); marking.current.run(); }
+  // Marking everything as seen reaches Jira's reader only once Undo is gone: `keep` says that it is, as leaving or marking more does.
+  const marking = useRef<(() => void) | null>(null);
+  useEffect(() => () => marking.current?.(), []);
+  const markSeen = useCallback((ids: string[]): { undo: () => void; keep: () => void } => {
+    marking.current?.();
     const before = live.current.looks;
     const at = new Date().toISOString();
     setLooks(now => ({ ...now, ...Object.fromEntries(ids.map(id => [id, at])) }));
-    const run = () => { marking.current = null; void bridge.markJiraSeen(place, ids).catch(() => { /* They show as changed again next time. */ }); };
-    marking.current = { timer: window.setTimeout(run, SEEN_MS), run };
-    return () => {
-      if (marking.current === null) return;
-      window.clearTimeout(marking.current.timer);
-      marking.current = null;
-      setLooks(before);
-    };
+    const mine = (then: () => void) => () => { if (marking.current === keep) { marking.current = null; then(); } };
+    const keep = mine(() => void bridge.markJiraSeen(place, ids).catch(() => { /* They show as changed again next time. */ }));
+    marking.current = keep;
+    return { keep, undo: mine(() => setLooks(before)) };
   }, [bridge, place]);
   /** Its dot goes, and it stays among the changed ones until the viewer leaves. */
   const look = useCallback((issueId: string) => setOpened(now => now.has(issueId) ? now : new Set([...now, issueId])), []);
