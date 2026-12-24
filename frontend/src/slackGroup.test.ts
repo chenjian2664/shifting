@@ -229,11 +229,15 @@ it('reads a card\'s thread in the page, with Slack\'s structure, its people name
   answers['conversations.replies'] = () => ({ ok: true, messages: [
     { ts: '1797079000.000001', user: 'U3', text: '<@U5> is the build green?', blocks: [{ type: 'rich_text', elements: [{ type: 'user', user_id: 'U5' }] }] },
     { ts: '1797079001.000001', subtype: 'channel_join', user: 'U4', text: 'joined' },
-    { ts: '1797079002.000001', bot_id: 'B1', bot_profile: { name: 'CI' }, text: 'Build passed' }] });
+    { ts: '1797079002.000001', bot_id: 'B1', bot_profile: { name: 'CI' }, text: 'Build passed' },
+    { ts: '1797079003.000001', subtype: 'file_share', user: 'U3', text: 'See the log', files: [{ name: 'build.log' }], attachments: [{ title: 'Builds' }] }] });
   expect(await group.thread('T1', 'C1', '1797079000.000001')).toEqual({ channelId: 'C1', posts: [
     { ts: '1797079000.000001', authorId: 'U3', authorName: 'Person U3', text: '<@U5> is the build green?',
       blocks: '{"blocks":[{"type":"rich_text","elements":[{"type":"user","user_id":"U5"}]}],"names":{"U5":"Person U5"}}' },
-    { ts: '1797079002.000001', authorId: 'B1', authorName: 'CI', text: 'Build passed', blocks: null }] });
+    { ts: '1797079002.000001', authorId: 'B1', authorName: 'CI', text: 'Build passed', blocks: null },
+    { ts: '1797079003.000001', authorId: 'U3', authorName: 'Person U3', text: 'See the log', blocks: '{"files":[{"name":"build.log"}],"attachments":[{"title":"Builds"}]}' }] });
+  // Slack lists the oldest first, so only its largest page holds a long thread's newest messages.
+  expect(calls.find(call => call.method === 'conversations.replies')?.params).toEqual({ channel: 'C1', ts: '1797079000.000001', limit: 1000 });
   expect(await group.pictures()).toEqual([{ serverId: 'T1', pictures: { U3: 'https://avatars.slack-edge.com/U3.png', U5: 'https://avatars.slack-edge.com/U5.png' } }]);
 });
 

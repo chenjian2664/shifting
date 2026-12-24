@@ -285,7 +285,8 @@ export class SlackGroupReader {
   async thread(team: string, channel: string, ts: string): Promise<GroupThread> {
     const page = await this.pageFor(team);
     if (!page) throw new Error('Open a Slack page first.');
-    const answer = await this.call(page, team, 'conversations.replies', { channel, ts, limit: 200 });
+    // Slack's most at once: it lists the oldest first, so a smaller page of a long thread leaves out its newest messages.
+    const answer = await this.call(page, team, 'conversations.replies', { channel, ts, limit: 1000 });
     if (!answer) throw new Error('Slack didn\'t return the thread. Try again.');
     const posts = [];
     for (const message of Array.isArray(answer.messages) ? answer.messages as Record<string, unknown>[] : []) {
