@@ -16,50 +16,45 @@ import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
 import ProviderSignInDialog from '../agents/ProviderSignInDialog';
-import type { ModelSettingsDto } from '../types';
-import ProviderRow from '../settings/ProviderRow';
+import type { ModelApiKeyDto, ModelSettingsDto } from '../types';
+import { RemoveKeyDialog } from '../settings/ModelsPage';
+import ProviderRow, { Unchecked } from '../settings/ProviderRow';
 import { isDeepSeekKeyLane, runsOnCodex } from '../settings/model';
 import { SettingsCard } from '../settings/primitives';
+import { useAsyncAction } from '../useAsyncAction';
 import { setupCommand } from './setup';
 
-export default function AgentSetup({ models, checking, busy, onCheck, onChange, onError, onBusy }: {
+export default function AgentSetup({ models, checking, unchecked, busy, onCheck, onChange, onBusy }: {
   models: ModelSettingsDto;
   checking: boolean;
+  /** Why the agents could not be checked. */
+  unchecked: string | null;
   busy: boolean;
   onCheck: () => Promise<void>;
   onChange: (value: ModelSettingsDto) => void;
-  onError: (failure: unknown) => void;
   onBusy: (busy: boolean) => void;
 }) {
   const [signingIn, setSigningIn] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState<ModelApiKeyDto | null>(null);
   const [alias, setAlias] = useState('');
   const [secret, setSecret] = useState('');
+  const { busy: saving, error, run } = useAsyncAction();
   useEffect(() => { onBusy(saving || signingIn !== null); return () => onBusy(false); }, [saving, signingIn, onBusy]);
   const providers = models.providers.filter(provider => provider.workspaceId == null);
-  const addKey = async () => {
-    if (saving || !alias.trim() || !secret.trim()) return;
-    setSaving(true);
-    try {
-      onChange(await window.bridge.addModelApiKey('DeepSeek', alias.trim(), secret.trim()));
-      setSecret('');
-      setAlias('');
-      setAdding(false);
-    }
-    catch (failure) { onError(failure); }
-    finally { setSaving(false); }
-  };
+  const addKey = () => run(async () => {
+    onChange(await window.bridge.addModelApiKey('DeepSeek', alias.trim(), secret.trim()));
+    setSecret('');
+    setAlias('');
+    setAdding(false);
+  });
   return <>
     <SettingsCard>
+      <Unchecked why={unchecked} onCheck={onCheck} />
       {providers.map(provider => <div key={provider.id} className="setup-provider">
         <ProviderRow provider={provider} checking={checking || saving} onCheck={onCheck} onSignIn={isDeepSeekKeyLane(provider.id) ? undefined : setSigningIn}>
-          {isDeepSeekKeyLane(provider.id) && <Button variant="ghost" type="button" className="setw-btn is-quiet" disabled={saving || checking} onClick={() => {
-            const key = models.apiKeys.find(key => provider.label === `${key.provider} · ${key.alias}`);
-            if (key === undefined) return;
-            setSaving(true);
-            window.bridge.removeModelApiKey(key.alias).then(onChange).catch(onError).finally(() => setSaving(false));
-          }}>Remove key</Button>}
+          {isDeepSeekKeyLane(provider.id) && <Button variant="ghost" type="button" className="setw-btn is-quiet" disabled={saving || checking}
+            onClick={() => setRemoving(models.apiKeys.find(key => provider.label === `${key.provider} · ${key.alias}`) ?? null)}>Remove key</Button>}
         </ProviderRow>
         {/* Codex that isn't here yet is the row's Download, not a failure to explain. */}
         {provider.diagnostic && !['READY', 'DEGRADED', 'UNSUPPORTED'].includes(provider.readiness)
@@ -69,12 +64,10 @@ export default function AgentSetup({ models, checking, busy, onCheck, onChange, 
           <code>{setupCommand(provider)}</code><CopyLinkButton value={setupCommand(provider) ?? ''} label="command" />
         </div>}
       </div>)}
-      {providers.length === 0 && (checking ? <Loading>Checking installed agents…</Loading> : <div className="setup-provider-detail" role="status">No installed agents found.</div>)}
+      {providers.length === 0 && (checking ? <Loading>Checking installed agents…</Loading> : unchecked === null && <div className="setup-provider-detail" role="status">No installed agents found.</div>)}
     </SettingsCard>
     <div className="setup-check">
-      <Button variant="outline" type="button" className="setw-btn" disabled={busy || checking || saving} onClick={onCheck}>
-        <RefreshCw size={14} aria-hidden />{checking ? 'Checking agents…' : 'Check agents again'}
-      </Button>
+      <Button variant="outline" type="button" className="setw-btn" pending={checking} disabled={busy || saving} onClick={() => { void onCheck(); }}><RefreshCw size={14} aria-hidden />Check agents again</Button>
       <p className="setup-hint">Detect new or updated CLIs.</p>
     </div>
     {models.keyProviders.some(provider => provider.name === 'DeepSeek') && <section className="setup-key">
@@ -86,10 +79,12 @@ export default function AgentSetup({ models, checking, busy, onCheck, onChange, 
         <p className="setup-hint">DeepSeek downloads and uses Codex without a Codex account. Your key is encrypted on this Mac.</p>
         <label>Account label<input value={alias} onChange={event => setAlias(event.target.value)} autoComplete="off" placeholder="Personal" disabled={saving} /></label>
         <label>DeepSeek API key<input type="password" value={secret} onChange={event => setSecret(event.target.value)} autoComplete="off" spellCheck={false} disabled={saving} /></label>
-        <Button variant="outline" type="submit" className="setw-btn" disabled={saving || !alias.trim() || !secret.trim()}>{saving ? 'Validating key…' : 'Validate and save key'}</Button>
+        {error !== null && <p className="setup-wrong" role="alert">{error}</p>}
+        <Button variant="outline" type="submit" className="setw-btn" pending={saving} disabled={!alias.trim() || !secret.trim()}>Validate and save key</Button>
       </form>}
     </section>}
     {signingIn !== null && <ProviderSignInDialog laneId={signingIn} providerName={providers.find(provider => provider.id === signingIn)?.label ?? signingIn}
       bridge={window.bridge} onClose={() => { setSigningIn(null); void onCheck(); }} />}
+    {removing !== null && <RemoveKeyDialog apiKey={removing} onRemove={async key => onChange(await window.bridge.removeModelApiKey(key))} onClose={() => setRemoving(null)} />}
   </>;
 }

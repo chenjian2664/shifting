@@ -25,14 +25,15 @@ export default function HostingOnboarding({ onSaved, embedded = false }: { onSav
   const [connected, setConnected] = useState<Provider[]>([]);
   // Both providers can be connected here: each connected one is checked, and the step moves on to one still missing.
   const refresh = useCallback(async () => {
-    const [github, accounts] = await Promise.all([window.bridge.hasPat(), window.bridge.listHostingAccounts()]);
+    // Why the accounts could not be read stands under GitLab, where they are listed.
+    const [github, accounts] = await Promise.all([window.bridge.hasPat(), window.bridge.listHostingAccounts().catch((): HostingConnectionDto[] => [])]);
     const gitlab = accounts.some(account => account.connected && account.instance.provider === 'GITLAB');
     const now = PROVIDERS.map(({ value }) => value).filter(value => value === 'GITHUB' ? github : gitlab);
     setConnected(now);
     setProvider(current => now.includes(current) ? PROVIDERS.find(({ value }) => !now.includes(value))?.value ?? current : current);
   }, []);
   useEffect(() => { void refresh().catch(() => {}); }, [refresh]);
-  const saved = () => { void refresh().catch(() => {}); onSaved(); };
+  const saved = () => { onSaved(); return refresh().catch(() => {}); };
   const [gitLabAccount, setGitLabAccount] = useState<number>();
   const chooseGitLab = useCallback((account: HostingConnectionDto) => {
     setGitLabAccount(account.account.id);

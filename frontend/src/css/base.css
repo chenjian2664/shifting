@@ -500,33 +500,6 @@ samp {
   color: var(--destructive);
   font-size: var(--ui-font-size);
 }
-.onboarding__cta {
-  margin-top: var(--space-2);
-  appearance: none;
-  border: none;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  padding: var(--space-3) var(--space-4);
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.onboarding__cta:hover:not(:disabled) {
-  background: color-mix(in oklab, var(--primary) 90%, transparent);
-}
-.onboarding__cta:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.onboarding__cta--secondary {
-  background: var(--popover);
-  color: var(--foreground);
-  border: 1px solid var(--border);
-}
-.onboarding__cta--secondary:hover:not(:disabled) {
-  background-image: linear-gradient(var(--hover) 0 0);
-}
 .onboarding__oauth {
   display: flex;
   flex-direction: column;

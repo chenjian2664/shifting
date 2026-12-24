@@ -240,6 +240,19 @@ export async function run() {
         assert(view.host.querySelector('[aria-label="GitLab personal access token"]') === null, 'Connected setup still shows the sign-in form');
       } finally { view.dispose(); }
     }],
+    ['Know GitHub without the accounts, and say why those could not be read', async () => {
+      const view = createFixtureRoot();
+      let fails = true;
+      window.bridge = { hasPat: async () => true, getGitLabCliStatus: readyCli,
+        listHostingAccounts: async () => { if (fails) throw new Error('The database is busy'); return []; } } as Partial<Bridge> as Bridge;
+      try {
+        flushSync(() => view.root.render(<HostingOnboarding onSaved={() => {}} />));
+        await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Couldn’t load GitLab accountsThe database is busyTry again', 'The accounts must say why they could not be read');
+        assert(button('GitLab', view.host).ariaPressed === 'true' && button('GitHub', view.host).querySelector('[aria-label="connected"]') !== null, 'GitHub is connected all the same');
+        fails = false; button('Try again', view.host).click();
+        await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'Read, there is none, so one can be added');
+      } finally { view.dispose(); }
+    }],
     ['Connect GitLab.com with its API URL and clear the token', async () => {
       const view = createFixtureRoot();
       const requests: (HostingServerDto & { token: string })[] = [];

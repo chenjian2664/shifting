@@ -25,7 +25,7 @@ import { fromCloud } from '../cloudServer';
 import { errorMessage } from '../errorMessage';
 import GettingReady, { EngineBar, engineStatus, useEngine } from '../GettingReady';
 import { remoteHost } from '../settings/RemoteServerPage';
-import SetupShell from './SetupShell';
+import SetupShell, { QUIET } from './SetupShell';
 
 type Answers = {
   /** Without the service, for now; its button waits for what this gives. */
@@ -111,7 +111,7 @@ function Question({ trouble, onWithout, onChats }: { trouble: string | null } & 
   const getting = engine.progress !== null && engine.progress.state !== 'ready';
   return <SetupShell low={getting ? <><span>Getting Shifting ready</span><EngineBar engine={engine} status={engineStatus(engine.progress, null, 0)} /></>
     : <><span>You can change this any time in Settings › {SERVICE_NAME}.</span>{engine.missing && <span>Either way Shifting gets its engine next, about 140 MB.</span>}</>}
-    footer={chats ? <button type="button" className="setup-text-button" onClick={onWithout}>Not now</button> : undefined}>
+    footer={chats ? <WaitButton variant="link" className={QUIET} onClick={onWithout}>Not now</WaitButton> : undefined}>
     {chats ? <TurnOn server={server} heading={heading} first /> : <>
       <header><h1 ref={heading} tabIndex={-1}>{asks || status === undefined ? `Turn on ${SERVICE_NAME}?` : `Turning on ${SERVICE_NAME}`}</h1>
         <p>Shifting runs on this Mac either way, with your code and your agents here.</p></header>

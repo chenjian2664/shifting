@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { WaitButton } from '@shifting/ui/slate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, ArrowLeft, ArrowRight, Check, MessageCircle, MessageCircleReply, Monitor, Moon, SquarePlay, Sun } from 'lucide-react';
 import HostingOnboarding from '../hosting/HostingOnboarding';
@@ -22,7 +22,9 @@ import { AgentModelControls, type ModelChoice } from '../settings/ModelsPage';
 import { modelEffort } from '../settings/model';
 import StarterRows from '../rules/StarterRows';
 import { ruleJob } from '../rules/ruleWords';
-import { SettingsCard, SettingsRow, Toggle } from '../settings/primitives';
+import { SaveState, SettingsCard, SettingsRow, Toggle, useSetting } from '../settings/primitives';
+import { useInOrder } from '../settings/saves';
+import { Unread } from '../settings/Unread';
 import { PageOpeningCard } from '../settings/PersonalPages';
 import { AutomationLevelRow } from '../settings/WorkflowPage';
 import type { AgentRuleDto, AppPreferencesDto, AppThemeDto, AssistantPermissionsDto, DevelopmentAutomationDto, ModelSettingsDto, SetupPreferencesDto, SetupStep } from '../types';
@@ -31,9 +33,11 @@ import FeaturePreview from './FeaturePreview';
 import { SETUP_CHANGED, SETUP_STEPS } from './setup';
 import { errorMessage } from '../errorMessage';
 import { keptOn } from '../clientWindow';
-import SetupShell from './SetupShell';
+import SetupShell, { QUIET } from './SetupShell';
 
 const STEPS = SETUP_STEPS.map(item => item.label);
+
+const THEMES = [{ value: 'SYSTEM', label: 'System', Icon: Monitor }, { value: 'LIGHT', label: 'Light', Icon: Sun }, { value: 'DARK', label: 'Dark', Icon: Moon }] as const;
 
 const works = (rule: AgentRuleDto): boolean => !rule.removed && rule.mode !== 'OBSERVE';
 
@@ -60,17 +64,19 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [unread, setUnread] = useState<string | null>(null);
+  /** Why the agents could not be checked. */
+  const [unchecked, setUnchecked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const working = useRef(false);
+  const inOrder = useInOrder();
   const modelRequest = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
-  const report = useCallback((failure: unknown) => setError(errorMessage(failure)), []);
   const receiveModels = useCallback((value: ModelSettingsDto) => {
     setModels(value);
     window.dispatchEvent(new Event('shifting:models-changed'));
   }, []);
   const load = useCallback(async () => {
-    setError(null);
     try {
       const [prefs, catalog, savedAutomation, actions, rules] = await Promise.all([
         window.bridge.getAppPreferences(), window.bridge.getModelSettings(), window.bridge.getDevelopmentAutomation(), window.bridge.getAssistantPermissions(),
@@ -80,29 +86,32 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
       const offered = rules.filter(rule => rule.starter);
       setStarters(offered);
       if (revisit) setRulesOff(offered.filter(rule => !works(rule)).map(({ id }) => id));
+      setUnread(null);
     }
-    catch (failure) { report(failure); }
-  }, [report, revisit]);
+    catch (failure) { setUnread(errorMessage(failure)); }
+  }, [revisit]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { heading.current?.focus(); }, [step]);
 
   const check = useCallback(async (force = true) => {
     const ticket = ++modelRequest.current;
-    setChecking(true); setError(null);
+    setChecking(true);
     try {
       const catalog = await window.bridge.refreshModelSettings(force);
-      if (ticket === modelRequest.current) receiveModels(catalog);
+      if (ticket !== modelRequest.current) return;
+      receiveModels(catalog);
+      setUnchecked(null);
     }
-    catch (failure) { if (ticket === modelRequest.current) report(failure); }
+    catch (failure) { if (ticket === modelRequest.current) setUnchecked(errorMessage(failure)); }
     finally { if (ticket === modelRequest.current) setChecking(false); }
-  }, [receiveModels, report]);
+  }, [receiveModels]);
   useEffect(() => { if (step === 'AGENT') void check(false); }, [step, check]);
 
   const act = async (action: () => Promise<void>) => {
     if (working.current) return;
     working.current = true; setBusy(true); setError(null);
     try { await action(); }
-    catch (failure) { report(failure); }
+    catch (failure) { setError(errorMessage(failure)); }
     finally { working.current = false; setBusy(false); }
   };
   const saveStep = async (next: SetupStep, enabled = assistantEnabled) => {
@@ -129,12 +138,13 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   const ciSupported = automation?.ciLaneId != null ? ciProviders.some(provider => provider.id === automation.ciLaneId)
     : canUseAgent(models, 'DEVELOPMENT', 'CI_AUTOFIX');
   const loaded = preferences !== null && models !== null && automation !== null && permissions !== null && starters !== null;
-  const nextDisabled = !loaded || busy || checking || connecting || step === 'GITHUB' && !connected || step === 'AGENT' && !ready.any
+  const waiting = busy || checking || connecting;
+  const blocked = !loaded || step === 'GITHUB' && !connected || step === 'AGENT' && !ready.any
     || step === 'DEFAULTS' && !selectionUsable || ['AUTOMATION', 'FEATURES'].includes(step) && !ready.development
     || step === 'AUTOMATION' && automation !== null && includesLevel(automation.level, 'CI_FIX') && !ciSupported;
 
   const next = () => act(async () => {
-    if (nextDisabled || models === null || automation === null || permissions === null || starters === null) return;
+    if (blocked || waiting || models === null || automation === null || permissions === null || starters === null) return;
     if (step === 'DEFAULTS' && selection !== null) {
       receiveModels(await window.bridge.setAgentModel('DEVELOPMENT', selection.configId, selection.model, selection.effort));
     }
@@ -154,37 +164,31 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   });
 
   return <SetupShell steps={STEPS} done={index} low={`Saved on ${keptOn()}.`} footer={<>
-    {index > 0 && <Button variant="outline" type="button" className="setw-btn" disabled={busy || checking || connecting} onClick={() => { void act(() => saveStep(SETUP_STEPS[index - 1].id)); }}><ArrowLeft size={16} />Back</Button>}
+    {index > 0 && <WaitButton variant="outline" className="setw-btn" busy={waiting} onClick={() => act(() => saveStep(SETUP_STEPS[index - 1].id))}><ArrowLeft size={16} />Back</WaitButton>}
     {onChats && <button type="button" className="setup-text-button" disabled={busy || connecting} onClick={onChats}>Back to your chats</button>}
-    <span />
+    {/* Beside the buttons, since the page may be scrolled. */}
+    <span>{error !== null && <span className="setup-wrong" role="alert">{error}</span>}</span>
     {revisit && <button type="button" className="setup-text-button" disabled={busy || connecting} onClick={onFinish}>Close setup</button>}
-    {connected && index >= 2 && <button type="button" className="setup-text-button" disabled={busy || checking || connecting} onClick={() => { void act(() => saveStep('COMPLETE', initial.assistantEnabled)); }}>
+    {connected && index >= 2 && <WaitButton variant="link" className={QUIET} busy={waiting} onClick={() => act(() => saveStep('COMPLETE', initial.assistantEnabled))}>
       {ready.any ? 'Skip remaining setup' : 'Continue without an agent'}
-    </button>}
-    <Button type="button" disabled={nextDisabled} onClick={() => { void next(); }}>{busy ? 'Saving…' : step === 'FEATURES' ? 'Open Shifting' : 'Continue'}<ArrowRight size={16} /></Button>
+    </WaitButton>}
+    <WaitButton disabled={blocked} busy={waiting} onClick={next}>{step === 'FEATURES' ? 'Open Shifting' : 'Continue'}<ArrowRight size={16} /></WaitButton>
   </>}>
     <header><h1 ref={heading} tabIndex={-1}>{current.title}</h1>{current.description && <p>{current.description}</p>}</header>
-    {error !== null && <div className="setup-error" role="alert">{error}{!loaded && <button className="sh-button" type="button" onClick={() => { void load(); }}>Try again</button>}</div>}
-    {!loaded && error === null && <Loading className="mx-auto max-w-[850px] px-0 py-6">Loading your preferences…</Loading>}
+    {!loaded && <Unread what="your preferences" error={unread} read={load} />}
     {loaded && <div className="setup-body">
       {step === 'APPEARANCE' && <>
-        <div className="setup-themes" role="group" aria-label="Appearance">
-          {([{ value: 'SYSTEM', label: 'System', Icon: Monitor }, { value: 'LIGHT', label: 'Light', Icon: Sun }, { value: 'DARK', label: 'Dark', Icon: Moon }] as const)
-            .map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={preferences.theme === value} disabled={busy}
-              className={`setup-theme setup-theme--${value.toLowerCase()}`} onClick={() => { void act(async () => {
-                setPreferences(await window.bridge.saveAppPreferences({ ...preferences, theme: value as AppThemeDto }));
-              }); }}>
-              <span className="setup-theme-window"><i /><span><b /><b /><b /></span></span><span><Icon size={16} />{label}{preferences.theme === value && <Check size={16} />}</span>
-            </button>)}
-        </div>
-        <p className="setup-hint">System follows your Mac’s appearance.</p>
+        <SaveState>{({ mark, failure }) => <>
+          <Themes theme={preferences.theme} onChange={theme => inOrder(async () => setPreferences(await window.bridge.saveAppPreferences({ ...preferences, theme })))} />
+          {failure}<p className="setup-hint">System follows your Mac’s appearance. {mark}</p>
+        </>}</SaveState>
         <PageOpeningCard noteClass="setup-hint" />
         <FeaturePreview feature="development" />
       </>}
       {step === 'GITHUB' && <HostingOnboarding embedded onSaved={onConnected} />}
-      {step === 'AGENT' && <AgentSetup models={models} checking={checking} busy={busy} onBusy={setConnecting} onCheck={() => check()} onChange={value => {
+      {step === 'AGENT' && <AgentSetup models={models} checking={checking} unchecked={unchecked} busy={busy} onBusy={setConnecting} onCheck={check} onChange={value => {
         modelRequest.current += 1; setChecking(false); receiveModels(value);
-      }} onError={report} />}
+      }} />}
       {step === 'DEFAULTS' && <>
         {selection !== null && <SettingsCard><SettingsRow title="Development agent" subtitle="For new tasks, Today, and Assistant">
           <AgentModelControls agent={{ type: 'DEVELOPMENT', explicit: true, configId: selection.configId, model: selection.model, effort: selection.effort,
@@ -232,4 +236,13 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
       {['AUTOMATION', 'FEATURES'].includes(step) && !ready.development && <p className="setup-error">Your default agent needs attention. Go back to connect an available agent, or continue without one.</p>}
     </div>}
   </SetupShell>;
+}
+
+function Themes({ theme, onChange }: { theme: AppThemeDto; onChange: (theme: AppThemeDto) => Promise<void> }) {
+  const [shown, change] = useSetting(theme, onChange);
+  return <div className="setup-themes" role="group" aria-label="Appearance">
+    {THEMES.map(({ value, label, Icon }) => <button key={value} type="button" aria-pressed={shown === value} className={`setup-theme setup-theme--${value.toLowerCase()}`} onClick={() => change(value)}>
+      <span className="setup-theme-window"><i /><span><b /><b /><b /></span></span><span><Icon size={16} />{label}{shown === value && <Check size={16} />}</span>
+    </button>)}
+  </div>;
 }

@@ -17,6 +17,9 @@ import { WindowControls } from '../AppSidebar';
 import '../css/settings-window.css';
 import './setup.css';
 
+/** The quiet words beside the footer's button, as `setup-text-button` draws those that wait for nothing. */
+export const QUIET = 'px-0 text-muted-foreground hover:text-foreground hover:no-underline';
+
 /** The window before Shifting is set up: the steps on the left with `low` under them, and on the right the one at hand, over its `footer`. */
 export default function SetupShell({ steps = [], done = 0, progress = 'Setup progress', low, footer, children }: {
   steps?: readonly string[]; /** How many of them are behind. */ done?: number; progress?: string; low?: ReactNode; footer?: ReactNode; children: ReactNode;
