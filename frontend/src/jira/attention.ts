@@ -36,6 +36,8 @@ export function jiraAttentionItem(issue: JiraIssue): AttentionItem {
 /** The Jira tickets that need you, and whether Jira is connected at all, so a Home without it names no Jira. */
 export function useJiraAttention(): {
   items: AttentionItem[];
+  /** Whether none is missing: they were read once, or there is no Jira to read them from. */
+  known: boolean;
   /** What could not be read and why, said only until it was read once. */
   error: string | null;
   read: () => Promise<void>;
@@ -68,5 +70,5 @@ export function useJiraAttention(): {
     const timer = window.setInterval(() => { if (!document.hidden) reload(); }, 60_000);
     return () => { request.current += 1; window.removeEventListener(JIRA_CHANGED, reload); window.removeEventListener('focus', reload); window.clearInterval(timer); };
   }, [read]);
-  return { items: items ?? NO_ITEMS, error: items === null ? error : null, read, connected };
+  return { items: items ?? NO_ITEMS, known: items !== null || error !== null && !connected, error: items === null ? error : null, read, connected };
 }

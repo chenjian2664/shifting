@@ -19,8 +19,8 @@ export type DevelopmentIssue = RepositoryIssueSnapshotDto['issues'][number];
 export const ISSUE_DEVELOPMENT_CHANGED = 'shifting:issue-development-changed';
 
 export function notifyIssueDevelopmentChanged(issueId?: number): void {
-  // Clear before navigation so Home cannot seed an already-started suggestion.
-  setCached('home:issues', []);
+  // Forgotten before navigation, so Home cannot seed an already-started suggestion. An empty list would say that nothing is there.
+  setCached('home:issues', undefined);
   window.dispatchEvent(new CustomEvent(ISSUE_DEVELOPMENT_CHANGED, { detail: { issueId } }));
 }
 

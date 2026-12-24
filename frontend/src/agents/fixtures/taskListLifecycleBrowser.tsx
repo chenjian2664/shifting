@@ -30,7 +30,7 @@ import { lastTaskStart } from '../taskStartPreferences';
 import { workItemsByTask } from '../taskList';
 
 const noop = () => {};
-const attention: WorkspaceAttention = { candidates: [], handled: {}, applyHandled: noop, error: null, login: null, jiraConnected: false };
+const attention: WorkspaceAttention = { candidates: [], handled: {}, applyHandled: noop, known: { pulls: true, issues: true }, error: null, read: async () => {}, login: null, jiraConnected: false };
 
 function makeBridge(workspaceId: string) {
   return { ...createPreviewBridge(workspaceId), getLinkedWorkspaceWork: async () => [], getRelatedWorkspaceRequest: async () => null,

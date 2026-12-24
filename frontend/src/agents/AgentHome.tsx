@@ -15,7 +15,7 @@
 import { useAgentAvailability } from './availability';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Eye, EyeOff, Pencil, SquareCheck, Sun } from 'lucide-react';
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import AttentionList from '../home/AttentionList';
 import TodayList, { ACTION_ICONS, openTarget, useWideWindow } from '../home/TodayList';
 import { showsToday, todayKeys } from '../home/today';
@@ -198,7 +198,8 @@ export default function AgentHome({
         if (item.jira) zoomReference({ kind: 'jira', ...jiraIssueLocation(item.jira), start: true });
         else onStartIssue(item.number);
       } : undefined}
-      attentionError={attention.error}
+      attentionKnown={attention.known}
+      attentionUnread={attention.error !== null && <Failure line className="p-0" title={attention.error} onRetry={attention.read} />}
       error={askError ?? creation.error ?? (work.failed.includes('reviews') ? 'Could not read reviews; trying again.' : null)}
       start={creation.start}
       onOpenTask={onOpenTask}
@@ -214,7 +215,7 @@ export function AgentHomeView({
   repository, workspaceId = '', tasks, workByTask, reviews = [], onOpenTask, onOpenReview, onShowAll,
   activity = {}, changes = {}, hiddenTasks, onHideTask, onRenameTask, now = Date.now(),
   attention = [], handled = {}, viewerLogin = null, onHandledChange = () => {}, onOpenAttention = () => {},
-  onStartIssue, attentionError, jiraConnected = false, start = null, error = null, today, backports = true, ...composer
+  onStartIssue, attentionKnown = { pulls: true, issues: true }, attentionUnread, jiraConnected = false, start = null, error = null, today, backports = true, ...composer
 }: TaskComposerProps & {
   repository: string;
   backports?: boolean;
@@ -239,7 +240,9 @@ export function AgentHomeView({
   onHandledChange?: (handled: Handled) => void;
   onOpenAttention?: (item: AttentionItem) => void;
   onStartIssue?: (item: AttentionItem) => void;
-  attentionError?: string | null;
+  attentionKnown?: WorkspaceAttention['known'];
+  /** What could not be read of Needs attention. */
+  attentionUnread?: React.ReactNode;
   /** Whether Jira is connected, so Needs attention offers a Jira tab. */
   jiraConnected?: boolean;
   onOpenTask: (taskId: string) => void;
@@ -275,8 +278,9 @@ export function AgentHomeView({
           <h1>Overview</h1>
         </div>
         {!wide && !todayFolded && todayCard}
-        {attentionError && <div className="ws-error" role="alert">{attentionError}</div>}
         <AttentionList
+          known={attentionKnown.pulls && attentionKnown.issues}
+          unread={attentionUnread || !(attentionKnown.pulls && attentionKnown.issues) && <Loading className="px-0">Loading what needs you…</Loading>}
           scope={attentionScope}
           todayKeys={onToday}
           candidates={attention}
@@ -289,6 +293,7 @@ export function AgentHomeView({
         />
         <AttentionList
           section="my-prs"
+          known={attentionKnown.pulls}
           scope={attentionScope}
           todayKeys={onToday}
           candidates={attention}

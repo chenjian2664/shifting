@@ -76,13 +76,17 @@ type Props = {
   jiraConnected?: boolean;
   /** The lower-case keys of today's open agenda items, which a row marks with a Today tag. */
   todayKeys?: ReadonlySet<string>;
+  /** Whether it was read once. Until then an empty list does not say that nothing is there. */
+  known?: boolean;
+  /** Under the head: that it is being read, or what of it could not be. */
+  unread?: React.ReactNode;
 };
 
 type Anchored = { item: AttentionItem; anchor: DOMRect };
 type ToastState = { id: number; text: string; key: string };
 
 export default function AttentionList({
-  candidates, handled, onHandledChange, onOpen, onStartIssue, viewerLogin = null, section = 'attention', scope, jiraConnected = false, todayKeys,
+  candidates, handled, onHandledChange, onOpen, onStartIssue, viewerLogin = null, section = 'attention', scope, jiraConnected = false, todayKeys, known = true, unread,
 }: Props) {
   const myPrs = section === 'my-prs';
   const title = myPrs ? 'My PRs' : 'Needs attention';
@@ -261,6 +265,7 @@ export default function AttentionList({
         </div>
       )}
 
+      {unread}
       {cards.length > 0 ? <>
         {fresh.length > 0 && <>
           <div className="atn-group">New since you looked</div>
@@ -272,7 +277,7 @@ export default function AttentionList({
         </>}
       </> : !myPrs && summary !== '' ? (
         <div className="atn-clear is-hidden"><EyeOff size={14} aria-hidden="true" />All acknowledged or snoozed for now.</div>
-      ) : (
+      ) : known && (
         <div className="atn-clear">{myPrs ? 'No pull requests to show right now.' : onlyTeam ? 'Nothing from your circles needs you right now.' : openOnly ? 'Nothing open needs you right now.' : 'Nothing needs you right now.'}</div>
       )}
 

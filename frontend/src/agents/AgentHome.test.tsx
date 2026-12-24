@@ -45,7 +45,10 @@ function home(workspaceId: string): string {
 
 describe('agent home on a return visit', () => {
   it('paints the attention cards Home last read for this repository, ranked as its own reads will rank them', () => {
-    expect(home('workspace-attention')).toContain('Nothing needs you right now.');
+    const unread = home('workspace-attention');
+    expect(unread).toContain('Loading what needs you…');
+    expect(unread).not.toContain('Nothing needs you right now.');
+    expect(unread).not.toContain('No pull requests to show right now.');
 
     setCached('workspace-attention:workspace-attention', { login: 'me', pullRequests: [
       pullRequest('octo/app', 7, 'Retry flaky upload'),
