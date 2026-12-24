@@ -1008,8 +1008,10 @@ function remoteHelper(operation: RemoteOperation, payload?: object): Promise<Hel
 function searchRepositories(query: string, limit: number): Promise<RepositorySearchResultDto[]> {
   return backendJson(`${backendBase()}/api/repository-search?${new URLSearchParams({ q: query, limit: String(limit) })}`);
 }
+/** Chat connects before the work it's about has started, which this waits for. */
+const workStarted = Promise.withResolvers<void>();
 const { feed: chatFeed, open: openChat } = startChat({ helper: remoteHelper, window: () => mainWindow, reveal: revealWindow,
-  workspaces: () => backendJson<WorkspaceDto[]>(`${backendBase()}/api/workspaces`), find: name => searchRepositories(name, 1) });
+  workspaces: () => workStarted.promise.then(() => backendJson<WorkspaceDto[]>(`${backendBase()}/api/workspaces`)), find: name => searchRepositories(name, 1) });
 companionHelper.onChatChange = () => void chatFeed.hint();
 
 const agentSubscriptions = new AgentSubscriptions((taskId, after, signal) => fetch(
@@ -3115,6 +3117,7 @@ function registerIpc(): void {
 function startBackendServices(): void {
   if (backendServicesStarted || quitting) return;
   backendServicesStarted = true;
+  workStarted.resolve();
   if (!isClient) void companion.start();
   ideViews.startQueries();
   appNotices.start();

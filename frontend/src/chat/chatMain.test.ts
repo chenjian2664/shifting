@@ -71,6 +71,20 @@ it('opens what a link or notification names now, or once a page still loading li
   finally { feed.close(); }
 });
 
+it('catches up on the chats even while the work they’re about can’t be read yet', async () => {
+  const sent: string[] = [];
+  const helper = async (operation: string, payload?: object) => {
+    if (operation === 'chatSend') sent.push((JSON.parse((payload as { frame: string }).frame) as { frame: { kind: string } }).frame.kind);
+    return operation === 'chatInbox' ? { chat: { state: 'connected', run: 'one' } } : {};
+  };
+  const { feed } = startChat({ helper, workspaces: () => { throw new Error('The backend has not reported its port yet.'); }, find: async () => [], window: () => null, reveal: async () => undefined });
+  try {
+    await feed.hint();
+    await vi.waitFor(() => expect(sent).toEqual(['catchUp']));
+  }
+  finally { feed.close(); }
+});
+
 it('says who came with your invite even where notifications hide what messages say', async () => {
   const [jane, sam] = [{ id: 1002, login: 'jane-example' }, { id: 1003, login: 'sam-example' }];
   const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';

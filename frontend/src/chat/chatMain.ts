@@ -108,7 +108,7 @@ export function startChat({ helper, workspaces, find, window, reveal }: {
     fetchFile: fileRequests(),
     listening,
     changed: update => send('chat:update', update),
-    repositories: () => workspaces().then(named),
+    repositories: async () => named(await workspaces()),
     notify: (message, conversation, showText, group) => {
       if (failed || window()?.isFocused() === true || !Notification.isSupported()) return;
       shown.get(conversation.id)?.close();
