@@ -38,6 +38,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -166,7 +167,9 @@ public class SlackTickets
         Optional<String> warning = Optional.empty();
         if (!values.isEmpty()) {
             try {
-                jira.update(to.connectionId(), to.cloudId(), created.issueId(), created.updatedAt(), values);
+                // Jira's answer to a creation has no time, and a change must name the ticket's own.
+                Instant updated = jira.refreshIssue(to.connectionId(), to.cloudId(), created.issueId()).updatedAt();
+                jira.update(to.connectionId(), to.cloudId(), created.issueId(), updated, values);
             }
             catch (RuntimeException failure) {
                 // The ticket exists; only its labels or assignee are missing, which the user can set in Jira.

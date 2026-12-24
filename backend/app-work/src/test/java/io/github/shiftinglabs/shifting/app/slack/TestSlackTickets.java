@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
+import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -52,6 +53,7 @@ import static org.mockito.Mockito.when;
 class TestSlackTickets
 {
     private static final Instant NOW = Instant.ofEpochSecond(1796720300);
+    private static final Instant SAVED_IN_JIRA = NOW.minusMillis(400);
     private static final String CARD = "slack:C0ESC:1796720000.000100";
     private static final SlackHandoff HANDOFF = new SlackHandoff(CARD, "task-1", Optional.empty(), ImmutableList.of("Is the 403 a bug?"), "Reproduce it",
             Optional.empty(), NOW, Optional.empty());
@@ -84,6 +86,10 @@ class TestSlackTickets
         when(jira.publishWorkItem(eq("conn-1"), eq("cloud-1"), eq("DEMO"), eq("10004"), anyString(), anyString()))
                 .thenReturn(new JiraIssueSource("conn-1", "cloud-1", "10042", "DEMO-31", "https://demo.atlassian.net/browse/DEMO-31",
                         "S3 list calls retry 403 until the query times out", "", NOW));
+        when(jira.refreshIssue("conn-1", "cloud-1", "10042")).thenReturn(new JiraIssue("conn-1", "cloud-1", "10042", "DEMO-31", "https://demo.atlassian.net/browse/DEMO-31",
+                "S3 list calls retry 403 until the query times out", "", "Bug", new JiraDtos.Status("1", "To Do", "new"), Optional.empty(), ImmutableList.of(),
+                Optional.empty(), Optional.empty(), false, false, SAVED_IN_JIRA, Optional.empty(), Optional.empty(), ImmutableList.of(), false, Optional.empty(),
+                Optional.empty()));
     }
 
     @Test
@@ -121,7 +127,7 @@ class TestSlackTickets
         verify(jira).publishWorkItem("conn-1", "cloud-1", "DEMO", "10004", "S3 list calls retry 403 until the query times out",
                 "What happens\nThe query hangs.\n\nFrom Slack: https://example.slack.com/archives/C0ESC/p1796720000000100"
                         + "\n\nInvestigated in Shifting: Confirm the Hive S3 403 retry setting");
-        verify(jira).update("conn-1", "cloud-1", "10042", NOW, ImmutableMap.of("labels", ImmutableList.of("hive", "s3"), "assignee", "acct-sam"));
+        verify(jira).update("conn-1", "cloud-1", "10042", SAVED_IN_JIRA, ImmutableMap.of("labels", ImmutableList.of("hive", "s3"), "assignee", "acct-sam"));
         SlackHandoff.Ticket ticket = new SlackHandoff.Ticket("conn-1", "cloud-1", "10042", "DEMO-31", "S3 list calls retry 403 until the query times out");
         verify(handoffs).save(HANDOFF.withTicket(ticket));
         verify(links).save(new WorkLink(WorkLink.jira("cloud-1", "10042"), WorkLink.Kind.CAME_FROM, WorkLink.task(HANDOFF.taskId()), "ws1", NOW,
