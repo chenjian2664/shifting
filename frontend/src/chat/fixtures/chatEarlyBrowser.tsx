@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { assert, button, changeInput, element, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { NO_CHAT, type ChatAction, type ChatEvent, type ChatMessage, type ChatUpdate } from '@shifting/remote/contracts';
 import ChatSettings from '../ChatSettings';
@@ -33,17 +33,22 @@ const group: ChatEvent = { kind: 'group', id: GROUP, name: 'mirror maintainers',
 const topic: ChatEvent = { ...talk, id: GENERAL, members: [{ github: DANA, read: 0 }], topic: { group: GROUP, name: 'General', last: 0 } };
 
 const did: ChatAction[] = [];
+const discarded: string[] = [];
 let hear: (update: ChatUpdate) => void = () => undefined;
 let updates = 1;
 const tell = async (...events: ChatEvent[]) => { hear({ number: ++updates, events }); await settle(); };
+/** What the server says of the next thing asked for. */
+let answer: Promise<void> = Promise.resolve();
 let down: string | null = 'The plugin is still starting.';
 
+const wait = (milliseconds: number) => new Promise(done => setTimeout(done, milliseconds));
 const box = () => element<HTMLTextAreaElement>('.chat-pane .agt-compose__input');
 const press = (key: string, on: Element = box()) => { flushSync(() => { on.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); }); };
 const type = (text: string) => { flushSync(() => changeInput(box(), text)); };
 const pane = () => element('.chat-pane').textContent ?? '';
 const list = () => element('.chat-list__scroll').textContent ?? '';
 const go = async (hash: string) => { window.location.hash = hash; await settle(); await settle(); };
+const row = (number: number) => element(`[id="${ID(100 + number)}"]`);
 
 async function triesAgain(): Promise<void> {
   await until(() => document.querySelector('.slate-state') !== null, 'Main can’t say where chat stands');
@@ -110,6 +115,101 @@ async function opensAGroupEarly(): Promise<void> {
   await tell(people, talk, words, group, topic, { kind: 'caughtUp' });
 }
 
+async function givesBackWhatDidNotLeave(): Promise<void> {
+  await go(`#/chats/${KIM.id}`);
+  const server = Promise.withResolvers<void>();
+  answer = server.promise;
+  type('Is it back?');
+  press('Enter');
+  await settle();
+  assert(box().value === '', 'The box is free for the next words');
+  type('Or only here?');
+  server.reject(new Error('Chat isn’t running.'));
+  await until(() => document.querySelector('.chat-foot .chat-error')?.textContent === 'Chat isn’t running.', 'It couldn’t leave');
+  assert(box().value === 'Is it back?\n\nOr only here?', `Both are in the box: ${JSON.stringify(box().value)}`);
+  type('');
+  answer = Promise.resolve();
+}
+
+async function keepsAnEdit(): Promise<void> {
+  await go(`#/chats/${KIM.id}`);
+  type('Also, ');
+  const edit = async (number: number) => {
+    row(number).querySelector<HTMLButtonElement>('[aria-label="More"]')?.click();
+    await until(() => document.querySelector('.work-menu') !== null, 'Its menu opens');
+    [...document.querySelectorAll<HTMLElement>('.work-menu [role="menuitem"]')].find(item => item.textContent === 'Edit')?.click();
+    await settle();
+  };
+  await edit(2);
+  assert(box().value === 'Yes, since noon.' && document.activeElement === box(), `Its words are in the box: ${box().value}`);
+  let server = Promise.withResolvers<void>();
+  answer = server.promise;
+  type('Yes, since eleven.');
+  press('Enter');
+  await wait(250);
+  assert(box().value === 'Yes, since eleven.' && box().readOnly && document.activeElement === box() && element('.chat-quote--composer').textContent?.startsWith('Saving…') === true,
+    `The editor stays until they’re saved: ${element('.chat-quote--composer').textContent}`);
+  press('Enter');
+  assert(did.filter(action => action.kind === 'edit').length === 1, 'A second Enter does nothing');
+  server.reject(new Error('The server didn’t save your change.'));
+  await until(() => document.querySelector('.chat-foot .chat-error')?.textContent === 'The server didn’t save your change.', 'They couldn’t be');
+  assert(box().value === 'Yes, since eleven.' && !box().readOnly && document.activeElement === box(), 'So they’re still there, with the caret');
+  await tell({ kind: 'link', link: 'connecting' });
+  await tell({ kind: 'link', link: 'connected' });
+  assert(document.querySelector('.chat-foot .chat-error') === null && box().value === 'Yes, since eleven.', 'Back from a break in the connection, nothing says any more that it can’t be done');
+
+  server = Promise.withResolvers<void>();
+  answer = server.promise;
+  press('Enter');
+  press('Escape');
+  assert(box().value === 'Also, ', 'You can leave it, and go on with what you wrote');
+  server.reject(new Error('The server didn’t save your change.'));
+  await settle();
+  await edit(2);
+  assert(box().value === 'Yes, since eleven.', `The words of the edit are kept: ${box().value}`);
+
+  server = Promise.withResolvers<void>();
+  answer = server.promise;
+  press('Enter');
+  await tell({ kind: 'messages', conversation: TALK, gap: false, messages: [said(2, DANA, 'Yes, since eleven.', { change: 3, editedAt: NOON })] });
+  server.resolve();
+  await until(() => document.querySelector('.chat-quote--composer') === null, 'Saved, the editor closes');
+  assert(row(2).textContent?.includes('Yes, since eleven.') === true && box().value === 'Also, ' && document.activeElement === box(), 'And the caret is back in the words before it');
+  await edit(2);
+  type('Yes, since ten.');
+  press('Escape');
+  await edit(2);
+  assert(box().value === 'Yes, since eleven.', 'An edit you leave is gone');
+  press('Escape');
+  answer = Promise.resolve();
+}
+
+async function takesADiscardBack(): Promise<void> {
+  const timers = controlTimers(5000);
+  const status = () => row(9).querySelector('.slate-msg-status')?.textContent ?? null;
+  const unsent = async (id: string) => { await tell({ kind: 'sending', message: { id, conversation: TALK, text: 'One more thing', sentAt: NOON } }, { kind: 'unsent', id }); };
+  try {
+    await unsent(ID(109));
+    assert(status() === 'Not sent.Try againDiscard', `It didn’t go: ${status()}`);
+    textButton('Discard').focus();
+    textButton('Discard').click();
+    await settle();
+    assert(status() === 'DiscardedUndo' && document.activeElement === textButton('Undo'), `Discarded, it can be taken back: ${status()}`);
+    textButton('Undo').click();
+    await settle();
+    assert(status() === 'Not sent.Try againDiscard' && document.activeElement === textButton('Discard') && timers.tick() === 0, 'Undo does, and the keyboard is where it was');
+    textButton('Discard').click();
+    await settle();
+    await go('#/chats/requests');
+    await go(`#/chats/${KIM.id}`);
+    assert(status() === 'DiscardedUndo' && document.activeElement !== textButton('Undo'), 'Back in the chat, it takes no key from the box');
+    await go('#/chats/requests');
+    assert(discarded.length === 0 && timers.tick() === 1, 'Its five seconds pass');
+    await until(() => discarded.join() === ID(109), 'It goes, wherever the window is by then');
+  }
+  finally { timers.restore(); }
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
   Date.now = () => NOON;
   document.hasFocus = () => true;
@@ -117,7 +217,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   const bridge: Record<string, unknown> = {
     getChat: async () => { if (down !== null) throw new Error(down); return { number: updates, state: NO_CHAT }; },
     onChat: (callback: typeof hear) => { hear = callback; return () => undefined; },
-    chat: async (action: ChatAction) => { did.push(action); },
+    chat: async (action: ChatAction) => { did.push(action); await answer; },
+    discardChatMessage: async (id: string) => { discarded.push(id); await tell({ kind: 'discard', id }); },
     getRemoteServer: async () => ({ state: 'connected', host: 'chat.example.com', email: 'dana@example.com', hasChat: true, admin: false, account: { admin: false, github: DANA } }),
     signInServer: null, takeRemoteInvite: async () => null, onRemoteInvite: () => () => undefined, getWebDownloads: async () => [], getGitHubUserProfile: async () => null, listWorkspaces: async () => [], searchComposerItems: async () => [],
   };
@@ -131,5 +232,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['Chats is there at once, and says when it can’t be read', triesAgain],
     ['A chat opened early takes what’s written', takesWordsEarly],
     ['So does a group', opensAGroupEarly],
+    ['A message that didn’t leave comes back above the next one', givesBackWhatDidNotLeave],
+    ['An edit stays open until it’s saved', keepsAnEdit],
+    ['A discarded message can be taken back', takesADiscardBack],
   ]);
 }

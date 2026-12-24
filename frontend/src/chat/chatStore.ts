@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { applied, NO_CHAT, type ChatAction, type ChatMessage, type ChatNotifications, type ChatPrivacy, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
 import { errorMessage } from '../errorMessage';
 import { createListeners } from '../listeners';
@@ -86,6 +86,9 @@ export function whenSent(id: string): Promise<ChatMessage | null> {
 /** Asks the server for one thing, says whether it went, and keeps why it couldn't; what changed comes back through `useChat`. */
 export function useChatAct() {
   const [error, setError] = useState<string | null>(null);
+  const connected = useChat(({ link }) => link === 'connected');
+  // Once the server is back, a reason from before is not true any more.
+  useEffect(() => { if (connected) setError(null); }, [connected]);
   const act = useCallback((action: ChatAction): Promise<boolean> => window.bridge.chat(action).then(() => { setError(null); return true; }, failure => { setError(errorMessage(failure)); return false; }), []);
   return { act, error };
 }

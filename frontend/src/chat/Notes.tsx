@@ -21,7 +21,7 @@ import { useChat } from './chatStore';
 import { copyPicture, MessageFiles } from './Files';
 import LinkCards from './LinkCards';
 import type { LogRow } from './model';
-import NotSent from './NotSent';
+import NotSent, { Discarded, useDiscarded } from './NotSent';
 
 export function MemoTile({ large = false }: { large?: boolean }) {
   return <span className={`chat-memo-tile${large ? ' is-large' : ''}`}><NotebookPen size={large ? 26 : 16} aria-hidden="true" /></span>;
@@ -44,10 +44,11 @@ export const NoteRow = memo(function NoteRow({ row: { message, day, outgoing }, 
   const { text, files } = message;
   const note = outgoing === undefined ? message as ChatMessage : null;
   const picture = files?.length === 1 && files[0].picture !== undefined ? files[0] : null;
+  const discarded = useDiscarded(message.id);
   return <>
     {day !== undefined && <MessageDivider>{day}</MessageDivider>}
     <Message id={message.id} continued author={null} time={clock(message.sentAt)} dateTime={new Date(message.sentAt).toISOString()} edited={message.editedAt !== undefined}
-      status={outgoing === undefined ? undefined : outgoing.unsent ? 'failed' : 'sending'} failure={outgoing !== undefined && <NotSent outgoing={outgoing} act={acts.current.act} />}
+      status={outgoing === undefined || discarded ? undefined : outgoing.unsent ? 'failed' : 'sending'} failure={outgoing !== undefined && <NotSent outgoing={outgoing} act={acts.current.act} />}
       actions={note !== null && <MessageActions>
         <MessageAction icon={atTop ? <PinOff aria-hidden="true" /> : <Pin aria-hidden="true" />} label={atTop ? 'Don’t keep at the top' : 'Keep at the top'} onClick={() => acts.current.keepAtTop(note, !atTop)} />
         {(text !== '' || picture !== null) && <CopyAction copy={() => text !== '' || picture === null ? navigator.clipboard.writeText(text) : copyPicture(picture)} failed={failure => acts.current.failed(failure)} />}
@@ -58,6 +59,7 @@ export const NoteRow = memo(function NoteRow({ row: { message, day, outgoing }, 
       {files !== undefined && <MessageFiles files={files} from={message.from} onOpen={note === null ? undefined : file => acts.current.look(note, file)}
         going={outgoing === undefined || outgoing.unsent ? undefined : { there: outgoing.there ?? {}, stop: file => void window.bridge.leaveOutChatFile(outgoing.id, file.id) }} />}
       <LinkCards text={text} />
+      {discarded && <Discarded id={message.id} />}
     </Message>
   </>;
 }, (one, next) => one.row.message === next.row.message && one.row.day === next.row.day && one.row.outgoing === next.row.outgoing && one.atTop === next.atTop);

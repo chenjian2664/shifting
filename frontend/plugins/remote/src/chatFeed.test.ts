@@ -135,6 +135,31 @@ it('says a message didn’t go when the server never sends it back', async () =>
   feed.close();
 });
 
+it('settles an edit once the server sends it back, and says when it doesn’t', async () => {
+  const { feed, sent, says, connected, drop } = connect();
+  await connected('one');
+  await says(people, talk(), messages(1, JANE), { kind: 'caughtUp' });
+  const { id } = messages(1).messages[0];
+  const saved = vi.fn();
+  void feed.act({ kind: 'edit', id, text: 'Now' }).then(saved);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(sent.at(-1)).toEqual({ kind: 'edit', id, text: 'Now' });
+  // Someone reacts meanwhile, which brings the message as it was.
+  await says(messages(1, JANE, { change: 2 }));
+  expect(saved).not.toHaveBeenCalled();
+  await says(messages(1, JANE, { change: 3, text: 'Now', editedAt: 2 }));
+  expect(saved).toHaveBeenCalledOnce();
+
+  const refused = feed.act({ kind: 'edit', id, text: 'Later' });
+  const told = expect(refused).rejects.toThrow('The server didn’t save your change.');
+  await vi.advanceTimersByTimeAsync(20_000);
+  await told;
+  drop();
+  await expect(feed.act({ kind: 'edit', id, text: 'Later' })).rejects.toThrow('Chat isn’t connected now.');
+  expect(vi.getTimerCount()).toBe(1);
+  feed.close();
+});
+
 it('notifies of new messages only, and as the person set it', async () => {
   const { feed, notify, says, connected } = connect();
   await connected('one');
@@ -344,11 +369,13 @@ it('keeps the memo sealed on the server and open here, and opens what waited onc
   expect(feed.snapshot().state.outbox).toEqual([]);
   expect(memo().messages[1]).toMatchObject({ text: 'The log', files: [LOG] });
   // New words keep its file, and go sealed too.
-  await feed.act({ kind: 'edit', id: WORDS, text: 'Tuesday’s log' });
+  const saved = feed.act({ kind: 'edit', id: WORDS, text: 'Tuesday’s log' });
+  await vi.advanceTimersByTimeAsync(0);
   const edit = sent.at(-1) as unknown as { sealed: string };
   expect(edit).toEqual({ kind: 'edit', id: WORDS, text: '', sealed: expect.any(String) as string });
   await says({ kind: 'pins', conversation: MEMO, pins: [{ message: note(WORDS, 2, { sealed: send.sealed, files: [{ id: LOG.id, name: 'sealed', size: 42 }] }).messages[0], by: JANE, at: 3 }] },
     note(WORDS, 2, { change: 3, editedAt: 3, sealed: edit.sealed, files: [{ id: LOG.id, name: 'sealed', size: 42 }] }));
+  await saved;
   expect([memo().messages[1], memo().pins[0].message]).toEqual([1, 2].map(() => expect.objectContaining({ text: 'Tuesday’s log', files: [LOG] }) as unknown));
   // Among the files they sent it goes by its name, and one of a note further back by none.
   const row = { conversation: MEMO, message: WORDS, number: 2, from: JANE, sentAt: 2 };

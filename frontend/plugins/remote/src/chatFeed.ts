@@ -33,7 +33,7 @@ export type ChatFeedHost = {
 
 /** How often chat is looked at without a hint, which a helper that stopped can't give; asking also starts it again. */
 const LOOK_MS = 30_000;
-/** A message the server hasn't sent back by now, while connected, didn't go: it gives no answer to one it won't take. */
+/** A message or an edit the server hasn't sent back by now, while connected, didn't go: it gives no answer to one it won't take. */
 const ECHO_MS = 20_000;
 /** Whoever runs a server could send what takes minutes to apply, here and once more in the window. After so long both answer their person first. */
 const TURN_MS = 50;
@@ -51,6 +51,8 @@ export class ChatFeed {
   private readonly memo = new Memo();
   /** The messages whose files are on their way, each with what stops the one going now. */
   private readonly sending = new Map<string, { file: string; stop: AbortController }>();
+  /** New words for a message, until the server sends them back. */
+  private readonly edits = new Set<{ id: string; text: string; saved: () => void }>();
   private state: ChatState = NO_CHAT;
   private number = 0;
   private run: string | null = null;
@@ -157,7 +159,10 @@ export class ChatFeed {
       const before = this.state;
       const latest = event.kind === 'messages' ? before.conversations[event.conversation]?.latest ?? 0 : 0;
       this.state = applied(before, event, own);
-      if (event.kind === 'messages') this.announce(latest, event.conversation, event.messages);
+      if (event.kind === 'messages') {
+        this.announce(latest, event.conversation, event.messages);
+        for (const edit of this.edits) if (event.messages.some(({ id, text }) => id === edit.id && text === edit.text)) edit.saved();
+      }
       if (event.kind === 'state') this.takesFiles = event.room !== undefined;
       if (event.kind === 'link' && event.link === 'off') {
         this.caughtUp = false;
@@ -207,7 +212,7 @@ export class ChatFeed {
     await this.send({ kind: 'catchUp', seen }).catch(() => undefined);
   }
 
-  /** One thing the window asks for. A message goes to the outbox first, and stays there until the server sends it back. */
+  /** One thing the window asks for. A message goes to the outbox first, and stays there until the server sends it back; an edit settles once it does. */
   async act(value: unknown): Promise<void> {
     const action = checkedChatAction(value);
     if (action === null) throw new Error('Chat can’t send that.');
@@ -224,8 +229,21 @@ export class ChatFeed {
       return;
     }
     if (action.kind === 'older') this.apply([{ kind: 'loading', conversation: action.conversation, thread: action.thread }]);
-    const sealed = action.kind === 'edit' ? this.memo.edited(action.id, action.text) : null;
-    await this.send(sealed === null ? action : { ...action, ...sealed });
+    if (action.kind !== 'edit') return this.send(action);
+    const { id, text } = action;
+    const sealed = this.memo.edited(id, text);
+    const edit = { id, text, saved: () => {} };
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const back = new Promise<void>((resolve, reject) => {
+      edit.saved = resolve;
+      late = setTimeout(() => reject(new Error('The server didn’t save your change.')), ECHO_MS);
+    });
+    this.edits.add(edit);
+    try { await Promise.all([this.send(sealed === null ? action : { ...action, ...sealed }), back]); }
+    finally {
+      clearTimeout(late);
+      this.edits.delete(edit);
+    }
   }
 
   /** Takes a message that didn't go off the outbox, and its files off the server. */
