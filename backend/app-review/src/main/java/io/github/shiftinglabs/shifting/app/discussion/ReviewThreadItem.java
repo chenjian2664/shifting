@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.discussion;
 
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -32,6 +34,15 @@ record ReviewThreadItem(long rootCommentId, ReviewCommentItem latest, String bod
         requireNonNull(latest, "latest is null");
         requireNonNull(body, "body is null");
         requireNonNull(url, "url is null");
+    }
+
+    /**
+     * Whether someone other than the pull request's author has the last word on code that stands as they saw it. Shifting's own replies come
+     * from the author's account, and an outdated thread is about code a later push changed, which is left to the user.
+     */
+    boolean awaitsAnswer(PullRequest pr)
+    {
+        return !outdated && !latest.author().equalsIgnoreCase(pr.author());
     }
 
     long latestCommentId()

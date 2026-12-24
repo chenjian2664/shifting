@@ -14,7 +14,6 @@
 package io.github.shiftinglabs.shifting.app.discussion;
 
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentConflictException;
 import io.github.shiftinglabs.shifting.agent.core.AgentMetrics;
@@ -49,15 +48,11 @@ import io.github.shiftinglabs.shifting.app.review.CommentWordsService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewFixReply;
-import io.github.shiftinglabs.shifting.core.discussion.ReviewFixStore;
-import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineComment;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelineEvent;
 import io.github.shiftinglabs.shifting.core.domain.PrTimelinePayload;
-import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestReplacement;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
-import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestReplacementStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -72,14 +67,18 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.CREATED;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.REPO;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.URL;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.comment;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.detail;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.pullRequest;
+import static io.github.shiftinglabs.shifting.app.discussion.ReviewThreadFixtures.thread;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
@@ -99,10 +98,7 @@ import static org.mockito.Mockito.withSettings;
 
 class TestReviewFixService
 {
-    private static final Instant CREATED = Instant.parse("2026-10-01T00:00:00Z");
     private static final Instant NOW = CREATED.plus(Duration.ofDays(1));
-    private static final String REPO = "owner/repo";
-    private static final String URL = "https://github.com/owner/repo/pull/12";
 
     private final AgentTurnService turns = mock(AgentTurnService.class);
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
@@ -113,10 +109,11 @@ class TestReviewFixService
     private final PullRequestService pullRequests = mock(PullRequestService.class);
     private final CommentWordsService words = mock(CommentWordsService.class);
     private final PullRequestReplacementStore replacements = mock(PullRequestReplacementStore.class);
-    private final Map<String, ReviewFixReply> rows = new LinkedHashMap<>();
+    private final InMemoryReviewFixStore store = new InMemoryReviewFixStore();
+    private final Map<String, ReviewFixReply> rows = store.rows();
     private final Clock clock = mock(Clock.class);
     private final ReviewFixService service = new ReviewFixService(tasks, mock(AgentServingGate.class, withSettings().mockMaker(MockMakers.INLINE)),
-            turns, turnStore, ownership, new ReviewCommentReader(pullRequestStore, details), new MemoryStore(), replacements, pullRequests, words, clock);
+            turns, turnStore, ownership, new ReviewCommentReader(pullRequestStore, details), store, replacements, pullRequests, words, clock);
     private final AgentTask task = task(AutomationLevel.REVIEW_FIX);
 
     @BeforeEach
@@ -631,31 +628,7 @@ class TestReviewFixService
     private void cache(PrTimelineEvent... timeline)
     {
         when(pullRequestStore.findIdByRepoAndNumber(REPO, 12)).thenReturn(Optional.of(12L));
-        PrRawDetail raw = new PrRawDetail(null, null, null, null, null, null, null, null, "Body", ImmutableList.of(), null, ImmutableList.of(), null, false, null,
-                "unknown", 0, 0, 0, 0, ImmutableList.of(), "b".repeat(40), "branch", null);
-        when(details.find(12L)).thenReturn(Optional.of(new StoredPrDetail(raw, ImmutableList.of(), ImmutableList.copyOf(timeline), ImmutableList.of(), ImmutableList.of(), false)));
-    }
-
-    private static PrTimelineEvent thread(long id, PrTimelineComment... comments)
-    {
-        return thread(id, PrTimelinePayload.builder(), comments);
-    }
-
-    private static PrTimelineEvent thread(long id, PrTimelinePayload.Builder payload, PrTimelineComment... comments)
-    {
-        List<PrTimelineComment> withRoot = ImmutableList.<PrTimelineComment>builder()
-                .add(new PrTimelineComment(id, "reviewer", null, false, CREATED.plusSeconds(1), "Thread opened.", URL + "#r" + id, null, null, ImmutableList.of()))
-                .addAll(ImmutableList.copyOf(comments).stream()
-                        .map(comment -> new PrTimelineComment(comment.remoteId(), comment.actor(), null, comment.actorBot(), comment.timestamp(), comment.body(),
-                                comment.htmlUrl(), null, id, ImmutableList.of()))
-                        .collect(toImmutableList()))
-                .build();
-        return new PrTimelineEvent(id, "review_thread", "reviewer", CREATED, null, payload.path("src/A.java").line(3).comments(withRoot).build(), Optional.empty());
-    }
-
-    private static PrTimelineComment comment(Long id, String actor, boolean bot, String body)
-    {
-        return new PrTimelineComment(id, actor, null, bot, CREATED.plusSeconds(id), body, URL + "#r" + id, null, null, ImmutableList.of());
+        when(details.find(12L)).thenReturn(Optional.of(detail(timeline)));
     }
 
     private static AgentTask task(AutomationLevel level)
@@ -666,33 +639,5 @@ class TestReviewFixService
         AgentTask created = created(id, true, "Task", TitleSource.USER, AgentLaneId.CLAUDE_CLI, worktree,
                 AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), CREATED);
         return created.withDefaults(created.defaults().withDevelopmentAutomation(new DevelopmentAutomation(true, level, Optional.empty())), CREATED);
-    }
-
-    private static PullRequest pullRequest()
-    {
-        return new PullRequest(12, REPO, 12, "Task", "me", URL, CREATED, CREATED, PullRequest.Origin.AUTHORED, ImmutableList.of(), ImmutableMap.of(), false, null, null,
-                null, ImmutableList.of(), null, 1, 1, 0, "open", null, null, null, null, CREATED, "branch", null, null, null, null);
-    }
-
-    private final class MemoryStore
-            implements ReviewFixStore
-    {
-        @Override
-        public void insertIfAbsent(ReviewFixReply reply)
-        {
-            rows.putIfAbsent(reply.id(), reply);
-        }
-
-        @Override
-        public void update(ReviewFixReply reply)
-        {
-            rows.put(reply.id(), reply);
-        }
-
-        @Override
-        public List<ReviewFixReply> listByTask(String taskId)
-        {
-            return rows.values().stream().filter(reply -> reply.taskId().equals(taskId)).collect(toImmutableList());
-        }
     }
 }
