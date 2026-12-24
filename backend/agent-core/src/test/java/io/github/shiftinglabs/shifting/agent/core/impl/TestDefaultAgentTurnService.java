@@ -2062,7 +2062,7 @@ class TestDefaultAgentTurnService
                 return new Reference(ImmutableList.of("CONTRIBUTING.md"), ImmutableList.of(), "Repository guidelines: keep commits small.")
                         .plus(new Reference(ImmutableList.of(), ImmutableList.of(new TurnMemory("m12", "Document every new table property.")),
                                 "Repository memory: [m12] Document every new table property."))
-                        .plus(new Reference(start, "Started from\n- DEMO-7"));
+                        .plus(new Reference(Optional.of(start), "Started from\n- DEMO-7"));
             }
         };
 

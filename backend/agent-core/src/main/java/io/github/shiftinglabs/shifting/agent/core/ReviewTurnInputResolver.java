@@ -102,7 +102,7 @@ public interface ReviewTurnInputResolver
      * The guideline files and memories a turn carries, by path and as delivered, and the delimited reference text that carries them.
      *
      * @param start what the work started from, when this turn tells the agent
-     * @param before that as the agent reads it, which stands in front of everything else
+     * @param before that as the agent reads it, or a few lines on where its work stands, in front of everything else
      */
     record Reference(List<String> guidelines, List<TurnMemory> memories, String text, Optional<TurnStart> start, String before)
     {
@@ -116,7 +116,7 @@ public interface ReviewTurnInputResolver
             checkArgument((guidelines.isEmpty() && memories.isEmpty()) == text.isEmpty(), "reference parts and text disagree");
             requireNonNull(start, "start is null");
             requireNonNull(before, "before is null");
-            checkArgument(start.isEmpty() == before.isEmpty(), "the start and its text disagree");
+            checkArgument(start.isEmpty() || !before.isEmpty(), "the start has no text");
         }
 
         public Reference(List<String> guidelines, List<TurnMemory> memories, String text)
@@ -124,16 +124,16 @@ public interface ReviewTurnInputResolver
             this(guidelines, memories, text, Optional.empty(), "");
         }
 
-        public Reference(TurnStart start, String before)
+        public Reference(Optional<TurnStart> start, String before)
         {
-            this(ImmutableList.of(), ImmutableList.of(), "", Optional.of(start), before);
+            this(ImmutableList.of(), ImmutableList.of(), "", start, before);
         }
 
-        /** This reference followed by another, as one block of reference data. Only one of them tells what the work started from. */
+        /** This reference followed by another, as one block of reference data. Only one of them has something in front. */
         public Reference plus(Reference next)
         {
             String joined = text.isEmpty() || next.text().isEmpty() ? text + next.text() : text + "\n\n" + next.text();
-            Reference tells = start.isPresent() ? this : next;
+            Reference tells = before.isEmpty() ? next : this;
             return new Reference(ImmutableList.<String>builder().addAll(guidelines).addAll(next.guidelines()).build(),
                     ImmutableList.<TurnMemory>builder().addAll(memories).addAll(next.memories()).build(), joined, tells.start(), tells.before());
         }

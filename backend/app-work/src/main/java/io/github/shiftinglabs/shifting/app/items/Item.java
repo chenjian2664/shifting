@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 
 import java.util.List;
 import java.util.Optional;
@@ -26,9 +27,9 @@ import static java.util.Objects.requireNonNull;
  * One thing a task's work touches, as its agent reads it.
  *
  * @param key its own key, which a new name does not change
- * @param name how to open it again
- * @param about its kind and state, such as "pull request, merged 2 Dec 2026"
- * @param age how fresh this is, and why when it is an older copy
+ * @param ref how a list shows it: the name that opens it again, its title, kind and state
+ * @param age how fresh this is
+ * @param failure why it is an older copy, when it was to be read again
  * @param restricted whether what it links to may be opened too: it is private, and neither a stranger nor an agent wrote it
  * @param tasks the tasks that made it or worked on it
  * @param home the repository in which a bare number of its text counts
@@ -36,16 +37,15 @@ import static java.util.Objects.requireNonNull;
  * @param comments what was said on it, newest first
  * @param files what is attached to it, each with the id that reads it
  */
-record Item(String key, String name, String title, String about, String age, boolean restricted, Set<String> tasks, Optional<String> home, List<String> facts, String text,
+record Item(String key, WorkRef ref, String age, Optional<String> failure, boolean restricted, Set<String> tasks, Optional<String> home, List<String> facts, String text,
         List<String> comments, List<Link> links, List<String> files)
 {
     Item
     {
         requireNonNull(key, "key is null");
-        requireNonNull(name, "name is null");
-        requireNonNull(title, "title is null");
-        requireNonNull(about, "about is null");
+        requireNonNull(ref, "ref is null");
         requireNonNull(age, "age is null");
+        requireNonNull(failure, "failure is null");
         tasks = ImmutableSet.copyOf(tasks);
         requireNonNull(home, "home is null");
         facts = ImmutableList.copyOf(facts);
@@ -55,11 +55,28 @@ record Item(String key, String name, String title, String about, String age, boo
         files = ImmutableList.copyOf(files);
     }
 
+    Item(String key, WorkRef ref, String age, boolean restricted, Set<String> tasks, Optional<String> home, List<String> facts, String text, List<String> comments,
+            List<Link> links, List<String> files)
+    {
+        this(key, ref, age, Optional.empty(), restricted, tasks, home, facts, text, comments, links, files);
+    }
+
+    String name()
+    {
+        return ref.name();
+    }
+
     /** The same, given once more from what was read a moment ago. */
     Item again()
     {
-        return new Item(key, name, title, about, age.replace("read now", "read less than 2 min ago, part=text without offset reads it again"), restricted, tasks, home, facts,
+        return new Item(key, ref, age.replace("read now", "read less than 2 min ago, part=text without offset reads it again"), failure, restricted, tasks, home, facts,
                 text, comments, links, files);
+    }
+
+    /** The saved copy, when reading it again failed. */
+    Item failed(String reason)
+    {
+        return new Item(key, ref, age, Optional.of(reason), restricted, tasks, home, facts, text, comments, links, files);
     }
 
     /**
@@ -67,15 +84,15 @@ record Item(String key, String name, String title, String about, String age, boo
      *
      * @param how what joins the two, such as "Closes"
      * @param name how to open it, or what it was called when nothing opens it
-     * @param line its title, kind and state as the service that links it told them, when the task may know them
+     * @param told its title, kind and state as whoever links it told them, when the task may know them
      */
-    record Link(String how, String name, Optional<String> line)
+    record Link(String how, String name, Optional<WorkRef> told)
     {
         Link
         {
             requireNonNull(how, "how is null");
             requireNonNull(name, "name is null");
-            requireNonNull(line, "line is null");
+            requireNonNull(told, "told is null");
         }
 
         Link(String how, String name)

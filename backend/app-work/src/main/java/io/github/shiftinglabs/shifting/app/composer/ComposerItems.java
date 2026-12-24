@@ -16,8 +16,6 @@ package io.github.shiftinglabs.shifting.app.composer;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
-import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
-import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.ActivityState;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
@@ -28,7 +26,6 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestPage;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
-import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
@@ -36,7 +33,6 @@ import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.springframework.stereotype.Service;
 
-import java.time.Duration;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -45,28 +41,20 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
 import static java.util.Objects.requireNonNull;
 
 /**
- * The pull requests, issues, Jira tickets and work items a composer's pr:, issue:, jira: and work: lists offer, the same and the user's
- * tasks for the app's search, and what a task's agent is told about the ones a message picked or links. Everything is read from what
- * Shifting stores, except a linked Jira ticket it has not saved yet.
+ * The pull requests, issues, Jira tickets and work items a composer's pr:, issue:, jira: and work: lists offer, and the same and the user's
+ * tasks for the app's search. Everything is read from what Shifting stores.
  */
 @Service
 public class ComposerItems
 {
-    /** A Jira ticket's browser address: its site's host, then its key. */
-    private static final Pattern TICKET_LINK = Pattern.compile("https://([^/\\s]+)/browse/([A-Za-z][A-Za-z0-9_]*-[1-9][0-9]*)\\b");
-    /** The tool name a linked ticket's read from Jira shows under in the turn. */
-    public static final String JIRA_READ = "Jira";
     private static final int LIMIT = 30;
     private static final int PULL_REQUESTS = 500;
     /** How many of a repository's newest pull requests are looked through for the start of a number. */
@@ -74,24 +62,21 @@ public class ComposerItems
     // ponytail: an archived task takes up a place here too; a query for the others once a repository has this many.
     private static final int TASKS = 500;
     private static final Splitter WORDS = Splitter.on(CharMatcher.whitespace()).omitEmptyStrings();
-    private static final int DESCRIPTION = 2000;
 
     private final WorkspaceStore workspaces;
     private final WorkspaceHostingService hosting;
     private final PullRequestStore pullRequests;
-    private final PrDetailStore details;
     private final RepositoryIssueStore issues;
     private final JiraService jira;
     private final WorkItemStore workItems;
     private final AgentTaskStore tasks;
 
-    public ComposerItems(WorkspaceStore workspaces, WorkspaceHostingService hosting, PullRequestStore pullRequests, PrDetailStore details, RepositoryIssueStore issues,
+    public ComposerItems(WorkspaceStore workspaces, WorkspaceHostingService hosting, PullRequestStore pullRequests, RepositoryIssueStore issues,
             JiraService jira, WorkItemStore workItems, AgentTaskStore tasks)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.hosting = requireNonNull(hosting, "hosting is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
-        this.details = requireNonNull(details, "details is null");
         this.issues = requireNonNull(issues, "issues is null");
         this.jira = requireNonNull(jira, "jira is null");
         this.workItems = requireNonNull(workItems, "workItems is null");
@@ -172,110 +157,6 @@ public class ComposerItems
             refs.add(matcher.group(2));
         }
         return ImmutableList.copyOf(refs);
-    }
-
-    /**
-     * The message with what Shifting has stored for each item it picked, and each Jira ticket it links by address: title, link and
-     * description, so that the agent starts with them. The user's message keeps only their labels. A message that names none, or only items
-     * no longer stored, is returned as it is.
-     *
-     * @param words the part of the message that may name items
-     * @param reading hears each linked ticket read from Jira now, by its step's item id, as a {@link #JIRA_READ} step that starts and then ends
-     */
-    public String describe(String message, String words, BiConsumer<String, AgentEventPayload.ToolActivity> reading)
-    {
-        Set<String> refs = new LinkedHashSet<>(picked(words));
-        // A picked item's title is other people's, so a link in it asks for nothing.
-        refs.addAll(linkedTickets(UserWords.withoutTitles(words), reading));
-        List<String> described = refs.stream().map(this::described).flatMap(Optional::stream).collect(toImmutableList());
-        if (described.isEmpty()) {
-            return message;
-        }
-        return message + "\n\nThe items the message names, as Shifting has them stored:\n\n" + String.join("\n\n", described);
-    }
-
-    /**
-     * The refs of the Jira tickets a message links. Pasting a link already saves its ticket; one typed, or sent before that read finished,
-     * is read now and the turn waits for it. A ticket on a site no connected account has stays a bare link, without a step.
-     */
-    private List<String> linkedTickets(String message, BiConsumer<String, AgentEventPayload.ToolActivity> reading)
-    {
-        List<TicketLink> links = TICKET_LINK.matcher(message).results()
-                .map(link -> new TicketLink(link.group(1).toLowerCase(Locale.ROOT), link.group(2).toUpperCase(Locale.ROOT))).distinct().collect(toImmutableList());
-        if (links.isEmpty()) {
-            return ImmutableList.of();
-        }
-        // ponytail: scans every cached ticket, only for a message that links one; a key index in the cache if that ever shows in Send timing.
-        List<JiraIssue> cached = jira.searchableCachedIssues();
-        return links.stream()
-                .flatMap(link -> cached.stream().filter(link::names).findFirst().or(() -> read(link, reading)).stream())
-                .map(ticket -> AgendaRefs.jira(ticket.cloudId(), ticket.id()))
-                .collect(toImmutableList());
-    }
-
-    /**
-     * The ticket as a connected account with its site reads it now; the read saves it like any other. Each Jira request has its own timeout,
-     * which bounds the wait.
-     */
-    private Optional<JiraIssue> read(TicketLink link, BiConsumer<String, AgentEventPayload.ToolActivity> reading)
-    {
-        String item = "jira:" + link.key();
-        long started = System.nanoTime();
-        try {
-            Optional<JiraIssue> ticket = jira.readByKey(link.key(), Optional.of(link.host()), () -> reading.accept(item,
-                    new AgentEventPayload.ToolActivity(JIRA_READ, ActivityState.STARTED, "", Optional.empty(), Optional.of("Searching Jira " + link.key()))));
-            ticket.ifPresent(found -> reading.accept(item, new AgentEventPayload.ToolActivity(JIRA_READ, ActivityState.COMPLETED, "", took(started),
-                    Optional.of("Read Jira " + found.key() + " · " + found.title()))));
-            return ticket;
-        }
-        catch (RuntimeException failure) {
-            reading.accept(item, new AgentEventPayload.ToolActivity(JIRA_READ, ActivityState.FAILED, Optional.ofNullable(failure.getMessage()).orElse(failure.toString()),
-                    took(started), Optional.of("Couldn't read Jira " + link.key())));
-            return Optional.empty();
-        }
-    }
-
-    private static Optional<Long> took(long started)
-    {
-        return Optional.of(Duration.ofNanos(System.nanoTime() - started).toMillis());
-    }
-
-    private record TicketLink(String host, String key)
-    {
-        boolean names(JiraIssue ticket)
-        {
-            return ticket.key().equalsIgnoreCase(key) && ticket.url().toLowerCase(Locale.ROOT).startsWith("https://" + host + "/");
-        }
-    }
-
-    private Optional<String> described(String ref)
-    {
-        return switch (AgendaRefs.kind(ref)) {
-            case PR -> AgendaRefs.numbered(ref).flatMap(number -> pullRequests.findIdByRepoAndNumber(number.repo(), number.number())).flatMap(pullRequests::findById)
-                    .map(pr -> item(ref, pr.repo() + "#" + pr.number() + " " + pr.title(), Optional.ofNullable(pr.htmlUrl()), body(pr)));
-            case ISSUE -> AgendaRefs.numbered(ref).flatMap(number -> AgendaRefs.issueWorkspace(number, workspaces)
-                    .flatMap(workspace -> issues.find(workspaces, workspace, number.number()).map(issue -> item(ref,
-                            workspace.monitoredRepository().fullName() + "#" + issue.number() + " " + issue.title(), Optional.ofNullable(issue.htmlUrl()),
-                            Optional.ofNullable(issue.body())))));
-            case JIRA -> Optional.of(Splitter.on(':').limit(2).splitToList(AgendaRefs.id(ref))).filter(parts -> parts.size() == 2)
-                    .flatMap(parts -> jira.cachedIssue(parts.get(0), parts.get(1)))
-                    .map(ticket -> item(ref, ticket.key() + " " + ticket.title(), Optional.ofNullable(ticket.url()), Optional.ofNullable(ticket.body())));
-            case WORK -> workItems.find(AgendaRefs.id(ref)).map(work -> item(ref, work.title(), Optional.empty(), Optional.of(work.acceptanceCriteria())));
-            default -> Optional.empty();
-        };
-    }
-
-    private Optional<String> body(PullRequest pr)
-    {
-        return details.find(pr.id()).map(detail -> detail.raw().body());
-    }
-
-    private static String item(String ref, String title, Optional<String> link, Optional<String> description)
-    {
-        StringBuilder text = new StringBuilder(ref).append(": ").append(title);
-        link.filter(value -> !value.isBlank()).ifPresent(value -> text.append("\nLink: ").append(value));
-        description.map(String::strip).filter(value -> !value.isEmpty()).ifPresent(value -> text.append("\nDescription:\n").append(ellipsize(value, DESCRIPTION)));
-        return text.toString();
     }
 
     /** The repository's stored pull requests that match, the newest first, until there are enough. */

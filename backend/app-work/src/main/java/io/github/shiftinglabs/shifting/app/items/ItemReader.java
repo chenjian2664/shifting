@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
+
 import java.util.List;
 import java.util.Optional;
 
@@ -37,7 +39,10 @@ interface ItemReader
     Optional<String> closed(Viewer viewer, String name);
 
     /** The title, kind and state of one that is not closed, as saved; empty when nothing is saved or only another account read it. */
-    Optional<String> line(Viewer viewer, String name);
+    Optional<WorkRef> line(Viewer viewer, String name);
+
+    /** What the name alone says of the kind of thing. */
+    String kind(Viewer viewer, String name);
 
     /** Whether everyone may read it. What is saved must say so: nobody knows that of a thing that was never read. */
     default boolean isPublic(Viewer viewer, String name)

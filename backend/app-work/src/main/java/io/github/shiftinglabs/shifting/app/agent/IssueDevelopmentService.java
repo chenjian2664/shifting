@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
+import io.github.shiftinglabs.shifting.core.domain.Failures;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.IssueEpic;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
@@ -360,6 +361,9 @@ public class IssueDevelopmentService
                 fresh = requireObservedVersion ? jira.startDevelopment(fresh, beforeTransition) : jira.startDevelopment(fresh);
                 requireRunnable(fresh, input, workspaceId);
             }
+            else {
+                readDiscussion(input);
+            }
             created.set(true);
             return create.apply(new JiraIssueSource(input.connectionId(), fresh.cloudId(), fresh.id(), fresh.key(), fresh.url(), fresh.title(), fresh.body(), fresh.updatedAt()));
         });
@@ -368,6 +372,18 @@ public class IssueDevelopmentService
             readLinkedTickets(input);
         }
         return started;
+    }
+
+    /** Saves what was said on the ticket and what it links to, which its agent starts with. A start that moves the ticket reads that anyway. */
+    private void readDiscussion(JiraSourceInput input)
+    {
+        try {
+            jira.detail(input.connectionId(), input.cloudId(), input.issueId(), true);
+        }
+        catch (RuntimeException failure) {
+            Failures.rethrowIfInterrupted(failure);
+            log.debug("Comments and links of {} not read: {}", input.key(), failure.toString());
+        }
     }
 
     /**

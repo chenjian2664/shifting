@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.items;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -46,7 +47,7 @@ import static java.util.Objects.requireNonNull;
 /**
  * What the user's work came from: what a start carried, and what that came from in turn, back to the first. A start from an issue, a ticket, a
  * work item, a pull request or a task that split it off is read from where that start is kept. One from a Slack message or an ended task, a
- * ticket made from an answer, and a pull request that goes on from another have a saved link.
+ * ticket made from an answer, a web page that was attached, and a pull request that goes on from another have a saved link.
  */
 @Component
 public class WorkOrigins
@@ -102,10 +103,19 @@ public class WorkOrigins
         return WorkLink.taskId(key).filter(id -> tasks.find(TaskId.valueOf(id)).isEmpty()).isEmpty();
     }
 
+    /** What a start button carried comes before what the user attached to it. */
     private Stream<WorkLink> direct(String key)
     {
         Stream<WorkLink> saved = links.from(key).stream().filter(link -> link.kind() == CAME_FROM);
-        return Stream.concat(saved, WorkLink.taskId(key).flatMap(id -> tasks.find(TaskId.valueOf(id))).filter(AgentTask::interactive).stream().flatMap(this::started));
+        return Stream.concat(WorkLink.taskId(key).flatMap(id -> tasks.find(TaskId.valueOf(id))).stream()
+                .flatMap(task -> task.interactive() ? started(task) : owner(task).stream()), saved);
+    }
+
+    /** A repair works in the checkout of the task it is for. */
+    private Optional<WorkLink> owner(AgentTask task)
+    {
+        return task.taskWorktree().map(TaskWorktree::taskId).filter(id -> !id.equals(task.id())).flatMap(tasks::find)
+                .map(other -> link(task, WorkLink.task(other.id().toString()), WorkLink.taskTitle(other.title()), Optional.empty()));
     }
 
     /** The start as its own table keeps it. An issue or a ticket also has a work item, which is the same start. */

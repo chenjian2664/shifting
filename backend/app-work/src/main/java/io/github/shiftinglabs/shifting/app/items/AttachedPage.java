@@ -1,0 +1,145 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.items;
+
+import com.google.common.collect.ImmutableList;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.MatchResult;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static java.util.Objects.requireNonNull;
+
+/**
+ * A web page in a message, as the app's {@code pageBlocks.ts} writes it behind the user's words.
+ *
+ * @param text its visible text, when the message holds it
+ * @param file where the task's folder has the text, when it was too long for the message
+ * @param links the first links on it
+ * @param linkCount how many there are in all
+ */
+record AttachedPage(String title, String address, Optional<String> text, Optional<String> file, List<Link> links, int linkCount)
+{
+    private static final Pattern START = Pattern.compile("(?:\\A|\\n\\n)(?=(?:Picture of|Text of|File) “|Added here: “)");
+    private static final Pattern TEXT = Pattern.compile("Text of “(.*?)” from (\\S+?)(?::|\\. Written by the page.*)\\n(`{3,})\\n");
+    private static final Pattern SAVED = Pattern.compile("Text of “(.*?)” from (\\S+), saved as (\\S+) \\([^()\\n]+\\)\\. .*");
+    private static final Pattern NOTE = Pattern.compile("Added here: “(.*?)”\\. .*\\n(`{3,})\\n");
+    private static final Pattern OTHER = Pattern.compile("(?:Picture of|File) “.*”.*");
+    private static final Pattern LINKS = Pattern.compile("(\\d{1,9}) links? on (.*)");
+    private static final Pattern LINK = Pattern.compile("(?m)^- (?:(.*) · )?(https?://\\S+)$");
+
+    /**
+     * @param words what the page calls it; blank when that is only a picture
+     */
+    record Link(String words, String address)
+    {
+        Link
+        {
+            requireNonNull(words, "words is null");
+            requireNonNull(address, "address is null");
+        }
+    }
+
+    AttachedPage
+    {
+        requireNonNull(title, "title is null");
+        requireNonNull(address, "address is null");
+        requireNonNull(text, "text is null");
+        requireNonNull(file, "file is null");
+        links = ImmutableList.copyOf(links);
+    }
+
+    /** The pages of a message. Only blocks that end it count, so nothing that a message quotes is taken for one. */
+    static List<AttachedPage> in(String message)
+    {
+        return START.matcher(message).results().map(start -> blocks(message, start.end())).flatMap(Optional::stream).findFirst().orElse(ImmutableList.of());
+    }
+
+    /** What the blocks from here on hold, when there is nothing else up to the end. */
+    private static Optional<List<AttachedPage>> blocks(String message, int start)
+    {
+        ImmutableList.Builder<AttachedPage> found = ImmutableList.builder();
+        Optional<AttachedPage> last = Optional.empty();
+        int at = start;
+        while (true) {
+            Matcher text = at(TEXT, message, at);
+            Matcher note = at(NOTE, message, at);
+            Matcher saved = at(SAVED, message, at);
+            Optional<AttachedPage> page = Optional.empty();
+            int end;
+            if (text.lookingAt() || note.lookingAt()) {
+                Matcher head = text.lookingAt() ? text : note;
+                String fence = head.group(head.groupCount());
+                // The fence is longer than any run of backticks inside, so the first line that is one closes it.
+                int close = message.indexOf("\n" + fence, head.end() - 1);
+                end = close + 1 + fence.length();
+                if (close < 0) {
+                    return Optional.empty();
+                }
+                String inside = message.substring(head.end(), Math.max(close, head.end()));
+                if (head == text) {
+                    page = Optional.of(new AttachedPage(text.group(1), text.group(2), Optional.of(inside), Optional.empty(), ImmutableList.of(), 0));
+                }
+                else {
+                    last = last.map(before -> before.with(note.group(1), inside));
+                }
+            }
+            else if (saved.lookingAt()) {
+                page = Optional.of(new AttachedPage(saved.group(1), saved.group(2), Optional.empty(), Optional.of(saved.group(3)), ImmutableList.of(), 0));
+                end = saved.end();
+            }
+            else {
+                Matcher other = at(OTHER, message, at);
+                if (!other.lookingAt()) {
+                    return Optional.empty();
+                }
+                end = other.end();
+            }
+            if (page.isPresent()) {
+                last.ifPresent(found::add);
+                last = page;
+            }
+            if (end == message.length()) {
+                last.ifPresent(found::add);
+                return Optional.of(found.build());
+            }
+            if (!message.startsWith("\n\n", end)) {
+                return Optional.empty();
+            }
+            at = end + 2;
+        }
+    }
+
+    private static Matcher at(Pattern block, String message, int start)
+    {
+        return block.matcher(message).region(start, message.length());
+    }
+
+    /** The page with its links, when the note right after it holds them. */
+    private AttachedPage with(String note, String lines)
+    {
+        Matcher count = LINKS.matcher(note);
+        if (!count.matches() || !count.group(2).equals(title) || linkCount > 0) {
+            return this;
+        }
+        return new AttachedPage(title, address, text, file, LINK.matcher(lines).results().map(AttachedPage::link).toList(), Integer.parseInt(count.group(1)));
+    }
+
+    private static Link link(MatchResult line)
+    {
+        return new Link(Optional.ofNullable(line.group(1)).orElse(""), line.group(2));
+    }
+}

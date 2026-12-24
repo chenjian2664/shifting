@@ -20,11 +20,13 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge.Part;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaReader;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.agent.LookUpBridgeResolver;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
@@ -72,6 +74,7 @@ import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueDetailStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
+import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -88,6 +91,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -104,6 +108,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -146,10 +151,15 @@ class ItemsFixture
     final JiraContextReader jiraFiles = mock(JiraContextReader.class);
     final JiraIssueTaskStore ticketStarts = mock(JiraIssueTaskStore.class);
     final PrivateItems gate = mock(PrivateItems.class);
+    final AgentTurnStore turns = mock(AgentTurnStore.class);
+    final TaskPullRequestLinkStore linked = mock(TaskPullRequestLinkStore.class);
+    /** What was saved while a test ran. */
+    final List<WorkLink> kept = new ArrayList<>();
 
     private final HostingAccess access;
     private final HostingRepository repository;
     private final LookUp lookUp;
+    private final StartList startList;
     private boolean attended = true;
 
     ItemsFixture(HostingServer server)
@@ -195,8 +205,33 @@ class ItemsFixture
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         HostedItems hosted = new HostedItems(workspaces, hosting, connections, integrations, identities, pullRequests, details, issues, issueDetails, issueStarts, ownership, lanes,
                 clock);
-        lookUp = new LookUp(ImmutableList.of(hosted, new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links),
+        OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links);
+        lookUp = new LookUp(ImmutableList.of(hosted, own, new Pages(links, tasks, requests),
                 new Tickets(sites, jira, tickets, jiraFiles, ticketStarts, pullRequests, identities, clock)), hosted, origins, links, identities, clock);
+        doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
+        when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));
+        when(links.to(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.to().equals(call.getArgument(0))).collect(toImmutableList()));
+        // As the real one does: a start button's own thing first, then what the user attached.
+        when(origins.of(anyString(), any())).thenAnswer(call -> links.from(call.getArgument(0)).stream().filter(link -> link.kind() == WorkLink.Kind.CAME_FROM)
+                .collect(toImmutableList()));
+        LookUpBridgeResolver viewers = mock(LookUpBridgeResolver.class);
+        when(viewers.viewer(any())).thenAnswer(call -> viewer(tasks.find(call.<TaskId>getArgument(0)).orElseThrow()));
+        startList = new StartList(lookUp, own, origins, gate, requests, tasks, turns, ownership, linked, links, viewers, read -> Thread.ofVirtual().start(read), clock);
+    }
+
+    private static boolean sameFact(WorkLink link, WorkLink other)
+    {
+        return link.from().equals(other.from()) && link.kind() == other.kind() && link.to().equals(other.to());
+    }
+
+    StartList list()
+    {
+        return startList;
+    }
+
+    LookUp lookUp()
+    {
+        return lookUp;
     }
 
     String open(String item)
@@ -251,7 +286,7 @@ class ItemsFixture
         }
     }
 
-    private Viewer viewer()
+    Viewer viewer()
     {
         return viewer(task);
     }
@@ -507,5 +542,10 @@ class ItemsFixture
     static WorkLink link(String from, WorkLink.Kind kind, String to, String title)
     {
         return new WorkLink(from, kind, to, "workspace", NOW, title, Optional.empty());
+    }
+
+    static WorkLink link(String from, WorkLink.Kind kind, String to, String title, String address)
+    {
+        return new WorkLink(from, kind, to, "workspace", NOW, title, Optional.of(address));
     }
 }

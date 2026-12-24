@@ -108,7 +108,8 @@ public class LookUpBridgeResolver
         return items.getObject().open(viewer(taskId), query.item(), query.part(), query.file(), query.offset());
     }
 
-    private Viewer viewer(TaskId taskId)
+    /** The task as it asks in its running turn. */
+    public Viewer viewer(TaskId taskId)
     {
         AgentTask task = tasks.find(taskId).orElseThrow();
         Scope scope = scope(taskId).orElseThrow(() -> new IllegalStateException("The task's workspace is no longer available"));

@@ -16,11 +16,14 @@ package io.github.shiftinglabs.shifting.app.agent;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkState;
 
@@ -59,6 +62,26 @@ public final class TaskFiles
         }
         catch (IOException e) {
             throw new UncheckedIOException("Unable to save the file in the task's folder", e);
+        }
+    }
+
+    /**
+     * The start of a text saved here; empty when it is no longer there. The task's agent may write in the folder, so a link is never followed.
+     *
+     * @param path as {@link #write} returned it
+     */
+    public static Optional<String> read(AgentTask task, String path, int maximumBytes)
+    {
+        Path folder = task.worktree().resolve(FOLDER);
+        String name = path.substring(path.lastIndexOf('/') + 1);
+        if (!path.equals(FOLDER + "/" + name) || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS) || !Files.isRegularFile(folder.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
+            return Optional.empty();
+        }
+        try (InputStream text = Files.newInputStream(folder.resolve(name), StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            return Optional.of(new String(text.readNBytes(maximumBytes), StandardCharsets.UTF_8));
+        }
+        catch (IOException e) {
+            return Optional.empty();
         }
     }
 

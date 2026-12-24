@@ -30,4 +30,10 @@ public record CheckProgress(int passed, int total)
         List<String> counted = PullRequestDetailMapper.toCheckRuns(checks).stream().map(PullRequestDetail.CheckRun::category).filter(COUNTED::contains).toList();
         return new CheckProgress((int) counted.stream().filter("successful"::equals).count(), counted.size());
     }
+
+    /** How many of a commit's checks failed, by the latest run of each. */
+    public static int failed(List<PrCheckRunState> checks)
+    {
+        return (int) PullRequestDetailMapper.toCheckRuns(checks).stream().map(PullRequestDetail.CheckRun::category).filter("failing"::equals).count();
+    }
 }

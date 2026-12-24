@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
@@ -64,6 +65,7 @@ class Tickets
 {
     private static final int REQUESTS = 50;
     private static final Pattern PICK = Pattern.compile("\\bjira:[\\w-]+:\\d+");
+    private static final String SIGN_IN_ENDED = "sign-in ended";
     // As Jira writes the time of a comment, with an offset such as +0000.
     private static final DateTimeFormatter SAID = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS[XXX][Z]");
 
@@ -122,7 +124,8 @@ class Tickets
             return name(viewer, candidate);
         }
         catch (ItemUnavailableException unclear) {
-            return Optional.empty();
+            // The text still means a ticket, though nothing opens it now.
+            return Optional.of(candidate).filter(name -> !name.contains("/") || unclear.getMessage().equals(SIGN_IN_ENDED));
         }
     }
 
@@ -165,7 +168,7 @@ class Tickets
         // A site stays listed when its sign-in ends.
         boolean ended = connections.list().stream().filter(connection -> !connection.state().equals("connected"))
                 .anyMatch(connection -> !JiraTicketReference.available(connections) || connection.sites().stream().anyMatch(site -> name.startsWith(site.url() + "/")));
-        return ended ? "sign-in ended" : name.contains("/") || !JiraTicketReference.available(connections) ? unclear.getMessage()
+        return ended ? SIGN_IN_ENDED : name.contains("/") || !JiraTicketReference.available(connections) ? unclear.getMessage()
                 : "several Jira sites are connected; SEARCH " + name + " tells its address";
     }
 
@@ -182,14 +185,20 @@ class Tickets
     }
 
     @Override
-    public Optional<String> line(Viewer viewer, String name)
+    public Optional<WorkRef> line(Viewer viewer, String name)
     {
-        return saved(ticket(name)).map(ticket -> line(ticket.title(), ticket.status()));
+        return saved(ticket(name)).map(ticket -> ref(name, ticket.title(), ticket.status().name(), ticket.url()));
     }
 
-    private static String line(String title, JiraDtos.Status status)
+    @Override
+    public String kind(Viewer viewer, String name)
     {
-        return quoted(title) + " · ticket, " + status.name();
+        return WorkRef.TICKET;
+    }
+
+    private static WorkRef ref(String name, String title, String state, String address)
+    {
+        return new WorkRef(WorkRef.TICKET, name, title, state, "", Optional.of(address), Optional.empty());
     }
 
     @Override
@@ -206,10 +215,10 @@ class Tickets
             }
             catch (RuntimeException failure) {
                 String reason = ItemUnavailableException.reason(failure);
-                return known.map(issue -> copy(viewer, ticket, issue, "; reading it again failed: " + reason)).orElseThrow(() -> new ItemUnavailableException(reason));
+                return known.map(issue -> copy(viewer, ticket, issue).failed(reason)).orElseThrow(() -> new ItemUnavailableException(reason));
             }
         }
-        return known.map(issue -> copy(viewer, ticket, issue, ""))
+        return known.map(issue -> copy(viewer, ticket, issue))
                 .orElseThrow(() -> new ItemUnavailableException("not saved yet, and Shifting asks Jira only in a turn the user starts"));
     }
 
@@ -224,14 +233,14 @@ class Tickets
                 Optional.of(viewer.workspaceId()));
     }
 
-    private Item copy(Viewer viewer, JiraTicketReference ticket, JiraIssue issue, String why)
+    private Item copy(Viewer viewer, JiraTicketReference ticket, JiraIssue issue)
     {
         JiraDtos.Detail detail = jira.detail(ticket.connectionId(), ticket.cloudId(), issue.id(), false);
         // One that was only listed or linked somewhere came without the rest. Every other one has a field, such as when it was created.
         String age = detail.fetchedAt().map(at -> "saved " + ago(Duration.between(at, clock.instant())) + " ago" + (detail.fieldValues().isEmpty()
                         ? ", without its fields and files" : ""))
                 .orElseGet(() -> "saved without its comments, links, fields and files, last changed " + time(issue.updatedAt()));
-        return item(viewer, ticket, detail, age + why);
+        return item(viewer, ticket, detail, age);
     }
 
     private Item item(Viewer viewer, JiraTicketReference ticket, JiraDtos.Detail detail, String age)
@@ -239,18 +248,19 @@ class Tickets
         JiraIssue issue = detail.issue();
         String site = issue.url().substring(0, issue.url().lastIndexOf('/') + 1);
         // Jira tells the title and state of what it links. Of the parent it tells the title alone, which a saved one knows better.
-        Map<String, String> told = new HashMap<>();
-        issue.parent().filter(parent -> jira.cachedIssuesWithKey(parent.key()).isEmpty()).ifPresent(parent -> told.put(parent.key(), quoted(parent.title()) + " · ticket"));
-        detail.links().stream().map(JiraDtos.IssueLink::issue).forEach(other -> told.put(other.key(), line(other.title(), other.status())));
+        Map<String, WorkRef> told = new HashMap<>();
+        issue.parent().filter(parent -> jira.cachedIssuesWithKey(parent.key()).isEmpty())
+                .ifPresent(parent -> told.put(parent.key(), ref(name(ticket, site + parent.key()), parent.title(), "", site + parent.key())));
+        detail.links().stream().map(JiraDtos.IssueLink::issue).forEach(other -> told.put(other.key(), related(ticket, site, other)));
         ImmutableList.Builder<Item.Link> links = ImmutableList.builder();
         service.linkedTickets(issue, detail.links()).forEach(linked -> links.add(new Item.Link(capital(linked.relation()), name(ticket, site + linked.key()),
                 Optional.ofNullable(told.get(linked.key())))));
-        detail.children().forEach(child -> links.add(new Item.Link("Parts", name(ticket, site + child.key()), Optional.of(line(child.title(), child.status())))));
+        detail.children().forEach(child -> links.add(new Item.Link("Parts", name(ticket, site + child.key()), Optional.of(related(ticket, site, child)))));
         naming(viewer, ImmutableSet.of(issue.key(), ticket.key())).forEach(request -> links.add(new Item.Link(LookUp.NAMED_BY,
                 HostedItems.name(viewer, path(request), true, request.number()))));
         String fields = detail.fieldValues().stream().map(field -> field.name() + ": " + field.value()).collect(joining("\n"));
-        return new Item(WorkLink.jira(issue.cloudId(), issue.id()), name(ticket, issue.url()), issue.title(),
-                "ticket, " + issue.status().name() + (issue.key().equals(ticket.key()) ? "" : ", moved from " + ticket.key()), age, true,
+        return new Item(WorkLink.jira(issue.cloudId(), issue.id()), ref(name(ticket, issue.url()), issue.title(),
+                issue.status().name() + (issue.key().equals(ticket.key()) ? "" : ", moved from " + ticket.key()), issue.url()), age, true,
                 ImmutableSet.copyOf(starts.findTaskIds(issue.cloudId(), issue.id())), Optional.empty(),
                 Stream.of(issue.type() + " · for " + issue.assignee().map(person -> quoted(person.displayName())).orElse("nobody")
                                 + issue.priority().map(choice -> " · priority " + choice.name()).orElse("") + labels(issue.labels()),
@@ -262,6 +272,11 @@ class Tickets
                 links.build(),
                 detail.attachments().stream().map(file -> file.id() + " · " + file.filename() + " · " + file.mimeType() + " · " + Math.max(1, file.size() / 1024) + " KB")
                         .collect(toImmutableList()));
+    }
+
+    private WorkRef related(JiraTicketReference near, String site, JiraDtos.RelatedIssue other)
+    {
+        return ref(name(near, site + other.key()), other.title(), other.status().name(), site + other.key());
     }
 
     /** Saved pull requests on the task's own host whose title, branch or description names the ticket by one of its keys. */

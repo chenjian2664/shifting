@@ -13,12 +13,16 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -30,6 +34,17 @@ final class ItemText
 {
     private static final int TITLE = 200;
     private static final int LABELS = 20;
+    private static final Map<String, String> KINDS = ImmutableMap.<String, String>builder()
+            .put(WorkRef.PULL_REQUEST, "pull request")
+            .put(WorkRef.ISSUE, "issue")
+            .put(WorkRef.TICKET, "ticket")
+            .put(WorkRef.TASK, "task")
+            .put(WorkRef.WORK_ITEM, "work item")
+            .put(WorkRef.EPIC, "Epic")
+            .put(WorkRef.PAGE, "web page")
+            .put(WorkRef.SLACK, "Slack messages")
+            .put(WorkRef.LINK, "link")
+            .buildOrThrow();
     private static final Pattern HIDDEN = Pattern.compile("(?s)<!--.*?(?:-->|\\z)");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH);
     // With its offset, since an agent compares it with times from elsewhere.
@@ -51,6 +66,25 @@ final class ItemText
     static String quoted(String title)
     {
         return "“" + clip(title, TITLE).replace('“', '"').replace('”', '"') + "”";
+    }
+
+    /** A thing in a list, by the name that opens it: with its title, kind and state, or with why no more is known. */
+    static String line(WorkRef ref)
+    {
+        return line(ref, TITLE);
+    }
+
+    /** The same with a shorter title. */
+    static String line(WorkRef ref, int title)
+    {
+        return ref.name() + (ref.title().isBlank() ? ref.facts().isEmpty() ? "" : " · " + ref.facts() : " " + quoted(clip(ref.title(), title)) + " · " + about(ref));
+    }
+
+    /** Its kind and state, such as "pull request, merged 2 Dec 2026". GitLab marks its requests with "!". */
+    static String about(WorkRef ref)
+    {
+        return (ref.kind().equals(WorkRef.PULL_REQUEST) && ref.name().contains("!") ? "merge request" : KINDS.get(ref.kind()))
+                + (ref.facts().isEmpty() ? "" : ", " + ref.facts());
     }
 
     /** What somebody said, below a line that tells who. Indented, since a text may hold a line that looks the same. */

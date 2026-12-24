@@ -25,8 +25,11 @@ import com.google.common.collect.Sets;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.spi.LookUpBridge.Part;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
+import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
@@ -36,15 +39,18 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.items.ItemText.about;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.fenced;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.quoted;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.visible;
@@ -52,6 +58,8 @@ import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.cut;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.ellipsize;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Objects.requireNonNull;
@@ -71,7 +79,14 @@ public class LookUp
     private static final String TEXT_NAMES = "Its text names";
     private static final String COMMENTS_NAME = "Its comments name";
     static final String NAMED_BY = "Pull requests that name it";
+    static final String CAME = "Came from";
+    static final String WORKED = "Worked on in";
+    static final String REQUESTS = "Pull requests";
+    static final String OPENED = "Read";
+    static final String NAMED_IN = "Named in";
     private static final String WENT_ON = "Went on in";
+    private static final String UNKNOWN = "nothing Shifting can open goes by that name";
+    private static final Pattern TICKET = Pattern.compile("(?i)(?:https://[^/\\s]+/\\S*)?\\b[a-z][a-z0-9_]*-\\d+");
     private static final Set<AgendaRefs.Kind> OWN = Sets.immutableEnumSet(AgendaRefs.Kind.TASK, AgendaRefs.Kind.WORK, AgendaRefs.Kind.EPIC);
 
     private final List<ItemReader> readers;
@@ -97,9 +112,17 @@ public class LookUp
      */
     private record Links(List<Item.Link> shown, int left) {}
 
+    /**
+     * One thing as a list tells it.
+     *
+     * @param links what it links to, as far as the task may know, the most telling first
+     */
+    record Opened(Item item, List<Item.Link> links) {}
+
     LookUp(List<ItemReader> readers, HostedItems hosted, WorkOrigins origins, WorkLinkStore links, HostingIdentityStore identities, Clock clock)
     {
-        this.readers = ImmutableList.copyOf(readers);
+        // A page that is an issue or a ticket opens as that.
+        this.readers = ImmutableList.sortedCopyOf(Comparator.comparing(Pages.class::isInstance), readers);
         this.hosted = requireNonNull(hosted, "hosted is null");
         this.origins = requireNonNull(origins, "origins is null");
         this.links = requireNonNull(links, "links is null");
@@ -119,13 +142,14 @@ public class LookUp
         String wanted = asked.map(String::strip).orElseGet(() -> AgendaRefs.task(asking.task().id().toString()));
         Part shown = part.orElse(asked.isEmpty() ? Part.LINKS : Part.TEXT);
         try {
-            Found found = find(viewer, wanted).orElseThrow(() -> new ItemUnavailableException("nothing Shifting can open goes by that name"));
+            Found found = find(viewer, wanted).orElseThrow(() -> new ItemUnavailableException(UNKNOWN));
             Item item = item(viewer, found, shown == Part.TEXT && offset == 0);
             if (!item.key().equals(task)) {
-                links.save(new WorkLink(task, READ, item.key(), viewer.workspaceId(), clock.instant(), clip(item.name() + " " + item.title(), 200), Optional.empty()));
+                save(viewer, READ, item);
             }
             Links linked = links(viewer, item, item.key().equals(task));
-            return item.name() + " " + quoted(item.title()) + " · " + ellipsize(item.about(), ABOUT) + " · " + item.age() + "\n" + switch (shown) {
+            String again = item.failure().map(why -> "; reading it again failed: " + why).orElse("");
+            return item.name() + " " + quoted(item.ref().title()) + " · " + ellipsize(about(item.ref()), ABOUT) + " · " + item.age() + again + "\n" + switch (shown) {
                 case TEXT -> (offset == 0 ? head(viewer, item, linked) : "") + page("Text", item.text(), offset);
                 case COMMENTS -> page("Comments, newest first", String.join("\n\n", item.comments()), offset);
                 case LINKS -> list(viewer, linked, offset);
@@ -134,8 +158,79 @@ public class LookUp
             };
         }
         catch (ItemUnavailableException unavailable) {
+            // Another word was only a guess of the agent's.
+            if (!unavailable.getMessage().equals(UNKNOWN) || wanted.startsWith("https://")) {
+                save(viewer, unread(viewer, wanted, unavailable.getMessage()));
+            }
             return clip(wanted, 300) + " could not be read: " + unavailable.getMessage();
         }
+    }
+
+    /**
+     * One thing for a list that nobody asked for, so this is no sign that the task's agent read it.
+     *
+     * @throws ItemUnavailableException with the reason when the task cannot read it now
+     */
+    Opened opened(Viewer asking, String asked)
+    {
+        Viewer viewer = asking.following(reached.getUnchecked(asking.task().id()));
+        Found found = find(viewer, asked).orElseThrow(() -> new ItemUnavailableException(UNKNOWN));
+        Item item = viewer.local() ? found.reader().read(viewer, found.name()) : item(viewer, found, false);
+        return new Opened(item, links(viewer, item, false).shown());
+    }
+
+    /** The usual name of something Shifting can open; empty for any other name or address. */
+    Optional<String> called(Viewer viewer, String asked)
+    {
+        return found(viewer, asked).map(Found::name);
+    }
+
+    /** Whether a page is an issue, a request or a ticket, which says more than the page's text. */
+    boolean moreThanAPage(Viewer viewer, String address)
+    {
+        return found(viewer, address).filter(found -> !(found.reader() instanceof Pages)).isPresent();
+    }
+
+    void save(Viewer viewer, WorkLink.Kind kind, Item item)
+    {
+        String task = WorkLink.task(viewer.task().id().toString());
+        links.save(new WorkLink(task, kind, item.key(), viewer.workspaceId(), clock.instant(), clip(item.name() + " " + item.ref().title(), 200), item.ref().address()));
+    }
+
+    /** Something that could not be opened, with the reason as a person reads it. */
+    WorkRef unread(Viewer viewer, String asked, String reason)
+    {
+        String name = clip(called(viewer, asked).orElse(asked), 300);
+        String kind = kind(viewer, name);
+        // What the agent is told about something private is for the agent.
+        String why = closed(viewer, name).isPresent() ? "private"
+                : kind.equals(WorkRef.TICKET) && reason.startsWith("sign-in ended") ? "Jira " + reason : clip(reason, 200);
+        return new WorkRef(kind, name, "", why, "", Optional.of(name).filter(address -> address.startsWith("https://")), Optional.empty());
+    }
+
+    void save(Viewer viewer, WorkRef unread)
+    {
+        links.save(new WorkLink(WorkLink.task(viewer.task().id().toString()), NOT_READ, WorkLink.unopened(unread.name()), viewer.workspaceId(), clock.instant(),
+                unread.name() + " " + unread.facts(), Optional.empty()));
+    }
+
+    String kind(Viewer viewer, String name)
+    {
+        return found(viewer, name).map(found -> found.reader().kind(viewer, name)).orElseGet(() -> TICKET.matcher(name).matches() ? WorkRef.TICKET : WorkRef.LINK);
+    }
+
+    /** What the user's words pick or name, each once: a pick whatever the sentence says of it, and a name unless it says to leave it out. */
+    List<String> named(Viewer viewer, String words)
+    {
+        String text = UserWords.withoutLeftOut(UserWords.PICK.matcher(words).replaceAll(" "));
+        return Stream.concat(ComposerItems.picked(words).stream().map(ref -> called(viewer, ref).orElse(ref)), names(viewer, text, Optional.of(viewer.repository())).stream())
+                .distinct().collect(toImmutableList());
+    }
+
+    /** What the other things of saved links are called, each as it opens now. */
+    List<String> names(Viewer viewer, List<WorkLink> saved)
+    {
+        return saved.stream().map(link -> name(viewer, link.to(), link.title())).filter(name -> called(viewer, name).isPresent()).distinct().collect(toImmutableList());
     }
 
     /** What a name of a pull or merge request says; empty for any other name. */
@@ -159,7 +254,7 @@ public class LookUp
     /** Saved things by their usual names or refs, each in one line, as far as the task may know of them. */
     public List<String> lines(Viewer viewer, List<String> names, int limit)
     {
-        return names.stream().flatMap(name -> line(viewer, name).stream()).distinct().limit(limit).collect(toImmutableList());
+        return names.stream().flatMap(name -> line(viewer, name).stream()).map(ItemText::line).distinct().limit(limit).collect(toImmutableList());
     }
 
     /**
@@ -208,7 +303,8 @@ public class LookUp
         String more = Stream.of(count(item.comments(), "comments"), count(item.files(), "files"), count(linked.shown(), "links")).filter(line -> !line.isEmpty())
                 .collect(joining(" · "));
         ListMultimap<String, Item.Link> kinds = Multimaps.index(linked.shown(), Item.Link::how);
-        Stream<String> first = kinds.keySet().stream().map(how -> how + ": " + kinds.get(how).stream().limit(FEW).map(link -> told(viewer, link)).collect(joining("; "))
+        Stream<String> first = kinds.keySet().stream().map(how -> how + ": "
+                + kinds.get(how).stream().limit(FEW).map(link -> ItemText.line(ref(viewer, link))).collect(joining("; "))
                 + (kinds.get(how).size() > FEW ? "; and " + (kinds.get(how).size() - FEW) + " more" : ""));
         String head = Stream.of(item.facts().stream(), Stream.of(more), first).flatMap(each -> each).filter(line -> !line.isBlank()).collect(joining("\n"));
         return Stream.of(ellipsize(head, HEAD), left(linked)).filter(line -> !line.isEmpty()).map(line -> line + "\n").collect(joining());
@@ -233,26 +329,27 @@ public class LookUp
         checkArgument(offset < all.size(), "offset is past the last link");
         int end = Math.min(all.size(), offset + LINKS);
         return "Links " + (offset + 1) + "–" + end + " of " + all.size() + (end < all.size() ? ", more with offset=" + end : "") + ":\n"
-                + all.subList(offset, end).stream().map(link -> link.how() + ": " + told(viewer, link) + "\n").collect(joining()) + left(linked);
+                + all.subList(offset, end).stream().map(link -> link.how() + ": " + ItemText.line(ref(viewer, link)) + "\n").collect(joining()) + left(linked);
     }
 
     /** How a thing stands in a list: with its title and state, as just told or as saved, with why it is closed, or by its name alone. */
-    private String told(Viewer viewer, Item.Link link)
+    WorkRef ref(Viewer viewer, Item.Link link)
     {
         String name = link.name();
         // The site of a private ticket is no more known in public than its title.
         String bare = name.contains("/browse/") ? name.substring(name.lastIndexOf('/') + 1) : name;
-        return link.line().map(line -> name + " " + line).or(() -> line(viewer, name)).orElseGet(() -> closed(viewer, name).map(why -> bare + " · " + why).orElse(name));
+        return link.told().or(() -> line(viewer, name)).orElseGet(() -> closed(viewer, name)
+                .map(why -> new WorkRef(kind(viewer, name), bare, "", why, "", Optional.empty(), Optional.empty()))
+                .orElseGet(() -> new WorkRef(kind(viewer, name), name, "", "", "", Optional.of(name).filter(address -> address.startsWith("https://")), Optional.empty())));
     }
 
     /** Its name, title and state; empty when the task may not know of it, or nothing is saved. */
-    private Optional<String> line(Viewer viewer, String asked)
+    Optional<WorkRef> line(Viewer viewer, String asked)
     {
-        return found(viewer, asked).filter(found -> found.reader().closed(viewer, found.name()).isEmpty())
-                .flatMap(found -> found.reader().line(viewer, found.name()).map(line -> found.name() + " " + line));
+        return found(viewer, asked).filter(found -> found.reader().closed(viewer, found.name()).isEmpty()).flatMap(found -> found.reader().line(viewer, found.name()));
     }
 
-    private Optional<String> closed(Viewer viewer, String asked)
+    Optional<String> closed(Viewer viewer, String asked)
     {
         return found(viewer, asked).flatMap(found -> found.reader().closed(viewer, found.name()));
     }
@@ -277,14 +374,16 @@ public class LookUp
         // What a pull request came from is what its tasks came from. A task knows its own start, also one in another repository.
         Stream<Item.Link> before = Stream.concat(Stream.of(item.key()), request ? item.tasks().stream().map(WorkLink::task) : Stream.of())
                 .flatMap(key -> origins.of(key, Optional.of(item.key())).stream()).filter(link -> own || link.workspaceId().equals(viewer.workspaceId()))
-                .filter(link -> !item.tasks().contains(WorkLink.taskId(link.to()).orElse(""))).map(link -> new Item.Link("Came from", name(viewer, link.to(), link.title())));
-        Stream<Item.Link> by = item.tasks().stream().map(task -> new Item.Link("Worked on in", AgendaRefs.task(task)));
+                .filter(link -> !item.tasks().contains(WorkLink.taskId(link.to()).orElse(""))).map(link -> new Item.Link(CAME, name(viewer, link.to(), link.title())));
+        Stream<Item.Link> by = item.tasks().stream().map(task -> new Item.Link(WORKED, AgendaRefs.task(task)));
         List<WorkLink> saved = links.from(item.key());
-        Stream<Item.Link> made = saved.stream().filter(link -> link.kind() == WORKS_ON).map(link -> new Item.Link("Pull requests", name(viewer, link.to(), link.title())));
-        Stream<Item.Link> opened = saved.stream().filter(link -> link.kind() == READ).map(link -> new Item.Link("Read", name(viewer, link.to(), link.title())));
-        Stream<Item.Link> after = links.to(item.key()).stream().filter(link -> link.kind() == CAME_FROM && !item.tasks().contains(WorkLink.taskId(link.from()).orElse("")))
-                .map(link -> new Item.Link(WENT_ON, name(viewer, link.from(), "")));
-        List<String> text = names(viewer, String.join("\n", item.title(), String.join("\n", item.facts()), item.text()), item.home());
+        Stream<Item.Link> made = saved.stream().filter(link -> link.kind() == WORKS_ON).map(link -> new Item.Link(REQUESTS, name(viewer, link.to(), link.title())));
+        Stream<Item.Link> opened = Stream.of(NAMED, READ).flatMap(kind -> saved.stream().filter(link -> link.kind() == kind))
+                .map(link -> new Item.Link(link.kind() == READ ? OPENED : "The user named", name(viewer, link.to(), link.title())));
+        Stream<Item.Link> after = Stream.of(CAME_FROM, NAMED).flatMap(kind -> links.to(item.key()).stream().filter(link -> link.kind() == kind))
+                .filter(link -> !item.tasks().contains(WorkLink.taskId(link.from()).orElse("")))
+                .map(link -> new Item.Link(link.kind() == NAMED ? NAMED_IN : WENT_ON, name(viewer, link.from(), "")));
+        List<String> text = names(viewer, String.join("\n", item.ref().title(), String.join("\n", item.facts()), item.text()), item.home());
         List<String> comments = names(viewer, String.join("\n", item.comments()), item.home());
         // Neither the thing itself nor the task that asks is news.
         Set<String> seen = Sets.newHashSet(lower(item.name()), lower(AgendaRefs.task(viewer.task().id().toString())));
@@ -310,7 +409,7 @@ public class LookUp
     private boolean hidden(Viewer viewer, Item.Link link)
     {
         boolean anyAccount = link.how().equals(NAMED_BY) || link.how().equals(WENT_ON);
-        return (viewer.guarded() || anyAccount || OWN.contains(AgendaRefs.kind(link.name()))) && link.line().isEmpty() && line(viewer, link.name()).isEmpty()
+        return (viewer.guarded() || anyAccount || OWN.contains(AgendaRefs.kind(link.name()))) && link.told().isEmpty() && line(viewer, link.name()).isEmpty()
                 && found(viewer, link.name()).filter(found -> found.reader().isPublic(viewer, found.name())).isEmpty();
     }
 
@@ -320,11 +419,15 @@ public class LookUp
         return readers.stream().flatMap(reader -> reader.named(viewer, visible, home).stream()).collect(toImmutableList());
     }
 
-    /** A pick's ref and the key are one ticket. */
+    /** A pick's ref and the key are one ticket. So are an address on a page and what opens there, of which Shifting knows more than the page's words for it. */
     private Item.Link usual(Viewer viewer, Item.Link link)
     {
-        return AgendaRefs.kind(link.name()) != AgendaRefs.Kind.JIRA ? link
-                : new Item.Link(link.how(), found(viewer, link.name()).map(Found::name).orElse(link.name()), link.line());
+        if (AgendaRefs.kind(link.name()) == AgendaRefs.Kind.JIRA) {
+            return new Item.Link(link.how(), called(viewer, link.name()).orElse(link.name()), link.told());
+        }
+        Optional<String> opens = link.told().filter(told -> told.kind().equals(WorkRef.LINK)).flatMap(_ -> called(viewer, link.name()));
+        return opens.map(name -> new Item.Link(link.how(), name, line(viewer, name)
+                .or(() -> link.told().map(words -> new WorkRef(kind(viewer, link.name()), name, words.title(), "", "", words.address(), Optional.empty()))))).orElse(link);
     }
 
     /** What a saved link's other thing is called: as it opens now, or as it was called then. */
@@ -343,6 +446,9 @@ public class LookUp
             return quoted(title);
         }
         String name = named.orElseThrow();
+        if (key.startsWith("SLACK:") && called(viewer, name).isEmpty()) {
+            return quoted(title);
+        }
         // A saved ticket goes by the key it has now.
         Optional<String> ticket = EpicSources.ticket(key).map(source -> AgendaRefs.jira(source.cloudId(), source.issueId()));
         try {
@@ -354,8 +460,8 @@ public class LookUp
     }
 
     /**
-     * What a saved link's other thing is called without looking: Shifting's own by its id, and an issue, a ticket or a request as its title
-     * begins. Empty for one that nothing opens, such as a Slack message, whose title is only what somebody wrote.
+     * What a saved link's other thing is called without looking: Shifting's own and a Slack message by its id, a page by its address, and an
+     * issue, a ticket or a request as its title begins. Empty for one that nothing opens.
      */
     static Optional<String> name(String key, String title)
     {
@@ -366,6 +472,8 @@ public class LookUp
             case "WORK:" -> Optional.of(AgendaRefs.work(id));
             case "EPIC:" -> Optional.of(AgendaRefs.epic(id));
             case "JIRA:", "ISSUE:", "PULL:" -> Optional.of(first(title));
+            case "SLACK:" -> Optional.of(id);
+            case "PAGE:" -> Optional.of(id).filter(address -> address.startsWith("http"));
             default -> Optional.empty();
         };
     }

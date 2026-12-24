@@ -32,11 +32,12 @@ import static java.util.Objects.requireNonNull;
  *
  * @param lane the model account that will read the answer
  * @param attended whether the user started this turn; a turn Shifting started reads tickets as they are saved
+ * @param local whether it gets only what is saved, because a turn waits for it
  * @param guarded whether the task's repository is public, so that everyone may read what it publishes
  * @param brought whether something private that goes by any of these names was brought to the task; always true where the repository is private
  */
-public record Viewer(AgentTask task, Workspace workspace, WorkspaceHostingBinding binding, AgentLaneId lane, Optional<String> model, boolean attended, PrivateItems gate,
-        boolean guarded, Predicate<Collection<String>> brought)
+public record Viewer(AgentTask task, Workspace workspace, WorkspaceHostingBinding binding, AgentLaneId lane, Optional<String> model, boolean attended, boolean local,
+        PrivateItems gate, boolean guarded, Predicate<Collection<String>> brought)
 {
     public Viewer
     {
@@ -51,14 +52,26 @@ public record Viewer(AgentTask task, Workspace workspace, WorkspaceHostingBindin
 
     public Viewer(AgentTask task, Workspace workspace, WorkspaceHostingBinding binding, AgentLaneId lane, Optional<String> model, boolean attended, PrivateItems gate)
     {
-        this(task, workspace, binding, lane, model, attended, gate, gate.publicTask(task), gate.brought(task));
+        this(task, workspace, binding, lane, model, attended, false, gate, gate.publicTask(task), gate.brought(task));
     }
 
     /** The same, when the task may also open the things with these names, which are in lower case. */
     Viewer following(Set<String> names)
     {
-        return new Viewer(task, workspace, binding, lane, model, attended, gate, guarded,
+        return new Viewer(task, workspace, binding, lane, model, attended, local, gate, guarded,
                 asked -> brought.test(asked) || asked.stream().anyMatch(name -> names.contains(name.toLowerCase(Locale.ROOT))));
+    }
+
+    /** The same, when a ticket was just read, so that nobody has to ask Jira again. */
+    Viewer unattended()
+    {
+        return new Viewer(task, workspace, binding, lane, model, false, local, gate, guarded, brought);
+    }
+
+    /** The same, when nobody may be asked at all. */
+    Viewer saved()
+    {
+        return new Viewer(task, workspace, binding, lane, model, false, true, gate, guarded, brought);
     }
 
     /** What stands beside the name of a private thing, by everything it goes by; empty when the task may read it now. */

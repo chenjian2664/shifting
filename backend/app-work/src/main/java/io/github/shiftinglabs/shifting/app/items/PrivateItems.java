@@ -457,6 +457,9 @@ public class PrivateItems
         if (key.startsWith("TASK:")) {
             return false;
         }
+        if (WorkLink.isPage(key)) {
+            return LookUp.name(key, "").filter(this::publicPage).isEmpty();
+        }
         Optional<WorkspaceHostingBinding> own = task.workspaceId().flatMap(workspaces::findHostingBinding);
         if (key.startsWith("ISSUE:")) {
             return own.flatMap(binding -> issues.findByRemoteId(binding.monitoredRepositoryId(), EpicSources.issueId(key))).filter(RepositoryIssue::confidential).isPresent();
@@ -476,7 +479,7 @@ public class PrivateItems
     }
 
     /** Whether the page is one of a repository that anyone can read, such as an issue there. */
-    private boolean publicPage(String address)
+    boolean publicPage(String address)
     {
         for (HostingInstance instance : identities.listInstances()) {
             String base = instance.webBaseUrl().toString();

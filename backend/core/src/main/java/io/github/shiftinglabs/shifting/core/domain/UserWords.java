@@ -37,6 +37,7 @@ public final class UserWords
     // ponytail: a comma or a contrast ends the clause, so "don't push, open a PR" allows the PR, but a list after a comma ("don't push, merge
     // or tag") escapes; asking the user to confirm the words would close that.
     private static final Pattern CLAUSE_END = Pattern.compile("[,.!?;:]|\\b(?:but|then|otherwise)\\b");
+    private static final Pattern LEFT_OUT = Pattern.compile("(?im)" + LEAVES_OUT + ".*?(?=" + CLAUSE_END + "|$)");
 
     // An address, a file or a ref asks for nothing, even in a repository called push. A branch or another name is still looked for in one.
     private static final Pattern PLACE = Pattern.compile("\\S*(?:://|:\\S*/|#\\d|/\\S*\\.\\w)\\S*");
@@ -93,6 +94,12 @@ public final class UserWords
     public static String withoutTitles(String text)
     {
         return PICK.matcher(text).replaceAll("$2");
+    }
+
+    /** The text without what it says to leave out: from such a word to the end of its clause, or of its line. */
+    public static String withoutLeftOut(String text)
+    {
+        return LEFT_OUT.matcher(text.replace('’', '\'')).replaceAll(" ");
     }
 
     /** Lower case, plain apostrophes, single spaces and no title of a picked item, as the checks compare text. */

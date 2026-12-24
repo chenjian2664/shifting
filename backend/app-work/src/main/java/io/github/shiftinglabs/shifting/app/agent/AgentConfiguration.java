@@ -75,9 +75,9 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantDecisions;
 import io.github.shiftinglabs.shifting.app.ci.CiAutofixService;
 import io.github.shiftinglabs.shifting.app.ci.CiMemoryService;
 import io.github.shiftinglabs.shifting.app.ci.DevelopmentCiOwnership;
-import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.context.RepositoryGuidelineReader;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
+import io.github.shiftinglabs.shifting.app.items.StartList;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.memory.MemoryDelivery;
 import io.github.shiftinglabs.shifting.app.memory.RecipeChecks;
@@ -87,13 +87,11 @@ import io.github.shiftinglabs.shifting.app.process.impl.DefaultProcessSupervisor
 import io.github.shiftinglabs.shifting.app.service.settings.AgentSkillService;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
-import io.github.shiftinglabs.shifting.core.domain.TaskPullRequestLink;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewRun;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
-import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -112,7 +110,6 @@ import java.util.concurrent.ScheduledExecutorService;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.app.config.AsyncConfig.IO_EXECUTOR;
-import static java.util.stream.Collectors.joining;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(AgentProperties.class)
@@ -250,7 +247,6 @@ public class AgentConfiguration
             AgentSkillService skills,
             RepositoryGuidelineReader guidelineReader,
             RelatedWorkspaceContext relatedContext,
-            ComposerItems composerItems,
             MemoryDelivery memoryDelivery,
             RecipeChecks recipeChecks,
             TurnSnapshots turnSnapshots,
@@ -258,7 +254,6 @@ public class AgentConfiguration
             AgentProperties properties,
             AgentReviewStore reviews,
             PullRequestTaskStore pullRequestTasks,
-            TaskPullRequestLinkStore pullRequestLinks,
             ObjectProvider<DevelopmentFollowupCoordinator> development,
             ObjectProvider<AssistantDecisions> decisions,
             ObjectProvider<DevelopmentBranchService> branches,
@@ -283,6 +278,7 @@ public class AgentConfiguration
             BridgeResolver<DevelopmentResultBridge> developmentResults,
             RepositorySignIn signIn,
             ObjectProvider<PrivateItems> privateItems,
+            ObjectProvider<StartList> startLists,
             ClosedFiles closedFiles,
             @Qualifier(IO_EXECUTOR) Executor ioExecutor)
     {
@@ -329,30 +325,32 @@ public class AgentConfiguration
                     @Override
                     public String prepare(AgentTask task, AgentTurn turn, String message, String typed)
                     {
-                        // Assistant notes select no ticket, and in a public repository only what the user typed does.
-                        String words = privateItems.getObject().publicTask(task) ? typed : SentWords.shown(message);
-                        // A linked ticket read from Jira shows as a step of this turn while the turn waits for it.
-                        String expanded = composerItems.describe(TaskCommand.expand(message), words, (item, step) -> eventService.stream(task.id(), turn.id(),
-                                new AgentEventSource(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(item), Optional.empty()), step));
-                        String input = task.sessionReference().isEmpty()
-                                ? pullRequestTasks.findByTaskId(task.id().toString()).map(assignment -> PullRequestTaskService.appendContext(assignment, expanded)).orElse(expanded)
-                                : expanded;
                         // A CI repair's brief goes with each turn, not the instructions, so it can grow only by what is new.
-                        return ciOwnership.brief(task, turn) + relatedContext.append(task, turn, input) + linkedPullRequests(pullRequestLinks, task, turn);
+                        return ciOwnership.brief(task, turn) + relatedContext.append(task, turn, TaskCommand.expand(message));
                     }
 
                     @Override
                     public Reference reference(AgentTask task, AgentTurn turn)
                     {
                         // A repository whose builds need a recent browser sign-in gets it before anything else, shown as this turn's first step.
-                        AgentEventSource signInStep = new AgentEventSource(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
-                                Optional.of("repository-sign-in"), Optional.empty());
                         signIn.beforeTurn(task, () -> turnStore.require(turn.id()).cancellationRequestedAt().isPresent(),
-                                step -> eventService.stream(task.id(), turn.id(), signInStep, step));
+                                step -> eventService.stream(task.id(), turn.id(), step("repository-sign-in"), step));
                         // Every turn passes here before its provider starts, so its files are frozen before any edit.
                         turnSnapshots.started(task, turn);
-                        return guidelineReader.read(task)
-                                .plus(turn.developmentOrigin().isPresent() ? Reference.NONE : memoryDelivery.reference(task, turn));
+                        // A generated follow-up goes on with what the turn before it was told.
+                        boolean followUp = turn.developmentOrigin().isPresent();
+                        // A repair stands in for the task whose checks failed. A review, a rebase and a cherry-pick have orders of their own.
+                        boolean told = !followUp && (task.interactive() && reviews.findReviewByTask(task.id().toString()).isEmpty()
+                                || ciOwnership.deliveryOwnedTask(task.id().toString()));
+                        return (told ? startLists.getObject().before(task, turn, (item, step) -> eventService.stream(task.id(), turn.id(), step(item), step)) : Reference.NONE)
+                                .plus(guidelineReader.read(task))
+                                .plus(followUp ? Reference.NONE : memoryDelivery.reference(task, turn));
+                    }
+
+                    /** A step that Shifting takes before the agent starts. */
+                    private AgentEventSource step(String item)
+                    {
+                        return new AgentEventSource(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(item), Optional.empty());
                     }
 
                     @Override
@@ -461,16 +459,5 @@ public class AgentConfiguration
                 completionService,
                 runtimeRegistry,
                 agentClock);
-    }
-
-    /** The pull requests the user linked to a task by hand, named on each of their turns so "drive the linked PRs" has something to act on. */
-    private static String linkedPullRequests(TaskPullRequestLinkStore links, AgentTask task, AgentTurn turn)
-    {
-        if (turn.developmentOrigin().isPresent()) {
-            return "";
-        }
-        List<TaskPullRequestLink> linked = links.list(task.id().toString());
-        return linked.isEmpty() ? "" : "\n\nPull requests the user linked to this task in Shifting: "
-                + linked.stream().map(link -> link.repo() + "#" + link.number()).collect(joining(", ")) + ".";
     }
 }

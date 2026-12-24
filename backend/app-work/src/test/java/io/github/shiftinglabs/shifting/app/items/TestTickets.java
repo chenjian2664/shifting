@@ -93,7 +93,7 @@ class TestTickets
                 "Its text names: owner/repo#31\n",
                 "Text, characters 1–", " begins]\nUploads over the limit fail. Same as DEMO-9, see owner/repo#31. We use UTF-8 and `a\\.b`.\n\nFields\nSeverity: High\n[")
                 .doesNotContain("UTF-8 “");
-        verify(items.links).save(link(WorkLink.task(items.task.id().toString()), READ, ticket.key(), "DEMO-7 Uploads fail over 10 MB"));
+        verify(items.links).save(link(WorkLink.task(items.task.id().toString()), READ, ticket.key(), "DEMO-7 Uploads fail over 10 MB", "https://demo.atlassian.net/browse/DEMO-7"));
         assertThat(items.open(asked, COMMENTS, 0)).containsSubsequence("Comments, newest first", "Ana · 2 Dec 2026", "Newest", "Ana · 1 Dec 2026", "Oldest");
     }
 
@@ -110,7 +110,8 @@ class TestTickets
 
         assertThat(items.open("DEMO-7")).startsWith("OTHER-9 “Uploads fail over 10 MB” · ticket, In progress, moved from DEMO-7 · read now\n")
                 .contains("Pull requests that name it: owner/repo#15 “OTHER-9: Raise the limit” · pull request, open; owner/repo#12 “DEMO-7: ");
-        verify(items.links).save(link(WorkLink.task(items.task.id().toString()), READ, WorkLink.jira(CLOUD, "10042"), "OTHER-9 Uploads fail over 10 MB"));
+        verify(items.links).save(link(WorkLink.task(items.task.id().toString()), READ, WorkLink.jira(CLOUD, "10042"), "OTHER-9 Uploads fail over 10 MB",
+                "https://demo.atlassian.net/browse/OTHER-9"));
     }
 
     @Test

@@ -64,6 +64,15 @@ class TestUserWords
     }
 
     @Test
+    void takesOutWhatTheWordsLeaveOut()
+    {
+        assertThat(UserWords.withoutLeftOut("Don’t open DEMO-9, fix DEMO-7. Skip #12 but look at #13\nWe can't reproduce DEMO-8"))
+                .doesNotContain("DEMO-9", "#12").contains("fix DEMO-7", "look at #13", "We can't reproduce DEMO-8");
+        // A new line is a new thought.
+        assertThat(UserWords.withoutLeftOut("Do not touch the UI\nFix DEMO-7")).contains("Fix DEMO-7");
+    }
+
+    @Test
     void namesAnActionOnlyAsAWholeWordItDoesNotRefuse()
     {
         assertThat(UserWords.names("Push it to the remote", "push")).isTrue();

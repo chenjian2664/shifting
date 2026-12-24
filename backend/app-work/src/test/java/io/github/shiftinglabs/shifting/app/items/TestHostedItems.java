@@ -122,7 +122,8 @@ class TestHostedItems
                 " begins]\nHappens with #8 too. DEMO-9 has the log.\n[")
                 .doesNotContain("secret-credential");
         assertThat(items.open(asked, COMMENTS, 0)).containsSubsequence("ben", "We decided to raise it. See #44", "ana", "Oldest");
-        verify(items.links, atLeastOnce()).save(link(WorkLink.task(items.task.id().toString()), READ, "ISSUE:github.com:7031", "owner/repo#31 Blank error on a large upload"));
+        verify(items.links, atLeastOnce()).save(link(WorkLink.task(items.task.id().toString()), READ, "ISSUE:github.com:7031", "owner/repo#31 Blank error on a large upload",
+                "https://github.com/owner/repo/issues/31"));
     }
 
     @Test
@@ -437,7 +438,8 @@ class TestHostedItems
         items.hostIssue(items.target(tool), 5, "Add a flag", "");
 
         assertThat(items.open("oldorg/tool#5")).startsWith("neworg/tool#5 “Add a flag” · issue, open · read now\n");
-        verify(items.links).save(link(WorkLink.task(items.task.id().toString()), READ, "ISSUE:github.com:7005", "neworg/tool#5 Add a flag"));
+        verify(items.links).save(link(WorkLink.task(items.task.id().toString()), READ, "ISSUE:github.com:7005", "neworg/tool#5 Add a flag",
+                "https://github.com/neworg/tool/issues/5"));
     }
 
     @Test

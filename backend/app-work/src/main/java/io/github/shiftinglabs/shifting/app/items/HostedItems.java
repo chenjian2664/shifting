@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.agent.runtime.LaneAgents;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
+import io.github.shiftinglabs.shifting.app.service.pr.CheckProgress;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -38,10 +39,12 @@ import io.github.shiftinglabs.shifting.core.domain.RepositoryIssueDetail;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.hosting.HostingIntegration;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
+import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
@@ -52,6 +55,7 @@ import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,7 +64,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -76,6 +80,9 @@ import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.COMMENT
 import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.REVIEWS;
 import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.REVIEW_THREADS;
 import static io.github.shiftinglabs.shifting.core.domain.StoredPrDetail.TIMELINE;
+import static io.github.shiftinglabs.shifting.core.domain.WorkRef.ISSUE;
+import static io.github.shiftinglabs.shifting.core.domain.WorkRef.LINK;
+import static io.github.shiftinglabs.shifting.core.domain.WorkRef.PULL_REQUEST;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingFailure.Kind.INVALID_RESPONSE;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PUBLIC;
@@ -94,6 +101,7 @@ class HostedItems
     // A character's code such as "&#39;" is no name.
     private static final String NAME = "(?<![\\w./#!&>-])(" + FOLDER + "(?:/" + FOLDER + "){1,20})?([%s])" + NUMBER;
     private static final String ADDRESS = "/(" + FOLDER + "(?:/" + FOLDER + "){1,20}?)/(?:-/)?(pulls?|merge_requests|issues|work_items)/" + NUMBER + "[^\\s)\\]>\"'`]*";
+    private static final Pattern REQUEST_PAGE = Pattern.compile("/(?:pulls?|merge_requests)/\\d");
     // Code, and the label of a link, whose address says which one is meant.
     private static final Pattern ASIDE = Pattern.compile("(?s)```.*?(?:```|\\z)|~~~.*?(?:~~~|\\z)|`[^`\\n]+`|\\[[^\\[\\]\\n]*]\\(");
     /** How long a copy counts as current when nobody tells Shifting what changes in its repository. */
@@ -211,18 +219,39 @@ class HostedItems
     }
 
     @Override
-    public Optional<String> line(Viewer viewer, String name)
+    public Optional<WorkRef> line(Viewer viewer, String name)
     {
         Named named = Named.of(name);
         return known(viewer, named.path()).flatMap(repository -> {
             // Nobody tells Shifting what changes in a repository that it does not watch.
             String then = viewer.own(repository.fullPath()) || watched(repository) ? "" : " when it was saved";
             return request(viewer, named, repository).filter(_ -> reads(viewer, repository, false))
-                    .map(request -> quoted(request.title()) + " · " + kind(viewer) + ", " + state(request.state(), request.draft(), request.mergedAt())
-                            + (request.mergedAt() == null ? then : ""))
+                    .map(request -> ref(viewer, PULL_REQUEST, name, request.title(),
+                            state(request.state(), request.draft(), request.mergedAt()) + (request.mergedAt() == null ? then : "")))
                     .or(() -> issue(named, repository).filter(issue -> reads(viewer, repository, issue.confidential()))
-                            .map(issue -> quoted(issue.title()) + " · issue, open" + then));
+                            .map(issue -> ref(viewer, ISSUE, name, issue.title(), "open" + then)));
         });
+    }
+
+    /** GitHub numbers its issues and requests together, so there only an address tells. */
+    @Override
+    public String kind(Viewer viewer, String name)
+    {
+        if (name.contains("://")) {
+            return REQUEST_PAGE.matcher(name).find() ? PULL_REQUEST : ISSUE;
+        }
+        return viewer.server().provider() != GITLAB ? LINK : Named.of(name).request() ? PULL_REQUEST : ISSUE;
+    }
+
+    /** As a list shows it. The state begins with the word for it, and an issue may be in one of the user's own that is open. */
+    private static WorkRef ref(Viewer viewer, String kind, String name, String title, String state)
+    {
+        Named named = Named.of(name);
+        HostingServer server = viewer.server();
+        URI address = kind.equals(ISSUE) ? server.provider().issueUrl(server.webBaseUrl(), named.path(), named.number())
+                : server.provider().pullRequestUrl(server.webBaseUrl(), named.path(), named.number());
+        return new WorkRef(kind, name, Strings.nullToEmpty(title), state, Stream.of("merged", "closed").filter(state::startsWith).findFirst()
+                .orElse(state.startsWith("open as a draft") ? "draft" : "open"), Optional.of(address.toString()), Optional.empty());
     }
 
     @Override
@@ -243,8 +272,11 @@ class HostedItems
         // What is saved of the repository decides before its host is asked.
         known.ifPresent(repository -> check(viewer, name, repository, Optional.empty()));
         Optional<Copy> saved = known.filter(repository -> copies(viewer, repository)).flatMap(repository -> saved(viewer, name, named, repository));
-        if (saved.filter(Copy::current).isPresent()) {
-            return saved.orElseThrow().item().apply("");
+        if (saved.filter(copy -> copy.current() || viewer.local()).isPresent()) {
+            return saved.orElseThrow().item().get();
+        }
+        if (viewer.local()) {
+            throw new ItemUnavailableException("not saved yet");
         }
         try {
             return live(viewer, name, named);
@@ -254,7 +286,7 @@ class HostedItems
         }
         catch (RuntimeException failure) {
             String reason = ItemUnavailableException.reason(failure);
-            return saved.map(copy -> copy.item().apply("; reading it again failed: " + reason)).orElseThrow(() -> new ItemUnavailableException(reason));
+            return saved.map(copy -> copy.item().get().failed(reason)).orElseThrow(() -> new ItemUnavailableException(reason));
         }
     }
 
@@ -262,9 +294,8 @@ class HostedItems
      * What is saved of an issue or a request.
      *
      * @param current whether the host is not known to have more
-     * @param item makes the item, given why it is a copy
      */
-    private record Copy(boolean current, Function<String, Item> item) {}
+    private record Copy(boolean current, Supplier<Item> item) {}
 
     private Optional<Copy> saved(Viewer viewer, String name, Named named, HostingRepository repository)
     {
@@ -277,13 +308,13 @@ class HostedItems
                 // The row may know of a merge that the copy does not.
                 String state = outdated ? state(pull.state(), pull.draft(), pull.mergedAt()) : state(detail.raw());
                 return new Copy(!outdated && followed(repository, readAt),
-                        why -> request(viewer, name, repository, named.number(), told(viewer, repository, detail), state, age(readAt) + why));
+                        () -> request(viewer, name, repository, named.number(), told(viewer, repository, detail), state, age(readAt)));
             }));
         }
         return issue(named, repository).flatMap(issue -> issueDetails.find(repository.id(), named.number()).flatMap(detail -> detail.refreshedAt()
-                .map(readAt -> new Copy(!readAt.isBefore(issue.updatedAt()) && followed(repository, readAt), why -> {
+                .map(readAt -> new Copy(!readAt.isBefore(issue.updatedAt()) && followed(repository, readAt), () -> {
                     check(viewer, name, repository, membersOnly(Optional.of(issue)));
-                    return issue(viewer, name, repository, issue.preview("open"), told(viewer, repository, detail), age(readAt) + why);
+                    return issue(viewer, name, repository, issue.preview("open"), told(viewer, repository, detail), age(readAt));
                 }))));
     }
 
@@ -359,8 +390,9 @@ class HostedItems
         List<Item.Link> links = ImmutableList.<Item.Link>builder()
                 .addAll(closing(viewer, raw.title() + "\n" + body, repository.fullPath()).stream().map(closed -> new Item.Link("Closes", closed)).iterator())
                 .addAll(mentions(viewer, repository, told)).build();
-        String about = kind(viewer) + ", " + state + verdicts;
-        return new Item(WorkLink.pullRequest(repository.id(), number), name, raw.title(), about,
+        int failed = state.startsWith("open") ? CheckProgress.failed(detail.checkRuns()) : 0;
+        String checks = failed == 0 ? "" : ", " + failed + (failed == 1 ? " failed check" : " failed checks");
+        return new Item(WorkLink.pullRequest(repository.id(), number), ref(viewer, PULL_REQUEST, name, raw.title(), state + checks + verdicts),
                 age + unread(PARTS.entrySet().stream().filter(part -> detail.unavailableSections().contains(part.getKey())).map(Map.Entry::getValue).collect(joining(", "))),
                 !open(viewer, repository), viewer.own(repository.fullPath()) ? ownership.taskIds(viewer.workspaceId(), number) : ImmutableSet.of(),
                 Optional.of(repository.fullPath()),
@@ -377,13 +409,15 @@ class HostedItems
             standing.parent().ifPresent(parent -> links.add(link(viewer, "Part of", parent)));
             standing.children().forEach(child -> links.add(link(viewer, "Sub-issues", child)));
             String how = issue.state().equals("closed") ? "Closed by" : "Would be closed by";
-            standing.pullRequests().forEach(request -> links.add(new Item.Link(how, name(viewer, request.repository(), true, request.number()), heard(viewer,
-                    request.repository(), quoted(request.title()) + " · " + kind(viewer) + ", " + state(request)))));
+            standing.pullRequests().forEach(request -> {
+                String closing = name(viewer, request.repository(), true, request.number());
+                links.add(new Item.Link(how, closing, heard(viewer, request.repository(), ref(viewer, PULL_REQUEST, closing, request.title(), state(request)))));
+            });
         });
         links.addAll(mentions(viewer, repository, told));
         String state = detail.standing().map(standing -> state(standing.status())).filter(_ -> issue.state().equals("closed")).orElse(issue.state());
         Set<String> tasks = viewer.own(repository.fullPath()) ? ImmutableSet.copyOf(starts.findTaskIds(viewer.server().host(), issue.id())) : ImmutableSet.of();
-        return new Item(WorkItemLink.issueIdentity(viewer.server().host(), issue.id()), name, issue.title(), "issue, " + state,
+        return new Item(WorkItemLink.issueIdentity(viewer.server().host(), issue.id()), ref(viewer, ISSUE, name, issue.title(), state),
                 age + unread(detail.standing().isPresent() ? "" : "its parent, sub-issues and closing pull requests"),
                 // Anyone can file an issue for members only.
                 !open(viewer, repository), tasks, Optional.of(repository.fullPath()),
@@ -411,11 +445,12 @@ class HostedItems
 
     private Item.Link link(Viewer viewer, String how, LinkedIssue issue)
     {
-        return new Item.Link(how, issue.repository() + "#" + issue.number(), heard(viewer, issue.repository(), quoted(issue.title()) + " · issue, " + state(issue.status())));
+        String name = issue.repository() + "#" + issue.number();
+        return new Item.Link(how, name, heard(viewer, issue.repository(), ref(viewer, ISSUE, name, issue.title(), state(issue.status()))));
     }
 
     /** What the host just told of something it links, when the task may hear it. */
-    private Optional<String> heard(Viewer viewer, String path, String line)
+    private Optional<WorkRef> heard(Viewer viewer, String path, WorkRef line)
     {
         Optional<HostingRepository> repository = known(viewer, path);
         // A repository may have turned private since it was read, and only for a watched one would Shifting know.
@@ -553,11 +588,6 @@ class HostedItems
     private boolean isPublic(HostingRepository repository)
     {
         return identities.visibility(repository.id()) == PUBLIC;
-    }
-
-    private static String kind(Viewer viewer)
-    {
-        return viewer.server().provider() == GITLAB ? "merge request" : "pull request";
     }
 
     private static String state(String state, boolean draft, Instant mergedAt)
