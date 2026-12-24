@@ -39,7 +39,7 @@ describe('PullHistory', () => {
       'Codex answered The limit is read from the settings now, and an upload over it says why it failed.',
       'Reviewer found 1 problem Show its comments',
       'CI Autofix repaired 1 failed check in Fix the upload test',
-      'ben merged it after 2 days +214 −106 5 turns 1 more review 1 repaired check',
+      'ben merged it after 2 days +214 −106 5 turns 1 more review 1 repair',
       'You went on in Limit by plan',
     ]);
   });
@@ -47,7 +47,7 @@ describe('PullHistory', () => {
   it('leaves out what is not known', () => {
     const [ended] = events([...STORY.filter(row => !row.id.startsWith('result:')), entry('result:PULL:8:40', '23T12:00', 'Closed', 'the same day', { facts: { turns: null, reviews: 0, repairs: 1 } })],
       { by: undefined, detail: { ...STORY_PULL, additions: 0, deletions: 0 } }).filter(event => event.startsWith('Closed'));
-    expect(ended).toBe('Closed the same day 1 repaired check');
+    expect(ended).toBe('Closed the same day 1 repair');
     expect(events([entry('agent:dev', '20T10:00', 'Worked on', 'codex')])).toEqual(['Started']);
     // A repair has no page of its own.
     const repair = entry('repair:run', '22T09:00', 'Repaired', '2 failed checks', { taskId: 'fix', links: [workRef('task', 'task:fix', 'CI Autofix owner/repo#40')] });

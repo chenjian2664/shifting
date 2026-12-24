@@ -202,7 +202,7 @@ const scenarios: [string, () => Promise<void>][] = [
     const shown = ['You started Read the upload limit from the settings from Upload limits · 4d ago Fix the upload limit this page describes',
       'Codex read DEMO-7, DEMO-3 and #31 · 4d ago DEMO-9 not read: Jira sign-in ended', '9 more events',
       'Codex answered · 3d ago The limit is read from the settings now, and an upload over it says why it failed.', 'Reviewer found 1 problem · 3d ago Show its comments',
-      'CI Autofix repaired 1 failed check in Fix the upload test · 2d ago', 'ben merged it after 2 days · yesterday +214 −106 5 turns 1 more review 1 repaired check', 'You went on in Limit by plan · 2h ago'];
+      'CI Autofix repaired 1 failed check in Fix the upload test · 2d ago', 'ben merged it after 2 days · yesterday +214 −106 5 turns 1 more review 1 repair', 'You went on in Limit by plan · 2h ago'];
     assert(events().join('\n') === shown.join('\n'), events().join('\n'));
     flushSync(() => button('9 more events', strip()).click());
     assert(events().length === 17 && events()[2] === 'Hide 9 events' && events().some(event => event.startsWith('You asked Codex')), events().join('\n'));

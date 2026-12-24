@@ -157,7 +157,7 @@ function Unread({ items, page }: { items: WorkRefDto[]; page: RefPage }) {
 const COUNTS = [
   { of: 'turns', Icon: Repeat2, one: 'turn', title: 'Turns of all its tasks' },
   { of: 'reviews', Icon: Eye, one: 'more review', title: 'Reviews after the first' },
-  { of: 'repairs', Icon: Wrench, one: 'repaired check', title: 'Failed checks that passed again' },
+  { of: 'repairs', Icon: Wrench, one: 'repair', title: 'How often failed checks passed again' },
 ] as const;
 
 /** What it took, by which the user judges the work. */
