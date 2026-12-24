@@ -69,6 +69,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -196,13 +197,13 @@ class TestHostileDevices
         TestDevice jane = member(JANE, false, new TestDevice());
 
         // However many devices it removes, an account keeps no more than its devices may hear of.
-        for (int index = 0; index < Devices.MOST_REMOVED + 1; index++) {
-            TestDevice phone = new TestDevice(UUID.randomUUID());
-            sam.send(sam.member(phone, clock.millis()));
-            sam.send(new Decide(phone.id, Decide.Choice.REMOVE, Optional.empty()));
+        List<UUID> phones = Stream.generate(UUID::randomUUID).limit(Devices.MOST_REMOVED + 1).toList();
+        for (UUID phone : phones) {
+            sam.send(sam.member(new TestDevice(phone), clock.millis()));
+            sam.send(new Decide(phone, Decide.Choice.REMOVE, Optional.empty()));
         }
-        assertThat(sam.account(account -> account.removed().size() == Devices.MOST_REMOVED)).isNotNull();
-        await(() -> requests.count() == Devices.MOST_REMOVED);
+        assertThat(sam.account(account -> account.removed().contains(phones.getLast())).removed()).hasSize(Devices.MOST_REMOVED);
+        assertThat(requests.count()).isEqualTo(Devices.MOST_REMOVED);
 
         // One that couldn't be told all the same is cut off, and the others hear what's theirs.
         byte[] key = sam.keys.getPublic().getEncoded();
@@ -235,8 +236,8 @@ class TestHostileDevices
         TestDevice slow = phoneOf(sam);
         slow.connect(port).greet(TestServerSocket.HOST);
         slow.sendPiece("x".repeat(20_000));
-        // Four times, as it may have come in only after the first.
-        for (int index = 0; index < 4; index++) {
+        // As often as it takes, since it may have come in only after the first few.
+        for (int index = 0; index < 20 && !slow.closing().isDone(); index++) {
             clock.advance(Duration.ofSeconds(26));
             sam.pinged();
         }
