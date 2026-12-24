@@ -226,6 +226,29 @@ private func pushed(_ signed: SignedPayload, from mac: UUID, to phone: UUID, sea
   #expect(PhoneAlerts.alert(fromNotification: [PhoneAlerts.pushedKey: ["mac": mac.id.uuidString, "id": "d1"]])?.macID == mac.id)
 }
 
+@Test func anAnswerCountsOnlyAsThisPhoneLeftItInTheNotification() throws {
+  let (mac, other) = (UUID(), UUID())
+  let paired = AlertKeys(accountScope: String(repeating: "a", count: 64), phoneID: UUID(), macs: [])
+  let keys = paired.keepingSecret(of: nil)
+  let content = AlertContent(verdict: "Start the review?", command: nil, facts: [], option: .init(id: "review", label: "Start"), card: "pick:p1", secondary: nil)
+  let left = content.userInfo(for: mac, keys: keys)
+  #expect(AlertContent.proven(in: left, for: mac, keys: keys) == content)
+  // Saved again, as with each change to a pairing, what shows already still counts.
+  #expect(AlertContent.proven(in: left, for: mac, keys: paired.keepingSecret(of: keys)) == content)
+
+  // A push that brings its own content, with no proof or with one from elsewhere, offers nothing to answer.
+  let brought = try [AlertContent.userInfoKey: JSONEncoder().encode(content).base64EncodedString()]
+  #expect(AlertContent.proven(in: brought, for: mac, keys: keys) == nil)
+  #expect(AlertContent.proven(in: content.userInfo(for: mac, keys: paired.keepingSecret(of: nil)), for: mac, keys: keys) == nil)
+  // Nor does this phone's own once its words or its Mac are others.
+  let words = AlertContent(verdict: "Read it?", command: nil, facts: [], option: content.option, card: content.card, secondary: nil)
+  #expect(try AlertContent.proven(in: left.merging([AlertContent.userInfoKey: JSONEncoder().encode(words).base64EncodedString()]) { $1 }, for: mac, keys: keys) == nil)
+  #expect(AlertContent.proven(in: left, for: other, keys: keys) == nil)
+  // Keys from before the phone had a secret, and none at all: the card shows, and its answer opens Shifting.
+  #expect(content.userInfo(for: mac, keys: paired).keys.sorted() == [AlertContent.userInfoKey])
+  #expect(AlertContent.proven(in: brought, for: mac, keys: paired) == nil && AlertContent.proven(in: left, for: mac, keys: nil) == nil)
+}
+
 @Test func iCloudCarriesWhatAPhoneWantsAndDidntGetByPush() {
   let decision = PhoneAlerts.Alert(id: "d1", kind: .decision, label: "Approval", expiresAt: now + 60000)
   let result = PhoneAlerts.Alert(id: "result-r1", kind: .result, label: "Delivered", expiresAt: now + 60000)

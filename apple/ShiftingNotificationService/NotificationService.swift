@@ -40,9 +40,9 @@ final class NotificationService: UNNotificationServiceExtension {
           content.title = pushed.content == nil ? "" : title
           content.body = pushed.content?.verdict ?? title
           content.userInfo[PhoneAlerts.pushedKey] = ["mac": pushed.macID.uuidString, "id": pushed.alertID]
-          if let found = pushed.content, let encoded = try? JSONEncoder().encode(found) {
+          if let found = pushed.content {
             content.categoryIdentifier = AlertContent.category
-            content.userInfo[AlertContent.userInfoKey] = encoded.base64EncodedString()
+            content.userInfo.merge(found.userInfo(for: pushed.macID, keys: keys)) { $1 }
           }
         }
         await PhoneAlerts.clearHandled(statuses: [])
@@ -53,12 +53,10 @@ final class NotificationService: UNNotificationServiceExtension {
       if let alert, let keys {
         status = await CloudKitConnection().macStatus(macID: alert.macID, keys: keys, now: now)
       }
-      if let alert, let status, let found = AlertContent.make(alertID: alert.alertID, snapshot: status.snapshot, now: now),
-         let encoded = try? JSONEncoder().encode(found)
-      {
+      if let alert, let keys, let status, let found = AlertContent.make(alertID: alert.alertID, snapshot: status.snapshot, now: now) {
         content.title = content.body
         content.body = found.verdict
-        content.userInfo[AlertContent.userInfoKey] = encoded.base64EncodedString()
+        content.userInfo.merge(found.userInfo(for: alert.macID, keys: keys)) { $1 }
       }
       // A new alert is the one wake iOS never rations, so the alerts its Mac's status, or their age, shows handled leave now.
       await PhoneAlerts.clearHandled(statuses: status.map { [$0] } ?? [])

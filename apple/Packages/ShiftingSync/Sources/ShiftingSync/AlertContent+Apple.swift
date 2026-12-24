@@ -13,7 +13,40 @@
  */
 // swiftformat:options --ifdef no-indent
 #if canImport(CloudKit)
+import CryptoKit
 import Foundation
+
+public extension AlertContent {
+  /// Where the proof goes that this phone's notification service left the content.
+  static let proofKey = "shiftingAlertProof"
+
+  /// What the notification service leaves in a notification whose answer goes to this Mac: the content, with its proof.
+  func userInfo(for macID: UUID, keys: AlertKeys) -> [String: String] {
+    guard let encoded = try? JSONEncoder().encode(self) else { return [:] }
+    var left = [Self.userInfoKey: encoded.base64EncodedString()]
+    if let secret = keys.secret {
+      let proof = HMAC<SHA256>.authenticationCode(for: Self.signed(encoded, for: macID), using: SymmetricKey(data: secret))
+      left[Self.proofKey] = Data(proof).base64EncodedString()
+    }
+    return left
+  }
+
+  /// A notification's content as this phone left it there, for an answer to this Mac. Nil for content a push brought by itself: a server
+  /// someone broke into can write that, with any words on a button.
+  static func proven(in userInfo: [AnyHashable: Any], for macID: UUID, keys: AlertKeys?) -> AlertContent? {
+    guard let secret = keys?.secret, let encoded = data(userInfo[userInfoKey]), let proof = data(userInfo[proofKey]),
+          HMAC<SHA256>.isValidAuthenticationCode(proof, authenticating: signed(encoded, for: macID), using: SymmetricKey(data: secret)) else { return nil }
+    return try? JSONDecoder().decode(AlertContent.self, from: encoded)
+  }
+
+  private static func signed(_ encoded: Data, for macID: UUID) -> Data {
+    Data(macID.uuidString.utf8) + encoded
+  }
+
+  private static func data(_ value: Any?) -> Data? {
+    (value as? String).flatMap { Data(base64Encoded: $0) }
+  }
+}
 
 /// The keys live in the app group, which the notification extensions read too.
 public extension AlertKeys {
@@ -23,7 +56,14 @@ public extension AlertKeys {
 
   func save() throws {
     guard let file = Self.file else { return }
-    try JSONEncoder().encode(self).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    try JSONEncoder().encode(keepingSecret(of: Self.load())).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+
+  /// With the secret there was, so an answer in a notification that shows already still counts, or a new one.
+  internal func keepingSecret(of saved: AlertKeys?) -> AlertKeys {
+    var keys = self
+    keys.secret = saved?.secret ?? SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+    return keys
   }
 
   /// Nil before the phone's first unlock, or with nothing paired.

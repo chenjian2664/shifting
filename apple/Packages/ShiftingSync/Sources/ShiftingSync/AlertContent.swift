@@ -95,6 +95,8 @@ public struct AlertKeys: Codable, Equatable, Sendable {
   public let accountScope: String
   public let phoneID: UUID
   public let macs: [Mac]
+  /// Known to this phone alone: proves to the app that this phone's notification service put a notification's answer there.
+  public internal(set) var secret: Data?
 
   public init(accountScope: String, phoneID: UUID, macs: [Mac]) {
     self.accountScope = accountScope
