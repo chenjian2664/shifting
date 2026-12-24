@@ -28,7 +28,7 @@ testBrowserScenarios([
   },
   {
     name: 'browses the repo line, cherry-picks and backports a merged pull request in Chromium',
-    expected: 5, timeout: 30_000,
+    expected: 10, timeout: 30_000,
     fixture: {
       prefix: 'shifting-commits-repo-line-',
       entry: 'src/commits/fixtures/repoLineBrowser.tsx',

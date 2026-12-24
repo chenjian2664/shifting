@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DiffViewer } from '../pulls/PullChanges';
@@ -26,16 +26,18 @@ export default function ChangesView({ workspaceId, onCommitted }: {
   const [status, setStatus] = useState<GitWorktreeStatusDto | null>(null);
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState('');
-  const { busy, error, setError, run } = useAsyncAction();
+  const { busy, error, run } = useAsyncAction();
+  const [unread, setUnread] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const next = await window.bridge.gitStatus(workspaceId);
       setStatus(next);
+      setUnread(null);
     } catch (failure) {
-      setError(errorMessage(failure));
+      setUnread(errorMessage(failure));
     }
-  }, [workspaceId, setError]);
+  }, [workspaceId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -80,15 +82,17 @@ export default function ChangesView({ workspaceId, onCommitted }: {
         <Button size="sm"
           type="button"
           className="cmt-btn-green cmt-commit-btn"
-          disabled={busy || !summary.trim() || files.length === 0}
+          pending={busy}
+          disabled={!summary.trim() || files.length === 0}
           onClick={() => { void commit(); }}
         >
           <span className="truncate" title={commitLabel}>{commitLabel}</span>
         </Button>
       </div>
+      {unread !== null && <Failure line={status !== null} title="Couldn’t read the working tree" why={unread} onRetry={refresh} />}
       {status !== null && files.length === 0
         ? <div className="cmt-loading">The working tree is clean.</div>
-        : <DiffViewer files={viewerFiles} loading={status === null} />}
+        : (status !== null || unread === null) && <DiffViewer files={viewerFiles} loading={status === null} />}
     </div>
   );
 }

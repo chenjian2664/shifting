@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
+import { useRestart } from '../agents/useBackgroundRead';
 import { useAsyncAction } from '../useAsyncAction';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type UIEvent as ReactUIEvent } from 'react';
 import { Check, ChevronDown, ChevronRight, Ellipsis, GitCommitHorizontal } from 'lucide-react';
@@ -57,6 +58,8 @@ export default function HistoryView({
   canRewrite,
   commits,
   loading,
+  failure,
+  onReadAgain,
   checked,
   filter = '',
   onChangeChecked,
@@ -77,6 +80,9 @@ export default function HistoryView({
   canRewrite: boolean;
   commits: GitCommitDto[];
   loading: boolean;
+  /** Why the ref's commits could not be read. */
+  failure: string | null;
+  onReadAgain: () => Promise<void>;
   checked: ReadonlySet<string>;
   /** Toolbar search query; hides non-matching rows, selection is untouched. */
   filter?: string;
@@ -172,6 +178,9 @@ export default function HistoryView({
   // multi-selection, otherwise the viewed commit.
   const diffBase = multi && span ? `${commits[span.hi].sha}^` : viewed ? `${viewed.sha}^` : null;
   const diffHead = multi && span ? commits[span.lo].sha : viewed?.sha ?? null;
+  const diffRange = `${diffBase}..${diffHead}`;
+  const [diffFailure, setDiffFailure] = useState<{ range: string; why: string } | null>(null);
+  const [diffRun, readDiffAgain] = useRestart();
 
   useEffect(() => {
     if (!diffBase || !diffHead) {
@@ -186,18 +195,21 @@ export default function HistoryView({
       .then(files => {
         if (cancelled) return;
         setDiffFiles(files);
-        setError(null);
+        setDiffFailure(null);
       })
       .catch(failure => {
-        if (!cancelled) setError(errorMessage(failure));
+        if (!cancelled) setDiffFailure({ range: `${diffBase}..${diffHead}`, why: errorMessage(failure) });
       })
       .finally(() => {
+        diffRun.settled();
         if (!cancelled) setDiffLoading(false);
       });
     return () => { cancelled = true; };
-    // `commits` retries a diff that failed transiently (e.g. while a sync
-    // held the repository) once the next log snapshot arrives.
-  }, [workspaceId, diffBase, diffHead, commits, setError]);
+  }, [workspaceId, diffBase, diffHead, diffRun]);
+  // One that failed, as while a sync held the repository, is tried again with the next history.
+  const diffFailed = useRef(false);
+  diffFailed.current = diffFailure?.range === diffRange;
+  useEffect(() => { if (diffFailed.current) void readDiffAgain(); }, [commits, readDiffAgain]);
 
   const resetDrafts = () => {
     setEditTitle(null);
@@ -286,8 +298,9 @@ export default function HistoryView({
           </div>
         )}
         <div ref={commitList} className="cmt-commit-list" onScroll={scrollCommits}>
-          {loading && <Loading className="p-6">Loading commits…</Loading>}
-          {!loading && commits.length === 0 && <div className="cmt-loading">No commits on this ref.</div>}
+          {failure !== null ? <Failure title={`Couldn’t read the history of ${logRef}`} why={failure} onRetry={onReadAgain} />
+            : loading && <Loading className="p-6">Loading commits…</Loading>}
+          {!loading && failure === null && commits.length === 0 && <div className="cmt-loading">No commits on this ref.</div>}
           {!loading && commits.length > 0 && matchingGroups.length === 0 && (
             <div className="cmt-loading">No commits match “{query}”.</div>
           )}
@@ -362,7 +375,7 @@ export default function HistoryView({
                           <Button size="sm"
                             type="button"
                             className="cmt-btn-green"
-                            disabled={busy}
+                            pending={busy}
                             onClick={() => { void updateMessage(); }}
                           >
                             Update message
@@ -392,7 +405,7 @@ export default function HistoryView({
                           <Button size="sm"
                             type="button"
                             className="cmt-btn-green"
-                            disabled={busy}
+                            pending={busy}
                             onClick={() => { void squash(); }}
                           >
                             Squash {spanCommits.length} commits
@@ -464,13 +477,13 @@ export default function HistoryView({
             </div>
           </div>
         </div>
-        <DiffViewer
+        {diffFailure?.range === diffRange ? <Failure title="Couldn’t load the changes" why={diffFailure.why} onRetry={readDiffAgain} /> : <DiffViewer
           files={viewerFiles}
           loading={diffLoading}
           loadFileContent={diffBase && diffHead
             ? path => window.bridge.gitDiffFileContent(workspaceId, diffBase, diffHead, path)
             : undefined}
-        />
+        />}
       </div>
     </div>
   );

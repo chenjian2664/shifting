@@ -11,12 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ExternalLink, GitMerge } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import type { HostingServerDto, PullRequestDto } from '../types';
 import { useHostingPresentation, useProviderName } from '../pulls/PullRequestWorkspace';
+import { useRestart } from '../agents/useBackgroundRead';
 import { errorMessage } from '../errorMessage';
 
 /**
@@ -54,6 +55,7 @@ export default function PullRequestsView({ workspaceId, slug, query, selected, l
   const { server } = useHostingPresentation();
   const [rows, setRows] = useState<PullRequestDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [run, again] = useRestart();
   const typed = typedPullRequestNumber(query, slug, server);
   const search = typed !== null ? String(typed) : query.trim();
 
@@ -62,10 +64,11 @@ export default function PullRequestsView({ workspaceId, slug, query, selected, l
     const timer = window.setTimeout(() => {
       window.bridge.listMergedPullRequests(workspaceId, search)
         .then(next => { if (active) { setRows(next); setError(null); } })
-        .catch(failure => { if (active) setError(errorMessage(failure)); });
+        .catch(failure => { if (active) setError(errorMessage(failure)); })
+        .finally(run.settled);
     }, 200);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [workspaceId, search]);
+    return () => { active = false; run.settled(); window.clearTimeout(timer); };
+  }, [workspaceId, search, run]);
 
   const chosen = rows?.find(row => row.number === selected) ?? null;
   // Repository sync keeps about a month of merged pull requests; an older one is still one number away.
@@ -76,7 +79,7 @@ export default function PullRequestsView({ workspaceId, slug, query, selected, l
       <div className="cmt-history-left">
         {listHeader}
         <div className="cmt-commit-list">
-          {error && <div className="cmt-error" role="alert">{error}</div>}
+          {error !== null && <Failure line title="Couldn’t load the merged pull requests" why={error} onRetry={again} />}
           {rows === null && error === null && <Loading className="p-6">Loading merged pull requests…</Loading>}
           {rows !== null && (rows.length > 0 || offerTyped) && (
             <ul className="cmt-day-card cmt-merged-list" aria-label={`Merged pull requests in ${slug ?? 'this repository'}`}>

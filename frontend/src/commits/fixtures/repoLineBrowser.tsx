@@ -13,10 +13,11 @@
  */
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import type { CherryPickPullRequestPreviewRequest, GitCommitDto, GitDiffFileDto, GitWorktreeStatusDto, PullRequestDto, WorkspaceDto } from '../../types';
-import { assert, changeInput, element, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import type { Bridge, CherryPickPreview, CherryPickPullRequestPreviewRequest, CommitRefreshStatusDto, GitCommitDto, GitDiffFileDto, GitWorktreeStatusDto, ModelSettingsDto, PullRequestDto, WorkspaceDto } from '../../types';
+import { assert, changeInput, controlTimers, element, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
-import { CommitsBrowser } from '../CommitsTab';
+import { AgentAvailabilityProvider } from '../../agents/availability';
+import CommitsTab, { CommitsBrowser } from '../CommitsTab';
 import { lineRepos } from '../model';
 import '../../css/tokens.css';
 import '../../css/commits.css';
@@ -50,7 +51,10 @@ const pull = (number: number, title: string): PullRequestDto => ({
   mergeable: null, mergeableState: null, headPushedAt: null, headRef: null, baseRef: null, changedFiles: null,
 });
 
-function mount() {
+const agents = { agents: [{ type: 'DEVELOPMENT', configId: 'codex', model: 'one', effort: null }],
+  providers: [{ id: 'codex', label: 'Codex', readiness: 'READY', models: [{ id: 'one', name: 'One' }], capabilities: { permissionPolicies: ['AUTO'] } }] } as unknown as ModelSettingsDto;
+
+function mount(own: Partial<Bridge> = {}) {
   const calls = { logs: [] as string[], merged: [] as string[], previews: [] as CherryPickPullRequestPreviewRequest[], backports: [] as unknown[][] };
   Object.defineProperty(window, 'bridge', { configurable: true, value: {
     gitOverview: async () => ({ currentBranch: 'main', branches: ['main'], remotes: [
@@ -77,12 +81,15 @@ function mount() {
       calls.backports.push([workspaceId, request]);
       return {};
     },
+    getModelSettings: async () => agents,
+    refreshModelSettings: async () => agents,
     getBackportChains: async (): Promise<[]> => [],
     listCherryPickExecutions: async (): Promise<[]> => [],
+    ...own,
   } });
   const { host, root, dispose } = createFixtureRoot();
-  flushSync(() => root.render(<CommitsBrowser workspace={here} settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false } }}
-    repos={line} onSourceSelectionChange={() => {}} onOpenPullRequest={() => {}} onOpenSettings={() => {}} />));
+  flushSync(() => root.render(<AgentAvailabilityProvider><CommitsBrowser workspace={here} settings={{ commitsTarget: { remote: 'origin', branch: 'main', overridden: false } }}
+    repos={line} onSourceSelectionChange={() => {}} onOpenPullRequest={() => {}} onOpenSettings={() => {}} /></AgentAvailabilityProvider>));
   const chip = (name: string) => [...host.querySelectorAll<HTMLButtonElement>('.cmt-line-repo')].find(item => item.textContent === name);
   return { host, calls, chip, dispose };
 }
@@ -109,6 +116,40 @@ async function cherryPickAPullRequestFromTheLine() {
     assert(JSON.stringify(request) === JSON.stringify({ workspaceId: 'here', sourceRemote: 'backport-1', owner: 'upstream', repo: 'oss', number: 28411, targetBranch: 'main' }),
       `Preview names the source remote, repository and target: ${JSON.stringify(request)}`);
     await until(() => view.host.querySelector('[role="alert"]')?.textContent === 'Preview stopped by the fixture', 'A failed preview is reported in place');
+  } finally { view.dispose(); }
+}
+
+async function saysWhyADryRunDidNotStart() {
+  const view = mount();
+  let start = Promise.withResolvers<never>();
+  Object.assign(window.bridge, {
+    previewCherryPickPullRequest: async (): Promise<CherryPickPreview> => ({ previewId: 'preview', repository: 'acme/product', sourceRemote: 'backport-1', targetRemote: 'origin', targetBranch: 'main',
+      localTargetBranch: 'main', sourceBaseSha: 'a'.repeat(40), sourceTipSha: 'b'.repeat(40), targetSha: 'c'.repeat(40), warnings: [], expiresAt: '2026-08-20T10:00:00Z',
+      commits: [{ sourceSha: 'b'.repeat(40), title: 'Fix a null column', position: 1, author: 'Dev', committedAt: '2026-01-02T00:00:00Z', conflictFiles: [] } as unknown as CherryPickPreview['commits'][number]] }),
+    startCherryPickExecution: () => start.promise,
+  });
+  try {
+    view.chip('oss')?.click();
+    await settle();
+    textButton('Pull requests', view.host).click();
+    await until(() => view.host.querySelector('.cmt-merged-row') !== null, 'Merged pull requests are listed');
+    element<HTMLButtonElement>('.cmt-merged-row', view.host).click();
+    await settle();
+    textButton('Cherry-pick', view.host).click();
+    await until(() => view.host.textContent?.includes('Fix a null column') === true, 'What would be picked shows');
+    await settle();
+    textButton('Dry run', view.host).click();
+    await settle();
+    const dialog = element<HTMLDialogElement>('dialog[open]', view.host), go = textButton('Start cherry-pick (1)', dialog);
+    go.click();
+    await settle();
+    assert(go.getAttribute('aria-busy') === 'true', 'Start waits in its place');
+    start.reject(new Error('The target branch has moved'));
+    await until(() => dialog.querySelector('[role="alert"]')?.textContent === 'The target branch has moved', 'The dialog that was asked says why it did not start');
+    start = Promise.withResolvers<never>();
+    go.click();
+    await settle();
+    assert(dialog.querySelector('[role="alert"]') === null, 'And no longer while it tries again');
   } finally { view.dispose(); }
 }
 
@@ -192,6 +233,43 @@ async function findABranchWithTheKeys() {
   } finally { view.dispose(); }
 }
 
+async function saysWhyTheBranchesAreMissing() {
+  const answer = Promise.withResolvers<string[]>(), view = mount({ gitRemoteBranches: () => answer.promise });
+  const menu = () => view.host.querySelector('.cmt-menu')?.textContent ?? '';
+  try {
+    await until(() => view.chip('oss') !== undefined, 'The repo line shows');
+    const pill = () => element<HTMLButtonElement>('.cmt-pill', view.host);
+    pill().click(); await settle();
+    assert(menu().includes('Cherry-pick destination') && !menu().includes('No fetched'), `No branch is called missing before they were read: ${menu()}`);
+    view.chip('oss')?.click();
+    await until(() => view.calls.logs.includes('here:REMOTE:backport-1:master'), 'oss is read');
+    if (view.host.querySelector('.cmt-menu') === null) pill().click();
+    await settle();
+    answer.reject(new Error('The backend is busy'));
+    await until(() => menu().includes('Couldn’t load the branchesThe backend is busy'), `The list says what could not be read: ${menu()}`);
+    window.bridge.gitRemoteBranches = async () => ['master'];
+    textButton('Try again', element('.cmt-menu', view.host)).click();
+    await until(() => view.host.querySelector('.cmt-menu [role="option"]')?.textContent?.includes('master') === true, `Try again reads them: ${menu()}`);
+  } finally { view.dispose(); }
+}
+
+async function saysWhyTheRepoLineIsMissing() {
+  const view = mount({
+    getWorkspaceSettings: (async () => ({ commitsTarget: { remote: 'origin', branch: 'main', overridden: false } })) as unknown as Bridge['getWorkspaceSettings'],
+    getWorkspaceRelationships: async () => { throw new Error('The backend is busy'); },
+    listWorkspaces: async () => [],
+  });
+  const page = createFixtureRoot(), says = () => page.host.textContent ?? '';
+  try {
+    flushSync(() => page.root.render(<AgentAvailabilityProvider><CommitsTab workspace={here} onSourceSelectionChange={() => {}} onOpenPullRequest={() => {}} onOpenSettings={() => {}} /></AgentAvailabilityProvider>));
+    await until(() => says().includes('here commit'), 'The history of this repository shows all the same');
+    assert(says().includes('Couldn’t load the repo lineThe backend is busy') && !says().includes('No upstream repository'), `It never says that nothing is upstream: ${says().slice(0, 300)}`);
+    window.bridge.getWorkspaceRelationships = async () => ({ links: [], related: [], line: [] });
+    textButton('Try again', page.host).click();
+    await until(() => says().includes('No upstream repository'), 'Once that is known, it does');
+  } finally { page.dispose(); view.dispose(); }
+}
+
 async function downstreamOpensItsOwnCommits() {
   const view = mount();
   try {
@@ -203,12 +281,92 @@ async function downstreamOpensItsOwnCommits() {
   } finally { view.dispose(); window.location.hash = ''; }
 }
 
+async function readsABranchAgainThatCouldNotBeRead() {
+  const view = mount();
+  const { gitLog, listMergedPullRequests, listCherryPickExecutions } = window.bridge;
+  const failing = async (): Promise<never> => { throw new Error('The backend is busy'); };
+  const alert = () => view.host.querySelector('[role="alert"]')?.textContent;
+  let fetched = Promise.withResolvers<void>();
+  Object.assign(window.bridge, { gitLog: failing, listMergedPullRequests: failing, listCherryPickExecutions: failing,
+    refreshCommitHistory: async () => { await fetched.promise; return { workspaceId: 'here', state: 'IDLE' }; } });
+  try {
+    await until(() => view.chip('oss') !== undefined, 'The repo line shows');
+    view.chip('oss')?.click();
+    await until(() => view.host.textContent?.includes('Syncing commit history') === true || view.host.querySelector('[aria-label="Syncing commit history"]') !== null,
+      'A branch that was never fetched is fetched first');
+    assert(alert() === undefined && !view.host.textContent?.includes('No commits on this ref'), 'Meanwhile it neither fails nor claims to be empty');
+    fetched.resolve();
+    await until(() => alert() === 'Couldn’t read the history of backport-1/masterThe backend is busyTry again', 'After that it says what could not be read');
+    assert(!view.host.textContent?.includes('No commits on this ref'), 'It never calls that empty');
+    fetched = Promise.withResolvers<void>();
+    Object.assign(window.bridge, { gitLog });
+    textButton('Try again', view.host).click();
+    await until(() => view.host.textContent?.includes('backport-1 commit') === true && alert() === undefined, 'Try again reads it');
+    textButton('Pull requests', view.host).click();
+    await until(() => alert() === 'Couldn’t load the merged pull requestsThe backend is busyTry again', 'So do its pull requests');
+    Object.assign(window.bridge, { listMergedPullRequests });
+    textButton('Try again', view.host).click();
+    await until(() => view.host.querySelector('.cmt-merged-row') !== null && alert() === undefined, 'And they are read again');
+    textButton('Cherry pick', view.host).click();
+    await until(() => alert() === 'Couldn’t load the cherry-picksThe backend is busyTry again', 'And the cherry-picks');
+    assert(!/No cherry-pick tasks yet|0 running/.test(view.host.textContent ?? ''), 'They are not called none');
+    Object.assign(window.bridge, { listCherryPickExecutions });
+    textButton('Try again', view.host).click();
+    await until(() => view.host.textContent?.includes('No cherry-pick tasks yet') === true, 'Now there really are none');
+  } finally { view.dispose(); }
+}
+
+async function aSyncThatFailedLeavesWhatShows() {
+  const polls = controlTimers(5_000), view = mount(), { gitLog } = window.bridge;
+  const alert = () => view.host.querySelector('[role="alert"]')?.textContent, day = () => view.host.querySelector('.cmt-day-card')?.getBoundingClientRect().top;
+  window.bridge.gitDiff = async () => [{ path: 'src/App.java', status: 'MODIFIED', additions: 1, deletions: 0, patch: '@@ -1 +1,2 @@\n class App {}\n+// new' }] as unknown as GitDiffFileDto[];
+  const changes = () => view.host.querySelector('.cmt-history-right')?.textContent?.includes('App.java') === true;
+  const answers = (refresh: Partial<CommitRefreshStatusDto>) => {
+    const status = { workspaceId: 'here', ...refresh } as CommitRefreshStatusDto;
+    Object.assign(window.bridge, { refreshCommitHistory: async () => status, getCommitRefreshStatus: async () => status, gitLog: async (...of: Parameters<typeof gitLog>) => ({ ...await gitLog(...of), refresh: status }) });
+  };
+  try {
+    await until(() => day() !== undefined, 'The history shows');
+    await until(changes, 'And the changes of its newest commit');
+    window.bridge.gitDiff = () => new Promise(() => {});
+    const top = day(), sync = element<HTMLButtonElement>('.cmt-refresh', view.host);
+    answers({ state: 'FAILED', error: 'No network', lastAttemptAt: '2026-01-03T00:00:00Z' });
+    sync.click();
+    await until(() => sync.querySelector('.is-failed, .is-done') !== null, 'The mark ends its turn');
+    assert(sync.querySelector('.is-failed') !== null && alert() === 'No network', `A sync that failed ends in a warning, and its reason stays: ${alert()}`);
+
+    // A refresh of the backend's own has worked meanwhile. Nobody asked for that, so its history comes in silence or not at all.
+    answers({ state: 'IDLE', lastAttemptAt: '2026-01-04T00:00:00Z', lastSucceededAt: '2026-01-04T00:00:00Z' });
+    const news = window.bridge.gitLog, wait = Promise.withResolvers<void>();
+    let asked = 0;
+    window.bridge.gitLog = async () => { asked++; await wait.promise; throw new Error('The backend is busy'); };
+    const shown = day();
+    polls.tick();
+    await until(() => asked === 1, 'The history is read again');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    assert(day() === shown && view.host.querySelector('.slate-loading') === null, 'Nothing moves for it');
+    wait.resolve();
+    await settle();
+    assert(day() === shown && alert() === 'No network', `What shows stays when that fails: ${alert()}`);
+    window.bridge.gitLog = news;
+    polls.tick();
+    await until(() => alert() === undefined && day() === top, 'The next look tries once more, and then the sync’s reason goes');
+    await settle();
+    assert(changes(), 'The changes someone reads stay through all of that, as they belong to the same commit');
+  } finally { polls.restore(); view.dispose(); }
+}
+
 export function run() {
   return runScenarios([
+    ['keeps the history and the reason when a sync failed', aSyncThatFailedLeavesWhatShows],
+    ['reads a branch, its pull requests and the cherry-picks again after a failure', readsABranchAgainThatCouldNotBeRead],
     ['cherry-picks a merged pull request found in an upstream repository of the line', cherryPickAPullRequestFromTheLine],
+    ['says in the dry run why a cherry-pick did not start', saysWhyADryRunDidNotStart],
     ['picks an older pull request by its number', pickAnOlderPullRequestByNumber],
     ['backports a pull request down the repo line after confirming the route', backportAlongTheLine],
     ['finds a branch with the keys', findABranchWithTheKeys],
+    ['says why the branches of a repository are missing', saysWhyTheBranchesAreMissing],
+    ['says why the repo line is missing', saysWhyTheRepoLineIsMissing],
     ['opens a downstream repository in its own Commits', downstreamOpensItsOwnCommits],
   ]);
 }

@@ -11,12 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { TriangleAlert, X } from 'lucide-react';
 import { useAsyncAction } from '../useAsyncAction';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import type { ReactNode } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import {
   developmentDefaults,
@@ -33,12 +33,10 @@ import type {
   CherryPickExecution,
   CherryPickPreview,
   CherryPickPreviewCommit,
-  ModelProviderDto,
 } from '../types';
 import { useModalDialog } from '../useModalDialog';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { cherryPickStartRequest, shortSha, toggledGroup } from './model';
-import { errorMessage } from '../errorMessage';
 
 type FlowItem = {
   commit: CherryPickPreviewCommit;
@@ -71,7 +69,7 @@ export default function FlowView({
   /** Leaves the confirm page without starting anything. */
   onCancel: () => void;
 }) {
-  const availability = useAgentAvailability(workspaceId);
+  const { any, settings, error: unread, refresh } = useAgentAvailability(workspaceId);
   const [filter, setFilter] = useState('');
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(new Set());
   const [skippedPrs, setSkippedPrs] = useState<ReadonlySet<number>>(new Set());
@@ -80,29 +78,12 @@ export default function FlowView({
   const [dryRun, setDryRun] = useState(false);
   const [prTitle, setPrTitle] = useState<string | null>(null);
   const [prBody, setPrBody] = useState<string | null>(null);
-  const [providers, setProviders] = useState<ModelProviderDto[]>([]);
-  const [laneId, setLaneId] = useState('');
-  const [model, setModel] = useState('');
-  const [effort, setEffort] = useState('');
+  /** The conflict resolver picked here; until then it is the one Settings keeps for development. */
+  const [picked, setPicked] = useState<{ laneId: string; model: string; effort: string | null } | null>(null);
+  const providers = settings?.providers ?? [];
+  const { laneId, model, effort } = picked ?? developmentDefaults(settings ?? { agents: [], providers });
   const { busy, error, setError, run } = useAsyncAction();
   const [startRequest] = useState(cherryPickStartRequest);
-
-  useEffect(() => {
-    let active = true;
-    window.bridge.getModelSettings(workspaceId)
-      .then(settings => {
-        if (!active) return;
-        const defaults = developmentDefaults(settings);
-        setProviders(settings.providers);
-        setLaneId(defaults.laneId);
-        setModel(defaults.model);
-        setEffort(defaults.effort ?? '');
-      })
-      .catch(failure => {
-        if (active) setError(errorMessage(failure));
-      });
-    return () => { active = false; };
-  }, [workspaceId, setError]);
 
   const dismiss = usePopoverDismiss(() => setPrPanel(false), true);
 
@@ -181,7 +162,7 @@ export default function FlowView({
       userSkippedSourceShas: skipItems.map(item => item.commit.sourceSha),
       laneId,
       model: model === '' ? null : model,
-      effort: effort === '' ? null : effort,
+      effort: effort || null,
       pullRequestTitle: titleValue,
       pullRequestBody: bodyValue,
     }));
@@ -191,21 +172,24 @@ export default function FlowView({
   const selectedProvider = providers.find(provider => provider.id === laneId);
   const models = laneModels(providers, laneId);
   const efforts = models.find(option => option.id === model)?.efforts ?? [];
-  const canStart = availability.any && applyItems.length > 0
+  const canStart = any && applyItems.length > 0
     && selectedProvider !== undefined
-    && providerAvailable(selectedProvider.readiness)
-    && !busy;
+    && providerAvailable(selectedProvider.readiness);
 
-  const startButton = availability.any ? (
+  // Until the agents are read, and where that failed, the button keeps its place; the line under the choices says why.
+  const startButton = any || settings === null ? (
     <Button size="sm"
       type="button"
       className="cmt-btn-green"
+      pending={busy}
       disabled={!canStart}
       onClick={() => { void start(); }}
     >
-      {busy ? 'Starting…' : `Start cherry-pick (${applyItems.length})`}
+      {`Start cherry-pick (${applyItems.length})`}
     </Button>
   ) : <AgentSetupNotice workspaceId={workspaceId} />;
+
+  const failure = error !== null && <div className="cmt-error" role="alert">{error}</div>;
 
   return (
     <div className="cmt-flow">
@@ -283,7 +267,7 @@ export default function FlowView({
           <Button variant="outline" size="sm" type="button" className="cmt-btn-plain" onClick={onCancel}>
             Cancel
           </Button>
-          <Button variant="outline" size="sm" type="button" className="cmt-btn-plain" onClick={() => { setDryRun(true); setPrPanel(false); }}>
+          <Button variant="outline" size="sm" type="button" className="cmt-btn-plain" onClick={() => { setError(null); setDryRun(true); setPrPanel(false); }}>
             Dry run
           </Button>
           {startButton}
@@ -294,13 +278,7 @@ export default function FlowView({
             Conflict resolver
             <select
               value={laneId}
-              onChange={event => {
-                const lane = event.target.value;
-                const defaults = laneDefaults(providers, lane);
-                setLaneId(lane);
-                setModel(defaults.model);
-                setEffort(defaults.effort);
-              }}
+              onChange={event => setPicked({ laneId: event.target.value, ...laneDefaults(providers, event.target.value) })}
             >
               {providers.map(provider => (
                 <option key={provider.id} value={provider.id}>
@@ -317,11 +295,7 @@ export default function FlowView({
             <select
               value={model}
               disabled={models.length === 0}
-              onChange={event => {
-                const next = event.target.value;
-                setModel(next);
-                setEffort(current => modelEffort(models.find(option => option.id === next), current));
-              }}
+              onChange={event => setPicked({ laneId, model: event.target.value, effort: modelEffort(models.find(option => option.id === event.target.value), effort) })}
             >
               {models.map(option => (
                 <option key={option.id} value={option.id}>{displayModelName(option.name)}</option>
@@ -331,9 +305,9 @@ export default function FlowView({
           <label>
             Effort
             <select
-              value={effort}
+              value={effort ?? ''}
               disabled={efforts.length === 0}
-              onChange={event => setEffort(event.target.value)}
+              onChange={event => setPicked({ laneId, model, effort: event.target.value })}
             >
               {efforts.map(option => (
                 <option key={option} value={option}>{effortLabel(option)}</option>
@@ -342,7 +316,8 @@ export default function FlowView({
           </label>
         </div>
 
-        {error && <div className="cmt-error" role="alert">{error}</div>}
+        {settings === null && unread !== null && <Failure line title="Couldn’t load the agents" why={unread} onRetry={refresh} />}
+        {!dryRun && failure}
 
         {query !== '' && (
           <div className="cmt-filter-note">
@@ -466,6 +441,7 @@ export default function FlowView({
                 ))}
               </div>
             </div>
+            {failure}
             <div className="cmt-modal-foot">
               <div className="cmt-tasks-spacer" />
               <Button variant="outline" size="sm" type="button" className="cmt-btn-plain" onClick={() => setDryRun(false)}>Back</Button>

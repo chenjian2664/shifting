@@ -68,6 +68,11 @@ testBrowserScenarios([
     ` },
   },
   {
+    name: 'tells a first read that failed and tries it again in Chromium',
+    expected: 12, timeout: 30_000,
+    fixture: { prefix: 'shifting-first-reads-', entry: 'src/agents/fixtures/firstReadsBrowser.tsx', global: 'FirstReadsTests', styles: true, charset: true },
+  },
+  {
     name: 'switches between the pull requests around a task in a narrow panel',
     expected: 1, timeout: 30_000,
     fixture: { prefix: 'shifting-related-prs-',

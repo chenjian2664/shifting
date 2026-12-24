@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { ChevronRight, Plus } from 'lucide-react';
 import { useAgentAvailability } from '../agents/availability';
 import { BackportChainList, useBackportChains } from '../agents/BackportChains';
+import { useRestart } from '../agents/useBackgroundRead';
 import { useEffect, useMemo, useState } from 'react';
 import type { CherryPickExecution } from '../types';
 import {
@@ -73,11 +74,12 @@ export default function TasksView({ workspaceId, onOpenTask, onNewCherryPick }: 
 }) {
   const availability = useAgentAvailability(workspaceId);
   const backports = useBackportChains(workspaceId);
-  const [tasks, setTasks] = useState<CherryPickExecution[]>([]);
+  /** Null until they were read. */
+  const [tasks, setTasks] = useState<CherryPickExecution[] | null>(null);
   const [filter, setFilter] = useState<TaskFilter>('all');
   const [shown, setShown] = useState(PAGE_SIZE);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [run, again] = useRestart();
 
   useEffect(() => {
     let active = true;
@@ -85,26 +87,25 @@ export default function TasksView({ workspaceId, onOpenTask, onNewCherryPick }: 
       .then(executions => {
         if (!active) return;
         setTasks(executions.filter(task => task.workspaceId === workspaceId));
+        setError(null);
       })
       .catch(failure => {
         if (active) setError(errorMessage(failure));
       })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+      .finally(run.settled);
     return () => { active = false; };
-  }, [workspaceId]);
+  }, [workspaceId, run]);
 
-  const sorted = useMemo(() => orderTasks(filterTasks(tasks, filter)), [tasks, filter]);
+  const sorted = useMemo(() => orderTasks(filterTasks(tasks ?? [], filter)), [tasks, filter]);
   const rows = sorted.slice(0, shown);
-  const openCount = tasks.filter(isOpenTask).length;
+  const openCount = tasks?.filter(isOpenTask).length ?? 0;
 
   return (
     <div className="cmt-tasks">
       <div className="cmt-tasks-head">
         <h1>Cherry-pick tasks</h1>
         <span className="cmt-tasks-sub">
-          {openCount} running or paused · {tasks.length - openCount} finished
+          {tasks !== null && `${openCount} running or paused · ${tasks.length - openCount} finished`}
         </span>
         <div className="cmt-tasks-spacer" />
         {availability.any && <Button size="sm" type="button" className="cmt-btn-green" onClick={onNewCherryPick}>
@@ -124,17 +125,14 @@ export default function TasksView({ workspaceId, onOpenTask, onNewCherryPick }: 
         </div>
       </div>
 
-      {error && <div className="cmt-error" role="alert">{error}</div>}
-
       {(backports.chains.length > 0 || backports.error !== null) && (
         <div className="cmt-chains"><BackportChainList chains={backports.chains} error={backports.error} onRetry={backports.again} /></div>
       )}
 
       <div className="cmt-task-list">
-        {loading && <Loading className="p-6">Loading tasks…</Loading>}
-        {!loading && rows.length === 0 && (
-          <div className="cmt-loading">No cherry-pick tasks yet.</div>
-        )}
+        {tasks === null ? error === null ? <Loading className="p-6">Loading tasks…</Loading>
+          : <Failure title="Couldn’t load the cherry-picks" why={error} onRetry={again} />
+          : rows.length === 0 && <div className="cmt-loading">No cherry-pick tasks yet.</div>}
         {rows.map(task => {
           const state = taskState(task);
           return (

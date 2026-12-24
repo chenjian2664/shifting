@@ -197,7 +197,7 @@ describe('workspace commit history', () => {
 
 function history(props: Partial<ComponentProps<typeof HistoryView>> = {}): string {
   return renderToStaticMarkup(<HistoryView workspaceId="workspace-id" branch="main" logRef="main" isUpstream={false}
-    canRewrite commits={[]} loading={false} checked={new Set()} onChangeChecked={() => {}}
+    canRewrite commits={[]} loading={false} failure={null} onReadAgain={async () => {}} checked={new Set()} onChangeChecked={() => {}}
     onHistoryRewritten={() => {}} onOpenPullRequest={() => {}} {...props} />);
 }
 

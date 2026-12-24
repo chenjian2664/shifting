@@ -24,9 +24,6 @@
   font-size: var(--ui-font-size);
 }
 
-.cmt-target-error { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--foreground); }
-.cmt-target-error > span { flex: 1 1 20rem; overflow-wrap: anywhere; color: var(--destructive); }
-
 .cmt-loading {
   padding: var(--space-6);
   color: var(--muted-foreground);

@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, RefreshMark } from '@shifting/ui/slate';
+import { Button, Failure, Loading, RefreshMark, Spinner } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
-import { ArrowRight, ArrowUpRight, Check, ChevronDown, GitBranch, GitFork, ListChecks, RefreshCw, Search, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useRestart } from '../agents/useBackgroundRead';
+import { ArrowRight, ArrowUpRight, Check, ChevronDown, GitBranch, GitFork, ListChecks, Search, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../css/commits.css';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import type {
@@ -114,15 +115,15 @@ type CommitsTabProps = {
 export default function CommitsTab(props: CommitsTabProps) {
   const [settings, setSettings] = useState<WorkspaceSettingsDto | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
+  const [run, again] = useRestart();
   useEffect(() => {
     let cancelled = false;
-    setError(null);
     window.bridge.getWorkspaceSettings(props.workspace.id)
-      .then(value => { if (!cancelled) setSettings(value); })
-      .catch(failure => { if (!cancelled) setError(errorMessage(failure)); });
+      .then(value => { if (!cancelled) { setSettings(value); setError(null); } })
+      .catch(failure => { if (!cancelled) setError(errorMessage(failure)); })
+      .finally(run.settled);
     return () => { cancelled = true; };
-  }, [props.workspace.id, retry]);
+  }, [props.workspace.id, run]);
 
   const relationships = useRelationships(props.workspace.id);
 
@@ -130,19 +131,50 @@ export default function CommitsTab(props: CommitsTabProps) {
   // while the saved workspace override is still unknown.
   if (settings === null || (relationships.data === null && relationships.error === null)) {
     return <div className="cmt-root">
-      {error === null ? <Loading className="p-6">Loading commits target…</Loading> : <div className="cmt-error cmt-target-error" role="alert">
-        <span>Could not load the commits target: {error}</span>
-        <Button variant="outline" size="sm" type="button" onClick={() => setRetry(value => value + 1)}>Retry</Button>
-        <Button variant="outline" size="sm" type="button" onClick={props.onOpenSettings}>Workspace settings</Button>
-      </div>}
+      {error === null ? <Loading className="p-6">Loading commits target…</Loading>
+        : <Failure title="Couldn’t load the commits target" why={error} onRetry={again}>
+          <Button variant="ghost" size="sm" type="button" onClick={props.onOpenSettings}>Workspace settings</Button>
+        </Failure>}
     </div>;
   }
   const repos = lineRepos(props.workspace, relationships.data ?? { links: [], related: [], line: [] }, relationships.data?.workspaces ?? []);
-  return <CommitsBrowser {...props} settings={settings} repos={repos} />;
+  return <CommitsBrowser {...props} settings={settings} repos={repos} lineUnread={relationships.data !== null ? undefined
+    : <Failure line title="Couldn’t load the repo line" why={relationships.error} onRetry={relationships.read} />} />;
 }
 
-export function CommitsBrowser({ workspace, settings, repos, initialRepo, initialSourceSelection, onSourceSelectionChange, onOpenPullRequest, onOpenSettings }:
-  CommitsTabProps & { settings: Pick<WorkspaceSettingsDto, 'commitsTarget'>; repos: LineRepo[] }) {
+const NO_BRANCHES: string[] = [];
+type RemoteBranches = { names: string[] | null; error: string | null; again: () => Promise<void> };
+
+/** A remote's branches: null until they were read, with the reason once that failed. `after` reads them once more. */
+function useRemoteBranches(workspaceId: string, remote: string | null, after: object): RemoteBranches {
+  const [read, setRead] = useState<{ remote: string | null; names: string[] | null; error: string | null }>({ remote: null, names: null, error: null });
+  const [run, again] = useRestart();
+  useEffect(() => {
+    if (remote === null) return;
+    let cancelled = false;
+    window.bridge.gitRemoteBranches(workspaceId, remote)
+      .then(names => { if (!cancelled) setRead({ remote, names, error: null }); })
+      .catch((failure: unknown) => { if (!cancelled) setRead(last => ({ remote, names: last.remote === remote ? last.names : null, error: errorMessage(failure) })); })
+      .finally(run.settled);
+    return () => { cancelled = true; };
+  }, [workspaceId, remote, after, run]);
+  return read.remote === remote ? { names: read.names, error: read.error, again } : { names: null, error: null, again };
+}
+
+/** Stands in a list of branches that has none: why. */
+function MissingBranches({ names, error, again }: RemoteBranches) {
+  if (names === null) return error === null ? <p className="slate-menu__about"><Loading className="p-0">Loading branches…</Loading></p>
+    : <Failure line title="Couldn’t load the branches" why={error} onRetry={again} />;
+  return names.length === 0 && <div className="slate-menu__about">No fetched branches. Sync to refresh.</div>;
+}
+
+export function CommitsBrowser({ workspace, settings, repos, lineUnread, initialRepo, initialSourceSelection, onSourceSelectionChange, onOpenPullRequest, onOpenSettings }:
+  CommitsTabProps & {
+    settings: Pick<WorkspaceSettingsDto, 'commitsTarget'>;
+    repos: LineRepo[];
+    /** Says that the repo line could not be read, so `repos` holds this one alone. */
+    lineUnread?: ReactNode;
+  }) {
   const availability = useAgentAvailability(workspace.id);
   const hasUpstream = workspace.upstreamRepositoryId !== null;
   const target = settings.commitsTarget;
@@ -158,16 +190,16 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
   /** The remote being browsed, or null while viewing this workspace's cherry-pick target. */
   const [source, setSource] = useState<string | null>(initialSource);
   const [branch, setBranch] = useState(target.branch);
-  const [targetBranches, setTargetBranches] = useState<string[]>([]);
   const [targetBranchQuery, setTargetBranchQuery] = useState('');
   const [upBranch, setUpBranch] = useState(repos.find(repo => repo.remote !== null && repo.remote === initialSource)?.defaultBranch
     ?? workspace.upstreamDefaultBranch ?? workspace.defaultBranch);
   const [menu, setMenu] = useState<'branch' | 'into' | null>(null);
   const [upBranchQuery, setUpBranchQuery] = useState('');
-  const [upBranches, setUpBranches] = useState<string[]>([]);
   /** The user chose this source's branch themselves; stop steering to its default. */
   const [upBranchPicked, setUpBranchPicked] = useState(false);
   const [commits, setCommits] = useState<GitCommitDto[]>([]);
+  /** The ref whose commits those are. */
+  const [logged, setLogged] = useState<string | null>(null);
   const [logLoading, setLogLoading] = useState(true);
   const [checkedWs, setCheckedWs] = useState<Set<string>>(new Set());
   const [checkedUp, setCheckedUp] = useState<Set<string>>(new Set());
@@ -177,7 +209,13 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
   const [preview, setPreview] = useState<CherryPickPreview | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [logVersion, setLogVersion] = useState(0);
+  /** Why the sync the user asked for failed, until one works. */
+  const [syncError, setSyncError] = useState<string | null>(null);
+  /** The log that could not be read, and why. */
+  const [logFailure, setLogFailure] = useState<{ ref: string; why: string } | null>(null);
+  const [logRun, readLogAgain] = useRestart();
+  /** The next read of the log is one nobody asked for. */
+  const byItself = useRef(false);
   const [rangeOpen, setRangeOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [listMode, setListMode] = useState<'commits' | 'pulls'>('commits');
@@ -190,6 +228,9 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
   const rangeButtonRef = useRef<HTMLButtonElement>(null);
 
   const activeRemote = source !== null && sources.includes(source) ? source : null;
+  // They load as soon as a remote becomes active, not only when its menu opens, and again after every sync, which may have fetched more.
+  const intoBranches = useRemoteBranches(workspace.id, target.remote, logRun), fromBranches = useRemoteBranches(workspace.id, activeRemote, logRun);
+  const targetBranches = intoBranches.names ?? NO_BRANCHES, upBranches = fromBranches.names ?? NO_BRANCHES;
   const browsed = repos.find(repo => repo.remote !== null && repo.remote === activeRemote) ?? null;
   const isRemote = activeRemote !== null;
   const isUpstream = activeRemote === 'upstream';
@@ -223,18 +264,9 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
   }, [canEditTarget]);
 
   useEffect(() => {
-    let cancelled = false;
-    window.bridge.gitRemoteBranches(workspace.id, target.remote)
-      .then(branches => { if (!cancelled) setTargetBranches(branches); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [workspace.id, target.remote, logVersion]);
-
-  useEffect(() => {
     setUpBranch(source === 'upstream'
       ? workspace.upstreamDefaultBranch ?? workspace.defaultBranch
       : sourceDefaultBranch ?? workspace.defaultBranch);
-    setUpBranches([]);
     setUpBranchPicked(false);
     setCheckedUp(new Set());
     setSelectedPr(null);
@@ -258,19 +290,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
       .then(status => { if (!cancelled) setChangesCount(status.files.length); })
       .catch(() => { if (!cancelled) setChangesCount(null); });
     return () => { cancelled = true; };
-  }, [workspace.id, isRemote, targetUpstream, logVersion, commitsView]);
-
-  // A browsed remote's branches load as soon as it becomes active (not only
-  // when its menu opens), and reload after every sync in case a fetch just
-  // brought the remote-tracking refs in.
-  useEffect(() => {
-    if (activeRemote === null) return;
-    let cancelled = false;
-    window.bridge.gitRemoteBranches(workspace.id, activeRemote)
-      .then(value => { if (!cancelled) setUpBranches(value); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [activeRemote, workspace.id, logVersion]);
+  }, [workspace.id, isRemote, targetUpstream, logRun, commitsView]);
 
   // Upstream starts on the configured PR target, even when cached refs or HEAD
   // are stale. Extra sources use their detected default until the user picks.
@@ -294,6 +314,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
     if (syncing) return;
     setSyncing(true);
     setError(null);
+    setSyncError(null);
     try {
       // The extra-remote ref is only validated when its branch is known to
       // exist; the fetch itself covers every configured remote regardless, so
@@ -310,15 +331,15 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
         ),
       );
       setRefreshStatus(status);
-      setLogVersion(version => version + 1);
+      void readLogAgain();
       if (status.state === 'FAILED') {
-        setError(status.error ?? 'Commit history refresh failed');
+        setSyncError(status.error ?? 'Commit history refresh failed');
       }
       else {
         refreshOverview();
       }
     } catch (failure) {
-      setError(errorMessage(failure));
+      setSyncError(errorMessage(failure));
     } finally {
       setSyncing(false);
     }
@@ -326,22 +347,29 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
 
   useEffect(() => {
     let cancelled = false;
+    const silent = byItself.current;
+    byItself.current = false;
     setLogLoading(true);
     window.bridge.gitLog(workspace.id, historySource, historyBranch, 300, historyRemote)
       .then(snapshot => {
         if (cancelled) return;
         setCommits(snapshot.commits);
+        setLogged(logRef);
         setRefreshStatus(snapshot.refresh);
-        setError(null);
+        setLogFailure(null);
+        if (snapshot.refresh.state !== 'FAILED') setSyncError(null);
+        if (!silent) setError(null);
       })
       .catch(failure => {
-        if (cancelled) return;
+        // What shows stays, and the next look at the status tries again.
+        if (cancelled || silent) return;
         // Never leave the previous ref's commits on screen: a reader would
         // take them for the selected source's history.
         setCommits([]);
-        setError(errorMessage(failure));
+        setLogged(null);
+        setLogFailure({ ref: logRef, why: errorMessage(failure) });
         // A browsed remote ref usually fails because it was never fetched;
-        // sync once for it (a fetch), which bumps logVersion and retries.
+        // sync once for it (a fetch), which then reads it again.
         const attempt = `${historySource}:${historyRemote ?? ''}:${historyBranch}`;
         if (historySource !== 'WORKSPACE' && autoSyncAttempt.current !== attempt) {
           autoSyncAttempt.current = attempt;
@@ -349,13 +377,14 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
         }
       })
       .finally(() => {
+        logRun.settled();
         if (!cancelled) setLogLoading(false);
-    });
+      });
     return () => { cancelled = true; };
     // `sync` is deliberately omitted: it is remade every render and only the
     // error path calls it; depending on it would refetch on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace.id, historySource, historyBranch, historyRemote, logVersion]);
+  }, [workspace.id, historySource, historyBranch, historyRemote, logRun]);
 
   const openFlow = async () => {
     if (activeRemote === null || !span) return;
@@ -479,7 +508,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
   // Scheduled enrichment is written out-of-band. Poll only its SQLite-backed
   // status, then reload Git + enrichment once when a completed attempt changes.
   useEffect(() => {
-    if (!historyVisible || syncing) return;
+    if (!historyVisible || syncing || logLoading) return;
     let cancelled = false;
     let timer: number | undefined;
     const knownAttemptAt = refreshStatus?.lastAttemptAt ?? null;
@@ -488,8 +517,8 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
         const status = await window.bridge.getCommitRefreshStatus(workspace.id);
         if (cancelled) return;
         if (commitRefreshChanged(knownAttemptAt, status)) {
-          setRefreshStatus(status);
-          setLogVersion(version => version + 1);
+          byItself.current = true;
+          void readLogAgain();
           return;
         }
       }
@@ -505,7 +534,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
       cancelled = true;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [historyVisible, refreshStatus?.lastAttemptAt, syncing, workspace.id]);
+  }, [historyVisible, logLoading, readLogAgain, refreshStatus?.lastAttemptAt, syncing, workspace.id]);
 
   const listHeader = (
     <>
@@ -532,7 +561,8 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
         </div>
       </div>
 
-      {!isRemote && !showPulls && (
+      {lineUnread}
+      {!isRemote && !showPulls && (lineUnread === undefined || firstSource !== null) && (
         <div className="cmt-strip">
           <GitBranch className="cmt-strip-icon" size={14} aria-hidden="true" />
           <span className="cmt-strip-note">
@@ -552,8 +582,8 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           <span className="cmt-strip-count">{selectedPr === null ? 'No pull request selected' : `#${selectedPr} selected`}</span>
           <div className="cmt-strip-gap" />
           {selectedPr !== null && isRemote && availability.any && (
-            <Button size="sm" type="button" disabled={previewBusy} onClick={() => { void openPullRequestFlow(selectedPr); }}>
-              {previewBusy ? 'Preparing preview…' : 'Cherry-pick'}
+            <Button size="sm" type="button" pending={previewBusy} onClick={() => { void openPullRequestFlow(selectedPr); }}>
+              Cherry-pick
               <ArrowRight size={14} aria-hidden="true" />
             </Button>
           )}
@@ -596,10 +626,10 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
               </Button>
               {availability.any && <Button size="sm"
                 type="button"
-                disabled={previewBusy}
+                pending={previewBusy}
                 onClick={() => { void openFlow(); }}
               >
-                {previewBusy ? 'Preparing preview…' : 'Cherry-pick'}
+                Cherry-pick
                 <ArrowRight size={14} aria-hidden="true" />
               </Button>}
               {backportButton}
@@ -609,9 +639,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
       )}
       {syncing && !showPulls && (
         <div className="cmt-sync-notice" role="status">
-          <span className="sh-spinner is-spinning">
-            <RefreshCw size={16} aria-hidden="true" />
-          </span>
+          <Spinner size={16} />
           <div>
             <strong>Syncing commit details…</strong>
             <span>Avatars and pull-request details will update when sync finishes.</span>
@@ -717,9 +745,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
                     {name === targetDefaultBranch && <span className="slate-menu__note">default</span>}
                   </button>
                 ))}
-                {targetBranches.length === 0 && (
-                  <div className="slate-menu__about">No fetched target branches. Sync to refresh.</div>
-                )}
+                <MissingBranches {...intoBranches} />
               </div>
               <button type="button" className="slate-menu__item cmt-menu-foot" onClick={onOpenSettings}>
                 Default target lives in Workspace settings
@@ -766,7 +792,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
                     <span className="slate-menu__label cmt-mono">{name}</span>
                   </button>
                 ))}
-                {upBranches.length === 0 && <p className="slate-menu__about"><Loading className="p-0">Loading branches…</Loading></p>}
+                <MissingBranches {...fromBranches} />
               </div>
             </div>
           )}
@@ -782,7 +808,7 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           aria-disabled={syncing || undefined}
           onClick={() => { void sync(); }}
         >
-          <RefreshMark reading={syncing} failed={error} rests />
+          <RefreshMark reading={syncing} failed={syncError} rests />
         </button>
         <span className="cmt-sync-text">{syncing ? 'syncing…' : commitSyncLabel(refreshStatus)}</span>
 
@@ -874,12 +900,12 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
         );
       })()}
 
-      {error && screen === 'commits' && <div className="cmt-error" role="alert">{error}</div>}
+      {(error || syncError) && screen === 'commits' && <div className="cmt-error" role="alert">{error || syncError}</div>}
 
       {screen === 'commits' && commitsView === 'changes' && canEditTarget && (
         <ChangesView
           workspaceId={workspace.id}
-          onCommitted={() => setLogVersion(version => version + 1)}
+          onCommitted={readLogAgain}
         />
       )}
       {screen === 'commits' && showPulls && (
@@ -905,11 +931,13 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           isUpstream={isRemote}
           canRewrite={canEditTarget}
           commits={commits}
-          loading={logLoading}
+          loading={(logLoading && logged !== logRef) || (syncing && commits.length === 0)}
+          failure={!syncing && logFailure?.ref === logRef ? logFailure.why : null}
+          onReadAgain={readLogAgain}
           checked={checked}
           filter={searchQuery}
           onChangeChecked={next => (isRemote ? setCheckedUp(next) : setCheckedWs(next))}
-          onHistoryRewritten={() => setLogVersion(version => version + 1)}
+          onHistoryRewritten={readLogAgain}
           onOpenPullRequest={openPullRequest}
         />
       )}
