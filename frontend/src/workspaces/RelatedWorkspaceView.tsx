@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Loading } from '@shifting/ui/slate';
+import { Failure, Loading } from '@shifting/ui/slate';
 import CommitsTab from '../commits/CommitsTab';
 import MemoryPage from '../memory/MemoryPage';
 import RepoAvatar from '../RepoAvatar';
@@ -22,12 +22,14 @@ import { unavailableReason, useRelationships } from './RelatedWorkspaces';
 export function RelatedWorkspaceView({ workspaceId, relatedWorkspaceId, tab }: {
   workspaceId: string; relatedWorkspaceId: string; tab: 'commits' | 'context';
 }) {
-  const { data, error } = useRelationships(workspaceId);
-  const link = data?.related.find(item => item.workspaceId === relatedWorkspaceId);
-  const workspace = data?.workspaces.find(item => item.id === relatedWorkspaceId);
-  const unavailable = error ?? (data === null ? null : link === undefined ? 'Related workspace unavailable' : unavailableReason(link, workspace));
-  if (unavailable !== null) return <div className="ws-tab-page" role="status">{unavailable}</div>;
-  if (workspace === undefined) return <Loading className="p-6">Loading related workspace…</Loading>;
+  const { data, error, read } = useRelationships(workspaceId);
+  if (data === null) {
+    return error === null ? <Loading className="p-6">Loading related workspace…</Loading> : <Failure title="Couldn’t load the related workspace" why={error} onRetry={read} />;
+  }
+  const link = data.related.find(item => item.workspaceId === relatedWorkspaceId);
+  const workspace = data.workspaces.find(item => item.id === relatedWorkspaceId);
+  const unavailable = link === undefined ? 'Related workspace unavailable' : unavailableReason(link, workspace);
+  if (unavailable !== null || workspace === undefined) return <div className="ws-tab-page" role="status">{unavailable}</div>;
   return <div className="related-view">
     <div className="related-view-heading">
       <RepoAvatar owner={workspace.monitoredOwner} repo={workspace.monitoredRepo} size={18} />

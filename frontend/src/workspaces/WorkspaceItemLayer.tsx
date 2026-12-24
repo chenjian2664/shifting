@@ -11,19 +11,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Loading } from '@shifting/ui/slate';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { Failure, Loading } from '@shifting/ui/slate';
+import { useContext, useRef } from 'react';
 import AgentTaskScreen from '../agents/AgentTaskScreen';
 import CherryPickTaskScreen from '../commits/CherryPickTaskScreen';
 import TaskHeader from '../agents/TaskHeader';
 import { zoomReference, type ZoomedReference } from '../githubReference';
 import { PullRequestWorkspaceProvider } from '../pulls/PullRequestWorkspace';
 import { settingsRoute } from '../settings/routes';
-import type { WorkspaceDto } from '../types';
+import { useKept } from '../settings/saves';
 import { LocalWorkItems } from '../workitems/WorkItemsScreen';
 import ReviewTaskScreen from '../agents/ReviewTaskScreen';
 import { useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
-import { errorMessage } from '../errorMessage';
 
 type Target = Extract<ZoomedReference, { kind: 'work' | 'task' | 'review' | 'cherry-pick' }>;
 
@@ -32,19 +31,15 @@ const NAMES: Record<Target['kind'], string> = { work: 'Local work item', task: '
 /** Workspace-owned details share the reference stack, leaving the Epic and any work item underneath intact. */
 export default function WorkspaceItemLayer({ target, onClose }: { target: Target; onClose: () => void }) {
   const zoom = useZoom(onClose);
-  const [workspace, setWorkspace] = useState<WorkspaceDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let active = true;
-    void window.bridge.getWorkspace(target.workspaceId).then(value => { if (active) setWorkspace(value); })
-      .catch(cause => { if (active) setError(errorMessage(cause)); });
-    return () => { active = false; };
-  }, [target.workspaceId]);
+  const { value, error, read } = useKept(() => window.bridge.getWorkspace(target.workspaceId), target.workspaceId);
+  // The layer may go on to an item of another workspace.
+  const workspace = value?.id === target.workspaceId ? value : null;
+  const item = target.kind === 'work' ? 'work item' : NAMES[target.kind].toLowerCase();
   const page = useContext(ZoomAsPage);
   const card = useRef<HTMLElement>(null);
   useKeyboardIn(card, !page);
   // A task or review opened as the page shares its header with the pull request's page, which the window's Back leaves.
-  const actions = page && (target.kind === 'task' || target.kind === 'review') ? undefined : <ZoomActions {...zoom} label={target.kind === 'work' ? 'work item' : NAMES[target.kind].toLowerCase()} className={target.kind === 'work' ? 'pull-detail__icon-action' : 'agt-headbtn'} />;
+  const actions = page && (target.kind === 'task' || target.kind === 'review') ? undefined : <ZoomActions {...zoom} label={item} className={target.kind === 'work' ? 'pull-detail__icon-action' : 'agt-headbtn'} />;
   const openPullRequest = (number: number) => {
     if (workspace !== null) zoomReference({ kind: 'pull', workspaceId: workspace.id, repo: `${workspace.monitoredOwner}/${workspace.monitoredRepo}`, number });
   };
@@ -55,7 +50,7 @@ export default function WorkspaceItemLayer({ target, onClose }: { target: Target
       {workspace === null ? <>
         {target.kind !== 'work' ? <TaskHeader topbar={target.kind === 'task'} actions={actions} />
           : <header className="pull-detail__header"><div className="pull-detail__toolbar"><div className="pull-detail__header-actions">{actions}</div></div></header>}
-        <div className="pull-detail__body">{error === null ? <Loading className="p-0">Loading…</Loading> : <span role="alert">{error}</span>}</div>
+        <div className="pull-detail__body">{error === null ? <Loading className="p-0">Loading…</Loading> : <Failure title={`Couldn’t load this ${item}`} why={error} onRetry={read} />}</div>
       </> : target.kind === 'work'
         ? <LocalWorkItems workspace={workspace} zoomedItemId={target.itemId} headerAction={actions} />
         : target.kind === 'review'

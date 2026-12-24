@@ -105,8 +105,8 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
         {!!(data?.links.length || linkedHere.length) && editing === null && addButton}
       </div>
       {data !== null && data.line.length > 1 && <RepoLine line={data.line} workspaces={data.workspaces} current={workspace.id} />}
-      {data === null ? <Unread what="related workspaces" error={loadError} read={read} line />
-        : (loadError ?? error) !== null && <div className="setw-error" role="alert">{loadError ?? error}</div>}
+      {(data === null || loadError !== null) && <Unread what="related workspaces" error={loadError} read={read} line />}
+      {error !== null && <div className="setw-error" role="alert">{error}</div>}
       {data?.links.length === 0 && linkedHere.length === 0 && editing === null && <div className="related-empty">
         <strong>No related workspaces</strong><p>Add a Fork or Dependency so agents in {workspace.name} know where else to look.</p>{addButton}
       </div>}
@@ -189,7 +189,7 @@ export function RelatedWorkspaceSettings({ workspace }: { workspace: WorkspaceDt
         </div>
         <div className="related-form-actions">
           <Button variant="outline" type="button" className="setw-btn" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>Cancel</Button>
-          <Button type="submit" className="setw-btn-primary" disabled={busy || !editing.workspaceId || !editing.kind}>{busy ? 'Saving…' : existing ? 'Save' : 'Add'}</Button>
+          <Button type="submit" className="setw-btn-primary" pending={busy} disabled={!editing.workspaceId || !editing.kind}>{existing ? 'Save' : 'Add'}</Button>
         </div>
       </form>}
     </SettingsCard>

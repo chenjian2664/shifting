@@ -15,6 +15,8 @@ import { flushSync } from 'react-dom';
 import { assert, button, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { WorkspaceDto } from '../../types';
+import { RelatedWorkspaceView } from '../RelatedWorkspaceView';
+import WorkspaceItemLayer from '../WorkspaceItemLayer';
 import WorkspacesPage from '../WorkspacesPage';
 import { slowAnswers } from './slowAnswers';
 import { workspaceFixture } from './workspace';
@@ -89,6 +91,30 @@ export async function run() {
         assert(document.querySelector('dialog') === null && words().includes('Retired 1'), 'The next try moves it to Retired');
       }
       finally { Date.now = now; view.dispose(); }
+    }],
+    ['Read a related workspace and an item’s workspace again', async () => {
+      let offline = true;
+      const answer = async <T,>(value: T): Promise<T> => { if (offline) throw new Error('The helper stopped'); return value; };
+      Object.defineProperty(window, 'bridge', { configurable: true, value: {
+        getWorkspaceRelationships: () => answer({ links: [], line: [], related: [] }), listWorkspaces: () => answer([]),
+        getWorkspace: () => answer(workspaceFixture({ id: 'one', name: 'repo' })), listUnifiedWorkItems: async () => [],
+      } });
+      const failure = () => document.querySelector('.slate-state')?.textContent;
+      const view = createFixtureRoot();
+      try {
+        flushSync(() => view.root.render(<RelatedWorkspaceView workspaceId="one" relatedWorkspaceId="two" tab="context" />)); await settle();
+        assert(failure() === 'Couldn’t load the related workspaceThe helper stoppedTry again', `What could not be read, and why: ${failure()}`);
+        offline = false;
+        button('Try again').click(); await settle();
+        assert(element('[role="status"]').textContent === 'Related workspace unavailable', 'Once it was read, a link that is gone is gone');
+
+        offline = true;
+        flushSync(() => view.root.render(<WorkspaceItemLayer target={{ kind: 'work', workspaceId: 'one', itemId: 'gone' }} onClose={() => {}} />)); await settle();
+        assert(failure() === 'Couldn’t load this work itemThe helper stoppedTry again', `The layer says so too: ${failure()}`);
+        offline = false;
+        button('Try again').click(); await until(() => document.querySelector('.work-items__empty') !== null, 'and goes on to the item once its workspace is known');
+      }
+      finally { view.dispose(); }
     }],
   ]);
 }

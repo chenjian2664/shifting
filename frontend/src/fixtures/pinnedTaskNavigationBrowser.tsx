@@ -144,7 +144,7 @@ export async function run(): Promise<{ name: string }[]> {
     assertOrigin();
 
     openPin(missingTitle);
-    await until(() => taskLayer()?.querySelector('[role="alert"]')?.textContent === 'The saved task workspace is unavailable',
+    await until(() => taskLayer()?.querySelector('[role="alert"]')?.textContent === 'Couldn’t load this taskThe saved task workspace is unavailableTry again',
       'An unavailable workspace displays its error on the task page');
     assertHeader(false);
     const error = taskLayer()?.querySelector<HTMLElement>('[role="alert"]');
