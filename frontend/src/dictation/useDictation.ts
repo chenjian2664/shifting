@@ -13,6 +13,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
+import { useWaiting } from '@shifting/ui/slate';
 import { settingsRoute } from '../settings/routes';
 import type { DictationEvent, DictationRefusal, VoiceSettings } from './contracts';
 import { createListeners } from '../listeners';
@@ -21,6 +22,8 @@ import { createListeners } from '../listeners';
 export const HOLD_MS = 250;
 /** The countdown to an automatic send shows once the live words have been still this long, so it stays hidden while the user talks. */
 export const QUIET_MS = 500;
+/** A microphone that takes longer than this to come on says that it is starting. */
+const STARTING_MS = 400;
 
 /** `armed` may still press Send on its own, `due` presses it once the words are in the draft, `off` leaves them there as a draft. */
 export type AutoSendState = 'armed' | 'due' | 'off';
@@ -29,9 +32,10 @@ export type DictationView =
   | { kind: 'idle' }
   /**
    * `finished` is in the written language; `originals` holds the spoken words it was translated from. `heard` is when the live
-   * words last changed, which starts the quiet that counts down to an automatic send.
+   * words last changed, which starts the quiet that counts down to an automatic send. `since` is when the microphone came on, null until
+   * it has: what is said before that is lost.
    */
-  | { kind: 'listening'; id: string; hold: boolean; finished: string; originals: string; partial: string; since: number; heard: number | null; send: AutoSendState }
+  | { kind: 'listening'; id: string; hold: boolean; finished: string; originals: string; partial: string; since: number | null; heard: number | null; send: AutoSendState }
   | { kind: 'finishing'; id: string; hold: boolean; finished: string; originals: string; partial: string; send: AutoSendState }
   /** The dictated words are in the draft, and Send is pressed `wait` milliseconds after `since` unless the user steps in. */
   | { kind: 'sending'; since: number; wait: number }
@@ -51,7 +55,7 @@ export function nextView(view: DictationView, event: DictationEvent, now = Date.
   if (!('id' in view) || view.id !== event.id) return view;
   switch (event.type) {
     case 'listening':
-      return view;
+      return view.kind === 'listening' ? { ...view, since: now } : view;
     case 'partial':
       if (view.kind === 'finishing') return { ...view, partial: event.text };
       return view.kind === 'listening'
@@ -220,10 +224,14 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
   const hold = useRef<{ timer: number | undefined; held: boolean }>({ timer: undefined, held: false });
   const live = useRef<string | null>(null);
   const press = useRef(send);
+  // Which press of the mic is wanted: one that Esc took back, or whose composer is gone, turns no microphone on.
+  const wanted = useRef(0);
   // Inserted words reach the host through the same change event as typing, which would otherwise count as stepping in.
   const inserting = useRef(false);
   const id = 'id' in view ? view.id : null;
   const listening = view.kind === 'listening' ? view.id : null;
+  const since = view.kind === 'listening' ? view.since : null;
+  const starting = useWaiting(listening !== null && since === null, STARTING_MS);
   const quiet = view.kind === 'listening' && view.send === 'armed' && !view.hold ? view.heard : null;
   const sending = view.kind === 'sending' ? view : null;
   const left = countdown(view, now, wait);
@@ -233,19 +241,23 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
   };
   const begin = async (byHold: boolean) => {
     if (owner !== null) return;
+    const turn = ++wanted.current;
     setOwner(me);
     try {
       const result = await window.bridge.startDictation();
+      if (turn !== wanted.current) {
+        if ('id' in result) void window.bridge.cancelDictation(result.id);
+        release();
+        return;
+      }
       if ('refused' in result) {
         release();
         setView(refusalNotice(result.refused));
         return;
       }
-      const since = Date.now();
       // At once, which also runs the effect that listens for events: on a busy page the next event can come before a scheduled render.
       flushSync(() => {
-        setNow(since);
-        setView({ kind: 'listening', id: result.id, hold: byHold, finished: '', originals: '', partial: '', since, heard: null, send: auto.on ? 'armed' : 'off' });
+        setView({ kind: 'listening', id: result.id, hold: byHold, finished: '', originals: '', partial: '', since: null, heard: null, send: auto.on ? 'armed' : 'off' });
       });
       // Right ⌥ came up while the helper was starting.
       if (byHold && !hold.current.held) void window.bridge.stopDictation(result.id);
@@ -258,14 +270,13 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
 
   /** The first click on the mic turns Voice on, which asks for the microphone once, and then listens. */
   const turnOn = async () => {
+    const turn = ++wanted.current;
     setTurningOn(true);
-    try {
-      const { enabled, support } = await window.bridge.setVoiceEnabled(true);
-      if (enabled) await begin(false);
-      else setView(refusalNotice(support.state));
-    }
-    catch { setView(refusalNotice('unavailable')); }
-    finally { setTurningOn(false); }
+    const toggled = await window.bridge.setVoiceEnabled(true).catch(() => null);
+    if (turn !== wanted.current) return;
+    setTurningOn(false);
+    if (toggled?.enabled === true) await begin(false);
+    else setView(refusalNotice(toggled?.support.state ?? 'unavailable'));
   };
 
   useEffect(() => {
@@ -301,18 +312,20 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
   }, [id, field, me]);
 
   useEffect(() => {
-    if (listening === null) return;
+    if (since === null) return;
     const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, [since]);
+
+  useEffect(() => {
+    if (listening === null) return;
     const blur = () => {
       // Nothing is sent while the user looks elsewhere; the words stay in the draft.
       setView(stepIn);
       void window.bridge.stopDictation(listening);
     };
     window.addEventListener('blur', blur);
-    return () => {
-      window.clearInterval(tick);
-      window.removeEventListener('blur', blur);
-    };
+    return () => window.removeEventListener('blur', blur);
   }, [listening]);
 
   // Each second of a countdown shows as it starts, which the clock's tick would miss.
@@ -355,6 +368,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
   }, [view]);
 
   useEffect(() => () => {
+    wanted.current++;
     window.clearTimeout(hold.current.timer);
     // The draft goes with the composer, so its words have nowhere to land.
     if (live.current !== null) void window.bridge.cancelDictation(live.current);
@@ -380,7 +394,9 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
     /** The written language's name while dictated words are translated before they reach the draft. */
     into: settings.written === null ? null : languageName(settings.written),
     view,
-    elapsed: view.kind === 'listening' ? Math.max(0, Math.floor((now - view.since) / 1000)) : 0,
+    /** The microphone is not on yet, and that took long enough to say so. */
+    starting: starting && since === null,
+    elapsed: since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000)),
     /** Seconds left before Send is pressed on its own, while that countdown shows. */
     countdown: left,
     micDisabled: disabled || elsewhere || turningOn || view.kind === 'finishing',
@@ -419,6 +435,13 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
     },
     openSettings: () => { window.location.hash = settingsRoute('features'); },
     keyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (event.key === 'Escape' && (turningOn || ready && owner === me)) {
+        event.preventDefault();
+        event.stopPropagation();
+        wanted.current++;
+        setTurningOn(false);
+        return;
+      }
       if (!on) return;
       if (event.key === 'Escape' && (left !== null || view.kind === 'sending' || (view.kind === 'finishing' && view.send === 'due'))) {
         // Esc during a countdown stops only the countdown; the words stay, and a second Esc cancels a dictation still listening.

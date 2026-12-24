@@ -33,17 +33,29 @@ let sent = 0;
 let submitted: string | null = null;
 let canSend = true;
 let escapes = 0;
+/** How long the microphone takes to come on, or null when a test says it itself. */
+let microphone: number | null = 0;
+/** What turning Voice on, such as macOS asking for the microphone, and a start still wait for. */
+let permission: Promise<void> = Promise.resolve();
+let starts: Promise<void> = Promise.resolve();
 
 window.bridge = {
   canWorkHere: true,
   getVoiceSettings: async () => ({ enabled: false }),
   setVoiceEnabled: async (enabled: boolean) => {
     calls.push(`enable ${enabled}`);
+    await permission;
     if (nextToggle.enabled) voiceChanged(nextToggle);
     return nextToggle;
   },
   onVoiceChanged: (listener: (settings: VoiceSettings) => void) => { voiceChanged = listener; return () => {}; },
-  startDictation: async () => { calls.push('start'); return nextStart; },
+  startDictation: async () => {
+    calls.push('start');
+    const start = nextStart;
+    await starts;
+    if ('id' in start && microphone !== null) window.setTimeout(() => flushSync(() => emit({ id: start.id, type: 'listening' })), microphone);
+    return start;
+  },
   stopDictation: async (id: string) => { calls.push(`stop ${id}`); },
   cancelDictation: async (id: string) => { calls.push(`cancel ${id}`); },
   retryDictation: async (id: string) => { calls.push(`retry ${id}`); return { id }; },
@@ -123,9 +135,88 @@ export function run() {
       await send({ id: 'd0', type: 'cancelled' });
       assert(mic()?.getAttribute('aria-label') === 'Dictate (hold right ⌥)', 'From then on it only dictates');
     }],
+    ['Says that it listens only once the microphone is on', async () => {
+      const wait = (milliseconds: number) => new Promise(done => window.setTimeout(done, milliseconds));
+      const said: string[] = [];
+      const watch = new MutationObserver(() => { if (said.at(-1) !== strip()) said.push(strip()); });
+      watch.observe(host, { childList: true, subtree: true, characterData: true });
+      try {
+        // Most of the time it is on before anything has to be said.
+        microphone = 200;
+        nextStart = { id: 'd30' };
+        let input = await mount();
+        mic()?.click();
+        await until(() => mic()?.getAttribute('aria-label') === 'Stop dictation', 'The mic is active at once');
+        assert(strip() === '' && host.querySelector('.agt-dictation__dot') === null, 'Nothing says that it listens yet');
+        await until(() => strip().includes('Listening…'), 'It does once the microphone is on');
+        assert(strip().includes('0:00') && host.querySelector('.agt-dictation__dot') !== null && !said.some(each => each.includes('Starting')), `Without a word before it: ${said.join(' | ')}`);
+        await send({ id: 'd30', type: 'cancelled' });
+
+        microphone = null;
+        nextStart = { id: 'd31' };
+        input = await mount();
+        mic()?.click();
+        await until(() => strip() !== '', 'A slow microphone');
+        assert(strip() === 'Starting…Esc cancels' && host.querySelector('.agt-dictation__dot') === null, `Says that it starts: ${strip()}`);
+        await wait(1200);
+        await send({ id: 'd31', type: 'listening' });
+        assert(strip().startsWith('Listening…0:00'), `The clock starts with the microphone: ${strip()}`);
+        await send({ id: 'd31', type: 'finishing' });
+        assert(strip() === 'Finishing up', `Stopped, it no longer says that it listens: ${strip()}`);
+        await send({ id: 'd31', type: 'cancelled' });
+
+        nextStart = { id: 'd32' };
+        input = await mount();
+        mic()?.click();
+        await until(() => mic()?.getAttribute('aria-label') === 'Stop dictation', 'Before anything shows');
+        escape(input);
+        await until(() => calls.includes('cancel d32') && escapes === 0, 'Esc cancels it already');
+        await send({ id: 'd32', type: 'cancelled' });
+        assert(strip() === '', 'And nothing is left of it');
+      }
+      finally { watch.disconnect(); microphone = 0; }
+    }],
+    ['Turns no microphone on once it was cancelled or its composer is gone', async () => {
+      const held = () => { const { promise, resolve } = Promise.withResolvers<void>(); return { promise, go: async () => { resolve(); await settle(); await settle(); } }; };
+      flushSync(() => voiceChanged({ enabled: false, spoken: null, written: null }));
+      let asks = held();
+      permission = asks.promise;
+      const input = await mount();
+      mic()?.click();
+      await until(() => calls.includes('enable true'), 'macOS asks for the microphone');
+      escape(input);
+      await settle();
+      assert(escapes === 0 && mic()?.disabled === false, 'Esc takes the press back, and stays at the composer');
+      await asks.go();
+      assert(!calls.includes('start') && strip() === '', `Allowed after all, nothing listens: ${calls.join()}`);
+
+      flushSync(() => voiceChanged({ enabled: false, spoken: null, written: null }));
+      asks = held();
+      permission = asks.promise;
+      await mount();
+      mic()?.click();
+      await until(() => calls.includes('enable true'), 'It asks again');
+      await mount();
+      await asks.go();
+      assert(!calls.includes('start'), `Allowed once its composer is gone, nothing listens unseen: ${calls.join()}`);
+      permission = Promise.resolve();
+
+      asks = held();
+      starts = asks.promise;
+      nextStart = { id: 'd40' };
+      mic()?.click();
+      await until(() => calls.includes('start'), 'Voice is on by now');
+      await mount();
+      await asks.go();
+      assert(calls.includes('cancel d40'), `One that starts too late is stopped: ${calls.join()}`);
+      starts = Promise.resolve();
+      nextStart = { id: 'd41' };
+      mic()?.click();
+      await until(() => strip().includes('Listening…'), 'And the next one is free to start');
+      await send({ id: 'd41', type: 'cancelled' });
+    }],
     ['Shows live words and inserts the finished text at the caret, without sending', async () => {
       const input = await listening('d1');
-      await send({ id: 'd1', type: 'listening' });
       await send({ id: 'd1', type: 'partial', text: 'add a te' });
       assert(strip().includes('add a te'), 'Live words show in the strip');
       assert(input.value === DRAFT, 'Live words never touch the draft');

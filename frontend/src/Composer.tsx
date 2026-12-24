@@ -32,13 +32,19 @@ function strip(dictation: Dictation): ReactNode {
       return null;
     case 'listening':
     case 'finishing':
+      // "Listening" means that the microphone is on.
+      if (view.kind === 'listening' && view.since === null) {
+        return dictation.starting ? <div className="agt-dictation">
+          <span className="agt-dictation__words agt-dictation__partial">Starting…</span><span className="agt-dictation__meta">Esc cancels</span>
+        </div> : null;
+      }
       return <div className="agt-dictation">
         {view.kind === 'listening' && <span className="agt-dictation__dot" aria-hidden="true" />}
         <span className="agt-dictation__words">
           {/* Translated words keep what was said as their hover text, to check the translation. */}
           <span aria-live="polite" title={view.originals === '' ? undefined : view.originals}>{view.finished}</span>
           {/* While translating, live words are still in the spoken language; a space keeps them apart from the written ones. */}
-          <span className="agt-dictation__partial">{view.finished === '' && view.partial === '' ? 'Listening…'
+          <span className="agt-dictation__partial">{view.kind === 'listening' && view.finished === '' && view.partial === '' ? 'Listening…'
             : `${dictation.into !== null && view.finished !== '' && view.partial !== '' ? ' ' : ''}${view.partial}`}</span>
         </span>
         <span className="agt-dictation__meta">

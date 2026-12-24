@@ -30,6 +30,10 @@ describe('a composer dictation view', () => {
     expect(nextView(view, { id: 'd1', type: 'done', text: 'Hello. Again.' })).toEqual({ kind: 'idle' });
   });
 
+  it('starts its clock when the microphone comes on', () => {
+    expect(nextView({ ...listening, since: null }, { id: 'd1', type: 'listening' }, 1000)).toMatchObject({ kind: 'listening', since: 1000 });
+  });
+
   it('starts the quiet when the live words change, not when they repeat or finish', () => {
     let view = nextView(talking, { id: 'd1', type: 'partial', text: 'Add' }, 1000);
     expect(view).toMatchObject({ heard: 1000 });

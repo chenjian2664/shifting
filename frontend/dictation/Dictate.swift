@@ -265,7 +265,14 @@ func listen(_ path: String, _ options: Options) async throws {
     // Retry reads exactly the audio the analyzer heard.
     let recording = try AVAudioFile(forWriting: URL(fileURLWithPath: path), settings: format.settings, commonFormat: format.commonFormat, interleaved: format.isInterleaved)
     let (stream, feed) = AsyncStream<AnalyzerInput>.makeStream()
+    // Only the tap reads and sets it, one buffer after the other.
+    nonisolated(unsafe) var on = false
     input.installTap(onBus: 0, bufferSize: 4096, format: source) { buffer, _ in
+        // A microphone can take a while to deliver after its engine started, such as a headset's.
+        if !on {
+            on = true
+            emit(["type": "listening"])
+        }
         let frames = AVAudioFrameCount((Double(buffer.frameLength) * format.sampleRate / source.sampleRate).rounded(.up))
         guard let converted = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
         // convert(to:) calls the input block synchronously, so these never cross threads.
@@ -285,7 +292,6 @@ func listen(_ path: String, _ options: Options) async throws {
     }
     // Capture starts before the model loads, so the first words wait in the stream instead of being lost.
     try engine.start()
-    emit(["type": "listening"])
 
     let analyzer = SpeechAnalyzer(modules: [module])
     let results = transcribe(module, pair: pair)
