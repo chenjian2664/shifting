@@ -1992,7 +1992,7 @@ export class BrowserTabs {
         const window = this.window();
         if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return;
         window.webContents.focus();
-        window.webContents.send('inapp:ask', { tabId: tab.state.id, quote: kind === 'ask' ? clicked.selectionText.trim().slice(0, QUOTE_LIMIT) : '', link: kind === 'ask-link' ? clicked.linkURL : null });
+        window.webContents.send('inapp:ask', { tabId: tab.state.id, quote: kind === 'ask' ? clicked.selectionText.trim().slice(0, QUOTE_LIMIT) : '', link: kind === 'ask-link' ? withoutSecrets(clicked.linkURL) : null });
         return;
       }
       case 'spell': return contents.replaceMisspelling(value);

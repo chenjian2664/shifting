@@ -1817,6 +1817,9 @@ it('right-clicks into a menu for what was clicked, and runs what is picked', () 
   expect(tabs.getState().activeTabId).toBe(tabs.getState().tabs[0].id);
   pick('Inspect');
   expect(contents.inspectElement).toHaveBeenCalledWith(10, 20);
+  contents.emit('context-menu', {}, { ...params, linkURL: 'https://example.com/callback?code=abc&page=2' });
+  pick('Ask about this link');
+  expect(sender.send).toHaveBeenCalledWith('inapp:ask', { tabId: tabs.getState().tabs[0].id, quote: '', link: 'https://example.com/callback?page=2' });
 });
 
 it('asks for notifications in a bar, and keeps the answer for the site, for the page, or not at all', async () => {
