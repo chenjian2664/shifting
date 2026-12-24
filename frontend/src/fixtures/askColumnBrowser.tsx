@@ -20,7 +20,7 @@ import InAppBrowser from '../InAppBrowser';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../githubReference';
 import { AskTicket, askTicket } from '../jira/askTicket';
 import { jiraConnection, jiraIssue } from '../jira/fixtures/jira';
-import type { AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantSummaryDto, AssistantViewDto, Bridge, InAppBrowserState, InAppBrowserTab, ModelSettingsDto, WebPageRead } from '../types';
+import type { AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantSummaryDto, AssistantViewDto, Bridge, InAppBrowserState, InAppBrowserTab, ModelSettingsDto, WebPageRead, WorkspaceDto } from '../types';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { workspaceRoute } from '../workspaces/model';
 import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
@@ -368,41 +368,51 @@ async function marksBelongToTheirPage() {
   finally { selection = QUOTE; selectedAt = null; browser.dispose(); }
 }
 
-/** The whole app: from Ask on a page over another place to the new task's box of a workspace, then once more to the box as it stands. */
-async function joinsTheNewTaskBox() {
+/** The whole app in these repositories, with these pages open and none in front until one is shown. */
+function mountApp(route: string, workspaces: WorkspaceDto[], pages: InAppBrowserTab[], more: Partial<Bridge> = {}) {
   window.localStorage.setItem('shifting.browser.askIntroduced', '1');
-  selection = '';
-  const workspace = workspaceFixture();
-  const state = (activeTabId: string | null): InAppBrowserState => ({ tabs: [DOCS, CI], activeTabId, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null });
+  const state = (activeTabId: string | null): InAppBrowserState => ({ tabs: pages, activeTabId, spaces: [{ id: 'default', name: 'Work' }], linksSpace: null });
   let browserChanged: (next: InAppBrowserState) => void = () => {};
-  const page = `Text of “${DOCS.title}” from ${DOCS.url}. ${PAGE_NOTE}\n${fenced('Tag it on Monday.')}\n\n${linksBlock({ ...DOCS, links: [{ url: jiraIssue.url, text: '' }] })}`;
   const empty: AssistantViewDto = { id: '', model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0, steps: [], readsPages: false };
   const stubs = {
-    ...createPreviewBridge(workspace.id),
+    ...createPreviewBridge(workspaces[0].id),
     hasPat: async () => true, listHostingAccounts: async () => [], getSetupPreferences: async () => ({ step: 'COMPLETE' as const, assistantEnabled: true }),
-    listWorkspaces: async () => [workspace], getWorkspace: async () => workspace, listJiraConnections: async () => [], getClosedRepositories: async () => [],
-    getWindowState: async () => ({ fullScreen: false, focused: true }),
+    listWorkspaces: async () => workspaces, getWorkspace: async (id: string) => workspaces.find(each => each.id === id) ?? workspaces[0], listJiraConnections: async () => [],
+    getClosedRepositories: async () => [], getWindowState: async () => ({ fullScreen: false, focused: true }),
     getInAppBrowserState: async () => state(null), onInAppBrowserState: (listener: typeof browserChanged) => { browserChanged = listener; return () => {}; },
-    hideInAppBrowser: async () => browserChanged(state(null)),
+    hideInAppBrowser: async () => browserChanged(state(null)), mountInAppBrowser: async () => {}, setInAppBrowserBounds: async () => {}, unmountInAppBrowser: async () => {},
     getPageSelection: async () => ({ text: '', url: '' }), getAssistantConversation: async (id: string) => ({ ...empty, id }), listAssistantConversations: async () => [],
-    readInAppPageText: async (id: string) => {
-      if (id !== DOCS.id) throw new Error('This page could not be read.');
-      return { name: 'release-checklist.txt', characters: 17 };
-    },
-    attachPageTextDraft: async () => ({ text: page }),
+    ...more,
   };
   // Anything else the app asks for on the way: listeners subscribe to nothing, reads fail as an offline backend's would.
   window.bridge = new Proxy(stubs, {
     get: (target, key) => key in target ? target[key as keyof typeof target]
       : typeof key === 'string' && key.startsWith('on') ? () => () => {} : async () => { throw new Error(`No ${String(key)} in this fixture`); },
   }) as unknown as Bridge;
-  window.location.hash = '#/recent';
+  window.location.hash = route;
   const { root, dispose } = createFixtureRoot();
+  flushSync(() => root.render(<App />));
+  return {
+    show: (page: InAppBrowserTab) => flushSync(() => browserChanged(state(page.id))),
+    dispose: () => { dispose(); window.location.hash = ''; },
+  };
+}
+
+/** From Ask on a page over another place to the new task's box of a workspace, then once more to the box as it stands. */
+async function joinsTheNewTaskBox() {
+  const workspace = workspaceFixture();
+  const page = `Text of “${DOCS.title}” from ${DOCS.url}. ${PAGE_NOTE}\n${fenced('Tag it on Monday.')}\n\n${linksBlock({ ...DOCS, links: [{ url: jiraIssue.url, text: '' }] })}`;
+  const app = mountApp('#/recent', [workspace], [DOCS, CI], {
+    readInAppPageText: async id => {
+      if (id !== DOCS.id) throw new Error('This page could not be read.');
+      return { name: 'release-checklist.txt', characters: 17 };
+    },
+    attachPageTextDraft: async () => ({ text: page }),
+  });
   const box = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Describe a task"]');
   try {
-    flushSync(() => root.render(<App />));
     await until(() => document.querySelector('.rc-page h1') !== null, 'The app opens');
-    flushSync(() => browserChanged(state(DOCS.id)));
+    app.show(DOCS);
     await openAsk();
     await pickPage('Nightly build');
     changeInput(question(), 'Fix the checklist');
@@ -418,7 +428,7 @@ async function joinsTheNewTaskBox() {
     // A second start adds to what stands there, and to the words typed since.
     changeInput(box() as HTMLTextAreaElement, 'Fix the checklist today');
     await settle();
-    flushSync(() => browserChanged(state(CI.id)));
+    app.show(CI);
     await openAsk();
     changeInput(question(), 'And the build');
     await settle();
@@ -428,7 +438,91 @@ async function joinsTheNewTaskBox() {
     await until(() => box()?.value === 'Fix the checklist today\n\nAnd the build', 'The words join the ones in the box');
     assert(document.querySelectorAll('.page-chips .ctx-chip').length === 2, 'What was attached stays');
   }
-  finally { selection = QUOTE; dispose(); window.location.hash = ''; }
+  finally { app.dispose(); }
+}
+
+/** Beside the app, which moves on to other repositories while the page stays, and so do the limits. */
+async function goesWhereItSays() {
+  window.localStorage.setItem('shifting.browser.beside', '1');
+  // Without the work list the window has room for both.
+  window.localStorage.setItem('shifting.work-list-hidden', 'true');
+  let closed: () => string[] = () => [];
+  let attach: Parameters<Bridge['onInAppBrowserAttach']>[0] = () => {};
+  const repository = (id: string) => workspaceFixture({ id, name: `owner/${id}`, selectedOwner: 'owner', selectedRepo: id, monitoredOwner: 'owner', monitoredRepo: id });
+  const app = mountApp(workspaceRoute('one'), [repository('one'), repository('two')], [DOCS, CI], {
+    getClosedRepositories: async () => closed(),
+    onInAppBrowserAttach: listener => { attach = listener; return () => {}; },
+    holdInAppPicture: async () => ({ picture: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', width: 300, height: 300, screen: 300 }), dropInAppPicture: async () => {},
+    listOtherBrowsers: async () => [], readInAppPageText: async () => ({ name: 'release-checklist.txt', characters: 17 }),
+    attachPageTextDraft: async () => ({ text: `Text of “${DOCS.title}” from ${DOCS.url}. ${PAGE_NOTE}\n${fenced('Tag it on Monday.')}` }),
+  });
+  const moveTo = async (id: string) => {
+    window.location.hash = workspaceRoute(id);
+    await until(() => window.localStorage.getItem('shifting.last-workspace') === id, `The app shows owner/${id}`);
+    await settle();
+  };
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.page-menu__item')].filter(item => item.textContent?.startsWith('Attach'));
+  /** What both rows of the page's menu say once it has opened, and whether they can be pressed. */
+  const menu = async (says: string, pressable: boolean, why: string) => {
+    button('Page menu').click();
+    await until(() => rows().length === 2 && rows().every(row => row.querySelector('.page-menu__detail')?.textContent === says && row.disabled !== pressable),
+      `${why}: ${rows().map(row => `${row.textContent}${row.disabled ? ' (off)' : ''}`).join(' | ')}`);
+    button('Page menu').click();
+    await until(() => rows().length === 0, 'The menu closes');
+  };
+  const picked = () => document.querySelector('.picture-area__to')?.textContent;
+  try {
+    await moveTo('one');
+    app.show(DOCS);
+    await until(() => document.querySelector('.inapp-browser-overlay.is-beside') !== null, 'The page shows beside the app');
+    await menu('To a new task in owner/one', true, 'The menu names the repository in front');
+    await moveTo('two');
+    await menu('To a new task in owner/two', true, 'It names the one the app has moved to');
+
+    closed = () => { throw new Error('Offline'); };
+    app.show(CI);
+    await menu('Shifting could not check which repositories may use this page', false, 'A page nobody could check goes nowhere');
+    closed = () => [];
+    await menu('To a new task in owner/two', true, 'The menu asks again each time it opens');
+
+    closed = () => ['one', 'two'];
+    app.show(DOCS);
+    await menu('No repository may use pages from docs.example.com', false, 'Nor does one that no repository may have');
+    // Opened in Settings meanwhile, and picked from the page's right-click menu, which names nothing.
+    closed = () => [];
+    attach({ tabId: DOCS.id, kind: 'picture' });
+    await until(() => picked() === 'a new task in owner/two', `The picker names where the picture goes: ${picked()} ${document.querySelector('.inapp-browser__error')?.textContent}`);
+    await moveTo('one');
+    await until(() => picked() === 'a new task in owner/one', `It follows the app: ${picked()}`);
+    closed = () => ['one', 'two'];
+    await moveTo('two');
+    await until(() => picked() === 'a task', 'It stays, with its way out, when there is nowhere to go any more');
+    press(window, 'Escape');
+    await until(() => picked() === undefined, 'Esc puts the page back');
+
+    // Half the room is too narrow for the page and Ask, so Ask fills it.
+    await openAsk();
+    await until(() => column()?.classList.contains('is-takeover') === true, 'Ask takes the page area');
+    changeInput(question(), 'fix this');
+    await settle();
+    button('Start a task').click();
+    const refusal = () => document.querySelector<HTMLElement>('.inapp-browser__error');
+    await until(() => refusal()?.textContent === 'No repository may use pages from docs.example.com.', `A refused start says why: ${refusal()?.textContent}`);
+    assert(refusal()?.checkVisibility() === true, 'Also where Ask hides the page');
+    changeInput(question(), '');
+    await settle();
+    await closeAsk();
+
+    // Its text goes at once, also when it was refused the last time anybody asked.
+    closed = () => ['one'];
+    attach({ tabId: DOCS.id, kind: 'text' });
+    await until(() => window.location.hash === workspaceRoute('two', 'tasks') && document.querySelector('.page-chips .ctx-chip')?.textContent?.startsWith(DOCS.title) === true,
+      `The text stands in the box of owner/two: ${window.location.hash} ${refusal()?.textContent}`);
+  }
+  finally {
+    app.dispose();
+    for (const key of ['shifting.browser.beside', 'shifting.work-list-hidden', 'shifting.last-workspace']) window.localStorage.removeItem(key);
+  }
 }
 
 async function asksAboutJira() {
@@ -705,6 +799,7 @@ export const run = () => runScenarios([
   ['Start a task takes the words with what stands beside them: the page, the marked text, the ticket and the added pages', startsATask],
   ['Marked text goes to a task as text of the page it was marked on, whichever is in front', marksBelongToTheirPage],
   ['What Ask hands over joins the new task’s box in the app, with the page’s text and links', joinsTheNewTaskBox],
+  ['The page menu and the picker name where a page goes now, and a refused start says why', goesWhereItSays],
   ['A connected Jira page can include its ticket and open a task from the answered question', asksAboutJira],
   ['Leaving This page out sends the address; pages that can\'t be read say so', leavesThePageOut],
   ['Too narrow for both, Ask takes the page area until Back to page', takesThePageAreaWhenNarrow],

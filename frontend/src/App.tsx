@@ -836,6 +836,7 @@ function AppContent() {
 
   // Ask about a web page as a task: the question and its pages join what stands in the composer of the last workspace used.
   const startTaskWithDraft = useCallback(async (draft: string, pages: AskedPage[]) => {
+    setBrowserError(null);
     const space = await repositoryForPages(pages.map(page => page.url), lastWorkspace());
     if (typeof space === 'string') {
       setBrowserError(`${space}.`);
@@ -866,12 +867,16 @@ function AppContent() {
     return pageTarget(address, shownTaskKey === '' ? null : { workspaceId, taskId }, lastWorkspace());
   }, [shownTaskKey]);
   const [attachTarget, setAttachTarget] = useState<AttachTarget | string>('Add a workspace first');
-  useEffect(() => {
+  const targetAsked = useRef(0);
+  const findTarget = useCallback(async () => {
+    const asked = ++targetAsked.current;
     if (pageAddress === undefined) return;
-    let current = true;
-    void targetOfPage(pageAddress).then(target => { if (current) setAttachTarget(target); });
-    return () => { current = false; };
+    const target = await targetOfPage(pageAddress);
+    if (asked === targetAsked.current) setAttachTarget(target);
+    if (typeof target === 'string') throw new Error(`${target}.`);
   }, [pageAddress, targetOfPage]);
+  // The app beside the page can move on to another repository while the menu or the picker names one.
+  useEffect(() => { void findTarget().catch(() => { /* the menu says why */ }); }, [findTarget, workspace?.id]);
   const attachPage = useCallback(async (kind: 'picture' | 'text', address: string) => {
     // Asked again: the menu may have been open while a limit or the page changed.
     const target = await targetOfPage(address);
@@ -1357,7 +1362,7 @@ function AppContent() {
           onOpenWork={row => { if (appCovered) backToApp(); openRecentRow(row); }}
           assistantOn={assistantEnabled} onStartTask={startTaskWithDraft}
           attachTo={typeof attachTarget === 'string' ? null : attachTarget.name} attachBlocked={typeof attachTarget === 'string' ? attachTarget : undefined}
-          onAttach={attachPage} />
+          onFindTarget={findTarget} onAttach={attachPage} />
       </AskTicket>}
       {/* After the web page: Electron takes window drag areas in page order, not by what is drawn on top, so the page's toolbar, a drag
           area under the row, would turn clicks on the row's buttons into window drags. */}

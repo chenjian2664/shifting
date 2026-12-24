@@ -70,6 +70,8 @@ type Props = {
   attachTo?: string | null;
   /** Why there is nowhere to attach it. */
   attachBlocked?: string;
+  /** Finds both out again, since the app beside the page and the limits change meanwhile; fails with the reason when there is nowhere. */
+  onFindTarget?: () => Promise<void>;
   /** Hands what the page at this address attached, held in main, to that task's composer. */
   onAttach?: (kind: 'picture' | 'text', address: string) => Promise<void>;
 };
@@ -93,7 +95,7 @@ function coveredByModal(slot: HTMLElement | null): boolean {
     .some(dialog => !dialog.contains(slot) && !browser?.contains(dialog) && dialog.checkVisibility());
 }
 
-export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', searching = false, groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, attachBlocked = 'Add a workspace first', onAttach = async () => {} }: Props) {
+export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek, beside, besideFits, onBeside, error, onError, onBack, backTo = 'Shifting', searching = false, groups = [], onOpenGroup, onOpenWork, assistantOn, onStartTask, attachTo = null, attachBlocked = 'Add a workspace first', onFindTarget = async () => {}, onAttach = async () => {} }: Props) {
   // One space needs no mark; with more, the page's own sign-ins are worth knowing.
   const space = spaces.length > 1 ? spaces.find(other => other.id === tab.spaceId) : undefined;
   useFocusBreakSurface(JSON.stringify([tab.id, tab.url, tab.loading]));
@@ -177,14 +179,9 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
     setPicking(null);
     void window.bridge.dropInAppPicture().catch(() => {});
   }, []);
-  const attachPicture = useCallback(() => {
-    if (attachTo === null) onError(`${attachBlocked}.`);
-    else run(window.bridge.holdInAppPicture(tabId).then(setPicking));
-  }, [attachBlocked, attachTo, onError, run, tabId]);
-  const attachText = useCallback(() => {
-    if (attachTo === null) onError(`${attachBlocked}.`);
-    else run(window.bridge.readInAppPageText(tabId).then(() => onAttach('text', tab.url)));
-  }, [attachBlocked, attachTo, onAttach, onError, run, tab.url, tabId]);
+  // The picker names where the picture goes, so that is found first. Text goes at once, and onAttach finds it then.
+  const attachPicture = useCallback(() => run(onFindTarget().then(() => window.bridge.holdInAppPicture(tabId)).then(setPicking)), [onFindTarget, run, tabId]);
+  const attachText = useCallback(() => run(window.bridge.readInAppPageText(tabId).then(() => onAttach('text', tab.url))), [onAttach, run, tab.url, tabId]);
   const attachArea = (area: Area) => run(window.bridge.pictureInAppArea(tabId, area).then(() => {
     setPicking(null);
     return onAttach('picture', tab.url);
@@ -375,7 +372,10 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
         </span>}
         <span className="inapp-browser__menu">
           <button type="button" className={`inapp-browser__nav-btn${menu ? ' is-open' : ''}`} aria-label="Page menu" aria-haspopup="menu" aria-expanded={menu}
-            title="Page menu" onClick={() => setMenu(open => !open)}><Ellipsis size={16} /></button>
+            title="Page menu" onClick={() => {
+              if (!menu) void onFindTarget().catch(() => { /* the menu says why */ });
+              setMenu(open => !open);
+            }}><Ellipsis size={16} /></button>
           {menu && <PageMenu tab={tab} spaces={spaces} run={run} onClose={closeMenu} onFind={() => setFindRequest(count => count + 1)}
             onDownloads={() => setDownloadsOpen(true)} onSettings={browserSettings} beside={beside} besideFits={besideFits} onBeside={onBeside}
             attachTo={attachTo} attachBlocked={attachBlocked} onAttachPicture={attachPicture} onAttachText={attachText} />}
@@ -391,6 +391,8 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
           title={tab.pinned ? 'Minimize page and keep pin' : 'Close page'} aria-label={tab.pinned ? 'Minimize page' : 'Close page'}><X size={16} /></button>}
       </div>
       {tab.loading && <span className="inapp-browser__progress" aria-hidden="true" />}
+      {/* Above both columns: without room for both Ask hides the page, and what fails can come from either. */}
+      {error && <div className="inapp-browser__error" role="alert">{error}</div>}
       <div className={`inapp-browser__body${takeover ? ' is-ask-takeover' : ''}`} ref={bodyRef}>
       {group !== null && <GroupRail group={group} activeId={tab.id} menuOf={railMenu} onMenuOf={setRailMenu} removing={railRemoving} onRemoving={setRailRemoving}
         run={run} onError={message => onError(message)} />}
@@ -399,10 +401,9 @@ export default function InAppBrowser({ tab, group = null, tabs, spaces, railPeek
       <PasswordBar tab={tab} run={run} />
       <PasswordWarningBar tab={tab} run={run} />
       <FindBar key={`${tab.id}:${tab.url}`} browserTabId={tab.id} openRequest={findRequest} shortcutHere={pageHasFocus} />
-      {error && <div className="inapp-browser__error" role="alert">{error}</div>}
       <div className="inapp-browser__slot" ref={slotRef}>
         {frozen && <img className="inapp-browser__frozen" src={frozen} alt="" />}
-        {picking !== null && attachTo !== null && <PictureArea held={picking} target={attachTo} onAttach={attachArea} onCancel={stopPicking}
+        {picking !== null && <PictureArea held={picking} target={attachTo ?? 'a task'} onAttach={attachArea} onCancel={stopPicking}
           onText={() => { stopPicking(); attachText(); }} />}
         {!tab.url && !tab.history && !tab.bookmarks && <NewWebPage key={tab.id} tabId={tab.id} spaceId={tab.spaceId} spaces={spaces} groups={groups} onOpenGroup={onOpenGroup} run={run} privately={tab.private === true} />}
         {tab.history && <WebHistory key={tab.id} spaces={spaces} run={run} />}
