@@ -71,7 +71,7 @@ function WithCloud({ server: { status = null, now, name, busy, retrying, connect
     <p className="chat-muted">Everything else in Shifting works without it.</p>
     {error !== null && <p className="chat-error" role="alert">{error}</p>}
     <div className="remote-page">{connecting ? card(<Waiting text="Connecting…" />)
-      : <RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} signInServer={signInServer}
+      : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} signInServer={signInServer}
         guide={turnOnGuide(card, busy)} />}</div>
   </div>;
 }
@@ -127,7 +127,7 @@ export function TurnOn({ server, first = false, heading }: { server: ReturnType<
         {status === undefined ? null
           : connected ? <ServerRow status={status}>{!joined && <Button type="button" variant="outline" size="sm"
             onClick={() => { window.location.hash = settingsRoute('remote-server'); }}>{pageName(cloudServer())}</Button>}</ServerRow>
-          : <div className="remote-page"><RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act}
+          : <div className="remote-page"><RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act}
             signInServer={signInServer} /></div>}
       </div>}
       {joined && <>

@@ -18,6 +18,7 @@ import { SpaceTile } from '../BrowserTiles';
 import { GroupMark, NewGroupDialog } from '../BrowserGroup';
 import { GROUP_LIMIT } from '../browserGroups';
 import type { BrowserSpace } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import { AddAction, Dialog, SelectPill, SettingsCard, SettingsRow } from './primitives';
 import { useBrowserState } from './useBrowserState';
 
@@ -30,20 +31,21 @@ function message(cause: unknown): string {
 /** Names a new space or renames one. */
 function NameDialog({ space, onSave, onCancel }: { space: BrowserSpace | null; onSave: (name: string) => Promise<void>; onCancel: () => void }) {
   const [name, setName] = useState(space?.name ?? '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const save = () => {
-    setBusy(true);
-    setError(null);
-    void onSave(name).catch(cause => { setError(message(cause)); setBusy(false); });
-  };
-  return <Dialog title={space ? `Rename ${space.name}` : 'Add a space'} confirmLabel={space ? 'Rename' : 'Add space'}
-    confirmDisabled={busy || name.trim() === ''} onConfirm={save} onCancel={onCancel}>
+  const { busy, error, run } = useAsyncAction(message);
+  return <Dialog title={space ? `Rename ${space.name}` : 'Add a space'} confirmLabel={space ? 'Rename' : 'Add space'} pending={busy} error={error}
+    confirmDisabled={name.trim() === ''} onConfirm={() => void run(() => onSave(name))} onCancel={onCancel}>
     <label className="setw-field-label" htmlFor="browser-space-name">Name</label>
-    <input id="browser-space-name" placeholder="Work or Personal" maxLength={40} value={name} disabled={busy} autoFocus
-      onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && name.trim()) save(); }} />
+    <input id="browser-space-name" placeholder="Work or Personal" maxLength={40} value={name} disabled={busy}
+      onChange={event => setName(event.target.value)} />
     {!space && <div className="setw-dialog-hint">A new space starts signed out of every site, so a second account on a site can stay signed in beside the first.</div>}
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
+  </Dialog>;
+}
+
+function DeleteDialog({ space, pages, onDone, onCancel }: { space: BrowserSpace; pages: number; onDone: () => void; onCancel: () => void }) {
+  const { busy, error, run } = useAsyncAction(message);
+  return <Dialog title={`Delete the ${space.name} ${space.group ? 'group' : 'space'}?`} confirmLabel={space.group ? 'Delete group' : 'Delete space'} danger pending={busy} error={error}
+    onCancel={onCancel} onConfirm={() => void run(async () => { await window.bridge.removeBrowserSpace(space.id); onDone(); })}>
+    <p>{pages === 0 ? 'It has no open pages.' : `Its ${pages === 1 ? 'page closes' : `${pages} pages close`}.`} You're signed out of every site in it, and its site data is deleted.</p>
   </Dialog>;
 }
 
@@ -52,7 +54,6 @@ export function BrowserSpacesCard() {
   const [naming, setNaming] = useState<BrowserSpace | 'new' | null>(null);
   const [removing, setRemoving] = useState<BrowserSpace | null>(null);
   const [makingGroup, setMakingGroup] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const state = useBrowserState(cause => setError(message(cause)));
 
@@ -110,13 +111,6 @@ export function BrowserSpacesCard() {
         await (naming === 'new' ? window.bridge.addBrowserSpace(name) : window.bridge.renameBrowserSpace(naming.id, name));
         setNaming(null);
       }} />}
-    {removing !== null && <Dialog title={`Delete the ${removing.name} ${removing.group ? 'group' : 'space'}?`} confirmLabel={busy ? 'Deleting…' : removing.group ? 'Delete group' : 'Delete space'} danger
-      confirmDisabled={busy} onCancel={() => { if (!busy) setRemoving(null); }}
-      onConfirm={() => {
-        setBusy(true);
-        void window.bridge.removeBrowserSpace(removing.id).then(() => setRemoving(null), cause => setError(message(cause))).finally(() => setBusy(false));
-      }}>
-      <p>{pagesIn(removing) === 0 ? 'It has no open pages.' : `Its ${pagesIn(removing) === 1 ? 'page closes' : `${pagesIn(removing)} pages close`}.`} You're signed out of every site in it, and its site data is deleted.</p>
-    </Dialog>}
+    {removing !== null && <DeleteDialog space={removing} pages={pagesIn(removing)} onDone={() => setRemoving(null)} onCancel={() => setRemoving(null)} />}
   </>;
 }

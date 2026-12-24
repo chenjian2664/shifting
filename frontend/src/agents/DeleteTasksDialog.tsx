@@ -20,12 +20,14 @@ import { errorMessage } from '../errorMessage';
 import { setPinned } from '../home/pinned';
 import { isAntigravityLane } from '../settings/model';
 import type { AgentTaskDto, WorkRefDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import '../css/agents.css';
 
 /** Asks before tasks are deleted: what goes for good, and what stays on the host and in the history of their pull requests. */
-export function DeleteTasksDialog({ tasks, busy, onConfirm, onCancel }: {
+export function DeleteTasksDialog({ tasks, pending, error, onConfirm, onCancel }: {
   tasks: AgentTaskDto[];
-  busy: boolean;
+  pending: boolean;
+  error: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -33,8 +35,9 @@ export function DeleteTasksDialog({ tasks, busy, onConfirm, onCancel }: {
   return (
     <ConfirmDialog
       title={tasks.length === 1 ? 'Delete this task?' : `Delete ${tasks.length} tasks?`}
-      confirmLabel={busy ? 'Deleting…' : tasks.length === 1 ? 'Delete task' : `Delete ${tasks.length} tasks`}
-      busy={busy}
+      confirmLabel={tasks.length === 1 ? 'Delete task' : `Delete ${tasks.length} tasks`}
+      pending={pending}
+      error={error}
       // Nobody agrees to what they were not told yet.
       confirmDisabled={pulls === null}
       destructive
@@ -42,7 +45,7 @@ export function DeleteTasksDialog({ tasks, busy, onConfirm, onCancel }: {
       onCancel={onCancel}
     >
       {/* What a link opens would lie under the question, so the question goes. */}
-      <GoesAndStays tasks={tasks} pulls={pulls} onOpen={busy ? undefined : onCancel} />
+      <GoesAndStays tasks={tasks} pulls={pulls} onOpen={pending ? undefined : onCancel} />
     </ConfirmDialog>
   );
 }
@@ -112,25 +115,19 @@ function PullNames({ pulls, last = ', ', onOpen }: { pulls: WorkRefDto[]; last?:
  */
 export function useDeleteTask(onDeleted: (taskId: string) => void) {
   const [asking, setAsking] = useState<{ task: AgentTaskDto; workspaceId: string } | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAsyncAction();
   const request = (taskId: string, workspaceId: string) => {
     setError(null);
     window.bridge.getAgentTask(taskId, workspaceId).then(task => setAsking({ task, workspaceId }), (failure: unknown) => setError(errorMessage(failure)));
   };
-  const confirm = () => {
-    if (asking === null || busy) return;
-    const { task, workspaceId } = asking;
-    setBusy(true);
-    window.bridge.deleteAgentTask(task.id, workspaceId)
-      .then(() => {
-        setPinned({ key: `task:${task.id}`, title: task.title, target: { kind: 'task', workspaceId, taskId: task.id } }, false);
-        setAsking(null);
-        onDeleted(task.id);
-      }, (failure: unknown) => { setAsking(null); setError(errorMessage(failure)); })
-      .finally(() => setBusy(false));
-  };
+  const confirm = ({ task, workspaceId }: { task: AgentTaskDto; workspaceId: string }) => run(async () => {
+    await window.bridge.deleteAgentTask(task.id, workspaceId);
+    setPinned({ key: `task:${task.id}`, title: task.title, target: { kind: 'task', workspaceId, taskId: task.id } }, false);
+    setAsking(null);
+    onDeleted(task.id);
+  });
   const dialog = asking === null ? null
-    : <DeleteTasksDialog tasks={[asking.task]} busy={busy} onConfirm={confirm} onCancel={() => setAsking(null)} />;
-  return { request, dialog, error };
+    : <DeleteTasksDialog tasks={[asking.task]} pending={busy} error={error} onConfirm={() => void confirm(asking)} onCancel={() => { setAsking(null); setError(null); }} />;
+  // Asked about, a task that wasn't deleted says why in the dialog.
+  return { request, dialog, error: asking === null ? error : null };
 }

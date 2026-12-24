@@ -602,7 +602,7 @@ export default function SettingsWindow({ section, workspace, workspaces = [], on
     {unwatching && workspace !== null && (
         <UnwatchWorkspaceDialog
           workspace={workspace}
-          busy={wsBusy}
+          pending={wsBusy}
           error={error}
           onConfirm={() => {
             setWsBusy(true);

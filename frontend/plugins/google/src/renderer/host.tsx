@@ -35,7 +35,7 @@ export type GoogleHost = {
   StarButton?: ComponentType<{ account: string }>;
   /** The app's confirm dialog, so a destructive step looks like every other one in Shifting. */
   ConfirmDialog: ComponentType<{
-    title: string; children: ReactNode; confirmLabel: string; destructive?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void;
+    title: string; children: ReactNode; confirmLabel: string; destructive?: boolean; pending?: boolean; error?: string | null; onConfirm: () => void; onCancel: () => void;
   }>;
 };
 

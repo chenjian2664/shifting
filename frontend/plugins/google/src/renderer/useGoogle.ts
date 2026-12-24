@@ -54,14 +54,17 @@ export function useGoogle(bridge: GoogleBridge) {
     const timer = window.setInterval(() => { void reload(); }, POLL_MS);
     return () => window.clearInterval(timer);
   }, [working, reload]);
-  const act = async (action: () => Promise<GoogleStatus>) => {
+  /** Whether it worked; `error` says why it didn't. */
+  const act = async (action: () => Promise<GoogleStatus>): Promise<boolean> => {
     revision.current++; setPending(true); setError(null);
     try {
       const next = await action();
       if (mounted.current) { setStatus(next); window.dispatchEvent(new Event(GOOGLE_CHANGED)); }
+      return true;
     } catch (cause) {
       if (mounted.current) setError(cause instanceof Error ? cause.message : 'Google request failed.');
+      return false;
     } finally { if (mounted.current) setPending(false); }
   };
-  return { status, error, loadError, busy: pending || working, act, reload };
+  return { status, error, setError, loadError, busy: pending || working, act, reload };
 }

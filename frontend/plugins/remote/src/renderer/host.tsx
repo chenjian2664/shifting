@@ -36,7 +36,10 @@ export type RemoteHost = {
   /** The app's menu for a row, held under the … that opens it. */
   RowMenu: ComponentType<{ menu: RemoteRowMenu | null; onClose: () => void }>;
   /** The settings window's dialog, so removing asks first the way other settings do. */
-  Dialog: ComponentType<{ title: string; children: ReactNode; confirmLabel: string; confirmDisabled?: boolean; danger?: boolean; onConfirm: () => void; onCancel: () => void }>;
+  Dialog: ComponentType<{
+    title: string; children: ReactNode; confirmLabel: string; confirmDisabled?: boolean; cancelLabel?: string | null; pending?: boolean; error?: string | null;
+    danger?: boolean; onConfirm: () => void; onCancel: () => void;
+  }>;
 };
 
 const Host = createContext<RemoteHost | null>(null);

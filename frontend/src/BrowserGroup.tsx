@@ -22,6 +22,7 @@ import { MenuItem, TypeItems } from './PageMenu';
 import { SlackMark } from './slack/SlackMark';
 import { fitsType, GROUP_LIMIT, GROUP_PAGE_LIMIT, groupPageName, groupPageState, PAGE_TYPES, typeFor, unreadOf, type GroupPageState } from './browserGroups';
 import { useRenameDraft } from './renameDraft';
+import { useAsyncAction } from './useAsyncAction';
 import type { BrowserSpace, InAppBrowserTab, PageType, RecentWebPage } from './types';
 import { host, normalizeWebAddress } from './webAddress';
 import './css/browser-group.css';
@@ -269,8 +270,7 @@ export function NewGroupDialog({ first, onCancel, onMade }: { first?: Pick<Recen
   const [name, setName] = useState('');
   const [picks, setPicks] = useState<Choice[]>(() => first ? [{ ...first, picked: true, type: typeFor(first.url) }] : []);
   const [address, setAddress] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAsyncAction(cause => message(cause, 'Unable to make the group.'));
   useEffect(() => {
     let current = true;
     // A window whose bridge has no history to give, such as Settings in a test, offers only pasted pages.
@@ -289,15 +289,11 @@ export function NewGroupDialog({ first, onCancel, onMade }: { first?: Pick<Recen
     if (picks.some(pick => pick.url === url)) change(url, { picked: true });
     else setPicks(shown => [{ url, title: host(url, true), favicon: null, picked: true, type: typeFor(url) }, ...shown]);
   };
-  const create = () => {
-    setBusy(true);
-    setError(null);
-    void window.bridge.addBrowserGroup(name, chosen.map(({ url, type }) => ({ url, type }))).then(onMade, cause => { setError(message(cause, 'Unable to make the group.')); setBusy(false); });
-  };
-  return <ConfirmDialog title="New group" confirmLabel="Create group" busy={busy} confirmDisabled={name.trim() === ''} onConfirm={create} onCancel={onCancel}>
+  const create = () => run(async () => { onMade(await window.bridge.addBrowserGroup(name, chosen.map(({ url, type }) => ({ url, type })))); });
+  return <ConfirmDialog title="New group" confirmLabel="Create group" pending={busy} error={error} confirmDisabled={name.trim() === ''} onConfirm={() => void create()} onCancel={onCancel}>
     <div className="group-new">
       <label className="group-new__field"><span>Name</span>
-        <input value={name} maxLength={40} autoFocus placeholder="Team chat" onChange={event => setName(event.target.value)} /></label>
+        <input value={name} maxLength={40} placeholder="Team chat" onChange={event => setName(event.target.value)} /></label>
       <div className="group-new__field">
         <span className="group-new__head">Pages<span className="group-new__hint">{chosen.length} of {GROUP_PAGE_LIMIT}</span></span>
         {picks.length > 0 && <div className="group-new__list" role="list" aria-label="Pages">
@@ -311,7 +307,6 @@ export function NewGroupDialog({ first, onCancel, onMade }: { first?: Pick<Recen
         </div>
         <span className="group-new__hint">The group keeps its own sign-ins, so you sign in again in its pages. A slack.com page starts as Slack, which Shifting reads.</span>
       </div>
-      {error !== null && <div className="group-add__error" role="alert">{error}</div>}
     </div>
   </ConfirmDialog>;
 }

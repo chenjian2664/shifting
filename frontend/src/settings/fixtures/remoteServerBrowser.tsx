@@ -30,6 +30,8 @@ type Helper = {
   /** These two are false when the server doesn't answer. */
   startOver: () => boolean;
   deleteAccount: () => boolean;
+  /** False when the helper doesn't, as it sets this Mac up by itself. */
+  leave: () => boolean;
   manage: (action: string, email: string, github?: RemoteGitHubUser) => void;
   inviteCodes: (change: RemoteInviteCodes) => void;
 };
@@ -82,7 +84,12 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
     computerName: async () => 'Travel Mac',
     openInAppBrowser: async url => { calls.push(`open ${url}`); },
     getRemoteServer: async () => { reads++; return answer(); },
-    setRemoteServer: async join => { calls.push(join === null ? 'leave' : `join ${JSON.stringify(join)}`); status = join === null ? null : helper.join?.(join) ?? null; return answer(); },
+    setRemoteServer: async join => {
+      calls.push(join === null ? 'leave' : `join ${JSON.stringify(join)}`);
+      if (join === null && helper.leave?.() === false) throw new Error('The companion helper did not respond. Try again.');
+      status = join === null ? null : helper.join?.(join) ?? null;
+      return answer();
+    },
     retryRemoteServer: async () => { calls.push('retry'); return answer(); },
     checkRemoteCode: async code => {
       calls.push(`check ${JSON.stringify(code)}`);
@@ -390,9 +397,9 @@ export async function run() {
       button('Start over', element('dialog[open]')).click();
       await until(() => dialog()?.innerText.includes('Your account wasn’t started over') === true, 'Without an answer it says so where it was asked');
       assert(dialog()?.innerText.includes('If one of your devices is on, approve Travel Mac there. If none is, check your connection, then try again.') === true
-        && document.querySelectorAll('.setw-error').length === 1, 'It says so once');
+        && document.querySelectorAll('[role="alert"]').length === 1, 'It says so once');
       answers = true;
-      button('Try again').click();
+      button('Start over', element('dialog[open]')).click();
       await until(() => dialog() === null && text().includes('On · jane@example.com') && text().includes('Travel Mac This Mac · first device'), 'It goes on with this Mac alone');
 
       // Let in while it was asked, there's nothing left to start over, even once the connection drops.
@@ -425,9 +432,9 @@ export async function run() {
       await until(() => dialog()?.innerText.includes('Studio Mac and Jane’s iPhone leave at once.') === true && calls.length === 0, 'Delete asks first');
       button('Delete account').click();
       await until(() => dialog()?.innerText.includes('Your account wasn’t deleted') === true, 'An unanswered delete says so where it was asked');
-      assert(calls.join() === 'delete account' && document.querySelectorAll('.setw-error').length === 1, 'It says so once, and the account stays');
+      assert(calls.join() === 'delete account' && document.querySelectorAll('[role="alert"]').length === 1, 'It says so once, and the account stays');
       answers = true;
-      button('Try again').click();
+      button('Delete account').click();
       await until(() => dialog() === null && has('Turn on'), 'Gone, it starts again');
 
       // A device past the most it may have compares nothing until one is removed.
@@ -786,7 +793,7 @@ export async function run() {
     },
     async 'has Chats offer the service it comes with, and turn it on there'() {
       const check = () => ({ email: 'sam@example.com', admin: false, expiresAt: Date.now() + 300_000 });
-      await mount(null, { check, join: join => ({ ...server, ...join, email: '', joining: 'code', state: 'connecting' }) }, 'Studio Mac', server.host);
+      await mount(null, { check, join: join => ({ ...server, ...join, email: '', joining: 'code', state: 'connecting' }), leave: () => false }, 'Studio Mac', server.host);
       root?.render(<TurnOnChat />);
       await until(() => has('Turn it on'), `The page: ${text()}`);
       assert(text() === 'Chats comes with Shifting Cloud Everything else in Shifting works without it. Faster notifications Your iPhone hears from this Mac in about a second. '
@@ -808,6 +815,11 @@ export async function run() {
       await until(() => text().includes('Approve this Mac on Travel Mac On a Mac, open Settings → Shifting Cloud.'), `Who lets it in: ${text()}`);
       status = { ...server, state: 'removed' };
       await until(() => has('Sign in again') && text().includes('This Mac isn’t in your account any more.'), 'Out of the account, it says why');
+      status = { ...server, state: 'connecting', nextTryAt: Date.now() + 60_000 };
+      await until(() => has('Sign out'), 'While the server is away it can sign out');
+      button('Sign out').click(); await settle();
+      button('Sign out', element('dialog[open]')).click();
+      await until(() => dialog()?.innerText.includes('The companion helper did not respond.') === true, 'and the question says why it did not');
     },
     async 'counts down to the next try, and fits real-length names'() {
       await mount({ ...server, state: 'connecting', nextTryAt: Date.now() + 5_500 });

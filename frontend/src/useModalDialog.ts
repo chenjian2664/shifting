@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 
 /** Whether a field takes words now, which a choice, a file and one that is off or only shows something don't. */
 const takesWords = (field: Element): boolean => field.matches('input:read-write, textarea:read-write');
@@ -41,10 +41,36 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     (words ?? start?.current)?.focus();
     // What is there already is replaced by typing.
     if (words instanceof HTMLInputElement) words.select();
+    // Its owner alone takes a dialog away. On an Escape soon after another the browser would, whatever the owner answers, so just then it may not.
+    const closedBy = dialog.getAttribute('closedby');
+    const keep = () => {
+      dialog.setAttribute('closedby', 'none');
+      setTimeout(() => { if (closedBy === null) dialog.removeAttribute('closedby'); else dialog.setAttribute('closedby', closedBy); });
+    };
+    dialog.addEventListener('cancel', keep, true);
     return () => {
+      dialog.removeEventListener('cancel', keep, true);
       dialog.close();
       if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
     };
   }, [start, open]);
   return dialogRef;
+}
+
+/**
+ * What a dialog that does one thing shares, whatever it looks like: Return in a field confirms, ⌘Return in one of several lines, and not twice.
+ * After a failure the keyboard is on the confirm button, unless it still is in a field, since the fields are off while the dialog waits.
+ */
+export function useConfirm({ pending, disabled, error, onConfirm }: { pending: boolean; disabled: boolean; error: string | null; onConfirm: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (error !== null && (document.activeElement === document.body || document.activeElement === button.current?.closest('dialog'))) button.current?.focus(); }, [error]);
+  const onKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+    const field = event.target as Element;
+    // A field in a form of its own, or in a dialog over this one, has its own Return. The one that opened the dialog may still be down.
+    if (event.key !== 'Enter' || event.repeat || event.defaultPrevented || event.nativeEvent.isComposing || pending || disabled
+      || !takesWords(field) || field.closest('form, dialog') !== event.currentTarget || field instanceof HTMLTextAreaElement && !event.metaKey) return;
+    event.preventDefault();
+    onConfirm();
+  };
+  return { button, onKeyDown };
 }

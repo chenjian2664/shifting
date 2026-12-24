@@ -28,25 +28,22 @@ export default function DeleteWorkspaceDialog({ workspace, onDeleted, onCancel }
   const { busy, error, run } = useAsyncAction();
   const repositoryName = `${workspace.selectedOwner}/${workspace.selectedRepo}`;
 
-  const remove = async () => {
-    if (busy || !finalConfirmation || confirmation !== repositoryName) return;
-    return run(async () => {
-      await window.bridge.deleteWorkspace(workspace.id, true, confirmation);
-      try {
-        window.localStorage.removeItem(taskStartKey(workspace.id));
-        window.localStorage.removeItem(`sh.home.hiddenTasks.${workspace.id}`);
-      }
-      catch { /* Storage access must not turn a successful deletion into a reported failure. */ }
-      onDeleted();
-    });
-  };
+  const remove = () => run(async () => {
+    await window.bridge.deleteWorkspace(workspace.id, true, confirmation);
+    try {
+      window.localStorage.removeItem(taskStartKey(workspace.id));
+      window.localStorage.removeItem(`sh.home.hiddenTasks.${workspace.id}`);
+    }
+    catch { /* Storage access must not turn a successful deletion into a reported failure. */ }
+    onDeleted();
+  });
 
   return <DeleteWorkspaceConfirmation
     repositoryName={repositoryName}
     provider={providerName(workspace.hostingServer)}
     finalConfirmation={finalConfirmation}
     confirmation={confirmation}
-    busy={busy}
+    pending={busy}
     error={error}
     onContinue={() => setFinalConfirmation(true)}
     onConfirmationChange={setConfirmation}
@@ -56,14 +53,14 @@ export default function DeleteWorkspaceDialog({ workspace, onDeleted, onCancel }
 }
 
 export function DeleteWorkspaceConfirmation({
-  repositoryName, provider, finalConfirmation, confirmation, busy, error, onContinue, onConfirmationChange, onDelete, onCancel,
+  repositoryName, provider, finalConfirmation, confirmation, pending, error, onContinue, onConfirmationChange, onDelete, onCancel,
 }: {
   repositoryName: string;
   /** Where the repository lives, which deleting never touches. */
   provider: string;
   finalConfirmation: boolean;
   confirmation: string;
-  busy: boolean;
+  pending: boolean;
   error: string | null;
   onContinue: () => void;
   onConfirmationChange: (value: string) => void;
@@ -74,12 +71,12 @@ export function DeleteWorkspaceConfirmation({
     <ConfirmDialog
       key={finalConfirmation ? 'final' : 'disclosure'}
       title={finalConfirmation ? `Permanently delete ${repositoryName}?` : `Delete ${repositoryName} from Shifting?`}
-      confirmLabel={busy ? 'Deleting…' : finalConfirmation ? 'Delete local data' : 'Continue'}
+      confirmLabel={finalConfirmation ? 'Delete local data' : 'Continue'}
       confirmDisabled={finalConfirmation && confirmation !== repositoryName}
-      busy={busy}
+      pending={pending}
+      error={error}
       destructive={finalConfirmation}
       onConfirm={() => {
-        if (busy) return;
         if (!finalConfirmation) onContinue();
         else if (confirmation === repositoryName) onDelete();
       }}
@@ -93,7 +90,7 @@ export function DeleteWorkspaceConfirmation({
             <input
               type="text"
               value={confirmation}
-              disabled={busy}
+              disabled={pending}
               autoComplete="off"
               spellCheck={false}
               onChange={event => onConfirmationChange(event.target.value)}
@@ -107,7 +104,6 @@ export function DeleteWorkspaceConfirmation({
         </>
       )}
       <p>Nothing on {provider} is deleted.</p>
-      {error && <p className="ws-error" role="alert">{error}</p>}
     </ConfirmDialog>
   );
 }

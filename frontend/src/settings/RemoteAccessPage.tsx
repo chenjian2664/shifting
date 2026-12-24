@@ -18,6 +18,7 @@ import { Cloud, LoaderCircle, Server, Smartphone, TriangleAlert, Wifi } from 'lu
 import { useEffect, useRef, useState } from 'react';
 import type { CompanionView } from '../companion/contracts';
 import { errorMessage } from '../errorMessage';
+import { useAsyncAction } from '../useAsyncAction';
 import { useLidClosed } from './LidClosedCard';
 import { lidClosedStopsPhones, type LidClosedStatus } from './lidClosedModel';
 import { Dialog, SettingsCard, SettingsRow, Toggle } from './primitives';
@@ -63,13 +64,17 @@ function PhoneName({ phone, busy, rename }: { phone: CompanionView['phones'][num
  * Asks before an iPhone goes. Where it's in its person's account it goes from there, and so from each of their Macs: a lost one would go on with the others,
  * and get all that they lock.
  */
-function RemovePhone({ phone, revoke, failed, close }: { phone: CompanionView['phones'][number]; revoke(): void; failed(problem: string): void; close(): void }) {
+function RemovePhone({ phone, revoke, close }: { phone: CompanionView['phones'][number]; revoke(): void; close(): void }) {
+  const { busy, error, run } = useAsyncAction();
   const [server, setServer] = useState<RemoteServerStatus | null>();
   useEffect(() => { void window.bridge.getRemoteServer().then(setServer, () => setServer(null)); }, []);
   const account = server?.account, device = account?.devices.find(({ deviceID }) => deviceID.toLowerCase() === phone.phoneID);
   if (account !== undefined && device !== undefined && mayRemove(account)) return <RemoteHostProvider host={remoteHost()}>
-    <RemoveDevice device={{ ...device, name: phone.name }} account={account} busy={false} onClose={close} act={{ decide: (deviceID, choice, digits, also) =>
-      window.bridge.decideRemoteDevice(deviceID, choice, digits, also).then(() => true, failure => { failed(errorMessage(failure)); return false; }) }} />
+    <RemoveDevice device={{ ...device, name: phone.name }} account={account} busy={busy} failure={error} onClose={close} act={{ decide: async (...asked) => {
+      let done = false;
+      await run(async () => { await window.bridge.decideRemoteDevice(...asked); done = true; });
+      return done;
+    } }} />
   </RemoteHostProvider>;
   return <Dialog title={`Remove ${phone.name}?`} confirmLabel="Remove iPhone" danger confirmDisabled={server === undefined} onCancel={close} onConfirm={() => { revoke(); close(); }}>
     <p className="remote-text">It stops seeing and answering this Mac’s work at once. To use it again, pair it with a new code.</p>
@@ -80,9 +85,9 @@ function RemovePhone({ phone, revoke, failed, close }: { phone: CompanionView['p
 
 type CompanionAction = 'enable' | 'disable' | 'rename' | 'check' | 'invite' | 'approve' | 'revoke';
 
-export function RemoteAccessContents({ value, busy, name, setName, copied, now, act, failed, renamePhone, copy, openLocalNetwork, lidClosed = null }: {
+export function RemoteAccessContents({ value, busy, name, setName, copied, now, act, renamePhone, copy, openLocalNetwork, lidClosed = null }: {
   value: CompanionView; busy: boolean; name: string; setName(name: string): void; copied: boolean; now: number;
-  act(action: CompanionAction, id?: string): void; failed(problem: string): void; renamePhone(grantID: string, name: string): void; copy(): void; openLocalNetwork(): void;
+  act(action: CompanionAction, id?: string): void; renamePhone(grantID: string, name: string): void; copy(): void; openLocalNetwork(): void;
   /** The Lid closed setting, read with the page; its row shows only while it keeps phones from reaching this Mac. */
   lidClosed?: LidClosedStatus | null;
 }) {
@@ -163,7 +168,7 @@ export function RemoteAccessContents({ value, busy, name, setName, copied, now, 
         </div>
       </div>)}
     </SettingsCard>
-    {removing !== null && <RemovePhone phone={removing} revoke={() => act('revoke', removing.grantID)} failed={failed} close={() => setRemoving(null)} />}
+    {removing !== null && <RemovePhone phone={removing} revoke={() => act('revoke', removing.grantID)} close={() => setRemoving(null)} />}
   </div>;
 }
 
@@ -210,7 +215,7 @@ export default function RemoteAccessPage() {
   };
   return <>{error !== null && <div className="setw-error" role="alert">{error}</div>}
     {value === null ? <div className="setw-row-empty">Loading iPhone access…</div> : <RemoteAccessContents value={value} busy={busy} name={name} setName={setName}
-      copied={copied} now={now} act={act} failed={setError} renamePhone={renamePhone} lidClosed={lidClosed} openLocalNetwork={() => void window.bridge.openLocalNetworkPrivacy().catch(failure => setError(errorMessage(failure)))} copy={() => {
+      copied={copied} now={now} act={act} renamePhone={renamePhone} lidClosed={lidClosed} openLocalNetwork={() => void window.bridge.openLocalNetworkPrivacy().catch(failure => setError(errorMessage(failure)))} copy={() => {
         if (value.invitation !== null) void navigator.clipboard.writeText(value.invitation.code).then(() => setCopied(true)).catch(failure => setError(errorMessage(failure)));
       }} />}
   </>;

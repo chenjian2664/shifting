@@ -32,6 +32,7 @@ let root: Root | undefined;
 let limits: SourceLimitDto[] | null;
 let tasks: SourceTaskDto[];
 let failing: string | null;
+let refused: string | null;
 let tasksFail: boolean;
 const writes: string[] = [];
 
@@ -41,6 +42,7 @@ export async function mount(saved: SourceLimitDto[] | null, read: SourceTaskDto[
   limits = saved;
   tasks = read;
   failing = null;
+  refused = null;
   tasksFail = false;
   writes.length = 0;
   const bridge: Partial<Bridge> = {
@@ -66,6 +68,7 @@ export async function mount(saved: SourceLimitDto[] | null, read: SourceTaskDto[
       return limits;
     },
     removeAllSourceLimits: async () => {
+      if (refused !== null) throw new Error(refused);
       writes.push('remove all');
       failing = null;
       limits = [];
@@ -137,6 +140,10 @@ export async function run() {
       button('Cancel', question() ?? document).click(); await settle();
       assert(question() === null && writes.length === 0 && document.querySelector('.setw-card') === null, 'Cancel leaves the list as it is');
       button('Remove all limits').click(); await settle();
+      refused = 'The database is locked';
+      button('Remove all limits', question() ?? document).click();
+      await until(() => question()?.querySelector('[role=alert]')?.textContent === 'The database is locked', 'A refusal is told where it was asked');
+      refused = null;
       button('Remove all limits', question() ?? document).click();
       await until(() => document.querySelector('.setw-card') !== null, 'The list reads again');
       assert(question() === null && writes.join() === 'remove all' && rows().length === 0, `Nothing is limited any more: ${writes.join()} ${rows().join('|')}`);

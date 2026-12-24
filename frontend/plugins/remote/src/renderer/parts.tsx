@@ -15,8 +15,9 @@
 import { SettingsRow } from '@shifting/ui/settings';
 import { Badge, Button } from '@shifting/ui/slate';
 import { CircleAlert, Cloud, Laptop, Monitor, Smartphone } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { RemoteComparison, RemoteDeviceKind } from '../contracts';
+import { useRemoteHost } from './host';
 
 /** The settings cards' small parts, for a server of your own and for the one anyone may sign up to. */
 export const icon = { size: 16, strokeWidth: 1.7, 'aria-hidden': true } as const;
@@ -73,6 +74,20 @@ export function Primary({ children, disabled, onClick }: Press) {
 
 export function Danger({ children, disabled, onClick }: Press) {
   return <Button variant="destructive" type="button" className="setw-btn is-danger" disabled={disabled} onClick={onClick}>{children}</Button>;
+}
+
+/** Asks before something only the server can do. Without its answer the dialog stays, says why with `failure`, and can try again. */
+export function AskDialog({ busy, work, failure, onClose, ...dialog }: {
+  title: string; confirmLabel: string; confirmDisabled?: boolean; danger?: boolean; children: ReactNode;
+  busy: boolean; work: () => Promise<boolean>; failure: string | null; onClose: () => void;
+}) {
+  const { Dialog } = useRemoteHost();
+  const [failed, setFailed] = useState(false);
+  const ask = () => {
+    setFailed(false);
+    void work().then(done => { if (done) onClose(); else setFailed(true); });
+  };
+  return <Dialog {...dialog} pending={busy} error={failed ? failure : null} onConfirm={ask} onCancel={onClose} />;
 }
 
 export function Foot({ children }: { children: ReactNode }) {

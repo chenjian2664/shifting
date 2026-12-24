@@ -179,17 +179,14 @@ export default function AddRuleDialog({ kind: initial, workspaces, workspaceId, 
   const repo = workspaces.find(each => each.id === scope)?.repo;
 
   const event = eventOf(act.event);
-  const ready = !busy && (kind === 'act' || kind === 'good' && adding.length > 0 && target !== undefined || kind === 'work' && instruction.trim() !== '');
-  const save = () => {
-    if (!ready) return;
-    void run(async () => {
-      if (kind === 'act') await window.bridge.addAgentRule(ruleText(act));
-      else if (kind === 'good' && target !== undefined) await changeStandards(target, scope === '', lines => ruleLines([...lines, ...adding].join('\n')));
-      else await window.bridge.addAgentSkill({ name: instructionName(instruction), instructions: instruction.trim(), enabled: true, scope: followers });
-      onSaved(kind);
-      onClose();
-    });
-  };
+  const ready = kind === 'act' || kind === 'good' && adding.length > 0 && target !== undefined || kind === 'work' && instruction.trim() !== '';
+  const save = () => run(async () => {
+    if (kind === 'act') await window.bridge.addAgentRule(ruleText(act));
+    else if (kind === 'good' && target !== undefined) await changeStandards(target, scope === '', lines => ruleLines([...lines, ...adding].join('\n')));
+    else await window.bridge.addAgentSkill({ name: instructionName(instruction), instructions: instruction.trim(), enabled: true, scope: followers });
+    onSaved(kind);
+    onClose();
+  });
   const change = (next: Partial<ActForm>) => {
     setError(null);
     setAct(form => ({ ...form, ...next }));
@@ -200,10 +197,9 @@ export default function AddRuleDialog({ kind: initial, workspaces, workspaceId, 
     {added && <Check size={12} aria-hidden="true" />}{label}</button>;
 
   return (
-    <Dialog wide title="Add a rule" confirmLabel={kind === 'good' && adding.length > 1 ? `Save ${adding.length} rules` : 'Save rule'} confirmDisabled={!ready}
-      onConfirm={save} onCancel={() => { if (!busy) onClose(); }} destructive={kind === 'act' && onPaste !== undefined
+    <Dialog wide title="Add a rule" confirmLabel={kind === 'good' && adding.length > 1 ? `Save ${adding.length} rules` : 'Save rule'} pending={busy} error={error} confirmDisabled={!ready}
+      onConfirm={() => void save()} onCancel={onClose} destructive={kind === 'act' && onPaste !== undefined
         ? <button type="button" className="setw-link" disabled={busy} onClick={onPaste}>Paste a rule file</button> : undefined}>
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
       <div className="setw-field-label">What should it do?</div>
       <Segmented<RuleKind> label="Kind of rule" value={kind} onChange={next => { setKind(next); setError(null); }}
         options={(['act', 'good', 'work'] as const).map(value => ({ value, label: RULE_KINDS[value].tab, disabled: busy }))} />

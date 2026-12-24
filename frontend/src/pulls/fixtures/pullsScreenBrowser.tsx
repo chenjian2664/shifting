@@ -1788,7 +1788,7 @@ export async function runAssignedPrActions(): Promise<string> {
     await settle();
     const launch = assigned[0]?.launch;
     assert(count(assigned) === 1 && !assigned[0].confirmed && launch?.level === 'CI_FIX' && launch.model !== '' && count(reviewed) === 0, `One task starts as chosen, never a review: ${JSON.stringify(assigned)}`);
-    assert(dialogButton('Starting…').disabled && dialogButton('Cancel').disabled, 'A start in flight cannot be sent twice');
+    assert(dialogButton('Start development').ariaDisabled === 'true' && dialogButton('Cancel').disabled, 'A start in flight cannot be sent twice');
     answer?.reject(new Error('The agent is busy'));
     await settle();
     assert(dialog()?.querySelector('[role="alert"]')?.textContent === 'The agent is busy' && !dialogButton('Start development').disabled, 'A refused start says why and can be tried again');

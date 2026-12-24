@@ -14,8 +14,8 @@
 
 import { SettingsCard, SettingsRow } from '@shifting/ui/settings';
 import { Button } from '@shifting/ui/slate';
-import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, LoaderCircle, Mail, Server, TriangleAlert, User, X } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, LoaderCircle, Mail, Server, TriangleAlert, User } from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteAccount, type RemoteChoice, type RemoteDevice, type RemoteGitHubUser, type RemoteInvitation,
   type RemoteInviteCodes, type RemotePeople, type RemotePeopleAction, type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus,
@@ -25,9 +25,9 @@ import {
 } from './Hosted';
 import { useRemoteHost } from './host';
 import { InviteCodes } from './InviteCodes';
-import { Danger, DeviceTile, FieldRow, Foot, Note, Outline, Primary, SEEN, Section, SeveralDigits, Tile, TileRow, ago, day, icon, listed, spaced } from './parts';
+import { AskDialog, Danger, DeviceTile, FieldRow, Foot, Note, Outline, Primary, SEEN, Section, SeveralDigits, Tile, TileRow, ago, day, icon, listed, spaced } from './parts';
 
-/** Each resolves true once the helper took it; a failure shows above the page. */
+/** Each resolves true once the helper took it; a failure shows above the page, and in the dialog that asked for it. */
 export type RemoteActions = {
   join: (join: RemoteServerJoin) => Promise<boolean>;
   leave: () => Promise<boolean>;
@@ -186,10 +186,10 @@ export function mayRemove({ hasBook, devices }: RemoteAccount): boolean {
 }
 
 /** Asks before a device goes, and which of those it let in go too. */
-export function RemoveDevice({ device, account, busy, act, onClose }: {
-  device: RemoteDevice; account: RemoteAccount; busy: boolean; act: Pick<RemoteActions, 'decide'>; onClose: () => void;
+export function RemoveDevice({ device, account, act, ...ask }: {
+  device: RemoteDevice; account: RemoteAccount; busy: boolean; act: Pick<RemoteActions, 'decide'>; failure: string | null; onClose: () => void;
 }) {
-  const { Dialog, client = false } = useRemoteHost();
+  const { client = false } = useRemoteHost();
   const [also, setAlso] = useState<string[]>([]);
   const isPhone = device.kind === 'phone';
   const others = mayBeIn(account.devices, device);
@@ -197,20 +197,20 @@ export function RemoveDevice({ device, account, busy, act, onClose }: {
   // They hear of it by the account's book, and end their pairing with it.
   const phones = account.hasBook === true ? account.devices.filter(({ kind, letInBy }) => kind === 'phone' && letInBy?.includes(device.deviceID) === true).length : 0;
   const macs = `your ${client ? '' : 'other '}Macs`;
-  return <Dialog title={`Remove ${device.name}?`} confirmLabel={isPhone ? 'Remove iPhone' : 'Remove device'} danger confirmDisabled={busy} onCancel={onClose}
-    onConfirm={() => void act.decide(device.deviceID, 'remove', undefined, also).then(onClose)}>
+  return <AskDialog title={`Remove ${device.name}?`} confirmLabel={isPhone ? 'Remove iPhone' : 'Remove device'} danger
+    work={() => act.decide(device.deviceID, 'remove', undefined, also)} {...ask}>
     <p className="remote-text">It’s cut off at once{!isPhone || client ? '' : ', and can’t use this Mac any more'}.{isPhone && account.devices.some(({ kind, thisDevice }) => kind === 'mac' && !thisDevice)
       && (account.hasBook === true ? ` ${macs[0].toUpperCase()}${macs.slice(1)} shut it out once they’re online.` : ` Remove it on ${macs} too: this server doesn’t tell them.`)}{phones > 0 && ` Your iPhone${phones > 1 ? 's stop' : ' stops'} using it too.`}</p>
     {others.length > 0 && <fieldset className="remote-also">
       <legend>It {isSure ? 'let' : 'may have let'} {others.length === 1 ? 'this device' : 'these devices'} in. Tick what you don’t know, to remove it too.</legend>
       {others.map(({ deviceID, name, joinedAt, hidden, counts }) => <label key={deviceID}>
-        <input type="checkbox" checked={also.includes(deviceID)} disabled={busy}
+        <input type="checkbox" checked={also.includes(deviceID)} disabled={ask.busy}
           onChange={event => setAlso(was => event.target.checked ? [...was, deviceID] : was.filter(id => id !== deviceID))} />
         <span>{name}</span><span className="remote-quiet">{hidden === true ? 'not on the server’s list' : counts === false ? `this ${client ? 'computer' : 'Mac'} doesn’t know it` : `joined ${day(joinedAt)}`}</span>
       </label>)}
     </fieldset>}
     {isPhone && <LostPhone />}
-  </Dialog>;
+  </AskDialog>;
 }
 
 /** What stands under a device's name; one that this Mac doesn't take for its person's says so, and what to do. */
@@ -283,25 +283,19 @@ function People({ people, you, now, busy, act, ask, newLink }: {
 
 /**
  * Makes an invite for an email and a GitHub username, then shows its link to send. Only this Mac ever has the link: the server keeps
- * a hash. Its own dialog, since once the invite is made the only way on is Done, and a Cancel there would read as cancelling the invite.
+ * a hash. Once the invite is made the only way on is Done: a Cancel there would read as cancelling the invite.
  */
 function InviteDialog({ start, people, invited, now, busy, act, onClose }: {
   start: { email: string; login: string; asked: Asked | null }; people?: RemotePeople; invited: RemoteServerStatus['invited']; now: number; busy: boolean;
   act: RemoteActions; onClose: () => void;
 }) {
-  const { findGitHubUser } = useRemoteHost();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const { Dialog, findGitHubUser } = useRemoteHost();
   const [email, setEmail] = useState(start.email);
   const [login, setLogin] = useState(start.login);
   const [asked, setAsked] = useState(start.asked);
   const [looking, setLooking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    const shown = dialog.current;
-    shown?.showModal();
-    return () => shown?.close();
-  }, []);
   const made = asked !== null && invited !== undefined && same(invited.email, asked.email) && invited.code !== asked.before ? invited : null;
   const make = () => {
     const mail = email.trim();
@@ -315,36 +309,23 @@ function InviteDialog({ start, people, invited, now, busy, act, onClose }: {
       : act.manage('invite', mail, found).then(sent => sent ? setAsked({ email: mail, before }) : setNote('That invite wasn’t made. Try again.')))
       .finally(() => setLooking(false));
   };
-  const enter = (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === 'Enter' && asked === null && !busy && !looking) make(); };
-  return <dialog ref={dialog} data-soft="dialog" className="setw-dialog remote-dialog" aria-labelledby="remote-invite-title" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <div className="setw-dialog-head">
-      <span id="remote-invite-title">Invite someone</span>
-      <button type="button" className="setw-dialog-close" aria-label="Close" onClick={onClose}><X size={16} color="var(--muted-foreground)" /></button>
-    </div>
-    <div className="setw-dialog-body">
-      <label className="setw-field-label" htmlFor="remote-invite-email">Their email</label>
-      <input id="remote-invite-email" type="email" placeholder="name@example.com" value={email} readOnly={asked !== null} spellCheck={false} aria-invalid={note !== null}
-        onChange={event => { setEmail(event.target.value); setNote(null); }} onKeyDown={enter} />
-      <label className="setw-field-label" htmlFor="remote-invite-github">Their GitHub username</label>
-      <input id="remote-invite-github" placeholder="octocat" value={login} readOnly={asked !== null} spellCheck={false} autoCapitalize="off" autoCorrect="off"
-        aria-invalid={note !== null} onChange={event => { setLogin(event.target.value); setNote(null); }} onKeyDown={enter} />
-      {note !== null && <Note>{note}</Note>}
-      {made !== null && <>
-        <label className="setw-field-label" htmlFor="remote-invite-link">Invite link</label>
-        <div className="remote-invite-link">
-          <input id="remote-invite-link" className="remote-mono" readOnly value={made.link} />
-          <Outline onClick={() => void navigator.clipboard.writeText(made.link).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Copied' : 'Copy'}</Outline>
-        </div>
-        <p className="remote-text remote-quiet">Works once, for 7 days, for {made.email}. Send it however you like; Shifting sends no email.</p>
-      </>}
-    </div>
-    <div className="setw-dialog-foot">
-      {made !== null ? <Primary onClick={onClose}>Done</Primary> : <>
-        <Outline onClick={onClose}>Cancel</Outline>
-        <Primary disabled={busy || looking || asked !== null} onClick={make}>Make invite</Primary>
-      </>}
-    </div>
-  </dialog>;
+  return <Dialog title="Invite someone" confirmLabel={made === null ? 'Make invite' : 'Done'} cancelLabel={made === null ? 'Cancel' : null} pending={busy || looking} error={note}
+    confirmDisabled={asked !== null && made === null} onCancel={onClose} onConfirm={made === null ? make : onClose}>
+    <label className="setw-field-label" htmlFor="remote-invite-email">Their email</label>
+    <input id="remote-invite-email" type="email" placeholder="name@example.com" value={email} readOnly={asked !== null} spellCheck={false} aria-invalid={note !== null}
+      onChange={event => { setEmail(event.target.value); setNote(null); }} />
+    <label className="setw-field-label" htmlFor="remote-invite-github">Their GitHub username</label>
+    <input id="remote-invite-github" placeholder="octocat" value={login} readOnly={asked !== null} spellCheck={false} autoCapitalize="off" autoCorrect="off"
+      aria-invalid={note !== null} onChange={event => { setLogin(event.target.value); setNote(null); }} />
+    {made !== null && <>
+      <label className="setw-field-label" htmlFor="remote-invite-link">Invite link</label>
+      <div className="remote-invite-link">
+        <input id="remote-invite-link" className="remote-mono" readOnly value={made.link} />
+        <Outline onClick={() => void navigator.clipboard.writeText(made.link).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Copied' : 'Copy'}</Outline>
+      </div>
+      <p className="remote-text remote-quiet">Works once, for 7 days, for {made.email}. Send it however you like; Shifting sends no email.</p>
+    </>}
+  </Dialog>;
 }
 
 /** Says who someone with an account is on GitHub, as an invite does for someone new. */
@@ -356,16 +337,16 @@ function GitHubDialog({ email, you, people, now, busy, act, onClose }: {
   const [looking, setLooking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const save = () => {
+    setNote(null);
     setLooking(true);
     void lookUpGitHubUser(login, email, people, now, findGitHubUser).then(found => typeof found === 'string' ? setNote(found)
       : act.manage('github', email, found).then(sent => sent ? onClose() : setNote('That wasn’t saved. Try again.')))
       .finally(() => setLooking(false));
   };
-  return <Dialog title={you ? 'Add your GitHub username' : `Add ${email}’s GitHub username`} confirmLabel="Add" confirmDisabled={busy || looking} onCancel={onClose} onConfirm={save}>
+  return <Dialog title={you ? 'Add your GitHub username' : `Add ${email}’s GitHub username`} confirmLabel="Add" pending={busy || looking} error={note} onCancel={onClose} onConfirm={save}>
     <label className="setw-field-label" htmlFor="remote-github">GitHub username</label>
     <input id="remote-github" placeholder="octocat" value={login} spellCheck={false} autoCapitalize="off" autoCorrect="off" aria-invalid={note !== null}
-      onChange={event => { setLogin(event.target.value); setNote(null); }} onKeyDown={event => { if (event.key === 'Enter' && !busy && !looking) save(); }} />
-    {note !== null && <Note>{note}</Note>}
+      onChange={event => { setLogin(event.target.value); setNote(null); }} />
   </Dialog>;
 }
 
@@ -373,15 +354,17 @@ function GitHubDialog({ email, you, people, now, busy, act, onClose }: {
  * The Remote server page for one helper status. `retrying` says the Mac has failed to connect since its last answer, so a
  * connection in progress reads "trying now" rather than "Connecting".
  */
-export function RemoteServerContents({ status, now, macName, busy, retrying, act, invite = null, usedInvite = () => undefined, signInServer = null, guide }: {
+export function RemoteServerContents({ status, now, macName, busy, error = null, retrying, act, invite = null, usedInvite = () => undefined, signInServer = null, guide }: {
   status: RemoteServerStatus | null; now: number; macName: string; busy: boolean; retrying: boolean; act: RemoteActions;
+  /** Why the last action failed, for the dialog that asked for it. */
+  error?: string | null;
   /** An invite link clicked in another app, which fills the field and is checked at once; `usedInvite` hears it was. */
   invite?: string | null; usedInvite?: () => void;
   /** The server people sign in to, which Sign in uses; none leaves only servers of one's own. */
   signInServer?: string | null;
   guide?: SignInGuide;
 }) {
-  const { Dialog, client = false, service: ours } = useRemoteHost();
+  const { client = false, service: ours } = useRemoteHost();
   const here = client ? 'this computer' : 'this Mac';
   const Here = client ? 'This computer' : 'This Mac';
   const [form, setForm] = useState<'invite' | 'device' | null>(null);
@@ -644,7 +627,7 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
       </>}
       {admin && status.people?.codes !== undefined
         && <InviteCodes server={shown} host={status.host} codes={status.people.codes} people={status.people.people}
-          chatsAs={status.chat === true && status.account?.github !== undefined ? you : undefined} now={now} busy={busy} change={act.inviteCodes} />}
+          chatsAs={status.chat === true && status.account?.github !== undefined ? you : undefined} now={now} busy={busy} error={error} change={act.inviteCodes} />}
       {account !== undefined && <>
         <Section>Your devices</Section>
         <SettingsCard footer={<Foot><span>Every device here reaches every computer in your account, until you remove it.</span></Foot>}>
@@ -668,32 +651,31 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
 
   return <>
     {body}
-    {asking?.kind === 'server' && hosted && <SignOutDialog service={shown} name={status.name} account={status.account} busy={busy} onClose={close}
-      onSignOut={() => void act.leave().then(close)} />}
+    {asking?.kind === 'server' && hosted && <SignOutDialog service={shown} name={status.name} account={status.account} busy={busy} failure={error} work={act.leave} onClose={close} />}
     {asking?.kind === 'startOver' && hosted
       && <StartOverDialog name={status.name} devices={asking.devices} busy={busy} work={act.startOver} onClose={close} />}
     {asking?.kind === 'account' && hosted && <DeleteAccountDialog service={shown} devices={asking.devices} busy={busy} work={act.deleteAccount} onClose={close} />}
-    {asking?.kind === 'server' && !hosted && <Dialog title={`Remove ${shown}?`} confirmLabel="Remove server" danger confirmDisabled={busy} onCancel={close}
-      onConfirm={() => void act.leave().then(close)}>
+    {asking?.kind === 'server' && !hosted && <AskDialog title={`Remove ${shown}?`} confirmLabel="Remove server" danger busy={busy} failure={error}
+      work={act.leave} onClose={close}>
       <p className="remote-text">{status?.name ?? macName} stops using this server and forgets it.{client ? '' : ' Your iPhones keep reaching it through iCloud and the Wi-Fi link.'}</p>
       <p className="remote-text remote-quiet">To join again, add {here} to your account, or use a new invite.</p>
-    </Dialog>}
-    {asking?.kind === 'theirs' && <Dialog title={`Remove ${asking.name}?`} confirmLabel="Remove device" danger confirmDisabled={busy} onCancel={close}
-      onConfirm={() => void act.decide(asking.deviceID, 'remove').then(close)}>
+    </AskDialog>}
+    {asking?.kind === 'theirs' && <AskDialog title={`Remove ${asking.name}?`} confirmLabel="Remove device" danger busy={busy} failure={error}
+      work={() => act.decide(asking.deviceID, 'remove')} onClose={close}>
       <p className="remote-text">It’s cut off at once.</p>
-    </Dialog>}
-    {asking?.kind === 'device' && status?.account !== undefined && <RemoveDevice device={asking.device} account={status.account} busy={busy} act={act} onClose={close} />}
-    {asking?.kind === 'admin' && <Dialog title={`Make ${asking.email} an admin?`} confirmLabel="Make admin" confirmDisabled={busy} onCancel={close}
-      onConfirm={() => void act.manage('admin', asking.email).then(close)}>
+    </AskDialog>}
+    {asking?.kind === 'device' && status?.account !== undefined && <RemoveDevice device={asking.device} account={status.account} busy={busy} failure={error} act={act} onClose={close} />}
+    {asking?.kind === 'admin' && <AskDialog title={`Make ${asking.email} an admin?`} confirmLabel="Make admin" busy={busy} failure={error}
+      work={() => act.manage('admin', asking.email)} onClose={close}>
       <p className="remote-text">Admins invite and remove people, make other admins, and see everyone’s devices here.</p>
       <p className="remote-text remote-quiet">They never see anyone’s tasks, prompts or code through Shifting.</p>
-    </Dialog>}
-    {asking?.kind === 'person' && <Dialog title={`Remove ${asking.email}?`} confirmLabel="Remove person" danger confirmDisabled={busy} onCancel={close}
-      onConfirm={() => void act.manage('remove', asking.email).then(close)}>
+    </AskDialog>}
+    {asking?.kind === 'person' && <AskDialog title={`Remove ${asking.email}?`} confirmLabel="Remove person" danger busy={busy} failure={error}
+      work={() => act.manage('remove', asking.email)} onClose={close}>
       <p className="remote-text">{asking.devices === 0 ? 'Their account is removed at once.' : asking.devices === 1 ? 'Their device is cut off at once, and their iPhones go back to iCloud.'
         : `Their ${asking.devices} devices are cut off at once, and their iPhones go back to iCloud.`}</p>
       <p className="remote-text remote-quiet">To come back, they need a new invite{status?.people?.codes === undefined ? '' : ' code'}.</p>
-    </Dialog>}
+    </AskDialog>}
     {asking?.kind === 'invite'
       && <InviteDialog start={asking} people={status?.people} invited={status?.invited} now={now} busy={busy} act={act} onClose={close} />}
     {asking?.kind === 'github' && <GitHubDialog email={asking.email} you={asking.you} people={status?.people} now={now} busy={busy} act={act} onClose={close} />}
@@ -842,7 +824,7 @@ export default function RemoteServerSettings() {
     {error !== null && <div className="setw-error" role="alert">{error}</div>}
     {status === undefined
       ? error === null && <div className="setw-row-empty">Loading…</div>
-      : <RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite}
+      : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite}
         signInServer={signInServer} />}
   </div>;
 }

@@ -20,7 +20,7 @@ import { RemoteAccessContents } from './RemoteAccessPage';
 const base: CompanionView = { enabled: false, availability: 'disabled', macName: null, invitation: null, pendingPhone: null,
   phones: [], localNetworkDenied: false, lastSyncedAt: null, contentBytes: null, message: null };
 function render(value: Partial<CompanionView>, now = 100, lidClosed: LidClosedStatus | null = null, busy = false) {
-  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} failed={() => {}} busy={busy} name="Office Mac" setName={() => {}} copied={false} now={now}
+  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} busy={busy} name="Office Mac" setName={() => {}} copied={false} now={now}
     act={() => {}} renamePhone={() => {}} copy={() => {}} openLocalNetwork={() => {}} lidClosed={lidClosed} />);
 }
 

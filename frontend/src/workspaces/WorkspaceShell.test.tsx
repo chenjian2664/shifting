@@ -110,12 +110,12 @@ describe('watched repository workspace UI', () => {
   it('asks before unwatching and explains that local data is kept', () => {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();
-    const props: Parameters<typeof UnwatchWorkspaceDialog>[0] = { workspace: workspace('FORK'), busy: false, error: null, onConfirm, onCancel };
+    const props: Parameters<typeof UnwatchWorkspaceDialog>[0] = { workspace: workspace('FORK'), pending: false, error: null, onConfirm, onCancel };
     const view = UnwatchWorkspaceDialog(props);
     const html = renderToStaticMarkup(view);
 
     expect(html).toContain('>Cancel</button>');
-    expect(html).toContain('>Unwatch</button>');
+    expect(html).toContain('>Unwatch</span>');
     expect(html).toContain('local checkout, tasks, settings, and history will be kept');
     expect(html).toContain('moves the workspace to Retired');
     expect(html).toContain('Open it from Retired to access saved tasks and files');
@@ -127,8 +127,7 @@ describe('watched repository workspace UI', () => {
     view.props.onConfirm();
     expect(onConfirm).toHaveBeenCalledOnce();
 
-    UnwatchWorkspaceDialog({ ...props, busy: true }).props.onConfirm();
-    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(UnwatchWorkspaceDialog({ ...props, pending: true }).props.pending).toBe(true);
     expect(renderToStaticMarkup(UnwatchWorkspaceDialog({ ...props, error: 'Try again' })))
       .toContain('role="alert">Try again</p>');
   });

@@ -201,7 +201,7 @@ it('names who leaves the account and what stays before it asks', () => {
   expect(over()).toContain('Every other device leaves your account');
 
   const device = (name: string, kind: 'mac' | 'phone' | 'host', approvedBy?: string) => ({ deviceID: name, name, kind, joinedAt: at(1), approvedBy, online: true, thisDevice: name === 'Studio Mac' });
-  const leaving = (...devices: ReturnType<typeof device>[]) => words(markup(<SignOutDialog service={base.host} name="Studio Mac" busy={false} onSignOut={vi.fn()} onClose={vi.fn()}
+  const leaving = (...devices: ReturnType<typeof device>[]) => words(markup(<SignOutDialog service={base.host} name="Studio Mac" busy={false} work={vi.fn()} failure={null} onClose={vi.fn()}
     account={{ email: 'jane@example.com', admin: false, waiting: [], devices: [device('Studio Mac', 'mac'), ...devices] }} />));
   // Its own iPhone leaves with it and a task host can't approve, so neither is named.
   expect(leaving(device('Jane’s iPhone', 'phone', 'Travel Mac'), device('iPhone 15', 'phone', 'Studio Mac'), device('My server', 'host'), device('Travel Mac', 'mac'))).toBe(

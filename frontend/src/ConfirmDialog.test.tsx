@@ -32,21 +32,30 @@ describe('ConfirmDialog', () => {
     expect(html).toContain(`<h2 id="${titleId}"`);
     expect(html).toContain(`<div id="${bodyId}"`);
     expect(html).toContain('>Cancel</button>');
-    expect(html).toContain('>Stop agent</button>');
+    expect(html).toContain('>Stop agent</span>');
     expect(html).not.toContain('disabled=""');
   });
 
-  it('disables both actions while the confirmed operation is in progress', () => {
+  it('turns Cancel off and lets the confirm button wait while the confirmed operation is in progress', () => {
     const html = renderToStaticMarkup(
-      <ConfirmDialog title="Mark this task as failed?" confirmLabel="Marking failed…" busy destructive onConfirm={() => {}} onCancel={() => {}}>
+      <ConfirmDialog title="Mark this task as failed?" confirmLabel="Mark as failed" pending destructive onConfirm={() => {}} onCancel={() => {}}>
         <p>Your messages and file changes will stay in this task.</p>
       </ConfirmDialog>,
     );
 
     expect(html).toContain('aria-busy="true"');
-    expect(html.match(/disabled=""/g)).toHaveLength(2);
-    expect(html).toContain('is-destructive');
-    expect(html).toContain('Marking failed…</button>');
+    expect(html).toMatch(/ disabled=""[^>]*>Cancel<\/button>/);
+    expect(html).toMatch(/is-destructive[^>]* aria-disabled="true"[^>]*><span class="slate-wait__label">Mark as failed</);
+  });
+
+  it('says why it failed above the buttons', () => {
+    const html = renderToStaticMarkup(
+      <ConfirmDialog title="Delete local data?" confirmLabel="Delete" error="The checkout is in use" onConfirm={() => {}} onCancel={() => {}}>
+        <p>Its files go too.</p>
+      </ConfirmDialog>,
+    );
+
+    expect(html).toMatch(/<p class="dialog-error" role="alert">The checkout is in use<\/p><div class="sh-confirm-dialog__actions">/);
   });
 
   it('keeps cancellation available when confirmation requirements are incomplete', () => {
@@ -56,7 +65,7 @@ describe('ConfirmDialog', () => {
       </ConfirmDialog>,
     );
 
-    expect(html.match(/disabled=""/g)).toHaveLength(1);
+    expect(html.match(/ disabled=""/g)).toHaveLength(1);
     expect(html).toMatch(/<button [^>]*\bsh-button"[^>]*>Cancel<\/button>/);
   });
 });

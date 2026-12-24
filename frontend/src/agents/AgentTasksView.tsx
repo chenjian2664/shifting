@@ -58,6 +58,7 @@ import { pasteImage } from './clipboard';
 import { cacheJiraLinks } from '../githubReference';
 import { ImageAttachment } from './ImageAttachment';
 import { ATTENTION_SEED, issueAttentionKey } from '../home/attention';
+import { useAsyncAction } from '../useAsyncAction';
 import type { TaskAttention } from './attention';
 import { taskArchived, taskBusy } from './taskStatus';
 import { TaskItemCard, TaskItemRow, TaskTypeIcon, viewerInitials, type TaskItemHandlers } from './TaskListCards';
@@ -1184,8 +1185,8 @@ export function AgentTaskList({
   const [tab, setTab] = useState<TaskTab>(initialTab);
   const [type, setType] = useState<TypeTab>(initialType);
   const [selected, setSelected] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<AgentTaskDto[] | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [asked, setAsked] = useState<string[]>([]);
+  const deletion = useAsyncAction();
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastId = useRef(0);
   const selecting = selected.length > 0;
@@ -1242,25 +1243,18 @@ export function AgentTaskList({
       .catch((failure: unknown) => showToast(`Could not ${archived ? 'archive' : 'restore'} ${what}: ${errorMessage(failure)}`));
   };
   const requestDelete = (ids: string[]): void => {
-    const rows = ids
-      .map((id) => tasks.find((task) => task.id === id))
-      .filter((task): task is AgentTaskDto => task !== undefined && !taskBusy(task));
-    if (rows.length > 0) setConfirm(rows);
+    deletion.setError(null);
+    setAsked(tasks.filter((task) => ids.includes(task.id) && !taskBusy(task)).map((task) => task.id));
   };
-  const confirmDelete = (): void => {
-    if (confirm === null || onDelete === undefined || deleting) return;
-    const ids = confirm.map((task) => task.id);
-    const what = describe(ids);
-    setDeleting(true);
-    onDelete(ids)
-      .then(() => showToast(`Deleted ${what}`))
-      .catch((failure: unknown) => showToast(`Could not delete ${what}: ${errorMessage(failure)}`))
-      .finally(() => {
-        setDeleting(false);
-        setConfirm(null);
-        setSelected([]);
-      });
-  };
+  // Those already gone when one of them fails are asked about no more.
+  const toDelete = tasks.filter((task) => asked.includes(task.id));
+  const confirmDelete = () => deletion.run(async () => {
+    const what = describe(asked);
+    await onDelete?.(toDelete.map((task) => task.id));
+    setAsked([]);
+    setSelected([]);
+    showToast(`Deleted ${what}`);
+  });
   const handlers = (item: TaskListItem): TaskItemHandlers => {
     const { task, review } = item;
     if (task !== null) {
@@ -1417,7 +1411,7 @@ export function AgentTaskList({
           onDismiss={() => setToast(null)}
         />
       )}
-      {confirm !== null && <DeleteTasksDialog tasks={confirm} busy={deleting} onConfirm={confirmDelete} onCancel={() => setConfirm(null)} />}
+      {toDelete.length > 0 && <DeleteTasksDialog tasks={toDelete} pending={deletion.busy} error={deletion.error} onConfirm={() => void confirmDelete()} onCancel={() => setAsked([])} />}
     </div>
   );
 }

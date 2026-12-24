@@ -113,7 +113,7 @@ export default function McpServersPage({ workspaces, currentWorkspaceId }: { wor
         {servers?.length === 0 && <div className="mcp-row"><span className="mcp-main is-muted">No servers yet. Add one and every agent gets its tools.</span></div>}
       </section>}
     </> : <ServerPage server={open} workspaces={workspaces} rows={rowsFor(open)} error={shownError} lanes={lanes} onBack={() => setOpenId(null)}
-      onEdit={() => setEditing(open)} onRemove={() => setRemoving(open)} />}
+      onEdit={() => setEditing(open)} onRemove={() => { setError(null); setRemoving(open); }} />}
     {editing && <ServerEditor server={editing === 'new' ? null : editing} workspaces={workspaces} currentWorkspaceId={currentWorkspaceId} onCancel={() => setEditing(null)}
       onSave={async input => {
         const before = new Set(servers?.map(server => server.id));
@@ -123,12 +123,8 @@ export default function McpServersPage({ workspaces, currentWorkspaceId }: { wor
         if (editing === 'new') setOpenId(rows.find(server => !before.has(server.id))?.id ?? null);
         else void lanes.recheck([editing.id]);
       }} />}
-    {removing && <Dialog title={`Remove ${removing.name}?`} confirmLabel="Remove server" confirmDisabled={busy}
-      onCancel={() => setRemoving(null)} onConfirm={() => {
-        const id = removing.id;
-        setRemoving(null);
-        void run(async () => { apply(await window.bridge.removeMcpServer(id)); setOpenId(null); });
-      }}>
+    {removing && <Dialog title={`Remove ${removing.name}?`} confirmLabel="Remove server" pending={busy} error={error} onCancel={() => setRemoving(null)}
+      onConfirm={() => void run(async () => { apply(await window.bridge.removeMcpServer(removing.id)); setRemoving(null); setOpenId(null); })}>
       <p className="mcp-hint">Every agent loses its tools and signs out of it. Tasks that use it keep running without it.</p>
     </Dialog>}
   </div>;
@@ -217,17 +213,16 @@ function ServerEditor({ server, workspaces, currentWorkspaceId, onSave, onCancel
   // The backend keeps a secret only for the same address and client, as it keeps a token.
   const secretKept = client !== '' && server?.auth === 'OAUTH' && target === server.target && client === server.clientId && server.hasClientSecret;
   const port = /^\d+$/.test(callbackPort.trim()) ? callbackPort.trim() : null;
-  return <Dialog title={server ? `Edit ${server.name}` : 'Add server'} confirmLabel={server ? 'Save' : 'Add server'}
-    confirmDisabled={busy || !name.trim() || !target || (bearer && !tokenKept && !token.trim()) || (!all && selected.length === 0)}
-    onCancel={() => { if (!busy) onCancel(); }}
+  return <Dialog title={server ? `Edit ${server.name}` : 'Add server'} confirmLabel={server ? 'Save' : 'Add server'} pending={busy} error={error}
+    confirmDisabled={!name.trim() || !target || (bearer && !tokenKept && !token.trim()) || (!all && selected.length === 0)}
+    onCancel={onCancel}
     onConfirm={() => void run(() => onSave({ name: name.trim(), transport, target, args: http ? [] : mcpArguments(args),
       auth: http ? auth : 'NONE', clientId: client || null,
       callbackPort: http && auth === 'OAUTH' && port !== null ? Number(port) : null,
       ...(bearer && token.trim() ? { token: token.trim() } : {}), ...(client && clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}), ...(!http && environment.trim() ? { environment: mcpEnvironment(environment) } : {}),
       allRepositories: all, workspaceIds: all ? [] : selected }))}>
-    {error && <div className="setw-error" role="alert">{error}</div>}
     <fieldset className="mcp-fields" disabled={busy}>
-      <label className="mcp-field"><span className="mcp-label">Name</span><input value={name} maxLength={100} onChange={e => setName(e.target.value)} autoFocus /></label>
+      <label className="mcp-field"><span className="mcp-label">Name</span><input value={name} maxLength={100} onChange={e => setName(e.target.value)} /></label>
       <div className="mcp-field"><span className="mcp-label">Kind</span><Segmented label="Kind" value={transport}
         options={[{ value: 'HTTP', label: 'Remote URL' }, { value: 'STDIO', label: 'Local command' }]} onChange={setTransport} /></div>
       {http ? <>

@@ -158,7 +158,6 @@ export default function AgentTaskScreen({
   const [confirming, setConfirming] = useState(false);
   /** A question the screen asks in its own dialog before running the action it holds. */
   const [ask, setAsk] = useState<{ title: string; body: React.ReactNode; label: string; act: () => void } | null>(null);
-  const confirmationPendingRef = useRef(false);
   const confirmationRequestRef = useRef(0);
   const [composer] = useState(createTaskDraft);
   const composerRef = useRef<HTMLTextAreaElement>(null);
@@ -1247,27 +1246,18 @@ export default function AgentTaskScreen({
     setConfirmation({ kind: 'fail' });
   };
 
-  const confirmTaskAction = async (): Promise<void> => {
-    if (confirmation === null || confirmationPendingRef.current) return;
-    confirmationPendingRef.current = true;
+  const confirmTaskAction = async (confirmed: TaskConfirmation): Promise<void> => {
     setConfirming(true);
-    try {
-      await run(async () => {
-        const task = confirmation.kind === 'stop'
-          ? await live().stopAgentRuntime(taskId, workspaceId, confirmation.impact.generation)
-          : await live().markAgentTaskFailed(taskId, workspaceId, 'Marked failed by the user during recovery');
-        applyTask(task);
-        attentionAction('update');
-        await refreshProjection(stateRef.current.latestTurnId);
-      });
-    }
-    finally {
-      confirmationPendingRef.current = false;
-      if (mountedRef.current) {
-        setConfirmation(null);
-        setConfirming(false);
-      }
-    }
+    await run(async () => {
+      const task = confirmed.kind === 'stop'
+        ? await live().stopAgentRuntime(taskId, workspaceId, confirmed.impact.generation)
+        : await live().markAgentTaskFailed(taskId, workspaceId, 'Marked failed by the user during recovery');
+      setConfirmation(null);
+      applyTask(task);
+      attentionAction('update');
+      await refreshProjection(stateRef.current.latestTurnId);
+    });
+    setConfirming(false);
   };
 
   const refreshProvider = () => run(async () => {
@@ -1475,12 +1465,11 @@ export default function AgentTaskScreen({
       <ConfirmDialog
         title={confirmation.kind === 'stop' ? confirmation.automation ? 'Stop automation?' : 'Stop this task’s agent?'
           : 'Mark task as failed?'}
-        confirmLabel={confirmation.kind === 'stop'
-          ? confirming ? 'Stopping…' : confirmation.automation ? 'Stop automation' : 'Stop agent'
-          : confirming ? 'Marking failed…' : 'Mark as failed'}
-        busy={confirming}
+        confirmLabel={confirmation.kind === 'fail' ? 'Mark as failed' : confirmation.automation ? 'Stop automation' : 'Stop agent'}
+        pending={confirming}
+        error={state.notice}
         destructive={confirmation.kind !== 'stop'}
-        onConfirm={() => { void confirmTaskAction(); }}
+        onConfirm={() => { void confirmTaskAction(confirmation); }}
         onCancel={() => setConfirmation(null)}
       >
         {confirmation.kind === 'stop' ? <>

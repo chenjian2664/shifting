@@ -309,14 +309,14 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
                 <div className="setw-row-sub">Signs out of every Slack workspace @Slack reads. A Slack group in the browser keeps its own sign-ins.</div>
               </div>
               <div className="setw-row-controls">
-                <Button type="button" size="sm" variant="outline" className="setw-btn" disabled={busy} onClick={() => setRemoving(true)}>Remove</Button>
+                <Button type="button" size="sm" variant="outline" className="setw-btn" disabled={busy} onClick={() => { setError(null); setRemoving(true); }}>Remove</Button>
               </div>
             </div>
           </SettingsCard>
         </>
       )}
       {removing && (
-        <ConfirmDialog title="Remove Slack?" confirmLabel="Remove" destructive busy={busy} onConfirm={() => void removeAll()} onCancel={() => setRemoving(false)}>
+        <ConfirmDialog title="Remove Slack?" confirmLabel="Remove" destructive pending={busy} error={error} onConfirm={() => void removeAll()} onCancel={() => setRemoving(false)}>
           Shifting signs out of every Slack workspace @Slack reads. Slack itself keeps everything.
         </ConfirmDialog>
       )}

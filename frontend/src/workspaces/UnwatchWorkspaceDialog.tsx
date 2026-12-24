@@ -14,9 +14,9 @@
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { WorkspaceDto } from '../types';
 
-export default function UnwatchWorkspaceDialog({ workspace, busy, error, onConfirm, onCancel }: {
+export default function UnwatchWorkspaceDialog({ workspace, pending, error, onConfirm, onCancel }: {
   workspace: WorkspaceDto;
-  busy: boolean;
+  pending: boolean;
   error: string | null;
   onConfirm: () => void;
   onCancel: () => void;
@@ -24,14 +24,14 @@ export default function UnwatchWorkspaceDialog({ workspace, busy, error, onConfi
   return (
     <ConfirmDialog
       title={`Unwatch ${workspace.name}?`}
-      confirmLabel={busy ? 'Unwatching…' : 'Unwatch'}
-      busy={busy}
-      onConfirm={() => { if (!busy) onConfirm(); }}
+      confirmLabel="Unwatch"
+      pending={pending}
+      error={error}
+      onConfirm={onConfirm}
       onCancel={onCancel}
     >
       <p>This moves the workspace to Retired. Your local checkout, tasks, settings, and history will be kept.</p>
       <p>Open it from Retired to access saved tasks and files, or watch it again to rerun setup.</p>
-      {error && <p className="ws-error" role="alert">{error}</p>}
     </ConfirmDialog>
   );
 }

@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { DeleteWorkspaceConfirmation } from './DeleteWorkspaceDialog';
 
-function confirmation(finalConfirmation = false, name = '', busy = false) {
+function confirmation(finalConfirmation = false, name = '', pending = false) {
   const onContinue = vi.fn();
   const onDelete = vi.fn();
   const onCancel = vi.fn();
@@ -24,7 +24,7 @@ function confirmation(finalConfirmation = false, name = '', busy = false) {
     provider: 'GitLab',
     finalConfirmation,
     confirmation: name,
-    busy,
+    pending,
     error: null,
     onContinue,
     onConfirmationChange: vi.fn(),
@@ -42,7 +42,7 @@ describe('workspace deletion confirmations', () => {
     expect(html).toContain('checkout, worktrees, task history, and settings');
     expect(html).toContain('Nothing on GitLab is deleted.');
     expect(html).toContain('choose Unwatch instead');
-    expect(html).toContain('>Continue</button>');
+    expect(html).toContain('>Continue</span>');
     expect(onDelete).not.toHaveBeenCalled();
 
     view.props.onConfirm();
@@ -68,7 +68,7 @@ describe('workspace deletion confirmations', () => {
 
     expect(view.props.confirmDisabled).toBe(false);
     expect(html).toContain('is-destructive');
-    expect(html).toContain('>Delete local data</button>');
+    expect(html).toContain('>Delete local data</span>');
     expect(onDelete).not.toHaveBeenCalled();
     view.props.onConfirm();
 
@@ -85,10 +85,9 @@ describe('workspace deletion confirmations', () => {
   });
 
   it('prevents another deletion while the confirmed operation is in progress', () => {
-    const { view, html, onDelete } = confirmation(true, 'octocat/repository', true);
+    const { html } = confirmation(true, 'octocat/repository', true);
 
-    expect(html.match(/disabled=""/g)).toHaveLength(3);
-    view.props.onConfirm();
-    expect(onDelete).not.toHaveBeenCalled();
+    expect(html.match(/ disabled=""/g)).toHaveLength(2);
+    expect(html).toMatch(/aria-disabled="true"[^>]*><span class="slate-wait__label">Delete local data</);
   });
 });

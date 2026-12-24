@@ -409,11 +409,12 @@ function RuleDialog({ rule, runs, onSave, onCancel }: {
     <Dialog
       title={fixed ? ruleLabel(rule) : rule === null ? 'Paste a rule' : 'Edit rule'}
       confirmLabel={fixed ? 'Done' : 'Save rule'}
+      pending={busy}
+      error={error}
       confirmDisabled={!fixed && !ready}
-      onConfirm={() => { if (fixed) onCancel(); else if (ready) void run(() => onSave(text)); }}
-      onCancel={() => { if (!busy) onCancel(); }}
+      onConfirm={() => { if (fixed) onCancel(); else void run(() => onSave(text)); }}
+      onCancel={onCancel}
     >
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
       {fixed ? <div className="setw-rule-check" aria-label="What the rule says">
         <RuleSays rule={rule.rule} />
         <div className="setw-rule-instructions">{rule.rule.body}</div>
@@ -468,9 +469,7 @@ function RuleDialog({ rule, runs, onSave, onCancel }: {
 /** What a rule the user wrote may do by itself, shown before it is turned on. */
 function TurnOnRule({ rule: { rule }, onTurnOn, onCancel }: { rule: AgentRuleDto; onTurnOn: () => Promise<void>; onCancel: () => void }) {
   const { busy, error, run } = useAsyncAction();
-  return <Dialog title="Turn on this rule" confirmLabel={busy ? 'Turning it on…' : 'Turn it on'} confirmDisabled={busy}
-    onConfirm={() => { if (!busy) void run(onTurnOn); }} onCancel={() => { if (!busy) onCancel(); }}>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
+  return <Dialog title="Turn on this rule" confirmLabel="Turn it on" pending={busy} error={error} onConfirm={() => void run(onTurnOn)} onCancel={onCancel}>
     <div className="setw-rule-check" aria-label="What it may do">
       <div className="setw-rule-name">{rule.name}</div>
       <div>When: {RULE_EVENTS[rule.event]}</div>
@@ -543,16 +542,13 @@ function Standards({ workspaces, read, busy }: { workspaces: RuleWorkspace[]; re
 function StandardDialog({ standard, onChanged, onClose }: { standard: Standard; onChanged: () => void; onClose: () => void }) {
   const [text, setText] = useState(standard.text);
   const { busy, error, run } = useAsyncAction();
-  const ready = !busy && text.trim() !== '';
   const change = (lines: (saved: string[]) => string[]) => run(async () => { await changeStandards(standard.workspaceId, standard.everywhere, lines); onChanged(); });
-  const save = () => { if (ready) void change(lines => ruleLines(lines.map(line => line === standard.text ? text.trim() : line).join('\n'))); };
-  return <Dialog title="Edit rule" confirmLabel="Save rule" confirmDisabled={!ready} onConfirm={save} onCancel={() => { if (!busy) onClose(); }}
+  const save = () => { void change(lines => ruleLines(lines.map(line => line === standard.text ? text.trim() : line).join('\n'))); };
+  return <Dialog title="Edit rule" confirmLabel="Save rule" pending={busy} error={error} confirmDisabled={text.trim() === ''} onConfirm={save} onCancel={onClose}
     destructive={<Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy}
       onClick={() => { void change(lines => lines.filter(line => line !== standard.text)); }}>Remove rule</Button>}>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
     <div className="setw-field-label">Rule</div>
-    <input aria-label="Rule" value={text} disabled={busy} maxLength={1000} onChange={event => setText(event.target.value)}
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); save(); } }} />
+    <input aria-label="Rule" value={text} disabled={busy} maxLength={1000} onChange={event => setText(event.target.value)} />
     <div className="setw-dialog-hint">Applies to {standard.everywhere ? 'every repository' : standard.scope}. Counts from the next brief you write.</div>
   </Dialog>;
 }
@@ -566,7 +562,6 @@ function InstructionDialog({ skill, onSave, onCancel, onRemove }: {
   const [text, setText] = useState(skill.instructions);
   const [scope, setScope] = useState<AgentSkillScope>(skill.scope);
   const { busy, error, run } = useAsyncAction();
-  const ready = !busy && text.trim() !== '';
   // A name the user gave keeps; one taken from the instruction follows it.
   const name = skill.name === instructionName(skill.instructions) ? instructionName(text) : skill.name;
   // A built-in instruction's words are Shifting's, so its box shows them and saves nothing.
@@ -575,10 +570,9 @@ function InstructionDialog({ skill, onSave, onCancel, onRemove }: {
     <textarea aria-label="Instruction" rows={5} value={skill.instructions} readOnly />
     <div className="setw-dialog-hint">{FOLLOWERS[skill.scope].hint} while it’s on. To change its words, switch it off and add your own.</div>
   </Dialog>;
-  return <Dialog title="Edit rule" confirmLabel="Save rule" confirmDisabled={!ready} onCancel={() => { if (!busy) onCancel(); }}
-    onConfirm={() => { if (ready) void run(() => onSave({ name, instructions: text.trim(), enabled: skill.enabled, scope })); }}
+  return <Dialog title="Edit rule" confirmLabel="Save rule" pending={busy} error={error} confirmDisabled={text.trim() === ''} onCancel={onCancel}
+    onConfirm={() => void run(() => onSave({ name, instructions: text.trim(), enabled: skill.enabled, scope }))}
     destructive={<Button variant="destructive" type="button" className="setw-btn is-danger" disabled={busy} onClick={onRemove}>Remove rule</Button>}>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
     <div className="setw-field-label">Instruction</div>
     <textarea aria-label="Instruction" rows={5} maxLength={20000} value={text} disabled={busy} onChange={event => setText(event.target.value)} />
     <div className="setw-field-label">Who follows it</div>

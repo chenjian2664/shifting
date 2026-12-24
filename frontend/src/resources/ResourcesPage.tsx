@@ -115,6 +115,7 @@ function ShiftingTab() {
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
+    setNotice(null);
     try {
       await work();
     } catch (error) {
@@ -129,6 +130,7 @@ function ShiftingTab() {
       const warning = task.unpushed > 0 ? `${task.unpushed} ${task.unpushed === 1 ? 'commit' : 'commits'} not pushed` : task.uncommitted ? 'Files changed, not committed' : null;
       return { id: task.id, name: task.title, bytes: disk?.tasks.find(item => item.taskId === task.id)?.worktreeBytes ?? 0, warning, checked: only !== undefined || warning === null };
     });
+    setNotice(null);
     setDialog({ kind: 'worktrees', items });
   };
   const openOldFolders = () => act(async () => {
@@ -165,6 +167,8 @@ function ShiftingTab() {
         for (const item of current.items.filter(entry => entry.checked)) {
           if (current.kind === 'old') await window.bridge.trashOldWorkspaceFolder(item.id);
           else await window.bridge.trashTaskWorktree(item.id);
+          // Those already gone when one of them fails are asked about no more.
+          setDialog(now => now === null || now.kind === 'stop' ? now : { ...now, items: now.items.filter(each => each.id !== item.id) });
         }
       }
       setDialog(null);
@@ -303,12 +307,12 @@ function ShiftingTab() {
         <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>Dismiss</Button></div>}
 
       {dialog?.kind === 'stop' && (
-        <ConfirmDialog title="Stop this task?" confirmLabel="Stop" destructive busy={busy} onConfirm={confirm} onCancel={() => setDialog(null)}>
+        <ConfirmDialog title="Stop this task?" confirmLabel="Stop" destructive pending={busy} error={notice} onConfirm={confirm} onCancel={() => setDialog(null)}>
           <p>“{dialog.title}” stops its running turn. Its worktree, editor and terminals stay.</p>
         </ConfirmDialog>
       )}
       {(dialog?.kind === 'worktrees' || dialog?.kind === 'old') && (
-        <TrashDialog dialog={dialog} busy={busy} onChange={items => setDialog({ ...dialog, items })} onConfirm={confirm} onCancel={() => setDialog(null)} />
+        <TrashDialog dialog={dialog} pending={busy} error={notice} onChange={items => setDialog({ ...dialog, items })} onConfirm={confirm} onCancel={() => setDialog(null)} />
       )}
     </>
   );
@@ -439,14 +443,14 @@ function Detail({ row, task, periodLabel, busy, onCloseEditor }: { row: Row; tas
   );
 }
 
-function TrashDialog({ dialog, busy, onChange, onConfirm, onCancel }: {
-  dialog: Extract<Dialog, { kind: 'worktrees' | 'old' }>; busy: boolean; onChange: (items: TrashItem[]) => void; onConfirm: () => void; onCancel: () => void;
+function TrashDialog({ dialog, pending, error, onChange, onConfirm, onCancel }: {
+  dialog: Extract<Dialog, { kind: 'worktrees' | 'old' }>; pending: boolean; error: string | null; onChange: (items: TrashItem[]) => void; onConfirm: () => void; onCancel: () => void;
 }) {
   const picked = dialog.items.filter(item => item.checked);
   const count = picked.length || dialog.items.length;
   const noun = dialog.kind === 'old' ? (count === 1 ? 'old folder' : 'old folders') : (count === 1 ? 'worktree' : 'worktrees');
   return (
-    <ConfirmDialog title={`Move ${count} ${noun} to the Trash?`} confirmLabel="Move to Trash" busy={busy} confirmDisabled={picked.length === 0} onConfirm={onConfirm} onCancel={onCancel}>
+    <ConfirmDialog title={`Move ${count} ${noun} to the Trash?`} confirmLabel="Move to Trash" pending={pending} error={error} confirmDisabled={picked.length === 0} onConfirm={onConfirm} onCancel={onCancel}>
       <p className="rs-muted">{dialog.kind === 'old'
         ? 'An older Shifting database made these folders. Nothing in Shifting uses them now.'
         : 'Each task keeps its transcript and history. Its editor and terminals can’t open again.'}</p>

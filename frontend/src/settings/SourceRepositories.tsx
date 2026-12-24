@@ -78,7 +78,7 @@ function useSourceLimits() {
     void window.bridge.getSourceLimits().then(setLines, cause => setError(`Could not read the limits. ${errorMessage(cause)}`));
   }, []);
   useEffect(load, [load]);
-  const removeAll = () => void window.bridge.removeAllSourceLimits().then(load, cause => setError(`Could not remove the limits. ${errorMessage(cause)}`));
+  const removeAll = () => window.bridge.removeAllSourceLimits().then(load);
   return { lines, setLines, error, load, removeAll };
 }
 
@@ -109,6 +109,7 @@ function Sources({ title, sources, limits, adds = false, foot }: {
 }) {
   const [open, setOpen] = useState<Source | 'new' | null>(null);
   const [removing, setRemoving] = useState(false);
+  const removal = useAsyncAction();
   const { lines, setLines, error, load, removeAll } = limits;
   if (lines === null && sources.length === 0) return null;
   const lineOf = (source: Source) => lines?.find(line => line.kind === source.kind && line.id === source.id);
@@ -117,7 +118,7 @@ function Sources({ title, sources, limits, adds = false, foot }: {
   return <>
     <div className="setw-section"><span className="setw-section-title">{title}</span></div>
     {error !== null ? <div className="setw-error" role="alert">{error} <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button>
-      <Button variant="outline" type="button" className="setw-btn" onClick={() => setRemoving(true)}>Remove all limits</Button></div>
+      <Button variant="outline" type="button" className="setw-btn" onClick={() => { removal.setError(null); setRemoving(true); }}>Remove all limits</Button></div>
       : lines !== undefined && <SettingsCard footer={adds ? <AddAction label="Add a website" onClick={() => setOpen('new')} /> : undefined}>
         {sources.map(source => <div key={source.id} className="setw-row">
           {source.kind === 'JIRA' ? <Ticket size={16} className="setw-source-icon" aria-hidden="true" /> : <Globe size={16} className="setw-source-icon" aria-hidden="true" />}
@@ -132,8 +133,8 @@ function Sources({ title, sources, limits, adds = false, foot }: {
     {foot !== undefined && error === null && <div className="setw-footnote">{foot}</div>}
     {open !== null && <SourceDialog source={open === 'new' ? null : open} saved={open === 'new' ? undefined : lineOf(open)} onClose={() => setOpen(null)}
       onSaved={next => { setLines(next); setOpen(null); }} />}
-    {removing && <ConfirmDialog title="Remove all limits?" confirmLabel="Remove all limits" destructive onCancel={() => setRemoving(false)}
-      onConfirm={() => { setRemoving(false); removeAll(); }}>
+    {removing && <ConfirmDialog title="Remove all limits?" confirmLabel="Remove all limits" destructive pending={removal.busy} error={removal.error} onCancel={() => setRemoving(false)}
+      onConfirm={() => void removal.run(async () => { await removeAll(); setRemoving(false); })}>
       Every repository may then use every Jira site and website, until you set limits again.
     </ConfirmDialog>}
   </>;
@@ -163,16 +164,15 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
   const save = () => run(async () => onSaved(await window.bridge.saveSourceLimit({ kind, id, allRepositories: all, workspaceIds: all ? [] : chosen })));
   const remove = () => run(async () => onSaved(await window.bridge.removeSourceLimit(kind, id)));
   return <Dialog title={source?.name ?? 'Add a website'} confirmLabel={source === null ? 'Add website' : 'Save'}
-    confirmDisabled={busy || repositories === null || id === '' || !all && chosen.length === 0}
+    pending={busy} error={repositories === null ? null : error} confirmDisabled={repositories === null || id === '' || !all && chosen.length === 0}
     destructive={kind === 'WEB' && source !== null
       ? <Button variant="ghost" type="button" className="setw-btn is-quiet" title="Every repository may use it again" disabled={busy} onClick={() => void remove()}>Remove</Button> : undefined}
-    onConfirm={() => void save()} onCancel={() => { if (!busy) onClose(); }}>
+    onConfirm={() => void save()} onCancel={onClose}>
     <div className="setw-source">
       {source !== null ? source.detail !== null && <div className="setw-row-sub">{source.detail}</div>
         : <label className="setw-source__field"><span>Website</span>
           <input placeholder="wiki.demo.example" value={website} disabled={busy} autoFocus spellCheck={false} onChange={event => setWebsite(event.target.value)} /></label>}
-      {error !== null && <div className="setw-error" role="alert">{error}{repositories === null
-        && <> <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button></>}</div>}
+      {repositories === null && error !== null && <div className="setw-error" role="alert">{error} <Button variant="outline" type="button" className="setw-btn" onClick={load}>Try again</Button></div>}
       {repositories !== null && <fieldset disabled={busy}>
         <span className="setw-row-sub">Repositories that may use its {kind === 'JIRA' ? 'tickets' : 'pages'}</span>
         <RepositoryChoice label={`Repositories that may use ${source?.name ?? 'this website'}`} {...repositories} all={all} chosen={chosen}

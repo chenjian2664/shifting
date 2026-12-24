@@ -316,7 +316,7 @@ export default function WorkspacesPage({ onOpen, defaultProvider = 'GITHUB' }: {
 
       {unwatchTarget && <UnwatchWorkspaceDialog
         workspace={unwatchTarget}
-        busy={unwatching.includes(unwatchTarget.id)}
+        pending={unwatching.includes(unwatchTarget.id)}
         error={error}
         onConfirm={() => { void unwatch(unwatchTarget); }}
         onCancel={() => setUnwatchTarget(null)}

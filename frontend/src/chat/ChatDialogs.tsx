@@ -36,14 +36,14 @@ export function ChatDialog({ title, confirm, onConfirm, busy = false, error, onC
 }) {
   const dialog = useModalDialog();
   const submit = (event: FormEvent) => { event.preventDefault(); if (!busy) onConfirm?.(); };
-  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog chat-share" aria-label={title} aria-busy={busy} onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }} onKeyDown={event => event.stopPropagation()}>
+  return <dialog ref={dialog} data-soft="dialog" className="sh-confirm-dialog chat-share" aria-label={title} aria-busy={busy} onCancel={event => { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); }} onKeyDown={event => event.stopPropagation()}>
     <form onSubmit={submit}>
       <h2 className="sh-confirm-dialog__title">{title}</h2>
       {children}
-      {error !== null && <p className="chat-error" role="alert">{error}</p>}
+      {error !== null && <p className="dialog-error" role="alert">{error}</p>}
       <div className="sh-confirm-dialog__actions">
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-        <Button type="submit" size="sm" disabled={onConfirm === null || busy}>{confirm}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button type="submit" size="sm" pending={busy} disabled={onConfirm === null && !busy}>{confirm}</Button>
       </div>
     </form>
   </dialog>;

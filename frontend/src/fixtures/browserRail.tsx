@@ -418,7 +418,7 @@ async function passwordImport() {
   } satisfies Partial<Bridge> as unknown as Bridge;
   flushSync(() => fixture.root.render(<PasswordsCard />));
   const title = () => document.querySelector('.setw-dialog-head')?.textContent ?? '';
-  const waiting = () => [...document.querySelectorAll<HTMLButtonElement>('.setw-dialog-foot button')].some(each => each.textContent === 'Waiting for macOS…' && each.disabled);
+  const waiting = () => button('Continue').ariaBusy === 'true' && button('Back').disabled;
   const radio = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(each => each.querySelector('.pwimp-text > span')?.textContent === name);
   const start = async (name: string) => {
     button('Import from…').click();

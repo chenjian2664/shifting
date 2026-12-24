@@ -117,7 +117,7 @@ function Question({ trouble, onWithout, onChats }: { trouble: string | null } & 
         <p>Shifting runs on this Mac either way, with your code and your agents here.</p></header>
       {(trouble ?? error) !== null && <div className="setup-error" role="alert">{trouble ?? error}</div>}
       <div className="setup-body remote-page">{status === undefined ? null : connecting ? cards(<Waiting text="Connecting…" />)
-        : <RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} signInServer={signInServer}
+        : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} signInServer={signInServer}
           guide={turnOnGuide(cards, busy, () => { window.bridge.parts.fetch('engine').catch(() => { /* its progress says why */ }); })} />}</div>
     </>}
   </SetupShell>;

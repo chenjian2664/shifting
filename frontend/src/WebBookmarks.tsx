@@ -20,6 +20,7 @@ import { CardActions, IconButton, ItemRow } from './cards/Card';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ipcFailure } from './errorMessage';
 import { ImportSource } from './ImportSource';
+import { useAsyncAction } from './useAsyncAction';
 import WebChoices from './WebChoices';
 import type { Bookmark, BookmarkFileImport, BookmarkList, BookmarkSource, BrowserSpace, InAppBrowserTab } from './types';
 import { host } from './webAddress';
@@ -128,24 +129,31 @@ function EditBookmark({ item, items, parentId, onDone, onCancel }: {
   const [name, setName] = useState(item?.title ?? '');
   const [url, setUrl] = useState(item?.url ?? '');
   const [folder, setFolder] = useState(item?.parentId ?? TOP);
-  const [error, setError] = useState<string | null>(null);
-  const save = () => {
-    setError(null);
-    const saved = item === null ? window.bridge.addBookmarkFolder(name, parentId)
-      : window.bridge.editBookmark(item.id, { title: name, ...(item.kind === 'page' ? { url } : {}), parentId: folder === TOP ? null : folder });
-    void saved.then(onDone, cause => setError(message(cause)));
-  };
-  return <ConfirmDialog title={item === null ? 'New folder' : item.kind === 'folder' ? 'Edit folder' : 'Edit bookmark'} confirmLabel="Save"
-    confirmDisabled={!name.trim() || (item?.kind === 'page' && !url.trim())} onConfirm={save} onCancel={onCancel}>
+  const { busy, error, run } = useAsyncAction(message);
+  const save = () => run(async () => {
+    if (item === null) await window.bridge.addBookmarkFolder(name, parentId);
+    else await window.bridge.editBookmark(item.id, { title: name, ...(item.kind === 'page' ? { url } : {}), parentId: folder === TOP ? null : folder });
+    onDone();
+  });
+  return <ConfirmDialog title={item === null ? 'New folder' : item.kind === 'folder' ? 'Edit folder' : 'Edit bookmark'} confirmLabel="Save" pending={busy} error={error}
+    confirmDisabled={!name.trim() || (item?.kind === 'page' && !url.trim())} onConfirm={() => void save()} onCancel={onCancel}>
     <div className="bookmark-edit">
       <label className="bookmark-box__field"><span>Name</span>
-        <input className="sh-input" aria-label="Name" value={name} autoFocus onChange={event => setName(event.target.value)} /></label>
+        <input className="sh-input" aria-label="Name" value={name} onChange={event => setName(event.target.value)} /></label>
       {item?.kind === 'page' && <label className="bookmark-box__field"><span>Address</span>
         <input className="sh-input" aria-label="Address" value={url} onChange={event => setUrl(event.target.value)} /></label>}
       {item !== null && <label className="bookmark-box__field"><span>Folder</span>
         <FolderSelect items={items} value={folder} onChange={setFolder} label="Folder" skip={item.kind === 'folder' ? item.id : undefined} /></label>}
-      {error !== null && <p className="bookmark-edit__error" role="alert">{error}</p>}
     </div>
+  </ConfirmDialog>;
+}
+
+/** Asks before a folder goes, with what is in it. */
+function DeleteFolder({ folder, pages, onDone, onCancel }: { folder: Bookmark; pages: number; onDone: () => void; onCancel: () => void }) {
+  const { busy, error, run } = useAsyncAction(message);
+  return <ConfirmDialog title={`Delete "${folder.title}"?`} confirmLabel="Delete" destructive pending={busy} error={error}
+    onConfirm={() => void run(async () => { await window.bridge.removeBookmark(folder.id); onDone(); })} onCancel={onCancel}>
+    <p>{pages === 0 ? 'The folder is empty.' : `Its ${pages === 1 ? 'bookmark goes' : `${pages} bookmarks go`} with it.`}</p>
   </ConfirmDialog>;
 }
 
@@ -157,8 +165,7 @@ const addedTo = (count: number, folder: string) => `Added ${count === 1 ? '1 boo
 export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) => void; onCancel: () => void }) {
   const [sources, setSources] = useState<BookmarkSource[] | null>(null);
   const [step, setStep] = useState<ImportStep>({ kind: 'pick', chosen: null });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAsyncAction(message);
   useEffect(() => {
     let current = true;
     void window.bridge.listBookmarkSources().then(found => {
@@ -168,40 +175,32 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
     }, () => { if (current) setSources([]); });
     return () => { current = false; };
   }, []);
-  const fail = (cause: unknown) => { setBusy(false); setError(message(cause)); };
-  const chooseFile = () => {
-    setBusy(true);
-    setError(null);
-    void window.bridge.importBookmarkFile().then(result => {
-      setBusy(false);
-      if (result === null) return;
-      if (result.more) setStep({ kind: 'trash', result });
-      else onDone(addedTo(result.added, result.folder));
-    }, fail);
-  };
-  const failure = error !== null && <p className="bookmark-edit__error" role="alert">{error}</p>;
+  const chooseFile = () => run(async () => {
+    const result = await window.bridge.importBookmarkFile();
+    if (result === null) return;
+    if (result.more) setStep({ kind: 'trash', result });
+    else onDone(addedTo(result.added, result.folder));
+  });
 
   if (step.kind === 'safari') {
-    return <ConfirmDialog title="Import from Safari" confirmLabel="Choose file…" busy={busy} onConfirm={chooseFile} onCancel={onCancel}>
+    return <ConfirmDialog title="Import from Safari" confirmLabel="Choose file…" pending={busy} error={error} onConfirm={() => void chooseFile()} onCancel={onCancel}>
       <p className="pwimp-lede">macOS keeps Safari’s bookmarks from other apps, so it takes a file:</p>
       <ol className="pwimp-steps">
         <li><span className="pwimp-num">1</span><span className="pwimp-step">Open Safari.
-          <Button variant="outline" size="sm" type="button" onClick={() => { void window.bridge.openSafari().catch(fail); }}>Open Safari</Button></span></li>
+          <Button variant="outline" size="sm" type="button" onClick={() => { void window.bridge.openSafari().catch((cause: unknown) => setError(message(cause))); }}>Open Safari</Button></span></li>
         <li><span className="pwimp-num">2</span>Choose File → Export Browsing Data to File…, tick only Bookmarks, and save.</li>
         <li><span className="pwimp-num">3</span>Choose the file you saved.</li>
       </ol>
-      {failure}
     </ConfirmDialog>;
   }
 
   if (step.kind === 'trash') {
     const done = () => onDone(addedTo(step.result.added, step.result.folder));
-    return <ConfirmDialog title="Bookmarks imported" confirmLabel="Move to Trash" cancelLabel="Keep the file"
-      onConfirm={() => { void window.bridge.trashImportedFile().then(done, fail); }} onCancel={done}>
+    return <ConfirmDialog title="Bookmarks imported" confirmLabel="Move to Trash" cancelLabel="Keep the file" pending={busy} error={error}
+      onConfirm={() => void run(async () => { await window.bridge.trashImportedFile(); done(); })} onCancel={done}>
       <p className="pwimp-lede">{addedTo(step.result.added, step.result.folder)}</p>
       <div className="pwimp-notice"><span className="pwimp-notice-icon" aria-hidden="true"><Info size={14} /></span>
         <span>{step.result.file} also holds the other things you exported from Safari, such as passwords, in plain text.</span></div>
-      {failure}
     </ConfirmDialog>;
   }
 
@@ -214,12 +213,9 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
       return;
     }
     const source = sources?.find(each => each.id === chosen);
-    if (!source) return;
-    setBusy(true);
-    setError(null);
-    void window.bridge.importBookmarks(source.id).then(({ added }) => onDone(addedTo(added, source.name)), fail);
+    if (source) void run(async () => { onDone(addedTo((await window.bridge.importBookmarks(source.id)).added, source.name)); });
   };
-  return <ConfirmDialog title="Import bookmarks" confirmLabel={chosen === SAFARI ? 'Continue' : 'Import'} busy={busy} confirmDisabled={chosen === null}
+  return <ConfirmDialog title="Import bookmarks" confirmLabel={chosen === SAFARI ? 'Continue' : 'Import'} pending={busy} error={error} confirmDisabled={chosen === null}
     onConfirm={next} onCancel={onCancel}>
     <p className="pwimp-lede">Pick where your bookmarks are now. Each comes over as a folder; importing it again adds only pages you haven’t bookmarked.</p>
     <div className="pwimp-sources" role="radiogroup" aria-label="Import from">
@@ -230,7 +226,6 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
       <div className="pwimp-group">Other places</div>
       <ImportSource id={SAFARI} chosen={chosen} icon={<Compass size={16} />} name="Safari" detail="Export a file from Safari, then pick it" onChoose={choose} />
     </div>
-    {failure}
   </ConfirmDialog>;
 }
 
@@ -266,7 +261,7 @@ export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: Bro
   const inside = (id: string) => items.filter(item => item.parentId === id).length;
   const pagesUnder = (id: string): number => items.filter(item => item.parentId === id).reduce((sum, item) => sum + (item.kind === 'page' ? 1 : pagesUnder(item.id)), 0);
   const changed = () => { setEditing(null); load(); };
-  const remove = (item: Bookmark) => run(window.bridge.removeBookmark(item.id).then(() => { setRemoving(null); load(); }));
+  const remove = (item: Bookmark) => run(window.bridge.removeBookmark(item.id).then(() => { load(); }));
 
   return (
     <div className="web-recent web-history web-bookmarks">
@@ -321,10 +316,8 @@ export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: Bro
       </section>
       {editing !== null && <EditBookmark item={editing === 'new-folder' ? null : editing} items={items} parentId={here} onDone={changed}
         onCancel={() => setEditing(null)} />}
-      {removing !== null && <ConfirmDialog title={`Delete "${removing.title}"?`} confirmLabel="Delete" destructive onConfirm={() => remove(removing)}
-        onCancel={() => setRemoving(null)}>
-        <p>{pagesUnder(removing.id) === 0 ? 'The folder is empty.' : `Its ${pagesUnder(removing.id) === 1 ? 'bookmark goes' : `${pagesUnder(removing.id)} bookmarks go`} with it.`}</p>
-      </ConfirmDialog>}
+      {removing !== null && <DeleteFolder folder={removing} pages={pagesUnder(removing.id)} onDone={() => { setRemoving(null); load(); }}
+        onCancel={() => setRemoving(null)} />}
       {importing && <ImportBookmarks onCancel={() => setImporting(false)} onDone={done => { setImporting(false); setNote(done); load(); }} />}
     </div>
   );

@@ -70,7 +70,7 @@ export default function StartPullTaskDialog({ kind, workspaceId, repo, title, nu
   };
   const label = review ? 'Start a review' : 'Start development';
   const field = 'sh-confirm-dialog__choice';
-  return <ConfirmDialog title={label} confirmLabel={busy ? 'Starting…' : label} busy={busy} confirmDisabled={!ready} onConfirm={() => { void start(); }} onCancel={onCancel}>
+  return <ConfirmDialog title={label} confirmLabel={label} pending={busy} error={error} confirmDisabled={!ready} onConfirm={() => { void start(); }} onCancel={onCancel}>
     <div className="start-item">
       <div className="start-item__subject">{title} <span className="start-item__number">#{number}</span></div>
       <div className="start-item__workspace"><span>Workspace</span><strong>{repo}</strong></div>
@@ -86,7 +86,6 @@ export default function StartPullTaskDialog({ kind, workspaceId, repo, title, nu
         {review && <small className="start-item__says">Reads the change and leaves its comments for you to check. Nothing is posted until you send it.</small>}
         {!review && !authored && <small className="start-item__says">This is someone else’s pull request. The agent works on its own local branch, and nothing is pushed unless you ask.</small>}
       </div>
-      {error !== null && <div role="alert">{error}</div>}
     </div>
   </ConfirmDialog>;
 }

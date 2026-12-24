@@ -18,7 +18,7 @@ import { Check, Copy, Ellipsis, MessageSquare, Ticket, Trash2, UserCheck } from 
 import { useEffect, useRef, useState } from 'react';
 import { MOST_CODES, type RemoteInviteCode, type RemoteInviteCodes, type RemotePeople } from '../contracts';
 import { useRemoteHost, type RemoteRowMenu } from './host';
-import { Foot, Outline, Pill, Primary, Section, Tile, TileRow, ago, day, icon } from './parts';
+import { AskDialog, Foot, Outline, Pill, Primary, Section, Tile, TileRow, ago, day, icon } from './parts';
 
 const ONCE = 'Each code makes one account, once.';
 /** Used codes show by themselves while there are this few. */
@@ -35,10 +35,10 @@ export function inviteText(server: string, host: string, code: string): string {
  * Where a new account takes an invite code: an admin makes some, gives each out, and sees whose account it made. `chatsAs` is the admin's
  * own email once they chat here: whoever comes with a code of theirs is their friend in chat.
  */
-export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, change }: {
-  server: string; host: string; codes: NonNullable<RemotePeople['codes']>; people: RemotePeople['people']; chatsAs?: string; now: number; busy: boolean; change: Change;
+export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, error, change }: {
+  server: string; host: string; codes: NonNullable<RemotePeople['codes']>; people: RemotePeople['people']; chatsAs?: string; now: number; busy: boolean; error: string | null; change: Change;
 }) {
-  const { Avatar, Dialog, RowMenu, openChats } = useRemoteHost();
+  const { Avatar, RowMenu, openChats } = useRemoteHost();
   const [making, setMaking] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [menu, setMenu] = useState<RemoteRowMenu | null>(null);
@@ -101,27 +101,26 @@ export function InviteCodes({ server, host, codes, people, chatsAs, now, busy, c
       })}
     </SettingsCard>
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
-    {making && <MakeCodes busy={busy} onClose={() => setMaking(false)} onMake={count => void change({ action: 'make', count }).then(() => setMaking(false))} />}
-    {deleting !== null && <Dialog title="Delete this code?" confirmLabel="Delete code" danger confirmDisabled={busy} onCancel={() => setDeleting(null)}
-      onConfirm={() => void change({ action: 'delete', code: deleting }).then(() => setDeleting(null))}>
+    {making && <MakeCodes busy={busy} error={error} change={change} onClose={() => setMaking(false)} />}
+    {deleting !== null && <AskDialog title="Delete this code?" confirmLabel="Delete code" danger busy={busy} failure={error}
+      work={() => change({ action: 'delete', code: deleting })} onClose={() => setDeleting(null)}>
       <p className="remote-text">Whoever you gave <span className="remote-invite-code">{deleting}</span> can’t make an account with it any more.</p>
-    </Dialog>}
+    </AskDialog>}
   </>;
 }
 
-function MakeCodes({ busy, onMake, onClose }: { busy: boolean; onMake: (count: number) => void; onClose: () => void }) {
-  const { Dialog } = useRemoteHost();
+function MakeCodes({ busy, error, change, onClose }: { busy: boolean; error: string | null; change: Change; onClose: () => void }) {
   const [typed, setTyped] = useState('3');
   const count = Number(typed);
   const fits = Number.isInteger(count) && count >= 1 && count <= MOST_CODES;
-  return <Dialog title="Make invite codes" confirmLabel={!fits ? 'Make codes' : count === 1 ? 'Make 1 code' : `Make ${count} codes`} confirmDisabled={busy || !fits}
-    onCancel={onClose} onConfirm={() => onMake(count)}>
+  return <AskDialog title="Make invite codes" confirmLabel={!fits ? 'Make codes' : count === 1 ? 'Make 1 code' : `Make ${count} codes`} confirmDisabled={!fits}
+    busy={busy} failure={error} work={() => change({ action: 'make', count })} onClose={onClose}>
     <p className="remote-text">{ONCE} A code works until someone uses it or you delete it.</p>
     <div className="remote-many">
       <label htmlFor="remote-many">How many</label>
       <input id="remote-many" type="number" min={1} max={MOST_CODES} value={typed} aria-describedby="remote-many-most" aria-invalid={!fits}
-        onChange={event => setTyped(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && fits && !busy) onMake(count); }} />
+        onChange={event => setTyped(event.target.value)} />
       <span id="remote-many-most" className="remote-quiet">{MOST_CODES} at most</span>
     </div>
-  </Dialog>;
+  </AskDialog>;
 }

@@ -90,6 +90,8 @@ const MAC: MacNow = {
 
 const trashed: string[] = [];
 let stops = 0;
+/** A worktree that can't go the first time it is asked to. */
+let inUse: string | null = null;
 
 export async function run() {
   window.bridge = {
@@ -105,7 +107,10 @@ export async function run() {
     closeTaskEditor: async () => false,
     clearWebCache: async () => undefined,
     clearEditorData: async () => 1,
-    trashTaskWorktree: async (taskId: string) => { trashed.push(taskId); },
+    trashTaskWorktree: async (taskId: string) => {
+      if (taskId === inUse) { inUse = null; throw new Error('Its terminal is still open.'); }
+      trashed.push(taskId);
+    },
     showWorktree: async () => undefined,
     listOldWorkspaceFolders: async () => [],
     trashOldWorkspaceFolder: async () => undefined,
@@ -153,6 +158,22 @@ export async function run() {
   [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(button => button.textContent === 'Move to Trash')?.click();
   await until(() => trashed.length === 1, 'Moving to the Trash did not happen');
   assert(trashed[0] === 't5', 'Only the ticked worktree moves');
+
+  // Of two, the second can't go the first time.
+  await until(() => document.querySelector('dialog[open]') === null, 'The dialog closes once it worked');
+  inUse = 't5';
+  [...document.querySelectorAll<HTMLButtonElement>('.rs-crow button')].find(button => button.closest('.rs-crow')?.textContent?.includes('Worktrees of finished'))?.click();
+  await until(() => document.querySelector('dialog[open] .rs-dlist') !== null, 'The Trash dialog did not open again');
+  element<HTMLInputElement>('dialog[open] input[type="checkbox"]').click();
+  await settle();
+  const moveToTrash = () => [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(button => button.textContent === 'Move to Trash')?.click();
+  moveToTrash();
+  await until(() => document.querySelector('dialog[open] [role="alert"]')?.textContent === 'Its terminal is still open.', 'The dialog stays and says why one could not go');
+  assert(document.querySelector('dialog[open] h2')?.textContent === 'Move 1 worktree to the Trash?' && document.querySelectorAll('dialog[open] input[type="checkbox"]').length === 1,
+    'It asks no more about the one that went');
+  moveToTrash();
+  await until(() => document.querySelector('dialog[open]') === null, 'It closes when the rest went too');
+  assert(trashed.join() === 't5,t4,t5', `Each went once: ${trashed.join()}`);
 
   await showTab('This Mac');
   const mac = element<HTMLElement>('.rs-page').textContent ?? '';

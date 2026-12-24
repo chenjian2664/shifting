@@ -842,7 +842,8 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
           <ConfirmDialog
             title={`Backport ${backport.source.slug}#${backport.number}`}
             confirmLabel="Start backport"
-            busy={backportBusy}
+            pending={backportBusy}
+            error={backportError}
             confirmDisabled={kept.length === 0}
             onConfirm={() => { void startBackport(); }}
             onCancel={() => setBackport(null)}
@@ -867,7 +868,6 @@ export function CommitsBrowser({ workspace, settings, repos, initialRepo, initia
                 );
               })}
             </ul>
-            {backportError && <div className="cmt-error" role="alert">{backportError}</div>}
           </ConfirmDialog>
         );
       })()}

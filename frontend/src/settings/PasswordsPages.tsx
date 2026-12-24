@@ -19,6 +19,7 @@ import { changePasswordAddress } from '../webAddress';
 import { Dialog, SettingsCard, SettingsRow, Toggle } from './primitives';
 import PasswordImport from './PasswordImport';
 import Toast from '../Toast';
+import { useAsyncAction } from '../useAsyncAction';
 
 export const PASSWORDS_ROUTE = '#/settings/app/browser/passwords';
 type Saved = { logins: SavedLogin[]; never: string[]; trusted: string[]; offers: boolean };
@@ -87,14 +88,21 @@ export function PasswordsCard() {
 function EditDialog({ login, onDone, onCancel }: { login: SavedLogin; onDone: () => void; onCancel: () => void }) {
   const [username, setUsername] = useState(login.username);
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  return <Dialog title={`Edit sign-in for ${site(login.origin)}`} confirmLabel="Save" onCancel={onCancel}
-    onConfirm={() => { void window.bridge.editPassword(login.id, username, password).then(onDone, cause => setError(message(cause))); }}>
+  const { busy, error, run } = useAsyncAction(message);
+  return <Dialog title={`Edit sign-in for ${site(login.origin)}`} confirmLabel="Save" pending={busy} error={error} onCancel={onCancel}
+    onConfirm={() => void run(async () => { await window.bridge.editPassword(login.id, username, password); onDone(); })}>
     <label className="setw-field-label" htmlFor="password-name">Name</label>
     <input id="password-name" value={username} onChange={event => setUsername(event.target.value)} />
     <label className="setw-field-label" htmlFor="password-value">New password</label>
     <input id="password-value" type="password" placeholder="Leave empty to keep it" value={password} onChange={event => setPassword(event.target.value)} />
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
+  </Dialog>;
+}
+
+function DeleteDialog({ login, onDone, onCancel }: { login: SavedLogin; onDone: () => void; onCancel: () => void }) {
+  const { busy, error, run } = useAsyncAction(message);
+  return <Dialog title={`Delete the sign-in for ${site(login.origin)}?`} confirmLabel="Delete" danger pending={busy} error={error} onCancel={onCancel}
+    onConfirm={() => void run(async () => { await window.bridge.removePassword(login.id); onDone(); })}>
+    <p>{login.username || 'This sign-in'} is deleted from Shifting. Your account on the site stays.</p>
   </Dialog>;
 }
 
@@ -201,9 +209,6 @@ export function PasswordsPage() {
     </>}
     {copied !== null && <Toast key={copied} text={`Password for ${copied} copied; the clipboard forgets it in 1 minute`} onDismiss={() => setCopied(null)} />}
     {editing && <EditDialog login={editing} onCancel={() => setEditing(null)} onDone={() => { setEditing(null); reload(); }} />}
-    {removing && <Dialog title={`Delete the sign-in for ${site(removing.origin)}?`} confirmLabel="Delete" danger onCancel={() => setRemoving(null)}
-      onConfirm={() => act(window.bridge.removePassword(removing.id), () => { setRemoving(null); reload(); })}>
-      <p>{removing.username || 'This sign-in'} is deleted from Shifting. Your account on the site stays.</p>
-    </Dialog>}
+    {removing && <DeleteDialog login={removing} onCancel={() => setRemoving(null)} onDone={() => { setRemoving(null); reload(); }} />}
   </div>;
 }

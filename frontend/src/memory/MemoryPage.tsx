@@ -470,7 +470,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
           ? <SpecCheckDrawer key={drawer.directory ?? 'new'} data={data} actions={actions} busy={busy} directory={drawer.directory}
             onClose={() => setDrawer(null)} />
           : replay !== null ? <ReplayDrawer replay={replay} busy={busy} now={now} onClose={() => setDrawer(null)} onMark={mark}
-            onDelete={() => setDeleting(replay.id)} onOpenUrl={openUrl}
+            onDelete={() => { setActionError(null); setDeleting(replay.id); }} onOpenUrl={openUrl}
             onOpenReview={reviewId => { window.location.hash = workspaceReviewTaskRoute(workspaceId, reviewId); }} />
           : selected !== null && <MemoryDrawer key={selected.id} memory={selected} busy={busy} error={actionError} now={now} onClose={() => setDrawer(null)}
             onOpen={openUrl}
@@ -481,7 +481,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
             onDelete={() => change(() => window.bridge.deleteMemory(workspaceId, selected.id), () => { setDrawer(null); say('Memory deleted', selected.id); })} />}
       </div>
     </div>}
-    {deleting !== null && <ConfirmDialog title="Delete replay" confirmLabel="Delete" destructive busy={busy} onCancel={() => setDeleting(null)}
+    {deleting !== null && <ConfirmDialog title="Delete replay" confirmLabel="Delete" destructive pending={busy} error={actionError} onCancel={() => setDeleting(null)}
       onConfirm={() => void perform(async () => {
         await window.bridge.deleteReviewReplay(workspaceId, deleting);
         if (!mounted.current) return;
@@ -492,7 +492,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       })}>
       Delete this replay’s comparison and your calls on it. Its two reviews end and stay in the review history.
     </ConfirmDialog>}
-    {impact !== null && <ConfirmDialog title="Stop remaining processes" confirmLabel="Stop processes" destructive busy={busy} onCancel={() => setImpact(null)}
+    {impact !== null && <ConfirmDialog title="Stop remaining processes" confirmLabel="Stop processes" destructive pending={busy} error={actionError} onCancel={() => setImpact(null)}
       onConfirm={() => settle(async () => {
         const view = await window.bridge.stopRepositoryContextBuildRuntime(workspaceId, impact.taskId, impact.generation);
         setImpact(null);

@@ -14,9 +14,10 @@
 import { Button } from '@shifting/ui/slate';
 import { Check, ChevronDown, Plus, X } from 'lucide-react';
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
-import { useModalDialog } from '../useModalDialog';
+import { useConfirm, useModalDialog } from '../useModalDialog';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { formatMinuteOfDay, MINUTE_OPTIONS } from './model';
+import '../css/confirm-dialog.css';
 
 const TIME_OPTIONS = MINUTE_OPTIONS.map(minute => ({ value: String(minute), label: formatMinuteOfDay(minute) }));
 
@@ -202,11 +203,15 @@ export function AddAction({ label, onClick }: { label: string; onClick: () => vo
  * Modal over the settings window. Escape cancels; the primary action is
  * disabled until the form is answerable, which is what the prototype shows.
  */
-export function Dialog({ title, children, confirmLabel, confirmDisabled, cancelLabel = 'Cancel', danger, destructive, wide, onConfirm, onCancel }: {
+export function Dialog({ title, children, confirmLabel, confirmDisabled = false, pending = false, error = null, cancelLabel = 'Cancel', danger, destructive, wide, onConfirm, onCancel }: {
   title: string;
   children: ReactNode;
   confirmLabel: string;
   confirmDisabled?: boolean;
+  /** What was confirmed is under way. The dialog stays until it is closed, so a failure is told where it was asked. */
+  pending?: boolean;
+  /** Why it didn't work. */
+  error?: string | null;
   /** The second button's words; null leaves only the confirm button, as when a step is done. */
   cancelLabel?: string | null;
   /** The confirm button removes something, as Remove server does. */
@@ -222,21 +227,24 @@ export function Dialog({ title, children, confirmLabel, confirmDisabled, cancelL
 
   const cancel = useRef<HTMLButtonElement>(null);
   const dialog = useModalDialog(cancel);
+  const confirm = useConfirm({ pending, disabled: confirmDisabled, error, onConfirm });
 
   return (
-    <dialog ref={dialog} data-soft="dialog" className={`setw-dialog${wide === true ? ' is-wide' : ''}`} onCancel={event => { event.preventDefault(); onCancel(); }} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+    <dialog ref={dialog} data-soft="dialog" className={`setw-dialog${wide === true ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-busy={pending} aria-labelledby={titleId}
+      onCancel={event => { event.preventDefault(); if (!pending) onCancel(); }} onKeyDown={confirm.onKeyDown}>
         <div className="setw-dialog-head">
           <span id={titleId}>{title}</span>
-          <button type="button" className="setw-dialog-close" aria-label="Close" onClick={onCancel}>
+          <button type="button" className="setw-dialog-close" aria-label="Close" disabled={pending} onClick={onCancel}>
             <X size={16} color="var(--muted-foreground)" />
           </button>
         </div>
         <div className="setw-dialog-body">{children}</div>
+        {error !== null && <p className="dialog-error" role="alert">{error}</p>}
         <div className="setw-dialog-foot">
           {destructive !== undefined && <div className="setw-dialog-foot-start">{destructive}</div>}
-          {cancelLabel !== null && <Button variant="outline" ref={cancel} type="button" className="setw-btn" onClick={onCancel}>{cancelLabel}</Button>}
-          <Button variant={danger === true ? 'destructive' : 'default'} type="button" className={danger === true ? 'setw-btn is-danger' : 'setw-btn-primary'}
-            disabled={confirmDisabled} onClick={onConfirm}>
+          {cancelLabel !== null && <Button variant="outline" ref={cancel} type="button" className="setw-btn" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>}
+          <Button variant={danger === true ? 'destructive' : 'default'} ref={confirm.button} type="button" className={danger === true ? 'setw-btn is-danger' : 'setw-btn-primary'}
+            pending={pending} disabled={confirmDisabled && !pending} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </div>

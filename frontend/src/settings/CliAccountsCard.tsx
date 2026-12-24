@@ -42,8 +42,6 @@ export default function CliAccountsCard({ providerName = 'Claude', providers, ch
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<ModelProviderDto | null>(null);
   const [restricting, setRestricting] = useState<ModelProviderDto | null>(null);
-  const [restrictBusy, setRestrictBusy] = useState(false);
-  const [restrictError, setRestrictError] = useState<string | null>(null);
   const isAccount = providerName === 'Claude' ? isClaudeAccount : providerName === 'Codex' ? isCodexAccount : isAntigravityAccount;
   const accounts = providers.filter(provider => providerName === 'Claude' ? isClaudeLane(provider.id) : isAccount(provider.id));
   const canAdd = (providerName === 'Antigravity' ? onAddProfile : onAdd) !== undefined;
@@ -55,7 +53,7 @@ export default function CliAccountsCard({ providerName = 'Claude', providers, ch
         <ProviderRow key={provider.id} provider={provider} checking={checking} account onSignIn={onSignIn} onCheck={onCheck}>
           <Badge>{provider.workspaceId == null ? 'global' : 'this repository'}</Badge>
           {repository && onRestrict !== undefined && isAccount(provider.id) && provider.workspaceId == null && (
-            <Button variant="outline" type="button" className="setw-btn" disabled={checking} onClick={() => { setRestrictError(null); setRestricting(provider); }}>Use only here</Button>
+            <Button variant="outline" type="button" className="setw-btn" disabled={checking} onClick={() => setRestricting(provider)}>Use only here</Button>
           )}
           {onRemove !== undefined && isAccount(provider.id) && <Button variant="ghost" type="button" className="setw-btn is-quiet" aria-label={'Remove ' + provider.label}
             disabled={checking} onClick={() => setRemoving(provider)}>Remove</Button>}
@@ -68,18 +66,7 @@ export default function CliAccountsCard({ providerName = 'Claude', providers, ch
     {adding && providerName === 'Antigravity' && onAddProfile !== undefined && <AddProfileDialog onAdd={onAddProfile} onCancel={() => setAdding(false)} />}
     {adding && providerName !== 'Antigravity' && onAdd !== undefined && <AddCliAccountDialog providerName={providerName} onAdd={onAdd} onCancel={() => setAdding(false)} />}
     {removing !== null && onRemove !== undefined && <RemoveCliAccountDialog providerName={providerName} provider={removing} onRemove={onRemove} onCancel={() => setRemoving(null)} />}
-    {restricting !== null && onRestrict !== undefined && <Dialog title={`Use ${restricting.label} only here?`}
-      confirmLabel={restrictBusy ? 'Saving…' : 'Use only here'} confirmDisabled={restrictBusy}
-      onCancel={() => { if (!restrictBusy) setRestricting(null); }} onConfirm={() => {
-        setRestrictBusy(true);
-        void onRestrict(restricting.id).then(() => setRestricting(null))
-          .catch(failure => setRestrictError(failure instanceof Error ? failure.message : 'Could not restrict this account'))
-          .finally(() => setRestrictBusy(false));
-      }}>
-      <p>This selects the account for Development and Review here and hides it from other repositories. Existing tasks elsewhere cannot start another turn with it.</p>
-      <p>Your saved credentials are preserved.</p>
-      {restrictError !== null && <div className="setw-error" role="alert">{restrictError}</div>}
-    </Dialog>}
+    {restricting !== null && onRestrict !== undefined && <RestrictCliAccountDialog provider={restricting} onRestrict={onRestrict} onCancel={() => setRestricting(null)} />}
   </>;
 }
 
@@ -95,14 +82,14 @@ function AddCliAccountDialog({ providerName, onAdd, onCancel }: { providerName: 
   const gateway = kind === 'gateway';
   const ready = label.trim() !== '' && (gateway ? gatewayUrl.trim() !== '' && token.trim() !== '' : email.trim() !== '');
   const add = async () => {
-    if (busy || !ready || !(gateway ? gatewayInput : emailInput).current?.reportValidity()) return;
+    if (!(gateway ? gatewayInput : emailInput).current?.reportValidity()) return;
     return run(async () => {
       await onAdd(label.trim(), gateway ? { gatewayUrl: gatewayUrl.trim(), token: token.trim() } : { email: email.trim() });
       onCancel();
     });
   };
-  return <Dialog title={`Add ${providerName} account`} confirmLabel={busy ? 'Adding…' : gateway ? 'Add account' : 'Add and sign in'}
-    confirmDisabled={busy || !ready} onConfirm={() => void add()} onCancel={onCancel}>
+  return <Dialog title={`Add ${providerName} account`} confirmLabel={gateway ? 'Add account' : 'Add and sign in'} pending={busy} error={error}
+    confirmDisabled={!ready} onConfirm={() => void add()} onCancel={onCancel}>
     <label className="setw-field-label" htmlFor={`${providerName}-account-name`}>Name</label>
     <input id={`${providerName}-account-name`} aria-label={`${providerName} account name`} placeholder="Work or Personal" maxLength={80} value={label}
       disabled={busy} onChange={event => setLabel(event.target.value)} />
@@ -125,27 +112,22 @@ function AddCliAccountDialog({ providerName, onAdd, onCancel }: { providerName: 
         disabled={busy} onChange={event => setEmail(event.target.value)} />
       {providerName === 'Codex' && <div className="setw-dialog-hint">Choose this email in the browser. Shifting checks it after sign-in. Then select this account for Development and Review.</div>}
     </>}
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
   </Dialog>;
 }
 
 function AddProfileDialog({ onAdd, onCancel }: { onAdd: (label: string) => Promise<void>; onCancel: () => void }) {
   const [label, setLabel] = useState('');
   const { busy, error, run } = useAsyncAction(failure => failure instanceof Error ? failure.message : 'Could not add the Antigravity account');
-  const add = async () => {
-    if (busy || label.trim() === '') return;
-    return run(async () => {
-      await onAdd(label.trim());
-      onCancel();
-    });
-  };
-  return <Dialog title="Add Antigravity account" confirmLabel={busy ? 'Adding…' : 'Add and sign in'}
-    confirmDisabled={busy || label.trim() === ''} onConfirm={() => void add()} onCancel={onCancel}>
+  const add = () => run(async () => {
+    await onAdd(label.trim());
+    onCancel();
+  });
+  return <Dialog title="Add Antigravity account" confirmLabel="Add and sign in" pending={busy} error={error}
+    confirmDisabled={label.trim() === ''} onConfirm={() => void add()} onCancel={onCancel}>
     <label className="setw-field-label" htmlFor="Antigravity-account-name">Name</label>
     <input id="Antigravity-account-name" aria-label="Antigravity account name" placeholder="Work or Personal" maxLength={80} value={label}
       disabled={busy} onChange={event => setLabel(event.target.value)} />
     <div className="setw-dialog-hint">Each account has its own Antigravity profile. Choose the Google account in the browser; Antigravity doesn’t report which one signed in, so name it after that account. Then select it for Development and Review.</div>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
   </Dialog>;
 }
 
@@ -156,21 +138,28 @@ function RemoveCliAccountDialog({ providerName, provider, onRemove, onCancel }: 
   onCancel: () => void;
 }) {
   const { busy, error, run } = useAsyncAction(failure => failure instanceof Error ? failure.message : `Could not remove the ${providerName} account`);
-  const remove = async () => {
-    if (busy) return;
-    return run(async () => {
-      await onRemove(provider.id);
-      onCancel();
-    });
-  };
-  return <Dialog title={`Remove ${provider.label}?`} confirmLabel={busy ? 'Removing…' : 'Remove account'}
-    confirmDisabled={busy} onConfirm={() => void remove()} onCancel={() => { if (!busy) onCancel(); }}>
+  const remove = () => run(async () => {
+    await onRemove(provider.id);
+    onCancel();
+  });
+  return <Dialog title={`Remove ${provider.label}?`} confirmLabel="Remove account" pending={busy} error={error} onConfirm={() => void remove()} onCancel={onCancel}>
     <p>This removes the account from {provider.workspaceId == null ? 'Shifting for every repository' : 'this repository'}. Running turns can finish, but existing tasks cannot start another turn with it. Choose another account for new work.</p>
     <p>{providerName === 'Claude'
       ? 'Saved Claude login and session files remain on this Mac. This does not sign out of Claude or delete its credentials; a gateway account’s saved token is deleted.'
       : providerName === 'Codex'
         ? 'Saved Codex login and session files remain on this Mac. This does not sign out of Codex; a gateway account’s saved token is deleted.'
         : 'The account’s Antigravity profile, with its sign-in and conversations, remains on this Mac. This does not sign out of Google.'}</p>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
+  </Dialog>;
+}
+
+function RestrictCliAccountDialog({ provider, onRestrict, onCancel }: { provider: ModelProviderDto; onRestrict: (laneId: string) => Promise<void>; onCancel: () => void }) {
+  const { busy, error, run } = useAsyncAction(failure => failure instanceof Error ? failure.message : 'Could not restrict this account');
+  const restrict = () => run(async () => {
+    await onRestrict(provider.id);
+    onCancel();
+  });
+  return <Dialog title={`Use ${provider.label} only here?`} confirmLabel="Use only here" pending={busy} error={error} onConfirm={() => void restrict()} onCancel={onCancel}>
+    <p>This selects the account for Development and Review here and hides it from other repositories. Existing tasks elsewhere cannot start another turn with it.</p>
+    <p>Your saved credentials are preserved.</p>
   </Dialog>;
 }

@@ -16,9 +16,10 @@ import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { Dialog, Segmented } from '../settings/primitives';
+import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import type { ScenarioResult } from './browserFixture';
-import { assert, button, element, runScenarios, settle, until } from './harness';
+import { assert, button, changeInput, element, runScenarios, settle, until } from './harness';
 import '../index.css';
 import '../css/settings-window.css';
 
@@ -37,6 +38,9 @@ const animation = (node: Element, pseudo?: string) => getComputedStyle(node, pse
 const arrived = (node: Element) => Promise.all(node.getAnimations({ subtree: true }).map(each => each.finished));
 
 let show: (dialog: ReactNode) => void;
+let presses = 0;
+let answer: { resolve: () => void; reject: (cause: Error) => void };
+const work = () => new Promise<void>((resolve, reject) => { answer = { resolve, reject }; });
 const close = () => show(null);
 const shown = () => document.querySelector<HTMLDialogElement>('dialog:modal');
 const open = async (dialog: ReactNode) => { button('Open').focus(); show(dialog); await until(() => shown() !== null, 'The dialog opens'); return element<HTMLDialogElement>('dialog:modal'); };
@@ -50,10 +54,11 @@ function Page() {
 
 function Rename({ label = 'Rename', shared = ConfirmDialog as typeof Dialog }: { label?: string; shared?: typeof Dialog }) {
   const [name, setName] = useState('Team chat');
+  const { busy, error, run } = useAsyncAction();
   const Shared = shared;
-  return <Shared title="Rename the group" confirmLabel={label} confirmDisabled={name === ''} onCancel={close}
-    onConfirm={close}>
-    <label>Name <input aria-label="Name" value={name} onChange={event => setName(event.target.value)} /></label>
+  return <Shared title="Rename the group" confirmLabel={label} pending={busy} error={error} confirmDisabled={name === ''} onCancel={close}
+    onConfirm={() => { presses += 1; void run(async () => { await work(); close(); }); }}>
+    <label>Name <input aria-label="Name" value={name} disabled={busy} onChange={event => setName(event.target.value)} /></label>
     <label>Address <input aria-label="Address" onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} /></label>
     <label>Note <textarea aria-label="Note" /></label>
   </Shared>;
@@ -101,6 +106,87 @@ const scenarios: Record<string, () => Promise<void>> = {
     await open(<Dialog title="Add API key" confirmLabel="Add key" onConfirm={close} onCancel={close}>
       <Segmented label="Provider" value="one" options={[{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }]} onChange={() => {}} /><input aria-label="Label" /></Dialog>);
     assert(document.activeElement === element('[aria-label="Label"]'), 'unless that one is made already');
+    await gone();
+  },
+  async 'confirms with Return'() {
+    const before = presses, confirmed = () => presses - before;
+    await open(<Rename />);
+    await window.pressKey('Enter', ['isAutoRepeat']);
+    assert(confirmed() === 0, 'The Return that opened it confirms nothing while it stays down');
+    await window.pressKey('Enter');
+    assert(confirmed() === 1 && button('Rename').ariaBusy === 'true', 'Return in a field confirms');
+    await window.pressKey('Enter');
+    assert(confirmed() === 1, 'and not twice');
+    answer.resolve();
+    await until(() => shown() === null, 'Then it closes');
+    await open(<Rename />);
+    element('[aria-label="Address"]').focus();
+    await window.pressKey('Enter');
+    element('[aria-label="Note"]').focus();
+    await window.pressKey('Enter');
+    assert(confirmed() === 1 && element<HTMLTextAreaElement>('[aria-label="Note"]').value === '\n', 'A field with a Return of its own keeps it, and a note gets a new line');
+    changeInput(element<HTMLInputElement>('[aria-label="Name"]'), '');
+    await settle();
+    await window.pressKey('Enter', ['meta']);
+    assert(confirmed() === 1, 'Nothing is confirmed before it can be');
+    changeInput(element<HTMLInputElement>('[aria-label="Name"]'), 'Core');
+    await settle();
+    await window.pressKey('Enter', ['meta']);
+    assert(confirmed() === 2, 'In a note it takes ⌘Return');
+    answer.resolve();
+    await until(() => all('[data-soft]').length === 0, 'It closes');
+  },
+  async 'keeps a name without a place to break inside'() {
+    const name = 'a_repository_whose_name_goes_on_'.repeat(4);
+    for (const Shared of [ConfirmDialog as typeof Dialog, Dialog]) {
+      const dialog = await open(<Shared title={`Unwatch ${name}?`} confirmLabel="Unwatch" error={`${name} did not answer`} onConfirm={close} onCancel={close}><p>{name} stays on this Mac.</p></Shared>);
+      const wide = [dialog, ...dialog.querySelectorAll('*')].filter(each => each.clientWidth > 0 && each.scrollWidth > each.clientWidth);
+      assert(wide.length === 0, `Nothing runs out of it: ${wide.map(each => `${each.className} ${each.scrollWidth}/${each.clientWidth}`).join()}`);
+      await gone();
+    }
+  },
+  async 'waits, then says why it failed'() {
+    for (const shared of [ConfirmDialog as typeof Dialog, Dialog]) {
+      const before = presses, confirmed = () => presses - before;
+      const dialog = await open(<Rename shared={shared} />);
+      await arrived(dialog);
+      const confirm = button('Rename'), { width } = confirm.getBoundingClientRect();
+      confirm.focus();
+      confirm.click(); await settle();
+      confirm.click(); await settle();
+      assert(confirmed() === 1 && button('Cancel').disabled && dialog.ariaBusy === 'true', 'While it runs there is nothing more to press');
+      for (let times = 0; times < 3; times++) await window.pressKey('Escape');
+      assert(shown() === dialog && document.activeElement === confirm, 'and Escape leaves it open, however often');
+      await until(() => confirm.dataset.shows === 'spinner', 'A spinner stands in for the words');
+      assert(confirm.getBoundingClientRect().width === width && document.activeElement === confirm, 'in the same button, which keeps the keyboard');
+      answer.reject(new Error('The group is full'));
+      await until(() => dialog.querySelector('[role="alert"]') !== null, 'It says why');
+      const reason = element('[role="alert"]', dialog);
+      assert(reason.textContent === 'The group is full' && reason.nextElementSibling === confirm.parentElement, 'right above the buttons');
+      assert(document.activeElement === confirm && !button('Cancel').disabled, 'with the keyboard on the button that can try again');
+      element('[aria-label="Name"]').focus();
+      await window.pressKey('Enter');
+      assert(confirmed() === 2 && dialog.querySelector('[role="alert"]') === null, 'Another try starts clean');
+      answer.reject(new Error('The group is still full'));
+      await until(() => dialog.querySelector('[role="alert"]') !== null, 'It says why again');
+      assert(document.activeElement === confirm, 'The field was off meanwhile, so the keyboard is on the button');
+      confirm.click(); await settle();
+      // As a press on its words or beside them does.
+      dialog.focus();
+      answer.reject(new Error('The group is full again'));
+      await until(() => dialog.querySelector('[role="alert"]') !== null, 'It says why once more');
+      assert(document.activeElement === confirm, 'A press on its words meanwhile does not leave the keyboard nowhere');
+      confirm.click(); await settle();
+      answer.resolve();
+      await until(() => all('[data-soft]').length === 0, 'It closes once it worked');
+    }
+  },
+  async 'goes only when its owner takes it away'() {
+    const dialog = await open(<Sheet />);
+    for (let times = 0; times < 2; times++) await window.pressKey('Escape');
+    await settle();
+    assert(shown() === dialog, 'Escape asks the owner, who leaves this one open');
+    assert(dialog.getAttribute('closedby') === 'any', 'and a press beside it still asks too');
     await gone();
   },
   async 'leaves a picture of itself, in its own shape'() {

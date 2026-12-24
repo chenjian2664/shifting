@@ -249,7 +249,7 @@ export default function TeamsPage() {
   }
 
   function deleteCircle(target: TeamCircle) {
-    void mutate(id => window.bridge.removeTeam(id, target.id), text => notify(`Couldn’t delete “${target.name}”: ${text}`)).then(result => {
+    void mutate(id => window.bridge.removeTeam(id, target.id), setError).then(result => {
       if (result === null) return;
       setDeleting(null);
       selectCircle(null);
@@ -287,9 +287,9 @@ export default function TeamsPage() {
   const dialogs = directory && <>
     {editing && <CircleDialog key={editing.circle?.id ?? 'new'} circle={editing.circle} initialName={editing.name} directory={directory} busy={busy} error={error}
       onSave={saveCircle} onCancel={() => { setEditing(null); setError(null); }} onClearError={() => setError(null)}
-      onDelete={editing.circle ? () => { setDeleting(editing.circle); setEditing(null); } : undefined}
+      onDelete={editing.circle ? () => { setError(null); setDeleting(editing.circle); setEditing(null); } : undefined}
       onManagePeople={() => { setEditing(null); setTab('members'); setPopover('add'); }} />}
-    {deleting && <ConfirmDialog title={`Delete “${deleting.name}”?`} confirmLabel="Delete circle" destructive busy={busy}
+    {deleting && <ConfirmDialog title={`Delete “${deleting.name}”?`} confirmLabel="Delete circle" destructive pending={busy} error={error}
       onCancel={() => setDeleting(null)} onConfirm={() => deleteCircle(deleting)}>
       <p>This removes the private circle and its Home priority preference. {deleting.members.length === 0 ? `Nothing changes on ${provider}.`
         : `Its ${people(deleting.members.length).toLowerCase()} ${deleting.members.length === 1 ? 'stays' : 'stay'} in any other circles, and nothing changes on ${provider}.`}</p>

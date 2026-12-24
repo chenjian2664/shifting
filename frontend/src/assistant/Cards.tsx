@@ -808,22 +808,18 @@ export function StopButton({ turnId, stop: plain = false }: {
   // On Home it is a stuck card's main button, yet ⌘↵ never presses it: it only opens the question below.
   const main = useHoldScope() !== null;
   const [asking, setAsking] = useState(false);
-  const [state, setState] = useState<'idle' | 'stopping' | 'stopped'>('idle');
-  const [error, setError] = useState<string | null>(null);
-  if (state === 'stopped') return <span className="assistant-dim">Stopped</span>;
-  const stop = () => {
-    setState('stopping');
-    setError(null);
-    window.bridge.cancelAgentTurn(turnId).then(() => setState('stopped'))
-      .catch((cause: unknown) => { setState('idle'); setError(errorMessage(cause)); }).finally(() => setAsking(false));
-  };
+  const [stopped, setStopped] = useState(false);
+  const { busy, error, setError, run } = useAsyncAction();
+  if (stopped) return <span className="assistant-dim">Stopped</span>;
+  const ask = () => { setError(null); setAsking(true); };
   return <>
     {plain
-      ? <Button variant="outline" size="sm" type="button" className="assistant-button is-stop text-destructive" disabled={state === 'stopping'} title={error ?? 'Stop this task; nothing it changed is merged'}
-        onClick={() => setAsking(true)}><Square size={12} aria-hidden="true" />Stop</Button>
-      : <Button variant={main ? 'default' : 'outline'} size="sm" type="button" className="assistant-button" disabled={state === 'stopping'} title={error ?? undefined} onClick={() => setAsking(true)}>Stop work…</Button>}
+      ? <Button variant="outline" size="sm" type="button" className="assistant-button is-stop text-destructive" title="Stop this task; nothing it changed is merged"
+        onClick={ask}><Square size={12} aria-hidden="true" />Stop</Button>
+      : <Button variant={main ? 'default' : 'outline'} size="sm" type="button" className="assistant-button" onClick={ask}>Stop work…</Button>}
     {asking && (
-      <ConfirmDialog title="Stop this work?" confirmLabel="Stop work" destructive busy={state === 'stopping'} onConfirm={stop} onCancel={() => setAsking(false)}>
+      <ConfirmDialog title="Stop this work?" confirmLabel="Stop work" destructive pending={busy} error={error}
+        onConfirm={() => void run(async () => { await window.bridge.cancelAgentTurn(turnId); setStopped(true); })} onCancel={() => setAsking(false)}>
         The current turn in this task stops. Its saved changes stay, and other work continues.
       </ConfirmDialog>
     )}

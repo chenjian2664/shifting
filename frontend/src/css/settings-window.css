@@ -628,7 +628,7 @@
 .setw-dialog-close:hover { background: var(--fill); }
 
 /* Each side of the scroll boundary contributes half the space before the actions. */
-.setw-dialog-body { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-5) var(--space-2); }
+.setw-dialog-body { min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-5) var(--space-2); overflow-wrap: break-word; }
 .setw-field-label { display: block; }
 
 /* A tick box keeps its own size and corners; :where leaves the rule as weak as it was. */
@@ -783,6 +783,7 @@
   padding: var(--space-2) var(--space-5) var(--space-5);
 }
 
+.setw-dialog > .dialog-error { flex: none; margin: var(--space-2) var(--space-5) 0; }
 .setw-dialog-foot-start { margin-right: auto; }
 
 .setw-dialog-foot .setw-btn,

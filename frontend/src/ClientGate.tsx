@@ -63,7 +63,7 @@ function Gate({ children }: { children: ReactNode }) {
     {error !== null && <div className="setup-error" role="alert">{error}</div>}
     <div className="setup-body">
       {status === undefined ? error === null && <p role="status">Loading…</p>
-        : <RemoteServerContents status={status} now={now} macName={name} busy={busy} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} />}
+        : <RemoteServerContents status={status} now={now} macName={name} busy={busy} error={error} retrying={retrying} act={act} invite={invite} usedInvite={usedInvite} />}
     </div>
   </SetupShell>;
 }

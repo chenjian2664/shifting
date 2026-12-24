@@ -329,6 +329,37 @@ async function localTaskChanges() {
   finally { releaseRead(); dispose(); }
 }
 
+async function deletesWhatIsLeft() {
+  const workspaceId = 'delete-what-is-left';
+  let tasks: AgentTaskDto[] = ['Fix the parser', 'Drop the old cache'].map((title, index) => ({ ...previewTask(workspaceId, `task-${index}`), title, mutationClaim: null }));
+  const asked: string[] = [];
+  const bridge = makeBridge(workspaceId);
+  bridge.listAgentTasks = async () => tasks;
+  bridge.deleteAgentTask = async id => {
+    asked.push(id);
+    if (asked.length === 2) throw new Error('Its worktree is in use');
+    tasks = tasks.filter(task => task.id !== id);
+  };
+  window.bridge = bridge as unknown as Bridge;
+  const { host, root, dispose } = createFixtureRoot();
+  const dialog = () => host.querySelector<HTMLDialogElement>('dialog[open]');
+  const title = () => dialog()?.querySelector('h2')?.textContent;
+  try {
+    flushSync(() => root.render(<AgentTasksView workspaceId={workspaceId} bridge={bridge} onOpenTask={noop} onOpenReview={noop} />));
+    await until(() => host.querySelector('[aria-label="Select Drop the old cache"]') !== null, 'The tasks load');
+    for (const each of ['Fix the parser', 'Drop the old cache']) { button(`Select ${each}`, host).click(); await settle(); }
+    button('Delete', host).click();
+    await until(() => title() === 'Delete 2 tasks?', 'Deleting asks about both');
+    button('Delete 2 tasks', host).click();
+    await until(() => dialog()?.querySelector('[role="alert"]')?.textContent === 'Its worktree is in use', 'It says why one could not go');
+    assert(title() === 'Delete this task?' && dialog()?.textContent?.includes('Fix the parser') === false, `and asks no more about the one that went: ${dialog()?.textContent}`);
+    button('Delete task', host).click();
+    await until(() => dialog() === null, 'It closes when the rest went too');
+    assert(asked.join() === 'task-0,task-1,task-1' && tasks.length === 0, `Each went once: ${asked.join()}`);
+  }
+  finally { dispose(); }
+}
+
 export async function run() {
   window.localStorage.clear();
   return runScenarios([
@@ -341,5 +372,6 @@ export async function run() {
     ['Home adopts additions, deletions and empty polls', () => taskMembership('home')],
     ['task sources open independently from the list', taskSources],
     ['local create, archive and delete survive older polls', localTaskChanges],
+    ['deleting several asks again only about those that are left', deletesWhatIsLeft],
   ]);
 }

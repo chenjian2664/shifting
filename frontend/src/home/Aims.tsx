@@ -115,7 +115,7 @@ export function AimDialog({ area: start, onClose, onSaved }: {
 
   const saved = picks?.aims.find(aim => aim.area === area);
   const save = async (aims: PicksDto['aims']) => {
-    if (picks === null || saving) return;
+    if (picks === null) return;
     setSaving(true);
     setError(null);
     try {
@@ -135,7 +135,7 @@ export function AimDialog({ area: start, onClose, onSaved }: {
   };
   const names = areaNames(picks?.areas.map(each => each.key) ?? []);
   return (
-    <Dialog title="Your aim" confirmLabel={saving ? 'Saving…' : 'Save'} confirmDisabled={saving || area === '' || sentence.trim() === ''} onCancel={onClose}
+    <Dialog title="Your aim" confirmLabel="Save" pending={saving} error={error} confirmDisabled={area === '' || sentence.trim() === ''} onCancel={onClose}
       onConfirm={() => void save([...others, { area, sentence: sentence.trim(), parts }])}
       destructive={saved === undefined ? undefined : <Button variant="ghost" type="button" disabled={saving} onClick={() => void save(others)}>Remove aim</Button>}>
       <label className="setw-field-label" htmlFor={`${id}-words`}>What do you want to be able to do?</label>
@@ -170,7 +170,6 @@ export function AimDialog({ area: start, onClose, onSaved }: {
               }} /></form>}</li>}
         </ul>
       )}
-      {error !== null && <div className="setw-error" role="alert">{error}</div>}
       <p className="aim-parts__note">Today favors changes here. Your own work still comes first.</p>
     </Dialog>
   );

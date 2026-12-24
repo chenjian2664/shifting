@@ -31,7 +31,7 @@ const SETUP = `
 
 testBrowserScenarios([{
   name: 'opens, waits and leaves the same way in every dialog',
-  expected: 8,
+  expected: 12,
   timeout: 90_000,
   fixture: { prefix: 'shifting-dialogs-', entry: 'src/fixtures/dialogsBrowser.tsx', global: 'Dialogs', styles: true, width: 900, height: 700, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
 }]);

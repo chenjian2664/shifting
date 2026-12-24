@@ -25,7 +25,7 @@ const ADMIN = /admin_policy|administrator/i;
 /** Settings → Integrations → Google Workspace: the connector and the accounts signed in through it. */
 export default function GoogleSettings() {
   const { bridge, ConfirmDialog, mcpSettingsUrl } = useGoogleHost();
-  const { status, error, loadError, busy, act, reload } = useGoogle(bridge);
+  const { status, error, setError, loadError, busy, act, reload } = useGoogle(bridge);
   const [removing, setRemoving] = useState<GoogleAccount | null>(null);
   const [allLines, setAllLines] = useState(false);
   if (status === null) {
@@ -106,7 +106,7 @@ export default function GoogleSettings() {
             {account.state === 'BLOCKED' && <span className="gw-tag is-warn" title="Google refused this account's data by policy."><Ban aria-hidden="true" />Blocked</span>}
             <Button variant={account.state === 'EXPIRED' ? 'outline' : 'ghost'} size="sm" type="button" className={account.state === 'EXPIRED' ? '' : 'gw-quiet'}
               disabled={busy || !ready} onClick={() => { void act(() => bridge.reconnectGoogleAccount(account.profile)); }}>Reconnect</Button>
-            <Button variant="ghost" size="sm" type="button" className="gw-quiet" disabled={busy} onClick={() => setRemoving(account)}>Remove</Button>
+            <Button variant="ghost" size="sm" type="button" className="gw-quiet" disabled={busy} onClick={() => { setError(null); setRemoving(account); }}>Remove</Button>
           </>}
         </div>;
       })}
@@ -129,8 +129,8 @@ export default function GoogleSettings() {
       <a className="gw-link" href={mcpSettingsUrl}>MCP servers</a>
     </p>}
 
-    {removing && <ConfirmDialog title={`Remove ${removing.email}?`} confirmLabel="Yes, remove account" destructive busy={busy}
-      onCancel={() => setRemoving(null)} onConfirm={() => { const profile = removing.profile; setRemoving(null); void act(() => bridge.removeGoogleAccount(profile)); }}>
+    {removing && <ConfirmDialog title={`Remove ${removing.email}?`} confirmLabel="Yes, remove account" destructive pending={busy} error={error}
+      onCancel={() => setRemoving(null)} onConfirm={() => { void act(() => bridge.removeGoogleAccount(removing.profile)).then(removed => { if (removed) setRemoving(null); }); }}>
       This clears its sign-in on this Mac. Its mail and calendars stay in Google.
     </ConfirmDialog>}
   </div>;

@@ -362,12 +362,10 @@ export default function AgentReviewTab({
     const request = recoveryRequest.current;
     void run_(async () => {
       const updated = await window.bridge.stopAgentReviewRuntime(confirmed.reviewId, confirmed.impact.generation);
+      setRecoveryConfirmation(null);
       recordReviewAttentionAction(updated, 'update');
       if (recoveryRequest.current === request && currentReviewId.current === confirmed.reviewId) onReviewChange(updated);
-    }).finally(() => {
-      recoveryPending.current = false;
-      setRecoveryConfirmation(null);
-    });
+    }).finally(() => { recoveryPending.current = false; });
   };
 
   const conversationBridge = useMemo<Pick<Bridge, 'readAgentHistory' | 'subscribeAgentTask'> | null>(() => reviewId === null ? null : ({
@@ -855,6 +853,16 @@ export default function AgentReviewTab({
     const link = event.target instanceof Element ? event.target.closest('a.agr-context__link') : null;
     if (link !== null && document.getElementById(decodeURIComponent(link.getAttribute('href')?.slice(1) ?? '')) === null) flushSync(() => setPanel('evidence'));
   };
+  const recoveryDialog = recovery && recoveryConfirmation?.reviewId === review.id && (
+    <ConfirmDialog title="Recover this review’s runtime?" confirmLabel="Recover runtime" pending={busy} error={error}
+      onConfirm={confirmRuntimeRecovery} onCancel={() => setRecoveryConfirmation(null)}>
+      <p>Only this review’s agent runtime is affected. Its conversation, findings and worktree are kept.</p>
+      <p>{recoveryConfirmation.impact.activeTurnId === null
+        ? 'This checks and stops any remaining agent activity from the interrupted turn.'
+        : 'The current response will be interrupted and pending approvals declined.'}</p>
+      <p>Once cleanup is verified, use Resume to continue the same review. Nothing is resent automatically.</p>
+    </ConfirmDialog>
+  );
   const notice = (tone: TileTone, Icon: LucideIcon, text: ReactNode, action?: ReactNode, role?: 'alert' | 'status') => <div className="sm-rows">
     <div className="sm-row is-top" role={role}>
       <Tile tone={tone}><Icon size={12} aria-hidden="true" /></Tile>
@@ -933,20 +941,7 @@ export default function AgentReviewTab({
             if (turnId === undefined) return;
             void applyReview(() => window.bridge.steerAgentReviewQueued(review.id, queuedInputId, turnId), 'prompt');
           }} />
-      {recovery && recoveryConfirmation?.reviewId === review.id && (
-        <ConfirmDialog
-          title="Recover this review’s runtime?"
-          confirmLabel={busy ? 'Recovering…' : 'Recover runtime'}
-          busy={busy}
-          onConfirm={confirmRuntimeRecovery}
-          onCancel={() => setRecoveryConfirmation(null)}>
-          <p>Only this review’s agent runtime is affected. Its conversation, findings and worktree are kept.</p>
-          <p>{recoveryConfirmation.impact.activeTurnId === null
-            ? 'This checks and stops any remaining agent activity from the interrupted turn.'
-            : 'The current response will be interrupted and pending approvals declined.'}</p>
-          <p>Once cleanup is verified, use Resume to continue the same review. Nothing is resent automatically.</p>
-        </ConfirmDialog>
-      )}
+      {recoveryDialog}
       </div>
     );
   }
@@ -1070,20 +1065,7 @@ export default function AgentReviewTab({
         onConfirm={() => { setEnding(false); void applyReview(() => window.bridge.endAgentReview(review.id), 'update'); }} onCancel={() => setEnding(false)}>
         <p>This completes the review task and cleans its worktree. The findings and the discussion stay.</p>
       </ConfirmDialog>}
-      {recovery && recoveryConfirmation?.reviewId === review.id && (
-        <ConfirmDialog
-          title="Recover this review’s runtime?"
-          confirmLabel={busy ? 'Recovering…' : 'Recover runtime'}
-          busy={busy}
-          onConfirm={confirmRuntimeRecovery}
-          onCancel={() => setRecoveryConfirmation(null)}>
-          <p>Only this review’s agent runtime is affected. Its conversation, findings and worktree are kept.</p>
-          <p>{recoveryConfirmation.impact.activeTurnId === null
-            ? 'This checks and stops any remaining agent activity from the interrupted turn.'
-            : 'The current response will be interrupted and pending approvals declined.'}</p>
-          <p>Once cleanup is verified, use Resume to continue the same review. Nothing is resent automatically.</p>
-        </ConfirmDialog>
-      )}
+      {recoveryDialog}
     </>
   );
 }

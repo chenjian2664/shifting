@@ -38,21 +38,20 @@ export function WorkPlaceCard() {
   const switchTo = (where: Place) => {
     setBusy(true);
     setError(null);
-    window.bridge.chooseWork(where).catch(failure => { setBusy(false); setAsking(null); setError(errorMessage(failure)); });
+    window.bridge.chooseWork(where).catch(failure => { setBusy(false); setError(errorMessage(failure)); });
   };
   return <>
     <div className="setw-section"><span className="setw-section-title">Where work runs</span></div>
-    {error !== null && <div className="setw-error" role="alert">{error}</div>}
     <SettingsCard footer={<div className="setw-foot-row"><span>Switching starts Shifting again the other way. What each keeps stays where it is.</span></div>}>
       {PLACES.map(({ place, title, sub }) => <div key={place} className="setw-row">
         {place === 'host' ? <CloudMark size={32} /> : <span className="setw-tile"><Laptop size={16} strokeWidth={1.7} aria-hidden="true" /></span>}
         <div className="setw-row-main"><div className="setw-row-title">{title}</div><div className="setw-row-sub">{sub}</div></div>
         <div className="setw-row-controls">{place === here ? <span className="setw-row-sub">In use</span>
-          : <Button variant="outline" type="button" className="setw-btn" disabled={busy} onClick={() => setAsking(place)}>Switch</Button>}</div>
+          : <Button variant="outline" type="button" className="setw-btn" onClick={() => { setError(null); setAsking(place); }}>Switch</Button>}</div>
       </div>)}
     </SettingsCard>
     {asking !== null && <Dialog title={asking === 'host' ? 'Run your work on your own server?' : 'Run your work on this Mac?'} confirmLabel="Switch"
-      confirmDisabled={busy} onCancel={() => setAsking(null)} onConfirm={() => switchTo(asking)}>
+      pending={busy} error={error} onCancel={() => setAsking(null)} onConfirm={() => switchTo(asking)}>
       <p>{asking === 'host'
         ? 'Shifting starts again as a client of your account. Tasks running on this Mac stop; what they did stays here for when you switch back.'
         : 'Shifting starts again with its own backend on this Mac. Your server keeps running its tasks.'}</p>
