@@ -809,7 +809,8 @@ const OUTCOMES: Record<string, string> = {
 export function ruleRunHistory(run: AgentRuleRunDto, name: string): RuleHistory {
   const level = run.authorization !== null ? 'Act' : run.suggestion ? 'Suggest' : 'Watch';
   // A watched run's reason says why a rule that starts work only watched, so it is the run's why rather than something it did.
-  const did = run.skipped !== null && level !== 'Watch' ? `Skipped: ${run.skipped}` : run.outcome === null ? null : OUTCOMES[run.outcome] ?? run.outcome.toLowerCase();
+  const did = run.skipped !== null && level !== 'Watch' ? run.outcome === 'FAILED' ? run.skipped : `Skipped: ${run.skipped}`
+    : run.outcome === null ? null : OUTCOMES[run.outcome] ?? run.outcome.toLowerCase();
   // An action the user authorized has nothing of theirs to judge; a suggestion and a watched run do.
   const answer = level === 'Act' ? null : run.verdict === 'AGREED' ? 'You agreed' : run.verdict === 'EDITED' ? 'You changed it first'
     : run.verdict === 'DISAGREED' ? run.suggestion ? 'You did not take it' : 'You did not, in time' : 'Waiting for you';
@@ -863,11 +864,11 @@ function RuleActionCard({ notice, lane, host, children }: CardProps) {
     <CardRow strip={failed ? 'failed' : STRIPS[lane]} verdict={sentence(notice.message)}
       request={{ mark: GitPullRequest, kind: 'Pull request', title: heading(notice), facts: <NoticeFacts notice={notice} />,
         ask: { icon: Mark, tone: failed ? 'bad' : run?.outcome === 'QUEUED' ? 'muted' : 'good', text: sentence(notice.message) },
-        event: { icon: Mark, action: `${run?.authorization?.ruleName ?? 'Your rule'} acted on it`, at: notice.occurredAt, body: <RuleReceipt notice={notice} /> } }}
+        event: { icon: Mark, action: `${run?.authorization?.ruleName ?? 'Your rule'} ${failed ? 'could not finish' : 'acted on it'}`, at: notice.occurredAt, body: <RuleReceipt notice={notice} /> } }}
       source={[heading(notice), notice.repository].join(' · ')}
       rule={run == null ? undefined : ruleRunHistory(run, run.authorization?.ruleName ?? 'Rule')}
       subject={<NoticeSubject notice={notice} />} side={<Age at={notice.occurredAt} />}
-      state={failed ? <StatePill text="Failed" tone="danger" /> : run?.outcome === 'QUEUED' ? <StatePill text="Queued" tone="accent" spinning /> : <StatePill text="Result" tone="success" />}
+      state={failed ? <StatePill text={noticeLabel(notice)} tone="danger" /> : run?.outcome === 'QUEUED' ? <StatePill text="Queued" tone="accent" spinning /> : <StatePill text="Result" tone="success" />}
       actions={<ActionBar secondary={[{ id: 'open-pr', label: 'Open PR', run: async () => { if (target !== null) host.show(target); else host.openNotice(notice.id); } }]}
         onClear={() => clearCard(notice)} />}>
       {children}

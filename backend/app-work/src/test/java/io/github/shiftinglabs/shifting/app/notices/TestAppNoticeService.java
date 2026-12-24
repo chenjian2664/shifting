@@ -102,6 +102,7 @@ import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
@@ -118,7 +119,9 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static java.util.Comparator.comparing;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anySet;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.MockMakers.INLINE;
@@ -304,16 +307,49 @@ class TestAppNoticeService
 
         assertThat(service.alerts()).singleElement().satisfies(notice -> {
             assertThat(notice.id()).contains("rule-action:rule-merge:").endsWith(":" + outcome.name());
-            assertThat(notice.taskId()).isEqualTo("rule:rule-merge");
+            assertThat(notice.taskId()).isEqualTo("rule:rule-merge:pr:58");
             assertThat(notice.workspaceId()).isEqualTo("workspace");
             assertThat(notice.pullRequest()).contains("owner/repo#58");
             assertThat(notice.ruleRun()).contains(run);
             assertThat(notice.kind()).isEqualTo(outcome == RuleRun.Outcome.UNKNOWN ? AppNotice.Kind.FAILURE : AppNotice.Kind.TURN_FINISHED);
-            if (outcome == RuleRun.Outcome.QUEUED) {
-                assertThat(notice.message()).isEqualTo("Waiting in the merge queue");
-            }
+            assertThat(notice.message()).isEqualTo(switch (outcome) {
+                case QUEUED -> "Waiting in the merge queue";
+                case MERGED -> "Pull request merged";
+                default -> "It may have merged; check the pull request before you merge it yourself";
+            });
         });
         verify(tasks, never()).find(any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {-60, 60})
+    void aFailedMergeStaysListedBesideAnotherTheSameRuleMerged(long mergedAfter)
+    {
+        PullRequest pr = linked(false, PullRequestDetail.CiStatus.PASSING, "open");
+        when(pullRequests.findById(anyLong())).thenReturn(Optional.of(pr));
+        RuleAuthorization rule = new RuleAuthorization("rule-merge", "Merge approved green PRs", 4);
+        ruleRuns.save(RuleRun.automatic(rule, "pr:58:ready:head", "owner/repo#58", "Fix recovery", NOW)
+                .skip("Could not merge it: GitHub denied access with this account").finished(RuleRun.Outcome.FAILED));
+        ruleRuns.save(RuleRun.automatic(rule, "pr:59:ready:head", "owner/repo#59", "Add retry", NOW.plusSeconds(mergedAfter)).started("pr:59").finished(RuleRun.Outcome.MERGED));
+
+        assertThat(HomeNotices.listed(service.alerts(), ImmutableSet.of(), NOW)).extracting(notice -> notice.pullRequest().orElseThrow(), AppNotice::message)
+                .containsExactlyInAnyOrder(tuple("owner/repo#58", "Could not merge it: GitHub denied access with this account"), tuple("owner/repo#59", "Pull request merged"));
+    }
+
+    @Test
+    void aFailedMergeIsToldWhileItsPullRequestIsOpenAndHasNoNewerResult()
+    {
+        when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "open")));
+        RuleAuthorization rule = new RuleAuthorization("rule-merge", "Merge approved green PRs", 4);
+        ruleRuns.save(RuleRun.automatic(rule, "pr:58:ready:first", "owner/repo#58", "Fix recovery", NOW).skip("Could not merge it: Not allowed").finished(RuleRun.Outcome.FAILED));
+        assertThat(service.alerts()).singleElement().extracting(AppNotice::message).isEqualTo("Could not merge it: Not allowed");
+
+        when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "closed")));
+        assertThat(service.alerts()).isEmpty();
+
+        when(pullRequests.findById(58L)).thenReturn(Optional.of(linked(false, PullRequestDetail.CiStatus.PASSING, "open")));
+        ruleRuns.save(RuleRun.automatic(rule, "pr:58:ready:second", "owner/repo#58", "Fix recovery", NOW.plusSeconds(60)).started("pr:58").finished(RuleRun.Outcome.QUEUED));
+        assertThat(service.alerts()).singleElement().extracting(AppNotice::message).isEqualTo("Waiting in the merge queue");
     }
 
     @Test

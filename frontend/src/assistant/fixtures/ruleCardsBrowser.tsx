@@ -527,6 +527,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       try {
         assert(uncertain.host.querySelector('[data-strip="failed"]') !== null && button('Open PR', uncertain.host) !== null && !uncertain.host.textContent?.includes('Retry'),
           'Unknown remote outcomes need attention, never a retry or completion claim');
+        assert(uncertain.host.textContent?.includes('Check the pull request') && !uncertain.host.textContent.includes('Failed'), 'It may have merged, so the card does not call it failed');
       }
       finally { uncertain.dispose(); }
     }],

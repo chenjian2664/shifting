@@ -574,5 +574,10 @@ describe('The rule behind a card', () => {
       'Merge when ready');
     expect(acted.level).toBe('Act');
     expect(acted.steps.map(step => step.label)).toEqual(['What happened', 'Why', 'What it did']);
+    // One that failed tried, so its reason stands by itself; one that ended before it acted was skipped.
+    const ended = (outcome: string, skipped: string) => ruleRunHistory({ ...run, outcome, skipped, authorization: { ruleId: 'merge', ruleName: 'Merge when ready', ruleVersion: 3 } },
+      'Merge when ready').steps.at(-1)?.text;
+    expect(ended('FAILED', 'Could not merge it: GitHub denied access with this account')).toBe('Could not merge it: GitHub denied access with this account');
+    expect(ended('CANCELLED', 'A new push came before the merge')).toBe('Skipped: A new push came before the merge');
   });
 });

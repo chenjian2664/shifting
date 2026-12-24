@@ -442,9 +442,10 @@ public class AppNoticeService
         return ImmutableList.copyOf(result.values());
     }
 
+    /** What rules did on pull requests by themselves: each one's newest result, and one that failed only while the pull request is open. */
     private List<AppNotice> automaticResults()
     {
-        ImmutableList.Builder<AppNotice> result = ImmutableList.builder();
+        Map<String, AppNotice> result = new LinkedHashMap<>();
         for (RuleRun run : automaticRuns()) {
             if (run.authorization().isEmpty() || run.outcome().isEmpty() || !run.key().startsWith("pr:")) {
                 continue;
@@ -458,17 +459,18 @@ public class AppNoticeService
             // The workspace the queue opens it through, if any: a rule also acts in repositories nobody watches.
             String workspaceId = pullRequests.findHostingIdentity(prId).flatMap(identity -> workspaces.findByHostingRepositoryId(identity.repositoryId()))
                     .map(Workspace::id).orElseGet(() -> AppNotice.outside(prId));
-            pullRequests.findById(prId).ifPresent(pr -> result.add(new AppNotice("rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome,
-                    failed ? AppNotice.Kind.FAILURE : AppNotice.Kind.TURN_FINISHED, "rule:" + run.ruleId(), workspaceId, Optional.empty(), Optional.empty(),
+            pullRequests.findById(prId).filter(pr -> pr.open() || !failed).map(pr -> new AppNotice("rule-action:" + run.ruleId() + ":" + run.key() + ":" + outcome,
+                    failed ? AppNotice.Kind.FAILURE : AppNotice.Kind.TURN_FINISHED, RULE_NOTICE + run.ruleId() + ":pr:" + prId, workspaceId, Optional.empty(), Optional.empty(),
                     pr.title(), Optional.of(run.subject()), Optional.of(pr.title()), Optional.empty(), Optional.empty(),
                     switch (outcome) {
                         case MERGED -> "Pull request merged";
                         case QUEUED -> "Waiting in the merge queue";
-                        case UNKNOWN -> run.skipped().orElse("Action outcome unknown; inspect the pull request before retrying");
+                        case UNKNOWN -> run.skipped().orElse("It may have merged; check the pull request before you merge it yourself");
                         default -> run.skipped().orElse("The automatic action could not finish");
-                    }, pr.repo(), "Rules", Optional.empty(), run.occurredAt(), Optional.empty(), Optional.of(run))));
+                    }, pr.repo(), "Rules", Optional.empty(), run.occurredAt(), Optional.empty(), Optional.of(run)))
+                    .ifPresent(notice -> result.merge(notice.taskId(), notice, (retained, incoming) -> incoming.occurredAt().isAfter(retained.occurredAt()) ? incoming : retained));
         }
-        return result.build();
+        return ImmutableList.copyOf(result.values());
     }
 
     /** A rule's suggestion whose work waits on the user. */

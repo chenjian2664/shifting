@@ -2053,7 +2053,8 @@ opens the pull request with, and only on one its own login opened. A rule
 limited to the user's own lines reads them from the watched repository's clone,
 so elsewhere its run is skipped with that reason. The card about a result in no
 workspace names the scope the queue and its history use for that pull request,
-so the two join.
+so the two join. A failed result is told while its pull request is open and has
+no newer one.
 
 Where the user is growing, a rule that would prepare a review or start a task
 only observes, whatever its level. The event's work is placed in its main area

@@ -15,7 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import type { BrowserWindow } from 'electron';
 import { NoticeHost } from './host';
-import { reminderNotice, type AppNotice, type NoticeSnapshot } from './contracts';
+import { noticeAction, reminderNotice, type AppNotice, type NoticeSnapshot } from './contracts';
 
 const desktop = vi.hoisted(() => ({ handlers: new Map<string, (...args: unknown[]) => unknown>(), views: [] as unknown[], notifications: [] as unknown[],
   badge: vi.fn(), beep: vi.fn(), refuse: false }));
@@ -579,9 +579,35 @@ it('keeps passive results readable without native notifications, overlays or a D
 });
 
 
-it.each(['rule:optional', 'rule-result:optional:run'])('keeps the passive suggestion %s after opening it until it is answered', async id => {
+it.each([
+  { key: 'pr:42:rule:3:ready:head', outcome: 'FAILED', label: 'Merge failed' },
+  { key: 'pr:42:rule:3:ready:head', outcome: 'UNKNOWN', label: 'Check the pull request' },
+  { key: 'pr:42:rule:3:requested:0', outcome: 'FAILED', label: 'Rule failed' },
+])('says “$label” when a rule’s own action ends $outcome, and opens at its card, which stays', async ({ key, outcome, label }) => {
+  const { host, read, open, clear, window } = setup();
+  await host.refresh();
+  vi.spyOn(window, 'isFocused').mockReturnValue(false);
+  const failed: AppNotice = { ...notice, id: `rule-action:merge:${key}:${outcome}`, kind: 'FAILURE', taskId: 'rule:merge:pr:42', ruleRun: { subject: 'owner/repo#42', title: 'Build',
+    occurredAt: notice.occurredAt, verdict: 'PENDING', suggestion: true, skipped: null, outcome, authorization: { ruleId: 'merge', ruleName: 'Merge when ready', ruleVersion: 3 } } };
+  read.mockResolvedValue([failed]); await host.refresh();
+  expect((desktop.notifications[0] as Shown).options).toEqual({ title: `${label} · owner/repo`, body: 'Build' });
+  expect(noticeAction(failed)).toBe('Open');
+  const view = desktop.views[0] as { webContents: { mainFrame: object } };
+  const child = { sender: view.webContents, senderFrame: view.webContents.mainFrame };
+  await desktop.handlers.get('notices:open')?.(child, failed.id);
+  expect(open).not.toHaveBeenCalled();
+  expect(window.webContents.send).toHaveBeenCalledWith('assistant:open-card', failed.id);
+  expect(clear).not.toHaveBeenCalled();
+  expect(desktop.handlers.get('notices:read')?.(child)).toMatchObject({ notices: [failed], popupIds: [], viewedIds: [failed.id] });
+  host.stop();
+});
+
+it.each([
+  { id: 'rule:optional', taskId: 'rule:optional:suggest:REVIEW' },
+  { id: 'rule-result:optional:run', taskId: 'task' },
+])('keeps the passive suggestion $id after opening it until it is answered', async ({ id, taskId }) => {
   const { host, read, window } = setup();
-  const suggestion: AppNotice = { ...notice, id, kind: 'QUESTION', delivery: 'PASSIVE', deliveryReason: 'This suggestion is optional.' };
+  const suggestion: AppNotice = { ...notice, id, taskId, kind: 'QUESTION', delivery: 'PASSIVE', deliveryReason: 'This suggestion is optional.' };
   read.mockResolvedValue([suggestion]); await host.refresh();
   const owner = { sender: window.webContents, senderFrame: window.webContents.mainFrame };
   await desktop.handlers.get('notices:open')?.(owner, id);

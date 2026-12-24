@@ -149,17 +149,17 @@ export class NoticeHost {
     const notice = this.snapshot().notices.find(item => item.id === id);
     if (!notice) return;
     const window = this.window();
-    // An alert's Answer, Reply or Review opens Home's Decide at the card, whose own buttons answer it. A rule's move-up card has no
-    // task to open, so it always opens at its card.
+    // An alert's Answer, Reply or Review opens Home's Decide at the card, whose own buttons answer it. A rule's own card, its move up or
+    // what it did on a pull request, has no task to open, so it always opens at its card.
     const answered = [APPROVAL_NOTICE, REPLIES_NOTICE, QUESTION_NOTICE].some(prefix => notice.id.startsWith(prefix));
-    if ((fromAlert && answered || notice.id.startsWith(RULE_NOTICE) || notice.id.startsWith(DECIDE_NOTICE))
-      && window && !window.isDestroyed()) {
+    const taskless = notice.taskId.startsWith(RULE_NOTICE) || notice.id.startsWith(DECIDE_NOTICE);
+    if ((fromAlert && answered || taskless) && window && !window.isDestroyed()) {
       window.webContents.focus();
       window.webContents.send('assistant:open-card', notice.id);
     }
     else await this.openNotice(notice);
     // An opened result has been seen, so it leaves Finished; a decision stays until it is answered, and a reminder until Done or Snooze.
-    if (isDecision(notice) || notice.kind === 'REMINDER' || [RULE_NOTICE, DECIDE_NOTICE, RULE_RESULT_NOTICE].some(prefix => notice.id.startsWith(prefix))) this.store.markViewed(id);
+    if (isDecision(notice) || notice.kind === 'REMINDER' || taskless || notice.id.startsWith(RULE_RESULT_NOTICE)) this.store.markViewed(id);
     else this.remove(id);
     this.publish();
   }

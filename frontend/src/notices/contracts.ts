@@ -55,7 +55,10 @@ export type NoticeBridge = {
 export const APPROVAL_NOTICE = 'approval:';
 /** An Artifacts question that timed out; its `taskId` is the conversation's id, and opening it shows the conversation. */
 export const ARTIFACT_NOTICE = 'artifact:';
-/** A rule whose record lets it move up to Suggest; it belongs to no task, so its alert's Answer opens Decide at its card. */
+/**
+ * A rule whose record lets it move up to Suggest; it belongs to no task, so its alert's Answer opens Decide at its card. What a rule did on
+ * a pull request, `rule-action:<rule>:<run>`, belongs to none either: the `taskId` of both starts with this.
+ */
 export const RULE_NOTICE = 'rule:';
 /**
  * A kind of decision the user agreed with the Assistant on five times in a row, ready to move up; like a rule's, it belongs to no task.
@@ -111,15 +114,18 @@ const TOLD: readonly string[] = ['You asked to be told.', 'You asked to be told 
 export const toldFinish = (notice: AppNotice): boolean => notice.kind === 'TURN_FINISHED' && TOLD.includes(notice.deliveryReason);
 /** A finish the Assistant could not read may hold anything, so its alert asks for a look rather than calling it delivered. */
 export const unreadFinish = (notice: AppNotice): boolean => notice.kind === 'TURN_FINISHED' && notice.report?.state === 'ATTENTION';
+/** What a rule's action that failed or lost its answer says; only a merge has `:ready:` in its run's key, which the id holds. */
+const failedRule = (notice: AppNotice): string => notice.ruleRun?.outcome === 'UNKNOWN' ? 'Check the pull request' : notice.id.includes(':ready:') ? 'Merge failed' : 'Rule failed';
 export const noticeLabel = (notice: AppNotice): string => notice.id.startsWith(RULE_NOTICE) || notice.id.startsWith(DECIDE_NOTICE) ? 'Move up?'
   : notice.id.startsWith(RULE_RESULT_NOTICE) ? 'Check suggestion'
+    : notice.kind === 'FAILURE' && notice.taskId.startsWith(RULE_NOTICE) ? failedRule(notice)
     : notice.id.startsWith(REPLIES_NOTICE) ? notice.expiresAt === undefined ? 'Replies ready' : 'Posting replies'
     : notice.reviewId === null ? toldFinish(notice) ? 'Task finished' : NOTICE_LABELS[unreadFinish(notice) ? 'RECOVERY' : notice.kind]
       : notice.kind === 'TURN_FINISHED' ? 'Review finished' : notice.kind === 'FAILURE' ? 'Review failed' : NOTICE_LABELS[notice.kind];
-/** What an alert's button says: a card answered in Decide says Answer; a rule's finished work opens. */
+/** What an alert's button says: a card answered in Decide says Answer; a rule's finished work and what a rule did open. */
 export const noticeAction = (notice: AppNotice): string => notice.id.startsWith(APPROVAL_NOTICE) || notice.id.startsWith(RULE_NOTICE)
   || notice.id.startsWith(DECIDE_NOTICE) ? 'Answer'
-  : notice.id.startsWith(RULE_RESULT_NOTICE) ? 'Open' : notice.id.startsWith(REPLIES_NOTICE) ? 'Review' : NOTICE_ACTIONS[notice.kind];
+  : notice.id.startsWith(RULE_RESULT_NOTICE) || notice.taskId.startsWith(RULE_NOTICE) ? 'Open' : notice.id.startsWith(REPLIES_NOTICE) ? 'Review' : NOTICE_ACTIONS[notice.kind];
 /** An unanswered approval's alert comes back once, this long before the agent stops waiting. */
 export const APPROVAL_NUDGE_MS = 60_000;
 /** An approval's time left as its card, the Decision pill and its alert say it; null once it has expired. */
