@@ -45,8 +45,10 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
   const waitingReason = working ? 'Agent responding'
     : queued ? 'Your comment is queued. You can reply when the agent finishes.' : null;
   const disabledReason = waitingReason ?? (learning !== null && learningDisabledReason !== undefined ? learningDisabledReason : codeDisabledReason);
-  const [replying, setReplying] = useReviewDraft(`local:${thread.id}:replying`, false);
   const [body, setBody] = useReviewDraft(`local:${thread.id}:body`, '');
+  // Opened here, the box takes the keyboard and may stand empty. One that comes back from where its words were kept does neither.
+  const [opened, setReplying] = useState(false);
+  const replying = opened || body.trim() !== '';
   const [preview, setPreview] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,10 +78,10 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
   const progress = working && <span className="pr-local-review__progress" role="status"><span className="sr-only">Agent responding</span></span>;
   const controls = replying ? <footer className="lrc__foot is-composing">
     {progress}
-    <MarkdownEditor value={body} onChange={setBody} ariaLabel="Reply to local review" placeholder="Reply privately to this thread…"
+    <MarkdownEditor value={body} onChange={next => { setReplying(true); setBody(next); }} ariaLabel="Reply to local review" placeholder="Reply privately to this thread…"
       repository={thread.repo} preview={preview} onPreviewChange={setPreview} textareaRef={textareaRef} isPrivate
       statusMessage={working ? null : disabledReason}
-      error={error} busy={busy || waitingReason !== null} autoFocus onSubmit={reply}
+      error={error} busy={busy || waitingReason !== null} autoFocus={opened} onSubmit={reply}
       // Escape must not throw away a half-written reply.
       onCancel={() => { if (!body.trim()) close(); }}
       betterWords={<BetterWordsButton text={body} textareaRef={textareaRef} repository={thread.repo} workspaceId={thread.workspaceId}

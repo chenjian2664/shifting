@@ -32,10 +32,7 @@ export function useNearView(card: RefObject<HTMLElement | null>, view: RefObject
       setPlace(place => place.near === near ? place : { near, height });
     }, { root: view.current, rootMargin: '100% 0px' });
     watch.observe(card.current);
-    return () => {
-      watch.disconnect();
-      setPlace(place => place.near ? { near: false, height: place.height } : place);
-    };
+    return () => watch.disconnect();
   }, [card, view]);
   return place;
 }

@@ -173,7 +173,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const add = fixtureElement<HTMLButtonElement>('[aria-label="Add a comment on new line 1"]', host, 'The diff must offer the inline comment gutter');
     add.click();
     await settle();
-    const input = fixtureElement<HTMLTextAreaElement>('.pull-diff-review textarea', host, 'Selecting a line must open a composer');
+    const input = fixtureElement<HTMLTextAreaElement>('.pull-diff-file .pull-diff-review textarea', host, 'Selecting a line must open a composer');
     changeInput(input, 'Keep this pending review');
     await settle();
     button('Add to review').click(); await settle();
@@ -220,7 +220,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     button('Changes').click(); await settle();
     assert(await staged(), 'Leaving the PR and reopening it must restore saved comments');
     fixtureElement<HTMLButtonElement>('[aria-label="Add a comment on new line 1"]', host).click(); await settle();
-    changeInput(fixtureElement<HTMLTextAreaElement>('.pull-diff-review textarea', host), 'Remove this extra comment'); await settle();
+    changeInput(fixtureElement<HTMLTextAreaElement>('.pull-diff-file .pull-diff-review textarea', host), 'Remove this extra comment'); await settle();
     button('Add to review').click(); await settle();
     const rows = [...host.querySelectorAll('.is-pending-review')];
     assert(rows.length === 2, 'The saved version must support another comment after the failed reload');

@@ -22,46 +22,40 @@ import MarkdownBody, { toggleMarkdownTask } from './MarkdownBody';
 import MarkdownEditor from './MarkdownEditor';
 import type { PullDetailUpdater } from './pullDetail';
 import { usePullRequestBridge } from './PullRequestWorkspace';
+import { useReviewDraft } from './ReviewDrafts';
 
-/** The pull request's description: `text` draws it, with its task list to tick, and `edit` puts `editor` in its place for whoever may change it. */
+/**
+ * The pull request's description: `text` draws it, with its task list to tick, and `edit` puts `editor` in its place for whoever may change it.
+ * Its user is keyed by the pull request.
+ */
 export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: PullRequestDetailDto, onDetailUpdate: PullDetailUpdater):
 { body: string; text: ReactNode; editor: ReactNode; edit: (() => void) | undefined; error: ReactNode } {
   const bridge = usePullRequestBridge();
-  const key = `${detail.repo.toLowerCase()}#${detail.number}`;
   const serverBody = detail.body ?? '';
-  const [localBody, setLocalBody] = useState<{ key: string; value: string } | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
-  const [editBase, setEditBase] = useState('');
+  const [localBody, setLocalBody] = useState<string | null>(null);
+  /** What is being written, and the description it was opened on. */
+  const [draft, setDraft] = useReviewDraft<{ base: string; body: string } | null>('description', null);
+  const [opened, setOpened] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const writeInFlight = useRef(false);
-  const body = localBody?.key === key ? localBody.value : serverBody;
+  const body = localBody ?? serverBody;
   const [preview, setPreview] = useState(false);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const canEdit = detail.viewerCanWrite || pr.origin === 'AUTHORED';
 
   useEffect(() => {
-    if (!saving && localBody?.key === key && localBody.value === serverBody) setLocalBody(null);
-  }, [key, localBody, saving, serverBody]);
-
-  useEffect(() => {
-    setEditing(false);
-    setDraft('');
-    setEditBase('');
-    setError(null);
-    writeInFlight.current = false;
-    setSaving(false);
-  }, [key]);
+    if (!saving && localBody === serverBody) setLocalBody(null);
+  }, [localBody, saving, serverBody]);
 
   const persistBody = async (nextBody: string) => {
     if (writeInFlight.current || nextBody === body) return false;
-    const previousLocal = localBody?.key === key ? localBody : null;
-    const previousBody = previousLocal?.value ?? detail.body;
+    const previousLocal = localBody;
+    const previousBody = previousLocal ?? detail.body;
     writeInFlight.current = true;
     setSaving(true);
     setError(null);
-    setLocalBody({ key, value: nextBody });
+    setLocalBody(nextBody);
     onDetailUpdate(detail.repo, detail.number, current => ({ ...current, body: nextBody }));
     try {
       await bridge.updatePrDescription(detail.repo, detail.number, nextBody);
@@ -73,9 +67,9 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
       onDetailUpdate(detail.repo, detail.number, current => current.body === nextBody
         ? { ...current, body: previousBody }
         : current);
-      setLocalBody(current => current?.key === key && current.value === nextBody
-        ? previousLocal
-        : current);
+      setLocalBody(current => current === nextBody ? previousLocal : current);
+      // An edit that was opened on the words that were not saved goes on from the ones they were to replace.
+      setDraft(current => current?.base === nextBody ? { ...current, base: body } : current);
       setError(`Could not update description. ${errorMessage(failure)}`);
       return false;
     }
@@ -86,12 +80,14 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
   };
 
   const saveEdit = async () => {
-    if (body !== editBase) {
+    if (draft === null) return;
+    if (body !== draft.base) {
       setError('The description changed while you were editing. Reopen the editor to use the latest version.');
       return;
     }
-    setEditing(false);
-    if (!await persistBody(draft)) setEditing(true);
+    setDraft(null);
+    // Not saved, they come back, unless others are being written by now.
+    if (!await persistBody(draft.body)) setDraft(current => current ?? draft);
   };
 
   return {
@@ -101,23 +97,22 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
         const nextBody = toggleMarkdownTask(body, taskIndex, checked);
         if (nextBody !== body) void persistBody(nextBody);
       } : undefined} />,
-    editor: editing && <MarkdownEditor className="pr-description-editor" ariaLabel="Pull request description"
-      value={draft} onChange={setDraft} repository={detail.repo} busy={saving} autoFocus
+    editor: draft !== null && <MarkdownEditor className="pr-description-editor" ariaLabel="Pull request description"
+      value={draft.body} onChange={next => setDraft({ ...draft, body: next })} repository={detail.repo} busy={saving} autoFocus={opened}
       textareaRef={editorRef} preview={preview} onPreviewChange={setPreview} onSubmit={() => { void saveEdit(); }}
-      betterWords={<BetterWordsButton text={draft} textareaRef={editorRef} repository={detail.repo} disabled={saving || preview}
+      betterWords={<BetterWordsButton text={draft.body} textareaRef={editorRef} repository={detail.repo} disabled={saving || preview}
         onError={failure => setError(failure === null ? null : errorMessage(failure))} />}>
       <Button variant="ghost" type="button" disabled={saving} onClick={() => {
-        setEditing(false);
+        setDraft(null);
         setError(null);
       }}>Cancel</Button>
-      <Button type="button" disabled={saving || draft === body} onClick={() => { void saveEdit(); }}>Save</Button>
+      <Button type="button" disabled={saving || draft.body === body} onClick={() => { void saveEdit(); }}>Save</Button>
     </MarkdownEditor>,
     edit: canEdit ? () => {
-      setDraft(body);
-      setEditBase(body);
+      setDraft({ base: body, body });
+      setOpened(true);
       setError(null);
       setPreview(false);
-      setEditing(true);
     } : undefined,
     error: error && <div className="pr-description__error" role="alert">{error}</div>,
   };

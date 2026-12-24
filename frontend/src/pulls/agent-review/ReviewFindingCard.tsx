@@ -93,6 +93,8 @@ export default function ReviewFindingCard({
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [allLines, setAllLines] = useState(false);
   const [composer, setComposer] = useReviewDraft<'ask' | 'resolve' | 'post' | 'draft' | 'fix' | null>(`finding:${finding.id}:composer`, null);
+  // Opened here, the box takes the keyboard. One that comes back from where its words were kept does not.
+  const [opened, setOpened] = useState(false);
   const [fixSent, setFixSent] = useState(false);
   const [copied, setCopied] = useState(false);
   const [remember, setRemember] = useReviewDraft(`finding:${finding.id}:remember`, false);
@@ -131,6 +133,7 @@ export default function ReviewFindingCard({
   const openComposer = (kind: Exclude<typeof composer, null>, initial: string) => {
     if (actionsDisabled) return;
     setError(null);
+    setOpened(true);
     setComposer(kind);
     setText(initial);
   };
@@ -220,7 +223,7 @@ export default function ReviewFindingCard({
       workspaceId={review.workspaceId}
       value={text}
       suggestion={composer === 'post' ? suggestion : undefined}
-      autoFocus
+      autoFocus={opened}
       busy={busy}
       disabledReason={waitingReason ?? (composer === 'post' && awaitingConfirmation ? 'Wait for delivery confirmation before sending again.' : null)}
       allowEmpty={(composer === 'resolve' && !remember) || (composer === 'draft' && reviewText !== null)}

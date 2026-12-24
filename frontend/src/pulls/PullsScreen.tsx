@@ -39,7 +39,7 @@ import UserAvatar from '../UserAvatar';
 import { useModalDialog } from '../useModalDialog';
 import { useResizablePane } from '../useResizablePane';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
-import { useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { KeptPage, useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
 import AgentReviewTab, { type ReviewNavigationTarget } from './agent-review/AgentReviewTab';
@@ -441,7 +441,7 @@ function PullsContent({
   const [paneOpen, setPaneOpen] = useState(true);
   // A review's conversation folds away too; one of the two sides always shows.
   const [talkOpen, setTalkOpen] = useState(true);
-  const { scrolled, onScrollCapture } = useScrolled(`${detailTab}:${selected ?? ''}`);
+  const { scrolled, onScrollCapture } = useScrolled(detailTab, String(selected ?? ''));
   const [privateThreadsChoice, setPrivateThreadsChoice] = useState<PrivateThreadsChoice | null>(null);
   const [heading, setHeading] = useHeading();
   const [reviewSheet, setReviewSheet] = useState(false);
@@ -1252,7 +1252,8 @@ function PullsContent({
             <div className="pull-detail__body"><DetailSkeleton label="Loading details…" /></div>
           ) : detail === null ? (
             !displayedDetailError && <div className="pull-detail__loading">Select a pull request.</div>
-          ) : (detailTab === 'review' || detailTab === 'code') && (reviewLoading || reviewError !== null) ? (
+          ) : <>
+          {(detailTab === 'review' || detailTab === 'code') && (reviewLoading || reviewError !== null) ? (
             <div className="pull-detail__body pull-detail__review">
               {reviewLoading ? <Loading>Loading agent review…</Loading> : (
                 <div className="agr-empty">
@@ -1325,10 +1326,12 @@ function PullsContent({
                 }}
               </PullBrief>
             </div>}
-            {(detailTab === 'overview' || detailTab === 'files') && <DetailBody
+            </>
+          )}
+          {(['overview', 'files'] as const).map(view => <KeptPage key={`${view}:${selectedPr.id}`} shown={detailTab === view}><DetailBody
               localReview={localReview}
               privateThreads={privateThreads}
-              tab={detailTab}
+              tab={view}
               toolbarTarget={changesToolbar}
               defaultTreeOpen={zoomLayer}
               onPrivateThreads={setPrivateThreadsChoice}
@@ -1353,9 +1356,8 @@ function PullsContent({
               onDetailUpdate={updateSelectedDetail}
               onDiscussionPosted={value => applyPostedDetail(value, 'discussion')}
               onReviewPosted={value => applyPostedDetail(value, 'review')}
-            />}
-            </>
-          )}
+            /></KeptPage>)}
+          </>}
           </PullColumns>
         </section>
       )}
@@ -1977,7 +1979,6 @@ function DetailBody({
     onHeading={onHeading}
     lead={lead}
     localReview={localReview}
-    key={pr.id}
     pr={pr}
     detail={detail}
     contributorsWorkspaceId={contributorsWorkspaceId}
@@ -1988,7 +1989,7 @@ function DetailBody({
   /></div>;
 }
 
-/** The conversation and its private threads, whose view state the key resets for each pull request. */
+/** The conversation and its private threads. */
 function PullConversation({ source, ...overview }: { source?: PrivateThreadSource } & Omit<ComponentProps<typeof PullOverview>, 'privateThreads'>) {
   const privateThreads = usePrivateThreads(source, String(overview.pr.id));
   return <PullOverview {...overview} privateThreads={privateThreads} />;

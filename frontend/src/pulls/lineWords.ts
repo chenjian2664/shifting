@@ -151,7 +151,7 @@ export function useLineWords(path: string, patch: string | null, headSha: string
     selecting: words !== null && words.range.anchor !== null,
     adrift,
     body: words?.body ?? '',
-    write: useCallback((body: string) => keep(current => current && { ...current, body }), [keep]),
+    write: useCallback((body: string) => { setOpened(true); keep(current => current && { ...current, body }); }, [keep]),
     opened,
     dispatch,
     close: useCallback(() => { setOpened(false); keep(null); }, [keep]),

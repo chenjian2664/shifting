@@ -26,7 +26,7 @@ import { completeAttentionVisit, recordAttentionAction, useAttentionVisit } from
 import { SkeletonTimeline } from '../pulls/DetailSkeleton';
 import MarkdownBody, { linkIssueNumbers } from '../pulls/MarkdownBody';
 import { PullColumns, usePullDetails } from '../pulls/PullDetails';
-import { ActivityLine, CardHeader, DiscussionComposer, groupTimelineActivities, onRails, type QuoteRequest } from '../pulls/PullOverview';
+import { ActivityLine, CardHeader, DiscussionComposer, groupTimelineActivities, onRails, type ComposerHandle } from '../pulls/PullOverview';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { useUsedName } from '../lastUsed';
 import { useViewer } from '../pulls/useViewer';
@@ -623,11 +623,11 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
   onClose?: () => Promise<void>;
   onComment: (body: string) => Promise<void>;
 }) {
-  const [quotedReply, setQuotedReply] = useState<QuoteRequest>();
+  const composer = useRef<ComposerHandle>(null);
   const viewer = useViewer(!readOnly, { workspaceId, repository });
   const candidates: MentionCandidate[] = participants.map(({ login, avatarUrl }) => ({ login, avatarUrl }));
   const description = issue.body || 'No description provided.';
-  const quote = (body: string) => setQuotedReply(current => ({ id: (current?.id ?? 0) + 1, body }));
+  const quote = (body: string) => composer.current?.quote(body);
 
   return (
     <div className="pr-overview issue-overview">
@@ -645,8 +645,8 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
             ? <SkeletonTimeline label="Loading activity…" />
             : <div className="pr-event issues-activity-loading"><span className="issues-event-marker"><Spinner /></span><span>Loading activity…</span></div>)}
         </section>
-        {!readOnly && <DiscussionComposer betterWords viewer={viewer} workspaceId={workspaceId}
-          candidates={candidates} repository={repository} quotedReply={quotedReply} closeLabel="Close issue"
+        {!readOnly && <DiscussionComposer ref={composer} betterWords viewer={viewer} workspaceId={workspaceId}
+          candidates={candidates} repository={repository} closeLabel="Close issue"
           onClose={onClose} onSubmit={onComment} />}
       </main>
     </div>

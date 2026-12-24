@@ -1044,7 +1044,7 @@ describe('PullOverview', () => {
     expect(canUpdateComment('First\nThird', 'First\r\nSecond')).toBe(true);
     expect(canUpdateComment('  \n', 'First')).toBe(false);
 
-    const html = renderToStaticMarkup(<CommentEditor pr={pullRequest()} target="review_comment" commentId={99}
+    const html = renderToStaticMarkup(<CommentEditor autoFocus pr={pullRequest()} target="review_comment" commentId={99}
       body="First draft" draft="First draft" onDraftChange={() => {}} onDetailUpdate={() => {}} onClose={() => {}} />);
 
     expect(html).toMatch(/aria-label="Edit comment"[^>]*>First draft<\/textarea>/);

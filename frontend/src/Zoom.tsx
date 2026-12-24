@@ -36,14 +36,16 @@ export const PageView = createContext<((target: ZoomedReference, onClose: () => 
 
 /**
  * A page kept as it was left while another is on screen: its tab, scroll and unsent text stay, its effects stop, and it is not drawn
- * again until it shows.
+ * again until it shows. One that has not shown yet is not drawn at all.
  */
 export const KeptPage = memo(function KeptPage({ shown, children }: { shown: boolean; children: ReactNode }) {
   const pageView = useContext(PageView);
   const drawn = useRef(pageView);
   if (shown) drawn.current = pageView;
+  const visited = useRef(shown);
+  visited.current ||= shown;
   // Style rules that look for an open page skip one marked as kept, which is still in the document.
-  return <PageView.Provider value={drawn.current}><div style={{ display: 'contents' }} data-kept={shown ? undefined : ''}>
+  return visited.current && <PageView.Provider value={drawn.current}><div style={{ display: 'contents' }} data-kept={shown ? undefined : ''}>
     <Activity mode={shown ? 'visible' : 'hidden'}>{children}</Activity></div></PageView.Provider>;
 }, (before, now) => !before.shown && !now.shown);
 

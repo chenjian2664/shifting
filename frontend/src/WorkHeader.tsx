@@ -102,12 +102,13 @@ const PAGE_SCROLLERS = '.pull-detail__body, .review-comment-scroll';
 
 /**
  * Whether the pull request under the header is scrolled past its top. Scroll events do not bubble, so this listens as they go down. `view`
- * names what is shown: another pull request or view starts at its own top, which no scroll event says.
+ * names what is shown, and `page` the pull request whose views stay where they were left. Another one's start at their own tops, which no
+ * scroll event says.
  */
-export function useScrolled(view: string): { scrolled: boolean; onScrollCapture: (event: UIEvent<HTMLElement>) => void } {
-  const [past, setPast] = useState<string | null>(null);
+export function useScrolled(view: string, page = view): { scrolled: boolean; onScrollCapture: (event: UIEvent<HTMLElement>) => void } {
+  const [past, setPast] = useState<{ page: string; views: readonly string[] }>({ page, views: [] });
   return {
-    scrolled: past === view,
+    scrolled: past.page === page && past.views.includes(view),
     onScrollCapture: event => {
       // A wide code block scrolls too, and says nothing about the page.
       if (!(event.target instanceof Element) || !event.target.matches(PAGE_SCROLLERS)) return;
@@ -115,7 +116,11 @@ export function useScrolled(view: string): { scrolled: boolean; onScrollCapture:
       // Folding gives the header's height to the page. A page with less than that to scroll would then fit, land back at its top and unfold it.
       const keepsPlace = scrollHeight - clientHeight > (event.currentTarget.querySelector<HTMLElement>('.work-head')?.offsetHeight ?? 0);
       // The two bounds differ, so the header's own change of height cannot send it back and forth.
-      setPast(current => (current === view ? scrollTop > 4 : scrollTop > 24 && keepsPlace) ? view : null);
+      setPast(current => {
+        const views = current.page === page ? current.views : [];
+        const was = views.includes(view), is = was ? scrollTop > 4 : scrollTop > 24 && keepsPlace;
+        return was === is ? current : { page, views: is ? [...views, view] : views.filter(each => each !== view) };
+      });
     },
   };
 }

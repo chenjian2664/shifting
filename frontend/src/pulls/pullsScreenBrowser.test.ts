@@ -76,7 +76,7 @@ it('edits and previews description drafts, including in a narrow pane', async ()
       const narrow = await window.webContents.executeJavaScript('PullScreenTests.runDescriptionEdit("layout")');
       const results = [edited, narrow];`,
   });
-  expect(writes).toEqual([2, 0]);
+  expect(writes).toEqual([4, 0]);
 }, deadline(30_000));
 
 it('defaults linked reviews and reviews of a published task to PR, other local reviews to Changes, keeping Summary independent', async () => {

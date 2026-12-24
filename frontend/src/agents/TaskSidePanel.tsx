@@ -14,10 +14,10 @@
 
 import { Button, Loading } from '@shifting/ui/slate';
 import { CircleDot, Eye, FileDiff, GitPullRequest, Maximize2 } from 'lucide-react';
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { parseGitHubReference, resolveGitHubReference, zoomReference } from '../githubReference';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
-import { LayerCovered, PageInTab, PageView, ZoomAsPage } from '../Zoom';
+import { KeptPage, LayerCovered, PageInTab, PageView, ZoomAsPage } from '../Zoom';
 import type { IdeUnsavedChanges } from '../ide/contracts';
 import { privateThreadSource } from '../pulls/PrivateThread';
 import PullBrief from '../pulls/PullBrief';
@@ -55,7 +55,7 @@ import type { PageTarget } from '../workListOpening';
 import { useOutputWheel, type ApprovalDecider } from './AgentConversation';
 import type { ReviewCardFocus } from './InstructionCard';
 import SubagentsPanel from './SubagentsPanel';
-import { NoPullRequestView, TaskChangesView, TaskPullRequestView, type TaskPullRequestChanges, type TaskPullRequestDetail } from './TaskPullRequestPanel';
+import { NoPullRequestChanges, NoPullRequestView, TaskChangesView, TaskPullRequestView, type TaskPullRequestChanges, type TaskPullRequestDetail } from './TaskPullRequestPanel';
 import { findConversationReview } from './agentConversations';
 import { DiscussionsPanel } from './discussions/DiscussionsPanel';
 import type { TaskDiscussions } from './discussions/useTaskDiscussions';
@@ -73,7 +73,7 @@ export type UtilityTab = Extract<PanelTab, 'agents' | 'discussions'>;
  * The diff brings its own toolbar and scroller, so it mounts flush and fills the frame instead
  * of sitting inside a second scroller with its own padding.
  */
-function PanelFrame({ label, head, details, aside, width, onScrollCapture, flush = false, overview = false, kept = null, keptShown = false, children }: {
+function PanelFrame({ label, head, details, aside, width, onScrollCapture, flush = false, kept = null, keptShown = false, children }: {
   label: string;
   head: ReactNode;
   details: ReturnType<typeof usePullDetails>;
@@ -82,9 +82,8 @@ function PanelFrame({ label, head, details, aside, width, onScrollCapture, flush
   width: number | null;
   onScrollCapture: ReturnType<typeof useScrolled>['onScrollCapture'];
   flush?: boolean;
-  overview?: boolean;
   /**
-   * A body kept mounted once visited (Tears of time, so its open files and drafts survive tab switches). It sits in the same
+   * The bodies kept mounted once visited, so their place, open files and drafts survive tab switches. They sit in the same
    * frame after the one header, so switching tabs never remounts the header or the frame the resize divider measures.
    */
   kept?: React.ReactNode;
@@ -100,7 +99,7 @@ function PanelFrame({ label, head, details, aside, width, onScrollCapture, flush
         {kept !== null && <div className="agt-panel__flush" hidden={!keptShown}>{kept}</div>}
         {keptShown ? null : flush
           ? <div className="agt-panel__flush">{children}</div>
-          : <div className={overview ? 'pull-detail__body' : 'agt-panel__scroll'} ref={scrollRef}>{children}</div>}
+          : <div className="agt-panel__scroll" ref={scrollRef}>{children}</div>}
       </PullColumns>
     </aside>
   );
@@ -311,7 +310,7 @@ export default function TaskSidePanel({
   if (utility === null) ownView.current = tab;
   const view: HeaderTab | null = tab === 'agents' || tab === 'discussions' ? null : tab === 'pr' ? 'overview' : tab;
   const details = usePullDetails(view, pullRequest === null ? 'task' : `${pullRequest.repo}#${pullRequest.number}`);
-  const { scrolled, onScrollCapture } = useScrolled(`${tab}:${prNumber ?? ''}`);
+  const { scrolled, onScrollCapture } = useScrolled(tab, String(prNumber ?? ''));
   const [heading, setHeading] = useHeading();
   const pageView = useContext(PageView);
   const viewerLogin = useViewer(true)?.login;
@@ -497,7 +496,48 @@ export default function TaskSidePanel({
         host={changesHost} active={tab === 'changes'} toolbarTarget={changesToolbar} />
     : <div className="agt-panel__empty">The task&apos;s worktree is unavailable.</div>}
   </div> : null;
-  const keptPanels = { kept: <>{codeBody}{summaryBody}{changesBody}</>, keptShown: tab === 'code' || tab === 'review' || tab === 'changes' };
+  const pullViews = pullRequest !== null && <Fragment key={`${pullRequest.repo.toLowerCase()}#${pullRequest.number}`}>
+    <KeptPage shown={tab === 'pr' && page === null}><div className="pull-detail__body">
+      {pullRequestNotice}
+      <TaskPullRequestView localReview={localThreads} privateThreads={privateThreads}
+        pr={pullRequest}
+        workspaceId={workspaceId}
+        onHeading={beside ? undefined : setHeading}
+        detail={pullRequestDetail.detail}
+        loading={pullRequestDetail.loading}
+        error={pullRequestDetail.error}
+        onRefresh={pullRequestDetail.refresh}
+        onDetailUpdate={pullRequestDetail.update}
+        onDetailChange={pullRequestDetail.replace}
+        onPrivateThreads={onPrivateThreads}
+      />
+    </div></KeptPage>
+    <KeptPage shown={tab === 'files' && page === null}>
+      {pullRequestNotice}
+      <TaskChangesView
+        pr={pullRequest}
+        detail={pullRequestDetail.detail}
+        changes={pullRequestChanges}
+        toolbarTarget={changesToolbar}
+        workspaceId={workspaceId}
+        commitRange={pullRequestCommitRange}
+        reviewDraft={draft}
+        pendingComments={pullRequestPendingComments}
+        localReview={localThreads}
+        agentReview={review === null ? undefined : { review, viewer: null, navigation: reviewNavigation,
+          onReviewChange: setReview, onOpenInReview: findingId => { setFocusFindingId(findingId); onSelectTab('review'); } }}
+        onAskAgent={onAskAgent}
+        onAskAgentDisabled={onAskAgentDisabled}
+        onCommitRangeChange={onPullRequestCommitRangeChange}
+        onPendingCommentsChange={onPullRequestPendingCommentsChange}
+        onRefresh={pullRequestDetail.refresh}
+        onDetailUpdate={pullRequestDetail.update}
+        onDetailChange={pullRequestDetail.replace}
+      />
+    </KeptPage>
+  </Fragment>;
+  const keptPanels = { kept: <>{codeBody}{summaryBody}{changesBody}{pullViews}</>,
+    keptShown: tab === 'code' || tab === 'review' || tab === 'changes' || (pullRequest !== null && (tab === 'pr' || tab === 'files')) };
   // One shape on every page, so moving between them keeps the tabs mounted.
   const pageHead = <>{strip}{null}{null}</>;
   const ownHead = (toolbar: ReactNode = null) => <>{strip}{header}{toolbar}{taskActions.dialog}</>;
@@ -521,60 +561,24 @@ export default function TaskSidePanel({
     </PanelFrame>;
   }
   if (keptPanels.keptShown) return <PanelFrame key="panel"
-    label={tab === 'code' ? 'Code' : tab === 'review' ? 'Summary' : 'Changes'} head={ownHead(tab === 'changes' || (tab === 'code' && reviewable) ? changesRow : null)}
+    label={tab === 'code' ? 'Code' : tab === 'review' ? 'Summary' : tab === 'pr' ? `Pull request #${prNumber}` : 'Changes'}
+    head={ownHead(tab === 'changes' || tab === 'files' || (tab === 'code' && reviewable) ? changesRow : null)}
     aside={aside} {...frame} flush {...keptPanels} />;
   if (tab === 'pr') {
     return (
-      <PanelFrame key="panel" label={pullRequest === null ? 'Pull request' : `Pull request #${pullRequest.number}`} head={ownHead()} aside={aside} {...frame} overview={pullRequest !== null} {...keptPanels}>
-        {pullRequestNotice}
-        {pullRequest === null
-          ? pullRequestNotice === null && <>
-            <NoPullRequestView branch={branch} onCheck={onRefreshPullRequests} checking={pullRequestLoading} />
-            {task?.interactive === true && <div className="rel-nopr"><RelatedPrList items={related.items} current={null} ownRepo={ownRepo} onPick={pickRelated}
-              onLink={related.link} onUnlink={related.unlink} /></div>}
-          </>
-          : (
-            <TaskPullRequestView localReview={localThreads} privateThreads={privateThreads}
-              key={`${pullRequest.repo.toLowerCase()}#${pullRequest.number}`}
-              pr={pullRequest}
-              workspaceId={workspaceId}
-              onHeading={beside ? undefined : setHeading}
-              detail={pullRequestDetail.detail}
-              loading={pullRequestDetail.loading}
-              error={pullRequestDetail.error}
-              onRefresh={pullRequestDetail.refresh}
-              onDetailUpdate={pullRequestDetail.update}
-              onDetailChange={pullRequestDetail.replace}
-              onPrivateThreads={onPrivateThreads}
-            />
-          )}
+      <PanelFrame key="panel" label="Pull request" head={ownHead()} aside={aside} {...frame} {...keptPanels}>
+        {pullRequestNotice ?? <>
+          <NoPullRequestView branch={branch} onCheck={onRefreshPullRequests} checking={pullRequestLoading} />
+          {task?.interactive === true && <div className="rel-nopr"><RelatedPrList items={related.items} current={null} ownRepo={ownRepo} onPick={pickRelated}
+            onLink={related.link} onUnlink={related.unlink} /></div>}
+        </>}
       </PanelFrame>
     );
   }
   if (tab === 'files') {
     return (
-      <PanelFrame key="panel" label="Changes" head={ownHead(changesRow)} aside={aside} {...frame} flush={pullRequest !== null} {...keptPanels}>
-        {pullRequestNotice}
-        {(pullRequest !== null || pullRequestNotice === null) && <TaskChangesView
-          pr={pullRequest}
-          detail={pullRequestDetail.detail}
-          changes={pullRequestChanges}
-          toolbarTarget={changesToolbar}
-          workspaceId={workspaceId}
-          commitRange={pullRequestCommitRange}
-          reviewDraft={draft}
-          pendingComments={pullRequestPendingComments}
-          localReview={localThreads}
-          agentReview={review === null ? undefined : { review, viewer: null, navigation: reviewNavigation,
-            onReviewChange: setReview, onOpenInReview: findingId => { setFocusFindingId(findingId); onSelectTab('review'); } }}
-          onAskAgent={onAskAgent}
-          onAskAgentDisabled={onAskAgentDisabled}
-          onCommitRangeChange={onPullRequestCommitRangeChange}
-          onPendingCommentsChange={onPullRequestPendingCommentsChange}
-          onRefresh={pullRequestDetail.refresh}
-          onDetailUpdate={pullRequestDetail.update}
-          onDetailChange={pullRequestDetail.replace}
-        />}
+      <PanelFrame key="panel" label="Changes" head={ownHead(changesRow)} aside={aside} {...frame} {...keptPanels}>
+        {pullRequestNotice ?? <NoPullRequestChanges />}
       </PanelFrame>
     );
   }

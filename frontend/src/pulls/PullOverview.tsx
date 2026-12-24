@@ -19,7 +19,7 @@ import { MessageSquare, Check, CircleCheck, CircleDot, Copy, Ellipsis, Eye, File
 import { useShareToChat } from '../chat/ShareToChat';
 import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react';
 import type { TaskDiscussionDto } from '../agents/discussions/contracts';
 import { PullSplitMarks } from '../agents/LinkedWorkspaceWork';
 import { NoticesOnPage } from './NoticesOnPage';
@@ -57,7 +57,7 @@ import { hiddenThreadCount, PrivateThreadControls, PrivateThreadForward, private
 import type { PrivateThreadsChoice } from './PullRequestHeader';
 import ReviewCommentIndex, { codePlace, commentIndexTarget } from './ReviewCommentIndex';
 import { changeSavedComment } from './pendingReviewComment';
-import { PendingReviewComments, useReviewDraft } from './ReviewDrafts';
+import { PendingReviewComments, ReviewDraftStorage, useReviewDraft, wordsOf } from './ReviewDrafts';
 import { ResolveButton, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage, threadLocation } from './ReviewThreadCard';
 import { mentionCandidates, useMentions, type MentionCandidate } from './useMentions';
 import { usePrCommentCommand } from './usePrCommentCommand';
@@ -122,7 +122,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
   onDetailChange?: (detail: PullRequestDetailDto) => void;
 }) {
   const bridge = usePullRequestBridge();
-  const [quotedReply, setQuotedReply] = useState<QuoteRequest>();
+  const composer = useRef<ComposerHandle>(null);
   const viewer = useViewer(true);
   const viewerLogin = viewer?.login;
   const state = detail.state ?? pr.state;
@@ -146,8 +146,8 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
     onPrivateThreads({ show: showThreads, hidden: hiddenThreads, toggle: () => latestThreads.current?.setShow(!showThreads) });
     return () => onPrivateThreads(null);
   }, [hiddenThreads, onPrivateThreads, showThreads]);
-  const quote = (body: string) => setQuotedReply(current => ({ id: (current?.id ?? 0) + 1, body }));
-  return (
+  const quote = (body: string) => composer.current?.quote(body);
+  return <ReviewDraftStorage value={wordsOf(pr)}>
     <ReviewCommentIndex className="pr-overview pull-request-overview" mine="Only you">
       {onHeading !== undefined && <div className="work-heading" ref={onHeading} />}
       {workspaceId !== undefined && <PullHistory workspaceId={workspaceId} pr={pr} detail={detail} viewerLogin={viewerLogin} />}
@@ -182,13 +182,13 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
         }))}
       </section>
       <DiscussionComposer
+        ref={composer}
         betterWords
         viewer={viewer}
         workspaceId={contributorsWorkspaceId}
         candidates={mentionCandidates(detail)}
         repository={pr.repo}
         pullRequestNumber={pr.number}
-        quotedReply={quotedReply}
         onDraftChange={body => { void saveDraft(pr.repo, pr.number, body); }}
         onClose={state?.toLowerCase() === 'open' && (detail.viewerCanWrite || pr.origin === 'AUTHORED')
           ? async () => {
@@ -202,7 +202,7 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
         }}
       />
     </ReviewCommentIndex>
-  );
+  </ReviewDraftStorage>;
 }
 
 function DescriptionCard({ pr, detail, onDetailUpdate, onQuote }: {
@@ -471,8 +471,8 @@ function CommentCard({ activity, viewerLogin, privateThreads, pr, onDetailUpdate
 }) {
   const actor = displayActor(activity.actor || 'github');
   const body = activity.body?.trim() ? activity.body : null;
-  const [editDraft, setEditDraft] = useState<string | null>(null);
   const commentId = activity.remoteId;
+  const edit = useCommentEdit(commentId, body);
   const canEdit = body !== null && commentId !== null && isViewerComment(activity.actor, viewerLogin);
   const reaction = useReactionAction(
     pr.repo,
@@ -514,11 +514,11 @@ function CommentCard({ activity, viewerLogin, privateThreads, pr, onDetailUpdate
         tools={privateThreads !== undefined && threadKey !== null && <PrivateThreadControls threads={privateThreads} threadKey={threadKey}
           own={isViewerComment(activity.actor, viewerLogin)} comment={{ author: actor, body, url: activity.payload.htmlUrl ?? pr.htmlUrl, location: null }} />}
         actions={{ link: activity.payload.htmlUrl ?? pr.htmlUrl, markdown: body,
-          onQuote: onQuote && (() => onQuote(body)), onEdit: canEdit ? () => setEditDraft(body) : undefined }} />
+          onQuote: onQuote && (() => onQuote(body)), onEdit: canEdit ? edit.open : undefined }} />
       <div className="pr-comment-card__body">
-        {editDraft !== null && commentId !== null
+        {edit.draft !== null && commentId !== null
           ? <CommentEditor pr={pr} target={activity.eventType === 'reviewed' ? 'review' : 'issue_comment'} commentId={commentId}
-            body={body} draft={editDraft} onDraftChange={setEditDraft} onDetailUpdate={onDetailUpdate} onClose={() => setEditDraft(null)} />
+            body={body} draft={edit.draft} autoFocus={edit.opened} onDraftChange={edit.write} onDetailUpdate={onDetailUpdate} onClose={edit.close} />
           : <Words><MarkdownBody posted body={body} repository={pr.repo} /></Words>}
         {privateThreads !== undefined && threadKey !== null && <PrivateThreadTab threads={privateThreads} threadKey={threadKey} />}
       </div>
@@ -596,19 +596,20 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
   const hostPending = useContext(PendingReviewComments);
   const draft = pendingReview ?? hostPending;
   const pending = draft?.target?.repo.toLowerCase() === pr.repo.toLowerCase() && draft.target.number === pr.number ? draft : null;
-  const [replying, setReplying] = useReviewDraft(`remote:${activity.remoteId}:replying`, reply);
   const [body, setBody] = useReviewDraft(`remote:${activity.remoteId}:body`, '');
+  // Opened here, the box takes the keyboard and may stand empty. One that comes back from where its words were kept does neither.
+  const [opened, setReplying] = useState(reply);
+  const replying = opened || body.trim() !== '';
   const [preview, setPreview] = useState(false);
   const [posting, setPosting] = useState(false);
   const staging = useAsyncAction();
   const busy = posting || staging.busy;
   const [changingResolution, setChangingResolution] = useState(false);
   const [optimisticResolved, setOptimisticResolved] = useState<boolean | null>(null);
-  const [edit, setEdit] = useReviewDraft<{ commentId: number; draft: string } | null>(`remote:${activity.remoteId}:edit`, null);
   const [error, setError] = useState('');
   const [drafting, setDrafting] = useState(false);
   // The editor holds the agent's draft until the user chooses to post it or add it to a review.
-  const [drafted, setDrafted] = useState(false);
+  const [drafted, setDrafted] = useReviewDraft(`remote:${activity.remoteId}:drafted`, false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const resolutionInFlight = useRef(false);
   const targetLine = payload.line ?? payload.originalLine;
@@ -735,8 +736,8 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     </footer>
   ) : replying ? (
     <footer className="lrc__foot is-composing">
-      <MarkdownEditor value={body} onChange={setBody} repository={pr.repo} suggestion={suggestion}
-        textareaRef={textareaRef} autoFocus={!drafted} preview={preview} onPreviewChange={setPreview}
+      <MarkdownEditor value={body} onChange={next => { setReplying(true); setBody(next); }} repository={pr.repo} suggestion={suggestion}
+        textareaRef={textareaRef} autoFocus={opened && !drafted} preview={preview} onPreviewChange={setPreview}
         ariaLabel="Reply to review thread" placeholder="Reply to this thread…" busy={busy} error={error || staging.error}
         // Agent drafts require an explicit button click, never the private composer's send key.
         onSubmit={drafted ? undefined : () => { void submit(); }}
@@ -779,7 +780,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
       code={commentedLines.length > 0 && <CodeExcerpt path={payload.path} lines={commentedLines} />} controls={controls}>
       {payload.comments.map(comment => <ThreadComment comment={comment} fallbackUrl={payload.htmlUrl ?? pr.htmlUrl} suggestion={suggestion}
         location={commentLocation}
-        viewerLogin={viewerLogin} pr={pr} onDetailUpdate={onDetailUpdate} onQuote={desk === undefined ? quoteReply : undefined} edit={edit} onEditChange={setEdit}
+        viewerLogin={viewerLogin} pr={pr} onDetailUpdate={onDetailUpdate} onQuote={desk === undefined ? quoteReply : undefined}
         privateThreads={privateThreads}
         onDraftReply={rootCommentId === undefined || rootCommentId === null ? undefined
           : thread => { void draftWithAgent(thread, displayActor(comment.actor ?? '')); }}
@@ -795,7 +796,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
   );
 }
 
-function ThreadComment({ comment, fallbackUrl, suggestion, viewerLogin, pr, onDetailUpdate, onQuote, edit, onEditChange, privateThreads, onDraftReply, location }: {
+function ThreadComment({ comment, fallbackUrl, suggestion, viewerLogin, pr, onDetailUpdate, onQuote, privateThreads, onDraftReply, location }: {
   comment: PullTimelineCommentDto;
   location: string;
   privateThreads?: PrivateThreads;
@@ -806,12 +807,10 @@ function ThreadComment({ comment, fallbackUrl, suggestion, viewerLogin, pr, onDe
   pr: PullRequestDto;
   onDetailUpdate: PullDetailUpdater;
   onQuote?: (body: string) => void;
-  edit: { commentId: number; draft: string } | null;
-  onEditChange: (edit: { commentId: number; draft: string } | null) => void;
 }) {
   const commentId = comment.remoteId;
   const canEdit = Boolean(comment.body) && commentId !== null && isViewerComment(comment.actor, viewerLogin);
-  const editDraft = commentId !== null && edit?.commentId === commentId ? edit.draft : null;
+  const edit = useCommentEdit(commentId, comment.body);
   const reaction = useReactionAction(
     pr.repo,
     pr.number,
@@ -842,17 +841,26 @@ function ThreadComment({ comment, fallbackUrl, suggestion, viewerLogin, pr, onDe
           link: comment.htmlUrl ?? fallbackUrl,
           markdown: comment.body,
           onQuote: onQuote && (() => onQuote(comment.body ?? '')),
-          onEdit: canEdit && commentId !== null ? () => onEditChange({ commentId, draft: comment.body ?? '' }) : undefined,
+          onEdit: canEdit ? edit.open : undefined,
         }} />}</>}
       reactions={<Reactions reactions={reaction?.reactions ?? comment.reactions} reaction={reaction} />}>
-      {comment.body && (editDraft !== null && commentId !== null
+      {comment.body && (edit.draft !== null && commentId !== null
         ? <CommentEditor pr={pr} target="review_comment" commentId={commentId} body={comment.body} suggestion={suggestion}
-          draft={editDraft} onDraftChange={draft => onEditChange({ commentId, draft })}
-          onDetailUpdate={onDetailUpdate} onClose={() => onEditChange(null)} />
+          draft={edit.draft} autoFocus={edit.opened} onDraftChange={edit.write} onDetailUpdate={onDetailUpdate} onClose={edit.close} />
         : <Words><MarkdownBody posted body={comment.body} repository={pr.repo} suggestion={suggestion} /></Words>)}
       {privateThreads !== undefined && threadKey !== null && <PrivateThreadTab threads={privateThreads} threadKey={threadKey} />}
     </ReviewThreadMessage>
   );
+}
+
+/**
+ * An edit of a posted comment, kept with the pull request's other unsent words until it is saved or cancelled. The words of the comment go in
+ * once, when Edit is chosen, so a refresh that changes them never writes over the draft. Only where it was opened it takes the keyboard.
+ */
+function useCommentEdit(commentId: number | null, body: string | null) {
+  const [draft, write] = useReviewDraft<string | null>(`comment:${commentId}:edit`, null);
+  const [opened, setOpened] = useState(false);
+  return { draft, opened, write, open: () => { setOpened(true); write(body); }, close: () => write(null) };
 }
 
 /** GitHub stores web-typed comments with CRLF, but a textarea only ever yields LF. */
@@ -860,17 +868,15 @@ export function canUpdateComment(draft: string, body: string) {
   return draft.trim() !== '' && draft.replaceAll('\r\n', '\n') !== body.replaceAll('\r\n', '\n');
 }
 
-/**
- * Edits a posted comment in place. The owner seeds `draft` from the body once, when Edit is chosen, so a
- * refresh that changes the body never clobbers it.
- */
-export function CommentEditor({ pr, target, commentId, body, draft, suggestion, onDraftChange, onDetailUpdate, onClose }: {
+/** Edits a posted comment in place. */
+export function CommentEditor({ pr, target, commentId, body, draft, suggestion, autoFocus, onDraftChange, onDetailUpdate, onClose }: {
   pr: PullRequestDto;
   target: PullCommentTarget;
   commentId: number;
   body: string;
   draft: string;
   suggestion?: SuggestionBase;
+  autoFocus: boolean;
   onDraftChange: (draft: string) => void;
   onDetailUpdate: PullDetailUpdater;
   onClose: () => void;
@@ -898,7 +904,7 @@ export function CommentEditor({ pr, target, commentId, body, draft, suggestion, 
   };
   return (
     <MarkdownEditor value={draft} onChange={onDraftChange} repository={pr.repo} suggestion={suggestion}
-      textareaRef={textareaRef} autoFocus ariaLabel="Edit comment" preview={preview} onPreviewChange={setPreview}
+      textareaRef={textareaRef} autoFocus={autoFocus} ariaLabel="Edit comment" preview={preview} onPreviewChange={setPreview}
       busy={saving} error={error} onSubmit={() => { void save(); }}
       betterWords={<BetterWordsButton text={draft} textareaRef={textareaRef} repository={pr.repo} disabled={saving || preview}
         onError={failure => setError(failure === null ? '' : errorMessage(failure))} />}>
@@ -1103,35 +1109,35 @@ let commentRequest: string | null = null;
 export function requestPullComment(repo: string, number: number): void {
   commentRequest = `${repo.toLowerCase()}#${number}`;
 }
-export type QuoteRequest = { id: number; body: string };
+export type ComposerHandle = { quote: (body: string) => void };
 
 export function DiscussionComposer({
+  ref,
   betterWords = false,
   viewer,
   workspaceId,
   candidates,
   repository,
   pullRequestNumber,
-  quotedReply,
   closeLabel = 'Close pull request',
   onClose,
   onDraftChange,
   onSubmit,
 }: {
+  ref?: Ref<ComposerHandle>;
   betterWords?: boolean;
   viewer?: PullRequestViewer | null;
   workspaceId?: string;
   candidates: MentionCandidate[];
   repository: string;
   pullRequestNumber?: number;
-  quotedReply?: QuoteRequest;
   closeLabel?: string;
   onClose?: () => Promise<void>;
   /** Called as the composer settles, so a reply never posted stays findable. */
   onDraftChange?: (body: string) => void;
   onSubmit: (body: string) => Promise<void>;
 }) {
-  const [body, setBody] = useState('');
+  const [body, setBody] = useReviewDraft('comment', '');
   const [preview, setPreview] = useState(false);
   const [posting, setPosting] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -1141,20 +1147,20 @@ export function DiscussionComposer({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const command = usePrCommentCommand({ repository, number: pullRequestNumber, value: body, onChange: setBody, textareaRef });
   const mentions = useMentions({ repository, workspaceId, participants: candidates, value: body, onChange: setBody, textareaRef });
-  const dismissMention = mentions.dismiss;
   useEffect(() => {
     if (pullRequestNumber === undefined || commentRequest !== `${repository.toLowerCase()}#${pullRequestNumber}`) return;
     commentRequest = null;
     focusComposer(textareaRef);
   }, [repository, pullRequestNumber]);
-  useEffect(() => {
-    if (!quotedReply) return;
-    setBody(current => appendQuotedReply(current, quotedReply.body));
-    setPreview(false);
-    dismissMention();
-    setError(null);
-    focusComposer(textareaRef);
-  }, [quotedReply, dismissMention]);
+  useImperativeHandle(ref, () => ({
+    quote: quoted => {
+      setBody(current => appendQuotedReply(current, quoted));
+      setPreview(false);
+      mentions.dismiss();
+      setError(null);
+      focusComposer(textareaRef);
+    },
+  }));
   useEffect(() => {
     if (!onDraftChange || (!body && !hadDraft.current)) return;
     // An untouched composer must not clear the saved text from an earlier visit.

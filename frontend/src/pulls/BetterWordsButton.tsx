@@ -73,7 +73,9 @@ export default function BetterWordsButton({
   currentlyDisabled.current = disabled;
 
   useEffect(() => () => {
+    // Behind another view the words cannot be put in, so their button is ready again when the view comes back.
     activeRequest.current += 1;
+    setImproving(false);
   }, []);
 
   useEffect(() => {

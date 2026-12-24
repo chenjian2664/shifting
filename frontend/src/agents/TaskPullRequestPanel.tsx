@@ -146,7 +146,7 @@ export function TaskChangesView({
   pr, detail, changes, workspaceId, commitRange, reviewDraft, pendingComments, agentReview, toolbarTarget,
   onCommitRangeChange, onPendingCommentsChange, onRefresh, onDetailUpdate, onDetailChange, onAskAgent, onAskAgentDisabled, localReview,
 }: {
-  pr: PullRequestDto | null;
+  pr: PullRequestDto;
   agentReview?: AgentReviewProjection;
   toolbarTarget?: HTMLElement | null;
   localReview?: LocalReviewThreads;
@@ -164,9 +164,6 @@ export function TaskChangesView({
   onDetailUpdate: PullDetailUpdater;
   onDetailChange: (detail: PullRequestDetailDto) => void;
 }): React.JSX.Element {
-  if (pr === null) {
-    return <div className="agt-muted agt-panel__empty">No changes yet — this task&apos;s branch has no pull request.</div>;
-  }
   const pullRequestReview = localReview === undefined ? undefined : { ...localReview,
     threads: localReview.threads.filter(thread => thread.repo.toLowerCase() === pr.repo.toLowerCase() && thread.number === pr.number),
   };
@@ -185,6 +182,11 @@ export function TaskChangesView({
       onDetailChange={onDetailChange}
     />
   );
+}
+
+/** The Changes tab before the branch has a pull request. */
+export function NoPullRequestChanges(): React.JSX.Element {
+  return <div className="agt-muted agt-panel__empty">No changes yet — this task&apos;s branch has no pull request.</div>;
 }
 
 /**

@@ -87,7 +87,7 @@ export function useReactionAction(
   const key = `${workspaceId ?? ''}:${repo.toLowerCase()}#${number}:${target}:${commentId ?? ''}`;
   const [local, setLocal] = useState<{ key: string; reactions: PullReactionDto[] } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<{ key: string; text: string } | null>(null);
   const inFlight = useRef(false);
   const confirmation = useRef<{
     key: string;
@@ -96,13 +96,6 @@ export function useReactionAction(
   } | null>(null);
   const optimisticEcho = useRef<{ key: string; reactions: PullReactionDto[] } | null>(null);
   const reactions = local?.key === key ? local.reactions : serverReactions;
-
-  useEffect(() => {
-    setError(null);
-    confirmation.current = null;
-    optimisticEcho.current = null;
-    setLocal(current => current?.key === key ? current : null);
-  }, [key]);
 
   useEffect(() => {
     const expected = confirmation.current;
@@ -124,7 +117,7 @@ export function useReactionAction(
     const optimistic = desired === null ? null : applyViewerReaction(base, content, desired);
     inFlight.current = true;
     setSaving(true);
-    setError(null);
+    setFailed(null);
     if (optimistic !== null) {
       setLocal({ key, reactions: optimistic });
       onChange?.(optimistic);
@@ -147,7 +140,7 @@ export function useReactionAction(
         ? previousLocal
         : current);
       if (optimistic !== null) onChange?.(base, optimistic);
-      setError(`Could not update reaction. ${errorMessage(failure)}`);
+      setFailed({ key, text: `Could not update reaction. ${errorMessage(failure)}` });
       return false;
     }
     finally {
@@ -163,7 +156,7 @@ export function useReactionAction(
     commentId,
     reactions,
     saving,
-    error,
+    error: failed?.key === key ? failed.text : null,
     intent: content => nextViewerReaction(reactions, content),
     submit,
   } : undefined;

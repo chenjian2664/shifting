@@ -210,7 +210,7 @@ export async function runMainScreen(keepMounted = false, explore = false, missin
     const add = fixtureElement<HTMLButtonElement>('[aria-label="Add a comment on new line 1"]', host, 'Reviewable PR must offer the shared inline composer');
     add.click();
     await settle();
-    const input = fixtureElement<HTMLTextAreaElement>('.pull-diff-review textarea', host, 'Comment selection must open a composer');
+    const input = fixtureElement<HTMLTextAreaElement>('.pull-diff-file .pull-diff-review textarea', host, 'Comment selection must open a composer');
     changeInput(input, 'Keep this pending review');
     await settle();
     button('Add to review').click();
@@ -2384,9 +2384,20 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
     await settle();
     assert(input().value === draft && card().querySelector('[role="alert"]')?.textContent?.includes('Permission denied'),
       'A failed save must retain the draft and show its error');
+    const more = `${draft}One more line\n`;
+    await click('Save');
+    await click('Edit description');
+    writes[1].answer.reject(new Error('Permission denied'));
+    await settle();
+    await type(more);
+    await click('Save');
+    assert(Number(writes.length) === 3 && writes[2].body === more, `Opened again before a save failed, the editor must still save: ${card().querySelector('[role="alert"]')?.textContent}`);
+    writes[2].answer.reject(new Error('Permission denied'));
+    await settle();
+    await type(draft);
     await click('Preview');
     await click('Save');
-    writes[1].answer.resolve();
+    writes[3].answer.resolve();
     await settle();
     assert(detail.body === draft && card().querySelector('.pr-description-editor') === null,
       'Successful saves must update the description and close the editor');
@@ -2398,6 +2409,7 @@ export async function runDescriptionEdit(mode: 'layout' | 'editing'): Promise<nu
     await click('Cancel');
     await edit();
     assert(input().value === draft && !input().hidden, 'Cancel must discard unsaved text and reopen the saved description in Write');
+    await click('Cancel');
     return writes.length;
   }
   finally {

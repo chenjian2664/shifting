@@ -1393,6 +1393,8 @@ function DiffFileCard({
     window.addEventListener('blur', finishSelection);
     window.addEventListener('keydown', cancelSelection, true);
     return () => {
+      // Another view that comes in the middle of it ends it too.
+      finishSelection();
       window.removeEventListener('mouseup', finishSelection);
       window.removeEventListener('blur', finishSelection);
       window.removeEventListener('keydown', cancelSelection, true);
@@ -1964,7 +1966,7 @@ export function PendingReviewCard({ comment, viewer, repository, suggestion, sho
       code={hasCode && <CodeExcerpt path={comment.path} lines={codeLines} />}
       badges={<span className="pull-diff-pending__badge">{delivery === 'RESERVED' ? 'Sending…' : delivery === 'UNCERTAIN' ? 'Delivery unconfirmed' : 'Pending'}</span>}
       controls={edit.body === null && delivery === undefined && <footer className="lrc__foot pull-diff-pending__actions">
-        <button type="button" className="lrc__action" disabled={busy} onClick={() => edit.write(comment.body)}>Edit</button>
+        <button type="button" className="lrc__action" disabled={busy} onClick={edit.open}>Edit</button>
         <button type="button" className="lrc__action is-destructive" disabled={busy} onClick={() => { void run(edit.discard); }}>Discard</button>
         {error && <span role="alert">{error}</span>}
       </footer>}>
@@ -1972,7 +1974,7 @@ export function PendingReviewCard({ comment, viewer, repository, suggestion, sho
         avatar={<Avatar login={viewer?.login ?? ''} avatarUrl={viewer?.avatarUrl} size={22} />}>
         {edit.body === null || delivery !== undefined ? <MarkdownBody body={comment.body} repository={repository} suggestion={suggestionBase} />
           : <MarkdownEditor value={edit.body} onChange={edit.write} repository={repository} suggestion={suggestionBase}
-            autoFocus ariaLabel="Edit pending review comment" busy={busy} error={error}
+            autoFocus={edit.opened} ariaLabel="Edit pending review comment" busy={busy} error={error}
             onSubmit={() => { if (edit.body?.trim()) save(); }}>
             <Button variant="ghost" type="button" disabled={busy} onClick={() => edit.write(null)}>Cancel</Button>
             <Button type="button" disabled={busy || !edit.body.trim()} onClick={save}>Save</Button>

@@ -78,13 +78,17 @@ export function useReviewDraft<T>(key: string, initial: T): [T, Dispatch<SetStat
 
 /**
  * An edit of a comment that waits for the review, which goes with the comment wherever newer code puts it. It keeps the comment as it was
- * first shown, so a change made elsewhere meanwhile is refused instead of being written over.
+ * first shown, so a change made elsewhere meanwhile is refused instead of being written over. Only where it was `opened` it takes the keyboard.
  */
 export function usePendingCommentEdit(comment: InlineReviewCommentDto, change: PendingReviewCommentChange) {
   const [edit, setEdit] = useReviewDraft<{ comment: InlineReviewCommentDto; body: string } | null>(`pending:${comment.draftItemId}:edit`, null);
+  const [opened, setOpened] = useState(false);
+  const write = (body: string | null) => setEdit(body === null ? null : { comment: edit?.comment ?? comment, body });
   return {
     body: edit?.body ?? null,
-    write: (body: string | null) => setEdit(body === null ? null : { comment: edit?.comment ?? comment, body }),
+    opened,
+    open: () => { setOpened(true); write(comment.body); },
+    write,
     save: async () => {
       if (edit === null) return;
       await change(changeSavedComment(edit.comment, edit.body));

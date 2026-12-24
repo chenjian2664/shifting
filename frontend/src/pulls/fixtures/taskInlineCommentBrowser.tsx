@@ -227,12 +227,12 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
     if (mode === 'published') {
       const add = fixtureElement<HTMLButtonElement>('[aria-label="Add a comment on new line 1"]', host, 'The default Changes view must offer the inline comment gutter');
       add.click(); await settle();
-      const inline = fixtureElement<HTMLTextAreaElement>('.pull-diff-review textarea', host, 'Clicking a published line must open its review composer');
+      const inline = fixtureElement<HTMLTextAreaElement>('.pull-diff-file .pull-diff-review textarea', host, 'Clicking a published line must open its review composer');
       changeInput(inline, 'Please cover this implementation with a test'); await settle();
       const post = button(host, 'Comment now');
       assert(!post.disabled && githubWrites === 0, 'A published line must allow posting without writing before the explicit action');
       post.click(); await settle();
-      assert(host.querySelector('.pull-diff-review [role="alert"]')?.textContent?.includes('may have been posted') === true,
+      assert(host.querySelector('.pull-diff-file .pull-diff-review [role="alert"]')?.textContent?.includes('may have been posted') === true,
         'A send with an unknown outcome must keep its composer and say so');
       button(host, 'Comment now').click(); await settle();
       const [request, retry] = posted;
@@ -242,7 +242,7 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       'Comment now must publish to the displayed PR revision and selected line');
       assert(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(request[3]) && retry[3] === request[3],
         'A retry from the same comment box must send its key again, so the backend cannot post it twice');
-      assert(host.querySelector('.pull-diff-review') === null && composer.value === 'Keep my unrelated draft'
+      assert(host.querySelector('.pull-diff-file .pull-diff-review') === null && composer.value === 'Keep my unrelated draft'
         && host.querySelector('[aria-label="Remove image draft.png"]') !== null && requests.length === 0
         && !bridge.commands.some(command => ['startAgentTurn', 'queueAgentInput', 'steerAgentTurn'].includes(command.name)),
       'Posting a review comment must close its composer while preserving the task draft and avoiding agent dispatch');
@@ -260,11 +260,11 @@ async function scenario(mode: 'idle' | 'queued' | 'unsent' | 'published'): Promi
       history.push(started); notify({ subscriptionId: 'inline', taskId: task.id, kind: 'events', events: [started] }); await settle();
     }
     host.querySelector<HTMLButtonElement>('[aria-label="Add a comment on new line 1"]')?.click(); await settle();
-    const inline = fixtureElement<HTMLTextAreaElement>('.pull-diff-review textarea', host, 'Own draft PR must offer the shared private inline composer');
+    const inline = fixtureElement<HTMLTextAreaElement>('.pull-diff-file .pull-diff-review textarea', host, 'Own draft PR must offer the shared private inline composer');
     changeInput(inline, 'Please simplify this implementation'); await settle();
     const send = button(host, 'Send to agent'); send.click(); send.click(); await settle();
     assert(requests.length === 1 && host.querySelector('.is-review-composer [role="status"]')?.textContent === 'Sending…'
-      && host.querySelector('.pull-diff-review') === null, 'Double click must submit once and replace the inline editor with a compact status');
+      && host.querySelector('.pull-diff-file .pull-diff-review') === null, 'Double click must submit once and replace the inline editor with a compact status');
     finishCreate(); await settle();
     const request = requests[0];
     assert(request.path === file.filename && request.side === 'RIGHT' && request.line === 1 && request.startLine === 1
