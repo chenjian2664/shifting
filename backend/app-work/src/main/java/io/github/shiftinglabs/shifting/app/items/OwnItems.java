@@ -251,8 +251,7 @@ class OwnItems
         });
         splits.started(task).forEach(other -> found.add(new Item.Link("Started", AgendaRefs.task(other.id().toString()))));
         return new Item(key, ref(viewer, name, task.title(), state(task)), "read now", viewer.gate().holds(task), ImmutableSet.of(), Optional.of(viewer.repository()),
-                ImmutableList.of(), text, said.reversed().stream().map(OwnItems::told).filter(exchange -> !exchange.isEmpty()).collect(toImmutableList()), found.build(),
-                ImmutableList.of());
+                ImmutableList.of(), text, comments(said, answer), found.build(), ImmutableList.of());
     }
 
     /** What the task's agent answered last. */
@@ -278,12 +277,22 @@ class OwnItems
         }
     }
 
-    private static String told(TaskRequests.Request request)
+    /**
+     * What was said, newest first. A task's text holds its first request and its last answer, so one exchange alone has nothing to add, and the
+     * answer is not told twice.
+     */
+    private static List<String> comments(List<TaskRequests.Request> said, Optional<String> last)
+    {
+        return said.size() < 2 ? ImmutableList.of()
+                : said.reversed().stream().map(request -> told(request, last)).filter(exchange -> !exchange.isEmpty()).collect(toImmutableList());
+    }
+
+    private static String told(TaskRequests.Request request, Optional<String> last)
     {
         String words = request.message().words();
-        return words.isBlank() && request.answer().isEmpty() ? ""
-                : time(request.at()) + (words.isBlank() ? "" : "\nThe user:\n" + ItemText.said(words)) + request.answer().map(answer -> "\nThe agent:\n" + ItemText.said(answer))
-                        .orElse("");
+        return words.isBlank() && request.answer().isEmpty() ? "" : time(request.at()) + (words.isBlank() ? "" : "\nThe user:\n" + ItemText.said(words))
+                + request.answer().map(answer -> last.equals(Optional.of(answer)) ? "\nThe agent: its last answer, in the task's text"
+                        : "\nThe agent:\n" + ItemText.said(answer)).orElse("");
     }
 
     private Item work(Viewer viewer, String name, WorkItem item)

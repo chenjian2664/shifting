@@ -453,7 +453,10 @@ public class LookUp
                     .forEach(link -> reached.getUnchecked(viewer.task().id()).add(lower(link.name())));
         }
         Set<String> read = Stream.concat(text.stream(), comments.stream()).map(LookUp::lower).collect(toImmutableSet());
-        List<Item.Link> shown = own ? all : all.stream().filter(link -> read.contains(lower(link.name())) || !hidden(viewer, link)).collect(toImmutableList());
+        List<Item.Link> shown = all.stream().filter(link -> own || read.contains(lower(link.name())) || !hidden(viewer, link))
+                // What an answer names matters to it, also when its agent opened that.
+                .map(link -> link.how().equals(OPENED) && read.contains(lower(link.name())) ? new Item.Link(TEXT_NAMES, link.name(), link.told()) : link)
+                .collect(toImmutableList());
         return new Links(shown, all.size() - shown.size());
     }
 

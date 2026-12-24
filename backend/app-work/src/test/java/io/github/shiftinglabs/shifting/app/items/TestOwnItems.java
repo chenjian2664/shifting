@@ -67,7 +67,8 @@ class TestOwnItems
     {
         AgentTask other = items.saved(task("workspace", "Why do uploads fail?"));
         AgentTask split = items.saved(task("workspace", "Raise the proxy's limit"));
-        said(other, request(SentWords.typed("Why do uploads fail? Compare with #8"), "I look into it."), request(SentWords.typed("And over 20 MB?"), "The proxy closes them."));
+        said(other, request(SentWords.typed("Why do uploads fail? Compare with #8"), "I look into it."),
+                request(SentWords.typed("And over 20 MB?"), "The proxy closes them, see DEMO-7."));
         items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", "");
         items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "");
         String key = WorkLink.task(other.id().toString());
@@ -81,11 +82,11 @@ class TestOwnItems
                 "Came from: “#uploads: it fails again”\n",
                 "Pull requests: owner/repo#12 “Stream uploads to disk” · pull request, open\n",
                 "Started: task:" + split.id() + " “Raise the proxy's limit” · task, open\n",
-                "Read: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress; owner/repo#31\n",
-                "Its text names: owner/repo#8\n",
-                " begins]\nThe user asked:\n  Why do uploads fail? Compare with #8\n\nThe agent's last answer:\n  The proxy closes them.\n[");
-        assertThat(items.open(name, COMMENTS, 0)).containsSubsequence("The user:\n  And over 20 MB?\nThe agent:\n  The proxy closes them.",
-                "The user:\n  Why do uploads fail? Compare with #8\nThe agent:\n  I look into it.");
+                "Read: owner/repo#31\n",
+                "Its text names: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress; owner/repo#8\n",
+                " begins]\nThe user asked:\n  Why do uploads fail? Compare with #8\n\nThe agent's last answer:\n  The proxy closes them, see DEMO-7.\n[");
+        assertThat(items.open(name, COMMENTS, 0)).containsSubsequence("The user:\n  And over 20 MB?\nThe agent: its last answer, in the task's text\n",
+                "The user:\n  Why do uploads fail? Compare with #8\nThe agent:\n  I look into it.").doesNotContain("The proxy closes them");
     }
 
     @Test
@@ -107,7 +108,9 @@ class TestOwnItems
         said(split, request(SentWords.untyped("Shifting related-work request: FIX\n\nRaise the limit"), "Done."));
 
         assertThat(items.open("task:" + split.id()))
-                .contains("It was started with:\n  Shifting related-work request: FIX\n  \n  Raise the limit\n\nThe agent's last answer:\n  Done.");
+                .contains("It was started with:\n  Shifting related-work request: FIX\n  \n  Raise the limit\n\nThe agent's last answer:\n  Done.")
+                // Its one exchange is all in there.
+                .doesNotContain("part=comments");
     }
 
     @Test
