@@ -32,7 +32,10 @@ public interface RepositoryIssueRowJpaRepository
 
     Page<RepositoryIssueEntity> findByRepositoryIdIn(Collection<Long> repositoryIds, Pageable pageable);
 
-    List<RepositoryIssueEntity> findByRepositoryIdIn(Collection<Long> repositoryIds, Sort sort);
+    /** The issues whose lower-case title holds the text and whose number starts with the digits; either may be empty. */
+    @Query("select issue from RepositoryIssueEntity issue where issue.repositoryId in :repositoryIds and (:title = '' or locate(:title, lower(issue.title)) > 0)"
+            + " and (:number = '' or cast(issue.number as String) like concat(:number, '%'))")
+    List<RepositoryIssueEntity> findMatching(@Param("repositoryIds") Collection<Long> repositoryIds, @Param("title") String title, @Param("number") String number, Sort sort);
 
     Optional<RepositoryIssueEntity> findByRepositoryIdAndNumber(long repositoryId, int number);
 

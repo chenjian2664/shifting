@@ -106,6 +106,24 @@ class TestSqliteHostedIssueIdentity
     }
 
     @Test
+    void findsATitleInAnyLetterCaseAndTakesSignsAsTheyAre()
+    {
+        RepositoryIssue issue = issue("https://github.com/group/repo/issues/7", "Zürich ÖPNV shows 50% of Trains");
+        issues.saveSyncPage(101, ImmutableList.of(issue));
+
+        for (String text : ImmutableList.of("TRAINS", "50% of", "öpnv", "zürich")) {
+            assertThat(titled(text)).describedAs(text).containsExactly(issue);
+        }
+        assertThat(titled("5%")).isEmpty();
+        assertThat(titled("s_ows")).isEmpty();
+    }
+
+    private Iterable<RepositoryIssue> titled(String text)
+    {
+        return issues.findPage(101, RepoRef.of("group", "repo"), IssueFilter.of(text, Optional.empty(), Optional.empty()), 0, 50).issues();
+    }
+
+    @Test
     void readsEveryIssueWithoutRoomForAFullPage()
     {
         issues.saveSyncPage(101, ImmutableList.of(issue(1, 10), issue(2, 40)));

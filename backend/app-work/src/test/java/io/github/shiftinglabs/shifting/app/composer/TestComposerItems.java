@@ -15,10 +15,18 @@ package io.github.shiftinglabs.shifting.app.composer;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems.Kind;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
+import io.github.shiftinglabs.shifting.core.domain.IssueFilter;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
@@ -41,11 +49,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -77,7 +90,8 @@ class TestComposerItems
     private final RepositoryIssueStore issues = mock(RepositoryIssueStore.class);
     private final JiraService jira = mock(JiraService.class);
     private final WorkItemStore workItems = mock(WorkItemStore.class);
-    private final ComposerItems items = new ComposerItems(workspaces, hosting, pullRequests, details, issues, jira, workItems);
+    private final AgentTaskStore tasks = mock(AgentTaskStore.class);
+    private final ComposerItems items = new ComposerItems(workspaces, hosting, pullRequests, details, issues, jira, workItems, tasks);
     private final List<String> steps = new ArrayList<>();
 
     @BeforeEach
@@ -85,11 +99,10 @@ class TestComposerItems
     {
         when(workspaces.findAll()).thenReturn(ImmutableList.of(PROJECT, TOOLS));
         when(workspaces.findById("ws1")).thenReturn(Optional.of(PROJECT));
-        when(hosting.cachedPullRequests("ws1", 0, 500, "")).thenReturn(page(pr(1, "owner/project", 31402, "Retry commit on conflict", 3),
-                pr(2, "owner/project", 7, "Fix the date picker", 1)));
-        when(hosting.cachedPullRequests("ws2", 0, 500, "")).thenReturn(page(pr(3, "owner/tools", 314, "Date parsing in tools", 2)));
-        when(issues.findPage(eq(workspaces), any(Workspace.class), anyInt(), anyInt())).thenReturn(issuePage());
-        when(issues.findPage(workspaces, PROJECT, 0, 200)).thenReturn(issuePage(issue(12, "Dates drift across time zones")));
+        storedPullRequests("ws1", pr(2, "owner/project", 7, "Fix the date picker", 1), pr(1, "owner/project", 31402, "Retry commit on conflict", 3));
+        storedPullRequests("ws2", pr(3, "owner/tools", 314, "Date parsing in tools", 2));
+        storedIssues(TOOLS);
+        storedIssues(PROJECT, issue(12, "Dates drift across time zones"));
         when(workItems.list("ws1")).thenReturn(ImmutableList.of(work("w1", "Add a snapshot id column")));
         when(workItems.list("ws2")).thenReturn(ImmutableList.of());
     }
@@ -104,10 +117,72 @@ class TestComposerItems
             assertThat(found.title()).isEqualTo("Fix the date picker");
             assertThat(found.number()).contains("#7");
             assertThat(found.where()).isEqualTo("owner/project");
+            assertThat(found.link()).contains("https://github.com/owner/project/pull/7");
         });
         assertThat(refs(items.search(Kind.ISSUE, "zone", Optional.empty()))).containsExactly("issue:ws1:owner/project#12");
         assertThat(refs(items.search(Kind.WORK, "SNAPSHOT", Optional.of("ws1")))).containsExactly("work:w1");
         assertThatThrownBy(() -> items.search(Kind.PR, "", Optional.of("missing"))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void findsWordsInAnyOrderAndANumberBesideThem()
+    {
+        assertThat(refs(items.search(Kind.PR, "conflict retry", Optional.empty()))).containsExactly("pr:owner/project#31402");
+        assertThat(refs(items.search(Kind.PR, "retry #31402", Optional.empty()))).containsExactly("pr:owner/project#31402");
+        assertThat(items.search(Kind.PR, "retry 314", Optional.empty())).isEmpty();
+        assertThat(items.search(Kind.PR, "retry picker", Optional.empty())).isEmpty();
+        assertThat(refs(items.search(Kind.ISSUE, "zones  dates", Optional.empty()))).containsExactly("issue:ws1:owner/project#12");
+    }
+
+    @Test
+    void findsAnItemStoredLongAgoAndOneThatTwoWorkspacesShareOnce()
+    {
+        PullRequest[] stored = IntStream.rangeClosed(1, 1300).mapToObj(age -> pr(age, "owner/project", 5000 - age,
+                age == 1200 ? "Add the upload queue" : "Add part " + age, age)).toArray(PullRequest[]::new);
+        storedPullRequests("ws1", stored);
+        storedPullRequests("ws2", stored);
+        storedIssues(PROJECT, IntStream.rangeClosed(1, 1300).mapToObj(number -> issue(number, number == 1200 ? "Queue uploads" : "Problem " + number))
+                .toArray(RepositoryIssue[]::new));
+
+        assertThat(refs(items.search(Kind.PR, "queue add", Optional.empty()))).containsExactly("pr:owner/project#3800");
+        assertThat(refs(items.search(Kind.PR, "#3800", Optional.empty()))).containsExactly("pr:owner/project#3800");
+        // Every title holds the longer word, so the one that holds both is found only by reading on.
+        assertThat(refs(items.search(Kind.PR, "part 1300", Optional.of("ws1")))).containsExactly("pr:owner/project#3700");
+        assertThat(items.search(Kind.PR, "add", Optional.empty())).hasSize(30);
+        assertThat(refs(items.search(Kind.ISSUE, "uploads queue", Optional.empty()))).containsExactly("issue:ws1:owner/project#1200");
+    }
+
+    @Test
+    void titlesThatHoldTheDigitsDoNotCrowdOutANumber()
+    {
+        storedPullRequests("ws1", IntStream.rangeClosed(1, 200).mapToObj(age -> age == 200
+                ? pr(7, "owner/project", 7, "Set up the project", age)
+                : pr(1000 + age, "owner/project", 5000 - age, "Step 7, part " + age, age)).toArray(PullRequest[]::new));
+
+        for (String text : List.of("7", "#7")) {
+            assertThat(refs(items.search(Kind.PR, text, Optional.of("ws1")))).describedAs(text).startsWith("pr:owner/project#7");
+        }
+    }
+
+    @Test
+    void findsTheUsersTasksThatAreNotArchived()
+    {
+        AgentTask open = task("Fix the retry test", NOW);
+        when(tasks.listRecentInteractive("ws1", 500)).thenReturn(ImmutableList.of(open, task("Fix the retry docs", NOW).withArchived(true, NOW)));
+
+        assertThat(items.search(Kind.TASK, "test retry", Optional.empty())).singleElement().satisfies(found -> {
+            assertThat(found.ref()).isEqualTo("task:" + open.id());
+            assertThat(found.where()).isEqualTo("owner/project");
+            assertThat(found.workspaceId()).contains("ws1");
+        });
+    }
+
+    @Test
+    void saysWhetherAPullRequestIsStillOpen()
+    {
+        storedPullRequests("ws1", pr(1, 1, "open", false), pr(2, 2, "open", true), pr(3, 3, "merged", false), pr(4, 4, "closed", true));
+
+        assertThat(items.search(Kind.PR, "", Optional.of("ws1")).stream().map(found -> found.state().orElseThrow())).containsExactly("open", "draft", "merged", "closed");
     }
 
     @Test
@@ -223,22 +298,55 @@ class TestComposerItems
                 HostingServer.GITHUB_COM);
     }
 
-    private static PullRequestPage page(PullRequest... rows)
+    /** Answers as the store does: the newest first, a page at a time, narrowed to titles that hold the text or the number it is. */
+    private void storedPullRequests(String workspaceId, PullRequest... rows)
     {
-        return new PullRequestPage(ImmutableList.copyOf(rows), 0, 500, rows.length, rows.length, false);
+        when(hosting.cachedPullRequests(eq(workspaceId), anyInt(), anyInt(), any())).thenAnswer(call -> {
+            int page = call.getArgument(1);
+            int size = call.getArgument(2);
+            String text = call.getArgument(3);
+            List<PullRequest> matching = Arrays.stream(rows)
+                    .filter(row -> row.title().toLowerCase(Locale.ROOT).contains(text) || Integer.toString(row.number()).equals(text.replaceFirst("^#", ""))).toList();
+            return new PullRequestPage(matching.stream().skip((long) page * size).limit(size).toList(), page, size, matching.size(), 0,
+                    (page + 1) * size < matching.size());
+        });
+    }
+
+    private void storedIssues(Workspace workspace, RepositoryIssue... rows)
+    {
+        long repositoryId = workspace.id().hashCode();
+        when(workspaces.findHostingRepositoryId(workspace.id())).thenReturn(Optional.of(repositoryId));
+        when(issues.findPage(eq(repositoryId), eq(workspace.monitoredRepository()), any(), eq(0), anyInt())).thenAnswer(call -> {
+            IssueFilter filter = call.getArgument(2);
+            int size = call.getArgument(4);
+            List<RepositoryIssue> matching = Arrays.stream(rows).filter(filter::matches).toList();
+            return new RepositoryIssuePage(repositoryId, workspace.monitoredRepository(), matching.stream().limit(size).toList(), 0, size, matching.size(),
+                    size < matching.size(), Optional.empty());
+        });
+    }
+
+    private static AgentTask task(String title, Instant at)
+    {
+        return created(TaskId.random(), Optional.of("ws1"), true, title, new AgentLaneId("codex"), new RepositoryIdentity("owner", "project"), Path.of("/tmp/composer-task"),
+                AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), at);
+    }
+
+    private static PullRequest pr(int number, int hoursAgo, String state, boolean draft)
+    {
+        return pr(number, "owner/project", number, "Change " + number, hoursAgo, state, draft);
     }
 
     private static PullRequest pr(long id, String repo, int number, String title, int hoursAgo)
     {
-        Instant at = NOW.minusSeconds(hoursAgo * 3600L);
-        return new PullRequest(id, repo, number, title, "alice", "https://github.com/" + repo + "/pull/" + number, at, at, PullRequest.Origin.OTHER, ImmutableList.of(),
-                ImmutableMap.of(), false, null, null, null, ImmutableList.of(), PullRequestDetail.CiStatus.NONE, 0, 0, 0, "open", null, null, true, "clean", at, "branch", null,
-                at, null, null);
+        return pr(id, repo, number, title, hoursAgo, "open", false);
     }
 
-    private RepositoryIssuePage issuePage(RepositoryIssue... rows)
+    private static PullRequest pr(long id, String repo, int number, String title, int hoursAgo, String state, boolean draft)
     {
-        return new RepositoryIssuePage(1, RepoRef.of("owner", "project"), ImmutableList.copyOf(rows), 0, 200, rows.length, false, Optional.empty());
+        Instant at = NOW.minusSeconds(hoursAgo * 3600L);
+        return new PullRequest(id, repo, number, title, "alice", "https://github.com/" + repo + "/pull/" + number, at, at, PullRequest.Origin.OTHER, ImmutableList.of(),
+                ImmutableMap.of(), draft, null, null, null, ImmutableList.of(), PullRequestDetail.CiStatus.NONE, 0, 0, 0, state, null, null, true, "clean", at, "branch", null,
+                at, null, null);
     }
 
     private static RepositoryIssue issue(int number, String title)

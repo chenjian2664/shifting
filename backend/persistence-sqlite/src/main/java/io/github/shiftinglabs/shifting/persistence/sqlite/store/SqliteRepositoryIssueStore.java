@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.persistence.sqlite.store;
 
+import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ImmutableSetMultimap;
@@ -36,6 +37,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -99,11 +101,13 @@ public class SqliteRepositoryIssueStore
                 page, rows.getTotalElements(), rows.hasNext(), syncedAt);
     }
 
-    // ponytail: a filter reads every stored open issue of these repositories and matches in memory, a few thousand rows at most;
-    // move the match into SQL if one repository's open issues grow past that.
+    // ponytail: SQL narrows the title and number; an author, a label or an assignee alone still reads every stored open issue of these
+    // repositories, a few thousand rows at most.
     private List<OpenIssuePage.Row> matching(Set<Long> repositoryIds, IssueFilter filter)
     {
-        return issueRows.findByRepositoryIdIn(repositoryIds, NEWEST_FIRST).stream()
+        // SQLite's lower() folds only ASCII, so other text is left to the filter.
+        String title = filter.number().isPresent() || !CharMatcher.ascii().matchesAllOf(filter.text()) ? "" : filter.text().toLowerCase(Locale.ROOT);
+        return issueRows.findMatching(repositoryIds, title, filter.number().orElse(""), NEWEST_FIRST).stream()
                 .map(row -> new OpenIssuePage.Row(row.getRepositoryId(), row.toDomain()))
                 .filter(row -> filter.matches(row.issue()))
                 .collect(ImmutableList.toImmutableList());

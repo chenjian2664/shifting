@@ -19,12 +19,16 @@ import java.util.Optional;
 import static java.util.Objects.requireNonNull;
 
 /**
- * One item a composer's pr:, issue:, jira: or work: list offers.
+ * One item a composer's pr:, issue:, jira: or work: list offers, or the app's search finds.
  *
  * @param number what names it beside its title: "#12", a Jira key, or empty for a work item
  * @param where the repository or Jira project it belongs to
+ * @param state a pull request's: open, draft, merged or closed
+ * @param workspaceId the workspace it opens in; empty for a Jira ticket linked to none
+ * @param link its web address; empty for work that is only in Shifting
  */
-public record ComposerItem(String ref, String title, Optional<String> number, String where, Instant at)
+public record ComposerItem(String ref, String title, Optional<String> number, String where, Instant at, Optional<String> state, Optional<String> workspaceId,
+        Optional<String> link)
 {
     public ComposerItem
     {
@@ -33,5 +37,8 @@ public record ComposerItem(String ref, String title, Optional<String> number, St
         requireNonNull(number, "number is null");
         requireNonNull(where, "where is null");
         requireNonNull(at, "at is null");
+        requireNonNull(state, "state is null");
+        requireNonNull(workspaceId, "workspaceId is null");
+        requireNonNull(link, "link is null");
     }
 }

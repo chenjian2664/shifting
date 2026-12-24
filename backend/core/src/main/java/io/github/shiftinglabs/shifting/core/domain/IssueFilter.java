@@ -62,9 +62,13 @@ public record IssueFilter(String text, Optional<String> author, Optional<String>
         if (assignee.isPresent() && issue.assignees().stream().noneMatch(assignee.get()::equalsIgnoreCase)) {
             return false;
         }
-        // A `#number` term matches the number, not digits in another issue's title.
-        String number = text.startsWith("#") ? text.substring(1) : text;
-        return number.matches("\\d+") ? String.valueOf(issue.number()).startsWith(number) : lower(issue.title()).contains(lower(text));
+        return number().map(number -> String.valueOf(issue.number()).startsWith(number)).orElseGet(() -> lower(issue.title()).contains(lower(text)));
+    }
+
+    /** The digits of a `#number` term, which matches the start of an issue's number, not digits in another issue's title. */
+    public Optional<String> number()
+    {
+        return Optional.of(text.startsWith("#") ? text.substring(1) : text).filter(digits -> digits.matches("\\d+"));
     }
 
     private static String lower(String value)
