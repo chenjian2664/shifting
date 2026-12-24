@@ -21,6 +21,8 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRows;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
@@ -72,10 +74,12 @@ public class TaskPullRequestOwnership
     private final AgentTaskStore tasks;
     private final WorkLinkStore links;
     private final HostingIdentityStore identities;
+    private final AgentTurnStore turns;
+    private final QueuedInputStore queue;
     private final Clock clock;
 
     public TaskPullRequestOwnership(WorkspaceStore workspaces, PullRequestTaskStore assignments, PullRequestStore pullRequests, ManagedWorktreeService worktrees,
-            AgentTaskStore tasks, WorkLinkStore links, HostingIdentityStore identities, Clock clock)
+            AgentTaskStore tasks, WorkLinkStore links, HostingIdentityStore identities, AgentTurnStore turns, QueuedInputStore queue, Clock clock)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.assignments = requireNonNull(assignments, "assignments is null");
@@ -85,6 +89,8 @@ public class TaskPullRequestOwnership
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.links = requireNonNull(links, "links is null");
         this.identities = requireNonNull(identities, "identities is null");
+        this.turns = requireNonNull(turns, "turns is null");
+        this.queue = requireNonNull(queue, "queue is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -117,6 +123,45 @@ public class TaskPullRequestOwnership
     public List<PullRequest> pullRequests(AgentTask task)
     {
         return assignedPullRequests(task).orElseGet(() -> branchPullRequests(task));
+    }
+
+    /** {@link #pullRequests} as a page lists them: once the work is over, the saved links stand in for a branch that was renamed or is gone. */
+    public List<PullRequest> listed(AgentTask task)
+    {
+        List<PullRequest> owned = pullRequests(task);
+        return !owned.isEmpty() || !over(task) ? owned : worksOn(task).stream().flatMap(Optional::stream)
+                .sorted(comparingInt(PullRequest::number).reversed()).collect(toImmutableList());
+    }
+
+    /**
+     * Whether the task's work is over, so that the next task can start: it has ended, or every pull request it works on has merged or closed and
+     * nothing of it runs, waits or is queued. Lists ask this for each task they name, so it reads saved rows alone, never the worktree.
+     */
+    public boolean over(AgentTask task)
+    {
+        if (task.state().terminal()) {
+            return true;
+        }
+        List<Optional<PullRequest>> worksOn = worksOn(task);
+        // One that is not stored may still be open.
+        return worksOn.stream().allMatch(Optional::isPresent) && allEnded(worksOn.stream().flatMap(Optional::stream).collect(toImmutableList())).isPresent()
+                && task.worktreeMutationClaim().isEmpty() && !task.developmentContinuationUnfinished() && !task.developmentDeliveryPending()
+                && turns.findActive(task.id()).isEmpty() && queue.pending(task.id(), 1).isEmpty();
+    }
+
+    /** {@link #over(AgentTask)} for a task by its id; one that is gone is not. */
+    public boolean over(String taskId)
+    {
+        return tasks.find(TaskId.valueOf(taskId)).filter(this::over).isPresent();
+    }
+
+    /** The row of each pull request a saved link or the assignment ties the task to; empty for one that is not stored. */
+    private List<Optional<PullRequest>> worksOn(AgentTask task)
+    {
+        String id = task.id().toString();
+        return Stream.concat(
+                links.from(WorkLink.task(id)).stream().filter(link -> link.kind() == WORKS_ON).map(link -> stored(link.to())),
+                assignments.findByTaskId(id).stream().map(assigned -> find(assigned.workspaceId(), assigned.number()))).collect(toImmutableList());
     }
 
     /** Every interactive task that works or worked on the workspace's pull request. */
@@ -338,6 +383,12 @@ public class TaskPullRequestOwnership
         Comparator<PullRequest> newest = comparingInt(PullRequest::number);
         return pullRequests.stream().filter(pr -> !"merged".equals(pr.state()) && !"closed".equals(pr.state())).max(newest)
                 .or(() -> pullRequests.stream().filter(pr -> "merged".equals(pr.state())).max(newest));
+    }
+
+    /** The row of the pull request a saved link names. */
+    private Optional<PullRequest> stored(String key)
+    {
+        return WorkLink.repositoryId(key).flatMap(repository -> pullRequests.findByHostingRepository(repository, WorkLink.pullRequestNumber(key).orElseThrow()));
     }
 
     private Optional<PullRequest> find(String workspaceId, int number)

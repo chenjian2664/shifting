@@ -168,7 +168,7 @@ class TestLocalReviewService
         ManagedWorktreeService worktrees = new ManagedWorktreeService(paths, workspaces, new GitCommandRunner(), mock(IdeRuntimeService.class));
         service = new LocalReviewService(store, tasks, turns, turnStore, queueStore, reviews, reviewFindings,
                 new TaskPullRequestOwnership(workspaces, mock(PullRequestTaskStore.class), pullRequests, worktrees, mock(AgentTaskStore.class), mock(WorkLinkStore.class),
-                        mock(HostingIdentityStore.class), clock), clock);
+                        mock(HostingIdentityStore.class), turnStore, queueStore, clock), clock);
         when(store.find(anyString())).thenAnswer(call -> Optional.ofNullable(stored.get(call.getArgument(0))));
         when(store.listByTask(anyString())).thenAnswer(call -> stored.values().stream()
                 .filter(value -> value.taskId().equals(call.getArgument(0))).collect(toImmutableList()));

@@ -16,7 +16,6 @@ package io.github.shiftinglabs.shifting.app.workitem;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.core.domain.CloseRule;
-import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
@@ -110,26 +109,28 @@ public class WorkItemCloser
         checkArgument(closing.stage() != WorkItemClosing.Stage.WAITING, closing.detail());
         WorkItemLink source = WorkItemService.source(item).orElseThrow();
         Optional<String> comment = closing.rule().comment() ? Optional.of(comment(view)) : Optional.empty();
+        // Each attempt may comment on the source and close it once, so its receipts name the attempt.
+        String target = source.identity() + WorkItemService.newestAttempt(item).map(task -> ":" + task).orElse("");
         try {
             String done = switch (source.reference().kind()) {
                 case JIRA -> {
                     JiraIssueSource ticket = source.jiraSource().orElseThrow();
-                    JiraIssue moved = jira.closeWork(ticket, closing.rule().status(), comment, closeOperation(source.identity(), comment));
+                    JiraIssue moved = jira.closeWork(ticket, closing.rule().status(), comment, closeOperation(target, comment));
                     yield "Moved " + ticket.key() + " to " + moved.status().name();
                 }
                 case ISSUE -> {
                     HostedIssueSource issue = source.issueSource().orElseThrow();
-                    boolean commented = item.history().stream().anyMatch(event -> event.operationId().equals(COMMENTED + source.identity()));
+                    boolean commented = item.history().stream().anyMatch(event -> event.operationId().equals(COMMENTED + target));
                     if (comment.isPresent() && !commented) {
                         issues.comment(workspaceId, issue.number(), comment.orElseThrow());
-                        work.receipt(workspaceId, id, COMMENTED + source.identity(), "Commented on #" + issue.number() + " with the linked pull requests");
+                        work.receipt(workspaceId, id, COMMENTED + target, "Commented on #" + issue.number() + " with the linked pull requests");
                     }
                     issues.close(workspaceId, issue.number());
                     yield "Closed #" + issue.number();
                 }
                 case PULL_REQUEST, TASK -> throw new IllegalStateException("A work item's source is an issue or a ticket");
             };
-            work.receipt(workspaceId, id, WorkItemService.CLOSED + source.identity(), done);
+            work.receipt(workspaceId, id, WorkItemService.CLOSED + target, done);
         }
         catch (RuntimeException failure) {
             String reason = failure.getMessage() == null ? "the service did not say why" : failure.getMessage();
@@ -151,18 +152,16 @@ public class WorkItemCloser
      * The Jira write's idempotency key. A retry with the same comment reuses it, so the comment is never posted twice; once a new link
      * changes the comment, Jira would refuse the old key for the new words, so the new comment gets its own.
      */
-    static String closeOperation(String identity, Optional<String> comment)
+    static String closeOperation(String target, Optional<String> comment)
     {
-        return stableId("close\n" + identity + "\n" + comment.orElse("")).toString();
+        return stableId("close\n" + target + "\n" + comment.orElse("")).toString();
     }
 
     private static String comment(WorkItemView item)
     {
         StringBuilder text = new StringBuilder(item.state() == WorkItem.State.DONE ? "The work is done:" : "The pull requests closed without merging:");
-        for (GoalItemView link : item.links()) {
-            if (link.kind() == GoalItemKind.PULL_REQUEST) {
-                text.append("\n- ").append(link.key()).append(' ').append(link.status().toLowerCase(Locale.ROOT)).append(link.url().map(url -> ": " + url).orElse(""));
-            }
+        for (GoalItemView link : WorkItemService.currentPulls(item.links(), item.history())) {
+            text.append("\n- ").append(link.key()).append(' ').append(link.status().toLowerCase(Locale.ROOT)).append(link.url().map(url -> ": " + url).orElse(""));
         }
         return text.toString();
     }

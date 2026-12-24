@@ -18,11 +18,16 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
+import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
+import io.github.shiftinglabs.shifting.agent.core.WorktreeMutationClaim;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
@@ -55,6 +60,7 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FRO
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -72,6 +78,8 @@ class TestTaskPullRequestOwnership
     private final ManagedWorktreeService worktrees = mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE));
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final HostingIdentityStore identities = mock(HostingIdentityStore.class);
+    private final AgentTurnStore turns = mock(AgentTurnStore.class);
+    private final QueuedInputStore queue = mock(QueuedInputStore.class);
     private final List<WorkLink> saved = new ArrayList<>();
     private final TaskPullRequestOwnership ownership = new TaskPullRequestOwnership(workspaces, assignments, pullRequests, worktrees, tasks, new WorkLinkStore()
     {
@@ -92,7 +100,7 @@ class TestTaskPullRequestOwnership
         {
             return saved.stream().filter(link -> link.to().equals(key)).toList();
         }
-    }, identities, Clock.fixed(NOW, ZoneOffset.UTC));
+    }, identities, turns, queue, Clock.fixed(NOW, ZoneOffset.UTC));
     private final TaskId taskId = TaskId.random();
     private final TaskWorktree worktree = new TaskWorktree(taskId, "workspace", new RepositoryIdentity("owner", "repo"), Path.of("/managed/worktrees", taskId.toString()),
             "shifting/task/" + taskId, "a".repeat(40));
@@ -355,6 +363,67 @@ class TestTaskPullRequestOwnership
         when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/repo", 3, "context")));
         when(pullRequests.findByHostingRepository(42L, 3)).thenReturn(Optional.of(pullRequest(3, "closed", PullRequest.Origin.OTHER)));
         assertThat(ownership.linkedPullRequest(task)).map(PullRequest::number).contains(3);
+    }
+
+    @Test
+    void aTaskIsOverOnceItEndedOrEveryPullRequestItWorksOnDid()
+    {
+        assertThat(ownership.over(task)).as("nothing came of it yet").isFalse();
+        assertThat(ownership.over(task.fail("Stopped", NOW, NOW.plusSeconds(60)))).isTrue();
+
+        ownership.opened(task, 7);
+        ownership.opened(task, 9);
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "closed", PullRequest.Origin.AUTHORED)));
+        assertThat(ownership.over(task)).as("#9 is not stored, so it may still be open").isFalse();
+        when(pullRequests.findByHostingRepository(42L, 9)).thenReturn(Optional.of(pullRequest(9, "open", PullRequest.Origin.AUTHORED)));
+        assertThat(ownership.over(task)).isFalse();
+        when(pullRequests.findByHostingRepository(42L, 9)).thenReturn(Optional.of(pullRequest(9, "merged", PullRequest.Origin.AUTHORED)));
+        assertThat(ownership.over(task)).isTrue();
+
+        // The one it was started from counts like those it opened.
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/repo", 3, "context")));
+        assertThat(ownership.over(task)).isFalse();
+        when(pullRequests.findByHostingRepository(42L, 3)).thenReturn(Optional.of(pullRequest(3, "merged", PullRequest.Origin.OTHER)));
+        assertThat(ownership.over(task)).isTrue();
+
+        assertThat(ownership.over(taskId.toString())).as("the task is gone").isFalse();
+        when(tasks.find(taskId)).thenReturn(Optional.of(task));
+        assertThat(ownership.over(taskId.toString())).isTrue();
+        verify(worktrees, never()).currentBranch(any());
+    }
+
+    @Test
+    void aTaskIsNotOverWhileSomethingOfItRunsWaitsOrIsQueued()
+    {
+        ownership.opened(task, 7);
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "merged", PullRequest.Origin.AUTHORED)));
+        assertThat(ownership.over(task)).isTrue();
+
+        assertThat(ownership.over(task.claimWorktreeMutation(WorktreeMutationClaim.localRun("run", NOW), NOW))).isFalse();
+        assertThat(ownership.over(task.withDevelopmentContinuation(true, NOW))).isFalse();
+        assertThat(ownership.over(task.withSettledDevelopmentContinuation(true, NOW))).as("its last change waits to be delivered").isFalse();
+        AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(turns.findActive(taskId)).thenReturn(Optional.of(turn));
+        assertThat(ownership.over(task)).isFalse();
+        when(turns.findActive(taskId)).thenReturn(Optional.empty());
+        QueuedAgentInput waiting = mock(QueuedAgentInput.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(queue.pending(taskId, 1)).thenReturn(ImmutableList.of(waiting));
+        assertThat(ownership.over(task)).isFalse();
+    }
+
+    @Test
+    void thePageOfATaskThatIsOverStillListsThePullRequestsOfABranchItsAgentRenamed()
+    {
+        ownership.opened(task, 7);
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(pullRequest(7, "open", PullRequest.Origin.AUTHORED)));
+        assertThat(ownership.listed(task)).as("its worktree is on another branch for now").isEmpty();
+
+        PullRequest merged = pullRequest(7, "merged", PullRequest.Origin.AUTHORED);
+        when(pullRequests.findByHostingRepository(42L, 7)).thenReturn(Optional.of(merged));
+        assertThat(ownership.listed(task)).containsExactly(merged);
+        AgentTask cleaned = task.fail("Stopped", NOW, NOW.plusSeconds(60)).withWorktreeRemovedAt(NOW);
+        assertThat(ownership.listed(cleaned)).containsExactly(merged);
+        assertThat(ownership.pullRequests(cleaned)).as("nothing acts on a saved link").isEmpty();
     }
 
     @Test

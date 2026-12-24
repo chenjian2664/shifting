@@ -262,6 +262,109 @@ class TestWorkItemService
         verify(issues, times(1)).comment(eq("workspace"), eq(7), anyString());
     }
 
+    @Test
+    void finishedWorkStartsAgainAndMayCloseItsIssueOnceMore()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemLink issue = GoalReferenceReader.issueLink(new HostedIssueSource("github.com", 43, "org/repo", 7, "https://github.com/org/repo/issues/7",
+                "Flaky storage format test", "", NOW), NOW);
+        String id = attempted(issue, task());
+        service.setCloseRule("workspace", id, find(id).revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
+        ended(id, 40, GoalItemState.MERGED);
+        settle(closer, id);
+        assertThat(find(id).state()).isEqualTo(WorkItem.State.DONE);
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+
+        // The issue was opened again on its page.
+        service.requireStartable("workspace", issue.identity());
+        assertThat(attempted(issue, task())).isEqualTo(id);
+        assertThat(find(id).state()).isEqualTo(WorkItem.State.WORKING);
+        assertThat(find(id).history()).filteredOn(event -> event.action().equals("REOPEN")).extracting(WorkItemEvent::detail).containsExactly("Started again");
+        settle(closer, id);
+        assertThat(find(id).state()).as("the old merge does not finish it again").isEqualTo(WorkItem.State.WORKING);
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.WAITING);
+
+        ended(id, 41, GoalItemState.MERGED);
+        settle(closer, id);
+        settle(closer, id);
+        assertThat(find(id).state()).isEqualTo(WorkItem.State.DONE);
+        verify(issues, times(2)).close("workspace", 7);
+        verify(issues).comment("workspace", 7, "The work is done:\n- org/repo#40 merged: https://github.com/org/repo/pull/40");
+        verify(issues).comment("workspace", 7, "The work is done:\n- org/repo#41 merged: https://github.com/org/repo/pull/41");
+    }
+
+    @Test
+    void anEarlierAttemptsMergeNeitherFinishesTheWorkNorClosesItsTicketWhileTheNextOneGoesOn()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemLink ticket = ticket();
+        String id = attempted(ticket, task());
+        service.setCloseRule("workspace", id, find(id).revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false)));
+        AgentTask next = task();
+        attempted(ticket, next);
+        when(references.goesOnWithout("workspace", next.id().toString(), ImmutableList.of("org/repo#40"))).thenReturn(true);
+
+        // Shifting recorded the merge only after the next attempt began.
+        ended(id, 40, GoalItemState.MERGED);
+        settle(closer, id);
+        assertThat(find(id).state()).isEqualTo(WorkItem.State.WORKING);
+        verifyNoInteractions(jira);
+
+        // What the next attempt merges finishes the work, and the ticket closes for it.
+        JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
+        when(jira.closeWork(any(), any(), any(), anyString())).thenReturn(moved);
+        ended(id, 41, GoalItemState.MERGED);
+        settle(closer, id);
+        assertThat(find(id).state()).isEqualTo(WorkItem.State.DONE);
+        verify(jira, times(1)).closeWork(any(), any(), any(), anyString());
+    }
+
+    @Test
+    void onlyTheNewestAttemptsUnmergedPullRequestsCloseTheSource()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemLink ticket = ticket();
+        String id = attempted(ticket, task());
+        service.setCloseRule("workspace", id, find(id).revision(), Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), true, true)));
+        AgentTask next = task();
+        attempted(ticket, next);
+        when(references.goesOnWithout("workspace", next.id().toString(), ImmutableList.of("org/repo#40"))).thenReturn(true);
+        ended(id, 40, GoalItemState.ENDED);
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).as("the earlier attempt gave up, the next one goes on").contains(WorkItemClosing.Stage.WAITING);
+
+        attempted(ticket, task());
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).as("what ended before an attempt began says nothing about it").contains(WorkItemClosing.Stage.WAITING);
+        ended(id, 41, GoalItemState.ENDED);
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.READY);
+        JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
+        when(jira.closeWork(any(), any(), eq(Optional.of("The pull requests closed without merging:\n- org/repo#41 ended: https://github.com/org/repo/pull/41")), anyString()))
+                .thenReturn(moved);
+        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+    }
+
+    /** Starts {@code task} for the source and returns the work it is an attempt of. */
+    private String attempted(WorkItemLink source, AgentTask task)
+    {
+        service.recordAttempt(task, source);
+        return store.findByIdentity(source.identity()).orElseThrow().id();
+    }
+
+    /** A pull request of the work that merged or closed, as a refresh links it and records its end. */
+    private void ended(String id, int number, GoalItemState state)
+    {
+        WorkItemLink pull = pull(number, state);
+        service.link("workspace", id, find(id).revision(), GoalItemKind.PULL_REQUEST, pull.reference().key());
+        service.receipt("workspace", id, (state == GoalItemState.MERGED ? "merged:" : "unmerged:") + pull.reference().key(), "Pull request #" + number + " ended");
+    }
+
+    private void settle(WorkItemCloser closer, String id)
+    {
+        service.deliver("workspace", id);
+        closer.closeIfReady("workspace", id);
+    }
+
     /** Work whose issue or ticket is its source, as publishing local work makes it. */
     private WorkItemView sourced(WorkItemLink source)
     {

@@ -200,6 +200,15 @@ public class GoalReferenceReader
                 LinkedHashMap::new)).values().stream().collect(toImmutableList());
     }
 
+    /** Whether the task's work goes on and none of these pull requests, by their keys, is its own. */
+    public boolean goesOnWithout(String workspaceId, String taskId, List<String> pullRequests)
+    {
+        Workspace workspace = requireWorkspace(workspaces, workspaceId);
+        return tasks.find(TaskId.valueOf(taskId)).filter(task -> !pullOwnership.over(task)).isPresent()
+                && pullRequests.stream().map(NumberedKey::parse).noneMatch(pull -> watching(workspace, pull.repo())
+                        .filter(owner -> pullOwnership.taskIds(owner.id(), pull.number()).contains(taskId)).isPresent());
+    }
+
     /** The workspace that watches a repository: this one, else another. A work item can link a pull request in any of them. */
     private Optional<Workspace> watching(Workspace workspace, String repo)
     {
@@ -394,7 +403,7 @@ public class GoalReferenceReader
                 case FAILED -> "Failed";
                 case OPEN -> running ? "Running" : "Idle";
             };
-            GoalItemState state = task.state().terminal() ? GoalItemState.ENDED : running ? GoalItemState.WORKING : GoalItemState.IDLE;
+            GoalItemState state = pullOwnership.over(task) ? GoalItemState.ENDED : running ? GoalItemState.WORKING : GoalItemState.IDLE;
             return new GoalItemView(GoalItemKind.TASK, task.id().toString(), "Task", task.title(), state, status, false, Optional.empty(),
                     Optional.of(new GoalActivity(task.title() + " · " + status, task.updatedAt())), Optional.empty(), Optional.empty());
         }

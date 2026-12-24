@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.app.workitem;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskNotFoundException;
 import io.github.shiftinglabs.shifting.agent.core.AgentTaskService;
@@ -75,8 +76,9 @@ class TestGoalReferenceReader
     @SuppressWarnings("unchecked")
     private final ObjectProvider<JiraService> jiraProvider = mock(ObjectProvider.class);
     private final AgentTaskService tasks = mock(AgentTaskService.class);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final GoalReferenceReader reader = new GoalReferenceReader(workspaces, pullRequests, issues, development, jiraProvider, tasks, new TickingClock(),
-            mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class), mock(TaskPullRequestOwnership.class));
+            mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class), ownership);
 
     @BeforeEach
     void setUp()
@@ -135,6 +137,7 @@ class TestGoalReferenceReader
     void failedTasksAndUnmergedClosuresAreEndedActivityRatherThanDelivery()
     {
         AgentTask task = tasks.getInteractive(WORKSPACE, TASK);
+        when(ownership.over(task)).thenReturn(true);
         when(task.state()).thenReturn(TaskState.FAILED);
         GoalItem saved = new GoalItem(GoalItemKind.TASK, TASK.toString(), "Task", task.title(), NOW);
         assertThat(reader.view(WORKSPACE, saved).state()).isEqualTo(GoalItemState.ENDED);
@@ -148,6 +151,38 @@ class TestGoalReferenceReader
         PullRequest merged = pullRequest(30702, "Merged", "merged", false);
         when(pullRequests.findWorkspaceStored(WORKSPACE, "owner/repository", 30702)).thenReturn(Optional.of(merged));
         assertThat(reader.view(WORKSPACE, pull).state()).isEqualTo(GoalItemState.MERGED);
+    }
+
+    @Test
+    void anAttemptGoesOnWithoutPullRequestsThatAreNotItsOwn()
+    {
+        Workspace own = workspaces.findById(WORKSPACE).orElseThrow();
+        Workspace other = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(other.id()).thenReturn("workspace-2");
+        when(other.monitoredRepository()).thenReturn(RepoRef.of("internal", "console"));
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(own, other));
+        AgentTask attempt = tasks.getInteractive(WORKSPACE, TASK);
+        when(tasks.find(TASK)).thenReturn(Optional.of(attempt));
+        when(ownership.taskIds(WORKSPACE, 30702)).thenReturn(ImmutableSet.of("earlier-attempt"));
+
+        assertThat(reader.goesOnWithout(WORKSPACE, TASK.toString(), ImmutableList.of("owner/repository#30702"))).isTrue();
+        when(ownership.taskIds("workspace-2", 219)).thenReturn(ImmutableSet.of(TASK.toString()));
+        assertThat(reader.goesOnWithout(WORKSPACE, TASK.toString(), ImmutableList.of("owner/repository#30702", "internal/console#219"))).isFalse();
+        when(ownership.over(attempt)).thenReturn(true);
+        assertThat(reader.goesOnWithout(WORKSPACE, TASK.toString(), ImmutableList.of("owner/repository#30702"))).isFalse();
+        assertThat(reader.goesOnWithout(WORKSPACE, TaskId.random().toString(), ImmutableList.of())).as("the task is gone").isFalse();
+    }
+
+    @Test
+    void anOpenTaskWhoseWorkIsOverReadsEnded()
+    {
+        AgentTask task = tasks.getInteractive(WORKSPACE, TASK);
+        when(task.worktreeMutationClaim()).thenReturn(Optional.empty());
+        GoalItem saved = new GoalItem(GoalItemKind.TASK, TASK.toString(), "Task", task.title(), NOW);
+        assertThat(reader.view(WORKSPACE, saved).state()).isEqualTo(GoalItemState.IDLE);
+        when(ownership.over(task)).thenReturn(true);
+        assertThat(reader.view(WORKSPACE, saved).state()).isEqualTo(GoalItemState.ENDED);
+        assertThat(reader.view(WORKSPACE, saved).status()).isEqualTo("Idle");
     }
 
     @Test
