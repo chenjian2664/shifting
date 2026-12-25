@@ -439,7 +439,7 @@ public class StepTools
         Optional<StepAction> goes = before.filter(old -> old.state() == State.PLANNED).map(PullRequestStep::action);
         // Work can be called anything, so at the merge the moment has to do for the next task.
         Predicate<String> deed = sentence -> kind == Kind.NEXT_TASK && when == When.MERGES || kind.saidIn(sentence, plan.called());
-        Optional<String> doubt = how == How.ASK_FIRST ? Optional.empty() : notTheirs(task, turn, said)
+        Optional<String> doubt = how == How.ASK_FIRST ? Optional.empty() : notTheirs(task, turn, said).or(() -> offered(task, turn, said.orElseThrow()))
                 .or(() -> goes.map(old -> newcomer(task, turn, said.orElseThrow(), plan.targets().stream().filter(target -> !goesTo(old, target)).collect(toImmutableList())))
                         .orElseGet(() -> unmeant(task, turn, when, said.orElseThrow(), deed, plan.targets())));
         boolean byItself = how == How.BY_ITSELF && doubt.isEmpty();
@@ -612,6 +612,7 @@ public class StepTools
         boolean goes = before.filter(old -> old.mode() == CloseRule.Mode.AUTO).isPresent();
         Predicate<String> deed = sentence -> status.map(name -> UserWords.names(sentence, name)).orElseGet(() -> Kind.TICKET_DONE.saidIn(sentence, ImmutableList.of()));
         Optional<String> doubt = asks ? Optional.empty() : notTheirs(task, turn, said)
+                .or(() -> how == How.BY_ITSELF ? offered(task, turn, said.orElseThrow()) : Optional.empty())
                 .or(() -> status.filter(_ -> !goes || !status.equals(before.flatMap(CloseRule::status)))
                         .filter(_ -> words.sentences(task.id(), turn, said.orElseThrow()).stream().noneMatch(deed)).map(name -> "the user did not name the status " + name))
                 .or(() -> goes ? Optional.empty() : unmeant(task, turn, when, said.orElseThrow(), deed, ImmutableList.of(target(ticket))));
@@ -660,6 +661,15 @@ public class StepTools
         }
         return words.sentences(task.id(), turn, said.orElseThrow()).isEmpty() ? Optional.of("those are not the user's own words in this turn, or they say not to do it")
                 : Optional.empty();
+    }
+
+    /**
+     * Why these are not enough for a step to go by itself: an agent wrote them as an answer to its own question. The user agreed to what they read there by
+     * a click, and to nothing that the agent makes of it.
+     */
+    private Optional<String> offered(AgentTask task, TurnId turn, String said)
+    {
+        return words.offered(task.id(), words.sentences(task.id(), turn, said)) ? Optional.of("the user only clicked on an answer that was written for them") : Optional.empty();
     }
 
     /** Whether the user typed this in the turn that they started, whether or not it is surely their own. */

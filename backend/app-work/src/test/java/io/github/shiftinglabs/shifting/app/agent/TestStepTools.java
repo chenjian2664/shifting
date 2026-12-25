@@ -38,6 +38,8 @@ import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
@@ -615,6 +617,28 @@ class TestStepTools
                 assertThat(((TicketComment) step.action()).text()).isEqualTo(wish);
             });
         }
+    }
+
+    @Test
+    void anAnswerThatTheAgentOfferedShowsTheUserWhatTheAgentMakesOfIt()
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        String answer = "On merge, email cleo@demo.example";
+        String other = "On merge, close DEMO-7";
+        when(turns.list(id)).thenReturn(ImmutableList.of(first.withDevelopmentResult(new DevelopmentResultReport(false, Optional.of("Who hears of it?"), ImmutableList.of(),
+                Optional.of(new DevelopmentQuestion("Who hears of it?", ImmutableList.of(answer, other))))), turn));
+        says(typed(answer));
+        assertThat(why(answer, TO_CLEO)).contains("the user only clicked on an answer that was written for them", "Shifting asks them once the pull request merges");
+        assertThat(planned()).singleElement().satisfies(step -> assertThat(step.state()).isEqualTo(State.IDEA));
+        says(typed(other));
+        assertThatThrownBy(() -> done("DEMO-7", other)).hasMessageContaining("Nothing is planned, because the user only clicked on an answer that was written for them");
+        plan("merges", "ask_first", other, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7"));
+        verify(rules).set(eq(task), any(), eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false)));
+
+        String own = "When this is merged, email cleo@demo.example that 20 MB work.";
+        says(typed(own));
+        assertThat(plan("merges", own, TO_CLEO).path("note").asText()).as("their own sentence").startsWith("Planned.");
     }
 
     @Test
