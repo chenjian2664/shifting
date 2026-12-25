@@ -1537,6 +1537,9 @@ const deliveryMessages = {
   ambiguous: 'Some items may already be posted. Check again or confirm them individually.',
 };
 
+/** Says it where the sheet is no longer there to. */
+const sayUnsaved = (number: number) => (failure: unknown): void => say(`Couldn’t save your review of #${number}. ${errorMessage(failure)}`);
+
 function uncertainDeliveries(draft: ReviewDraftDto | null) {
   const attempts = draft?.items.flatMap(item => item.publication?.state === 'UNCERTAIN' ? [`${item.id}:${item.publication.at}`] : []) ?? [];
   if (draft?.reviewPublication?.state === 'UNCERTAIN') attempts.push(`review:${draft.reviewPublication.at}`);
@@ -1665,7 +1668,7 @@ export function ReviewDialog({
     // A page that is only hidden comes back with this sheet, which goes on from what was saved here.
     inFlight.current = true;
     bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event)
-      .then(kept => { savedDraft.current = kept; }, (failure: unknown) => say(`Couldn’t save your review of #${detail.number}. ${errorMessage(failure)}`))
+      .then(kept => { savedDraft.current = kept; }, sayUnsaved(detail.number))
       .finally(() => { inFlight.current = false; });
   };
   useEffect(() => () => leave.current(), []);
@@ -1700,6 +1703,7 @@ export function ReviewDialog({
       finish();
     }
     catch (value) {
+      if (bodyRef.current === null) sayUnsaved(detail.number)(value);
       failed(value);
       setUnsavedClose(true);
       reloadReview();

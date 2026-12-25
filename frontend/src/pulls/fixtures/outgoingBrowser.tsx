@@ -585,6 +585,15 @@ export const run = () => runScenarios([
     flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
     answer.resolve(); await waits(20);
     assert(said.join() === `Couldn’t send your review of #${number}. You are offline.`, `Nobody may think that it is approved: ${said.join() || 'nothing said'}`);
+    page.dispose(); await open();
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    await type(need('textarea[aria-label="Review comment"]'), 'Not yet:');
+    const saving = Promise.withResolvers<never>();
+    Object.assign(window.bridge, { saveReviewDraft: () => saving.promise });
+    textButton('Close', need('.pr-review-sheet')).click(); await settle();
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
+    saving.reject(new Error('Shifting did not answer.')); await waits(20);
+    assert(said.join() === `Couldn’t save your review of #${number}. Shifting did not answer.`, `Nor that its words are kept: ${said.join() || 'nothing said'}`);
   }],
   ['A review’s words stand there once, also where the host makes a comment of them', async () => {
     await open([comment(1, 'jordan', 'Looks good now.')], { reviewed: body => comment(ids++, 'jordan', body) });
