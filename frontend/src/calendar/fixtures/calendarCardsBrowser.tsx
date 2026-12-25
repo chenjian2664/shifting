@@ -463,8 +463,45 @@ async function givesTheWordsBack(): Promise<void> {
   finally { page.dispose(); }
 }
 
+async function keepsWordsWithTheirConversation(): Promise<void> {
+  const page = await open({ assistantOn: true });
+  const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Ask the Assistant"]', page.host);
+  try {
+    changeInput(box(), 'Move my 2 pm');
+    await page.goAndComeBack();
+    assert(box().value === 'Move my 2 pm', `Words not sent are there after another page: ${box().value}`);
+
+    let go = page.hold();
+    await page.press(box());
+    await page.key('Enter');
+    await until(() => page.calls.length === 1, 'They begin a conversation');
+    await page.goAndComeBack(async () => { go('Shifting is not connected.'); await settle(); });
+    assert(box().value === 'Move my 2 pm', `Refused after the page was left, they are back in its box: ${box().value}`);
+
+    go = page.hold();
+    await page.press(box());
+    await page.key('Enter');
+    go();
+    await until(() => page.calls.length === 2, 'Asked again');
+    changeInput(box(), 'and tell Dana');
+    await settle();
+    button('New conversation', page.host).click();
+    await settle();
+    assert(box().value === '', `Words for one conversation are not offered in another: ${box().value}`);
+    button('Back', page.host).click();
+    await settle();
+    assert(box().value === '', `nor at the day: ${box().value}`);
+    assert(unsent(page.calls[1].split('|')[0]) === 'and tell Dana', 'They wait with their own');
+  }
+  finally { window.localStorage.removeItem('shifting.assistant-drafts'); page.dispose(); }
+}
+
+/** What waits for a conversation, wherever it is opened next. */
+const unsent = (conversation: string) => new Map(JSON.parse(window.localStorage.getItem('shifting.assistant-drafts') ?? '[]') as [string, string][]).get(conversation);
+
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
     ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent],
-    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['gives back words the Assistant did not take', givesTheWordsBack]]);
+    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['gives back words the Assistant did not take', givesTheWordsBack],
+    ['keeps words with the conversation they are for', keepsWordsWithTheirConversation]]);
 }

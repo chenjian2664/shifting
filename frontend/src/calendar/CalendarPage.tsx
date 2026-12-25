@@ -22,7 +22,7 @@ import { openArtifact } from '../artifacts/ArtifactsPage';
 import { errorMessage } from '../errorMessage';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
-import { comeBack } from '../assistant/model';
+import { giveBack, keepUnsentWords, useUnsentWords } from '../assistant/unsent';
 import { useAssistant } from '../assistant/useAssistant';
 import { useMedals } from '../assistant/useMedals';
 import { useTodayAgenda, type PickMark } from '../home/useTodayAgenda';
@@ -56,8 +56,10 @@ const VIEWS: { view: CalendarView; label: string; icon: LucideIcon }[] = [
   { view: 'month', label: 'Month', icon: CalendarDays },
 ];
 
-/** A message on its way from the composer, with what it is about. */
-type Outgoing = { conversation: string; text: string; about: About | null };
+/** A message on its way from the composer, with what it is about; `begins` when its conversation has nothing in it yet. */
+type Outgoing = { conversation: string; text: string; about: About | null; begins: boolean };
+/** What the composer holds for a conversation that has no id yet. */
+const CALENDAR = 'calendar';
 
 const readDays: Reader<CalendarRangeDto> = (from, to) => window.bridge.getCalendarDays(from, to);
 const readReminders: Reader<ReminderDto[]> = (from, to) => window.bridge.getReminders(from, to);
@@ -190,7 +192,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     if (focusSpan.current) spanTab.current?.focus();
     focusSpan.current = false;
   }, [view]);
-  const [draft, setDraft] = useState('');
   const [about, setAbout] = useState<About | null>(null);
   const [folded, setFolded] = useStoredFold();
   const [history, setHistory] = useState(false);
@@ -198,6 +199,12 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // The conversation the right column shows, and a message waiting for the column to switch to the conversation it begins.
   const [conversation, setConversation] = useState<string | null>(null);
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
+  // The conversation shown in the column takes the composer's words; anything else starts a new one there.
+  const talking = column === 'assistant' && conversation !== null;
+  const box = talking ? conversation : CALENDAR;
+  const draft = useUnsentWords(box);
+  const here = useRef<string | null>(box);
+  useLayoutEffect(() => { here.current = box; return () => { here.current = null; }; }, [box]);
   // A conversation nobody wrote in yet, read in place of one while none is shown.
   const [blank] = useState(() => crypto.randomUUID());
   // The span's report, open over the grid.
@@ -338,20 +345,19 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // The words stand in the conversation at once. Ones that could not go come back in front of whatever was written meanwhile.
   const deliver = useCallback((words: Outgoing) => void send(words.text, [], screen, undefined, undefined, undefined, [], words.about?.words).then(taken => {
     if (taken) return;
-    setDraft(written => comeBack(words.text, written));
+    // One that never began is nowhere to be opened again, so its words wait where a new one is begun.
+    giveBack(words.begins && here.current !== words.conversation ? CALENDAR : words.conversation, words.text);
     setAbout(chip => chip ?? words.about);
     window.setTimeout(() => {
-      const box = composer.current;
-      if (document.activeElement === document.body) box?.focus();
+      const field = composer.current;
+      if (document.activeElement === document.body) field?.focus();
       // Its caret stands at their end.
-      box?.scrollTo(0, box.scrollHeight);
+      field?.scrollTo(0, field.scrollHeight);
     });
   }), [send, screen]);
-  // The conversation shown in the column takes the composer's words; anything else starts a new one there.
-  const talking = column === 'assistant' && conversation !== null;
   const askAssistant = (text: string) => {
-    const words = { conversation: talking ? conversation : crypto.randomUUID(), text, about };
-    setDraft('');
+    const words = { conversation: talking ? conversation : crypto.randomUUID(), text, about, begins: !talking || (assistant.view?.items.length ?? 0) === 0 };
+    keepUnsentWords(box, '');
     setAbout(null);
     setHistory(false);
     if (talking) { deliver(words); return; }
@@ -405,7 +411,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
       {column === 'day' && <SummarizeChips onSummarize={summarize} />}
       {assistantOn && <CalendarComposer draft={draft} about={about} onLeaveOut={() => setAbout(null)} placeholder={PLACEHOLDERS[column]} suggestion={column === 'day' ? DAY_SUGGESTION : null} reach={column === 'day'} busy={talking && (assistant.sending || assistant.busy)}
-        error={assistant.error} inputRef={composer} onDraft={setDraft} onSend={askAssistant} />}
+        error={assistant.error} inputRef={composer} onDraft={text => keepUnsentWords(box, text)} onSend={askAssistant} />}
     </div>,
   };
   // The event's form covers this page alone, so the page itself keeps what is under it out of reach.
