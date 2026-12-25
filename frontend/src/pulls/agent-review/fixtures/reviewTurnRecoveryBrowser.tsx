@@ -652,6 +652,25 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       changeInput(box, 'Is the lock needed? And the cache?'); await settle();
       answer.resolve(completed); await settle();
       assert(box.value === 'And the cache?', `Only the question that was asked leaves the box: ${box.value}`);
+
+      // Closed and opened again it goes on with them, and one whose answer was lost is the same question.
+      const keys: string[] = [];
+      const again = async () => {
+        flushSync(() => root.render(null));
+        await mount(completed, () => completed, async () => completed, { fetchPrDiffCommits: async () => [], askAgentReview: async (_review, _finding, _revision, _body, key) => {
+          keys.push(key);
+          if (keys.length === 1) throw new Error(UNCONFIRMED_REQUEST);
+          return completed;
+        } }, 'cards');
+        host.querySelector<HTMLButtonElement>('[aria-label="Ask the reviewer"]')?.click(); await settle();
+        const now = fixtureElement<HTMLTextAreaElement>('[aria-label="Ask the reviewer about the whole review"]', host);
+        const words = now.value;
+        now.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true })); await settle(); await settle();
+        return words;
+      };
+      const first = await again(), second = await again();
+      assert(first === 'And the cache?' && second === first, `The words should wait for the page: ${first} | ${second}`);
+      assert(keys.length === 2 && keys[0] === keys[1], 'And be asked once, whatever became of the answer');
     });
     await scenario('The question whether to end a review stays until it has ended', async () => {
       let answer = Promise.withResolvers<AgentReviewDto>();

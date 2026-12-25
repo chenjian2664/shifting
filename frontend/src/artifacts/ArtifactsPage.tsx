@@ -13,7 +13,7 @@
  */
 import { Button, Failure, Spinner } from '@shifting/ui/slate';
 import { ArrowLeft, BookOpen, Clock, FileText, Files, MessagesSquare, TriangleAlert } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFocusBreakSurface } from '../focus/background';
 import { AgentConversation, ConversationComposer, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
@@ -57,6 +57,9 @@ export function openArtifact(workspaceId: string, id: string, view: ArtifactView
 export default function ArtifactsPage({ workspaceId }: { workspaceId: string }) {
   const [open, setOpen] = useState<{ id: string; view: ArtifactViewDto | null } | null>(
     () => started?.workspaceId === workspaceId ? { id: started.id, view: started.view } : null);
+  // One that was begun after its reader went elsewhere opens when the list shows again.
+  const [begun, setBegun] = useState<ArtifactViewDto | null>(null);
+  useEffect(() => { if (begun !== null && open?.id === begun.artifact.id) setBegun(null); }, [begun, open]);
   useEffect(() => {
     started = null;
     const opened = () => {
@@ -68,14 +71,15 @@ export default function ArtifactsPage({ workspaceId }: { workspaceId: string }) 
     return () => window.removeEventListener(OPEN_ARTIFACT, opened);
   }, [workspaceId]);
   return open === null
-    ? <ConversationList workspaceId={workspaceId} onOpen={(id, view) => setOpen({ id, view })} />
+    ? <ConversationList workspaceId={workspaceId} started={begun} onStarted={setBegun} onOpen={(id, view) => setOpen({ id, view })} />
     : <Conversation key={open.id} workspaceId={workspaceId} artifactId={open.id} initial={open.view} onBack={() => setOpen(null)} />;
 }
 
-function ConversationList({ workspaceId, onOpen }: { workspaceId: string; onOpen: (id: string, view: ArtifactViewDto | null) => void }) {
+function ConversationList({ workspaceId, started, onStarted, onOpen }: {
+  workspaceId: string; started: ArtifactViewDto | null; onStarted: (view: ArtifactViewDto) => void; onOpen: (id: string, view: ArtifactViewDto | null) => void;
+}) {
   const [rows, setRows] = useState<ArtifactRowDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [startError, setStartError] = useState<string | null>(null);
   const live = useLive();
   const refresh = useCallback(() => window.bridge.listArtifacts(workspaceId).then(items => {
     if (!live.current) return;
@@ -85,25 +89,35 @@ function ConversationList({ workspaceId, onOpen }: { workspaceId: string; onOpen
   useEffect(() => { void refresh(); }, [refresh]);
   usePoll(refresh, rows?.some(row => row.artifact.working) ?? false, LIST_POLL_MS);
 
-  const [draft, setDraft] = useState('');
-  const written = useRef(draft);
-  written.current = draft;
+  const words = unsentWords('artifacts', workspaceId);
+  const [draft, setDraft] = useReviewDraft('message', '', words);
+  // Why it did not go is told with its words, also where the page was opened anew meanwhile, and goes with the page that told it.
+  const [startError, setStartError] = useReviewDraft<string | null>('refused', null, words);
+  useEffect(() => () => setStartError(null), [setStartError]);
   const [sending, setSending] = useState(false);
-  // Success opens the conversation, which replaces this list, so only a failure hands the box back. What was written since goes on there.
+  // The words leave the box as they go, so no other page can start them a second time. Only a failure brings them back.
   const start = () => {
     const text = draft.trim();
     if (text === '' || sending) return;
     setStartError(null);
     setSending(true);
-    window.bridge.startArtifact(workspaceId, text).then(view => {
-      const now = written.current, more = (now.startsWith(draft) ? now.slice(draft.length) : now).trim();
-      if (more !== '') prepareAgentInput(view.artifact.id, more);
-      onOpen(view.artifact.id, view);
-    }, failure => {
+    setDraft('');
+    window.bridge.startArtifact(workspaceId, text).then(onStarted, failure => {
       setStartError(errorMessage(failure));
       setSending(false);
+      setDraft(now => addToDraft(text, now));
     });
   };
+  // The conversation takes the place of this list, and what was written since goes on there. Where its page was closed by then, it waits in the box.
+  useLayoutEffect(() => {
+    if (started === null) return;
+    // Beside a refusal stands the question that was refused, which begins another one.
+    if (startError === null) {
+      if (draft.trim() !== '') prepareAgentInput(started.artifact.id, draft.trim());
+      setDraft('');
+    }
+    onOpen(started.artifact.id, started);
+  }, [draft, onOpen, setDraft, startError, started]);
   return <section className="artifacts-page" aria-label="Artifacts">
     <header className="artifacts-bar"><span className="artifacts-bar__title">Artifacts</span></header>
     <div className="artifacts-scroll">

@@ -367,9 +367,24 @@ async function wordsOutliveThePage(): Promise<void> {
     await until(() => host.querySelector('.artifacts-row') !== null, 'The conversation is listed');
     changeInput(box(), 'Where are filters applied?');
     await settle();
+    flushSync(() => root.render(null));
+    show(true);
+    assert(box().value === 'Where are filters applied?', `Words not sent yet wait for the page to open again: ${box().value}`);
     button('Send message', host).click();
     await away();
     assert(box().value === 'Where are filters applied?' && !button('Send message', host).disabled && host.textContent?.includes('The backend is busy') === true, 'A start that failed meanwhile can be tried again, and says why');
+    button('Send message', host).click();
+    await settle();
+    flushSync(() => root.render(null));
+    show(true);
+    await settle();
+    assert(box().value === '' && host.querySelector('[role="alert"]') === null, `While it is on its way, a page opened anew offers it to nobody: ${box().value}`);
+    changeInput(box(), 'And the joins?');
+    await settle();
+    refuse();
+    await settle();
+    assert(box().value === 'Where are filters applied?\n\nAnd the joins?' && host.textContent?.includes('The backend is busy') === true,
+      `Refused by then, it is back there with its reason, above what was written since: ${box().value}`);
 
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => host.querySelector('.agt-ask textarea') !== null, 'The question waits');
@@ -568,11 +583,60 @@ async function wordsGoOnInTheConversation(): Promise<void> {
     flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />)); await settle();
     changeInput(box(), 'What is a checkpoint?'); await settle();
     button('Send message', host).click(); await settle();
-    changeInput(box(), 'What is a checkpoint? And when is it written?'); await settle();
+    changeInput(box(), 'And when is it written?'); await settle();
     started.resolve(view);
     await until(() => host.querySelector('[aria-label="Back to Artifacts"]') !== null, 'The conversation opens');
     await settle();
     assert(box().value === 'And when is it written?' && document.activeElement === box(), `What came after the question waits in its box: ${box().value}`);
+    button('Back to Artifacts', host).click(); await settle();
+    assert(box().value === '', `and no longer in the one it was written in: ${box().value}`);
+  }
+  finally { dispose(); }
+}
+
+/** A question goes on its way, and its reader goes elsewhere: into an older conversation, or away and back to ask another one. */
+async function questionsKeepTheirPlace(): Promise<void> {
+  const view = (id: string): ArtifactViewDto => ({ artifact: { id, title: id, updatedAt: occurredAt, working: false, story: null }, offers: [], pages: [], questions: [], pendingApprovals: [] });
+  let starts: PromiseWithResolvers<ArtifactViewDto>[] = [];
+  window.bridge = {
+    listArtifacts: async () => [{ artifact: view('older').artifact, pages: 0 }], onArtifactReading: () => () => undefined, viewArtifact: async (_workspace, id) => view(id),
+    startArtifact: () => { const start = Promise.withResolvers<ArtifactViewDto>(); starts.push(start); return start.promise; },
+    artifactEvents: async () => ({ events: [], firstSequence: null, lastSequence: null, beforeCursor: null, afterCursor: null, latestSequence: 0 }),
+  } satisfies Partial<Bridge> as unknown as Bridge;
+  const { root, host, dispose } = createFixtureRoot(), box = () => element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
+  const title = () => host.querySelector('.artifacts-bar__title')?.textContent;
+  const open = async () => { flushSync(() => root.render(null)); flushSync(() => root.render(<ArtifactsPage workspaceId="workspace" />)); await settle(); };
+  const ask = async (question: string) => { changeInput(box(), question); await settle(); button('Send message', host).click(); await settle(); };
+  const back = async () => { button('Back to Artifacts', host).click(); await settle(); };
+  try {
+    await open();
+    await ask('What is a checkpoint?');
+    changeInput(box(), 'And when is it written?'); await settle();
+    element<HTMLButtonElement>('.artifacts-row', host).click(); await settle();
+    await back();
+    starts[0].resolve(view('begun')); await settle();
+    assert(title() === 'begun' && box().value === 'And when is it written?', `Begun after its reader came back, it opens with what was written since: ${title()}, ${box().value}`);
+    await back();
+    assert(title() === 'Artifacts' && box().value === '', `and once only: ${title()}, ${box().value}`);
+
+    await ask('And who reads it?');
+    element<HTMLButtonElement>('.artifacts-row', host).click(); await settle();
+    starts[1].resolve(view('newer')); await settle();
+    assert(title() === 'older', `Whoever reads another conversation is not taken out of it: ${title()}`);
+    openArtifact('workspace', 'newer'); await settle();
+    await back();
+    assert(title() === 'Artifacts', `One that was opened meanwhile is not opened again by the way back: ${title()}`);
+
+    starts = [];
+    await ask('First question');
+    await open();
+    await ask('Second question');
+    starts[0].reject(new Error('The backend is busy')); await settle();
+    starts[1].resolve(view('second')); await settle();
+    assert(title() === 'second' && box().value === '', `A question that was refused is not put into another conversation: ${title()}, ${box().value}`);
+    await back();
+    assert(box().value === 'First question', `It waits where it was asked: ${box().value}`);
+    changeInput(box(), ''); await settle();
   }
   finally { dispose(); }
 }
@@ -588,5 +652,6 @@ export async function run(): Promise<boolean> {
   await olderPageWaitsForItsReader();
   await wordsOutliveThePage();
   await wordsGoOnInTheConversation();
+  await questionsKeepTheirPlace();
   return true;
 }

@@ -87,6 +87,9 @@ export type ReviewNavigationTarget = {
 
 type PendingAction = 'resume' | 'update' | 'stop' | 'recover' | 'end' | 'ask' | 'refresh' | 'other';
 
+/** The keys of questions to a reviewer that have no answer yet. Their words outlive the page they were asked on, and so do these. */
+const askKeys = new Map<string, string>();
+
 // The More menu offers the newest commits to review alone; an older one is reached from Changes.
 const MENU_COMMITS = 8;
 
@@ -193,7 +196,6 @@ export default function AgentReviewTab({
   const [providers, setProviders] = useState<ModelProviderDto[]>([]);
   const models = useMemo(() => providers.flatMap(provider => provider.models), [providers]);
   const navigationToken = useRef(0);
-  const askKeys = useRef(new Map<string, string>());
   const cardsRef = useRef<HTMLDivElement>(null);
   const [reportRunId, setReportRunId] = useState<string | null>(null);
   // Findings by review round: 'last' follows the newest round, 'all' shows every round, otherwise a run id.
@@ -205,7 +207,7 @@ export default function AgentReviewTab({
   const [draftOpen, setDraftOpen] = useState(false);
   const [ending, setEnding] = useState(false);
   const [commitsWanted, setCommitsWanted] = useState(false);
-  const [askText, setAskText] = useState('');
+  const [askText, setAskText] = useReviewDraft('ask', '', unsentWords('review', mode === 'cards' ? review?.id ?? '' : ''));
   useEffect(() => {
     if (mode === 'cards' && focusReviewCard?.target.kind === 'card') setReportRunId(focusReviewCard.target.runId);
     if (focusReviewCard?.target.kind === 'card') setPanel(focusReviewCard.target.cardId.endsWith(':details') ? 'activity' : 'ask');
@@ -737,11 +739,11 @@ export default function AgentReviewTab({
     const body = askText.trim();
     if (body === '') return;
     // A retry keeps the question's key, so a lost answer cannot ask twice. The whole review has no revisions: 1 fills the field.
-    const identity = `review:${body}`;
-    const idempotencyKey = askKeys.current.get(identity) ?? `review-ask:${crypto.randomUUID()}`;
-    askKeys.current.set(identity, idempotencyKey);
+    const identity = `${review.id}:${body}`;
+    const idempotencyKey = askKeys.get(identity) ?? `review-ask:${crypto.randomUUID()}`;
+    askKeys.set(identity, idempotencyKey);
     onReviewChange(await window.bridge.askAgentReview(review.id, null, 1, body, idempotencyKey));
-    askKeys.current.delete(identity);
+    askKeys.delete(identity);
     // Words added meanwhile are the next question.
     setAskText(now => now.startsWith(askText) ? now.slice(askText.length).trimStart() : now);
     recordReviewAttentionAction(review, 'prompt');
