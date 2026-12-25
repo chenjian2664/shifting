@@ -27,6 +27,7 @@ import { LinkedIssues } from '../pulls/PullDetails';
 import { usePullPeople } from '../pulls/PullMetadata';
 import { displayState, SETTABLE, STATUSES, usePullStatus, usePullTitle } from '../pulls/PullRequestHeader';
 import { useHostingPresentation } from '../pulls/PullRequestWorkspace';
+import { ReviewDraftStorage, wordsOf } from '../pulls/ReviewDrafts';
 import { usePullDescription } from '../pulls/usePullDescription';
 import { mergePullRequestDetailStatus } from '../pulls/usePullRequestDetail';
 import type { PullDetailUpdater } from '../pulls/pullDetail';
@@ -140,7 +141,7 @@ function Pull(props: Props) {
     {step !== null && loaded?.conflicts !== true && loaded?.failing !== true && <div className="mw-panel__step"><Step step={step} /></div>}
     {loaded === null && (error !== null ? <Failure line title="Couldn’t load the details" why={error} onRetry={retry} /> : reading && <DetailsGhost />)}
     {agentAsks}
-    {loaded !== null && <Parts {...loaded} />}
+    {loaded !== null && <ReviewDraftStorage value={wordsOf(loaded.detail)}><Parts {...loaded} /></ReviewDraftStorage>}
   </>;
 }
 

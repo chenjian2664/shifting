@@ -1363,6 +1363,38 @@ const WHOLE = (number: number): Partial<PullRequestDetailDto> => ({
   checkRuns: [...Array.from({ length: 36 }, (_, index) => check(`test ${index}`, 'successful', 100 + index)), ...number === 31 ? [check('build', 'failing', 1), check('lint', 'failing', 2)] : []],
 });
 
+/** What is half written about a pull request in its details is there again after another row was read. */
+async function keepsWhatIsHalfWritten(): Promise<void> {
+  // They stay until the app quits, so no other scenario may open these.
+  const rows = [row(81, { title: 'Share one client' }), row(82, { title: 'Read in batches' })];
+  installBridge(rows, { detail: number => ({ ...WHOLE(number), recentActivity: [timelineActivity({ actor: ME.login, eventType: 'commented', remoteId: 71, timestamp: ago(80), body: 'My own words.' }), THREAD()] }) });
+  const view = await mount();
+  const { host } = view;
+  const named = ['Pull request description', 'Edit comment', 'Reply to review thread'], boxes = () => named.flatMap(name => [...host.querySelectorAll<HTMLTextAreaElement>(`.mw-panel textarea[aria-label="${name}"]`)]);
+  /** Its details, with what happened on it. */
+  const open = async (number: number) => {
+    element<HTMLButtonElement>('.mw-row__hit', view.row(number)).click();
+    const fold = () => [...host.querySelectorAll<HTMLButtonElement>('.mw-panel .home-fold__row')].find(each => each.textContent?.startsWith('Activity'));
+    await until(() => host.querySelector('.mw-panel h2')?.textContent === rows.find(each => each.number === number)?.title && fold() !== undefined, `The details of ${number} show`);
+    if (fold()?.ariaExpanded !== 'true') fold()?.click();
+    await until(() => host.querySelector('.mw-panel .decision-timeline .lrc') !== null, 'and its activity');
+  };
+  try {
+    await open(81);
+    button('Edit description', host).click(); await settle();
+    element<HTMLButtonElement>('.mw-panel .pr-comment-card .pr-card-actions__trigger', host).click(); await settle();
+    [...host.querySelectorAll<HTMLButtonElement>('.pr-card-actions.is-open button')].find(each => each.textContent === 'Edit')?.click(); await settle();
+    element<HTMLButtonElement>('.mw-panel .lrc__ask', host).click(); await settle();
+    assert(boxes().length === 3, `All three are open: ${boxes().map(each => each.ariaLabel).join()}`);
+    for (const box of boxes()) { changeInput(box, `Half of ${box.ariaLabel}`); await settle(); }
+    await open(82);
+    assert(boxes().length === 0, 'Another pull request has none of them');
+    await open(81);
+    assert(boxes().map(each => each.value).join() === named.map(each => `Half of ${each}`).join(), `They are as they were left: ${boxes().map(each => each.value).join() || 'gone'}`);
+  }
+  finally { view.dispose(); }
+}
+
 /** What the pull request's parts write and read, each call with what it was given. */
 function installStuck(rows = STUCK(), bridge: Partial<Bridge> = {}) {
   const calls: { operation: string; args: unknown[] }[] = [];
@@ -1912,6 +1944,7 @@ export function run() {
     ['starts a fix with Undo', startsAFixWithUndo],
     ['says what stops a pull request, with its fix', saysWhatStopsAPull],
     ['changes a pull request in the details', changesAPullInTheDetails],
+    ['keeps what is half written in the details', keepsWhatIsHalfWritten],
     ['reads again what the list knows better', readsAgainWhatTheListKnowsBetter],
     ['reads and answers an issue', readsAndAnswersAnIssue],
     ['changes an issue in the details', changesAnIssueInTheDetails],
