@@ -109,15 +109,14 @@ public class PullRequestStepEntity
     public PullRequestStepEntity(PullRequestStep step)
     {
         id = step.id();
-        workspaceId = step.workspaceId();
-        taskId = step.taskId().orElse(null);
-        createdAt = step.createdAt();
         update(step);
     }
 
     public void update(PullRequestStep step)
     {
+        workspaceId = step.workspaceId();
         pullRequest = step.pullRequest().orElse(null);
+        taskId = step.taskId().orElse(null);
         turnId = step.turnId().orElse(null);
         moment = step.moment().name();
         kind = KINDS.inverse().get(step.action().getClass());
@@ -130,6 +129,7 @@ public class PullRequestStepEntity
         detail = step.detail().orElse(null);
         result = step.result().orElse(null);
         revision = step.revision();
+        createdAt = step.createdAt();
         updatedAt = step.updatedAt();
     }
 

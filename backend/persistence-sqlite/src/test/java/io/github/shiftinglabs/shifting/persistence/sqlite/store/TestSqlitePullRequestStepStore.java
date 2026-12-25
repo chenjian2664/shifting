@@ -91,11 +91,13 @@ class TestSqlitePullRequestStepStore
     }
 
     @Test
-    void aChangeSavesWhoseWordsItHoldsAndTheSentenceThatAskedForIt()
+    void aChangeSavesAllOfItAlsoWhenAnotherTaskTakesItOver()
     {
         PullRequestStep idea = step("a", TASK).toBuilder().author(Author.AGENT).state(State.IDEA).turnId(Optional.of("turn-1")).build();
         store.insertIfAbsent(idea);
-        PullRequestStep planned = idea.toBuilder().author(Author.USER).state(State.PLANNED).turnId(Optional.of("turn-2")).said(Optional.of("then start on it")).build();
+        PullRequestStep planned = idea.toBuilder().author(Author.USER).state(State.PLANNED).turnId(Optional.of("turn-2")).said(Optional.of("then start on it"))
+                .workspaceId("other").taskId(Optional.of("task-2"))
+                .createdAt(NOW.plusSeconds(1)).updatedAt(NOW.plusSeconds(2)).build();
         assertThat(store.update(idea, planned)).isTrue();
         assertThat(store.find("a")).contains(planned.toBuilder().revision(1).build());
     }
