@@ -297,6 +297,19 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(calls.sent[0]?.text === 'Looking into it. I’ll reply here before Thursday’s change window.' && fixture.host.querySelector('.slack-drafted') === null,
           'Send posts it and the marker goes');
         assert(heldKeys.at(-1) === `${suggested}:reply`, `While the agent works, the reply is a part of the card, which stays: ${heldKeys.at(-1)}`);
+        button('Send', fixture.host).click();
+        await settle();
+        assert(calls.sent.length === 1 && box.value === '', `Its box is empty, so the same words are not posted twice: ${calls.sent.length} ${box.value}`);
+        let post = () => {};
+        window.bridge.sendSlack = async send => { calls.sent.push(send); await new Promise<void>(done => { post = done; }); return { permalink: 'https://example.slack.com/p', ts: '1796720300.000100' }; };
+        changeInput(box, 'It hangs here too.'); await settle();
+        button('Send', fixture.host).click(); await settle();
+        changeInput(box, 'A fix is on its way.'); await settle();
+        post(); await settle();
+        fixture.dispose();
+        fixture = show({ ...CARD, key: suggested, handoff: { ...HANDOFF, replied: true } }); await settle();
+        assert(calls.sent[1].text === 'It hangs here too.' && element<HTMLTextAreaElement>('textarea', fixture.host).value === 'A fix is on its way.',
+          `Words written while a reply went are the next message, also once the card was left: ${element<HTMLTextAreaElement>('textarea', fixture.host).value}`);
         button('Open in Slack', fixture.host).click();
         await until(() => calls.opened?.length === 1, 'Open in Slack opens the conversation');
         assert(calls.opened?.[0] === 'T0DEMO C0ESC 1796720000.000100', `Open in Slack opens the thread in the group's page: ${calls.opened?.[0]}`);

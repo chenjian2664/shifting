@@ -15,9 +15,10 @@ import { plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, Composer, Failure, Message, MessageList, MessageMore, Spinner, SyncStatus } from '@shifting/ui/slate';
 import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen, Hash, Lock, MessageSquare, Reply, Send, Sparkle, Users } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedDto, SlackTicketDraftDto } from '../types';
 import { errorMessage } from '../errorMessage';
+import { createListeners } from '../listeners';
 import { useLoaded } from '../settings/saves';
 import { SlackMessage, slackStructure } from '../slack/SlackMessage';
 import { slackPieces } from '../slack/slackText';
@@ -114,6 +115,7 @@ function FoldedMessages({ item, name, label, hide, hint, children }: { item: str
 
 // What the user typed for each conversation, and whether it was to the Assistant, stays while they step to other cards and back.
 const replies = new Map<string, string>();
+const { subscribe, notify } = createListeners();
 const toAssistant = new Set<string>();
 // Whom those words mention. The thread that knows them is read anew whenever the card shows.
 const mentioned = new Map<string, SlackPerson[]>();
@@ -147,7 +149,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   acting?: Acting;
 }) {
   const [later, setLater] = useState<DOMRect | null>(null);
-  const [text, setText] = useState(() => replies.get(card.key) ?? '');
+  const readReply = () => replies.get(card.key) ?? '';
+  const text = useSyncExternalStore(subscribe, readReply, readReply);
   // A polish of an empty box drafts a reply from the thread.
   const [polishing, setPolishing] = useState<{ ask: string | null } | null>(null);
   // A catch-up's summary: while it is made, then its words, or why there are none.
@@ -157,7 +160,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const [caret, setCaret] = useState<number | null>(null);
   const [chosen, setChosen] = useState(0);
   const [picked, setPicked] = useState<SlackPerson[]>(() => mentioned.get(card.key) ?? []);
-  const [drafted, setDrafted] = useState(() => drafts.has(card.key));
+  const drafted = drafts.has(card.key);
   const [drafting, setDrafting] = useState(false);
   const [sentReply, setSentReply] = useState<{ words: string; permalink: string } | null>(null);
   const [ticketDraft, setTicketDraft] = useState<SlackTicketDraftDto | null>(null);
@@ -212,8 +215,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     if (assistant || text.trim() !== '') return;
     replies.set(card.key, suggestion);
     drafts.add(card.key);
-    setText(suggestion);
-    setDrafted(true);
+    notify();
   }, [suggestion, card.key, assistant, text]);
 
   const lost = usePageHolds('home').find(({ key, phase }) => phase === 'failed' && (key === card.key || key === `${card.key}:reply`));
@@ -235,13 +237,12 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     conversationTs: card.threadTs, text: body });
   /** The composer's words: the user's own, or an agent's draft, marked so until the user changes it. */
   const put = (next: string, draft: boolean) => {
-    setText(next);
     replies.set(card.key, next);
-    setNote(null);
-    setSentReply(null);
     if (draft) drafts.add(card.key);
     else drafts.delete(card.key);
-    setDrafted(draft);
+    notify();
+    setNote(null);
+    setSentReply(null);
   };
   const type = (next: string) => put(next, false);
   const addressAssistant = (on: boolean) => {
@@ -360,11 +361,12 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     const working = handoff !== null && (handoffLive(handoff) || handoff.status === 'NEEDS_YOU');
     hold(working ? `${card.key}:reply` : card.key, REPLY, subject, async () => {
       const sent = await window.bridge.sendSlack({ team: card.serverId, channelId: card.channelId, threadTs: flat ? null : card.threadTs, text: body });
-      replies.delete(card.key);
-      drafts.delete(card.key);
-      setPicked([]);
-      mentioned.delete(card.key);
-      setDrafted(false);
+      // What was written since is the next message, and stays.
+      if (replies.get(card.key) === text) {
+        put('', false);
+        setPicked([]);
+        mentioned.delete(card.key);
+      }
       setSentReply({ words: body, permalink: sent.permalink });
     });
   };
