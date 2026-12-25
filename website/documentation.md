@@ -56,7 +56,7 @@ updates itself from then on. In-app updates are available in signed macOS downlo
 ### Choose your setup
 
 1. **Code hosting:** for GitHub, choose **Use my GitHub CLI login** after
-   `gh auth login`, or **Connect with token →** with a classic token that has
+   `gh auth login`, or **Connect with token** with a classic token that has
    `repo` and `read:user`. For GitLab, select **GitLab** and connect the account
    on GitLab.com or your company server.
 2. **Agent:** sign in to Codex, Claude Code, or Antigravity CLI, or add a
@@ -113,7 +113,9 @@ tabs.
 everything you open: pull requests, issues, tickets, tasks, places such as Home,
 and web pages. In a web page, Back first undoes the links you followed since you
 came to it. The last three pages you had open come back as you left them, with
-their tab, scroll and unsent text.
+their tab and scroll. What you wrote and have not sent waits until you quit
+Shifting, however you left it: a comment, a message to a task or a reviewer, a
+reminder or an event is there again when you open its page or its form.
 
 A pull request, issue, ticket, task or web page fills the app beside the work
 list. When you open another one from it, by a link, a comment or **⌘K**, the new
@@ -136,7 +138,9 @@ it again to come back, for example to copy from one page and paste in another.
 In **⌘K**, type words in any order, or a number or Jira key such as `4182`.
 Pull requests, issues, Jira tickets and tasks come first, what you touched
 lately at the top and older ones Shifting has stored below; then open pages,
-bookmarks and history; then a Google search. **Return** opens the first row.
+bookmarks and history; then a Google search. **Return** opens the first row,
+also when you press it before the results are in. If that row is the Google
+search, it is then only marked, and another **Return** starts it.
 Typing the name of a site you have open, such as `slack`, puts that page first.
 Only the Google search leaves your Mac, and only when you choose it. **⌘C**
 copies the link of the chosen row, and **Words** searches what you wrote.
@@ -161,14 +165,16 @@ The column on the far left holds where you go: **Home**, **Recent**, **Pull
 requests**, **Workspaces**, **Circles** and **Calendar**, then your web pages, with
 your photo at the bottom. Click it for your plan limits at a glance and for
 **Profile**, **Usage**, **Resources**, **Settings** (**⌘,**) and this guide; a dot on
-it means a sign-in needs you. Point at an icon to see its name. Point at **»** at
-its foot to see every name in a panel over the page;
-pick from it, or move away to close it. Beside it, the work list holds your work: pull requests, with the tasks working
-on them hanging underneath, and tasks that have no pull request yet. Its header
-reads **Work**. Click its filter icon, or press **/**, to narrow it to the rows
-that hold a few words; **Esc** clears it. Its view icon groups it by **Sections**
-(**Pinned**, **Working** and **Focus**), **Repository** or **Attention**, at
-**Detailed** or **Compact** density.
+it means a sign-in needs you. Point at an icon, or move to it with **Tab**, to
+see its name and its shortcut. Rest the pointer on **»** at its foot, or click
+it, to see every name in a panel over the page; pick from it, or move away to
+close it. Beside it, the work list holds your work: pull requests, with the
+tasks working on them hanging underneath, and tasks that have no pull request
+yet. Its header reads **Work**.
+Click its filter icon, or press **/**, to narrow it to the rows that hold a few
+words; **Esc** clears it. Its view icon groups it by **Sections** (**Pinned**,
+**Working** and **Focus**), **Repository** or **Attention**, at **Detailed** or
+**Compact** density.
 Focus is the work you opened, did something on, or that a task replied in or
 others moved, within the last two days, latest change first. Commenting,
 reviewing, resolving a thread, merging, closing, editing or prompting a task
@@ -185,11 +191,14 @@ workspace's tabs, **Overview**, **Tasks**, **Pull requests**, **Work items**,
 **Commits**, **Memory** and **Artifacts**, sit over its page. The window's top
 left keeps the window buttons, the work list button, and **Back** and
 **Forward** in the same place whether the work list shows or not. That button,
-or **⌃⌘S**, hides the work list and brings it back, with a dot while a task
-waits on you. With the work list hidden, the page's own top bar moves up beside
-those buttons. In full screen, the window buttons come down with the menu bar
-when you point at the top edge, as in any Mac app. **Settings** takes the whole
-left side with its own list of sections; **Back to app** returns.
+or **⌃⌘S**, hides the work list and brings it back as it was, with its filter,
+folds and place. A dot on the button says a task waits on you. Drag the list's
+edge to set its width, which Shifting keeps; double-click the edge for the usual
+width, or drag it far to the left to hide the list. With the work list hidden,
+the page's own top bar moves up beside those buttons. In full screen, the window
+buttons come down with the menu bar when you point at the top edge, as in any
+Mac app. **Settings** takes the whole left side with its own list of sections;
+**Back to app** returns.
 
 Home puts what waits on you first, one card at a time. The tabs above the card
 are **Decide**, **Today**, **Updates**, and **Week**; the card
@@ -258,16 +267,19 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   [Work on a review comment](#work-on-a-review-comment).
   To ask about a card, type in the box under it. See
   [Ask about a card](#ask-about-a-card).
-  Every step waits five seconds before it runs. Its card stays, with its
-  buttons off, and says what it is doing, such as **Sending reply**, beside
-  **Undo** and the seconds left; it moves on once the step has run. Beside the
-  tabs a ring empties while the step and its key, such as
-  **Sending reply owner/repo#482**, count down. **Undo** there takes back the
-  newest step still waiting, then the one before it. A step still runs if you
-  leave Home before its time. If a step fails, its card
-  comes back first with why in a red box, and **Try again**. A reply you edited
-  or an answer you picked comes back with its card. With nothing left, Decide
-  says **All caught up** and links to Today and Updates.
+  Every step waits five seconds before it runs. In place of its buttons the card
+  says what it is doing, such as **Sending reply**, with a ring that empties,
+  the seconds left and **Undo**. Once the step has run the card says so, and the
+  next one takes its place. While you write about it in the box below, or read
+  the answer, it stays. Beside the tabs stands the newest step still
+  waiting, with its key, such as **Sending reply repo #482**. **Undo** there
+  takes it back, then the one before it. A step still runs if you leave Home
+  before its time: on another page it shows at the bottom of the window, with
+  **Undo** there too. If a step fails, its card comes back first with why in a
+  red box, and **Try again**. On another page the box at the bottom says why,
+  and stays until you try again or close it. A reply you edited or an answer you
+  picked comes back with its card. With nothing left, Decide says **All caught
+  up** and links to Today and Updates.
   On **Assigned to you**, choose **Start**. If a Jira ticket has no workspace,
   pick a watched repository. Issues and local work items keep their workspace.
   Choose the agent, model, effort and automation for this task. The same dialog
@@ -336,14 +348,15 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   [Reply in a review thread](#reply-in-a-review-thread).
 - A step you planned for a pull request waits here when it could not go by itself.
   A pull request has one card for all its steps, beside the one for its other
-  requests. Each step asks what its button does, such as **Tell ana in #uploads
-  that it merged?**, and shows the exact words that go out and why it asks. A
-  message to people goes by itself for one day; later, **Send** sends it. When
-  something went wrong, such as a Google sign-in that ended, put that right and
-  choose **Try again**. When nobody knows whether it went out, choose **Look**
-  first: it opens the place, such as the Slack thread. Then choose **It is
-  there**, which sends nothing, or **Send again**. **Leave out** drops a step. If a
-  step can't go at that moment, the card says why, and nothing is sent.
+  requests. You can answer one while another waits or runs, and the card goes once
+  the last of them has ended. Each step asks what its button does, such as **Tell
+  ana in #uploads that it merged?**, and shows the exact words that go out and why
+  it asks. A message to people goes by itself for one day; later, **Send** sends
+  it. When something went wrong, such as a Google sign-in that ended, put that
+  right and choose **Try again**. When nobody knows whether it went out, choose
+  **Look** first: it opens the place, such as the Slack thread. Then choose **It
+  is there**, which sends nothing, or **Send again**. **Leave out** drops a step.
+  If a step can't go at that moment, the card says why, and nothing is sent.
 - The **Assistant** line under the card says what the Assistant handled in the
   last 24 hours: what it did for you, and what it read that needed nothing from
   you, such as a thank-you, a bot's report, or a task that finished with nothing
@@ -372,9 +385,10 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   about it; it stays open until you click it again. Each one's **…** pins it to the
   work list, snoozes it until the time you pick, or starts development on an
   issue. The check beside it marks that one read; **Mark all read**, in the
-  card's head, marks them all. Either clears after five seconds, with **Undo**,
-  and an update comes back when something new happens on it. A new review request or
-  mention also shows a macOS notification.
+  card's head, marks them all. What you mark or snooze stays in its place,
+  dimmed, with **Undo** for five seconds, and leaves once your pointer is off
+  the list. An update comes back when something new happens on it. A new review
+  request or mention also shows a macOS notification.
 - Home shows your GitHub work in public repositories. A private repository's pull
   requests, issues and updates come in only while you watch it, and so do its
   mentions on public ones; **Unwatch** hides them again.
@@ -398,18 +412,25 @@ you. **⌘M** opens it.
 - The row above the list narrows it. **Any status** counts each state and shows
   only the one you pick. **Any time** goes by when something last changed:
   today, the past week, month or three months, or from one day to another.
-  **All repositories** picks one. Click **✕** on a filter to clear it.
+  **All repositories** picks one. Click **✕** on a filter to clear it, or
+  **Clear filters** when nothing matches.
 - A row that needs you says why, such as who asked what, failing checks or a
   merge conflict. Its button takes the next step: **Reply**, **Fix it**,
-  **Rerun checks**, **Mark ready** or **Merge**. A step waits five seconds,
-  with **Undo** in its place. Before a merge, Shifting checks the latest commit
-  and the merge requirements, and uses the repository's merge queue if it has
-  one. **See why** opens its details at what stops it.
+  **Rerun checks**, **Mark ready** or **Merge**. A step waits five seconds, with
+  **Undo** in the button's place. The row then says what came of it before it
+  goes to the state it is in now. Before a merge, Shifting checks the latest
+  commit and the merge requirements, and uses the repository's merge queue if it
+  has one. **See why** opens its details at what stops it.
 - Comments and reviews on your open pull requests keep them under **Needs you**
   until you reply or push. Opening one does not clear them.
 - Click a row to see it beside the list: where it stands, what was asked with a
-  box to reply, its reviewers and its checks. **Open** shows it whole. **Esc**
-  closes the details.
+  box to reply, its reviewers and its checks. **Open** shows it whole. **↑** and
+  **↓** go from row to row, also in the **Jira** tab, and the details follow.
+  **⌘↵** presses the row's button, and **Esc** closes the details.
+- A reply waits five seconds with **Undo**, also once you close the details, and
+  its question then says **Reply sent**. If someone wrote there or pushed after
+  you read it, nothing is sent: the box keeps your reply, and the details show
+  what changed.
 - A stuck pull request says there what stops it: the files that conflict, or the
   checks that failed with their logs. **Fix conflicts** or **Fix** asks its
   development task to repair it and push, and asks which agent to use if it has
@@ -418,10 +439,11 @@ you. **⌘M** opens it.
   status, who reviews it, its labels, its assignees and the issues it closes.
   **Files** and **Activity** open at the end.
 - An issue shows what it is about and its newest comment, with a box to answer
-  on GitHub. Change its status, its labels and its assignees there, link the
-  pull request that closes it, or press **Start task**. An issue you close
-  leaves the list, and its details stay so you can open it again. An issue of a
-  repository you do not watch can only be read; **Open** shows it on GitHub.
+  on GitHub, which waits five seconds with **Undo** too. Change its status, its
+  labels and its assignees there, link the pull request that closes it, or press
+  **Start task**. An issue you close leaves the list, and its details stay so
+  you can open it again. An issue of a repository you do not watch can only be
+  read; **Open** shows it on GitHub.
 - When an agent waits on you, its question is there too, in an amber box: what
   it asks and why, with **Its answer** to open, and **Your last message** when
   that is what the agent was working on. When it proposes one step, **Go ahead**
@@ -480,12 +502,13 @@ When a project or merge request cannot load, the error identifies the failed
 operation and GitLab's HTTP status. Missing API permissions and expired sign-ins
 include reconnect guidance. GitLab uses the same `404` response for missing and
 inaccessible resources, so Shifting reports that uncertainty explicitly.
-Choose **Copy error details** beside a login, project-search, or request-loading
-error to copy its message and Shifting version. GitLab API failures include the
-HTTP method, an endpoint template with resource identifiers removed, the UTC
-time, and GitLab's request ID when available. A GitLab administrator can use that
-ID to find the matching server log. Credentials, query values, and raw response
-bodies are excluded from these API diagnostics.
+Choose **Copy error details** beside a login or project-search error, or **Copy
+details** under a request or a list that could not be loaded, to copy its
+message and Shifting version. GitLab API failures include the HTTP method, an
+endpoint template with resource identifiers removed, the UTC time, and GitLab's
+request ID when available. A GitLab administrator can use that ID to find the
+matching server log. Credentials, query values, and raw response bodies are
+excluded from these API diagnostics.
 
 GitLab workspaces use the same workspace home, request list, review detail,
 Work items and Tasks as GitHub workspaces. Refresh reads through the selected
@@ -708,9 +731,12 @@ keep shown in **Calendar**. You can follow up with “What about tomorrow?”
 To arrange or move a meeting, start your message with `@Calendar` or ask from
 the Calendar page.
 
-The answer opens in the bar, with a line for a follow-up and **Open
-conversation**. **New question**, or **Esc** in that line, brings the box back;
-**Esc** again puts the bar away. The conversation is kept. An empty box lists
+Your question opens in the bar at once, with what the Assistant reads for it and
+the time so far. The answer then takes the place of those steps, a long one from
+its first line, with a line for a follow-up and **Open conversation**. If you
+scrolled up meanwhile, **New answer** takes you to it. **New question**, or
+**Esc** in that line, brings the box back; **Esc** again puts the bar away. The
+conversation is kept, with any words you haven't sent in it. An empty box lists
 your three newest conversations and **All conversations**, and words you type
 also match past conversations, so **↓** and **Enter** go on in one. Keep typing
 while it answers: your messages wait in order, and **Stop this reply** stops the
@@ -729,12 +755,16 @@ later in the conversation, and the Assistant can still give it a file you added
 earlier. The files are kept with the conversation and go when it does.
 
 Tasks at work show as pills beside the bar: **Working**, **Waiting on you**, or
-**Done** with a report you haven't read. Click one for its report or question,
-its newest steps, **Stop**, a reply box, and the notes the Assistant gave it.
-What you answer or approve there waits five seconds with **Undo**. If My work
-already shows the same question, **Answer it** takes you to it. In a narrow
-window the pills fold into one count, joined to the bar. A task the Assistant
-starts reads its notes first, but only your words can ask it to push or comment.
+**Done**, **Stopped** or **Failed** with a report you haven't read. Click one
+for its report or question, its newest steps, **Stop**, one box for your words,
+and the notes the Assistant gave it. The card stays open until you close it,
+also when the task ends, and words you haven't sent wait there for that task.
+What you answer or approve there waits five seconds with **Undo**, and its pill
+stops asking for you meanwhile. If it can't be done, the card opens again with
+the reason. If My work already shows the same question, **Answer it** takes you
+to it. In a narrow window the pills fold into one count, joined to the bar. A
+task the Assistant starts reads its notes first, but only your words can ask it
+to push or comment.
 When the conversation has read something that the task's repository may not use,
 such as a page of a website you limited, the task starts with your words alone.
 What waits on you is in **Decide** on [Home](#workspaces), one card at a time,
@@ -962,10 +992,12 @@ delivered work, can show as macOS notifications; an alert's **Answer** or
 **Reply** opens its card in Home's **Decide**. An approval or question waits
 five minutes for your answer: its card shows the time left, and its alert
 comes back once in the last minute. With no answer by then, the turn stops and
-its card says **No answer within 5 minutes**. When CI Autofix pauses for your
-input, its development task shows the question. Reply there with a message that
-includes **@ci**. Memory's spec checks and learning runs don't alert: one that
-asks stops after five minutes, or sooner with **Stop**.
+its card says **No answer within 5 minutes**. What you had typed
+as your answer on the task's own page then waits in its message box. When CI
+Autofix pauses for your input, its development task shows the question. Reply
+there with a message that includes **@ci**. Memory's spec checks and learning
+runs don't alert: one that asks stops after five minutes, or sooner with
+**Stop**.
 
 A running task that goes quiet for 10 minutes, with no command running and
 nothing waiting on you, or whose command runs far longer than that program
@@ -1158,11 +1190,15 @@ download that translation. Hover the finished words to see what you said.
 ## Review a pull request
 
 A pull request has four views, in the header that stays at the top:
-**Overview**, **Changes**, **Summary** and **Code**.
+**Overview**, **Changes**, **Summary** and **Code**. Once you scroll past its
+title, the header shows its name.
 
 1. Open **Pull requests** and filter, or search by title, `#number`, or
    `@author`. The bell on a row (**Monitor PR**) follows its updates.
-2. Read activity in **Overview**. Inspect files in **Changes**.
+2. Read activity in **Overview**. Inspect files in **Changes**. When new commits
+   arrive while you read, its toolbar says how many, and **Show** brings them in
+   without moving you from your line. Both views keep your place, and what you
+   wrote and have not sent, until you quit Shifting.
    In **Overview** and **Summary**, the short marks on the left edge are the
    open comments, one mark each. Point at them for the list, and click a comment
    to go to it. **N** and **Shift N** go to the next and the previous one.
@@ -1170,8 +1206,9 @@ A pull request has four views, in the header that stays at the top:
    header. On someone else's PR it is always there, to approve, comment or ask
    for changes.
 4. Choose **Merge** in the header. It says what merging waits on: checks,
-   approvals and any conflicting files. **Merge** asks once before
-   merging. **Merge when ready** uses GitHub auto-merge when available.
+   approvals and any conflicting files. **Merge** asks once before merging. You
+   can put the box away meanwhile; its button shows how it goes. **Merge when
+   ready** uses GitHub auto-merge when available.
    **Queued in Shifting** means you need to keep Shifting running while it
    waits for checks. Once they pass, Shifting adds the PR to the target
    branch's merge queue. If the branch has no queue, Shifting checks CI again
@@ -1195,17 +1232,23 @@ workspace for.
 **Comment now** and **Reply** publish at once; **Add to review** keeps comments
 pending until you submit.
 
-Every box that posts to a pull request or issue works like GitHub's: **Write** and
-**Preview** tabs, and buttons for bold, code, lists and mentions. **Better words**
-under your words rewrites them, and **Discard** brings yours back. A private
-question to an agent has a one-line box marked **Private** instead. Files can't be
-added from Shifting; add them on the PR's GitHub page.
+Every box that posts to a pull request or issue works like GitHub's: **Write**
+and **Preview** tabs, and buttons for bold, code, lists and mentions. What you
+send stands in its place at once and says **Sending…** until GitHub has it. If
+it was not taken, it says **Not sent** and why. Once you have left its page, a
+line at the bottom of the window tells you. **Edit** puts the words back in the
+box, and **Try again** first checks whether GitHub has them after all.
+**Better words** under your words rewrites them, and **Discard** brings yours
+back. A private question to an agent has a one-line box marked **Private**
+instead. Files can't be added from Shifting; add them on the PR's GitHub page.
 
 The details beside the page list its reviewers, checks, tasks, labels, linked
 issues and pull requests, and its assignees, milestone and Epic. They show on
-every view while the page is wide enough. The panel icon in the header hides them
-until you leave the page, and opens them over a narrow one. **+** on a part adds
-to it, and a check shows its log and opens in the browser.
+**Overview** while the page is wide enough. The panel icon in the header hides
+them there and opens them on the other views. Over a narrow page, **Escape** or
+a click on the page puts them away again. **+** on a part adds to it: pick as
+many people or labels as you want, then choose **Save changes**. A check shows
+its log and opens in the browser.
 
 **Linked issues** also shows the Jira tickets behind the pull request: those its tasks
 came from and those of its work items, with their status and how many comments others
@@ -1361,8 +1404,9 @@ The code and eye icons in the header, like **Task** in the details, open the
 development task and the review. A green dot means there is one. Without one, a
 dialog asks which provider, model and effort to start on, and how far development
 may go by itself. On someone else’s PR the agent works on its own local branch and
-pushes nothing unless you ask. **…** in the header holds the rest: opening the PR
-on GitHub, the title, private threads and **Refresh**. The task's own **…** has
+pushes nothing unless you ask. **…** in the header holds the rest: opening the
+PR on GitHub, the title, private threads, **Open larger** and **Refresh**. Its
+dots turn while it refreshes and end in a check. The task's own **…** has
 **Rename**, **Mark complete** and **Archive**.
 
 A development task's **Summary** shows the [brief](#pull-request-brief) of its
@@ -1535,7 +1579,7 @@ work. Inside a development task, **Fix** sends the comment to that task’s agen
 ## Preview PR and issue links
 
 Hover a PR or issue link to see its title, status, and description. Drag the
-card to keep it open; **Escape** closes it.
+card to keep it open; **Escape** or a press elsewhere closes it.
 
 <a id="web-pages"></a>
 
@@ -2098,8 +2142,13 @@ Google** where a sign-in has ended. When there is nothing to name, there is no s
 line.
 
 While a task works, **Steer** adds guidance to the turn, **Run next** lines up
-your words for the one after, and **Stop** interrupts. Check **Changes** and the
-tests before **Mark complete** in the task's **…** menu.
+your words for the one after, and **Stop** interrupts. Your words leave the box
+at the click, and come back with the reason if they did not get through. If the
+answer was lost, sending the same words again never runs them twice. For five
+seconds **Undo** brings back a message you took out of the queue. When you
+scroll up to read, nothing moves under you: **Latest** leads back to the end,
+and says **Needs your answer** when the agent waits for you there. Check
+**Changes** and the tests before **Mark complete** in the task's **…** menu.
 
 When the agent works to a plan, a small line above the composer shows how far it
 is: one piece for each step, green when done. A light runs along it while the
@@ -2176,14 +2225,18 @@ ticket alone after all".
 
 A task can also write in Slack or create a ticket while it works. It shows you the
 place and the exact words first, and nothing goes out before you click **Post
-message** or **Create ticket**.
+message** or **Create ticket**. One line then stays in the conversation, with
+your answer, what it was about and where. Rest the pointer on it to read the
+words again.
 
 The work list's **Working** section keeps tasks visible while they run or need
 your attention. Finished work moves to **Focus** eight hours after an agent last
 ran on it or you last changed it: a prompt, a comment, a review, an edit or a
 merge. Only those bring it back to **Working**; opening it leaves it where it is,
 and so does someone else's update. Tasks linked to the same pull request and
-tasks split from one another move together. Pinned items stay in **Pinned**.
+tasks split from one another move together. While you move the pointer in the
+list, rows keep their places; they go to their new ones once you stop. Pinned
+items stay in **Pinned**.
 
 **Detailed** shows each row's repository and number, then the author of
 someone else's pull request or what started your work: an issue, a Jira ticket
@@ -3050,13 +3103,18 @@ or be replaced by a different approach.
 When Google doesn't answer after you send an email, it may be sent all the same.
 Shifting says so. Check Sent mail in Gmail before you choose **Try again**.
 
-Mail and events stay in memory until you quit. Of an email that a task came from,
-Shifting keeps the subject and where it opens, and its agent's conversation keeps what
-it read. An email that a task sends, now or at the merge, is kept whole on this Mac.
-Google's connector gives no profile photos or calendar colours, and doesn't email
-guests when you change or delete an event, so the Assistant offers an email with a new
-time. In place of a photo, mail from a company shows that company's site logo; mail
-from a personal address shows a plain person mark.
+Mail and events stay in memory until you quit, and so does mail you have not
+sent: each email keeps its reply or forward, marked with a pencil in the list,
+and each account keeps one new mail. Only **Discard** deletes it, and **Undo**
+brings it back. If Gmail refuses a mail while you look at something else, or
+nobody knows whether it was sent, a line over the list says so and why, with
+**Try again**. Of an email that a task came from,
+Shifting keeps the subject and where it opens, and its agent's conversation keeps
+what it read. An email that a task sends, now or at the merge, is kept whole on
+this Mac. Google's connector gives no profile photos or calendar colours, and
+doesn't email guests when you change or delete an event, so the Assistant offers
+an email with a new time. In place of a photo, mail from a company shows that
+company's site logo; mail from a personal address shows a plain person mark.
 
 <a id="slack"></a>
 
