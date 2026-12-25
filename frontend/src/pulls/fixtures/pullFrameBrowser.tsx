@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { assert, closeMenu, controlTimers, element, headerChoice, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { arrived, assert, closeMenu, controlTimers, element, headerChoice, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import RelatedPrView from '../../agents/RelatedPrView';
 import { forgetCached, setCached } from '../../dataCache';
 import { ATTENTION_SEED } from '../../home/attention';
 import Said from '../../said';
@@ -33,7 +34,7 @@ const detailOf = (number: number, title: string, over: Partial<PullRequestDetail
   ...over,
 });
 
-type Call = 'list' | 'more' | 'sync' | 'stored' | 'poll' | 'refresh' | 'workspaces';
+type Call = 'list' | 'more' | 'sync' | 'stored' | 'poll' | 'refresh' | 'workspaces' | 'merge';
 /** What GitHub knows, what was asked of it, and what it keeps waiting or refuses. */
 let world: { details: PullRequestDetailDto[]; hasMore: boolean; synced: () => void; calls: string[]; held: Partial<Record<Call, PromiseWithResolvers<void>>>; fails: Partial<Record<Call, string>> };
 const NO_ANSWER = 'GitHub did not answer in time';
@@ -70,11 +71,20 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
     fetchPrDiffFiles: async () => [],
     fetchPrDiffCommits: async () => [],
     recordRecentTouch: async () => {},
+    fetchMergeMode: async () => ({ mergeQueue: false }),
+    fetchLocalMerge: async () => null,
+    mergePr: (_id, _repo, number) => ask('merge', number, () => {
+      mergeOnGitHub(number);
+      return { merged: true, sha: null, queued: false, autoMergeEnabled: false, localQueued: false, message: '' };
+    }),
   } satisfies Partial<Bridge>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
   page = createFixtureRoot();
   page.host.style.cssText = 'display: grid; width: 1250px; height: 700px; grid-template: minmax(0, 1fr) / minmax(0, 1fr)';
 }
+
+/** GitHub forgets whether a merged one could be merged. */
+const mergeOnGitHub = (number: number) => { world.details = world.details.map(detail => detail.number === number ? { ...detail, state: 'merged', mergedAt: AT, mergeable: null, recentActivity: [] } : detail); };
 
 const shown = <T extends HTMLElement>(selector: string): T => {
   const found = [...page.host.querySelectorAll<T>(selector)].find(each => each.checkVisibility());
@@ -367,5 +377,116 @@ export const refreshing = () => runScenarios([
     answer = hold('sync'); button.click(); await settle(); answer();
     await until(() => toast()?.textContent === 'Pull requests are already refreshing.', 'One that runs already is no failure');
     await until(() => mark().classList.contains('is-rest'), 'and nobody knows that it is done, so no check says so');
+  }],
+], () => page.dispose());
+
+const box = () => element('.merge-box', page.host);
+const opener = () => element<HTMLButtonElement>('.merge-button > button', page.host);
+const action = (label: string) => textButton(label, element('.merge-box__action', box()));
+const refusal = () => box().querySelector('[role="alert"]')?.textContent ?? null;
+const pill = () => shown('.status-menu__button').textContent;
+const left = () => page.host.querySelector('.merge-button') === null;
+const size = () => { const { width, height } = box().getBoundingClientRect(); return `${width} x ${height}`; };
+
+/** Opens the box and goes as far as its question. */
+async function askToMerge(): Promise<void> {
+  press(opener());
+  await until(() => box().querySelector('.merge-box__go') !== null, 'The box offers it');
+  await arrived(box());
+  action('Merge').click(); await settle();
+  assert(document.activeElement === action('Cancel'), 'It asks first, and the question starts on Cancel');
+}
+
+export const merging = () => runScenarios([
+  ['The button waits, the answer is enough to say that it merged, and the box leaves by itself', async () => {
+    start(); await openList(); await askToMerge();
+    const answer = hold('merge'), reread = hold('refresh'), before = size(), room = shown('.work-head__where').clientWidth;
+    action('Merge').click(); await settle(); action('Merge').click(); await settle();
+    assert(asked('merge') === 1 && action('Merge').ariaBusy === 'true' && !action('Merge').disabled && action('Cancel').disabled, 'Pressed twice it merges once, and what was sent cannot be cancelled');
+    answer(); await until(() => pill() === 'Merged', 'GitHub’s answer is enough');
+    assert(shown('.merge-box__merged').textContent === 'Merged into main' && !action('Merge').checkVisibility({ visibilityProperty: true }) && size() === before && asked('refresh') === 1, `The box says it too, in its own size, while the page is read again: ${size()} against ${before}`);
+    assert(opener().dataset.shows === 'check' && page.host.querySelectorAll('.pull-row').length === 2 && reads('First one'), 'So does its button, and the page stays on it');
+    await until(left, 'Both leave by themselves');
+    assert(shown('.work-head__where').clientWidth > room, 'and the name has their room');
+    world.details = [detailOf(1, 'First one'), ...world.details.slice(1)];
+    reread(); await until(() => asked('list') > 1, 'The page has been read again'); await settle();
+    assert(pill() === 'Merged' && left() && toast() === null, 'and an answer that does not know of the merge yet takes nothing back');
+  }],
+  ['A refusal keeps the box open with the reason, and the next try works', async () => {
+    start(); await openList(); await askToMerge();
+    world.fails.merge = 'Base branch was modified. Review and try the merge again.';
+    action('Merge').click(); await until(() => refusal() !== null, 'It says why');
+    assert(refusal() === world.fails.merge && !box().hidden && pill() === 'Open' && !action('Cancel').disabled && action('Merge').ariaBusy !== 'true', `The question is still there: ${refusal()}`);
+    delete world.fails.merge;
+    action('Merge').click(); await until(() => pill() === 'Merged', 'Merge works again');
+    assert(refusal() === null, 'and the reason is gone');
+    closeMenu(); await settle();
+    assert(box().hidden, 'A press elsewhere puts the box away at once');
+    await until(left, 'and its button leaves with it');
+  }],
+  ['Put away while it merges, its button says how that goes', async () => {
+    start(); await openList(); await askToMerge();
+    const answer = hold('merge'); world.fails.merge = NO_ANSWER;
+    action('Merge').focus(); action('Merge').click(); await settle();
+    action('Merge').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(box().hidden && document.activeElement === opener(), 'Escape only puts the box away');
+    await until(() => opener().querySelector('.slate-spinner') !== null, 'Its button turns');
+    answer(); await until(() => opener().querySelector('.lucide-circle-alert') !== null, 'One that failed is marked');
+    assert(opener().title === NO_ANSWER && opener().textContent === 'Merge' && toast() === null, `and says why: ${opener().title}`);
+    opener().click(); await settle();
+    assert(refusal() === NO_ANSWER && !action('Merge').disabled, 'The box has the reason under its question');
+    closeMenu(); await settle();
+    assert(opener().title === '' && opener().querySelector('.lucide-circle-alert') === null, 'Once read it is gone');
+    delete world.fails.merge;
+    opener().click(); await settle();
+    const works = hold('merge');
+    action('Merge').click(); closeMenu(); await settle(); works();
+    await until(() => opener().dataset.shows === 'check', 'One that worked ends in a check');
+    assert(pill() === 'Merged' && box().hidden, 'without the box');
+    await until(left, 'and leaves');
+  }],
+  ['A merge whose page was left says how it went at the foot of the window', async () => {
+    start(); await openList(); await askToMerge();
+    const answer = hold('merge');
+    action('Merge').click(); await settle();
+    pick('Second one'); await until(() => reads('Second one'), 'Another one opens');
+    answer(); await until(() => toast()?.textContent === 'Merged #1', `It says so: ${toast()?.textContent}`);
+    assert(pill() === 'Open' && !left() && opener().dataset.shows !== 'check', 'The one on the page is another');
+    await askToMerge();
+    const refuse = hold('merge'); world.fails.merge = NO_ANSWER;
+    action('Merge').click(); await settle();
+    pick('Third one'); await until(() => reads('Third one'), 'and another');
+    refuse(); await until(() => toast()?.textContent === `Couldn’t merge #2. ${NO_ANSWER}`, `So does one that failed: ${toast()?.textContent}`);
+  }],
+  ['Beside a task it goes the same way', async () => {
+    start(); flushSync(() => page.root.render(<RelatedPrView repo="owner/repo" number={1} work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} />));
+    await until(() => page.host.querySelector('.merge-button') !== null, 'It has the same button'); await askToMerge();
+    const reread = hold('refresh');
+    action('Merge').click(); await until(() => pill() === 'Merged', 'GitHub’s answer is enough there too');
+    assert(shown('.merge-box__merged').textContent === 'Merged into main' && page.host.querySelector('.work-head.is-beside') !== null, 'The box says it');
+    await until(left, 'and leaves with its button'); reread();
+  }],
+  ['One that the queue merged takes its button away, and an open box says so first', async () => {
+    const queued = { recentActivity: [timelineActivity({ eventType: 'added_to_merge_queue', timestamp: AT })] };
+    start([detailOf(1, 'First one', queued), detailOf(2, 'Second one', queued)]); await openList();
+    assert(pill() === 'Queued' && opener().textContent === 'Queued', 'It waits in the queue');
+    /** What My work hears of it makes the page read it again. */
+    const merges = (number: number) => {
+      mergeOnGitHub(number);
+      window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: [{ ...remotePullRequest(world.details[number - 1], 'jordan'), updatedAt: '2026-11-01T00:00:00Z' }] }));
+    };
+    let checked = false;
+    merges(1);
+    await until(() => { checked ||= page.host.querySelector('.merge-button [data-shows="check"]') !== null && !page.host.querySelector('.merge-button.is-leaving'); return left(); }, 'The button leaves');
+    assert(pill() === 'Merged' && !checked, 'without a word about a press that nobody made');
+    pick('Second one'); await until(() => reads('Second one'), 'The next one opens');
+    press(opener()); await settle();
+    merges(2);
+    await until(() => page.host.querySelector('.merge-box__merged') !== null, 'An open box says it');
+    assert(!box().hidden && !action('Remove').checkVisibility({ visibilityProperty: true }), 'in the place of what it offered');
+    page.host.style.setProperty('--fade-out', '400ms');
+    await until(() => page.host.querySelector('.merge-button.is-leaving') !== null, 'It leaves too');
+    assert(Number(getComputedStyle(shown('.merge-button')).zIndex) > 0, 'and stays over the page’s views while it fades');
+    await until(left, 'and is gone');
   }],
 ], () => page.dispose());

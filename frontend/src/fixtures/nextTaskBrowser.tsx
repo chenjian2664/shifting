@@ -51,8 +51,9 @@ const details: Record<string, Partial<PullRequestDetailDto>> = {
 function mount(route: string) {
   window.localStorage.clear();
   const preview = createPreviewBridge(workspace.id);
-  const detail = (repo: string, number: number) => prDetail({ id: number, repo, number, htmlUrl: `https://github.com/${repo}/pull/${number}`, ...details[`${repo}#${number}`] });
+  const detail = (repo: string, number: number) => prDetail({ id: number, repo, number, htmlUrl: `https://github.com/${repo}/pull/${number}`, viewerCanWrite: true, ...details[`${repo}#${number}`], ...merged.has(number) ? { state: 'merged' } : {} });
   const started: CreateAgentTaskRequest[] = [];
+  const merged = new Set<number>();
   const held = { reviews: async (number: number): Promise<AgentReviewDto[]> => number === 12 ? [review] : number === 15 ? [reviewFixture({ number, findings: [], state: 'CLOSED' })] : [],
     create: async (request: CreateAgentTaskRequest): Promise<AgentTaskDto> => previewTask(request.workspaceId, request.taskId) };
   const stubs = {
@@ -74,6 +75,13 @@ function mount(route: string) {
     fetchAttentionPrs: async () => ({ etag: null, prs: [] }),
     fetchPullRequestDetailByRef: async (repo: string, number: number) => detail(repo, number),
     refreshPullRequestDetailByRef: async (repo: string, number: number) => ({ full: true as const, detail: detail(repo, number), status: null }),
+    refreshAllPullRequestDetailByRef: async (repo: string, number: number) => detail(repo, number),
+    fetchMergeMode: async () => ({ mergeQueue: false }),
+    fetchLocalMerge: async () => null,
+    mergePr: async (_id: number, _repo: string, number: number) => {
+      merged.add(number);
+      return { merged: true, sha: null, queued: false, autoMergeEnabled: false, localQueued: false, message: '' };
+    },
     findPullRequestTask: async () => null,
     findAgentReview: async () => null,
     listAgentReviews: (_workspaceId: string, _repo: string, number: number) => held.reviews(number),
@@ -303,6 +311,25 @@ async function onlyWhereItHelps(): Promise<void> {
   finally { app.dispose(); }
 }
 
+async function takesMergesPlace(): Promise<void> {
+  const app = mount(tasksRoute);
+  try {
+    await until(() => box() !== null, 'The Tasks page opens');
+    await openPull(16);
+    const card = cards()[0], merge = element<HTMLElement>('.merge-button', card), action = (label: string) => textButton(label, element('.merge-box__action', card));
+    element<HTMLButtonElement>('button', merge).click();
+    await until(() => card.querySelector('.merge-box__go') !== null, 'It can be merged');
+    action('Merge').click(); await settle();
+    const { right } = merge.getBoundingClientRect();
+    action('Merge').click();
+    await until(() => nextButton() !== null, 'Merged, it can be gone on from');
+    assert(merge.isConnected && nextButton()?.checkVisibility({ visibilityProperty: true }) === false, 'The button waits until the box has said that it merged');
+    await until(() => !merge.isConnected, 'Merge leaves');
+    assert(nextButton()?.checkVisibility({ visibilityProperty: true }) === true && Math.abs((nextButton()?.getBoundingClientRect().right ?? 0) - right) < 1, `It stands where Merge stood: ${nextButton()?.getBoundingClientRect().right} against ${right}`);
+  }
+  finally { app.dispose(); }
+}
+
 async function neverHalfRead(): Promise<void> {
   const app = mount(workspaceRoute(workspace.id));
   try {
@@ -340,6 +367,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['brings back what a start took with it when no task came of it, also after the user left', comesBackWhenNoTaskCameOfIt],
     ['goes on from nothing when the line of a pull request was only pasted', aPastedLineIsNoChoice],
     ['stands on the user’s own merged and closed pull requests, in the menu of the others, and nowhere without a workspace', onlyWhereItHelps],
+    ['stands where Merge stood once the box has said that it merged', takesMergesPlace],
     ['opens nothing when the findings could not be read or the user has left', neverHalfRead],
   ]);
 }

@@ -15,6 +15,6 @@ import { testBrowserScenarios } from './fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'starts the next task from a merged or closed pull request',
-  expected: 6, timeout: 60_000,
+  expected: 7, timeout: 60_000,
   fixture: { prefix: 'shifting-next-task-', entry: 'src/fixtures/nextTaskBrowser.tsx', global: 'NextTaskTests', styles: true, charset: true, width: 1440, height: 900, timeoutMs: 50_000 },
 }]);

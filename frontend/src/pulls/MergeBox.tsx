@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Loading, Spinner, useWaiting } from '@shifting/ui/slate';
 import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleSlash, CircleX, Clock3, ExternalLink, FileText, GitMerge,
   ListOrdered, RotateCw } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -22,6 +22,7 @@ import { pullRequestAttentionKey } from '../home/attention';
 import { recordAttentionAction } from '../home/useAttentionVisit';
 import { errorMessage } from '../errorMessage';
 import { HostMark } from '../RepoAvatar';
+import { say } from '../said';
 import type { LocalMergeDto, MergeResultDto, PullRequestDetailDto, PullRequestDto } from '../types';
 import type { MergeVerdictDto } from './agent-review/contracts';
 import MergeVerdict from './agent-review/MergeVerdict';
@@ -122,12 +123,15 @@ export function MergePlace({ pr }: { pr: PullRequestDto }): React.JSX.Element | 
 
 const CHECKS_UNREAD = 'Checks not loaded yet';
 const CHECK_ORDER = ['failing', 'cancelled', 'pending', 'successful', 'skipped', 'neutral'];
+/** How long the box says that it merged. */
+const MERGED_MS = 1_200;
+const stateOf = (detail: PullRequestDetailDto) => detail.state?.toLowerCase();
 
 /**
  * The header's button for merging: what it waits on, the conflict files and the merge action, which follows the state, are behind it. It
  * stays mounted while closed, so a merge Shifting waits for is still followed. Null once there is nothing to merge.
  */
-export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, conflictFix, mergeVerdict }: {
+export default function MergeButton({ pr, detail: current, onRefresh, onDetailUpdate, conflictFix, mergeVerdict }: {
   pr: PullRequestDto;
   detail: PullRequestDetailDto;
   onRefresh: () => Promise<unknown>;
@@ -139,7 +143,30 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
 }) {
   const bridge = usePullRequestBridge();
   const [open, setOpen] = useState(false);
-  const dismiss = usePopoverDismiss<HTMLElement>(() => setOpen(false), true);
+  // Merged, the box keeps what it showed before and says so over its action, for a moment or until the user goes on. Then it leaves with its button.
+  const [merged, setMerged] = useState<{ before: PullRequestDetailDto; leaving: boolean } | null>(null);
+  const [seen, setSeen] = useState(current);
+  if (seen !== current) {
+    setSeen(current);
+    if (seen.id !== current.id) setMerged(null);
+    // The queue, auto-merge or somebody else did it.
+    else if (merged === null && stateOf(seen) === 'open' && stateOf(current) === 'merged') setMerged({ before: seen, leaving: !open });
+  }
+  const detail = merged?.before ?? current;
+  const close = useCallback(() => { setOpen(false); setMerged(now => now && { ...now, leaving: true }); }, []);
+  const dismiss = usePopoverDismiss<HTMLElement>(close, true);
+  const root = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (merged === null) return undefined;
+    if (!merged.leaving) {
+      const timer = window.setTimeout(close, MERGED_MS);
+      return () => window.clearTimeout(timer);
+    }
+    let live = true;
+    const going = root.current?.getAnimations({ subtree: true }).filter(each => each instanceof CSSTransition) ?? [];
+    void Promise.allSettled(going.map(each => each.finished)).then(() => { if (live) { setMerged(null); setConfirming(false); } });
+    return () => { live = false; };
+  }, [close, merged]);
   const [mergeQueue, setMergeQueue] = useState<boolean | null | undefined>(undefined);
   const [local, setLocal] = useState<LocalMergeDto | null>();
   const [localUnavailable, setLocalUnavailable] = useState(false);
@@ -150,9 +177,10 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
   // GitHub's timeline can lag the write, so the button keeps its sent state until the refresh shows the PR queued.
   const [scheduling, setScheduling] = useState<'sending' | 'queued' | 'auto' | null>(null);
   const inFlight = useRef(false);
-  const refreshAfterMerge = useRef(onRefresh);
-  const state = detail.state?.toLowerCase();
-  const live = state === 'open';
+  const latestRefresh = useRef(onRefresh);
+  /** On its way or done, so there is nothing to take back and nothing more to ask Shifting's own queue. */
+  const sent = busy || merged !== null;
+  const live = stateOf(detail) === 'open';
   const conflicts = live && hasMergeConflicts(detail);
   const queued = isQueued(detail.recentActivity);
   const autoMerge = !queued && isAutoMergeEnabled(detail.recentActivity);
@@ -163,12 +191,14 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
   const action = mergeAction(detail, mode, local);
   const lastRemoval = live && !queued && !autoMerge ? detail.recentActivity.filter(item => item.eventType === 'removed_from_merge_queue').at(-1) : undefined;
 
-  useEffect(() => { refreshAfterMerge.current = onRefresh; }, [onRefresh]);
+  useEffect(() => { latestRefresh.current = onRefresh; }, [onRefresh]);
+  /** For what shows only once the page was read again. A read that fails is no failure of the change, and the next one brings it. */
+  const readAgain = useCallback(() => latestRefresh.current().catch(() => {}), []);
 
   // Shifting's queue is local to this session. Reopening the PR must also find it once checks pass.
   useEffect(() => {
     if (!checkLocal) { setLocal(undefined); return; }
-    if (busy) return;
+    if (sent) return;
     let cancelled = false;
     let timer: number;
     const read = async () => {
@@ -176,12 +206,13 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
         const entry = await bridge.fetchLocalMerge(detail.id);
         if (cancelled) return;
         setLocalUnavailable(false);
+        const over = following && (entry === null || entry.state === 'STOPPED');
+        const refreshed = over ? readAgain() : null;
+        // Shifting has sent it. Until the page has read how that went it still counts as waiting, or the merge would be offered once more.
+        if (entry === null) await refreshed;
+        if (cancelled) return;
         setLocal(entry);
-        if (!following) return;
-        if (!entry || entry.state === 'STOPPED') {
-          void refreshAfterMerge.current().catch(failure => setError(errorMessage(failure)));
-          return;
-        }
+        if (over || !following) return;
       }
       catch {
         if (cancelled) return;
@@ -193,7 +224,7 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
     if (following) timer = window.setTimeout(read, 5_000);
     else void read();
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [bridge, busy, checkLocal, detail.id, detail.headSha, following, modeAttempt]);
+  }, [bridge, checkLocal, detail.id, detail.headSha, following, modeAttempt, readAgain, sent]);
 
   useEffect(() => {
     setMergeQueue(undefined);
@@ -208,42 +239,63 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
   }, [bridge, needsMode, detail.repo, detail.number, detail.baseRef, modeAttempt]);
   useEffect(() => { setConfirming(false); setError(null); setScheduling(null); }, [detail.number, detail.headSha]);
   useEffect(() => { if (queued || autoMerge) setScheduling(null); }, [queued, autoMerge]);
+  // Its reason was read once the box is put away.
+  useEffect(() => open ? () => setError(null) : undefined, [open]);
+  const slow = useWaiting(busy && !open);
 
-  const act = useCallback(async (work: () => Promise<void | MergeResultDto>) => {
+  /** Changes the pull request, one change at a time. What went wrong shows in the box, or at the foot of the window where nobody would see it there. */
+  const act = async (work: () => Promise<void>, verb = 'change', inBox = true) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
     setError(null);
     try {
-      const result = await work();
+      await work();
       recordAttentionAction(pullRequestAttentionKey(detail), 'update');
-      setConfirming(false);
-      // A local wait makes no remote change. Leave Cancel available without waiting for a GitHub refresh.
-      if (!result?.localQueued) await onRefresh();
     }
-    catch (failure) { setError(errorMessage(failure)); }
+    catch (failure) {
+      const why = errorMessage(failure);
+      if (inBox && root.current !== null) setError(why);
+      else say(`Couldn’t ${verb} #${detail.number}. ${why}`);
+    }
     finally { inFlight.current = false; setBusy(false); }
-  }, [detail, onRefresh]);
+  };
   const merge = (strategy: 'when-ready' | 'default') => act(async () => {
     if (!detail.headSha) throw new Error('Refresh the pull request before merging.');
     if (strategy === 'when-ready') setScheduling('sending');
-    try {
-      const result = await bridge.mergePr(detail.id, detail.repo, detail.number, strategy, detail.headSha);
-      setLocal(result.localQueued ? { headSha: detail.headSha, state: 'WAITING', message: result.message } : null);
-      setScheduling(result.queued ? 'queued' : result.autoMergeEnabled ? 'auto' : null);
-      return result;
-    }
+    let result: MergeResultDto;
+    try { result = await bridge.mergePr(detail.id, detail.repo, detail.number, strategy, detail.headSha); }
     catch (failure) { setScheduling(null); throw failure; }
-  });
+    setLocal(result.localQueued ? { headSha: detail.headSha, state: 'WAITING', message: result.message } : null);
+    setScheduling(result.queued ? 'queued' : result.autoMergeEnabled ? 'auto' : null);
+    if (result.merged) {
+      // The host's answer is enough to say so. The page is read again behind it, and nothing waits for that.
+      const at = new Date().toISOString();
+      setMerged({ before: detail, leaving: false });
+      onDetailUpdate(detail.repo, detail.number, value => ({ ...value, state: 'merged', mergedAt: at, updatedAt: at }));
+      if (root.current === null) say(`Merged #${detail.number}`);
+      void readAgain();
+      return;
+    }
+    if (!result.localQueued && !result.queued && !result.autoMergeEnabled) throw new Error(result.message);
+    setConfirming(false);
+    // A local wait makes no remote change. Leave Cancel available without waiting for a GitHub refresh.
+    if (!result.localQueued) await readAgain();
+  }, 'merge');
   const cancelLocal = (entry: LocalMergeDto) => act(async () => {
     await bridge.cancelLocalMerge(detail.id, entry.headSha);
     setLocal(null);
   });
-  const remove = () => act(() => bridge.removePrFromMergeQueue(detail.repo, detail.number, autoMerge));
+  const remove = () => act(async () => {
+    await bridge.removePrFromMergeQueue(detail.repo, detail.number, autoMerge);
+    await readAgain();
+  });
+  // Its button stands outside the box.
   const markReady = () => act(async () => {
     await bridge.markPrReadyForReview(detail.repo, detail.number);
-    onDetailUpdate(detail.repo, detail.number, current => ({ ...current, draft: false }));
-  });
+    onDetailUpdate(detail.repo, detail.number, value => ({ ...value, draft: false }));
+    void readAgain();
+  }, 'change', false);
   if (action === null || action.kind === 'merged') return null;
 
   const canMark = detail.viewerCanWrite || pr.origin === 'AUTHORED';
@@ -253,13 +305,15 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
   const [approved, refused] = [reviewers('APPROVED'), reviewers('CHANGES_REQUESTED')];
   const base = detail.baseRef ?? 'the base branch';
   const stuck = action.kind === 'blocked';
+  // Put away while it is on its way, the box leaves it to its button to say how that goes.
+  const failed = error !== null && !open;
   const toggle = { type: 'button' as const, size: 'sm' as const, variant: 'outline' as const, 'aria-haspopup': 'dialog' as const, 'aria-expanded': open, onClick: () => setOpen(value => !value) };
-  return <span className="merge-button">
+  return <span ref={root} className={`merge-button${merged === null ? '' : ' is-merged'}${merged?.leaving === true ? ' is-leaving' : ''}`}>
     {action.kind === 'draft' ? <>
-      <Button variant="outline" size="sm" type="button" disabled={busy} title="Mark this draft ready for review on GitHub" onClick={() => { void markReady(); }}>Ready for review</Button>
+      <Button variant="outline" size="sm" type="button" pending={busy} title="Mark this draft ready for review on GitHub" onClick={() => { void markReady(); }}>Ready for review</Button>
       <Button {...toggle} size="icon-sm" aria-label="What merging waits on" title="What merging waits on"><ChevronDown aria-hidden="true" /></Button>
-    </> : <Button {...toggle} className={stuck ? 'is-stuck' : undefined} title={stuck ? action.reason : undefined}>
-      {stuck ? <CircleAlert aria-hidden="true" /> : action.kind === 'queued' || action.kind === 'local' ? <ListOrdered aria-hidden="true" /> : action.kind === 'auto' ? <Clock3 aria-hidden="true" /> : <GitMerge aria-hidden="true" />}
+    </> : <Button {...toggle} done={merged !== null} className={stuck || failed ? 'is-stuck' : undefined} title={stuck ? action.reason : failed ? error : undefined}>
+      {stuck || failed ? <CircleAlert aria-hidden="true" /> : slow ? <Spinner size={16} /> : action.kind === 'queued' || action.kind === 'local' ? <ListOrdered aria-hidden="true" /> : action.kind === 'auto' ? <Clock3 aria-hidden="true" /> : <GitMerge aria-hidden="true" />}
       {action.kind === 'queued' || action.kind === 'local' ? 'Queued' : action.kind === 'auto' ? 'Auto-merge on' : 'Merge'}<ChevronDown aria-hidden="true" />
     </Button>}
   <section ref={open ? dismiss : undefined} className="merge-box slate-menu" data-soft="popover" role="dialog" aria-label="Merge" hidden={!open}>
@@ -292,18 +346,18 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
     </div>}
     {mergeVerdict != null && <MergeVerdict verdict={mergeVerdict} />}
     <div className="merge-box__action" onKeyDown={event => {
-      if (confirming && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setConfirming(false); }
+      if (confirming && !sent && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setConfirming(false); }
     }}>
       {action.kind === 'queued' && <>
         <ListOrdered className="merge-box__mark is-link" aria-hidden="true" />
         <span className="merge-box__grow" title={action.at === null ? undefined : `Joined the merge queue at ${clock(action.at)}`}>
           Queued{action.at === null ? '' : ` · ${clock(action.at)}`}</span>
-        {detail.viewerCanWrite && <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={busy} title="Remove from the merge queue" onClick={() => { void remove(); }}>Remove</Button>}
+        {detail.viewerCanWrite && <Button variant="outline" size="sm" type="button" className="sh-btn" pending={busy} title="Remove from the merge queue" onClick={() => { void remove(); }}>Remove</Button>}
       </>}
       {action.kind === 'auto' && <>
         <Clock3 className="merge-box__mark is-link" aria-hidden="true" />
         <span className="merge-box__grow" title="Auto-merge is on. GitHub merges when the required checks pass.">Merges when checks pass</span>
-        {detail.viewerCanWrite && <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={busy} title="Turn off auto-merge" onClick={() => { void remove(); }}>Cancel</Button>}
+        {detail.viewerCanWrite && <Button variant="outline" size="sm" type="button" className="sh-btn" pending={busy} title="Turn off auto-merge" onClick={() => { void remove(); }}>Cancel</Button>}
       </>}
       {action.kind === 'local' && <>
         <Clock3 className="merge-box__mark is-link" aria-hidden="true" />
@@ -311,7 +365,7 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
           <span>Queued in Shifting{action.entry.headSha !== detail.headSha && ` for ${action.entry.headSha.slice(0, 8)}`}</span>
           <span className="merge-box__quiet">{localUnavailable ? 'Checking queue status…' : action.entry.message}</span>
         </div>
-        <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={busy || action.entry.state === 'SENDING'}
+        <Button variant="outline" size="sm" type="button" className="sh-btn" pending={busy} disabled={action.entry.state === 'SENDING'}
           title="Cancel the merge in Shifting" onClick={() => { void cancelLocal(action.entry); }}>Cancel</Button>
       </>}
       {action.kind === 'draft' && <span className="merge-box__grow merge-box__quiet">Drafts can't merge</span>}
@@ -328,19 +382,20 @@ export default function MergeButton({ pr, detail, onRefresh, onDetailUpdate, con
         <span className="merge-box__grow merge-box__quiet" title="GitHub didn't return this repository's merge settings">Merge settings unavailable</span>
         <button type="button" className="merge-box__icon" title="Try again" aria-label="Try again" onClick={() => setModeAttempt(value => value + 1)}><RotateCw aria-hidden="true" /></button>
       </>}
-      {action.kind === 'when-ready' && <Button size="sm" type="button" className="merge-box__go" disabled={busy || scheduling !== null}
-        title="Use GitHub auto-merge if available. Otherwise Shifting waits for checks to pass before queuing or rebasing and merging this commit."
-        onClick={() => { void merge('when-ready'); }}>
-        {scheduling === 'sending' ? <><Spinner size={12} />{action.queue ? 'Enqueuing…' : 'Turning on auto-merge…'}</>
-          : scheduling ? <><Check aria-hidden="true" />{scheduling === 'queued' ? 'Queued' : 'Auto-merge on'}</>
-            : 'Merge when ready'}
-      </Button>}
-      {action.kind === 'merge' && (confirming ? <>
-        <div className="merge-box__confirm">Merge #{detail.number} into {base}?</div>
-        <Button size="sm" type="button" disabled={busy} onClick={() => { void merge('default'); }}>Merge</Button>
-        {/* Focus starts on Cancel, so a second Enter never merges by accident. */}
-        <Button variant="outline" size="sm" type="button" className="sh-btn" autoFocus disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
-      </> : <Button size="sm" type="button" className="merge-box__go" disabled={busy} title={`Merge #${detail.number} into ${base}`} onClick={() => setConfirming(true)}><GitMerge aria-hidden="true" />Merge</Button>)}
+      {(action.kind === 'when-ready' || action.kind === 'merge') && (scheduling === 'queued' || scheduling === 'auto'
+        ? <Button size="sm" type="button" className="merge-box__go" disabled><Check aria-hidden="true" />{scheduling === 'queued' ? 'Queued' : 'Auto-merge on'}</Button>
+        : action.kind === 'when-ready' ? <Button size="sm" type="button" className="merge-box__go" aria-disabled={busy || undefined} aria-busy={busy || undefined}
+          title="Use GitHub auto-merge if available. Otherwise Shifting waits for checks to pass before queuing or rebasing and merging this commit."
+          onClick={() => { void merge('when-ready'); }}>
+          {scheduling === 'sending' ? <><Spinner size={12} />{action.queue ? 'Enqueuing…' : 'Turning on auto-merge…'}</> : 'Merge when ready'}
+        </Button>
+          : confirming ? <>
+            <div className="merge-box__confirm">Merge #{detail.number} into {base}?</div>
+            <Button size="sm" type="button" pending={busy} onClick={() => { void merge('default'); }}>Merge</Button>
+            {/* Focus starts on Cancel, so a second Enter never merges by accident. */}
+            <Button variant="outline" size="sm" type="button" className="sh-btn" autoFocus disabled={sent} onClick={() => setConfirming(false)}>Cancel</Button>
+          </> : <Button size="sm" type="button" className="merge-box__go" pending={busy} title={`Merge #${detail.number} into ${base}`} onClick={() => setConfirming(true)}><GitMerge aria-hidden="true" />Merge</Button>)}
+      {merged !== null && <div className="merge-box__merged" role="status"><GitMerge className="merge-box__mark is-merged" aria-hidden="true" />Merged into {base}</div>}
       {checkLocal && local?.state === 'STOPPED' && local.headSha === detail.headSha && <div role="status" className="merge-box__error">{local.message}</div>}
       {error !== null && <div role="alert" className="merge-box__error">{error}</div>}
     </div>

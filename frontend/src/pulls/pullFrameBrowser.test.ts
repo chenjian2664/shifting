@@ -23,4 +23,5 @@ const frame = (name: string, scenarios: string, expected: number) => ({ name, ex
 testBrowserScenarios([
   frame('opens a pull request without moving what the list knew of it, in Chromium', 'opening', 9),
   frame('says how a refresh went without moving the page, in Chromium', 'refreshing', 4),
+  frame('merges a pull request from the click to its end, in Chromium', 'merging', 6),
 ]);

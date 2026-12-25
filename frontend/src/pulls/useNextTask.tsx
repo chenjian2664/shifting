@@ -136,8 +136,8 @@ export function useNextTask({ pr, detail, workspaceId, mine, developerTask, leav
   const run = () => leave(() => { void start(); });
   const shown = key !== null && (mine || reviewed === key);
   return {
-    button: shown && <Button variant="outline" size="sm" type="button" title="Opens the new-task box with this pull request, its open findings and its open threads"
-      pending={busy} disabled={detail === null} onClick={run}>{icon}{label}</Button>,
+    button: shown && <span className="next-task"><Button variant="outline" size="sm" type="button" title="Opens the new-task box with this pull request, its open findings and its open threads"
+      pending={busy} disabled={detail === null} onClick={run}>{icon}{label}</Button></span>,
     choices: key === null ? [] : [{ id: 'next', label, icon, hint: '', disabled: busy || detail === null, run }],
     shown,
     toast: error !== null && <Toast text={error} onDismiss={() => setError(null)} />,

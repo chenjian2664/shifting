@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Check, ChevronDown } from 'lucide-react';
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useState, type CSSProperties, type ReactNode } from 'react';
 import { Spinner, useWaiting } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import './css/status-menu.css';
@@ -20,6 +20,8 @@ import './css/status-menu.css';
 export type StatusTone = 'open' | 'draft' | 'queued' | 'merged' | 'closed';
 /** A step work can be at; its mark takes the color of `tone` in a list and the button's own on the button. */
 export type StatusChoice = { id: string; label: string; icon: ReactNode; tone: StatusTone };
+
+const FILLS: Record<StatusTone, string> = { open: '--success', draft: '--draft', queued: '--warning', merged: '--merged', closed: '--closed' };
 
 /** What a pull request or an issue is at: a filled button whose list changes it. Without choices it only says so. */
 export default function StatusMenu({ current, choices, busy = false, onPick, next }: {
@@ -37,10 +39,14 @@ export default function StatusMenu({ current, choices, busy = false, onPick, nex
   const menu = useMenu<HTMLDivElement>(close, true);
   const waiting = useWaiting(busy);
   const face = <>{waiting ? <Spinner /> : current.icon}<span>{current.label}</span></>;
-  if (choices?.length === 0) return <span className={`status-menu__button is-${current.tone}`}>{face}</span>;
+  // The step before, whose color a new one turns from.
+  const [turn, setTurn] = useState<{ to: StatusTone; from?: StatusTone }>({ to: current.tone });
+  if (turn.to !== current.tone) setTurn({ to: current.tone, from: turn.to });
+  const look = { className: `status-menu__button is-${current.tone}`, style: turn.from && { '--was': `var(${FILLS[turn.from]})` } as CSSProperties };
+  if (choices?.length === 0) return <span {...look}>{face}</span>;
   const off = busy || choices === null;
   return <div className="status-menu">
-    <button type="button" className={`status-menu__button is-${current.tone}`} title="Change the status" aria-label={`Status: ${current.label}`} aria-haspopup="menu" aria-expanded={open === 'list'}
+    <button type="button" {...look} title="Change the status" aria-label={`Status: ${current.label}`} aria-haspopup="menu" aria-expanded={open === 'list'}
       aria-disabled={off || undefined} aria-busy={busy || undefined} onClick={() => { if (!off) setOpen(value => value === null ? 'list' : null); }}>{face}<ChevronDown aria-hidden="true" /></button>
     {open === 'list' && choices !== null && <div ref={menu} className="status-menu__list slate-menu" data-soft="menu" role="menu" aria-label="Status">{choices.map(choice => <button key={choice.id} type="button" role="menuitemradio"
       className="slate-menu__item" aria-checked={choice.id === current.id} onClick={() => {

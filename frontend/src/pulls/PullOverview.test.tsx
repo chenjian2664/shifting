@@ -185,14 +185,14 @@ describe('PullOverview', () => {
   });
 
   it('shows the queued and scheduled rows with their way out only to writers', () => {
-    expect(mergeBoxMarkup(queuedDetail())).toMatch(/Queued · [^<]+<\/span><button [^>]*\bsh-btn[^>]* title="Remove from the merge queue"[^>]*>Remove<\/button>/);
-    expect(mergeBoxMarkup({ ...queuedDetail(), viewerCanWrite: false })).not.toContain('Remove</button>');
-    expect(mergeBoxMarkup(scheduledDetail())).toMatch(/Merges when checks pass<\/span><button [^>]*\bsh-btn[^>]* title="Turn off auto-merge"[^>]*>Cancel<\/button>/);
+    expect(mergeBoxMarkup(queuedDetail())).toMatch(/Queued · [^<]+<\/span><button [^>]*\bsh-btn[^>]* title="Remove from the merge queue"[^>]*><span class="slate-wait__label">Remove</);
+    expect(mergeBoxMarkup({ ...queuedDetail(), viewerCanWrite: false })).not.toContain('>Remove<');
+    expect(mergeBoxMarkup(scheduledDetail())).toMatch(/Merges when checks pass<\/span><button [^>]*\bsh-btn[^>]* title="Turn off auto-merge"[^>]*><span class="slate-wait__label">Cancel</);
   });
 
   it('offers Ready for review on a draft to its author and writers only', () => {
-    expect(mergeBoxMarkup({ ...detail(), draft: true })).toContain('Ready for review</button>');
-    expect(mergeBoxMarkup({ ...detail(), draft: true, viewerCanWrite: false }, { ...pullRequest(), origin: 'OTHER' })).not.toContain('Ready for review</button>');
+    expect(mergeBoxMarkup({ ...detail(), draft: true })).toContain('>Ready for review<');
+    expect(mergeBoxMarkup({ ...detail(), draft: true, viewerCanWrite: false }, { ...pullRequest(), origin: 'OTHER' })).not.toContain('>Ready for review<');
     expect(mergeBoxMarkup({ ...detail(), draft: true })).toContain("Drafts can&#x27;t merge");
   });
 

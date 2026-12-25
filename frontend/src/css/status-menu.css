@@ -13,7 +13,9 @@
  */
 /* What a pull request or an issue is at, and the list that changes it. */
 .status-menu { position: relative; display: inline-flex; }
-.status-menu__button { display: inline-flex; height: 24px; flex: none; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: var(--status); color: var(--status-text); font: inherit; font-weight: var(--font-weight-medium); line-height: 20px; white-space: nowrap; }
+.status-menu__button { display: inline-flex; height: 24px; flex: none; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: var(--status); color: var(--status-text); font: inherit; font-weight: var(--font-weight-medium); line-height: 20px; white-space: nowrap; transition: background-color var(--fade-in); }
+/* The plain word a merge makes of the button is new on the page, and turns from the button's color too. */
+@starting-style { .status-menu__button { background-color: var(--was, var(--status)); } }
 .status-menu__button.is-open { --status: var(--success); --status-text: var(--success-foreground); }
 .status-menu__button.is-draft { --status: var(--draft); --status-text: var(--draft-foreground); }
 .status-menu__button.is-queued { --status: var(--warning); --status-text: var(--warning-foreground); }

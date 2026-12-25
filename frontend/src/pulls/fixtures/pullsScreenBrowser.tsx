@@ -668,12 +668,15 @@ export async function runMergeWhenReady(): Promise<string> {
   let fallback = false;
   let merging = Promise.withResolvers<void>();
   let queue = true;
+  let refused: string | null = null;
   let refreshes = 0;
+  let refreshing: Promise<void> | undefined;
   const bridge = {
     mergePr: async (...args) => {
       merges.push(args);
       await merging.promise;
       if (fallback) local = waiting;
+      if (refused !== null) return { merged: false, queued: false, autoMergeEnabled: false, localQueued: false, message: refused, sha: null };
       return { merged: args[3] === 'default', queued: queue, autoMergeEnabled: !queue && !fallback && args[3] === 'when-ready',
         localQueued: fallback, message: local?.message ?? '', sha: null };
     },
@@ -687,7 +690,7 @@ export async function runMergeWhenReady(): Promise<string> {
   } satisfies Pick<Bridge, 'mergePr' | 'removePrFromMergeQueue' | 'fetchMergeMode' | 'fetchLocalMerge' | 'cancelLocalMerge'>;
   Object.assign(window, { bridge: { ...originalBridge, ...bridge } });
   const render = (detail: PullRequestDetailDto, key: string) => flushSync(() => root.render(
-    <MergeButton key={key} pr={pr} detail={detail} onRefresh={async () => { refreshes++; }} onDetailUpdate={() => {}} />,
+    <MergeButton key={key} pr={pr} detail={detail} onRefresh={async () => { refreshes++; await refreshing; }} onDetailUpdate={() => {}} />,
   ));
   const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('.merge-box__action button')].find(each => each.textContent?.trim() === label);
   try {
@@ -699,7 +702,7 @@ export async function runMergeWhenReady(): Promise<string> {
     await settle();
     assert(merges.length === 1 && JSON.stringify(merges[0]) === JSON.stringify([pr.id, running.repo, running.number, 'when-ready', running.headSha]),
       'Merge when ready must send the displayed head once even on a double click');
-    assert(button('Enqueuing…')?.disabled === true && refreshes === 0, 'The box shows Enqueuing while the write runs');
+    assert(button('Enqueuing…')?.ariaBusy === 'true' && refreshes === 0, 'The box shows Enqueuing while the write runs');
     merging.resolve();
     await until(() => refreshes === 1, 'A successful write refreshes the pull request');
     assert(button('Queued')?.disabled === true && button('Merge when ready') === undefined,
@@ -750,10 +753,15 @@ export async function runMergeWhenReady(): Promise<string> {
     local = { ...waiting, state: 'SENDING', message: 'Sending to GitHub…' };
     timers.tick();
     await until(() => button('Cancel')?.disabled === true && host.textContent?.includes('Sending to GitHub…') === true, 'Cancel is disabled once the merge is on its way');
-    const before = refreshes;
+    const before = refreshes, read = Promise.withResolvers<void>();
+    refreshing = read.promise;
     local = null;
     timers.tick();
-    await until(() => refreshes === before + 1 && !button('Cancel'), 'The PR refreshes when GitHub takes over');
+    await until(() => refreshes === before + 1, 'The PR refreshes when GitHub takes over');
+    await settle();
+    assert(host.textContent?.includes('Queued in Shifting') === true && !button('Merge'), 'Until that is read the merge is not offered once more');
+    read.resolve(); refreshing = undefined;
+    await until(() => !button('Cancel'), 'What the refresh brought stands then');
     assert(timers.tick() === 0, 'The local poll ends after handoff');
 
     local = waiting;
@@ -784,9 +792,15 @@ export async function runMergeWhenReady(): Promise<string> {
     assert(button('Cancel') === undefined && Number(merges.length) === 3 && fixtureElement('.merge-box', host).checkVisibility(), 'Escape cancels the confirm without merging or closing');
     button('Merge')?.click();
     await settle();
+    refused = 'GitLab has not merged this request';
+    merging.resolve();
+    button('Merge')?.click();
+    await until(() => host.querySelector('.merge-box__error')?.textContent === refused, 'An answer that nothing was merged is a refusal');
+    refused = null;
+    merging = Promise.withResolvers<void>();
     button('Merge')?.click();
     await settle();
-    assert(Number(merges.length) === 4 && merges[3][3] === 'default', 'The second Merge merges directly');
+    assert(Number(merges.length) === 5 && merges.at(-1)?.[3] === 'default', 'The second Merge merges directly');
     return 'Merge when ready schedules and cancels during CI, and direct merge asks first';
   }
   finally {

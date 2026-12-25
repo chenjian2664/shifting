@@ -147,12 +147,14 @@ export function usePullRequestDetail(
   const edits = useCallback(() => keptDetail(place)?.edits ?? 0, [place]);
   const apply = useCallback((value: PullRequestDetailDto, editsBefore = edits()) => {
     if (value.number !== number || editsBefore !== edits()) return;
+    // A merge is final, so an answer that does not know of it yet is an old one.
+    if (latest()?.state === 'merged' && value.state !== 'merged') return;
     show(value);
     if (currentPlace.current !== place) return;
     setFailed(null);
     setLoading(false);
     listeners.current.onDetail?.(value);
-  }, [edits, number, place, show]);
+  }, [edits, latest, number, place, show]);
 
   useEffect(() => {
     if (repo === null || number === null || !active || covered) return;
