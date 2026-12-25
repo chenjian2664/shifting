@@ -213,6 +213,21 @@ async function tellsWhereTheUserIs(): Promise<void> {
   finally { window.location.hash = hash; keepUnsentWords(NEW, ''); dispose(); }
 }
 
+async function comesBackAsItFolds(): Promise<void> {
+  const dispose = await openBar(answering());
+  const island = () => element('.ask-bar').className;
+  try {
+    press(field(), 'Escape');
+    await settle();
+    assert(island().includes('is-closing') && document.activeElement !== field(), 'Escape folds the bar and takes the keyboard out of it');
+    focusAskBar();
+    await until(() => document.activeElement === field(), 'Asked for meanwhile, it is back with the caret');
+    await new Promise(done => setTimeout(done, 400));
+    assert(island() === 'ask-bar is-focused', `And stays: ${island()}`);
+  }
+  finally { dispose(); }
+}
+
 const readUnsentWords = (id: string): string => new Map<string, string>(JSON.parse(window.localStorage.getItem('shifting.assistant-drafts') ?? '[]') as [string, string][]).get(id) ?? '';
 const SUMMARIES: AssistantSummaryDto[] = [{ id: 'c1', title: 'Why did the sync time out?', updatedAt: new Date().toISOString(), running: false }];
 
@@ -629,6 +644,7 @@ export const run = () => runScenarios([
   ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],
   ['Stop answers the press, and leaves the keyboard in the box', stopsAtThePress],
   ['A question that could not go is told where the user is by then', tellsWhereTheUserIs],
+  ['The bar comes back as it folds', comesBackAsItFolds],
   ['An old conversation opens, or says why it can’t', opensAnOldOne],
   ['Words that go on with an old conversation stand at its end', goesOnWithAnOldOne],
   ['A half-written follow-up stays with its answer', keepsAFollowUpWithItsAnswer],

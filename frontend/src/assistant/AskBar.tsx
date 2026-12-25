@@ -171,7 +171,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const takeFocus = useCallback(() => {
     window.clearTimeout(folding.current);
     setClosing(false);
-    if (!(root.current?.contains(document.activeElement) ?? false)) returnFocus.current = document.activeElement;
+    if (!(root.current?.contains(document.activeElement) ?? false)) returnFocus.current = document.activeElement === document.body ? null : document.activeElement;
     setFocused(true);
     setCaret(count => count + 1);
     onLeaveWebPage();
