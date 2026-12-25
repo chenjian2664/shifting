@@ -120,6 +120,8 @@ const item = (id: string, kind: AssistantItemDto['kind'], text: string, more: Pa
 let conversation: AssistantViewDto = { id: 'c1', assessing: 0, model: 'Claude Sonnet', running: false, waiting: [], items: [], rows: {} };
 const reply = (...items: AssistantItemDto[]) => { conversation = { ...conversation, running: false, items: [...conversation.items, ...items] }; };
 
+// Dictation stops in a window that isn't in front, which a hidden one never is.
+document.hasFocus = () => true;
 let emit: (event: DictationEvent) => void = () => {};
 let dictation = 0;
 // What the user is saying, which the speech helper hands back as finished text once listening stops.

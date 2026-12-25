@@ -66,6 +66,9 @@ window.bridge = {
   },
 } as unknown as Bridge;
 document.addEventListener('keydown', event => { if (event.key === 'Escape') escapes++; });
+/** Whether the window has the focus, which a hidden one never has. */
+let inFront = true;
+document.hasFocus = () => inFront;
 
 const { host, root, dispose } = createFixtureRoot();
 const field = createRef<HTMLTextAreaElement>();
@@ -215,6 +218,35 @@ export function run() {
       mic()?.click();
       await until(() => strip().includes('Listening…'), 'And the next one is free to start');
       await send({ id: 'd41', type: 'cancelled' });
+    }],
+    ['Stops when the window was left before the microphone came on', async () => {
+      const asks = held();
+      starts = asks.promise;
+      nextStart = { id: 'd42' };
+      await mount();
+      mic()?.click();
+      await until(() => calls.includes('start'), 'It is starting');
+      inFront = false;
+      window.dispatchEvent(new Event('blur'));
+      await asks.go();
+      await until(() => calls.includes('stop d42'), 'Nothing listens behind another app');
+      inFront = true;
+      await send({ id: 'd42', type: 'partial', text: 'someone else' });
+      await new Promise(done => window.setTimeout(done, 700));
+      assert(!strip().includes('sending in'), `nor sends what it hears there: ${strip()}`);
+      starts = Promise.resolve();
+      await send({ id: 'd42', type: 'done', text: '' });
+    }],
+    ['Goes on when macOS gives the window its focus back a moment late', async () => {
+      nextStart = { id: 'd46' };
+      inFront = false;
+      await mount();
+      mic()?.click();
+      await until(() => strip().includes('Listening'), 'It listens before the window is in front again');
+      inFront = true;
+      await new Promise(done => window.setTimeout(done, 700));
+      assert(!calls.includes('stop d46'), `The question for the microphone does not end the dictation it was asked for: ${calls.join()}`);
+      await send({ id: 'd46', type: 'done', text: '' });
     }],
     ['Leaves nothing of it in a composer whose page is put away for later', async () => {
       const page = async (shown: boolean) => { flushSync(() => root.render(<Activity mode={shown ? 'visible' : 'hidden'}><Host key={mounts} /></Activity>)); await settle(); };

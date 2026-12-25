@@ -319,13 +319,16 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
 
   useEffect(() => {
     if (listening === null) return;
+    // The window can have been left before, while Voice was turned on or the helper started. After macOS's question for the microphone it has the focus a moment late.
+    const late = window.setTimeout(() => { if (!document.hasFocus()) blur(); }, 500);
     const blur = () => {
+      window.clearTimeout(late);
       // Nothing is sent while the user looks elsewhere; the words stay in the draft.
       setView(stepIn);
       void window.bridge.stopDictation(listening);
     };
     window.addEventListener('blur', blur);
-    return () => window.removeEventListener('blur', blur);
+    return () => { window.clearTimeout(late); window.removeEventListener('blur', blur); };
   }, [listening]);
 
   // Each second of a countdown shows as it starts, which the clock's tick would miss.
