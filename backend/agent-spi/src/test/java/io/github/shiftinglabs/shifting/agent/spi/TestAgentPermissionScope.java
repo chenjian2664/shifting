@@ -34,6 +34,20 @@ class TestAgentPermissionScope
     private static final String REVIEW_POLICY = AgentCommandPolicy.instructions(new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, true));
 
     @Test
+    void noSessionMergesByItself()
+    {
+        for (AgentPermissionPolicy policy : AgentPermissionPolicy.values()) {
+            for (SessionAccess access : SessionAccess.values()) {
+                for (int kind = 0; kind < 4; kind++) {
+                    AgentPermissionScope scope = new AgentPermissionScope(policy, access, (kind & 1) == 1, (kind & 2) == 2);
+                    assertThat(scope.deniedCommands()).as(scope.toString()).contains("gh pr merge", "glab mr merge").doesNotHaveDuplicates();
+                }
+            }
+        }
+        assertThat(DEVELOPMENT_POLICY).contains("You cannot merge", "Block every merge");
+    }
+
+    @Test
     void derivesCommandAccessForEveryTaskScope()
     {
         assertScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false, true, true, false, false);

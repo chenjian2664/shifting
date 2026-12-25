@@ -53,10 +53,12 @@ public record AgentPermissionScope(
         List<String> reviewerContext, List<String> reviewerRules, boolean reviewSandboxedCommands, boolean approveEveryEdit)
 {
     private static final List<String> LOGIN_FILES = ImmutableList.of("~/.config/gh", "~/.config/git/credentials", "~/.git-credentials", "~/.netrc", "~/.ssh");
+    /** A merge sends off what is planned for it, so only the user's click in Shifting or its own auto-merge makes one, whoever asks an agent. */
+    private static final List<String> MERGES = ImmutableList.of("gh pr merge", "glab mr merge");
     /** Remote writes and credential commands an attended review refuses outright while it reads the network. */
     private static final List<String> REVIEW_REMOTE_WRITES = ImmutableList.of(
             "git push", "git send-email", "git request-pull", "git credential", "gh auth", "gh release", "gh secret", "gh ssh-key", "gh gpg-key",
-            "gh pr comment", "gh pr review", "gh pr merge", "gh pr close", "gh pr reopen", "gh pr edit", "gh pr create", "gh pr ready", "gh pr lock", "gh pr unlock",
+            "gh pr comment", "gh pr review", "gh pr close", "gh pr reopen", "gh pr edit", "gh pr create", "gh pr ready", "gh pr lock", "gh pr unlock",
             "gh issue comment", "gh issue close", "gh issue create", "gh issue edit", "gh issue reopen", "gh issue lock", "gh issue unlock", "gh issue delete",
             "gh repo create", "gh repo delete", "gh repo edit", "gh repo fork", "gh repo sync",
             "gh label create", "gh label delete", "gh label edit", "gh workflow run", "gh workflow enable", "gh workflow disable");
@@ -115,7 +117,7 @@ public record AgentPermissionScope(
      */
     public List<String> deniedCommands()
     {
-        ImmutableList.Builder<String> denied = ImmutableList.builder();
+        ImmutableList.Builder<String> denied = ImmutableList.<String>builder().addAll(MERGES);
         if (reviewReads()) {
             denied.addAll(REVIEW_REMOTE_WRITES);
         }

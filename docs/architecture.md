@@ -2154,6 +2154,13 @@ account, and keeps the branch. Both recheck the turn, queue, branch, commit and
 remote immediately before writing, verify the remote result, and stay with the
 root agent.
 
+No session merges a pull or merge request, also when the user asks its agent to. A
+merge sends off what is planned for it, so only the user's click and Shifting's own
+auto-merge make one. Every session refuses `gh pr merge` and `glab mr merge` by name.
+The agent's orders and Claude's own reviewer cover the other ways, such as a request to
+the API. That is a rule and no wall: the user's login can merge, and attended
+development has it.
+
 Task-scoped hosting tools also read current pull-request descriptions, search
 open or merged requests, and find merged requests containing a commit. They use
 the workspace's selected account and server, including for other repositories;

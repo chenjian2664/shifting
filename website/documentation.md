@@ -2258,7 +2258,8 @@ includes **Auto-Draft PR**, a push never asks: Shifting pushes after the turn,
 the same way it publishes any draft PR. Otherwise a **Push task branch**
 or **Close task pull request** card asks first. A push sends only committed work
 and stops if the branch has commits the task never had. Closing keeps the
-branch.
+branch. A task's agent does not merge: you do that on the pull request's page, or
+**Auto-merge** does.
 
 For a task that only commits, such as one a rule started, ask the agent to
 open a PR for the task, and Shifting pushes its committed work and opens a draft
