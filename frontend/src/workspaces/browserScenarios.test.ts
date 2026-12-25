@@ -59,7 +59,7 @@ testBrowserScenarios([
   },
   {
     name: 'says what an issue page could not read, calls nothing missing before it was read, and reads it again',
-    expected: 4, timeout: 30_000,
+    expected: 5, timeout: 30_000,
     fixture: { prefix: 'shifting-issue-unread-', entry: 'src/workspaces/fixtures/issueUnreadBrowser.tsx', global: 'IssueUnreadTests', styles: true, width: 1280, height: 900 },
   },
   {

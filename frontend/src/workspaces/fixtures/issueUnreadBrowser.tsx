@@ -161,6 +161,20 @@ export async function run() {
       }
       finally { view.dispose(); }
     }],
+    ['Read its activity again without moving what is under it', async () => {
+      const { asked, ask } = slowAnswers();
+      const reads = issueReads(() => [issue], { owner: 'owner', repo: 'repo' });
+      const view = page(new Set(), { refreshWorkspaceIssueDetail: async (workspace: string, number: number) => { await ask('details'); return reads.fetchWorkspaceIssueDetail(workspace, number); } } as Partial<Bridge>);
+      const place = () => element('[aria-label="Add a comment"]').getBoundingClientRect().top;
+      try {
+        await until(() => document.querySelector('.pull-details')?.textContent?.includes('MilestoneNone') === true, 'It was read once');
+        const before = place();
+        (await headerChoice('Refresh')).click(); await until(() => asked.length === 1, 'It is read again');
+        assert(place() === before, `The comment box stays where it was meanwhile: ${before} px, then ${place()} px`);
+        asked[0].answer.resolve(); await settle();
+      }
+      finally { view.dispose(); }
+    }],
     ['Unlink where it was asked for, and search for the issue a duplicate repeats', async () => {
       const { asked, ask } = slowAnswers();
       const offline = new Set<string>();

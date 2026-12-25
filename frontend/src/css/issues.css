@@ -21,7 +21,6 @@
 .pr-overview.issue-overview { max-width: 896px; padding: var(--space-4) var(--space-6) var(--space-14); }
 .issue-conversation { min-width: 0; }
 .issue-comment .pr-reactions { padding-top: 0; }
-.issues-activity-loading { color: var(--muted-foreground); }
 .issues-event-marker { display: grid; width: 24px; height: 24px; place-items: center; border: 1px solid var(--border); border-radius: 50%; background: var(--background); box-shadow: 0 0 0 4px var(--border); }
 .issue-type-chip { cursor: default; }
 .issue-type-chip select { max-width: 130px; border: 0; background: transparent; color: var(--foreground); font: inherit; font-weight: 500; }

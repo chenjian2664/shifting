@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Failure, Loading, Prose, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Prose } from '@shifting/ui/slate';
 import { useAgentAvailability } from '../agents/availability';
 import { CodeXml, ExternalLink, Flag, Link, ListChecks, Maximize2, Pin, PinOff } from 'lucide-react';
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -538,7 +538,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
             <div className="pull-detail__body">
             <IssueOverview key={selected.id} issue={selected} readOnly={readOnly} metadata={metadata} timeline={timeline} participants={participants}
               repository={repository} workspaceId={workspaceId} heading={beside ? null : <div className="work-heading" ref={setHeading} />}
-              timelineLoading={detailLoading} onClose={closed ? undefined : () => changeStatus(selected, () => window.bridge.closeWorkspaceIssue(workspaceId, selected.number))}
+              timelineLoading={detailLoading && issueType === null} onClose={closed ? undefined : () => changeStatus(selected, () => window.bridge.closeWorkspaceIssue(workspaceId, selected.number))}
               onComment={async body => {
                 const created = await window.bridge.commentWorkspaceIssue(workspaceId, selected.number, body);
                 visit.onAction('comment');
@@ -615,6 +615,7 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
   workspaceId: string;
   /** Where the title shows, on a page that keeps it above the description. */
   heading?: ReactNode;
+  /** The activity is read for the first time. A later read is silent, or the page would move under the reader. */
   timelineLoading: boolean;
   onClose?: () => Promise<void>;
   onComment: (body: string) => Promise<void>;
@@ -643,12 +644,9 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
               actions={{ link: issue.htmlUrl, markdown: description, onQuote: () => quote(description) }} />
             <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={description} repository={repository} /></Prose>
           </article>
+          {timelineLoading && <SkeletonTimeline label="Loading activity…" />}
           <IssueEvents groups={groupTimelineActivities([...activities, ...outgoing.map(outgoingActivity)])} issue={issue} repository={repository} onQuote={quote}
             onTakeBack={readOnly ? undefined : words => composer.current?.takeBack(words)} />
-          {timelineLoading && (timeline.length === 0
-            // A first read has no activity to append to, so the pane shows the shape it is about to fill.
-            ? <SkeletonTimeline label="Loading activity…" />
-            : <div className="pr-event issues-activity-loading"><span className="issues-event-marker"><Spinner /></span><span>Loading activity…</span></div>)}
         </section>
         {!readOnly && <ReviewDraftStorage value={wordsOf(page)}><DiscussionComposer ref={composer} betterWords viewer={viewer} workspaceId={workspaceId}
           candidates={candidates} repository={repository} closeLabel="Close issue"
