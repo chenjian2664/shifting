@@ -43,6 +43,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -86,6 +87,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -140,8 +142,9 @@ class TestTaskPullRequestReplacementService
     private final PullRequestWriter writer = mock(PullRequestWriter.class);
     private final PullRequestDetail detail = mock(PullRequestDetail.class, withSettings().mockMaker(MockMakers.INLINE));
     private final TaskTurnWords words = mock(TaskTurnWords.class);
+    private final WorkItemService work = mock(WorkItemService.class);
     private final TaskPullRequestReplacementService service = new TaskPullRequestReplacementService(tasks, turns, queue, reviews, ownership,
-            assignments, replacements, git, hosting, integrations, requests, refresh, ci, reviewFixes, autoMerge, followups, runtime, unitOfWork, words,
+            assignments, replacements, git, hosting, integrations, requests, refresh, ci, reviewFixes, autoMerge, followups, runtime, unitOfWork, words, work,
             Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     private Optional<PullRequestReplacement> saved = Optional.empty();
     private Optional<PullRequestTask> assigned = Optional.empty();
@@ -241,6 +244,7 @@ class TestTaskPullRequestReplacementService
         verify(autoMerge).pullRequestReplaced(id.toString(), HEAD);
         verify(followup).pullRequestReplaced(task, turn.id());
         verify(ownership).replaced(Optional.of(task), "workspace", 11, 12);
+        verify(work).pullRequestReplaced(eq("workspace"), endsWith("#11"), endsWith("#12"));
     }
 
     @Test

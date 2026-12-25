@@ -27,7 +27,6 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
-import io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
@@ -41,7 +40,6 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssuePage;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
-import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink.PullRequestUpdates;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
@@ -67,6 +65,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Lock;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -75,9 +74,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
-import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.NOT_POSTED;
 import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.POSTED;
-import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.UNCONFIRMED;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.function.Function.identity;
@@ -283,15 +280,10 @@ public class IssueDevelopmentService
         String id = attempt.reference().key();
         String operation = WorkItemService.update(id, state, url);
         String body = words(state, url);
-        List<String> before = item.history().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation)).collect(toImmutableList());
-        if (again ? before.contains(operation + POSTED) : !before.isEmpty()) {
-            return;
-        }
-        // Each try has an id of its own: Jira refuses that of one whose answer got lost.
-        String attemptId = before.isEmpty() ? operation : operation + "-" + before.size();
+        Consumer<Consumer<String>> say = write -> workItems.sayOnce(item.workspaceId(), item.id(), operation, body, _ -> again, write);
         attempt.jiraSource().ifPresent(ticket -> JiraIssueLocks.withLock(ticket.cloudId(), ticket.issueId(), () -> {
             if (jiraSources.findBySource(ticket.cloudId(), ticket.issueId()).filter(link -> link.taskId().equals(id)).isPresent()) {
-                send(item, operation, attemptId, body, () -> {
+                say.accept(attemptId -> {
                     jira.requireAllowed(item.workspaceId(), ticket.cloudId());
                     jira.comment(ticket.connectionId(), ticket.cloudId(), ticket.issueId(), body, ImmutableMap.of(), attemptId, Optional.empty());
                 });
@@ -302,28 +294,10 @@ public class IssueDevelopmentService
             Workspace workspace = workspace(item.workspaceId());
             if (workspace.issueHost().equals(issue.host()) && workspace.monitoredRepository().fullName().equalsIgnoreCase(issue.repo())
                     && sources.findTask(issue.host(), issue.issueId()).filter(link -> link.taskId().equals(id)).isPresent()) {
-                send(item, operation, attemptId, body, () -> remote.comment(item.workspaceId(), issue.number(), body));
+                say.accept(_ -> remote.comment(item.workspaceId(), issue.number(), body));
             }
             return null;
         }));
-    }
-
-    private void send(WorkItem item, String operation, String attemptId, String body, Runnable write)
-    {
-        if (!workItems.beginComment(item, attemptId, "Posting an update. " + body)) {
-            return;
-        }
-        try {
-            write.run();
-            workItems.receipt(item.workspaceId(), item.id(), operation + POSTED, "Posted an update. " + body);
-        }
-        catch (RuntimeException failure) {
-            boolean refused = failure instanceof IllegalArgumentException || WorkItemPublicationService.refused(failure);
-            workItems.receipt(item.workspaceId(), item.id(), attemptId + (refused ? NOT_POSTED : UNCONFIRMED),
-                    refused ? "The update was not posted: " + WorkItemPublicationService.reason(failure)
-                            : "Could not confirm the update. Check the source before posting again. " + body);
-            throw failure;
-        }
     }
 
     public void requireAttachedSources(TaskId taskId, Optional<IssueSourceInput> issue, Optional<JiraSourceInput> jira)

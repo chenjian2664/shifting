@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
 import io.github.shiftinglabs.shifting.core.domain.CreatedPullRequest;
@@ -76,6 +77,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.endsWith;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
@@ -110,7 +112,8 @@ class TestAssistantPullRequests
     private final PullRequestContentReader contents = mock(PullRequestContentReader.class);
     private final PullRequestWriter writer = mock(PullRequestWriter.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
-    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations, ownership);
+    private final WorkItemService work = mock(WorkItemService.class);
+    private final AssistantPullRequests pulls = new AssistantPullRequests(service, reviews, pullRequests, details, workspaces, tasks, integrations, ownership, work);
 
     @BeforeEach
     void setUp()
@@ -226,6 +229,7 @@ class TestAssistantPullRequests
         order.verify(writer).create(any(), any(), any(), any(), any(), any(), eq(false));
         // Saved before the old one closes, so a failure there loses nothing.
         order.verify(ownership).replaced(Optional.empty(), "ws1", 58, 59);
+        verify(work).pullRequestReplaced(eq("ws1"), endsWith("#58"), endsWith("#59"));
         order.verify(writer).close(any(), eq(58));
         order.verify(service).refreshForAction(moved);
         assertThat(done).isEqualTo(new AssistantWork.Done("Moved “Fix the cache” to #59 on fix-cache-v2; closed #58", Optional.of("owner/repository#59 · #58's branch kept"),

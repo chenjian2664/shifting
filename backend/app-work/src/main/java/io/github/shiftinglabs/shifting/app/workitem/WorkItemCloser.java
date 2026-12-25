@@ -13,6 +13,8 @@
  */
 package io.github.shiftinglabs.shifting.app.workitem;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.core.domain.CloseRule;
@@ -32,12 +34,10 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.requireWorkspace;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.INTERNAL;
@@ -55,7 +55,6 @@ import static java.util.stream.Collectors.joining;
 public class WorkItemCloser
 {
     private static final Logger log = LoggerFactory.getLogger(WorkItemCloser.class);
-    private static final String COMMENTED = "close-commented:";
     private static final String WITH_COMMENT = ", with a comment";
 
     private final WorkItemService work;
@@ -131,28 +130,36 @@ public class WorkItemCloser
         }
         checkArgument(closing.stage() != WorkItemClosing.Stage.WAITING, closing.detail());
         WorkItemLink source = WorkItemService.source(item).orElseThrow();
-        boolean told = toldOfTheMerge(item, view);
-        Optional<String> comment = closing.rule().comment() && !told ? Optional.of(comment(view, WorkItemService.currentPulls(view.links(), view.history())))
+        // Those that the start of the task chose have told of the merge already, or may have.
+        List<String> told = tellOfTheMerge(item, view);
+        boolean sure = !told.isEmpty() && told.stream().allMatch(event -> event.endsWith(WorkItemService.POSTED));
+        Optional<String> comment = closing.rule().comment() && told.isEmpty() ? Optional.of(comment(view, WorkItemService.currentPulls(view.links(), view.history())))
                 : Optional.empty();
         String target = target(item);
+        String operation = stableId("comment\n" + target).toString();
         try {
             String done = switch (source.reference().kind()) {
                 case JIRA -> {
                     JiraIssueSource ticket = source.jiraSource().orElseThrow();
                     jira.requireAllowed(workspaceId, ticket.cloudId());
-                    yield jira.closeWork(ticket, closing.rule().status(), comment, closeOperation(target, comment))
-                            .map(moved -> "Set " + ticket.key() + " to " + moved.status().name() + (told || comment.isPresent() ? WITH_COMMENT : ""))
+                    if (!jira.canCloseWork(ticket, closing.rule().status())) {
+                        yield ticket.key() + WorkItemService.ALREADY_DONE;
+                    }
+                    boolean commented = comment.isPresent() && work.sayOnce(workspaceId, id, operation, comment.orElseThrow(), WorkItemCloser::refused, attempt ->
+                            jira.comment(ticket.connectionId(), ticket.cloudId(), ticket.issueId(), comment.orElseThrow(), ImmutableMap.of(), attempt, Optional.empty()));
+                    yield jira.closeWork(ticket, closing.rule().status()).map(moved -> "Set " + ticket.key() + " to " + moved.status().name() + (sure || commented ? WITH_COMMENT : ""))
                             .orElse(ticket.key() + WorkItemService.ALREADY_DONE);
                 }
                 case ISSUE -> {
                     int number = source.issueSource().orElseThrow().number();
-                    boolean commented = comment.isPresent() && post(item, number, comment.orElseThrow(), COMMENTED + target);
+                    boolean commented = comment.isPresent() && work.sayOnce(workspaceId, id, operation, comment.orElseThrow(), WorkItemCloser::refused,
+                            _ -> issues.comment(workspaceId, number, comment.orElseThrow()));
                     // A pull request that says so closes its issue by itself when it merges.
                     if (!issues.preview(workspaceId, number).state().equals("open")) {
                         yield commented ? "Commented on #" + number + ", which was closed already" : "#" + number + WorkItemService.ALREADY_DONE;
                     }
                     issues.close(workspaceId, number);
-                    yield "Closed #" + number + (told || commented ? WITH_COMMENT : "");
+                    yield "Closed #" + number + (sure || commented ? WITH_COMMENT : "");
                 }
                 case PULL_REQUEST, TASK -> throw new IllegalStateException("A work item's source is an issue or a ticket");
             };
@@ -174,47 +181,24 @@ public class WorkItemCloser
         return work.view(work.requireItem(workspaceId, id));
     }
 
-    /**
-     * The Jira write's idempotency key. A retry with the same comment reuses it, so the comment is never posted twice; once a new link
-     * changes the comment, Jira would refuse the old key for the new words, so the new comment gets its own.
-     */
-    static String closeOperation(String target, Optional<String> comment)
+    /** A comment that surely is not there may be posted again. After a lost answer people would read a second one, so none follows. */
+    private static boolean refused(String last)
     {
-        return stableId("close\n" + target + "\n" + comment.orElse("")).toString();
+        return last.endsWith(WorkItemService.NOT_POSTED);
     }
 
     /**
-     * Comments on an issue once. After a lost answer the comment may be there, and people would read a second one, so none follows.
-     *
-     * @return whether it is there for sure
+     * What became of the comments that tasks' starts chose for the merges, when each merge has one that is there or may be. One merge needs no
+     * second comment.
      */
-    private boolean post(WorkItem item, int number, String comment, String operation)
+    private static List<String> tellOfTheMerge(WorkItem item, WorkItemView view)
     {
-        Set<String> done = item.history().stream().map(WorkItemEvent::operationId).collect(toImmutableSet());
-        if (done.contains(operation) || done.contains(operation + WorkItemService.UNCONFIRMED)) {
-            return done.contains(operation);
-        }
-        try {
-            issues.comment(item.workspaceId(), number, comment);
-        }
-        catch (RuntimeException failure) {
-            if (!WorkItemPublicationService.refused(failure)) {
-                work.receipt(item.workspaceId(), item.id(), operation + WorkItemService.UNCONFIRMED, "Could not confirm the comment on #" + number);
-            }
-            throw failure;
-        }
-        work.receipt(item.workspaceId(), item.id(), operation, "Commented on #" + number + " with the linked pull requests");
-        return true;
-    }
-
-    /** Whether the comment that a task's start chose has told the source of every merge already. One merge needs no second comment. */
-    private static boolean toldOfTheMerge(WorkItem item, WorkItemView view)
-    {
-        List<String> merged = WorkItemService.currentPulls(view.links(), view.history()).stream().filter(link -> link.state() == GoalItemState.MERGED)
-                .flatMap(link -> link.url().stream()).collect(toImmutableList());
-        Set<String> done = item.history().stream().map(WorkItemEvent::operationId).collect(toImmutableSet());
-        return !merged.isEmpty() && merged.stream().allMatch(url -> item.links().stream().filter(link -> link.reference().kind() == GoalItemKind.TASK)
-                .anyMatch(link -> done.contains(WorkItemService.update(link.reference().key(), "merged", url) + WorkItemService.POSTED)));
+        List<Optional<String>> told = WorkItemService.currentPulls(view.links(), view.history()).stream().filter(link -> link.state() == GoalItemState.MERGED)
+                .flatMap(link -> link.url().stream()).map(url -> item.links().stream().filter(link -> link.reference().kind() == GoalItemKind.TASK)
+                        .map(link -> WorkItemService.update(link.reference().key(), WorkItemService.ended(true), url))
+                        .flatMap(operation -> item.history().reversed().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation)).findFirst().stream())
+                        .filter(last -> !refused(last)).findFirst()).collect(toImmutableList());
+        return told.stream().allMatch(Optional::isPresent) ? told.stream().flatMap(Optional::stream).collect(toImmutableList()) : ImmutableList.of();
     }
 
     /**

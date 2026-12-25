@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.domain.CloseRule;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
@@ -49,6 +50,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,8 +90,12 @@ public class TicketSteps
     public record Ticket(GoalItemKind kind, String key, String label, String title, Optional<String> url, String status, Optional<String> workItemId, long revision,
             Optional<WorkItemClosing> closing, List<String> waitsFor, Optional<Instant> closedAt, Optional<EndComment> comment, String says) {}
 
-    /** A ticket whose rule an agent set in this turn of its task. */
-    public record Ruled(String turnId, Ticket ticket) {}
+    /**
+     * A ticket whose rule an agent set in this turn of its task.
+     *
+     * @param first whether nothing was chosen for it before, so that taking the rule away undoes the turn
+     */
+    public record Ruled(String turnId, Ticket ticket, boolean first) {}
 
     /** What became of a comment, in the words that steps have for it: failed when it surely is not there, unsure when nobody knows. */
     public record EndComment(String taskId, State state, Optional<String> detail) {}
@@ -123,11 +129,15 @@ public class TicketSteps
     {
         String pull = key(workspaceId, number);
         Map<String, Ticket> tickets = new LinkedHashMap<>();
+        Set<String> taken = new HashSet<>();
         for (WorkItemView view : work(workspaceId, number, pull).values()) {
             WorkItem item = work.requireItem(workspaceId, view.id());
+            // Work closes only its first source, so another ticket on it gets no rule of its own.
+            item.links().stream().map(WorkItemLink::identity).forEach(taken::add);
             WorkItemService.source(item).ifPresent(source -> ticket(view, item, source, Optional.of(pull)).ifPresent(ticket -> tickets.put(source.identity(), ticket)));
         }
-        behind.newComments(workspaceId, number).forEach(ticket -> tickets.computeIfAbsent(WorkLink.jira(ticket.cloudId(), ticket.issueId()), identity ->
+        behind.newComments(workspaceId, number).stream().filter(ticket -> !taken.contains(WorkLink.jira(ticket.cloudId(), ticket.issueId())))
+                .forEach(ticket -> tickets.computeIfAbsent(WorkLink.jira(ticket.cloudId(), ticket.issueId()), identity ->
                 new Ticket(GoalItemKind.JIRA, GoalItem.jiraKey(ticket.connectionId(), ticket.cloudId(), ticket.issueId()), ticket.key(), ticket.title(),
                         jira.cachedIssue(ticket.cloudId(), ticket.issueId()).map(JiraIssue::url), ticket.status(), Optional.empty(), 0, Optional.empty(), ImmutableList.of(),
                         Optional.empty(), Optional.empty(), WorkItemCloser.comment(work.pullsWith(workspaceId, identity, pull)))));
@@ -137,7 +147,10 @@ public class TicketSteps
     private Optional<Ticket> ticket(WorkItemView view, WorkItem item, WorkItemLink source, Optional<String> pull)
     {
         Optional<GoalItemView> own = pull.flatMap(key -> pull(view, key));
-        boolean current = own.filter(found -> !WorkItemService.currentPulls(view.links(), view.history()).contains(found)).isEmpty();
+        // Work that is over goes on for one that is still open, in a round of its own, and what was closed before is not for it.
+        boolean next = pull.filter(key -> own.filter(found -> found.state() == GoalItemState.MERGED || found.state() == GoalItemState.ENDED).isEmpty()
+                && WorkItemService.goesOnFor(item, key)).isPresent();
+        boolean current = !next && own.filter(found -> !WorkItemService.currentPulls(view.links(), view.history()).contains(found)).isEmpty();
         Optional<WorkItemEvent> closed = pull.flatMap(key -> WorkItemService.closedAfter(item, key)).or(() -> current ? WorkItemService.closed(item) : Optional.empty());
         Optional<EndComment> comment = own.flatMap(found -> endComment(item, found));
         List<GoalItemView> pulls = pull.filter(_ -> own.isEmpty()).map(key -> work.pullsWith(view.workspaceId(), source.identity(), key))
@@ -166,8 +179,8 @@ public class TicketSteps
     }
 
     /**
-     * Sets what happens to a ticket or an issue at the end of the pull request, or that nothing does. The user's word covers all of it: without a
-     * comment, or without anything, the comment that the start of a task chose does not go out either.
+     * Sets what happens to a ticket or an issue at the end of the pull request, or that nothing does. The user's word covers all of it, so a comment
+     * that the start of a task chose does not go out beside it.
      *
      * @param revision of the work that has it, as it was shown
      */
@@ -186,29 +199,39 @@ public class TicketSteps
             if (ticket.workItemId().map(id -> work.requireItem(workspaceId, id).revision()).orElse(0L) != revision) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, ticket.label() + " changed meanwhile. Look at it again.");
             }
-            source.ifPresentOrElse(from -> work.closeWith(workspaceId, from, GoalItemKind.PULL_REQUEST, key(workspaceId, number), rule.orElseThrow(), Optional.empty()),
-                    () -> ticket.workItemId().ifPresent(id -> work.setCloseRule(workspaceId, id, revision, rule)));
-            if (rule.filter(CloseRule::comment).isEmpty()) {
-                ticket.comment().filter(comment -> comment.state() != State.DONE)
-                        .ifPresent(comment -> work.withoutEndComment(workspaceId, ticket.workItemId().orElseThrow(), comment.taskId()));
-            }
+            source.ifPresentOrElse(from -> work.withoutEndComments(workspaceId,
+                            work.closeWith(workspaceId, from, GoalItemKind.PULL_REQUEST, key(workspaceId, number), rule.orElseThrow(), Optional.empty()).id()),
+                    () -> ticket.workItemId().ifPresent(id -> {
+                        work.setCloseRule(workspaceId, id, revision, rule);
+                        work.withoutEndComments(workspaceId, id);
+                    }));
             return null;
         });
     }
 
     /**
-     * Sets what happens to a ticket once the work of a task merges: by its pull request, or by the task while that is still to come.
+     * Sets what happens to a ticket once the work of a task merges: by its pull request, or by the task while that is still to come. As with the
+     * user's own choice, a comment that the start of a task chose does not go out beside it.
      *
      * @param turnId the turn in which the user asked for it
      * @return the work that has the ticket now
+     * @throws IllegalArgumentException when no merge is to come any more
      */
     public WorkItemView set(AgentTask task, TurnId turnId, JiraIssue ticket, CloseRule rule)
     {
         String workspaceId = task.workspaceId().orElseThrow();
         rule.status().ifPresent(status -> jira.requireDoneStatus(ticket, status));
-        return ownership.ownPullRequest(task)
-                .map(pull -> work.closeWith(workspaceId, link(ticket), GoalItemKind.PULL_REQUEST, key(workspaceId, pull.number()), rule, Optional.of(turnId.toString())))
-                .orElseGet(() -> work.closeWith(workspaceId, link(ticket), GoalItemKind.TASK, task.id().toString(), rule, Optional.of(turnId.toString())));
+        Optional<PullRequest> pull = ownership.ownPullRequest(task);
+        checkArgument(pull.filter(PullRequestSteps::merged).isEmpty(), "This task's pull request has merged already, so that is no moment to wait for. Change the ticket's status now, "
+                + "or start a new task for what is still to do");
+        return unitOfWork.execute(() -> {
+            // One that closed without a merge may be followed by another one of the task.
+            WorkItemView ruled = pull.filter(TaskPullRequestOwnership::isOpen)
+                    .map(open -> work.closeWith(workspaceId, link(ticket), GoalItemKind.PULL_REQUEST, key(workspaceId, open.number()), rule, Optional.of(turnId.toString())))
+                    .orElseGet(() -> work.closeWith(workspaceId, link(ticket), GoalItemKind.TASK, task.id().toString(), rule, Optional.of(turnId.toString())));
+            work.withoutEndComments(workspaceId, ruled.id());
+            return ruled;
+        });
     }
 
     /** Why a merge may not get the ticket into a status, although it is a done one: Jira did not offer it when it was last read. */
@@ -240,7 +263,7 @@ public class TicketSteps
             Optional<String> turn = item.history().reversed().stream().map(WorkItemEvent::operationId).filter(id -> id.startsWith(WorkItemService.IN_TURN)).findFirst()
                     .map(id -> id.split(":")[1]);
             turn.flatMap(id -> WorkItemService.source(item).flatMap(source -> ticket(view, item, source, pull)).filter(ticket -> ticket.closing().isPresent())
-                    .map(ticket -> new Ruled(id, ticket))).ifPresent(ruled::add);
+                    .map(ticket -> new Ruled(id, ticket, WorkItemService.ruledOnce(item)))).ifPresent(ruled::add);
         }
         return ruled.build();
     }
@@ -248,7 +271,11 @@ public class TicketSteps
     /** Nothing happens to the issue or ticket of this work any more. */
     public void drop(WorkItemView item)
     {
-        work.setCloseRule(item.workspaceId(), item.id(), item.revision(), Optional.empty());
+        unitOfWork.execute(() -> {
+            work.setCloseRule(item.workspaceId(), item.id(), item.revision(), Optional.empty());
+            work.withoutEndComments(item.workspaceId(), item.id());
+            return null;
+        });
     }
 
     /** A ticket by the key that a work item has for it. One that this account has not read yet is read now. */
@@ -265,9 +292,9 @@ public class TicketSteps
     }
 
     /** The comment on a merge is not wanted any more. */
-    public void dropComment(String workspaceId, String workItemId, String taskId)
+    public void dropComment(String workspaceId, String workItemId)
     {
-        work.withoutEndComment(workspaceId, workItemId, taskId);
+        work.withoutEndComments(workspaceId, workItemId);
     }
 
     /** The user's click on a comment that was not posted or, after they looked for it, on one that nobody confirmed. */
@@ -312,13 +339,14 @@ public class TicketSteps
                 .filter(item -> item.state() != WorkItem.State.DROPPED).collect(toImmutableMap(WorkItemView::id, item -> item, (first, _) -> first));
     }
 
-    /** One of the same repository goes by its number. */
+    /** What the end waits for besides: other pull requests, where one of the same repository goes by its number, and the user on work that they accept themselves. */
     private static List<String> others(WorkItemView view, Optional<String> pull)
     {
         String own = pull.orElse("#");
         String repository = own.substring(0, own.lastIndexOf('#') + 1);
-        return view.links().stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.WORKING && !link.key().equalsIgnoreCase(own))
-                .map(link -> link.key().startsWith(repository) ? link.label() : link.key()).collect(toImmutableList());
+        Stream<String> pulls = view.links().stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.WORKING && !link.key().equalsIgnoreCase(own))
+                .map(link -> link.key().startsWith(repository) ? link.label() : link.key());
+        return Stream.concat(pulls, Stream.of("your yes to the result").filter(_ -> view.completionRule() == WorkItem.CompletionRule.ACCEPTED_RESULT)).collect(toImmutableList());
     }
 
     /** Only the pull request that a task published gets the comment that its start chose. After several tries the last one tells what became of it. */

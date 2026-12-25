@@ -367,7 +367,8 @@ class TestPullRequestSteps
         runner.check();
         assertThat(slack.ran).hasSize(1);
         assertThat(ticket.ran).as("planned a moment ago, by an agent").isEmpty();
-        assertThat(reader.read("workspace", 40).steps().getLast().waitsFor()).contains("Goes in a few minutes, so that you can look at it first");
+        assertThat(reader.read("workspace", 40).steps()).filteredOn(planned -> planned.step().action().equals(COMMENT)).singleElement()
+                .satisfies(planned -> assertThat(planned.waitsFor()).contains("Goes in a few minutes, so that you can look at it first"));
         look();
         assertThat(ticket.ran).hasSize(1);
     }

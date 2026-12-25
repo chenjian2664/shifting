@@ -50,6 +50,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -84,6 +86,8 @@ public class WorkItemService
     private static final String START = "start:";
     private static final String MERGED = "merged:";
     private static final String UNMERGED = "unmerged:";
+    /** What the event is called with which the comments that a task's start chose were taken back. */
+    private static final String UNCOMMENTED = "uncommented:";
     /** What became of a comment: it is there, it surely is not, or nobody knows. */
     public static final String POSTED = ":posted";
     public static final String NOT_POSTED = ":failed";
@@ -211,6 +215,17 @@ public class WorkItemService
                 return view(item);
             }
             return view(saveLinks(item, item.epicId(), added, "Linked what its task published"));
+        });
+    }
+
+    /** A pull request took another's place, so the work that has that one has this one too, and what waited for the merge of that one waits for this one's. */
+    public void pullRequestReplaced(String workspaceId, String previous, String replacement)
+    {
+        WorkItemLink link = references.requireLink(workspaceId, GoalItemKind.PULL_REQUEST, replacement);
+        unitOfWork.execute(() -> {
+            items.forPullRequest(workspaceId, previous).stream().filter(item -> !concluded(item) && item.links().stream().noneMatch(old -> old.identity().equals(link.identity())))
+                    .forEach(item -> saveLinks(item, item.epicId(), ImmutableList.of(link), "Linked " + linkName(link)));
+            return null;
         });
     }
 
@@ -537,19 +552,31 @@ public class WorkItemService
         return merged ? "merged" : "closed without merging";
     }
 
-    /** The user changed their mind about that comment. */
-    public WorkItemView withoutEndComment(String workspaceId, String id, String taskId)
+    /** The user changed their mind about the comments that the start of a task chose for the end of its pull request. One that is there stays. */
+    public void withoutEndComments(String workspaceId, String id)
     {
-        return unitOfWork.execute(() -> {
+        unitOfWork.execute(() -> {
             WorkItem item = requireItem(workspaceId, id);
-            Instant now = clock.instant();
-            WorkItem next = item.withLinks(item.links().stream().map(link -> link.reference().key().equals(taskId) && link.updates().isPresent()
-                            ? new WorkItemLink(link.identity(), link.reference(), link.issueSource(), link.jiraSource(),
-                                    link.updates().map(updates -> new PullRequestUpdates(updates.commentOnPublish(), false))) : link).collect(toImmutableList()))
-                    .revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", "CONTEXT_UPDATED", "No longer comments when the pull request ends", now));
-            update(next, item.revision());
-            return view(next);
+            Set<String> done = item.history().stream().map(WorkItemEvent::operationId).collect(toImmutableSet());
+            List<String> pulls = pulls(workspaceId, item).stream().flatMap(pull -> pull.url().stream()).collect(toImmutableList());
+            List<WorkItemLink> links = item.links().stream().map(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isEmpty()
+                    || pulls.stream().flatMap(url -> Stream.of(true, false).map(merged -> update(link.reference().key(), ended(merged), url) + POSTED)).anyMatch(done::contains) ? link
+                    : new WorkItemLink(link.identity(), link.reference(), link.issueSource(), link.jiraSource(),
+                            link.updates().map(updates -> new PullRequestUpdates(updates.commentOnPublish(), false)))).collect(toImmutableList());
+            if (!links.equals(item.links())) {
+                Instant now = clock.instant();
+                update(item.withLinks(links).revised(now, new WorkItemEvent(UNCOMMENTED + UUID.randomUUID(), "", "CONTEXT_UPDATED",
+                        "No longer comments when the pull request ends", now)), item.revision());
+            }
+            return null;
         });
+    }
+
+    /** Whether the rule of the newest round is the first word on how its issue or ticket ends, so that taking it away leaves everything as it was. */
+    public static boolean ruledOnce(WorkItem item)
+    {
+        List<WorkItemEvent> round = round(item.history());
+        return round.stream().filter(event -> event.action().equals(CLOSE_RULE)).count() == 1 && round.stream().noneMatch(event -> event.operationId().startsWith(UNCOMMENTED));
     }
 
     /** Atomically binds the previewed revision before any remote request. A lost response cannot silently publish twice. */
@@ -629,10 +656,37 @@ public class WorkItemService
         });
     }
 
-    /** Reserve the send before contacting the host. A lost reply must not cause another post on refresh. */
-    public boolean beginComment(WorkItem item, String operation, String detail)
+    /**
+     * Says something once on the work's issue or ticket. Each try is saved before it goes out, so no second one follows by itself when Shifting did
+     * not hear how it ended, also because it stopped.
+     *
+     * @param operation names what is said, and the history has every try of it under an id that begins so
+     * @param retry whether another try may follow the last one, by the id of the event that tells of that
+     * @param write sends the words, with an id of its own for each try, since Jira refuses that of one whose answer got lost
+     * @return whether the words are there for sure
+     */
+    public boolean sayOnce(String workspaceId, String id, String operation, String words, Predicate<String> retry, Consumer<String> write)
     {
-        return record(item.workspaceId(), item.id(), operation, "COMMENT_STARTED", detail);
+        List<String> before = requireItem(workspaceId, id).history().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation)).collect(toImmutableList());
+        boolean posted = before.contains(operation + POSTED);
+        if (posted || !before.isEmpty() && !retry.test(before.getLast())) {
+            return posted;
+        }
+        String attempt = before.isEmpty() ? operation : operation + "-" + before.size();
+        if (!record(workspaceId, id, attempt, "COMMENT_STARTED", "Posting an update. " + words)) {
+            return false;
+        }
+        try {
+            write.accept(attempt);
+        }
+        catch (RuntimeException failure) {
+            boolean refused = failure instanceof IllegalArgumentException || WorkItemPublicationService.refused(failure);
+            receipt(workspaceId, id, attempt + (refused ? NOT_POSTED : UNCONFIRMED), refused ? "The update was not posted: " + WorkItemPublicationService.reason(failure)
+                    : "Could not confirm the update. Check the source before posting again. " + words);
+            throw failure;
+        }
+        receipt(workspaceId, id, operation + POSTED, "Posted an update. " + words);
+        return true;
     }
 
     private boolean record(String workspaceId, String id, String operationId, String action, String detail)
@@ -1088,6 +1142,9 @@ public class WorkItemService
             WorkItem found = items.findByIdentity(source.identity()).orElseGet(() -> newLinked(workspaceId, source));
             requireItemWorkspace(found, workspaceId);
             requireFree(found, delivers);
+            WorkItemLink closes = source(found).orElseThrow();
+            checkArgument(closes.identity().equals(source.identity()), "The work on %s closes %s, so it cannot close this too", source.reference().label(), closes.reference().label());
+            checkArgument(found.state() != WorkItem.State.DROPPED, "The work on %s was dropped. Reopen it under Work items first", source.reference().label());
             WorkItem item = isOver(found) ? withEnds(found) : found;
             if (goesOnFor(item, delivers.reference().key())) {
                 Instant now = clock.instant();
@@ -1102,7 +1159,7 @@ public class WorkItemService
     }
 
     /** Whether the work is over, so that another round begins for this pull request, or for the one of this task, whose merge is still to come. */
-    private static boolean goesOnFor(WorkItem item, String key)
+    public static boolean goesOnFor(WorkItem item, String key)
     {
         return isOver(item) && round(item.history()).stream().noneMatch(event -> event.operationId().equals(MERGED + key));
     }

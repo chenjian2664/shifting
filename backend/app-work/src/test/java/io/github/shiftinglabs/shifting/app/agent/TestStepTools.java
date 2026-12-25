@@ -163,6 +163,8 @@ class TestStepTools
         when(logs.readMarked(eq(id), any())).thenReturn(events);
         when(connections.list()).thenReturn(ImmutableList.of(connection("connection", SITE)));
         when(privateItems.closed(any())).thenReturn(true);
+        WorkItemView set = ruled("w1", new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
+        when(rules.set(any(), any(), any(), any())).thenReturn(set);
         for (int number : new int[] {7, 9}) {
             JiraIssue issue = issue("cloud", number);
             when(jira.refreshIssueByKey("connection", "cloud", "DEMO-" + number)).thenReturn(issue);

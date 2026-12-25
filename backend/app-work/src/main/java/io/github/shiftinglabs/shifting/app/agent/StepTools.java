@@ -58,6 +58,7 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
@@ -503,9 +504,10 @@ public class StepTools
             throw new IllegalStateException("Nothing is planned, because " + doubt + ". Only the user's own sentence sets a ticket to done, such as “when this is merged, set "
                     + ticket.key() + " to Done”. They can also set it under “When it merges” on the pull request's page.");
         });
-        rules.getObject().set(task, turn, ticket, rule);
+        WorkItemView ruled = rules.getObject().set(task, turn, ticket, rule);
         Optional<String> warning = rule.status().flatMap(status -> rules.getObject().notOffered(ticket, status));
-        return told(task, "Planned. Shifting sets " + ticket.key() + " to " + rule.status().orElse("its done status") + " once this work is merged, "
+        return told(task, "Planned. Shifting sets " + ticket.key() + " to " + rule.status().orElse("its done status") + " once this work is merged"
+                + (ruled.completionRule() == WorkItem.CompletionRule.ACCEPTED_RESULT ? " and the user has accepted its result, " : ", ")
                 + (rule.comment() ? "with a comment that links the pull request. " : "without a comment. ") + warning.map(text -> text + " ").orElse("")
                 + "Tell the user in one line.");
     }

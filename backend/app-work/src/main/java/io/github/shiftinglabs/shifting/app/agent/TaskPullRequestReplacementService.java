@@ -33,10 +33,12 @@ import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceOperationLocks;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestReplacement;
@@ -81,6 +83,7 @@ public class TaskPullRequestReplacementService
     private final AgentRuntimeRegistry runtime;
     private final AgentUnitOfWork unitOfWork;
     private final TaskTurnWords words;
+    private final WorkItemService work;
     private final Clock clock;
     private final Striped<Lock> operations = Striped.lock(64);
 
@@ -88,7 +91,7 @@ public class TaskPullRequestReplacementService
             PullRequestTaskStore assignments, PullRequestReplacementStore replacements, DevelopmentGitInspector git, WorkspaceHostingService hosting,
             HostingIntegrations integrations, PullRequestService pullRequests, PullRequestRefreshService refresh, CiAutofixService ciAutofix,
             ReviewFixService reviewFixes, AutoMergeService autoMerge, ObjectProvider<DevelopmentFollowupCoordinator> followups,
-            AgentRuntimeRegistry runtime, AgentUnitOfWork unitOfWork, TaskTurnWords words, Clock clock)
+            AgentRuntimeRegistry runtime, AgentUnitOfWork unitOfWork, TaskTurnWords words, WorkItemService work, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -109,6 +112,7 @@ public class TaskPullRequestReplacementService
         this.runtime = requireNonNull(runtime, "runtime is null");
         this.unitOfWork = requireNonNull(unitOfWork, "unitOfWork is null");
         this.words = requireNonNull(words, "words is null");
+        this.work = requireNonNull(work, "work is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -219,6 +223,9 @@ public class TaskPullRequestReplacementService
                     }));
                 }
             });
+            String repository = operation.baseRepository().fullName();
+            work.pullRequestReplaced(operation.workspaceId(), GoalItem.numberedKey(repository, operation.previousNumber()),
+                    GoalItem.numberedKey(repository, replacement.pullRequest().number()));
             autoMerge.pullRequestReplaced(id.toString(), operation.headSha());
             followups.getObject().pullRequestReplaced(task, turnId);
             requireTask(id, turnId);

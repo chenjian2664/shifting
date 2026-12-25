@@ -23,8 +23,10 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRoute;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.AgendaTarget;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.MergeResult;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
@@ -81,9 +83,10 @@ class AssistantPullRequests
     private final AgentTaskStore tasks;
     private final HostingIntegrations integrations;
     private final TaskPullRequestOwnership ownership;
+    private final WorkItemService work;
 
     AssistantPullRequests(PullRequestService service, ReviewPublicationService reviews, PullRequestStore pullRequests, PrDetailStore details, WorkspaceStore workspaces,
-            AgentTaskStore tasks, HostingIntegrations integrations, TaskPullRequestOwnership ownership)
+            AgentTaskStore tasks, HostingIntegrations integrations, TaskPullRequestOwnership ownership, WorkItemService work)
     {
         this.service = requireNonNull(service, "service is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -93,6 +96,7 @@ class AssistantPullRequests
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
+        this.work = requireNonNull(work, "work is null");
     }
 
     @FunctionalInterface
@@ -374,6 +378,7 @@ class AssistantPullRequests
         }
         service.refreshForAction(found.route());
         service.refreshForAction(service.prepareRead(found.workspace().id(), found.repo(), number));
+        work.pullRequestReplaced(found.workspace().id(), GoalItem.numberedKey(found.repo(), found.number()), GoalItem.numberedKey(found.repo(), number));
         AgendaTarget opens = pullRequests.findIdByRepoAndNumber(found.repo(), number)
                 .map(id -> AgendaTarget.pull(id, found.repo(), number, Optional.of(found.workspace().id()))).orElse(found.target());
         // The line is all the assistant reads back, so it names the new pull request: a move is a new one, never the old one on a new branch.

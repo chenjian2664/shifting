@@ -143,9 +143,9 @@ public class PullRequestStepsController
     }
 
     @DeleteMapping("/pull-requests/{number}/ticket-comment")
-    public void dropComment(@PathVariable String workspaceId, @PathVariable int number, @RequestParam String workItemId, @RequestParam String taskId)
+    public void dropComment(@PathVariable String workspaceId, @PathVariable int number, @RequestParam String workItemId)
     {
-        tickets.dropComment(workspaceId, workItemId, taskId);
+        tickets.dropComment(workspaceId, workItemId);
     }
 
     @PostMapping("/pull-requests/{number}/ticket-comment")

@@ -77,6 +77,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -228,23 +229,61 @@ class TestWorkItemService
 
         JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
         when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
-        when(jira.closeWork(eq(ticket.jiraSource().orElseThrow()), eq(Optional.empty()), eq(Optional.of("The work is done.")), anyString()))
-                .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Jira needs a status choice or required fields. Move DEMO-412 to Done in Jira."))
-                .thenReturn(Optional.of(moved));
-        assertThatThrownBy(() -> closer.close("workspace", id)).hasMessageContaining("Move DEMO-412 to Done in Jira");
+        when(jira.canCloseWork(ticket.jiraSource().orElseThrow(), Optional.empty())).thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Jira does not offer Done for DEMO-412 now."))
+                .thenReturn(true);
+        when(jira.closeWork(ticket.jiraSource().orElseThrow(), Optional.empty())).thenThrow(new IllegalStateException("Jira did not answer")).thenReturn(Optional.of(moved));
+        assertThatThrownBy(() -> closer.close("workspace", id)).hasMessageContaining("Jira does not offer Done");
         assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.FAILED);
-        assertThat(find(id).closing()).map(WorkItemClosing::detail)
-                .contains("Could not close DEMO-412: Jira needs a status choice or required fields. Move DEMO-412 to Done in Jira.");
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Could not close DEMO-412: Jira does not offer Done for DEMO-412 now.");
+        assertThat(saidOnTheTicket()).as("nothing is said on one that cannot move").isEmpty();
+        assertThatThrownBy(() -> closer.close("workspace", id)).hasMessage("Jira did not answer");
         assertThat(closer.waiting()).hasSize(1);
 
         assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("Set DEMO-412 to Done, with a comment");
         assertThat(closer.waiting()).isEmpty();
         closer.close("workspace", id);
-        ArgumentCaptor<String> operations = ArgumentCaptor.forClass(String.class);
-        verify(jira, times(2)).closeWork(any(), any(), any(), operations.capture());
-        assertThat(operations.getAllValues()).as("A retry with the same comment reuses its key").containsOnly(operations.getAllValues().getFirst());
-        assertThat(WorkItemCloser.closeOperation(ticket.identity(), Optional.of("The work is done:\n- org/repo#1 merged")))
-                .as("A comment a new link changed gets its own key").isNotEqualTo(operations.getAllValues().getFirst());
+        assertThat(saidOnTheTicket()).as("the second try only moves it").containsExactly("The work is done.");
+    }
+
+    @Test
+    void aTicketGetsNoSecondCommentAfterALostAnswerAndCloses()
+    {
+        WorkItemCloser closer = closer();
+        jiraMoves();
+        WorkItemView item = sourced(ticket());
+        item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
+        String id = service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
+        when(jira.comment(any(), any(), any(), any(), any(), any(), any())).thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "Jira did not answer in time"));
+        closer.closeReady();
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.FAILED);
+        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).as("nobody knows of the comment").contains("Set DEMO-412 to Done");
+        assertThat(saidOnTheTicket()).hasSize(1);
+    }
+
+    @Test
+    void nothingIsSaidTwiceWhenShiftingStopsRightAfterIt()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemView item = sourced(issue(7));
+        item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
+        String id = service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
+        when(issues.comment("workspace", 7, "The work is done.")).thenThrow(new StoppedError());
+        assertThatThrownBy(closer::closeReady).isInstanceOf(StoppedError.class);
+        closer.closeReady();
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Closed #7");
+        verify(issues, times(1)).comment(any(), anyInt(), any());
+    }
+
+    /** What a process that is killed never gets to answer. */
+    private static class StoppedError
+            extends Error {}
+
+    /** The comments on tickets, in their order. */
+    private List<String> saidOnTheTicket()
+    {
+        ArgumentCaptor<String> said = ArgumentCaptor.captor();
+        verify(jira, atLeast(0)).comment(any(), any(), any(), said.capture(), any(), any(), any());
+        return said.getAllValues();
     }
 
     @Test
@@ -387,7 +426,7 @@ class TestWorkItemService
         ended(id, 41, GoalItemState.MERGED);
         settle(closer, id);
         assertThat(find(id).state()).isEqualTo(WorkItem.State.DONE);
-        verify(jira, times(1)).closeWork(any(), any(), any(), anyString());
+        verify(jira, times(1)).closeWork(any(), any());
     }
 
     @Test
@@ -409,7 +448,7 @@ class TestWorkItemService
         assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.READY);
         jiraMoves();
         assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
-        verify(jira).closeWork(any(), any(), eq(Optional.of("The pull requests closed without merging:\n- org/repo#41 ended: https://github.com/org/repo/pull/41")), anyString());
+        assertThat(saidOnTheTicket()).containsExactly("The pull requests closed without merging:\n- org/repo#41 ended: https://github.com/org/repo/pull/41");
 
         // Nothing merged, so the work goes on. The next pull request may close the ticket once more.
         pull("org/repo#42", GoalItemState.WORKING);
@@ -464,7 +503,7 @@ class TestWorkItemService
             settle(closer, id);
             assertThat(find(id).state()).isEqualTo(WorkItem.State.WORKING);
             assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Waiting until the work is done.");
-            verify(jira, times(round)).closeWork(any(), any(), any(), anyString());
+            verify(jira, times(round)).closeWork(any(), any());
 
             ended(id, 41 + round, GoalItemState.MERGED);
             settle(closer, id);
@@ -474,7 +513,7 @@ class TestWorkItemService
         }
         for (int number : ImmutableList.of(41, 42)) {
             String comment = "The work is done:\n- org/repo#%1$s merged: https://github.com/org/repo/pull/%1$s".formatted(number);
-            verify(jira).closeWork(any(), any(), eq(Optional.of(comment)), anyString());
+            assertThat(saidOnTheTicket()).contains(comment);
         }
     }
 
@@ -548,17 +587,35 @@ class TestWorkItemService
         assertThat(again.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#41.");
         assertThat(again.history().getLast().operationId()).as("the same rule is a new one here, which its conversation shows").startsWith("turn:t1:");
         settle(closer, id);
-        verify(jira, times(1)).closeWork(any(), any(), any(), anyString());
+        verify(jira, times(1)).closeWork(any(), any());
 
         merged(id, "org/repo#41");
         settle(closer, id);
         settle(closer, id);
         assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
-        ArgumentCaptor<Optional<String>> comments = ArgumentCaptor.captor();
-        verify(jira, times(2)).closeWork(any(), any(), comments.capture(), anyString());
-        assertThat(comments.getAllValues()).containsExactly(Optional.of("The work is done:\n- org/repo#40 merged: https://github.com/org/repo/pull/40"),
-                Optional.of("The work is done:\n- org/repo#41 merged: https://github.com/org/repo/pull/41"));
+        verify(jira, times(2)).closeWork(any(), any());
+        assertThat(saidOnTheTicket()).containsExactly("The work is done:\n- org/repo#40 merged: https://github.com/org/repo/pull/40",
+                "The work is done:\n- org/repo#41 merged: https://github.com/org/repo/pull/41");
         assertThat(closedAfter(id, 40)).isPresent().isNotEqualTo(closedAfter(id, 41));
+    }
+
+    @Test
+    void whatWaitedForAPullRequestWaitsForTheOneThatTookItsPlace()
+    {
+        WorkItemCloser closer = closer();
+        jiraMoves();
+        pull("org/repo#40", GoalItemState.WORKING);
+        String id = service.closeWith("workspace", ticket(), GoalItemKind.PULL_REQUEST, "org/repo#40", new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false),
+                Optional.empty()).id();
+        pull("org/repo#41", GoalItemState.WORKING);
+        service.pullRequestReplaced("workspace", "org/repo#40", "org/repo#41");
+        service.pullRequestReplaced("workspace", "org/repo#40", "org/repo#41");
+        ended(id, 40, GoalItemState.ENDED);
+        settle(closer, id);
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#41.");
+        merged(id, "org/repo#41");
+        settle(closer, id);
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Set DEMO-412 to Done");
     }
 
     @Test
@@ -588,7 +645,7 @@ class TestWorkItemService
         WorkItemView item = sourced(ticket);
         item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
         String id = service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
-        when(jira.closeWork(any(), any(), any(), anyString())).thenThrow(new IllegalStateException("Jira did not answer")).thenReturn(Optional.empty());
+        when(jira.canCloseWork(any(), any())).thenThrow(new IllegalStateException("Jira did not answer")).thenReturn(false);
         closer.closeReady();
         assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.FAILED);
 
@@ -711,7 +768,8 @@ class TestWorkItemService
         jiraMoves();
 
         closer.closeReady();
-        verify(jira).closeWork(eq(ticket.jiraSource().orElseThrow()), eq(Optional.empty()), eq(Optional.empty()), anyString());
+        verify(jira).closeWork(ticket.jiraSource().orElseThrow(), Optional.empty());
+        assertThat(saidOnTheTicket()).isEmpty();
         assertThat(find(id).closing()).map(WorkItemClosing::detail).as("the ticket has that comment").contains("Set DEMO-412 to Done, with a comment");
     }
 
@@ -724,7 +782,7 @@ class TestWorkItemService
         String id = service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
         doThrow(new IllegalArgumentException("Your settings keep this site out of org/repo")).when(jira).requireAllowed("workspace", "cloud");
         closer.closeReady();
-        verify(jira, never()).closeWork(any(), any(), any(), anyString());
+        verify(jira, never()).closeWork(any(), any());
         assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Could not close DEMO-412: Your settings keep this site out of org/repo");
     }
 
@@ -793,7 +851,8 @@ class TestWorkItemService
     {
         JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
         when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
-        when(jira.closeWork(any(), any(), any(), anyString())).thenReturn(Optional.of(moved));
+        when(jira.canCloseWork(any(), any())).thenReturn(true);
+        when(jira.closeWork(any(), any())).thenReturn(Optional.of(moved));
     }
 
     private static WorkItemLink issue(int number)
@@ -1114,8 +1173,6 @@ class TestWorkItemService
         assertThat(find(work.id()).state()).isEqualTo(WorkItem.State.WORKING);
         service.setCloseRule("workspace", work.id(), find(work.id()).revision(), Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false)));
         assertThat(find(work.id()).closing().orElseThrow().stage()).isEqualTo(WorkItemClosing.Stage.WAITING);
-        assertThat(service.beginComment(work, "comment", "Posting")).isTrue();
-        assertThat(service.beginComment(work, "comment", "Posting")).isFalse();
     }
 
     @Test

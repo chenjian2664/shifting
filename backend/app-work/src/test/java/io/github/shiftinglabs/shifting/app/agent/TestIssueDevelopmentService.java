@@ -28,6 +28,10 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.app.service.epic.InMemoryEpicStore;
+import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
+import io.github.shiftinglabs.shifting.app.workitem.InMemoryWorkItemStore;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.ManagedWorktreeService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
@@ -69,7 +73,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -116,9 +119,8 @@ class TestIssueDevelopmentService
     private final AtomicReference<IssueEpic> epic = new AtomicReference<>();
     private final AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
     private final TaskId taskId = TaskId.random();
+    private final InMemoryWorkItemStore store = new InMemoryWorkItemStore();
     private final WorkItemService workItems = mock(WorkItemService.class);
-    /** What the work remembers. */
-    private final List<WorkItemEvent> history = new ArrayList<>();
     private final JiraService jira = mock(JiraService.class);
     private final JiraIssueTaskStore tickets = mock(JiraIssueTaskStore.class);
     private final WriteVersion writes = new WriteVersion();
@@ -196,14 +198,14 @@ class TestIssueDevelopmentService
         String operation = WorkItemService.update(id, "merged", pull.url());
         doThrow(new IllegalArgumentException("Your settings keep this site out of owner/repo")).doNothing().when(jira).requireAllowed("workspace", "cloud");
         assertThatThrownBy(() -> service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true)).hasMessageContaining("keep this site out");
-        assertThat(history).last().extracting(WorkItemEvent::operationId, WorkItemEvent::detail)
+        assertThat(history()).last().extracting(WorkItemEvent::operationId, WorkItemEvent::detail)
                 .containsExactly(operation + WorkItemService.NOT_POSTED, "The update was not posted: Your settings keep this site out of owner/repo");
         service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true);
         verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any());
 
         service.commentAgain("workspace", "work", id, pull.url(), true);
         verify(jira).comment(eq("site"), eq("cloud"), eq("1"), eq("Pull request merged: " + pull.url()), any(), anyString(), eq(Optional.empty()));
-        assertThat(history).last().extracting(WorkItemEvent::operationId).isEqualTo(operation + WorkItemService.POSTED);
+        assertThat(history()).last().extracting(WorkItemEvent::operationId).isEqualTo(operation + WorkItemService.POSTED);
         service.commentAgain("workspace", "work", id, pull.url(), true);
         verify(jira).comment(any(), any(), any(), any(), any(), any(), any());
     }
@@ -217,13 +219,13 @@ class TestIssueDevelopmentService
         when(jira.comment(any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("Connection reset"))
                 .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Your Jira account cannot comment here"));
         assertThatThrownBy(() -> service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), false)).hasMessage("Connection reset");
-        assertThat(history).last().satisfies(lost -> {
+        assertThat(history()).last().satisfies(lost -> {
             assertThat(lost.operationId()).isEqualTo(operation + WorkItemService.UNCONFIRMED);
             assertThat(lost.detail()).startsWith("Could not confirm the update.");
         });
 
         assertThatThrownBy(() -> service.commentAgain("workspace", "work", id, pull.url(), false)).hasMessageContaining("cannot comment here");
-        assertThat(history).last().satisfies(refused -> {
+        assertThat(history()).last().satisfies(refused -> {
             assertThat(refused.operationId()).startsWith(operation).endsWith(WorkItemService.NOT_POSTED);
             assertThat(refused.detail()).isEqualTo("The update was not posted: Your Jira account cannot comment here");
         });
@@ -240,7 +242,7 @@ class TestIssueDevelopmentService
         when(jira.comment(any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("Connection reset"));
         assertThatThrownBy(() -> service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true)).hasMessage("Connection reset");
         service.commentFound("workspace", "work", id, pull.url(), true);
-        assertThat(history).last().extracting(WorkItemEvent::operationId, WorkItemEvent::detail)
+        assertThat(history()).last().extracting(WorkItemEvent::operationId, WorkItemEvent::detail)
                 .containsExactly(WorkItemService.update(id, "merged", pull.url()) + WorkItemService.POSTED, "Posted an update. Pull request merged: " + pull.url());
     }
 
@@ -259,27 +261,28 @@ class TestIssueDevelopmentService
                 REPO, "feature", "head", REPO, "main", "base", PullRequestIdentity.State.OPEN, true, "author");
         WorkItemLink attempt = new WorkItemLink(WorkItemLink.taskIdentity(id), new GoalItem(GoalItemKind.TASK, id, "Task", "Filters", NOW),
                 issue, ticket, Optional.of(new WorkItemLink.PullRequestUpdates(publish, true)));
-        WorkItem work = mock(WorkItem.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(work.id()).thenReturn("work");
-        when(work.workspaceId()).thenReturn("workspace");
-        when(work.links()).thenReturn(ImmutableList.of(attempt));
-        history.add(new WorkItemEvent(WorkItemService.publication(id, "upstream/repo#8"), "", "LINKED", "Published", NOW));
-        when(work.history()).thenAnswer(_ -> ImmutableList.copyOf(history));
-        when(workItems.requireItem("workspace", "work")).thenReturn(work);
-        when(workItems.forTask(id)).thenReturn(Optional.of(work));
+        store.insert(new WorkItem("work", "workspace", "Filters", WorkItem.Kind.DEVELOP, "", WorkItem.CompletionRule.MERGED_DELIVERY, WorkItem.State.WORKING, 0,
+                ImmutableList.of(attempt), ImmutableList.of(new WorkItemEvent(WorkItemService.publication(id, "upstream/repo#8"), "", "LINKED", "Published", NOW)), NOW, NOW,
+                WorkItem.Priority.NORMAL, ImmutableList.of(), Optional.empty(), 0, ImmutableList.of(), Optional.empty()));
+        when(workItems.forTask(id)).thenAnswer(_ -> store.find("work"));
         when(workItems.publishedPullRequest(id, pull)).thenReturn(Optional.of(attempt));
-        when(workItems.beginComment(any(), anyString(), anyString())).thenAnswer(call -> record(call.getArgument(1), "COMMENT_STARTED", call.getArgument(2)));
+        // What is said once, and what became of it, is the work's to know.
+        WorkItemService real = new WorkItemService(store, workspaces, mock(GoalReferenceReader.class), mock(EpicSources.class), new InMemoryEpicStore(), taskStore, unitOfWork,
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        when(workItems.requireItem("workspace", "work")).thenAnswer(_ -> real.requireItem("workspace", "work"));
+        when(workItems.sayOnce(any(), any(), any(), any(), any(), any())).thenAnswer(call ->
+                real.sayOnce(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3), call.getArgument(4), call.getArgument(5)));
         doAnswer(call -> {
-            record(call.getArgument(2), "RECEIPT", call.getArgument(3));
+            real.receipt(call.getArgument(0), call.getArgument(1), call.getArgument(2), call.getArgument(3));
             return null;
-        }).when(workItems).receipt(eq("workspace"), eq("work"), anyString(), anyString());
+        }).when(workItems).receipt(any(), any(), any(), any());
         return pull;
     }
 
-    /** Whether the work has this for the first time, as the service that this stands for tells it. */
-    private boolean record(String operationId, String action, String detail)
+    /** What the work remembers. */
+    private List<WorkItemEvent> history()
     {
-        return history.stream().noneMatch(event -> event.operationId().equals(operationId)) && history.add(new WorkItemEvent(operationId, "", action, detail, NOW));
+        return store.find("work").orElseThrow().history();
     }
 
     @Test
