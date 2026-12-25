@@ -39,7 +39,8 @@ export default function GitLabSettings() {
     setAccounts(rows => rows.some(row => row.account.id === account.account.id)
       ? rows.map(row => row.account.id === account.account.id ? account : row)
       : [...rows, account]);
-    setEditing(null);
+    // A sign-in in the browser may finish after its form was closed, with another one open.
+    setEditing(open => open === editing ? null : open);
   };
   const change = (id: number, part: Partial<HostingConnectionDto>) => setAccounts(rows => rows.map(row => row.account.id === id ? { ...row, ...part } : row));
   const checkPermissions = async (id: number) => {

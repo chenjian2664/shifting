@@ -544,6 +544,28 @@ export async function run() {
         assert(requests.length === 2 && requests[0].apiBaseUrl === publicServer.apiBaseUrl && requests[1].apiBaseUrl === SERVER.apiBaseUrl, 'Sign-in used the wrong API server');
       } finally { view.dispose(); }
     }],
+    ['Keep what is typed for one account when the browser sign-in of another finishes', async () => {
+      const view = createFixtureRoot(), login = Promise.withResolvers<HostingConnectionDto>();
+      window.bridge = {
+        getGitLabCliStatus: readyCli,
+        listHostingAccounts: async () => [account(1), { ...account(2), connected: false }],
+        connectHostingCliAccount: () => login.promise,
+      } as Partial<Bridge> as Bridge;
+      try {
+        flushSync(() => view.root.render(<GitLabSettings />));
+        await until(() => view.host.textContent?.includes('developer-2') === true, 'Accounts did not load');
+        button('Reconnect', accountCard(view.host, 'developer-2')).click();
+        await until(() => view.host.textContent?.includes('Sign in with GitLab') === true, 'Reconnect did not open sign-in');
+        button('Sign in with GitLab', view.host).click(); await settle();
+        button('Cancel', view.host).click(); await settle();
+        button('Update…', accountCard(view.host, 'developer-1')).click(); await settle();
+        const token = element<HTMLInputElement>('[aria-label="GitLab personal access token"]', view.host);
+        changeInput(token, 'typed-token');
+        login.resolve(account(2));
+        await until(() => accountCard(view.host, 'developer-2').textContent?.includes('Connected') === true, 'The other account is signed in after all');
+        assert(token.isConnected && token.value === 'typed-token', 'What is typed for this one stays');
+      } finally { view.dispose(); }
+    }],
     ['Add a GitLab account from empty settings and retain existing accounts when adding another', async () => {
       for (const rows of [[], [account(1)]]) {
         const view = createFixtureRoot();
