@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, RefreshButton } from '@shifting/ui/slate';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Flag, Play, RefreshCw, Unlink, X } from 'lucide-react';
+import { Flag, Play, Unlink, X } from 'lucide-react';
 import { IconButton } from '@shifting/ui/cards';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { JiraHostProvider, JiraWorkspaceBadge, useJiraNote, type JiraHost, type JiraIssueActionsProps } from '@shifting/jira/renderer';
@@ -29,6 +29,7 @@ import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { laneLabel } from '../settings/model';
 import { ClosedRepositories, JiraSites } from '../settings/SourceRepositories';
 import { settingsRoute } from '../settings/routes';
+import { useKept } from '../settings/saves';
 import Toast from '../Toast';
 import { LayerCovered } from '../Zoom';
 import { zoomReference } from '../githubReference';
@@ -44,6 +45,7 @@ import { workItemRoute } from '../workitems/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import BetterWordsButton from '../pulls/BetterWordsButton';
 import { errorMessage } from '../errorMessage';
+import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 
 const bridge = () => window.bridge;
@@ -123,44 +125,33 @@ function JiraTaskLine({ task, ended }: { task: AgentTaskDto | undefined; ended: 
 
 
 export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: JiraIssue; onClose: () => void; onAssigned: (detail: JiraIssueDetail) => void }) {
-  const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>([]);
-  const [closed, setClosed] = useState<string[]>([]);
+  const { value: read, error: unread, read: readAgain } = useKept(() => Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)]));
+  const workspaces = read?.[0] ?? [];
+  const closed = read?.[1].closedWorkspaceIds ?? [];
   const [workspaceId, setWorkspaceId] = useState(issue.workspace?.id ?? '');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useAsyncAction();
   const covered = useContext(LayerCovered);
   const dialog = useModalDialog(undefined, !covered);
-  useEffect(() => {
-    let active = true;
-    void Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)])
-      .then(([value, options]) => { if (active) { setWorkspaces(value); setClosed(options.closedWorkspaceIds ?? []); } })
-      .catch(cause => { if (active) setError(errorMessage(cause)); }).finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [issue.cloudId, issue.id]);
   const open = workspaces.filter(value => !closed.includes(value.id));
   // The ticket's own can be closed to its site since, and is no choice then.
   const chosen = open.some(value => value.id === workspaceId) ? workspaceId : '';
-  const assign = async () => {
-    if (busy || !chosen || chosen === issue.workspace?.id) return;
-    setBusy(true); setError(null);
-    try {
-      const value = await window.bridge.assignJiraWorkspace(jiraIssueLocation(issue), chosen);
-      recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, 'update', 1, jiraAttentionItem(value.issue));
-      onAssigned(value);
-    }
-    catch (cause) { setError(errorMessage(cause)); setBusy(false); }
-  };
+  const assign = () => run(async () => {
+    const value = await window.bridge.assignJiraWorkspace(jiraIssueLocation(issue), chosen);
+    recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, 'update', 1, jiraAttentionItem(value.issue));
+    onAssigned(value);
+  });
   return <dialog ref={dialog} aria-label={`Assign workspace for ${issue.key}`} data-soft="dialog" className="jira-launch jira-assignment" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <header><h2>Assign a workspace</h2><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close workspace assignment" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
     <p>Choose the Shifting workspace for <strong>{issue.key}</strong>. This choice is saved for this ticket.</p>
-    <form onSubmit={event => { event.preventDefault(); void assign(); }}>
-      <label>Workspace<select required disabled={busy || loading} value={chosen} onChange={event => setWorkspaceId(event.target.value)}><option value="" disabled>{loading ? 'Loading workspaces…' : 'Choose the repository for this ticket'}</option>{open.map(value => <option value={value.id} key={value.id}>{value.name} · {value.monitoredOwner}/{value.monitoredRepo}</option>)}</select></label>
-      {!loading && !error && workspaces.length === 0 && <p className="jira-muted">Watch a repository from Workspaces to create a Shifting workspace, then try again.</p>}
+    <div className="jira-assignment__fields">
+      {unread !== null ? <Failure line className="px-0" title="Couldn’t load your workspaces" why={unread} onRetry={readAgain} />
+        : <label>Workspace<select disabled={busy || read === null} value={chosen} onChange={event => setWorkspaceId(event.target.value)}><option value="" disabled>{read === null ? 'Loading workspaces…' : 'Choose the repository for this ticket'}</option>{open.map(value => <option value={value.id} key={value.id}>{value.name} · {value.monitoredOwner}/{value.monitoredRepo}</option>)}</select></label>}
+      {read !== null && workspaces.length === 0 && <p className="jira-muted">Watch a repository from Workspaces to create a Shifting workspace, then try again.</p>}
       {workspaces.length > 0 && <ClosedRepositories count={workspaces.length - open.length} />}
-      {error && <div className="ws-error" role="alert">{error}</div>}
-      <footer className="jira-actions"><Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={onClose}>Cancel</Button><Button size="sm" type="submit" className="sh-button sh-button--primary" disabled={busy || !chosen || chosen === issue.workspace?.id}>{busy ? 'Assigning…' : 'Assign workspace'}</Button></footer>
-    </form>
+    </div>
+    {error !== null && <p className="dialog-error" role="alert">{error}</p>}
+    <footer className="jira-actions"><Button variant="outline" size="sm" type="button" className="sh-button" disabled={busy} onClick={onClose}>Cancel</Button>
+      <Button size="sm" type="button" className="sh-button sh-button--primary" pending={busy} disabled={!chosen || chosen === issue.workspace?.id} onClick={() => { void assign(); }}>Assign workspace</Button></footer>
   </dialog>;
 }
 
@@ -193,14 +184,16 @@ function JiraLaunchContent({ issue, workspace, launch, draft, replaces, send, on
   const [busy, setBusy] = useState(false);
   const covered = useContext(LayerCovered);
   const dialog = useModalDialog(undefined, !covered);
-  const refresh = async (follow: boolean) => {
+  /** Answers whether it could be read; the dialog says why not. */
+  const refresh = async (follow: boolean): Promise<boolean> => {
     setRefreshing(true); setError(null);
     try {
       const detail = await window.bridge.getJiraIssue(jiraIssueLocation(issue), true);
       setError(detail.error); onChanged(detail);
       if (follow && detail.issue.task !== null && detail.issue.task.ended !== true && detail.issue.task.id !== replaces) window.location.hash = workspaceAgentTaskRoute(detail.issue.task.workspaceId, detail.issue.task.id);
+      return detail.error === null;
     }
-    catch (cause) { setError(errorMessage(cause)); }
+    catch (cause) { setError(errorMessage(cause)); return false; }
     finally { setRefreshing(false); }
   };
   // A start can move the ticket before it is stopped or fails, and only the ticket as it is now can be sent again.
@@ -209,10 +202,10 @@ function JiraLaunchContent({ issue, workspace, launch, draft, replaces, send, on
   // Not to the task it may still show: that one is on its way out, and the words are here.
   const onEnded = useCallback(() => { void ended.current(false); }, []);
   return <dialog ref={dialog} aria-label={`Develop ${issue.key}`} data-soft="dialog" className="jira-launch" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <header><h2>Develop {issue.key}</h2><span className="jira-spacer" /><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Refresh development source" title="Refresh ticket context" disabled={busy || refreshing} onClick={() => { void refresh(true); }}><RefreshCw size={16} /></Button><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close development" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
+    <header><h2>Develop {issue.key}</h2><span className="jira-spacer" /><RefreshButton className="sh-iconbtn" aria-label="Refresh development source" title="Refresh ticket context" disabled={busy} onRefresh={() => refresh(true)} /><Button variant="ghost" size="icon-sm" type="button" className="sh-iconbtn" aria-label="Close development" disabled={busy} onClick={onClose}><X size={16} /></Button></header>
     <p>{issue.title}</p><JiraWorkspaceBadge workspace={workspace} />
     {launch === undefined && <p className="jira-muted">Starting moves a To Do ticket to In Progress. When this task publishes a PR, Shifting posts the link and a short status update on Jira.</p>}
-    {error && <div className="ws-error" role="alert">{error}</div>}
+    {error !== null && <p className="dialog-error" role="alert">{error}</p>}
     <JiraLaunchComposer key={workspace.id} issue={issue} workspaceId={workspace.id} launch={launch} draft={draft} replaces={replaces} send={send} refreshing={refreshing} onBusy={setBusy} onEnded={onEnded} />
   </dialog>;
 }
@@ -239,7 +232,7 @@ function JiraLaunchComposer({ issue, workspaceId, launch, draft, replaces, send,
     wasStarting.current = starting;
   }, [starting, onEnded]);
   if (start !== null) return <StartingAgentTask {...composer} start={refreshing ? { ...start, onRetry: undefined } : start} onOpenSettings={openSettings} />;
-  return <>{creation.error && <div className="ws-error" role="alert">{creation.error}</div>}
+  return <>{creation.error && <p className="dialog-error" role="alert">{creation.error}</p>}
     <TaskComposer {...composer} blocker={refreshing ? 'Refreshing ticket context…' : composer.blocker} onOpenSettings={openSettings} /></>;
 }
 

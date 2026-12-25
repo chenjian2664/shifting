@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Loading, WaitButton } from '@shifting/ui/slate';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ArrowUp, Bot, CalendarDays, CheckCheck, ChevronDown, ChevronsUp, CircleDot, GitMerge, MessageSquare, UserRound, type LucideIcon } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -157,7 +157,7 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
 }
 
 function More({ tickets, completed }: { tickets: JiraTickets; completed: boolean }) {
-  return <Button variant="ghost" size="sm" type="button" className="jira-news__load" disabled={tickets.loading} onClick={() => { void tickets.loadMore(completed); }}>{tickets.loading ? 'Loading…' : completed ? 'Load older ones' : 'Load more tickets'}</Button>;
+  return <WaitButton variant="ghost" size="sm" className="jira-news__load" busy={tickets.loading} onClick={() => tickets.loadMore(completed)}>{completed ? 'Load older ones' : 'Load more tickets'}</WaitButton>;
 }
 
 /** Why the list is empty, and what to do about it. */

@@ -15,6 +15,7 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { runBrowserFixture, deadline, type ScenarioResult } from '../fixtures/browserFixture';
+import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 it('assigns Jira workspaces, opens ticket modals and starts a source-bound task in Chromium', async () => {
   const richDescription = readFileSync('../backend/plugins/jira/src/test/resources/jira/rich-description.md', 'utf8');
@@ -34,3 +35,11 @@ it('assigns Jira workspaces, opens ticket modals and starts a source-bound task 
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
   expect(results).toHaveLength(32);
 }, deadline(30_000));
+
+testBrowserScenarios([
+  {
+    name: 'waits where a ticket is changed, and says there why it was refused',
+    expected: 2, timeout: 30_000,
+    fixture: { prefix: 'shifting-jira-unread-', entry: 'src/jira/fixtures/jiraUnreadBrowser.tsx', global: 'JiraUnreadTests', styles: true, width: 1280, height: 900 },
+  },
+]);

@@ -150,6 +150,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(row('work').textContent?.includes('Already connected'), 'Duplicate sign-in is an explicit advisory');
       button('Remove', row('duplicate')).click(); await settled(); assert(removed.length === 0, 'Remove first describes the local effect');
       assert(row('duplicate').textContent?.includes('saved ticket context will remain'), 'Remove explains saved task context');
+      const { disconnectJira } = window.bridge; let refuse: ((failure: Error) => void) | undefined; window.bridge.disconnectJira = () => new Promise((_done, reject) => { refuse = reject; });
+      button('Remove connection', row('duplicate')).click(); await settled();
+      assert(button('Remove connection', row('duplicate')).ariaBusy === 'true' && button('Keep connection', row('duplicate')).disabled && button('Reconnect', row('work')).disabled, 'Only the pressed button waits, and the others are off');
+      refuse?.(new Error('The helper stopped')); await settled();
+      assert(document.querySelector('[role="alert"]')?.textContent === 'The helper stopped' && button('Remove connection', row('duplicate')).ariaBusy === null, 'A refusal says why and leaves the question');
+      window.bridge.disconnectJira = disconnectJira;
       button('Remove connection', row('duplicate')).click(); await settled();
       assert(removed[0] === 'duplicate' && !row('work').textContent?.includes('Already connected'), 'Removing a duplicate refreshes surviving row metadata');
     },
@@ -172,8 +178,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await mountPreview([pending]); await advancePoll(10 * 60_000);
       let finish: ((value: JiraConnection) => void) | undefined;
       nextRefresh = () => new Promise(resolve => { finish = resolve; });
-      const check = button('Check status'); check.click(); check.click(); await settled();
-      assert(refreshIds.length === 1 && check.disabled, 'Manual check runs once and disables duplicate clicks');
+      const check = button('Check status'); check.click(); await settled(); check.click(); await settled();
+      assert(refreshIds.length === 1 && check.ariaBusy === 'true' && button('Remove', row('new')).disabled, 'Manual check runs once and waits in its button');
       const before = changedEvents; unmount(); finish?.({ ...connected, id: 'new' }); await settled();
       assert(changedEvents === before, 'Manual result cannot restore a card after navigation');
     },
@@ -187,7 +193,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const page = document.querySelector('.jira-settings'); assert(page instanceof HTMLElement && page.scrollWidth <= page.clientWidth, 'Token form fits the settings pane');
       let finish: ((value: JiraConnection) => void) | undefined; nextToken = () => new Promise(resolve => { finish = resolve; });
       button('Connect account').click(); await settled();
-      assert(input('API token').value === '' && input('API token').disabled && button('Cancel').disabled, 'Submit clears the token immediately and disables the form while validating');
+      assert(input('API token').value === '' && input('API token').disabled && button('Cancel').disabled && button('Connect account').ariaBusy === 'true', 'Submit clears the token immediately and disables the form while validating');
       document.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await settled();
       assert(tokenRequests.length === 1 && tokenRequests[0].request.token === 'fixture-token', 'Only one explicit submit sends the entered token');
       finish?.(tokenConnected); await settled();

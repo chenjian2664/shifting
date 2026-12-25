@@ -48,7 +48,7 @@ export function JiraSubtasks({ detail, at }: { detail: JiraIssueDetail; at: Jira
   if (hierarchyLevel < 0) return null;
   const epic = hierarchyLevel > 0;
   const noun = epic ? 'child ticket' : 'subtask';
-  const close = () => { setSummary(null); setError(null); };
+  const close = () => { if (creating) return; setSummary(null); setError(null); };
   const create = async (event: FormEvent) => {
     event.preventDefault();
     const title = summary?.trim() ?? '';
@@ -69,7 +69,7 @@ export function JiraSubtasks({ detail, at }: { detail: JiraIssueDetail; at: Jira
     {childrenTruncated && <p className="jira-part__none">Only the first {children.length} are shown. Open Jira to see the rest.</p>}
     {summary !== null && <form className="jira-part__form" onKeyDown={leaves(close)} onSubmit={event => { void create(event); }}>
       <div><input className="jira-field" aria-label={`New ${noun}`} placeholder="What is to be done" maxLength={255} autoFocus value={summary} onChange={event => setSummary(event.target.value)} />
-        <Button size="sm" type="submit" disabled={creating || issue.workspace === null || summary.trim() === ''}>Create</Button><Button variant="ghost" size="sm" type="button" onClick={close}>Cancel</Button></div>
+        <Button size="sm" type="submit" pending={creating} disabled={issue.workspace === null || summary.trim() === ''}>Create</Button><Button variant="ghost" size="sm" type="button" disabled={creating} onClick={close}>Cancel</Button></div>
       <p className={error === null ? undefined : 'is-error'}>{error ?? (issue.workspace === null ? 'Give this ticket a Shifting workspace first.' : 'Starts as private local work. Publish it later from Work items.')}</p>
     </form>}
   </JiraPart>;
@@ -93,7 +93,7 @@ export function JiraLinks({ detail, at }: { detail: JiraIssueDetail; at: JiraLoc
   const wrong = key.trim() !== '' && target === null ? 'Enter a ticket key like ENG-1234 or a https://…/browse/KEY link'
     : target === issue.key ? 'A ticket can’t link to itself'
       : target !== null && links.some(link => link.relation === words && link.issue.key === target) ? 'Already linked this way' : null;
-  const close = () => { setOpen(false); setError(null); };
+  const close = () => { if (linking) return; setOpen(false); setError(null); };
   const show = () => {
     if (open) { close(); return; }
     setOpen(true);
@@ -103,7 +103,7 @@ export function JiraLinks({ detail, at }: { detail: JiraIssueDetail; at: JiraLoc
   const link = async (event: FormEvent) => {
     event.preventDefault();
     const [id, side] = relation.split(':');
-    if (target === null || !id || wrong !== null) return;
+    if (target === null || !id || wrong !== null || linking) return;
     setLinking(true); setError(null);
     try { await store.act(at, () => host.bridge.linkJiraIssue(at, id, side === 'outward', target)); setKey(''); setOpen(false); }
     catch (cause) { setError(message(cause)); }
@@ -117,7 +117,7 @@ export function JiraLinks({ detail, at }: { detail: JiraIssueDetail; at: JiraLoc
       <div><select className="jira-field" aria-label="How it is linked" value={relation} disabled={linking || types === null} onChange={event => setRelation(event.target.value)}>
         <option value="" disabled>{types === null ? 'Loading…' : 'This ticket…'}</option>{relations.map(each => <option key={each.value} value={each.value}>{each.label}</option>)}</select>
       <input className="jira-field" aria-label="Ticket to link" placeholder="ENG-1234 or a ticket link" autoFocus value={key} onChange={event => setKey(event.target.value)} />
-      <Button size="sm" type="submit" disabled={linking || relation === '' || target === null || wrong !== null}>Link</Button><Button variant="ghost" size="sm" type="button" onClick={close}>Cancel</Button></div>
+      <Button size="sm" type="submit" pending={linking} disabled={relation === '' || target === null || wrong !== null}>Link</Button><Button variant="ghost" size="sm" type="button" disabled={linking} onClick={close}>Cancel</Button></div>
       {said !== null && <p className="is-error">{said}</p>}
     </form>}
   </JiraPart>;

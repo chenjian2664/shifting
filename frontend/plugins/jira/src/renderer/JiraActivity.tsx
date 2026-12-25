@@ -110,7 +110,7 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
     ? <form className="jira-said__edit" onKeyDown={event => leave(event, () => { if (!edit.saving) setEdit(null); })} onSubmit={event => { event.preventDefault(); void saveEdit(); }}>
       <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={editBox} disabled={edit.saving || disabled} aria-label="Edit comment" autoFocus value={edit.body} onValue={body => setEdit({ ...edit, body })} />}
         notice={edit.error !== null && <p className="jira-beside__error" role="alert">{edit.error}</p>}>
-        <Button size="sm" type="submit" disabled={edit.saving || disabled || edit.body.trim() === ''}>Save</Button>
+        <Button size="sm" type="submit" pending={edit.saving} disabled={disabled || edit.body.trim() === ''}>Save</Button>
         <Button variant="ghost" size="sm" type="button" disabled={edit.saving} onClick={() => setEdit(null)}>Cancel</Button>
         <BetterWords text={edit.body} textareaRef={editBox} workspaceId={detail?.issue.workspace?.id} disabled={edit.saving || disabled} onError={onWordsError} />
       </ThinComposer></form>

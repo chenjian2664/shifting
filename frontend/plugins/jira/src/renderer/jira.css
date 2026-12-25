@@ -176,9 +176,9 @@ textarea.jira-field { width: 100%; height: auto; min-height: calc(4lh + 14px); m
 .jira-launch select { font: inherit; color: inherit; border: 1px solid var(--border); background: var(--background); border-radius: var(--radius-md); padding: var(--space-2) var(--space-2); min-width: 0; max-width: 100%; }
 .jira-launch .jira-muted { font-size: var(--font-size-sm); }
 .jira-assignment { cursor: auto; width: min(480px, calc(100vw - 40px)); }
-.jira-assignment form, .jira-assignment label { display: grid; gap: var(--space-3); }
-.jira-assignment label { gap: var(--space-1-5); font-size: var(--font-size-sm); }
-.jira-assignment footer { justify-content: flex-end; gap: var(--space-1); margin-top: var(--space-2); }
+.jira-assignment__fields { display: grid; gap: var(--space-3); }
+.jira-assignment label { display: grid; gap: var(--space-1-5); font-size: var(--font-size-sm); }
+.jira-assignment footer { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 .jira-launch .agt-compose-dock { width: 100%; }
 .jira-launch .agt-screen { min-height: 260px; height: auto; }
 
