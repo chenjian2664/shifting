@@ -29,6 +29,7 @@ import { PullColumns, usePullDetails } from '../pulls/PullDetails';
 import { ActivityLine, CardHeader, DiscussionComposer, groupTimelineActivities, onRails, type ComposerHandle } from '../pulls/PullOverview';
 import { type Activity, outgoingActivity, OutgoingMark, send, useOutgoing } from '../pulls/outgoing';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
+import { useKeptKeyboard } from '../pulls/useKeptKeyboard';
 import { useUsedName } from '../lastUsed';
 import { useViewer } from '../pulls/useViewer';
 import { reactionEmoji } from '../pulls/PullReactions';
@@ -628,6 +629,8 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
   onLook: () => Promise<WorkspaceIssueTimelineEventDto[]>;
 }) {
   const composer = useRef<ComposerHandle>(null);
+  const overview = useRef<HTMLDivElement>(null);
+  useKeptKeyboard(overview);
   const viewer = useViewer(!readOnly, { workspaceId, repository });
   const candidates: MentionCandidate[] = participants.map(({ login, avatarUrl }) => ({ login, avatarUrl }));
   const description = issue.body || 'No description provided.';
@@ -638,7 +641,7 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
   const outgoing = useOutgoing(page, to => to.kind === 'comment', said);
 
   return (
-    <div className="pr-overview issue-overview">
+    <div className="pr-overview issue-overview" ref={overview}>
       {heading}
       <main className="issue-conversation">
         <section className="pr-timeline" aria-label="Issue conversation and activity">

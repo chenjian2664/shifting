@@ -4,7 +4,8 @@
 .review-comment-content { min-width: 0; }
 .pr-overview > .review-comment-scroll > .review-comment-content { width: 100%; max-width: 900px; margin: 0 auto; padding: var(--space-4) var(--space-8) var(--space-16); }
 .agr-summary > .review-comment-scroll > .review-comment-content { padding: 18px max(34px, calc((100% - 864px) / 2)) var(--space-10); }
-[data-review-comment]:focus { outline: none; }
+/* The page takes the keyboard to a conversation or a comment. Neither is a control, so nothing is drawn around it. */
+:is([data-review-comment], .pr-card, .lrc, .lrc-message, .fc):focus { outline: none; }
 [data-review-comment] { scroll-margin-block: var(--space-4); }
 
 /* At rest: one short mark a conversation, a space between the groups, and the one in view dark. Many marks close up rather than scroll.

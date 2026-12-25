@@ -22,6 +22,7 @@ import { plainWords } from './agent-review/model';
 import { fileName } from './code-tests/codeModel';
 import CommentRow, { commentStepOf } from './CommentRow';
 import { stepComment } from './diffComments';
+import { useKeptKeyboard } from './useKeptKeyboard';
 
 const IndexedPage = createContext(false);
 
@@ -85,6 +86,7 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
   /** Where a jump is scrolling to, which stays in view although a card below it may pass the line too. */
   const jumping = useRef(false);
   const current = entries.findIndex(entry => entry.key === here);
+  useKeptKeyboard(content);
 
   useEffect(() => {
     const root = content.current;

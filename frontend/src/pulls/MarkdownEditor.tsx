@@ -381,6 +381,11 @@ export default function MarkdownEditor({
   const suggestionLines = canSuggest ? suggestion?.lines ?? null : null;
   const statusId = useId();
   useStillBox(bodyRef);
+  // A box that opens on words is for writing on, from their end. A view that shows again has not taken the keyboard.
+  useLayoutEffect(() => {
+    const field = bodyRef.current;
+    if (field?.value && document.activeElement === field) field.setSelectionRange(field.value.length, field.value.length);
+  }, [bodyRef]);
   // A private note never reaches the provider, so nobody there could be mentioned.
   const mentions = useMentions({ repository: isPrivate ? undefined : repository, value, onChange, textareaRef: bodyRef });
 

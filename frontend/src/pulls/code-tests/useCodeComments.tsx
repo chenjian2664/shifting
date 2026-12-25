@@ -29,7 +29,7 @@ import {
   type DiffAgentComment,
   type ReviewThreads,
 } from '../PullChanges';
-import { ReviewThread } from '../PullOverview';
+import { ReviewThread, writeBehind } from '../PullOverview';
 import { threadKey } from '../diffComments';
 import { useOutgoingThreads } from '../outgoing';
 import { captureReviewCodeLines } from '../reviewCommentDiff';
@@ -247,6 +247,7 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
       setBody(words);
       setPreview(false);
       setCommentKey(to.key);
+      writeBehind(bodyRef, words);
     },
     blocked: body.trim() === '' ? null : 'Send or cancel the comment you are writing first.',
   };

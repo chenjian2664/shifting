@@ -363,6 +363,33 @@ export const run = () => runScenarios([
     button('Comment now', need('.is-review-composer')).click(); await waits(20);
     assert(wrote().join() === 'line 12 And why not eleven?', `It must go out for its line as it is now: ${wrote().join()}`);
   }],
+  ['The keyboard goes on from where a box or a button was', async () => {
+    await open([comment(1, 'jordan', 'Old words'), thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' }), thread(60, 9, { remoteId: 61, actor: 'dana-park', body: 'And this?' })]);
+    const is = (wanted: Element | null | undefined, why: string) => assert(document.activeElement === wanted, `${why}: ${document.activeElement?.outerHTML.slice(0, 120)}`);
+    const keys = async (target: HTMLElement) => { press(target, 'keys'); await waits(20); };
+    await keys(need('.pr-comment-card .pr-card-actions__trigger')); await keys(textButton('Edit', need('.pr-card-actions.is-open')));
+    const edit = need<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]');
+    is(edit, 'Edit must take the keyboard'); assert(edit.selectionStart === 9, `Behind the last word: ${edit.selectionStart}`);
+    changeInput(edit, 'New words'); await settle();
+    await keys(textButton('Update comment', cards()[0])); is(cards()[0], 'Saved, it must be with the comment');
+    github.refuses = 'You are offline.';
+    await type(box(), 'Hello'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    await keys(textButton('Try again', cards()[1])); is(cards()[1], 'Not sent again, it must be with the words');
+    github.refuses = null;
+    await keys(textButton('Try again', cards()[1])); is(box(), 'Sent after all, the next words can be written');
+    await keys(need('.lrc__ask')); await keys(textButton('Cancel', need('.is-composing'))); is(need('.lrc__ask'), 'A reply that is dropped must leave it on Reply');
+    await keys(textButton('Resolve', need('.lrc'))); is(need('.lrc > summary'), 'A thread that folds must keep it');
+    await show('Changes'); await until(() => shown('.is-review-thread') !== undefined, 'The other thread must stand in the code');
+    await keys(textButton('Resolve', need('.is-review-thread'))); is(button('Select new line 9', page.host), 'A thread that leaves the code must leave it on its line');
+    const field = await writeOn(12, '');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await waits(20);
+    is(button('Select new line 12', page.host), 'So must a box that closes');
+    github.refuses = 'You are offline.';
+    await writeOn(12, 'Why twelve?'); button('Comment now', need('.is-review-composer')).click(); await waits(20);
+    await keys(textButton('Edit', need('.is-review-thread')));
+    const words = need<HTMLTextAreaElement>('.is-review-composer textarea');
+    is(words, 'Words that go back into an open box must bring it along'); assert(words.value === 'Why twelve?' && words.selectionStart === 11, `Behind them: ${words.selectionStart}`);
+  }],
   ['A reaction counts at once, and its button neither goes pale nor loses the keyboard', async () => {
     await open([timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: 'Done', remoteId: 1 }, { reactions: [{ content: '+1', count: 2, viewerHasReacted: false }] })]);
     const answer = hold(), chip = need<HTMLButtonElement>('.pr-reaction'), more = need<HTMLButtonElement>('.pr-comment-card .pr-card__menu .pr-reaction-picker__trigger');
@@ -435,6 +462,20 @@ export const run = () => runScenarios([
     textButton('Approve', sheet()).click(); await waits(50);
     assert(shown('.pr-review-sheet') === undefined && cards().length === 1 && says(cards()[0]).includes('approved these changes') && !says(cards()[0]).includes('Sending…'), `Taken, the sheet must close: ${cards().map(says).join(' | ')}`);
   }],
+  ['A review that was not sent says so also when its page was left', async () => {
+    await open();
+    const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+    window.addEventListener('shifting:said', hear);
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')][1].click(); await settle();
+    github.refuses = 'You are offline.';
+    const answer = hold();
+    textButton('Approve', need('.pr-review-sheet')).click(); await settle();
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
+    answer.resolve(); await waits(20);
+    window.removeEventListener('shifting:said', hear);
+    assert(said.join() === `Couldn’t send your review of #${number}. You are offline.`, `Nobody may think that it is approved: ${said.join() || 'nothing said'}`);
+  }],
   ['A review’s words stand there once, also where the host makes a comment of them', async () => {
     await open([comment(1, 'jordan', 'Looks good now.')], { reviewed: body => comment(ids++, 'jordan', body) });
     need<HTMLButtonElement>('.submit-review').click(); await settle();
@@ -497,21 +538,9 @@ export const run = () => runScenarios([
     page = createFixtureRoot();
     render([said(1, 'Happens to me too')]); await settle(); await settle();
     github.refuses = null; github.calls = [];
-    textButton('Try again', page.host).click(); await waits(20);
+    press(textButton('Try again', page.host), 'keys'); await waits(20);
     assert(wrote().join() === 'look,issue And again', `Trying again must look first: ${wrote().join()}`);
-  }],
-  ['A review that was not sent says so also when its page was left', async () => {
-    await open();
-    const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
-    window.addEventListener('shifting:said', hear);
-    need<HTMLButtonElement>('.submit-review').click(); await settle();
-    [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')][1].click(); await settle();
-    github.refuses = 'You are offline.';
-    const answer = hold();
-    textButton('Approve', need('.pr-review-sheet')).click(); await settle();
-    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
-    answer.resolve(); await waits(20);
-    window.removeEventListener('shifting:said', hear);
-    assert(said.join() === `Couldn’t send your review of #${number}. You are offline.`, `Nobody may think that it is approved: ${said.join() || 'nothing said'}`);
+    render([said(1, 'Happens to me too'), said(2, 'And again')]); await settle();
+    assert(issueCards().length === 2 && document.activeElement === box(), `And leave the keyboard in the box: ${document.activeElement?.outerHTML.slice(0, 120)}`);
   }],
 ], () => page.dispose());

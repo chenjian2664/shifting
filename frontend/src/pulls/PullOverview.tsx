@@ -1304,7 +1304,7 @@ function rise(box: HTMLElement, by: number): void {
 const behind = (words: string, written: string) => written.trim() === '' ? words : `${words}\n\n${written}`;
 
 /** Puts the keyboard behind the words that came back to a box, once they are drawn. */
-function writeBehind(textarea: RefObject<HTMLTextAreaElement | null>, words: string): void {
+export function writeBehind(textarea: RefObject<HTMLTextAreaElement | null>, words: string): void {
   requestAnimationFrame(() => {
     textarea.current?.focus({ preventScroll: true });
     textarea.current?.setSelectionRange(words.length, words.length);

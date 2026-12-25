@@ -148,6 +148,11 @@ export const run = () => runScenarios([
     await changes.refresh();
     await settle(); await settle();
     assert(row('src/Middle.ts', 40) === reads && Math.abs(topOf(reads) - before) <= 1, `Asked for, new code comes in around the line you read: ${topOf(reads)} against ${before}`);
+    await push([top, middle, last]);
+    element('.pull-changes__newer button', page.host).focus();
+    await show();
+    const line = document.activeElement?.closest<HTMLElement>('[data-diff-row]');
+    assert(line?.dataset.diffRow === 'src/Middle.ts:RIGHT:37', `Shown with a key, the keyboard is at the first line you see: ${document.activeElement?.outerHTML.slice(0, 120)}`);
   }],
   ['A comment on a line that changed keeps its words under the file, at the same height', async () => {
     await opened();
@@ -242,7 +247,7 @@ export const run = () => runScenarios([
     await grow();
     element('.pull-changes__newer button', page.host).focus();
     await show(); await settle();
-    assert(open() === 'src/Middle.ts' && words()?.value === 'Half a thought', `So must the one you wrote in, when you go to the button with the keyboard: ${open()}`);
+    assert(open() === 'src/Middle.ts' && words()?.value === 'Half a thought' && document.activeElement === words(), `So must the one you wrote in, when you go to the button with the keyboard, which is in your words again: ${open()}`);
   }],
   ['A bar that grows a line for the newer files leaves the code where it is', async () => {
     await opened();

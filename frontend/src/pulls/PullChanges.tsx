@@ -58,7 +58,8 @@ import type { LocalReviewThreadDto, LocalReviewThreads } from './local-review/ty
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
 import MarkdownEditor, { CommentHeading, keepWriting } from './MarkdownEditor';
 import { type Activity, send, useOutgoingThreads } from './outgoing';
-import { commentedCodeLines, ReviewThread, threadCommentedLines } from './PullOverview';
+import { commentedCodeLines, ReviewThread, threadCommentedLines, writeBehind } from './PullOverview';
+import { lineButton, useKeptKeyboard } from './useKeptKeyboard';
 import { useNearView } from './useNearView';
 import { useViewer } from './useViewer';
 import type { PullDetailUpdater } from './pullDetail';
@@ -309,6 +310,7 @@ export function DiffViewer({
   const unread = files.length === 0 && (loading || error !== null);
   const ghosts = useGhostFiles(unread || commitRange !== null ? null : files);
   useSwappedInPlace(scrollRef, files, view, newer !== null);
+  useKeptKeyboard(scrollRef);
   const fileTreeId = useId();
   const filePane = useResizablePane(260, 160, 480);
   const treeItems = useMemo(() => buildFileTree(files, file => file.filename), [files]);
@@ -695,7 +697,7 @@ const topOf = (element: HTMLElement) => (element.dataset.commentKey === undefine
  */
 function useSwappedInPlace(scroller: RefObject<HTMLElement | null>, files: DiffFileDto[], view: string | undefined, wait: boolean): void {
   const page = useRef({ files, view, wait });
-  const before = useRef<{ tops: [HTMLElement, number][]; typing: { card: string; field: string | null; from: number; to: number } | null } | null>(null);
+  const before = useRef<{ tops: [HTMLElement, number][]; typing: { card: string; field: string | null; from: number; to: number } | null; asked: boolean } | null>(null);
   if (page.current.files !== files || page.current.wait !== wait) {
     const { files: last, view: of } = page.current;
     page.current = { files, view, wait };
@@ -708,6 +710,7 @@ function useSwappedInPlace(scroller: RefObject<HTMLElement | null>, files: DiffF
       before.current = {
         tops: readerAt(host).map(element => [element, topOf(element)]),
         typing: field === null || holder === null ? null : { card: holder.dataset.commentKey ?? '', field: field.ariaLabel, from: field.selectionStart, to: field.selectionEnd },
+        asked: active?.closest('.pull-changes__newer') != null,
       };
     }
   }
@@ -720,6 +723,8 @@ function useSwappedInPlace(scroller: RefObject<HTMLElement | null>, files: DiffF
       const now = element.isConnected ? element : element.dataset.commentKey === undefined ? null : card(element.dataset.commentKey);
       if (now === null) continue;
       scrollAway(host, () => topOf(now) - top);
+      // The button that a key pressed goes, and the keyboard is where the reader is.
+      if (was.asked) (fieldsOf(now)[0] ?? lineButton(now) ?? now.querySelector('button'))?.focus({ preventScroll: true });
       break;
     }
     // A card drawn in another place is another element, which the keyboard does not follow by itself.
@@ -1085,11 +1090,6 @@ export function ReviewLineComposer({
   onPostNow,
 }: ReviewLineComposerProps) {
   const staging = useAsyncAction();
-  // Moved to other lines, the words are written on from their end. A view that shows again has not taken the keyboard.
-  useLayoutEffect(() => {
-    const field = bodyRef.current;
-    if (field?.value && document.activeElement === field) field.setSelectionRange(field.value.length, field.value.length);
-  }, [bodyRef]);
   const error = parentError ?? staging.error;
   const [pasted, setPasted] = useReviewDraft(`${place}:pasted`, NOTHING_PASTED);
   // Of words that did not come through this box nobody knows what is pasted.
@@ -1501,6 +1501,7 @@ function DiffFileCard({
       const { side, line, startLine, commitId } = to.comment;
       words.restore({ patch: to.patch, headSha: commitId, selection: { side, start: startLine ?? line, end: line }, body, key: to.key });
       setPreview(false);
+      writeBehind(bodyRef, body);
     },
     blocked: reviewBody.trim() === '' ? null : 'Send or cancel the comment you are writing in this file first.',
   };
