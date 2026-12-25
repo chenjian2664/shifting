@@ -76,6 +76,7 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingTarget;
 import io.github.shiftinglabs.shifting.core.hosting.IssueClient;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestContentReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestWriter;
+import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
@@ -684,7 +685,8 @@ class TestTaskPublicationService
         threads();
         TaskLogStore logs = mock(TaskLogStore.class);
         TaskPublicationService currentService = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
-                refresh, new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class)), workItems,
+                refresh, new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
+                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems,
                 samples);
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         List<ThreadAnswer> both = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), true));
@@ -1048,7 +1050,8 @@ class TestTaskPublicationService
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         userSaid(logs, message);
         return new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests, refresh,
-                new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class)), workItems, samples);
+                new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
+                        mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class)), workItems, samples);
     }
 
     private WorkspaceHostingRead issueRoute(HostingProvider provider, String path)

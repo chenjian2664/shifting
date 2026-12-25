@@ -55,6 +55,7 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestContentReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
+import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
@@ -115,7 +116,7 @@ class TestLookUpTools
     private final AssistantRows saved = mock(AssistantRows.class);
     private final HeldSources held = mock(HeldSources.class);
     private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), mock(TaskLogStore.class), mock(IssueDevelopmentStore.class),
-            mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class));
+            mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class));
     private final LookUpTools feature = new LookUpTools(tasks, turns, words, workspaces, integrations, provider(privateItems), provider(items), provider(saved),
             provider(held), mapper, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     private final WorkspaceHostingRead route = HostingTestFixture.route("owner/repo", "secret-credential");

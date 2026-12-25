@@ -57,6 +57,7 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -147,7 +148,7 @@ class StepWorld
         runner = new StepRunner(store, steps, tasks, provider(mock(PullRequestRefreshService.class)), clock,
                 new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(StepWorld.class)));
         TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class),
-                mock(PullRequestTaskStore.class));
+                mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class));
         JiraTools tickets = new JiraTools(provider(publications), turns, mock(JiraIssueTaskStore.class), jira, connections, mock(SourceAccess.class), words,
                 provider(privateItems), provider(mock(HeldSources.class)), provider(steps), mapper);
         tool = new StepTools(provider(publications), turns, words, tickets, connections, google, provider(steps), provider(mock(TicketSteps.class)),

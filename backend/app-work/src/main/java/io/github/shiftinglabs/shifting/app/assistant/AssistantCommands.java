@@ -66,6 +66,7 @@ import java.util.regex.Pattern;
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.QUESTION_TOOL;
+import static io.github.shiftinglabs.shifting.app.agent.TaskTurnWords.DRAFT_PREFIX;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
@@ -288,7 +289,7 @@ class AssistantCommands
     AssistantItem startDraft(AssistantItem draft, String words, String notes)
     {
         AssistantTaskDraft value = draft.taskDraft().orElseThrow();
-        String key = "assistant-draft:" + draft.id();
+        String key = DRAFT_PREFIX + draft.id();
         ItemTaskStarter.Start start = starts.freeText(value.workspaceId(), notes.isBlank() ? typed(words) : typed(words).briefed(draft.conversationId(), notes));
         ItemTaskStarter.Started started = starts.start(files.with(start, draft.conversationId(), draft.files()), Optional.empty(),
                 new TaskId(UUID.fromString(value.taskId())), key).orElseThrow(() -> new AgentConflictException("The agent for " + value.repository() + " isn't ready"));

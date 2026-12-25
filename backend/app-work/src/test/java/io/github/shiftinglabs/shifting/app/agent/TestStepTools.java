@@ -66,6 +66,7 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
@@ -148,7 +149,8 @@ class TestStepTools
     private final InMemoryPullRequestStepStore store = new InMemoryPullRequestStepStore();
     private final PullRequestSteps steps = new PullRequestSteps(store, ownership, pullRequests,
             ImmutableList.of(new Work(TicketComment.class), new Work(NewTicket.class), new Work(Email.class), new Work(NextTask.class)), _ -> {}, clock);
-    private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
+    private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), sources,
+            mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class));
     private final ObjectMapper mapper = new ObjectMapper();
     private final JiraTools tickets = new JiraTools(provider(publications), turns, sources, jira, connections, access, words, provider(privateItems),
             provider(mock(HeldSources.class)), provider(steps), mapper);

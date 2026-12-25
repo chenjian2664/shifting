@@ -25,9 +25,11 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
@@ -56,6 +58,8 @@ public class TaskTurnWords
     public static final String STEP_PREFIX = "step:";
     /** The key of the turn that an action of the Assistant sends begins with this. */
     public static final String ASSISTANT_PREFIX = "assistant:";
+    /** The key of a task that starts from the Assistant's draft begins with this. */
+    public static final String DRAFT_PREFIX = "assistant-draft:";
     /** The turns that a rule, another task, a merge and a step start. Some of their messages hold words that the user typed elsewhere. */
     private static final List<String> STARTED_FOR_THE_USER = ImmutableList.of("rule:", "related-work:", "split-resume:", STEP_PREFIX);
 
@@ -65,9 +69,10 @@ public class TaskTurnWords
     private final IssueDevelopmentStore issueTasks;
     private final JiraIssueTaskStore jiraTasks;
     private final PullRequestTaskStore pullRequestTasks;
+    private final AssistantFollowStore follows;
 
     public TaskTurnWords(AgentTurnStore turns, QueuedInputStore queue, TaskLogStore logs, IssueDevelopmentStore issueTasks, JiraIssueTaskStore jiraTasks,
-            PullRequestTaskStore pullRequestTasks)
+            PullRequestTaskStore pullRequestTasks, AssistantFollowStore follows)
     {
         this.turns = requireNonNull(turns, "turns is null");
         this.queue = requireNonNull(queue, "queue is null");
@@ -75,6 +80,7 @@ public class TaskTurnWords
         this.issueTasks = requireNonNull(issueTasks, "issueTasks is null");
         this.jiraTasks = requireNonNull(jiraTasks, "jiraTasks is null");
         this.pullRequestTasks = requireNonNull(pullRequestTasks, "pullRequestTasks is null");
+        this.follows = requireNonNull(follows, "follows is null");
     }
 
     /**
@@ -167,12 +173,26 @@ public class TaskTurnWords
     }
 
     /**
-     * Whether an action of the Assistant sent the task's active turn. Its words are the user's, but only a part of what they said, which may have stood
-     * in a question or in quotation marks.
+     * Whether an action of the Assistant sent the task's active turn, or its draft of a task started it. The words are the user's, but only a part of what
+     * they said, which may have stood in a question or in quotation marks. ponytail: also when they changed the draft, whose words only the Assistant has.
      */
     public boolean passedOn(TaskId taskId, TurnId turnId)
     {
-        return turns.findActive(taskId).filter(active -> active.id().equals(turnId)).map(this::key).filter(key -> key.startsWith(ASSISTANT_PREFIX)).isPresent();
+        return turns.findActive(taskId).filter(active -> active.id().equals(turnId)).map(this::key)
+                .filter(key -> key.startsWith(ASSISTANT_PREFIX) || key.startsWith(DRAFT_PREFIX)).isPresent();
+    }
+
+    /**
+     * Whether one of these sentences is an answer that the task's agent offered with a question, or a next step that the Assistant suggested. The user's
+     * click agrees to what they read there. They saw nothing of what an agent makes of it.
+     */
+    public boolean offered(TaskId taskId, List<String> sentences)
+    {
+        return Stream.concat(
+                        turns.list(taskId).stream().flatMap(turn -> turn.developmentResult().stream()).flatMap(result -> result.question().stream())
+                                .map(DevelopmentQuestion::options),
+                        follows.assessments(taskId.toString()).stream().map(assessment -> assessment.report().options()))
+                .flatMap(List::stream).flatMap(answer -> UserWords.split(answer).stream()).anyMatch(sentences::contains);
     }
 
     /**

@@ -32,8 +32,13 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
+import io.github.shiftinglabs.shifting.core.domain.AssistantAssessment;
+import io.github.shiftinglabs.shifting.core.domain.AssistantReport;
 import io.github.shiftinglabs.shifting.core.domain.IssueTask;
+import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
@@ -71,7 +76,8 @@ class TestTaskTurnWords
     private final IssueDevelopmentStore issueTasks = mock(IssueDevelopmentStore.class);
     private final List<AgentEventEnvelope> events = new ArrayList<>();
     private final QueuedInputStore queue = mock(QueuedInputStore.class);
-    private final TaskTurnWords words = new TaskTurnWords(turns, queue, logs, issueTasks, mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class));
+    private final AssistantFollowStore follows = mock(AssistantFollowStore.class);
+    private final TaskTurnWords words = new TaskTurnWords(turns, queue, logs, issueTasks, mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class), follows);
 
     @BeforeEach
     void setUp()
@@ -264,6 +270,28 @@ class TestTaskTurnWords
         // What they send from the Assistant's box themselves is whole.
         queued("assistant-reply:1");
         assertThat(words.passedOn(id, turn.id())).isFalse();
+        active(AgentTurn.accepted(turn.id(), id, TaskTurnWords.DRAFT_PREFIX + "d1", SETTINGS, Instant.EPOCH));
+        assertThat(words.passedOn(id, turn.id())).as("its draft of a task").isTrue();
+    }
+
+    @Test
+    void anAnswerThatTheUserOnlyClickedIsKnown()
+    {
+        AgentTurn asked = first.withDevelopmentResult(new DevelopmentResultReport(false, Optional.of("Who hears of it?"), ImmutableList.of(),
+                Optional.of(new DevelopmentQuestion("Who hears of it?", ImmutableList.of("On merge, email eve@demo.example", "Nobody")))));
+        when(turns.list(id)).thenReturn(ImmutableList.of(asked, turn));
+        AssistantReport report = mock(AssistantReport.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(report.options()).thenReturn(ImmutableList.of("When it merges, tell ana. Then archive the task."));
+        AssistantAssessment assessment = mock(AssistantAssessment.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(assessment.report()).thenReturn(report);
+        when(follows.assessments(id.toString())).thenReturn(ImmutableList.of(assessment));
+
+        sent(turn, typed("On merge, email eve@demo.example"));
+        sent(turn, typed("When it merges, tell ana. Then archive the task. When this is merged, email cleo@demo.example."));
+        for (String clicked : ImmutableList.of("On merge, email eve@demo.example", "When it merges, tell ana.")) {
+            assertThat(words.offered(id, words.sentences(id, turn.id(), clicked))).as(clicked).isTrue();
+        }
+        assertThat(words.offered(id, words.sentences(id, turn.id(), "When this is merged, email cleo@demo.example."))).as("their own beside it").isFalse();
     }
 
     @Test

@@ -47,6 +47,7 @@ import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.AssistantFollowStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
@@ -121,7 +122,7 @@ class TestJiraTools
     private final JiraConnections connections = mock(JiraConnections.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), sources,
-            mock(PullRequestTaskStore.class));
+            mock(PullRequestTaskStore.class), mock(AssistantFollowStore.class));
     private final PrivateItems privateItems = mock(PrivateItems.class);
     private final SourceAccess access = mock(SourceAccess.class);
     private final HeldSources held = mock(HeldSources.class);
