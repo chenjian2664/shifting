@@ -69,7 +69,7 @@ public class PullRequestSteps
     private static final Logger log = LoggerFactory.getLogger(PullRequestSteps.class);
     private static final int MOST = 30;
     private static final int IDEAS = 5;
-    /** So long the user has at least to look at what an agent planned for the opening. */
+    /** So long the user has at least to look at what an agent planned. */
     private static final Duration LOOK = Duration.ofMinutes(5);
     private static final Set<State> NOT_GONE = ImmutableSet.of(State.IDEA, State.PLANNED, State.ASKS);
     static final Set<State> OPEN = ImmutableSet.of(State.IDEA, State.PLANNED, State.ASKS, State.FAILED, State.UNSURE);
@@ -207,10 +207,14 @@ public class PullRequestSteps
                         .or(() -> Optional.of("Goes in a few minutes, so that you can look at it first").filter(_ -> isToBeLookedAt(step)));
     }
 
-    /** Whether an agent planned it for the opening just now. Shifting may open the pull request right after its answer, and the user should see the words first. */
+    /**
+     * Whether it has words of an agent's since just now. The pull request may open right after the answer, or somebody merges it then, and the user should
+     * see them first, unless they said yes to these very words.
+     */
     boolean isToBeLookedAt(PullRequestStep step)
     {
-        return step.moment() == Moment.OPENED && step.author() == Author.AGENT && step.released().isEmpty() && step.createdAt().isAfter(clock.instant().minus(LOOK));
+        return step.moment() != Moment.NOW && step.author() == Author.AGENT && !step.isClicked() && step.released().isEmpty()
+                && step.createdAt().isAfter(clock.instant().minus(LOOK));
     }
 
     /** The steps of a task's pull request, or those planned in the task while it has none. */

@@ -381,6 +381,38 @@ class TestPullRequestSteps
     }
 
     @Test
+    void anAgentsWordsStayAWhileToBeLookedAtHoweverSoonSomebodyMerges()
+    {
+        AgentTask task = task(Optional.of(pull));
+        String said = "When this is merged, tell ana and comment on DEMO-7";
+        add(task, TurnId.random(), Moment.MERGED, TELL_ANA, Optional.of(said), true);
+        PullRequestStep comment = add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.of(said), true);
+        clock.now = NOW.plusSeconds(60);
+        merge(clock.now);
+        runner.check();
+        assertThat(slack.ran).isEmpty();
+        assertThat(ticket.ran).isEmpty();
+        assertThat(reader.read("workspace", 40).steps()).allSatisfy(planned -> assertThat(planned.waitsFor()).contains("Goes in a few minutes, so that you can look at it first"));
+
+        steps.send(comment.id(), comment.revision());
+        runner.check();
+        assertThat(ticket.ran).as("the user sent it").hasSize(1);
+        assertThat(slack.ran).isEmpty();
+        look();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
+    void wordsThatTheUserSaidYesToNeedNoSecondLook()
+    {
+        PullRequestStep idea = add(task(Optional.of(pull)), TurnId.random(), Moment.MERGED, TELL_ANA, Optional.of("When this is merged, tell ana, but show me first"), false);
+        steps.send(idea.id(), idea.revision());
+        merge(NOW);
+        runner.check();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
     void aDraftThatIsClosedWasNeverOpened()
     {
         when(pull.draft()).thenReturn(true);

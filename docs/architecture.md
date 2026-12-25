@@ -1311,8 +1311,9 @@ the task they were planned in, and go when their repository does.
 A Slack message goes out through the window, in a Slack page that is signed in to the
 workspace. While there is none, nothing is begun: the step stays planned and says what
 it waits for. A draft is not open yet, and one that is closed as a draft never was.
-What an agent planned for the opening stays five minutes before it goes, since the
-same turn may open the pull request, and nobody could look at the words. What was sent
+What an agent planned stays at least five minutes before it goes, since the same turn
+may open the pull request and somebody may merge it right then, and nobody could look
+at the words. Those that the user said yes to by a click go at once. What was sent
 keeps its address, which opens it.
 
 A planned step of a pull request (`PullRequestStep`) that did not go by itself waits
@@ -1778,12 +1779,11 @@ words in it, without quoting them or saying not to do it; the words say in Engli
 when, what and where; and each ticket, project, address, channel and thread is one
 that they typed in the task, or the ticket or thread the work came from. What the
 Assistant passed on is not enough, since it may be cut out of a question. What stands
-in quotation marks or in code is nobody's words, and names nobody, and so is what looks
-pasted: a line of a chat behind its writer or time, all behind the head of an email or
-of a comment on a page, all above a signature, and the acceptance criteria of a ticket.
-Whatever fails a check asks first.
-So does a plan whose moment has passed, because nobody could look at it before it goes
-out.
+in quotation marks or in code is nobody's words, and names nobody, and so is what
+looks pasted: a line of a chat behind its writer or time, all behind the head of an
+email or of a comment on a page, all above a signature, and the acceptance criteria of
+a ticket. Whatever fails a check asks first. So does a plan whose moment has passed,
+because nobody could look at it before it goes out.
 
 A step that asks first waits for the user's click, which they can give at once. When
 the user wants it, as they do when they typed the words behind it in that turn, pasted

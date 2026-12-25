@@ -22,6 +22,8 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -42,6 +44,9 @@ class TestStepToolsHttpApi
 
     @Autowired
     private AgentTaskStore taskRows;
+
+    @Autowired
+    private PullRequestStepStore stepRows;
 
     @Autowired
     private ApplicationEventPublisher events;
@@ -65,6 +70,9 @@ class TestStepToolsHttpApi
         assertThat(saved.required("author").asText()).isEqualTo("AGENT");
 
         String branch = taskRows.find(TaskId.valueOf(first)).flatMap(task -> task.taskWorktree().map(TaskWorktree::generatedBranch)).orElseThrow();
+        // The minutes that the user has to look at the words are over by the merge.
+        PullRequestStep step = stepRows.listByTask(first).getFirst();
+        assertThat(stepRows.update(step, step.toBuilder().createdAt(step.createdAt().minus(Duration.ofMinutes(10))).build())).isTrue();
         saveListed(REPOSITORY, ImmutableList.of(merged(branch)));
         driver.holdNextTurn();
         events.publishEvent(new PullRequestDetailRefreshed(1L, REPOSITORY, 40, Optional.empty()));
@@ -73,7 +81,7 @@ class TestStepToolsHttpApi
         // The next task's message tells the sentence, and still nobody has asked that task for anything.
         JsonNode chained = plan("The same for avatars");
         assertThat(chained.required("note").asText()).startsWith("Saved, but not to go by itself, because the user did not start this turn");
-        assertThat(chained.required("steps")).singleElement().satisfies(step -> assertThat(step.required("state").asText()).isEqualTo("idea"));
+        assertThat(chained.required("steps")).singleElement().satisfies(idea -> assertThat(idea.required("state").asText()).isEqualTo("idea"));
         driver.completeHeldTurn();
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(steps(first).get(0).at("/step/state").asText()).isEqualTo("DONE"));
         String next = steps(first).get(0).required("step").required("result").asText().substring("task:".length());
