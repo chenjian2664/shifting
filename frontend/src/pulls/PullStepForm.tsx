@@ -16,6 +16,7 @@ import { pressedAway, spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import ComposerModelControls from '../agents/ComposerModelControls';
 import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
+import { sameJson } from '../dataCache';
 import { errorMessage } from '../errorMessage';
 import type { JiraConnection } from '../jira/contracts';
 import { laneModels } from '../settings/model';
@@ -24,6 +25,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
 import type { PullMessage, SlackPlace } from './messages';
 import { displayState } from './PullRequestHeader';
+import { unsentWords } from './ReviewDrafts';
 import { stepText, withAddress, type PullStep, type StepAction, type StepMoment, type StepPull, type StepTicket } from './steps';
 
 export type StepKind = StepAction['kind'];
@@ -164,7 +166,12 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
     if (busy || !ready(action)) return;
     // What stands here next hears neither the rest of a double click nor the key that is held on.
     pressedAway();
-    void run(async () => { await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision); typed.delete(key); onClose(); });
+    void run(async () => {
+      await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision);
+      // Something else may have been written since, in a form that was opened again meanwhile. That stays.
+      if (said(typed.get(key)?.action ?? action) === said(action)) typed.delete(key);
+      onClose();
+    });
   };
   return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => {
     onEscape(event, busy, onClose);
@@ -386,27 +393,39 @@ function TaskFields({ action, busy, workspaceId, onChange }: FieldsProps<'TASK'>
   </>;
 }
 
+/** What a ticket's form holds, for the ticket as `revision` showed it. */
+type RuleFields = { status: string; comment: boolean; mode: CloseRule['mode']; revision: number };
+const sameRule = (one: RuleFields | undefined, other: RuleFields): boolean => sameJson({ ...one, revision: 0 }, { ...other, revision: 0 });
+
 /** What happens to a ticket or an issue once the pull request delivers it. */
 export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket; /** Saves it as `revision` showed the ticket. */ onSave: (rule: CloseRule, revision: number) => Promise<void>; onClose: () => void }) {
   const rule = ticket.closing?.rule;
-  const [status, setStatus] = useState(rule?.status ?? '');
-  const [comment, setComment] = useState(rule === undefined ? true : rule.comment || ticket.comment !== null);
-  const [mode, setMode] = useState<CloseRule['mode']>(rule?.mode ?? 'AUTO');
-  const [revision, setRevision] = useState(ticket.revision);
+  const [start] = useState<RuleFields>(() => ({ status: rule?.status ?? '', comment: rule === undefined ? true : rule.comment || ticket.comment !== null, mode: rule?.mode ?? 'AUTO', revision: ticket.revision }));
+  // As in a step's form, a page that closes loses none of it.
+  const words = unsentWords('ticket', ticket.key);
+  const [fields, setFields] = useState(() => words.read('rule') as RuleFields | undefined ?? start);
+  const { status, comment, mode, revision } = fields;
+  const change = (next: Partial<RuleFields>) => setFields(now => ({ ...now, ...next }));
+  useEffect(() => { words.write('rule', sameRule(fields, start) ? undefined : fields); }, [words, fields, start]);
   const { busy, error, run } = useAsyncAction();
   const form = useFormFocus();
-  useEffect(() => { if (error !== null) setRevision(ticket.revision); }, [error, ticket.revision]);
+  useEffect(() => { if (error !== null) setFields(now => ({ ...now, revision: ticket.revision })); }, [error, ticket.revision]);
+  const leave = () => { pressedAway(); words.write('rule', undefined); onClose(); };
   const save = () => {
     if (busy) return;
     pressedAway();
-    void run(async () => { await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision); onClose(); });
+    void run(async () => {
+      await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision);
+      if (sameRule(words.read('rule') as RuleFields | undefined, fields)) words.write('rule', undefined);
+      onClose();
+    });
   };
   return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onEscape(event, busy, onClose)}>
-    {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" readOnly={busy} onChange={event => setStatus(event.target.value)} /></Field>}
-    <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment</label>
+    {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" readOnly={busy} onChange={event => change({ status: event.target.value })} /></Field>}
+    <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => change({ comment: event.target.checked })} />With a comment</label>
     {comment && <p className="pull-step__says">“{ticket.ruleSays}”</p>}
-    <SegmentedControl aria-label="How" className="pull-step__when" options={[{ value: 'AUTO', label: 'By itself', disabled: busy }, { value: 'ASK', label: 'Ask me first', disabled: busy }]} value={mode} onValueChange={setMode} />
+    <SegmentedControl aria-label="How" className="pull-step__when" options={[{ value: 'AUTO', label: 'By itself', disabled: busy }, { value: 'ASK', label: 'Ask me first', disabled: busy }]} value={mode} onValueChange={next => change({ mode: next })} />
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
-    <footer><Button size="sm" type="submit" pending={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { pressedAway(); onClose(); }}>Cancel</Button></footer>
+    <footer><Button size="sm" type="submit" pending={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={leave}>Cancel</Button></footer>
   </form>;
 }

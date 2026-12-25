@@ -818,6 +818,67 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { shown.dispose(); }
     }],
+    ['a press beside a panel over a narrow page loses no words of a form, and only Cancel drops them', async () => {
+      const shown = showSteps({ ...none, tickets: [ticket({ closing: null })] }, {}, {}, true);
+      const { host } = shown;
+      try {
+        for (const [name, field, words] of [['Set DEMO-7 to Done', 'input:not([type="checkbox"])', 'Released'], ['Tell someone in Slack', 'textarea', 'The limit is read from the settings.']]) {
+          const box = () => element<HTMLInputElement>(`.pull-step__form ${field}`, host);
+          await until(shown.isRead, 'The part shows');
+          await choose(shown, name);
+          changeInput(box(), words);
+          await settle();
+          const beside = element('.beside', host);
+          for (const type of ['pointerdown', 'pointerup']) beside.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+          await until(() => host.querySelector('.pull-details') === null, 'The panel is put away');
+          shown.draw();
+          await until(shown.isRead, 'Its button brings it back');
+          await choose(shown, name);
+          assert(box().value === words, `${name} still has its words: ${box().value}`);
+          button('Cancel', element('.pull-step__form', host)).click();
+          await until(() => host.querySelector('.pull-step__form') === null, 'The form closes');
+          await choose(shown, name);
+          assert(box().value !== words, 'They are gone');
+          button('Cancel', element('.pull-step__form', host)).click();
+          await until(() => host.querySelector('.pull-step__form') === null, 'It closes again');
+        }
+      }
+      finally { shown.dispose(); }
+    }],
+    ['what is written in a form while older words of it are being saved is kept', async () => {
+      let end = () => {};
+      const slow = () => new Promise<never>(resolve => { end = () => resolve(undefined as never); });
+      const shown = showSteps({ ...none, tickets: [ticket({ closing: null })] }, {}, { setPullTicketRule: slow, addPullStep: slow }, true);
+      const { host } = shown;
+      try {
+        for (const [name, field, sent, next] of [['Set DEMO-7 to Done', 'input:not([type="checkbox"])', 'Released', 'Waits for the docs'], ['Start a task', 'textarea', 'Read the limit from the plan.', 'Do the same in the phone app.']]) {
+          const box = () => element<HTMLInputElement>(`.pull-step__form ${field}`, host);
+          const back = async () => {
+            for (const type of ['pointerdown', 'pointerup']) element('.beside', host).dispatchEvent(new PointerEvent(type, { bubbles: true }));
+            await until(() => host.querySelector('.pull-details') === null, 'The panel is put away');
+            shown.draw();
+            await until(shown.isRead, 'Its button brings it back');
+            await choose(shown, name);
+          };
+          await until(shown.isRead, 'The part shows');
+          await choose(shown, name);
+          changeInput(box(), sent);
+          await settle();
+          button('Add', element('.pull-step__form', host)).click();
+          await settle();
+          await back();
+          changeInput(box(), next);
+          await settle();
+          end();
+          await settle();
+          await back();
+          assert(box().value === next, `${name} has the words that were not saved: ${box().value}`);
+          button('Cancel', element('.pull-step__form', host)).click();
+          await until(() => host.querySelector('.pull-step__form') === null, 'The form closes');
+        }
+      }
+      finally { shown.dispose(); }
+    }],
     ['what could not be read says why, and is read again when asked', async () => {
       let failing = true;
       const read = async <T,>(value: T): Promise<T> => { if (failing) throw new Error('The backend is starting'); return value; };
