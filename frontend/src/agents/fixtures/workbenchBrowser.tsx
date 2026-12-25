@@ -689,9 +689,14 @@ export async function taskHeaderLayout(): Promise<string> {
     }
     host.style.width = '480px';
     (await headerChoice('Rename', host)).click(); await settle();
-    const input = element<HTMLInputElement>('input[aria-label="Task name"]', host);
+    let input = element<HTMLInputElement>('input[aria-label="Task name"]', host);
     assert(document.activeElement === input && input.getBoundingClientRect().right <= element<HTMLElement>('.work-head__tools', host).getBoundingClientRect().left,
       'Renaming in a narrow window must keep focus and leave the controls in the header');
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    input.dispatchEvent(escape); await settle();
+    assert(host.querySelector('input[aria-label="Task name"]') === null && escape.defaultPrevented, 'Escape leaves the name as it was and closes nothing around it');
+    (await headerChoice('Rename', host)).click(); await settle();
+    input = element<HTMLInputElement>('input[aria-label="Task name"]', host);
     flushSync(() => changeInput(input, 'Tighten the header'));
     flushSync(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
     await settle();

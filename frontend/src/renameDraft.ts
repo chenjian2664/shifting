@@ -45,7 +45,8 @@ export function useRenameDraft(current: string, onRename?: (title: string) => vo
       onBlur: commit,
       onKeyDown: (event: React.KeyboardEvent<HTMLInputElement>) => {
         if (event.key === 'Enter') commit();
-        if (event.key === 'Escape') { committed.current = true; setDraft(null); }
+        // Handled, so whatever the name stands in stays open.
+        if (event.key === 'Escape') { event.preventDefault(); committed.current = true; setDraft(null); }
       },
     },
   } as const;
