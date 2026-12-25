@@ -53,13 +53,13 @@ export function codexLane(laneId: string): boolean {
 }
 
 /** What a Codex workspace's row says: Shifting signs in to nothing, so reading who the user is says whether Codex reaches Slack. */
-export function codexAccountRow(workspace: SlackWorkspaceDto, reading: boolean, failure: string | undefined): SlackAccountRow {
+export function codexAccountRow(workspace: SlackWorkspaceDto, failure: string | undefined): SlackAccountRow {
   const row = (title: string, sub: string, tile: SlackAccountRow['tile'], actions: SlackAction[], signedIn = false) => ({ title, sub, tile, actions, signedIn });
   const { agent, profile } = workspace;
   if (profile !== null) {
     return row(`Signed in as ${profile.name}`, [profile.workspace, `with ${agent.label} · Slack app in Codex`].filter(part => part !== '').join(' · '), 'slack', ['Remove'], true);
   }
-  if (reading || failure === undefined) return row('Connecting', `Reading Slack with ${agent.label}`, 'busy', []);
+  if (failure === undefined) return row('Connecting', `Reading Slack with ${agent.label}`, 'busy', []);
   return row('Slack is not connected in Codex', `Connect Slack in the Codex app's Apps, then try again. ${failure}`, 'warn', ['Try again', 'Remove']);
 }
 
@@ -101,7 +101,6 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
   const reading = useRef(new Set<string>());
   // A Codex workspace's last failed read, by workspace: it shows on the row rather than over the page.
   const [codexFailures, setCodexFailures] = useState<Record<string, string>>({});
-  const [codexReading, setCodexReading] = useState<string[]>([]);
 
   const read = useCallback(() => window.bridge.getSlack().then(next => { setError(null); publishSlackView(next); }, failure => setError(errorMessage(failure))), []);
   useEffect(() => {
@@ -130,25 +129,21 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
   useEffect(() => {
     unread.split(' ').filter(id => id !== '' && !reading.current.has(id)).forEach(serverId => {
       reading.current.add(serverId);
-      readProfile(serverId);
+      void readProfile(serverId);
     });
     // readProfile only reads the bridge and sets state, so the ids that need it are the effect's whole input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unread]);
 
-  function readProfile(serverId: string) {
+  function readProfile(serverId: string): Promise<void> {
     const codex = codexIds.includes(serverId);
-    if (codex) setCodexReading(ids => [...ids, serverId]);
-    window.bridge.readSlackProfile(serverId).then(next => {
+    return window.bridge.readSlackProfile(serverId).then(next => {
       publishSlackView(next);
       if (codex) setCodexFailures(({ [serverId]: _, ...rest }) => rest);
     }, failure => {
       if (codex) setCodexFailures(failures => ({ ...failures, [serverId]: errorMessage(failure) }));
       else setError(errorMessage(failure));
-    }).finally(() => {
-      reading.current.delete(serverId);
-      if (codex) setCodexReading(ids => ids.filter(id => id !== serverId));
-    });
+    }).finally(() => { reading.current.delete(serverId); });
   }
 
   if (view === null) return error === null ? <Loading>Loading Slack…</Loading> : <Failure title="Couldn’t load Slack" why={error} onRetry={read} />;
@@ -172,13 +167,14 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
     if (action === 'Remove') publishSlackView(await window.bridge.removeSlackWorkspace(serverId));
     else if (workspace.codex) {
       reading.current.add(serverId);
-      readProfile(serverId);
+      await readProfile(serverId);
     }
     else if (action === 'Sign out') {
       publishSlackView(await window.bridge.signOutSlack(serverId));
       await recheck([serverId], agent.laneId);
     }
-    else if (action === 'Try again') await recheck([serverId], agent.laneId);
+    // The account is asked anew, and its row keeps what it says until then.
+    else if (action === 'Try again') await act(serverId, agent.laneId, 'Reconnect');
     else await act(serverId, agent.laneId, action === 'Cancel' ? 'Cancel' : 'Sign in');
   });
 
@@ -246,7 +242,7 @@ export function SlackConnections({ onOpenModels }: { onOpenModels: () => void })
 
       {view.workspaces.map((workspace, index) => {
         const row = workspace.codex
-          ? codexAccountRow(workspace, codexReading.includes(workspace.serverId), codexFailures[workspace.serverId])
+          ? codexAccountRow(workspace, codexFailures[workspace.serverId])
           : slackAccountRow(workspace, laneOf(workspace), isChecking(workspace.serverId, workspace.agent.laneId));
         // Each Slack workspace goes by its own name once there are two.
         const name = view.workspaces.length < 2 ? 'Account' : workspace.profile?.workspace || 'New Slack workspace';

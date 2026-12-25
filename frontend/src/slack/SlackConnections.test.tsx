@@ -27,14 +27,14 @@ describe('codexAccountRow', () => {
   const codex: SlackWorkspaceDto = { ...WORKSPACE, serverId: 'codex-slack-1', codex: true, agent: { ...AGENT, laneId: 'codex', label: 'Codex', claude: false } };
 
   it('connects, then names who is signed in and offers only Remove', () => {
-    expect(codexAccountRow(codex, true, undefined)).toMatchObject({ title: 'Connecting', tile: 'busy', actions: [] });
-    expect(codexAccountRow({ ...codex, profile: PROFILE }, false, undefined)).toEqual({
+    expect(codexAccountRow(codex, undefined)).toMatchObject({ title: 'Connecting', tile: 'busy', actions: [] });
+    expect(codexAccountRow({ ...codex, profile: PROFILE }, undefined)).toEqual({
       title: 'Signed in as Sam Rivera', sub: 'Platform Co · with Codex · Slack app in Codex', tile: 'slack', actions: ['Remove'], signedIn: true,
     });
   });
 
   it('says to connect Slack in the Codex app when the read failed', () => {
-    expect(codexAccountRow(codex, false, 'Slack returned nothing'))
+    expect(codexAccountRow(codex, 'Slack returned nothing'))
       .toMatchObject({ title: 'Slack is not connected in Codex', tile: 'warn', actions: ['Try again', 'Remove'] });
   });
 });

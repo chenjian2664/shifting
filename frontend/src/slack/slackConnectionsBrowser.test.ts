@@ -20,5 +20,5 @@ it('adds Slack with Claude or Codex, picks each workspace agent and removes Slac
     styles: true, charset: true, width: 900, height: 900,
   });
   expect(result.filter(value => value.error)).toEqual([]);
-  expect(result).toHaveLength(5);
+  expect(result).toHaveLength(7);
 }, deadline(30_000));

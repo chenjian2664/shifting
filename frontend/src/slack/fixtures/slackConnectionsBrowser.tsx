@@ -93,6 +93,34 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       button('Try again', host).click();
       await until(() => host.textContent?.includes('Slack is not added') === true, 'Try again reads it');
     }],
+    ['Try again waits in its place while Slack is asked once more', async () => {
+      let answer: Promise<void> = Promise.resolve();
+      const { host } = current = mount({ ...VIEW, workspaces: [PLATFORM] }, { getMcpLanes: async () => {
+        await answer;
+        return [{ laneId: 'claude', label: 'Claude', agent: 'CLAUDE', unavailable: null, servers: [{ serverId: 'slack-1', state: 'FAILED', detail: 'Connection refused', tools: [] }] }];
+      } });
+      const says = () => host.textContent?.includes('Connection refused') === true;
+      await until(says, 'The row says why Slack could not be reached');
+      const asked = Promise.withResolvers<void>(), again = button('Try again', host);
+      answer = asked.promise;
+      again.click(); await settle();
+      assert(again.isConnected && again.ariaBusy === 'true' && says(), 'The button waits where it is, beside what the row says');
+      asked.resolve();
+      await until(() => again.ariaBusy !== 'true' && says(), 'and takes another press then');
+    }],
+    ['Try again of a Codex workspace waits in its place too', async () => {
+      let answer: Promise<void> = Promise.resolve();
+      const { host } = current = mount({ ...VIEW, workspaces: [{ serverId: 'codex-slack-1', profile: null, agent: CODEX, codex: true }] },
+        { readSlackProfile: async () => { await answer; throw new Error('Slack returned nothing'); } });
+      const says = () => host.textContent?.includes('Slack returned nothing') === true;
+      await until(says, 'The row says why Codex does not reach Slack');
+      const asked = Promise.withResolvers<void>(), again = button('Try again', host);
+      answer = asked.promise;
+      again.click(); await settle();
+      assert(again.isConnected && again.ariaBusy === 'true' && says(), 'The button waits where it is, beside what the row says');
+      asked.resolve();
+      await until(() => again.ariaBusy !== 'true' && says(), 'and takes another press then');
+    }],
     ['Add Slack makes the first workspace and starts its sign-in', async () => {
       const { host, calls } = current = mount(VIEW);
       await until(() => host.textContent?.includes('Slack is not added') === true, 'Slack starts out not added');
