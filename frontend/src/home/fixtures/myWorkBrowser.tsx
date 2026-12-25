@@ -643,6 +643,25 @@ async function repliesWhereItWasAsked(): Promise<void> {
   const sent = () => calls.filter(call => call.operation === 'reply').map(call => call.args);
   const send = () => { [...host.querySelectorAll<HTMLButtonElement>('.mw-panel .comment-box__actions > button')].find(each => each.textContent === 'Reply')?.click(); };
   try {
+    // Details that take their time leave the keyboard where the user went meanwhile.
+    const { fetchPullRequestDetailByRef } = window.bridge;
+    let arrive = () => {};
+    window.bridge.fetchPullRequestDetailByRef = async (...args) => { await new Promise<void>(done => { arrive = done; }); return fetchPullRequestDetailByRef(...args); };
+    act(view.row(46)).focus();
+    act(view.row(46)).click();
+    await settle();
+    button('Find in my work', host).click();
+    await settle();
+    arrive();
+    await until(() => host.querySelector('.mw-panel textarea') !== null, 'The details come');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert(document.activeElement === host.querySelector('.mw-find input'), `The caret stays in Find: ${document.activeElement?.tagName} ${document.activeElement?.getAttribute('aria-label')}`);
+    key('Escape');
+    element<HTMLButtonElement>('[aria-label="Close the details"]', host).click();
+    await settle();
+    window.bridge.fetchPullRequestDetailByRef = fetchPullRequestDetailByRef;
+    forgetShown();
+
     act(view.row(46)).click();
     await until(() => host.querySelector('.mw-panel textarea') !== null, 'Reply opens the details with the question');
     await settle();
@@ -1821,8 +1840,8 @@ const said47 = (card: ParentNode) => [...card.querySelectorAll('.small-card__wor
 
 async function answersAnAgentInTheDetails(): Promise<void> {
   const show = showPage();
-  let moved = true;
-  const calls = installAsk(ASKED, ['Ask riley to review #47 again.'], { sendWordsToTask: async (...args: unknown[]) => {
+  let moved = true, hear: Parameters<Bridge['onAppNotices']>[0] = () => {};
+  const calls = installAsk(ASKED, ['Ask riley to review #47 again.'], { onAppNotices: hears => { hear = hears; return () => {}; }, sendWordsToTask: async (...args: unknown[]) => {
     calls.push({ operation: 'send', args });
     return { queued: false, moved: moved ? 'sam pushed a commit after this was asked' : null };
   } } as Partial<Bridge>);
@@ -1835,6 +1854,16 @@ async function answersAnAgentInTheDetails(): Promise<void> {
     act(view.row(47)).click();
     await until(() => host.querySelectorAll('.mw-panel .assistant-drawer').length === 2, 'What was asked and answered is behind it');
     assert(document.activeElement === card().querySelector('textarea'), 'Answer puts the caret in its field');
+    // A notice that comes later, of whatever task, brings every one of them anew.
+    button('Find in my work', host).click();
+    await settle();
+    for (const next of [ASKED, { ...ASKED, id: 'question:next' }, ASKED]) {
+      hear({ notices: [{ ...next }] } as Parameters<typeof hear>[0]);
+      await settle();
+      assert(document.activeElement === host.querySelector('.mw-find input'), `The caret stays where the user went: ${next.id} ${document.activeElement?.tagName}`);
+    }
+    key('Escape');
+    await settle();
     assert(card().querySelector('.small-card__line')?.textContent === 'Claude needs your decision18m ago', `It says who asks since when: ${card().querySelector('.small-card__line')?.textContent}`);
     assert(said47(card()) === 'Ask riley to review #47 again? | Riley’s comment is fixed and answered.', `The step it proposes is the question: ${said47(card())}`);
     const message = element('.assistant-drawer', card()).textContent ?? '';

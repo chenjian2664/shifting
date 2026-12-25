@@ -55,7 +55,8 @@ export default function WorkPanel({ row, step, fix, today, viewer, answering, ti
   onClose: () => void;
 }) {
   const { item, pr, byPull } = row;
-  useEffect(() => { if (answering > 0 && item.decision !== null) focusAnswer(); }, [answering, item.decision]);
+  // The press alone takes the keyboard, never a question that comes or is read again while the user is somewhere else.
+  useEffect(() => { if (answering > 0) focusAnswer(); }, [answering]);
   const ownTicket = byPull ? null : ticket;
   // A ticket lists its pull requests as lines, and opens the one people ask something on or that is stuck.
   const shown = pr !== null && (ownTicket === null || row.action === 'fix' || row.action === 'reply' && pullPlace(pr).action === 'reply') ? pr : null;
@@ -152,7 +153,13 @@ function Asked({ pr, detail, viewer, today, answering, onSent, reread }: {
   const ask = open.find(each => each.key === picked) ?? open.at(0);
   const target = pullTarget(pr);
   // Asked for in the row, the reply is to the one that names the row, which is the newest.
-  useEffect(() => { if (answering > 0) { setPicked(null); caretAtEnd(box); } }, [answering]);
+  useEffect(() => {
+    // The details can come long after the press, or an agent's question gives way to this one: by then the user may be somewhere else.
+    const at = document.activeElement;
+    if (answering === 0 || at !== document.body && at?.closest('[data-row], [data-ticket]') == null) return;
+    setPicked(null);
+    caretAtEnd(box);
+  }, [answering]);
   if (asks.length === 0) return null;
   const waits = today.agenda?.waiting?.find(({ item }) => item.target.number === pr.number && item.target.repo?.toLowerCase() === pr.repo.toLowerCase());
   const prepared = waits === undefined ? undefined : today.agenda?.reads[waits.item.ref]?.actions.find(action => action.kind === 'REPLY' && action.text !== null && (action.thread ?? null) === ask?.comment);
