@@ -769,6 +769,7 @@ export async function slowWork() {
       if (paging) await ask(`page ${page}`);
       return { issues: page === 0 ? [issue(1), issue(2)] : [issue(3)], page, totalIssues: 3, hasMore: page === 0, syncedAt: now };
     },
+    decideWorkItem: async (_workspace, _id, { priority }) => { await ask(`priority ${priority}`); work = { ...work, revision: work.revision + 1, priority: priority ?? work.priority }; return work; },
     listJiraConnections: () => answer([jiraConnection]), workItemLinkCandidates: () => answer([pull]), workItemJiraTypes: () => answer([{ id: '1', name: 'Task' }]),
     setWorkspaceIssueEpic: async () => { await ask('epic'); return { isEpic: true, epicId: 'ISSUE:github.com:1', developmentTask: null }; },
     linkWorkItem: async () => { await ask('link'); work = { ...work, revision: 1, links: [pull] }; return work; },
@@ -845,6 +846,17 @@ export async function slowWork() {
     asked[6].answer.resolve(); await settle(); asked[7].answer.resolve(); await settle();
     assert(rows().some(row => row.textContent?.includes('Issue 3')) && document.querySelector('.issues-load-more') === null, 'and both are there');
     paging = false;
+
+    // A choice shows as it is picked, and its list waits with the keyboard on it.
+    rows().find(row => row.textContent?.includes('Write the guide'))?.click(); await settle(); await settle();
+    const priority = () => element<HTMLSelectElement>('[aria-label="Priority"]');
+    const choose = async (value: string) => { priority().value = value; priority().dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
+    priority().focus(); await choose('HIGH');
+    assert(asked[8].what === 'priority HIGH' && priority().value === 'HIGH' && !priority().disabled && document.activeElement === priority() && button('Close locally').disabled, 'Only what stands beside it is off');
+    asked[8].answer.reject(new Error(REFUSED)); await settle();
+    assert(priority().value === 'NORMAL' && element('.pull-detail__error').textContent === REFUSED && document.activeElement === priority(), 'One that was refused goes back');
+    await choose('LOW'); asked[9].answer.resolve(); await settle(); await settle();
+    assert(priority().value === 'LOW' && document.querySelector('.pull-detail__error') === null, 'and the next one holds');
     return true;
   }
   finally { visible(); clock.restore(); root.unmount(); host.remove(); }

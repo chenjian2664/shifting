@@ -13,6 +13,7 @@
  */
 import { Failure, LabelChip, nearestLabelColor, WaitButton, WORK_INPUT_ICONS } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { SavedSelect } from '@shifting/ui/settings';
 import { CircleDot, Plus, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { epicLink, findWorkItem } from '../agents/WorkItemPrompt';
@@ -309,20 +310,13 @@ export function LinkedPullRequests({ issue, repository, workspaceId, standing, o
 }
 
 function IssueTypeSelect({ issueType, onChange }: { issueType: WorkspaceIssueTypeDto | null; onChange: (type: string | null) => Promise<void> }) {
-  const [updating, setUpdating] = useState(false);
   const current = issueType?.current ?? '';
   const options = current !== '' && !issueType?.available.includes(current) ? [current, ...issueType?.available ?? []] : issueType?.available ?? [];
-  const update = async (type: string) => {
-    setUpdating(true);
-    try { await onChange(type || null); }
-    catch { /* The page shows the server's permission or validation message. */ }
-    finally { setUpdating(false); }
-  };
   return <span className="issue-type" data-type={current.toLowerCase() || undefined}>
-    <select aria-label="Issue type" value={current} disabled={!issueType || updating} onChange={event => { void update(event.target.value); }}>
+    <SavedSelect aria-label="Issue type" value={current} disabled={!issueType} onSave={type => onChange(type || null)}>
       <option value="">{issueType ? 'None' : UNKNOWN}</option>
       {options.map(type => <option value={type} key={type}>{type}</option>)}
-    </select>
+    </SavedSelect>
   </span>;
 }
 

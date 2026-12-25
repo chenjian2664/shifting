@@ -100,7 +100,7 @@ export async function run() {
       }
       finally { view.dispose(); }
     }],
-    ['Read one picker while another is read', async () => {
+    ['Read one picker while another is read, and change the type in its place', async () => {
       const { asked, ask } = slowAnswers();
       const reads = issueReads(() => [issue], { owner: 'owner', repo: 'repo' }), open = { name: 'Open', category: 'open' };
       const view = page(new Set(), { fetchRepoUsers: async () => { await ask('people'); return [{ login: 'ari-lane', avatarUrl: null, bot: false }]; }, fetchRepoLabels: async () => { await ask('labels'); return [{ id: 1, name: 'docs', color: '0055ff' }]; },
@@ -119,6 +119,15 @@ export async function run() {
         assert(picker() === 'Loading repository labels…', `and are not called missing once those came: ${picker()}`);
         asked[2].answer.resolve(); await until(() => picker() === 'docs', 'but come themselves');
         closeMenu(); await settle();
+
+        const type = element<HTMLSelectElement>('[aria-label="Issue type"]'), chosen = () => type.selectedOptions[0].text;
+        const choose = async (value: string) => { type.value = value; type.dispatchEvent(new Event('change', { bubbles: true })); await settle(); };
+        type.focus(); await choose('Bug');
+        assert(chosen() === 'Bug' && !type.disabled && type.ariaBusy === 'true' && document.activeElement === type, 'A type shows as it is picked, and its list keeps its strength and the keyboard');
+        await choose('Task');
+        assert(Number(asked.length) === 4 && chosen() === 'Bug', 'It takes no other until there is an answer');
+        asked[3].answer.reject(new Error('No such type')); await until(() => chosen() === 'None', 'One that was refused gives way to what holds');
+        assert(element('.pull-detail__error').textContent?.includes('No such type') === true && document.activeElement === type, 'and the page says why');
       }
       finally { view.dispose(); }
     }],

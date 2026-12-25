@@ -16,6 +16,7 @@ import { useAgentAvailability } from '../agents/availability';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useListMotion } from '@shifting/ui/lists';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
+import { SavedSelect } from '@shifting/ui/settings';
 import { ArrowDown, ArrowUp, ArrowUpRight, Check, ChevronRight, Circle, CircleCheck, CircleDotDashed, CircleSlash, ListTree, LockKeyhole, Play, Plus,
   RotateCcw, Search, Sparkle, SquareTerminal, X } from 'lucide-react';
 import { StoryButton } from '../artifacts/StoryButton';
@@ -186,12 +187,12 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
   const chosen = picked.filter((id) => proposals.some((proposal) => proposal.id === id));
 
   const waits: Waits = (button) => ({ pending: busy && pressed === button, disabled: busy && pressed !== button });
-  const act = (button: string, action: () => Promise<unknown>): void => {
+  const act = (button: string, action: () => Promise<unknown>): Promise<void> => {
     setPressed(button);
     // What it is about may still be on its way to another place.
-    void run(async () => { await saved(); await action(); });
+    return run(async () => { await saved(); await action(); });
   };
-  const decide = (item: WorkItemDto, decision: Decision): void => act(`${decision.action} ${item.id}`,
+  const decide = (item: WorkItemDto, decision: Decision): Promise<void> => act(`${decision.action} ${item.id}`,
     () => goals.decideWork(item, { operationId: crypto.randomUUID(), expectedRevision: item.revision, ...decision }));
   const move = (item: WorkItemDto, offset: number): void => {
     const neighbour = shown[shown.findIndex((value) => value.id === item.id) + offset];
@@ -212,15 +213,15 @@ export default function EpicView({ epic, workspaceId, repository, work, needsYou
     if (byKey) follow.current = arrow.closest('[data-row]');
     move(item, offset);
   };
-  const add = (button: string, join: () => Promise<EpicJoinDto>): void => act(button, async () => {
+  const add = (button: string, join: () => Promise<EpicJoinDto>): Promise<void> => act(button, async () => {
     const { movedFrom } = await join();
     setNotice(movedFrom === null ? null : `Moved here from ${epicTitle(movedFrom) ?? 'another Epic'}`);
   });
-  const accept = (button: string, ids: string[]): void => act(button, async () => {
+  const accept = (button: string, ids: string[]): Promise<void> => act(button, async () => {
     await children.acceptProposals(ids);
     setNotice(`Added ${ids.length} Local work item${ids.length === 1 ? '' : 's'} to this Epic.`);
   });
-  const dismiss = (button: string, ids: string[]): void => act(button, async () => { await children.dismissProposals(ids); setNotice(null); });
+  const dismiss = (button: string, ids: string[]): Promise<void> => act(button, async () => { await children.dismissProposals(ids); setNotice(null); });
   /** How the work starts, at once and without a composer step: as its issue's or ticket's task, or a task named by its title; null when it cannot start here. */
   const starter = (item: WorkItemDto): (() => void) | null => {
     const last = tasksOf(item).at(-1);
@@ -520,7 +521,7 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, waits, on
   /** Only some of the Epic's work is listed. Work keeps its place in the whole, so it can't move then. */
   filtered: boolean;
   onOpenTask: (taskId: string) => void;
-  onDecide: (decision: Decision) => void;
+  onDecide: (decision: Decision) => Promise<void>;
   onMove: (offset: number, event: React.MouseEvent<HTMLButtonElement>) => void;
   onDrop: () => void;
   onRemove: () => void;
@@ -577,15 +578,15 @@ function WorkRow({ item, items, upstream, needsYou, workspaceId, busy, waits, on
             <IconButton label={`Run ${item.title}`} title="Run" disabled={busy} onClick={onRun}><Play size={14} /></IconButton>
           )}
           {isOpen(item) && (mates.length > 0 || blockers.length > 0) && (
-            <select className="epic-row__wait" aria-label={`What ${item.title} waits on`} value="" disabled={busy} onClick={(event) => event.stopPropagation()}
-              onChange={(event) => {
-                const [action, id] = event.target.value.split(':');
-                if (id !== undefined) onDecide({ action: action === 'unblock' ? 'UNBLOCK' : 'BLOCK', detail: '', blocker: id });
+            <SavedSelect className="epic-row__wait" aria-label={`What ${item.title} waits on`} value="" disabled={busy} onClick={(event) => event.stopPropagation()}
+              onSave={(picked) => {
+                const [action, blocker] = picked.split(':');
+                return onDecide({ action: action === 'unblock' ? 'UNBLOCK' : 'BLOCK', detail: '', blocker });
               }}>
               <option value="">Waits on…</option>
               {mates.map((other) => <option key={other.id} value={`block:${other.id}`}>Wait on {other.title}</option>)}
               {blockers.map((other) => <option key={other.id} value={`unblock:${other.id}`}>Stop waiting on {other.title}</option>)}
-            </select>
+            </SavedSelect>
           )}
           {isOpen(item) && !(first && last) && <>
             <IconButton label={`Move ${item.title} up`} title={filtered ? 'Choose All to move work' : 'Move up'} off={filtered || first} disabled={busy} onClick={(event) => onMove(-1, event)}><ArrowUp size={14} /></IconButton>

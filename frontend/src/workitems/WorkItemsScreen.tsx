@@ -30,6 +30,7 @@ import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { useKept } from '../settings/saves';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { SavedSelect } from '@shifting/ui/settings';
 import { epicWork, localEpicId, startEpicWork, useEpicGoals, useEpicLend } from '../workspaces/epics';
 import { EpicTabs, workProgress } from '../workspaces/EpicTabs';
 import { EpicWork } from '../workspaces/EpicView';
@@ -305,14 +306,14 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
             : <><LockKeyhole size={14} aria-hidden="true" />Local only</>}</span>
           <span><small>Kind</small>{KIND_LABELS[work.kind]}</span>
           <label className={`pr-meta__chip issue-type-chip${work.priority === 'HIGH' ? ' is-high' : ''}`}><small>Priority</small>
-            <select aria-label="Priority" value={work.priority} disabled={busy} onChange={event => void decide({ action: 'PRIORITIZE', detail: '', priority: event.target.value as WorkItemPriority })}>
+            <SavedSelect aria-label="Priority" value={work.priority} disabled={busy} onSave={priority => decide({ action: 'PRIORITIZE', detail: '', priority: priority as WorkItemPriority })}>
               {Object.entries(PRIORITY).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            </SavedSelect>
           </label>
           <label className="pr-meta__chip issue-type-chip"><small>Done when</small>
-            <select aria-label="Done when" value={work.completionRule} disabled={busy || !open} onChange={event => void decide({ action: 'EDIT', detail: '', completionRule: event.target.value as CompletionRule })}>
+            <SavedSelect aria-label="Done when" value={work.completionRule} disabled={busy || !open} onSave={rule => decide({ action: 'EDIT', detail: '', completionRule: rule as CompletionRule })}>
               {Object.entries(RULE).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
+            </SavedSelect>
           </label>
         </div>
         {publishing && canPublish && <PublishWorkItem workspace={workspace} item={work} onChanged={onChanged} onClose={() => onPublishing(false)} />}

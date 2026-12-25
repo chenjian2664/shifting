@@ -106,6 +106,16 @@ export function useSetting<T>(value: T, onChange: (next: T, shown: T) => unknown
   }];
 }
 
+/**
+ * The system's own list, whose choice is saved as it is picked. It shows at once, and until there is an answer the list keeps its strength and the
+ * keyboard and takes no other. `onSave` rejects when it was not kept, and the page says why.
+ */
+export function SavedSelect({ value, disabled, onSave, ...select }: Omit<ComponentProps<'select'>, 'value' | 'onChange'> & { value: string; onSave: (value: string) => Promise<unknown> }) {
+  const [shown, change] = useSetting(value, next => onSave(next).catch(() => undefined));
+  const saving = shown !== value;
+  return <select {...select} value={shown} disabled={disabled && !saving} aria-busy={saving || undefined} onChange={event => { if (!saving) change(event.target.value); }} />;
+}
+
 /** One concern. Rows inside are separated by hairlines; a footer holds the card's one add action. */
 export function SettingsCard({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
