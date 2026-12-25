@@ -18,12 +18,18 @@ const firstShown = (root: Element, parts: string) => [...root.querySelectorAll<H
 /** A line of code, by the number that chooses it. */
 export const lineButton = (row: Element | null) => [...row?.querySelectorAll<HTMLElement>('.is-line button') ?? []].at(-1);
 
-/** What holds the parts of a page: a comment, a card, a thread, and the place that one card gives to another. */
-const HOLDS = '.lrc-message, .pr-card, .lrc, .pr-timeline__slot';
+/** What holds the parts of a page: a comment, a card, a thread, a finding, and the place that one card gives to another. */
+const HOLDS = '.lrc-message, .pr-card, .lrc, .fc, .pr-timeline__slot';
 
-/** Where the keyboard rests in one of them: on the comment itself, in a thread on its box, on what opens that, or on its head. */
-const restIn = (home: HTMLElement) => home.matches('.lrc-message, .pr-card') ? home
-  : firstShown(home, '.pr-card') ?? firstShown(home, '.lrc__foot textarea, .lrc__ask') ?? firstShown(home, 'summary');
+/**
+ * Where the keyboard rests in one of them: on the comment itself, in a thread or a finding on its box, on what opens that, or on its head. While
+ * somebody is still `typing` it rests on the thread, since a space on the head would fold away what was just asked.
+ */
+function restIn(home: HTMLElement, typing: boolean): HTMLElement | null | undefined {
+  if (home.matches('.lrc-message, .pr-card')) return home;
+  const head = () => firstShown(home, 'summary');
+  return firstShown(home, '.pr-card') ?? firstShown(home, '.lrc__foot textarea, .lrc__ask, .fc__foot > .fc-act:not(.is-tog):enabled') ?? (typing ? head()?.closest<HTMLElement>('.lrc, .fc') : head());
+}
 
 /** Where the keyboard may go once a part is gone: to what held it, from the inside out, to the line of code over it, or to the page's own box. */
 function placesOf(part: Element, page: HTMLElement): (() => HTMLElement | null | undefined)[] {
@@ -33,7 +39,7 @@ function placesOf(part: Element, page: HTMLElement): (() => HTMLElement | null |
   while (line !== null && !line.hasAttribute('data-diff-row')) line = line.previousElementSibling;
   // Whoever is still typing must not go on in another box.
   const typing = part instanceof HTMLTextAreaElement;
-  return [...homes.map(home => () => restIn(home)), () => lineButton(line), () => homes.at(-1)?.isConnected === false && !typing ? firstShown(page, ':is(.pr-composer, .pr-review-sheet__content > .comment-box) textarea') : null];
+  return [...homes.map(home => () => restIn(home, typing)), () => lineButton(line), () => homes.at(-1)?.isConnected === false && !typing ? firstShown(page, ':is(.pr-composer, .pr-review-sheet__content > .comment-box) textarea') : null];
 }
 
 /**
@@ -57,7 +63,7 @@ export function useKeptKeyboard(page: RefObject<HTMLElement | null>): void {
         for (const place of from) {
           const next = place();
           if (next?.checkVisibility() !== true) continue;
-          if (next.matches('.lrc-message, .pr-card')) next.tabIndex = -1;
+          if (next.matches('.lrc-message, .pr-card, .lrc, .fc')) next.tabIndex = -1;
           next.focus({ preventScroll: true });
           return;
         }

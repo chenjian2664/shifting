@@ -18,8 +18,9 @@ import type { Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRe
 import { IssueOverview } from '../../workspaces/WorkspaceIssuesScreen';
 import { KeptPage } from '../../Zoom';
 import type { ReviewDraftDto } from '../agent-review/contracts';
-import { reviewDraftFixture } from '../agent-review/fixtures/review';
+import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/review';
 import { remotePullRequest } from '../model';
+import { DiffViewer } from '../PullChanges';
 import PullsScreen from '../PullsScreen';
 import { prDetail, timelineActivity, timelineComment } from './pullRequest';
 import '../../css/base.css';
@@ -416,6 +417,8 @@ export const run = () => runScenarios([
     remove.style.color = 'var(--destructive)';
     assert(drawn === getComputedStyle(remove).color, `What throws a comment away must be red there, and not gray like the header’s own buttons: ${drawn}`);
     await keys(textButton('Remove', need('.pr-review-sheet'))); is(need('textarea[aria-label="Review comment"]'), 'Without that comment the review itself is next');
+    flushSync(() => page.root.render(<DiffViewer files={[]} agentReview={{ review: reviewFixture(), viewer: null, navigation: null, onReviewChange: () => {}, onOpenInReview: () => {} }} />)); await settle();
+    await keys(textButton('Ask', need('.fc'))); await keys(textButton('Cancel', need('.fc'))); is(textButton('Ask', need('.fc')), 'A finding of the reviewer must keep it as well');
   }],
   ['A reaction counts at once, and its button neither goes pale nor loses the keyboard', async () => {
     await open([timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: 'Done', remoteId: 1 }, { reactions: [{ content: '+1', count: 2, viewerHasReacted: false }] })]);

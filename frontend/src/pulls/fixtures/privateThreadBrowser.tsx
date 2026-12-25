@@ -310,6 +310,43 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await settle();
     });
 
+    await step('What is typed on after a question neither folds its thread nor presses a button', async () => {
+      const ask = bridge.askTaskDiscussionComment, answer = Promise.withResolvers<never>();
+      bridge.askTaskDiscussionComment = () => answer.promise;
+      const field = () => fixtureElement<HTMLTextAreaElement>('[aria-label="Private question to the agent"]', host);
+      chip()?.click();
+      await settle();
+      changeInput(field(), 'And since when?');
+      await settle();
+      field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+      await settle();
+      const at = document.activeElement;
+      assert(at?.matches('.pr-private-thread > .lrc') === true && getComputedStyle(at).outlineStyle === 'none', `The keyboard must wait on the thread itself: ${at?.outerHTML.slice(0, 90)}`);
+      answer.reject(new Error('You are offline.'));
+      await settle();
+      assert(document.activeElement === field() && field().value === 'And since when?' && host.textContent?.includes('You are offline.') === true,
+        `Refused, the question must be back with the reason and the caret: ${document.activeElement?.outerHTML.slice(0, 90)}`);
+      // Refused while the user writes elsewhere, it comes back without taking the keyboard or opening what was folded.
+      const thread = fixtureElement<HTMLDetailsElement>('.pr-inline-thread', host), other = fixtureElement<HTMLTextAreaElement>('[aria-label="Add a comment"]', host);
+      for (const folds of [false, true]) {
+        const refusal = Promise.withResolvers<never>();
+        bridge.askTaskDiscussionComment = () => refusal.promise;
+        field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true }));
+        await settle();
+        if (folds) fixtureElement('summary', thread).click();
+        other.focus();
+        refusal.reject(new Error('You are offline.'));
+        await settle();
+        assert(thread.open === !folds && document.activeElement === other && field().value === 'And since when?',
+          `The keyboard must stay where it is, and the thread ${folds ? 'folded' : 'open'}: ${thread.open}, ${document.activeElement?.outerHTML.slice(0, 90)}`);
+      }
+      thread.open = true;
+      bridge.askTaskDiscussionComment = ask;
+      changeInput(field(), '');
+      button(host, 'Back to comment').click();
+      await settle();
+    });
+
     await step('Use draft loads the saved automatic reply without another model call or publication', async () => {
       const thread = stored.get('thread-1');
       assert(thread !== undefined, 'The private thread must exist');
