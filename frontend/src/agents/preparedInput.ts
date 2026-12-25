@@ -15,7 +15,18 @@ import { useEffect, useRef } from 'react';
 import type { About } from '../ContextChip';
 import type { AgentAttachmentDto, AgentDraftAttachmentDto } from '../types';
 import { withoutSecrets } from '../webPageRules';
+import { createTaskDraft, type TaskDraft } from './model';
 import { addToDraft, noteBlock, splitPages, type PageBlock } from './pageBlocks';
+
+// ponytail: one small entry for each task opened in this window; let go of the empty ones if they pile up.
+const drafts = new Map<string, TaskDraft>();
+
+/** What is being written to a task. Every page of it holds the same, such as its card over the page that is kept, and it outlives them. */
+export function draftOf(taskId: string): TaskDraft {
+  const draft = drafts.get(taskId) ?? createTaskDraft();
+  drafts.set(taskId, draft);
+  return draft;
+}
 
 const pending = new Map<string, { text: string; attachments: AgentAttachmentDto[] }>();
 const CHANGED = 'shifting:prepared-agent-input';

@@ -81,7 +81,13 @@ async function liveTask(turns: AgentTurnDto[] = [running()]) {
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'height: 640px; width: 840px';
   return {
-    host, bridge, dispose, append, tell,
+    host, bridge, append, tell,
+    /** With nothing left in the box, which would wait for the task to open again. */
+    dispose(): void {
+      const box = host.querySelector<HTMLTextAreaElement>('[aria-label="Message the agent"]');
+      if (box !== null) flushSync(() => changeInput(box, ''));
+      dispose();
+    },
     async connection(state: 'open' | 'reconnecting' | 'failed', detail?: string): Promise<void> {
       hear({ subscriptionId: 'live', taskId: TASK, kind: 'state', state, detail });
       await settle();
@@ -260,6 +266,8 @@ async function startLeadsIntoTheBox(): Promise<void> {
       created();
       await until(() => host.querySelector('.agt-turn') !== null && document.activeElement === box('Message the agent'), `The keyboard should be in the box of the task that opens, not on ${document.activeElement?.tagName}`);
       assert(box('Message the agent').value === next && box('Message the agent').selectionStart === next.length, 'The next words should go on where they were');
+      changeInput(box('Message the agent'), '');
+      await settle();
     }
   }
   finally { dispose(); task.dispose(); }
@@ -424,14 +432,58 @@ async function removalsStandAlone(): Promise<void> {
     await edit.answer(draft('And the guide'));
     assert(String(task.box().value) === 'And the guide', `The words of the other should be in the box: ${task.box().value}`);
 
-    // The page is closed before Undo has its answer, so the words wait for the next one.
+    // The page is closed before Undo has its answer, so the words wait for the next one, above those the box had.
     await press(button('Undo', document));
     task.close();
     await edit.answer(draft(words));
     await task.open();
-    assert(String(task.box().value) === words, `The words should be in the box of the page that is open: ${task.box().value}`);
+    assert(String(task.box().value) === `${words}\n\nAnd the guide`, `The words should be in the box of the page that is open: ${task.box().value}`);
   }
   finally { task.dispose(); }
+}
+
+/** A task at rest, ready for the next message. */
+async function atRest() {
+  const task = await liveTask([finished()]);
+  task.append('user_message', { text: 'Compare the two plans', attachments: [], deliveryKind: 'TURN' });
+  task.append('assistant_message', { text: 'They are the same.', messageKind: 'ANSWER', phase: 'FINAL' });
+  return { ...task,
+    async write(words: string, host = task.host): Promise<void> {
+      changeInput(element<HTMLTextAreaElement>('[aria-label="Message the agent"]', host), words);
+      await until(() => !button('Send message', host).disabled, 'The message should be sendable');
+    } };
+}
+
+async function everyPageHasTheSameWords(): Promise<void> {
+  const task = await atRest(), { host, root, dispose } = createFixtureRoot();
+  host.style.cssText = 'height: 640px; width: 840px';
+  const page = (kind: string, shown: boolean) => <Activity key={kind} mode={shown ? 'visible' : 'hidden'}><section id={kind}><AgentTaskScreen workspaceId={WORKSPACE} taskId={TASK} bridge={task.bridge} /></section></Activity>;
+  /** The page of the task that is kept, and its card over another page. */
+  const draw = async (kept: boolean, card: boolean) => {
+    flushSync(() => root.render(<>{page('kept', kept)}{card && page('card', true)}</>));
+    await until(() => host.querySelector(`#${card ? 'card' : 'kept'} .agt-turn`) !== null, 'The task should open');
+    await settle();
+  };
+  const at = (kind: string) => element<HTMLElement>(`#${kind}`, host), box = (kind: string) => element<HTMLTextAreaElement>('[aria-label="Message the agent"]', at(kind));
+  try {
+    await draw(true, false);
+    await task.write('Then measure them', at('kept'));
+    await draw(false, true);
+    assert(box('card').value === 'Then measure them', `The card should go on with the words of the page: ${box('card').value}`);
+    await task.write('Then measure them twice', at('card'));
+    await draw(true, false);
+    assert(box('kept').value === 'Then measure them twice', `And the page with those of the card: ${box('kept').value}`);
+
+    await draw(false, true);
+    const start = task.hold('startAgentTurn');
+    button('Send message', at('card')).click();
+    await settle();
+    task.begin(running(), 'Then measure them twice');
+    await start.answer(running());
+    await draw(true, false);
+    assert(box('kept').value === '', `Sent from the one, they are gone from the other: ${box('kept').value}`);
+  }
+  finally { dispose(); task.dispose(); }
 }
 
 async function hiccupsStaySilent(): Promise<void> {
@@ -977,10 +1029,19 @@ async function comesBackAsItWasLeft(): Promise<void> {
     await settle();
     assert(own() === field && field.value === 'The smaller one', 'So it should once the requests were read again');
 
-    // Closed for good and opened anew, the answer still goes on where it was left.
+    // Closed for good and opened anew, the answer still goes on where it was left, and so does a message.
+    changeInput(task.box(), 'Then measure both');
+    await settle();
     task.close();
     await task.open();
     await until(() => own().value === 'The smaller one', 'A half-written answer should outlive its page');
+    assert(task.box().value === 'Then measure both', `and so should a half-written message, not ${task.box().value}`);
+    changeInput(task.box(), '');
+    await settle();
+    task.close();
+    await task.open();
+    assert(task.box().value === '', 'One that was taken out again should not come back');
+    await until(() => own().value === 'The smaller one', 'The answer waits all the same');
 
     const log = element('.agt-transcript', task.host);
     for (let turn = 0; log.scrollHeight - log.scrollTop - log.clientHeight < 400 && turn < 6; turn++) await wheel(log, -300);
@@ -1091,6 +1152,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['shows a message to run next in the queue at the click', runNextGoesAtTheClick],
     ['takes a queued message away at the click and brings it back', removedMessageComesBack],
     ['lets each removal answer for itself, and keeps what Undo brings back for the next page', removalsStandAlone],
+    ['has the same words in every page of a task, and sends them once', everyPageHasTheSameWords],
     ['stays silent over a hiccup and offers a way on once it has given up', hiccupsStaySilent],
     ['closes the room under a sent message at once under Reduce Motion', sendClosesItsRoomAtOnceUnderReduceMotion],
     ['starts the next turn without an alarm between the two', nextTurnStartsWithoutAnAlarm],

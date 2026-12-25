@@ -16,7 +16,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 testBrowserScenarios([
   {
     name: 'preserves accepted automation and continuation admission in Chromium',
-    expected: 23, timeout: 30_000,
+    expected: 24, timeout: 30_000,
     fixture: {
       prefix: 'shifting-development-automation-',
       entry: 'src/agents/fixtures/developmentAutomationBrowser.tsx',
@@ -59,7 +59,7 @@ testBrowserScenarios([
   },
   {
     name: 'keeps a task at work calm under the user in Chromium',
-    expected: 24, timeout: 60_000,
+    expected: 25, timeout: 60_000,
     fixture: { prefix: 'shifting-live-task-', entry: 'src/agents/fixtures/liveTaskBrowser.tsx', global: 'LiveTaskTests', styles: true, charset: true, width: 900, height: 700, timeoutMs: 50_000,
       preload: `const { contextBridge, ipcRenderer } = require('electron'); contextBridge.exposeInMainWorld('devtools', (method, params) => ipcRenderer.invoke('devtools', method, params));`,
       setup: `

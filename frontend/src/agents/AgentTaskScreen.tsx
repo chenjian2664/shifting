@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { ConfirmDialog } from '../ConfirmDialog';
 import type { IdeUnsavedChanges } from '../ide/contracts';
 import UnsavedChanges from '../ide/UnsavedChanges';
@@ -67,8 +67,6 @@ import {
   canQueue,
   canSend,
   canSteer,
-  createDraftSubmissionTracker,
-  createTaskDraft,
   historyAfter,
   historyBefore,
   initialAgentTaskState,
@@ -79,10 +77,9 @@ import {
   unloadedTurnIds,
   wordsArrived,
   type AgentBridgePort,
-  type DraftSubmissionTracker,
   type PendingMessage
 } from './model';
-import { prepareAgentInput, usePreparedAgentInput } from './preparedInput';
+import { draftOf, usePreparedAgentInput } from './preparedInput';
 import { addToDraft, behindMessage, messageDraft, splitPages } from './pageBlocks';
 import { commentFixInstructions, commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
 import { gaveUpOn, useBackgroundRead, useRestart } from './useBackgroundRead';
@@ -149,7 +146,10 @@ export default function AgentTaskScreen({
   onOpenSettings,
   headerAction,
 }: AgentTaskScreenProps): React.JSX.Element {
-  const [state, dispatch] = useReducer(agentTaskReducer, undefined, initialAgentTaskState);
+  const composer = draftOf(taskId), { submissions, ciRequest } = composer;
+  const attachments = useSyncExternalStore(composer.subscribe, composer.files, composer.files);
+  const [progress, dispatch] = useReducer(agentTaskReducer, undefined, initialAgentTaskState);
+  const state = useMemo(() => ({ ...progress, attachments }), [progress, attachments]);
   const [models, setModels] = useState<ModelOptionDto[]>([]);
   const [provider, setProvider] = useState('');
   const [providerStatus, setProviderStatus] = useState<AgentProviderStatus | null>(null);
@@ -165,7 +165,6 @@ export default function AgentTaskScreen({
   /** A question the screen asks in its own dialog before running the action it holds. */
   const [ask, setAsk] = useState<{ title: string; body: React.ReactNode; label: string; act: () => void } | null>(null);
   const confirmationRequestRef = useRef(0);
-  const [composer] = useState(createTaskDraft);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const editingQueuedRef = useRef(false);
   /** The task whose box takes the keyboard as soon as it can: on a page that has just opened it is still off. */
@@ -245,13 +244,9 @@ export default function AgentTaskScreen({
   const currentTaskId = useRef(taskId);
   currentTaskId.current = taskId;
   const projectionRevisionRef = useRef(0);
-  const submissionRef = useRef<DraftSubmissionTracker | null>(null);
-  if (submissionRef.current === null) submissionRef.current = createDraftSubmissionTracker();
-  const submissions = submissionRef.current;
   const addInput = (text: string, attachments: AgentAttachmentDto[]) => {
-    const draft = stateRef.current;
     // A picture a web page attached is refused here, as the image button refuses one, when the task's model can't read it.
-    if (attachments.length > 0 && !acceptsPictures(draft) && splitPages(text).pages.some(page => page.kind === 'picture')) {
+    if (attachments.length > 0 && !acceptsPictures(stateRef.current) && splitPages(text).pages.some(page => page.kind === 'picture')) {
       for (const attachment of attachments) void live().removeAgentAttachment(taskId, workspaceId, attachment.id).catch(() => {});
       dispatch({ type: 'notice/changed', notice: 'This task\'s model can\'t read pictures, so nothing was added. Pick a model that can, or describe what you see.' });
       return;
@@ -259,9 +254,9 @@ export default function AgentTaskScreen({
     const message = addToDraft(composer.read(), text);
     // Like any action, what arrives replaces the last notice, such as a page picture refused just before.
     dispatch({ type: 'notice/changed', notice: null });
-    submissions.draftChanged(taskId, message, [...draft.attachments, ...attachments].map(attachment => attachment.id));
     composer.write(message);
-    dispatch({ type: 'attachments/added', attachments });
+    composer.attach(attachments);
+    submissions.draftChanged(taskId, message, composer.files().map(({ id }) => id));
     takesKeyboard.current = taskId;
   };
   usePreparedAgentInput(taskId, addInput);
@@ -276,11 +271,10 @@ export default function AgentTaskScreen({
     const rest = behindMessage(composer.read(), message.text);
     if (rest === null) return;
     composer.write(rest);
-    message.attachments.forEach(({ id }) => dispatch({ type: 'attachments/removed', attachmentId: id }));
+    composer.detach(message.attachments);
   }, [composer, state.events, state.pendingMessage]);
   const inlineSending = useRef(false);
   const ciSending = useRef(false);
-  const ciRequest = useRef<{ runId: string; message: string; key: string; expectedTurnId?: string } | null>(null);
 
   useLayoutEffect(() => {
     const input = composerRef.current, asked = takesKeyboard.current;
@@ -787,19 +781,18 @@ export default function AgentTaskScreen({
     // The request has a ref of its own: a rename or another task action must not take ownership of its draft and cleanup.
     sendRequestRef.current === null ? run(action, sendRequestRef) : Promise.resolve();
 
-  /** Puts words and pictures back in the box, above what was written since. A page that has gone meanwhile hands them to the next one. */
+  /** Puts words and pictures back in the box, above what was written since. */
   const giveBack = (words: string, attachments: AgentAttachmentDto[]): void => {
-    if (!mountedRef.current || currentTaskId.current !== taskId) { prepareAgentInput(taskId, words, attachments); return; }
     composer.write(addToDraft(words, composer.read()));
-    dispatch({ type: 'attachments/added', attachments });
+    composer.attach(attachments);
   };
 
   /** Takes the draft out of the box, which keeps the keyboard. What it returns gives it back. */
   const takeDraft = (): (() => void) => {
-    const words = composer.read().trim(), { attachments } = stateRef.current;
+    const words = composer.read().trim(), attachments = composer.files();
     composer.write('');
+    composer.detach(attachments);
     composerRef.current?.focus();
-    dispatch({ type: 'attachments/cleared' });
     return () => giveBack(words, attachments);
   };
 
@@ -809,7 +802,7 @@ export default function AgentTaskScreen({
    */
   const deliver = (delivery: PendingMessage['delivery'],
     submit: (message: string, idempotencyKey: string, attachments: string[], current: () => boolean) => Promise<void>): Promise<void> => runSend(async current => {
-    const message = composer.read().trim(), { attachments } = stateRef.current, ids = attachments.map(attachment => attachment.id);
+    const message = composer.read().trim(), attachments = composer.files(), ids = attachments.map(attachment => attachment.id);
     const idempotencyKey = submissions.keyFor('send', taskId, taskId, message, ids);
     const restore = takeDraft();
     dispatch({ type: 'message/sent', text: message, attachments, delivery });
@@ -822,8 +815,8 @@ export default function AgentTaskScreen({
       const unconfirmed = unconfirmedRequest(failure);
       // Sent before under this key, such as a Send whose answer was lost, so the draft is done; the notice says why nothing new was sent.
       if (alreadySent(failure)) submissions.settled(idempotencyKey);
-      // A draft that comes back unchanged keeps its key for a retry. On another page it is a new message, so only one known unsent goes there.
-      else if (current() || !unconfirmed) restore();
+      // A draft that comes back unchanged keeps its key for a retry, also from a page that opens later.
+      else restore();
       if (current()) dispatch({ type: unconfirmed && delivery !== 'QUEUE' ? 'message/unconfirmed' : 'message/cleared' });
       throw failure;
     }
@@ -838,24 +831,27 @@ export default function AgentTaskScreen({
       || ciMessageUnavailable(draft, ciText) !== null) return;
     ciSending.current = true;
     dispatch({ type: 'composer/sending', sending: true });
-    if (ciRequest.current?.runId !== ci.runId || ciRequest.current.message !== ciText) {
-      ciRequest.current = { runId: ci.runId, message: ciText, key: crypto.randomUUID(),
-        expectedTurnId: ci.status === 'ACTIVE' ? ci.currentTurnId ?? undefined : undefined };
-    }
+    const kept = ciRequest.current;
+    const request = kept?.runId === ci.runId && kept.message === ciText ? kept : { runId: ci.runId, message: ciText, key: crypto.randomUUID(),
+      expectedTurnId: ci.status === 'ACTIVE' ? ci.currentTurnId ?? undefined : undefined };
+    ciRequest.current = request;
+    // Any answer is the last word on this request, also a refusal or one to a page that was left: said again, the words are a new message.
+    const answered = () => { if (ciRequest.current === request) ciRequest.current = null; };
     const restore = takeDraft();
     try {
       // Retain both the delivery key and target on retry, even if polling shows a later repair turn.
-      const result = await live().sendCiAutofixMessage(ci.runId, ciText, ciRequest.current.key, ciRequest.current.expectedTurnId);
+      const result = await live().sendCiAutofixMessage(ci.runId, ciText, request.key, request.expectedTurnId);
+      answered();
       if (!current()) return;
       if (result.id !== ci.runId || result.parentTaskId !== taskId || result.workspaceId !== workspaceId) {
         throw new Error('CI run does not belong to this development task');
       }
       attentionAction('prompt');
-      ciRequest.current = null;
       try { await refreshProjection(stateRef.current.latestTurnId); }
       catch { /* The CI service accepted the message; task polling will refresh its activity. */ }
     }
     catch (failure) {
+      if (!unconfirmedRequest(failure)) answered();
       restore();
       throw failure;
     }
@@ -974,11 +970,11 @@ export default function AgentTaskScreen({
 
   /** Gives back what a queued message held, with its settings. */
   const takeBack = async (queuedInputId: string, draft: AgentQueuedInputDraftDto): Promise<void> => {
-    const { attachments, latestTurnId: turnId } = stateRef.current;
+    const { latestTurnId: turnId } = stateRef.current;
     removeQueuedInput(queuedInputId);
     giveBack(messageDraft(draft.message, draft.typed), draft.attachments);
     attentionAction('update');
-    submissions.draftChanged(taskId, composer.read(), [...attachments, ...draft.attachments].map(attachment => attachment.id));
+    submissions.draftChanged(taskId, composer.read(), composer.files().map(({ id }) => id));
     const { model, effort, serviceTier, permissionPolicy, developmentAutomation } = draft.settings;
     const defaults = { model, effort, serviceTier, permissionPolicy, developmentAutomation };
     const task = await live().getAgentTask(taskId, workspaceId);
@@ -1084,7 +1080,7 @@ export default function AgentTaskScreen({
     try {
       const { attachments, text } = source === 'clipboard' ? { attachments: await live().pasteAgentAttachments(taskId, workspaceId), text: '' }
         : await live().pickAgentAttachments(taskId, workspaceId, acceptsPictures(current));
-      if (mountedRef.current && stateRef.current.task?.id === taskId && (attachments.length > 0 || text !== '')) addInput(text, attachments);
+      if (attachments.length > 0 || text !== '') addInput(text, attachments);
     }
     finally {
       attachmentPendingRef.current = false;
@@ -1093,9 +1089,8 @@ export default function AgentTaskScreen({
   });
 
   const removeAttachment = (attachmentId: string) => run(async () => {
-    const draft = stateRef.current;
-    submissions.draftChanged(taskId, composer.read(), draft.attachments.filter((attachment) => attachment.id !== attachmentId).map((attachment) => attachment.id));
-    dispatch({ type: 'attachments/removed', attachmentId });
+    composer.detach([{ id: attachmentId }]);
+    submissions.draftChanged(taskId, composer.read(), composer.files().map(({ id }) => id));
     const preview = previewsRef.current[attachmentId];
     if (preview?.status === 'ready') {
       URL.revokeObjectURL(preview.url);
@@ -1392,9 +1387,12 @@ export default function AgentTaskScreen({
       onDecide={decide}
       composer={composer}
       onCompose={(text) => {
-        const draft = stateRef.current;
         // What is written while a message is on its way is another draft, and the message keeps its key for a retry.
-        if (!draft.sending) submissions.draftChanged(taskId, text, draft.attachments.map((attachment) => attachment.id));
+        if (!stateRef.current.sending) {
+          submissions.draftChanged(taskId, text, composer.files().map(({ id }) => id));
+          // The same goes for one to CI Autofix, which takes the same key for a message it has.
+          if (ciMessage(text) !== ciRequest.current?.message) ciRequest.current = null;
+        }
         composer.write(text);
       }}
       onSelectMcpServers={ids => run(async current => {

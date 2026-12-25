@@ -672,17 +672,16 @@ export async function sendAfterNavigation(): Promise<{ name: string; error?: str
       await settle();
       flushSync(() => root.render(screen()));
       await until(() => host.textContent?.includes('Earlier answer') === true, 'The task must load when reopened');
-      const reopened = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]');
-      assert(reopened?.value === (failure === 'Request rejected' ? 'Message before navigation' : ''),
-        'Only a known unsent request may be handed to a new composer with a new request key');
-      assert((host.querySelector('[aria-label="Remove image screenshot.png"]') !== null) === (failure === 'Request rejected'),
-        'Only a known unsent request must recover its original screenshot with the text');
+      const reopened = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]'), back = failure !== 'This message was already sent';
+      assert(reopened?.value === (back ? 'Message before navigation' : ''), 'What did not get through, or may not have, must be in the box of the page that opens');
+      assert((host.querySelector('[aria-label="Remove image screenshot.png"]') !== null) === back, 'With its original screenshot');
       assert(host.querySelector('.agt-notice') === null, 'The previous mount must not apply late error feedback');
-      if (failure === 'Request rejected') {
+      if (back) {
         await until(() => host.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.disabled === false, 'The recovered draft must be sendable');
         host.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.click();
         await until(() => requests.length === 2, 'Resend the recovered draft');
         assert(JSON.stringify(requests[1].attachments) === '["image-1"]', 'Retry must send the original attachment reference');
+        assert(requests[1].idempotencyKey === requests[0].idempotencyKey, 'Under the key it had, so that it cannot run twice');
       }
       results.push({ name: failure });
     }

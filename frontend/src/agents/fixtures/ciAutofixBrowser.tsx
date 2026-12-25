@@ -17,6 +17,7 @@ import { flushSync } from 'react-dom';
 import type { AgentPendingApprovalDto, AgentStreamMessage, AgentTaskDto, AgentTurnDto, CiAutofixRunDto, WorkRefDto } from '../../types';
 import { AgentTaskList } from '../AgentTasksView';
 import AgentTaskScreen from '../AgentTaskScreen';
+import { CHECKING_ACCEPTANCE, UNCONFIRMED_REQUEST } from '../contracts';
 import { CI_PROJECTION, CI_RUN } from './ciAutofix';
 import { createPreviewBridge } from './previewBridge';
 import { assert, changeInput, controlTimers, settle, element, until } from '../../fixtures/harness';
@@ -56,7 +57,7 @@ async function ciReplyAndOwnership(steering = false): Promise<{ name: string; er
   bridge.getCiAutofixRun = async () => run;
   bridge.sendCiAutofixMessage = async (runId, message, key, expectedTurnId) => {
     replies.push({ runId, message, key, expectedTurnId });
-    if (failReply) throw new Error('Message transport unavailable');
+    if (failReply) throw new Error(UNCONFIRMED_REQUEST);
     run = { ...run, version: run.version + 1, status: 'ACTIVE', activity: 'FIXING', canMessage: false };
     task = { ...task, version: task.version + 1, developmentCi: { ...CI_PROJECTION, status: 'ACTIVE', activity: 'FIXING', canMessage: false } };
     return run;
@@ -66,7 +67,7 @@ async function ciReplyAndOwnership(steering = false): Promise<{ name: string; er
   flushSync(() => root.render(<AgentTaskScreen workspaceId="workspace-1" taskId={task.id} bridge={bridge} />));
   try {
     await settle();
-    const sourceInput = element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host, 'Source composer must remain visible during CI');
+    let sourceInput = element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host, 'Source composer must remain visible during CI');
     changeInput(sourceInput, 'Continue development later');
     await settle();
     pressEnter(sourceInput);
@@ -106,8 +107,13 @@ async function ciReplyAndOwnership(steering = false): Promise<{ name: string; er
     pressEnter(sourceInput);
     await settle();
     assert(Number(replies.length) === 1, 'Simultaneous sends must make one CI message request');
-    assert(String(sourceInput.value) === '@ci Use the compatibility fix', 'Transport failure must preserve the complete routed draft');
-    assert(host.textContent?.includes('Message transport unavailable') === true, 'Transport failure must remain visible for an explicit retry');
+    assert(String(sourceInput.value) === '@ci Use the compatibility fix', 'A lost answer must preserve the complete routed draft');
+    assert(host.textContent?.includes(CHECKING_ACCEPTANCE) === true, 'A lost answer must remain visible for an explicit retry');
+    flushSync(() => root.render(null));
+    flushSync(() => root.render(<AgentTaskScreen workspaceId="workspace-1" taskId={task.id} bridge={bridge} />));
+    await settle();
+    sourceInput = element('textarea[aria-label="Message the agent"]', host);
+    assert(String(sourceInput.value) === '@ci Use the compatibility fix', 'The draft must wait for the page that opens next');
     if (steering) {
       task = { ...task, developmentCi: { ...CI_PROJECTION, status: 'ACTIVE', activity: 'FIXING', currentTurnId: 'later-ci-turn' } };
       timers.tick();
@@ -191,8 +197,59 @@ async function sourcePolling(): Promise<{ name: string; error?: string }> {
   finally { dispose(); timers.restore(); }
 }
 
+/** Once CI Autofix answered, the same words are a new message: also when their page was closed by then, and also when the answer was no. */
+async function sameWordsAgain(): Promise<{ name: string; error?: string }> {
+  const bridge = createPreviewBridge('workspace-1');
+  const event = { ...bridge.events[0], taskId: 'said-again' };
+  assert(event.turnId !== null, 'Fixture needs a source turn');
+  const fixing = (currentTurnId: string) => ({ ...CI_PROJECTION, status: 'ACTIVE' as const, activity: 'FIXING' as const, currentTurnId });
+  let task: AgentTaskDto = { ...await bridge.getAgentTask(bridge.events[0].taskId, 'workspace-1'), id: event.taskId, interactive: true,
+    mutationClaim: null, developmentContinuationUnfinished: true, developmentCi: fixing('first-turn') };
+  const turn: AgentTurnDto = { ...await bridge.getAgentTurn(event.turnId), taskId: task.id, state: 'COMPLETED', endedAt: '2026-01-01T12:00:00Z' };
+  const run: CiAutofixRunDto = { ...CI_RUN, parentTaskId: task.id, status: 'ACTIVE', activity: 'FIXING', currentTurnId: 'first-turn' };
+  bridge.getAgentTask = async () => task;
+  bridge.getAgentTurn = async () => turn;
+  bridge.readAgentHistory = async () => ({ events: [event], firstSequence: event.sequence, lastSequence: event.sequence, beforeCursor: null, afterCursor: null, latestSequence: 1 });
+  bridge.readAgentPendingApprovals = async () => [];
+  bridge.subscribeAgentTask = async (id, _after, notify) => { notify({ subscriptionId: id, taskId: id, kind: 'state', state: 'open' }); return () => {}; };
+  bridge.getCiAutofixRun = async () => run;
+  const said: { key: string; expectedTurnId?: string }[] = [];
+  let answer = Promise.withResolvers<CiAutofixRunDto>();
+  bridge.sendCiAutofixMessage = (_runId, _message, key, expectedTurnId) => { said.push({ key, expectedTurnId }); answer = Promise.withResolvers(); return answer.promise; };
+  const { host, root, dispose } = createFixtureRoot();
+  const open = () => flushSync(() => root.render(<AgentTaskScreen workspaceId="workspace-1" taskId={task.id} bridge={bridge} />));
+  const say = async () => {
+    const box = element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
+    changeInput(box, '@ci Try again'); await settle();
+    pressEnter(box); await settle();
+  };
+  try {
+    open(); await settle();
+    await say();
+    flushSync(() => root.render(null));
+    answer.resolve(run); await settle();
+    open(); await settle();
+    await say();
+    assert(said.length === 2 && said[0].key !== said[1].key, 'Said again later, the words must not pass for the ones CI Autofix already has');
+    task = { ...task, version: task.version + 1, developmentCi: fixing('second-turn') };
+    answer.reject(new Error('This CI turn is no longer accepting steering input; refresh before sending another message')); await settle();
+    await say();
+    assert(said[2]?.expectedTurnId === 'second-turn', 'Refused by a turn that had ended, they must go to the one that runs now');
+    answer.reject(new Error(UNCONFIRMED_REQUEST)); await settle();
+    const box = element<HTMLTextAreaElement>('textarea[aria-label="Message the agent"]', host);
+    pressEnter(box); await settle();
+    assert(said[3]?.key === said[2].key, 'Sent again after no answer came, they must arrive once');
+    answer.reject(new Error(UNCONFIRMED_REQUEST)); await settle();
+    changeInput(box, ''); await settle();
+    await say();
+    assert(Number(said.length) === 5 && said[4].key !== said[2].key, 'Taken out of the box and said again later, they must be a new message');
+    return { name: 'The same words to @ci are a new message once the last one was answered' };
+  } catch (error) { return { name: 'The same words to @ci again', error: errorMessage(error) }; }
+  finally { dispose(); }
+}
+
 export async function runCiAutofixScenarios(): Promise<{ name: string; error?: string }[]> {
-  return [await ciReplyAndOwnership(), await ciReplyAndOwnership(true), await sourcePolling(), await ciApprovalCard(), await laterRunAndRecovery(), await deleteReferences(), await finishedCiRouting()];
+  return [await ciReplyAndOwnership(), await ciReplyAndOwnership(true), await sameWordsAgain(), await sourcePolling(), await ciApprovalCard(), await laterRunAndRecovery(), await deleteReferences(), await finishedCiRouting()];
 }
 
 async function ciApprovalCard(): Promise<{ name: string; error?: string }> {

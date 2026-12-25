@@ -90,7 +90,7 @@ it('shows first-message errors during recovery and replays the same creation ide
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
 }, deadline(30_000));
 
-it('recovers rejected messages with their images after navigation without resending uncertain inputs in Chromium', async () => {
+it('gives messages back with their images after navigation, and an uncertain one goes out under the key it had in Chromium', async () => {
   const results = await fixture.run<ScenarioResult[]>({
     body: "const results = await window.webContents.executeJavaScript('ComposerPerformanceTests.sendAfterNavigation()');",
   });

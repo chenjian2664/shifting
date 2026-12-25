@@ -125,7 +125,7 @@ export interface AgentTaskState {
   gap: boolean;
   connection: AgentStreamConnectionState;
   connectionDetail: string | null;
-  /** Images uploaded for the next message, by the references the backend issued. */
+  /** Images uploaded for the next message, by the references the backend issued. The task's draft holds them. */
   attachments: AgentAttachmentDto[];
   /** True while a command is in flight, so the composer cannot send twice. */
   sending: boolean;
@@ -160,9 +160,6 @@ export type AgentTaskAction =
   | { type: 'live/changed'; sequence: number; turnId: string | null }
   | { type: 'history/loaded'; page: AgentHistoryPageDto; earlier?: AgentHistoryPageDto[]; direction: 'latest' | 'older' | 'newer' }
   | { type: 'connection/changed'; state: AgentStreamConnectionState; detail?: string }
-  | { type: 'attachments/added'; attachments: AgentAttachmentDto[] }
-  | { type: 'attachments/removed'; attachmentId: string }
-  | { type: 'attachments/cleared' }
   | { type: 'composer/sending'; sending: boolean; starting?: boolean }
   | { type: 'message/sent'; text: string; attachments?: AgentAttachmentDto[]; delivery?: PendingMessage['delivery'] }
   | { type: 'message/cleared' }
@@ -227,12 +224,6 @@ export function agentTaskReducer(state: AgentTaskState, action: AgentTaskAction)
     case 'history/failed':
       // Something came that the log does not hold yet. The session reads again until it does.
       return { ...state, gap: true };
-    case 'attachments/added':
-      return { ...state, attachments: [...state.attachments, ...action.attachments] };
-    case 'attachments/removed':
-      return { ...state, attachments: state.attachments.filter((attachment) => attachment.id !== action.attachmentId) };
-    case 'attachments/cleared':
-      return { ...state, attachments: [] };
     case 'composer/sending':
       return { ...state, sending: action.sending, starting: action.starting ?? false };
     case 'message/sent':
@@ -732,9 +723,10 @@ export function canQueue(state: AgentTaskState, message: string): boolean {
     && state.connection !== 'failed';
 }
 
-/** A screen owns the draft across sends and recovery, but only the input controls subscribe to edits. */
+/** What is being written to a task, across sends and recovery. Only the input controls subscribe to its words. */
 export function createTaskDraft(initial = '') {
   let text = initial;
+  let files: AgentAttachmentDto[] = [];
   const { subscribe, notify } = createListeners();
   return {
     read: () => text,
@@ -743,13 +735,27 @@ export function createTaskDraft(initial = '') {
       text = value;
       notify();
     },
+    files: () => files,
+    attach(added: AgentAttachmentDto[]) {
+      if (added.length === 0) return;
+      files = [...files, ...added];
+      notify();
+    },
+    detach(gone: Pick<AgentAttachmentDto, 'id'>[]) {
+      if (gone.length === 0) return;
+      files = files.filter(({ id }) => !gone.some((file) => file.id === id));
+      notify();
+    },
     subscribe,
+    submissions: createDraftSubmissionTracker(),
+    /** The last message to CI Autofix, whose retry keeps its key and its target. */
+    ciRequest: { current: null as { runId: string; message: string; key: string; expectedTurnId?: string } | null },
   };
 }
 
 export type TaskDraft = ReturnType<typeof createTaskDraft>;
 
-export type DraftSubmissionTracker = {
+type DraftSubmissionTracker = {
   keyFor: (kind: 'send' | 'retry' | 'steer' | 'queue', targetId: string, taskId: string, message: string, attachmentIds: string[]) => string;
   draftChanged: (taskId: string, message: string, attachmentIds: string[]) => void;
   settled: (idempotencyKey: string) => void;

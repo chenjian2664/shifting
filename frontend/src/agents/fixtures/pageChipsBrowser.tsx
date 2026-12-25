@@ -56,12 +56,13 @@ async function taskComposer(): Promise<string> {
   bridge.readAgentAttachment = async () => ({ mediaType: 'image/png', bytes });
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'height:760px;width:720px';
-  try {
+  const open = async (): Promise<HTMLTextAreaElement> => {
     flushSync(() => root.render(<AgentTaskScreen workspaceId="workspace-1" taskId={taskId} bridge={bridge} />));
-    const input = await (async () => {
-      for (let frame = 0; frame < 60 && host.querySelector('.agt-compose__input:not(:disabled)') === null; frame++) await settle();
-      return element<HTMLTextAreaElement>('.agt-compose__input', host, 'The composer must render');
-    })();
+    for (let frame = 0; frame < 60 && host.querySelector('.agt-compose__input:not(:disabled)') === null; frame++) await settle();
+    return element<HTMLTextAreaElement>('.agt-compose__input', host, 'The composer must render');
+  };
+  try {
+    let input = await open();
     for (let frame = 0; frame < 10; frame++) await settle();
     // One page at a time, as each attach is its own click.
     for (const [text, attachments] of [[PICTURE, [image('page-picture', 'release-yml-run-42.png')]], [OTHER, [image('other-picture', 'docs.png')]],
@@ -78,6 +79,10 @@ async function taskComposer(): Promise<string> {
     ]), 'The chips name each page and what it is: ' + chips(host).join(' | '));
     assert(host.querySelector('.agt-draft') === null, 'A page\'s picture is its chip, not a second image tile');
     await until(() => host.querySelectorAll('.page-chips__thumb').length === 2, 'The picture chips show their pictures');
+
+    flushSync(() => root.render(null));
+    input = await open();
+    await until(() => chips(host).length === 4 && host.querySelectorAll('.page-chips__thumb').length === 2, `A page that was closed has them again when it opens, the pictures with their files: ${chips(host).join(' | ')}`);
 
     const textChip = [...host.querySelectorAll<HTMLButtonElement>('.ctx-chip__open')].find(open => open.textContent?.includes('66 characters'));
     assert(textChip !== undefined, 'The text chip opens');
@@ -141,6 +146,9 @@ async function noPictures(): Promise<string> {
     prepareAgentInput(taskId, TEXT);
     await until(() => chips(host).length === 1, 'Page text still arrives');
     assert(!host.textContent?.includes('can\'t read pictures'), 'What arrives next replaces the notice');
+    // It would wait for the task to open again.
+    element<HTMLButtonElement>('[aria-label="Leave out release.yml · Run #42"]', host).click();
+    await until(() => chips(host).length === 0, 'The chip is left out');
     return 'a model without pictures refuses a page picture';
   }
   finally { dispose(); }

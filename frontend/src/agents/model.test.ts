@@ -28,6 +28,7 @@ import {
   canSteer,
   createDraftSubmissionTracker,
   createTaskCreationTracker,
+  createTaskDraft,
   deliveryUncertain,
   initialAgentTaskState,
   historyBefore,
@@ -550,11 +551,13 @@ describe('image attachments', () => {
   it('keeps uploaded drafts by reference until they are sent or removed', () => {
     const one = { id: 'att-1', name: 'a.png', mediaType: 'image/png', byteSize: 10, width: 1, height: 1 };
     const two = { ...one, id: 'att-2', name: 'b.png' };
-    let state = agentTaskReducer(initialAgentTaskState(), { type: 'attachments/added', attachments: [one, two] });
-    expect(state.attachments.map((attachment) => attachment.id)).toEqual(['att-1', 'att-2']);
-    state = agentTaskReducer(state, { type: 'attachments/removed', attachmentId: 'att-1' });
-    expect(state.attachments.map((attachment) => attachment.id)).toEqual(['att-2']);
-    expect(agentTaskReducer(state, { type: 'attachments/cleared' }).attachments).toEqual([]);
+    const draft = createTaskDraft();
+    draft.attach([one, two]);
+    expect(draft.files().map((attachment) => attachment.id)).toEqual(['att-1', 'att-2']);
+    draft.detach([one]);
+    expect(draft.files().map((attachment) => attachment.id)).toEqual(['att-2']);
+    draft.detach(draft.files());
+    expect(draft.files()).toEqual([]);
   });
 
   it('lets only a model that advertises image input attach one', () => {
