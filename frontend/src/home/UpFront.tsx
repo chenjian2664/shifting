@@ -15,7 +15,7 @@ import { plural } from '@shifting/ui/displayText';
 import BotFace from '../BotFace';
 import { moveTab } from '../tabNavigation';
 import { Button, Spinner, TimelineQuote } from '@shifting/ui/slate';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlarmClock, ArrowRight, ArrowUpRight, AtSign, Bell, Bot, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleArrowRight, CircleCheck, CircleDot, CircleMinus,
@@ -41,7 +41,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import { useNow } from '../useNow';
 import { isOwnWork, type WorkItem } from './work';
 import type { AttentionItem } from './attention';
-import { useAsk, useCardAsk } from './askInCard';
+import { isUnderLayer, useAsk, useCardAsk } from './askInCard';
 import { plainLine, renderMarkdown } from '../agents/markdown';
 import { answeredIn, requireThreadSeen, threadOfComment, threadOfWords, threadSeen, threadStart, useStoredActivity, type StoredThread } from './storedThreads';
 import { AI_DRAFT, YOU, dropWords, keepWords, useCommentWords } from './commentWords';
@@ -93,6 +93,7 @@ import WorkLine from './WorkLine';
 import '../css/upfront.css';
 import { usePointTarget } from '../assistant/pointTargets';
 import { copied } from '../said';
+import { LayerCovered } from '../Zoom';
 
 export type UpFrontTab = 'decide' | 'today' | 'updates' | 'week';
 
@@ -759,12 +760,18 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       ...held?.phase === 'failed' ? { failed: held.error ?? undefined, failedAt: held.doneAt ?? undefined } : {},
     };
   };
-  // ⌘↵ sends the open decision's primary, or a question's picked answer, outside any text field. Held down, it was meant for the card before.
+  // ⌘↵ sends the open decision's primary, or a question's picked answer, outside any text field. Held down, it was meant for the card before, and
+  // pressed in what lies over Home or stands beside it, for that.
   const head = useRef<HTMLDivElement>(null);
+  const covered = useContext(LayerCovered);
   useEffect(() => {
+    if (covered) return;
     const send = (event: KeyboardEvent) => {
       if (!event.metaKey || event.key !== 'Enter' || event.repeat || event.defaultPrevented || tab !== 'decide' || desk) return;
-      if (event.target instanceof HTMLElement && event.target.closest('textarea, input, [contenteditable="true"]') !== null) return;
+      const at = event.target instanceof Element ? event.target : document.body;
+      if (at.closest('textarea, input, [contenteditable="true"]') !== null) return;
+      // Home pressed in the bar at the left keeps the keyboard there, where ⌘↵ means nothing else.
+      if (isUnderLayer() || at !== document.body && at.closest('.browser-rail') === null && head.current?.closest('main')?.contains(at) !== true) return;
       const primary = head.current?.querySelector<HTMLButtonElement>('.assistant-button.is-primary:not(:disabled)')
         ?? head.current?.querySelector<HTMLButtonElement>('.assistant-choice.is-picked:not(:disabled)');
       if (primary === null || primary === undefined) return;
@@ -773,7 +780,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     };
     window.addEventListener('keydown', send);
     return () => window.removeEventListener('keydown', send);
-  }, [tab, desk]);
+  }, [covered, tab, desk]);
 
   const agenda = today.agenda;
   // A pick the queue holds is answered there; it shows once.

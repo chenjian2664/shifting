@@ -25,6 +25,7 @@ import Toast from '../Toast';
 import { LayerCovered } from '../Zoom';
 import '../css/upfront.css';
 import '../css/my-work.css';
+import { isUnderLayer } from './askInCard';
 import { useKept } from './hold';
 import { useMyWork } from './useMyWork';
 import { rowUnder, stepRow, useKeptPlace } from './rowKeys';
@@ -217,7 +218,7 @@ function Work({ github }: { github: boolean }) {
   useEffect(() => {
     if (covered) return;
     const keys = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey && event.key !== 'Enter') return;
+      if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey && event.key !== 'Enter' || isUnderLayer()) return;
       const target = event.target instanceof HTMLElement ? event.target : document.body, box = list.current;
       const typing = target.isContentEditable || target.closest('input, textarea, select') !== null;
       if (event.key === '/' && !typing) { event.preventDefault(); startFinding(); }

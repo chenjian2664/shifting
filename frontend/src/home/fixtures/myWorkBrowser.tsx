@@ -487,6 +487,15 @@ async function goesDownTheListWithTheKeys(): Promise<void> {
     key('ArrowUp');
     key('ArrowUp');
     await settle();
+    // In a box over the page the keys are the box's, also while nothing in it has the keyboard.
+    const had = document.activeElement as HTMLElement, box = document.body.appendChild(document.createElement('dialog'));
+    box.showModal();
+    for (const [name, metaKey] of [['Enter', true], ['Escape', false]] as const) document.body.dispatchEvent(new KeyboardEvent('keydown', { key: name, metaKey, bubbles: true, cancelable: true }));
+    await settle();
+    const under = `${stateOf(view.row(2))}, details ${host.querySelector('.mw-panel') === null ? 'closed' : 'open'}`;
+    box.remove();
+    had.focus();
+    assert(under === 'Approved, details open', `What lies under a box hears none of its keys: ${under}`);
     key('Enter', { metaKey: true });
     await settle();
     assert(onRow() === '2' && stateOf(view.row(2)) === 'Merging in 5s', `The row's button was pressed: ${onRow()} ${stateOf(view.row(2))}`);

@@ -72,6 +72,10 @@ export function askAfter(current: string | null, event: AskEvent): string | null
   }
 }
 
+/** Whether a card or a box lies over the page. Its keys are its own, also those pressed while nothing in it has the keyboard. */
+export const isUnderLayer = (): boolean =>
+  [...document.querySelectorAll('dialog:modal, [aria-modal="true"], .agt-overview, .zoom-card')].some(layer => layer.checkVisibility());
+
 /** Holds what Home asks about, for its cards and its composer. */
 export function AskProvider({ enabled = true, viewer, children }: { enabled?: boolean; viewer: Ask['viewer']; children: ReactNode }) {
   const [id, setId] = useState<string | null>(null);
@@ -92,8 +96,7 @@ export function AskProvider({ enabled = true, viewer, children }: { enabled?: bo
   useEffect(() => {
     if (!away) return;
     const back = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented
-        || [...document.querySelectorAll('[role="dialog"][aria-modal="true"], .zoom-card')].some(layer => layer.checkVisibility())) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || isUnderLayer()) return;
       event.preventDefault();
       actions.leave();
     };

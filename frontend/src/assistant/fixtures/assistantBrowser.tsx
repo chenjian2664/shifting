@@ -32,6 +32,8 @@ import { changeInput, closeMenu, controlTimers, element, press as pressOn, runSc
 import type { WorkItemDto } from '../../workitems/contracts';
 import { LayerCovered } from '../../Zoom';
 import { previewTask } from '../../agents/fixtures/previewBridge';
+import { TaskOverviewView } from '../../agents/TaskOverview';
+import StarredBox from '../../starred/StarredBox';
 import { uploadLine } from '../../agents/pageBlocks';
 import type { AskCommentDiscussionRequest, CommentTalkQuery, SharedMessageDto, TalkAgent, TaskDiscussionDto } from '../../agents/discussions/contracts';
 import type { AgentReviewDto, ReviewDraftDto, ReviewFindingDto } from '../../pulls/agent-review/contracts';
@@ -42,7 +44,7 @@ import { usePointTarget, type PointTarget } from '../pointTargets';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import type { AppNotice } from '../../notices/contracts';
-import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, CommentWordChoice, GrowthDto, LatelyDto, MedalsDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDto, WaitingDto, PullTimelinePayloadDto } from '../../types';
+import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, CommentWordChoice, GrowthDto, LatelyDto, MedalsDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDto, StarredPage, WaitingDto, PullTimelinePayloadDto } from '../../types';
 import { useMedalMoment } from '../Medals';
 import { useMedals } from '../useMedals';
 import { forgetCached } from '../../dataCache';
@@ -1642,7 +1644,7 @@ function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, que
   notices?: AppNotice[]; items?: AgendaDto['items']; running?: RunningTask[]; work?: WorkItem[]; recap?: RecapDto | null; lately?: LatelyDto | null;
   attention?: AttentionItem[]; results?: Record<string, ResultDigest> } = {}): {
   host: HTMLElement; asked: AppNotice; words: unknown[][]; marks: unknown[][]; held: unknown[][]; wrongs: unknown[];
-  redraw: () => void; queue: (next: WaitingDto[]) => void; notify: (next: AppNotice[]) => void; leave: () => void; goBeside: () => void; dispose: () => void } {
+  redraw: () => void; queue: (next: WaitingDto[], left?: AppNotice[]) => void; notify: (next: AppNotice[]) => void; leave: () => void; goBeside: () => void; goUnder: () => void; dispose: () => void } {
   window.localStorage.removeItem('shifting.home-folds');
   resetFolds();
   forgetDecideCard();
@@ -1676,16 +1678,17 @@ function upFrontFixture({ waiting = [], id = 'question:turn-up', reads = {}, que
   fixture.host.style.cssText = 'padding: 28px; max-width: 760px;';
   let shown = notices;
   // Each draw passes a new list, as Home's own redraws do.
-  const draw = (home: 'shown' | 'beside' | 'away' = 'shown') => flushSync(() => fixture.root.render(<>{home !== 'away' && <LayerCovered.Provider value={home === 'beside'}><PageInView.Provider value>
-    <AskProvider enabled={enabled} viewer={login === null ? null : { login, avatarUrl: null }}><div className="mw-home">
+  const draw = (home: 'shown' | 'beside' | 'under' | 'away' = 'shown') => flushSync(() => fixture.root.render(<>{home !== 'away' && <LayerCovered.Provider value={home !== 'shown'}><PageInView.Provider value={home !== 'under'}>
+    <AskProvider enabled={enabled} viewer={login === null ? null : { login, avatarUrl: null }}><div className="mw-home" inert={home === 'under'}>
       <UpFront notices={question ? [asked, ...shown] : [...shown]} today={today} recap={recap} rate={() => {}} work={work} attention={attention}
         />
       <HomeComposer />
     </div></AskProvider></PageInView.Provider></LayerCovered.Provider>}<HoldToasts onPage={route => { window.location.hash = route; }} /></>));
   draw();
-  return { host: fixture.host, asked, words, marks, held, wrongs, redraw: () => draw(), leave: () => draw('away'), /** The Assistant's bar opens over it. */ goBeside: () => draw('beside'),
+  return { host: fixture.host, asked, words, marks, held, wrongs, redraw: () => draw(), leave: () => draw('away'), /** The Assistant's bar opens over it. */ goBeside: () => draw('beside'), /** A page or a card opens over it. */ goUnder: () => draw('under'),
     dispose: () => { fixture.dispose(); window.bridge = base; },
-    queue: next => { today = { ...today, agenda: { ...AGENDA, waiting: next, reads } }; draw(); }, notify: next => { question = false; shown = next; draw(); } };
+    /** Today's read answers; `left` are the agent cards by then. */
+    queue: (next, left = shown) => { shown = left; today = { ...today, agenda: { ...AGENDA, waiting: next, reads } }; draw(); }, notify: next => { question = false; shown = next; draw(); } };
 }
 
 /** What the bar beside the tabs says about the newest action. */
@@ -2233,6 +2236,18 @@ async function opensOnDecideWhenTheQueueLoadsLate(): Promise<void> {
     assert(view.host.querySelector('.upfront-back') === null, 'What waits on the first read is not a new decision');
   }
   finally { view.dispose(); }
+
+  // The agents' cards that are there before it are half of the queue. Which of them stands second then says nothing of what comes first.
+  const [settled, waits] = ['settled', 'waits'].map(each => ({ ...notice(`question:${each}-early`, 'QUESTION', `task-${each}-early`, `The task that ${each}`), message: `Is it ${each}?` }));
+  const early = upFrontFixture({ question: false, loading: true, notices: [settled, waits] });
+  try {
+    await until(() => early.host.querySelector('.is-decision') !== null, 'An agent’s question is there already');
+    early.queue([QUEUE_MENTION], [waits]);
+    await settle();
+    const first = early.host.querySelector('.upfront__body')?.textContent ?? '';
+    assert(first.includes(QUEUE_MENTION.item.title), `The person who asks leads: ${first}`);
+  }
+  finally { early.dispose(); }
 }
 
 /**
@@ -2723,6 +2738,12 @@ async function keepsEachCardsWords(): Promise<void> {
     const left: string = askInput(view.host).value;
     assert(left === '' && element('.upfront-pick .decision-answer > .card-thread', view.host, 'The conversation shows').textContent?.includes('This one fails') === true,
       `Sent, the words are in the card's conversation, over its answer: "${left}"`);
+    const box = document.body.appendChild(document.createElement('dialog'));
+    box.showModal();
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await settle();
+    box.remove();
+    assert(view.host.querySelector('.card-thread') !== null, 'Escape in a box over Home does not leave the conversation behind it');
     await step('Next card');
     assert(shown() === 'Words two' && askInput(view.host).value === 'Words for two', `The second card keeps its words during the send: "${askInput(view.host).value}"`);
     fail('The reviewer is busy');
@@ -2808,6 +2829,46 @@ async function handsOneDecisionOver(): Promise<void> {
     send(true);
     await settle();
     assert(barNote(view.host) === null, `A key that is down since the card before answers nothing: ${barNote(view.host)}`);
+    view.goUnder();
+    send(false);
+    await settle();
+    assert(barNote(view.host) === null && toasts().length === 0, `Nor does one pressed on a page that lies over Home: ${barNote(view.host) ?? toasts()[0]?.textContent}`);
+    view.redraw();
+    const star: StarredPage = { key: 'pull:owner/repository#1', target: { kind: 'pull', repo: 'owner/repository', number: 1, workspaceId: 'ws1' }, title: 'Add metadata cache', meta: 'owner/repository #1', starredAt: ago(60), openedAt: ago(5) };
+    const nothing = () => {}, press = (at: Element) => at.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true, cancelable: true }));
+    window.bridge = { ...window.bridge, listWorkspaces: async () => [], findStoredPullRequest: async () => null, getMedals: async () => MEDALS, seeMedals: async () => MEDALS } as Bridge;
+    const heard: string[] = [];
+    for (const [name, box] of [
+      ['Starred', <StarredBox list={{ slots: [star, ...Array.from({ length: 7 }, () => null)] }} pending={null} onOpen={nothing} onClose={nothing} />],
+      ['All tasks', <TaskOverviewView tasks={[]} providers={[]} bridge={() => window.bridge} unread={null} onReadAgain={async () => {}} activeTaskId={null} onOpenTask={nothing} onCloseTask={nothing} onNewTask={nothing} onDismiss={nothing} />],
+      ['a new medal', <MedalHome />], ['the work list', <button type="button" ref={at => at?.focus()}>Add metadata cache</button>],
+    ] as const) {
+      const over = createFixtureRoot('div');
+      flushSync(() => over.root.render(box));
+      await settle();
+      // A press on an empty part of a box leaves the keyboard with nothing. The work list lies over nothing, so there the page has it then.
+      for (const at of [document.activeElement ?? document.body, ...name === 'the work list' ? [] : [document.body]]) {
+        press(at);
+        await settle();
+        if (barNote(view.host) === null) continue;
+        heard.push(`${name} on ${at.tagName}`);
+        await takeBack(barUndo(view.host));
+      }
+      over.dispose();
+    }
+    assert(heard.length === 0, `Nor one pressed in what else is not Home: ${heard.join()}`);
+    const rail = createFixtureRoot('div');
+    rail.host.className = 'browser-rail';
+    flushSync(() => rail.root.render(<button type="button">Home</button>));
+    press(element('button', rail.host));
+    await settle();
+    assert(barNote(view.host) === 'Sending: Keep it for one more release', `Home pressed in the bar at the left keeps the keyboard there, and one means the card: ${barNote(view.host)}`);
+    await takeBack(barUndo(view.host));
+    rail.dispose();
+    press(element('.upfront__tab.is-decide', view.host));
+    await settle();
+    assert(barNote(view.host) === 'Sending: Keep it for one more release', `One pressed on Home does: ${barNote(view.host)}`);
+    await takeBack(barUndo(view.host));
     buttonIn(question(), 'Send answer')?.click();
     await settle();
     now += HOLD_MS;
