@@ -117,17 +117,26 @@ export function shownHolds(holds: readonly Held[], now: number): Held[] {
 }
 
 const kept = new Map<string, unknown>();
+const keptChanged = createListeners();
 
 /**
  * A card's own state, such as a picked answer, under a key that starts with the card's. The user can step past a card while its action
- * waits, so Undo or a failure must bring it back as the user left it.
+ * waits, so Undo or a failure must bring it back as the user left it. It is the same in every place that shows the card, such as Home and the
+ * pull request's page over it.
  */
 export function useKept<T>(card: string, name: string, initial: T): [T, (value: T) => void] {
   const key = `${card}\n${name}`;
   const [value, setValue] = useState<T>(() => kept.has(key) ? kept.get(key) as T : initial);
+  useEffect(() => {
+    // What is let go of still stands on the card until that goes too.
+    const follow = () => { if (kept.has(key)) setValue(kept.get(key) as T); };
+    follow();
+    return keptChanged.subscribe(follow);
+  }, [key]);
   const keep = useCallback((next: T) => {
     kept.set(key, next);
     setValue(next);
+    keptChanged.notify();
   }, [key]);
   return [value, keep];
 }

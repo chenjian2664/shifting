@@ -357,7 +357,7 @@ async function asksAboutARuleOnThePage(): Promise<void> {
 
 /** On the pull request’s own page a click waits five seconds with Undo, and what it sent shows although its notice is gone. */
 async function holdsTheClickOnThePage(): Promise<void> {
-  const { calls } = stub(() => view('task-page'), [notice('task-page')]);
+  const { calls, clicks } = stub(() => view('task-page'), [notice('task-page')]);
   const other = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={483} updatedAt={null} /></SmallCards>);
   assert(other.text() === '', 'Another pull request shows nothing');
   other.dispose();
@@ -373,11 +373,24 @@ async function holdsTheClickOnThePage(): Promise<void> {
     assert(calls.length === 0 && shown.text().includes('Pushing 1 commit and posting 2 replies'), `Nothing is sent yet: ${calls.join('|')}`);
     await takeBack(shown.host.querySelector<HTMLButtonElement>('.hold-undo'));
     assert(timers.tick() === 0 && calls.length === 0 && !shown.text().includes('Pushing'), 'Undo sends nothing');
+    // Home's own card lies under the page meanwhile, and is what the user goes back to.
+    const home = await render(<NoticeCard notice={notice('task-page')} onOpen={() => {}} onClear={() => {}} />);
+    await until(() => home.labels().includes('Push and reply'), 'The card on Home offers the same');
+    await shown.open('Can the wait stop');
+    changeInput(shown.reply('riley'), 'done, 30 seconds');
+    await settle();
+    await home.open('Can the wait stop');
+    assert(home.reply('riley').value === 'done, 30 seconds', `What was written on the page is what Home sends: ${home.reply('riley').value}`);
+    changeInput(home.reply('riley'), 'done, it stops at 30');
+    await settle();
+    assert(shown.reply('riley').value === 'done, it stops at 30', `And the other way round: ${shown.reply('riley').value}`);
     button('Push and reply', shown.host).click();
     await settle();
     assert(timers.tick() === 1, 'The click goes out after five seconds');
     await until(() => shown.text().includes('1 commit pushed and 2 replies posted'), 'What was sent is said');
+    assert(clicks[0].replies[11] === 'done, it stops at 30', `In the words that stood there last: ${clicks[0].replies[11]}`);
     assert(calls.join('|') === `send task-page|remove ${notice('task-page').id}`, `One click sends once: ${calls.join('|')}`);
+    home.dispose();
   }
   finally {
     shown.dispose();
