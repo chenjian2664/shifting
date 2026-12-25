@@ -11,8 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Stopped } from '../home/hold';
 import { routedPullRequestBridge } from '../pulls/PullRequestWorkspace';
-import { mergeReady } from '../pulls/MergeBox';
+import { mergeAction, mergeReady } from '../pulls/MergeBox';
+import { sendMerge } from '../pulls/merges';
 import type { PullRequestRoute } from '../types';
 
 /** What a pull request's card in the Assistant panel can do; each is the user's own click, never the assistant's. */
@@ -42,14 +44,18 @@ export async function approvePull(repo: string, number: number, head: string | n
 export async function mergePull(repo: string, number: number, head: string | null, route?: PullRequestRoute): Promise<string> {
   const bridge = route === undefined ? window.bridge : routedPullRequestBridge(window.bridge, route);
   const stored = await bridge.findStoredPullRequest(repo, number);
-  if (stored === null) throw new Error('Shifting no longer holds this pull request.');
+  if (stored === null) throw new Stopped('Shifting no longer holds this pull request.');
   await bridge.refreshPullRequestDetailByRef(repo, number);
   const detail = await bridge.fetchPullRequestDetailByRef(repo, number);
-  if (!head || detail.headSha !== head) throw new Error('New commits arrived after this card was drawn. Open the pull request to check them.');
+  // The click waited, and its own page or someone else can have done it meanwhile.
+  const stands = mergeAction(detail, null)?.kind;
+  if (stands === 'merged') return 'Merged';
+  if (!head || detail.headSha !== head) throw new Stopped('New commits arrived after this card was drawn. Open the pull request to check them.');
+  if (stands === 'queued' || stands === 'auto') return 'Merge requested';
   const mergeQueue = detail.baseRef ? (await bridge.fetchMergeMode(repo, detail.baseRef)).mergeQueue : null;
-  if (!detail.viewerCanWrite) throw new Error(`You can't merge into ${repo}; ask a maintainer to merge it.`);
-  if (!mergeReady(detail, mergeQueue)) throw new Error('Not ready to merge. Open the pull request to see why.');
-  const { merged } = await bridge.mergePr(stored.id, repo, number, mergeQueue ? 'when-ready' : 'default', head);
+  if (!detail.viewerCanWrite) throw new Stopped(`You can't merge into ${repo}; ask a maintainer to merge it.`);
+  if (!mergeReady(detail, mergeQueue)) throw new Stopped('Not ready to merge. Open the pull request to see why.');
+  const { merged } = await sendMerge(stored, () => bridge.mergePr(stored.id, repo, number, mergeQueue ? 'when-ready' : 'default', head));
   // The stored timeline then holds the queue entry, so Decide's card for it leaves instead of asking to merge again. A refresh failure
   // must not turn an accepted merge into a retryable write.
   await bridge.refreshPullRequestDetailByRef(repo, number).catch(() => {});

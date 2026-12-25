@@ -59,6 +59,7 @@ import { reviewerOf } from './reviewerOf';
 import { usePullWork } from './usePullWork';
 import PullDetails, { PullColumns, TaskButtons, usePullDetails } from './PullDetails';
 import MergeButton, { MergePlace } from './MergeBox';
+import { useMerges } from './merges';
 import PullSearchBar from './PullSearchBar';
 import BetterWordsButton from './BetterWordsButton';
 import CodeExcerpt from './CodeExcerpt';
@@ -425,7 +426,10 @@ function PullsContent({
   const viewerRead = useViewerRead(true);
   const viewer = viewerRead ?? null;
   const viewerLogin = viewerRead === undefined ? undefined : viewerRead?.login ?? null;
-  const [prs, setPrs] = useState<PullRequestDto[]>(() => singlePullRequest && initialPr !== undefined ? knownRows(initialPr, route, viewer?.login, server?.webBaseUrl) : []);
+  /** As they were read. `prs` are the same, with the merges since then. */
+  const [read, setPrs] = useState<PullRequestDto[]>(() => singlePullRequest && initialPr !== undefined ? knownRows(initialPr, route, viewer?.login, server?.webBaseUrl) : []);
+  const merges = useMerges();
+  const prs = useMemo(() => read.map(merges.of), [read, merges]);
   /** The open review of the selected pull request, loaded once per selection and kept live by its tab. */
   const [reviewContext, setReviewContext] = useState<(AgentReviewContext & { key: string; error: string | null }) | null>(null);
   const preloadedReview = useRef(initialReview);

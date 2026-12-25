@@ -27,6 +27,7 @@ import { SmallCards } from '../../assistant/SmallCard';
 import TaskPills from '../../assistant/TaskPills';
 import type { AppNotice } from '../../notices/contracts';
 import { pr, prDetail, timelineActivity, timelineComment } from '../../pulls/fixtures/pullRequest';
+import { sendMerge } from '../../pulls/merges';
 import type { AgentTaskDto, AuthoredIssueDto, Bridge, IssueStandingDto, IssueStatusDto, PullRequestDetailDto, PullRequestDto, UserProfileDto, WorkspaceDto, WorkspaceIssueDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
 import type { Issue } from '../../workspaces/IssueRow';
 import { ZoomAsPage } from '../../Zoom';
@@ -64,7 +65,7 @@ function installBridge(rows: PullRequestDto[], options: Options = {}) {
   const calls: { operation: string; args: unknown[] }[] = [];
   const detail = (repo: string, number: number) => {
     const found = rows.find(each => each.number === number);
-    return prDetail({ repo, number, title: found?.title ?? '', author: 'morgan', headSha: 'shown-head', createdAt: ago(3 * 24 * 60), additions: found?.additions ?? 0, deletions: found?.deletions ?? 0,
+    return prDetail({ id: number, repo, number, title: found?.title ?? '', author: 'morgan', headSha: 'shown-head', createdAt: ago(3 * 24 * 60), additions: found?.additions ?? 0, deletions: found?.deletions ?? 0,
       updatedAt: found?.updatedAt ?? null, ciStatus: found?.ciStatus ?? 'NONE', mergeableState: found?.mergeableState ?? 'clean', ...options.detail?.(number) });
   };
   window.bridge = {
@@ -362,6 +363,32 @@ async function followsAMergeToItsGroup(): Promise<void> {
     view.row(43).dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     await until(() => heads(host).join() === 'Ready to merge1,Merged22 this week', 'Then it goes to its group');
     assert(listed() === '43' && lit(), `Which lights up: ${listed()}`);
+  }
+  finally { view.dispose(); }
+}
+
+/** A merge on the pull request's own page shows in its row and its details before anything is read again, and leaves nothing to do for one that still waits here. */
+async function hearsOfAMergeOnItsPage(): Promise<void> {
+  const merged = new Set<number>();
+  const calls = installBridge([row(42, READY), row(43, READY)], { detail: number => merged.has(number) ? { state: 'merged', mergedAt: ago(0) } : {} });
+  const view = await mount();
+  const { host } = view;
+  const mergesOnItsPage = (number: number) => sendMerge({ id: number, number }, async () => { merged.add(number); return { merged: true, sha: null, queued: false, autoMergeEnabled: false, localQueued: false, message: '' }; });
+  try {
+    element<HTMLButtonElement>('.mw-row__hit', view.row(43)).click();
+    await until(() => host.querySelector('.mw-panel .mw-step') !== null, 'The details offer to merge it');
+    const { fetchPullRequestDetailByRef: read } = window.bridge;
+    window.bridge.fetchPullRequestDetailByRef = () => new Promise(() => {});
+    await mergesOnItsPage(43); await settle();
+    assert(heads(host).join() === 'Ready to merge1,Merged11 this week' && element('.mw-panel .status-menu__button', host).textContent === 'Merged' && host.querySelector('.mw-panel .mw-step') === null,
+      `Row and details know at once: ${heads(host).join()}, ${host.querySelector('.mw-panel .status-menu__button')?.textContent}`);
+    assert(element('.mw-panel .mw-facts', host).textContent?.includes('Merged now') === true, `and when: ${host.querySelector('.mw-panel .mw-facts')?.textContent}`);
+    window.bridge.fetchPullRequestDetailByRef = read;
+    act(view.row(42)).click(); await settle();
+    await mergesOnItsPage(42);
+    await view.pass();
+    await until(() => stateOf(view.row(42)) === 'Merged', `One that waited here has merged too: ${stateOf(view.row(42))}`);
+    assert(mergeCalls(calls).length === 0 && view.row(42).querySelector('[role="alert"]') === null, 'It is not sent again, and is no failure');
   }
   finally { view.dispose(); }
 }
@@ -1857,6 +1884,7 @@ export function run() {
     ['says what it could not read', saysWhatItCouldNotRead],
     ['merges once after its wait, with Undo', mergesOnceAfterItsWait],
     ['follows a merge to its group', followsAMergeToItsGroup],
+    ['hears of a merge on its page', hearsOfAMergeOnItsPage],
     ['goes down the list with the keys', goesDownTheListWithTheKeys],
     ['goes down the tickets with the keys', goesDownTheTicketsWithTheKeys],
     ['refuses what changed and retries', refusesWhatChangedAndRetries],

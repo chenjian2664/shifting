@@ -165,8 +165,8 @@ export function BranchName({ name }: { name: string }) {
 type DisplayState = 'Open' | 'Draft' | 'Queued' | 'Merged' | 'Closed';
 
 export function displayState(pr: PullRequestDto, detail: PullRequestDetailDto | null): DisplayState {
-  // A task's list hears what its agent changed before the page reads it again, and a folded page reads nothing.
-  const { state, draft } = detail === null || Date.parse(pr.updatedAt) > Date.parse(detail.updatedAt ?? '') ? pr : detail;
+  // A task's list hears what its agent changed before the page reads it again, and a folded page reads nothing. A merge is final, whatever is newer.
+  const { state, draft } = detail === null || detail.state !== 'merged' && Date.parse(pr.updatedAt) > Date.parse(detail.updatedAt ?? '') ? pr : detail;
   return state === 'merged' ? 'Merged' : state === 'closed' ? 'Closed' : draft ? 'Draft' : detail !== null && isQueued(detail.recentActivity) ? 'Queued' : 'Open';
 }
 

@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Pencil } from 'lucide-react';
 import { DiffStat, Failure, Loading, Skeleton, Timeline, TimelineMore, TimelineQuote, useWaiting } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
@@ -21,6 +21,7 @@ import { errorMessage } from '../errorMessage';
 import { useConflictFix, useTaskFix, type ConflictFixTarget } from '../pulls/ConflictFix';
 import { DetailNone, DetailSection, DetailTool } from '../pulls/DetailSection';
 import { ConflictFileList, hasMergeConflicts, PullChecks, useConflictFiles } from '../pulls/MergeBox';
+import { useMerges } from '../pulls/merges';
 import { remotePullRequest } from '../pulls/model';
 import { LinkedIssues } from '../pulls/PullDetails';
 import { usePullPeople } from '../pulls/PullMetadata';
@@ -89,8 +90,9 @@ function useDetail(pr: WorkPr) {
     setDetail(now => now === null ? now : next(now));
     window.dispatchEvent(new Event('shifting:pr-attention-updated'));
   };
+  const merges = useMerges();
   return {
-    detail, error,
+    detail: useMemo(() => detail && merges.of(detail), [detail, merges]), error,
     retry: () => read.current(),
     replace: (next: PullRequestDetailDto) => change(() => next),
     update: ((_repo, _number, next) => change(next)) satisfies PullDetailUpdater,

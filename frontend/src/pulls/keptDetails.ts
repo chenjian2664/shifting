@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import type { Bridge, PullRequestDetailDto } from '../types';
+import { withMerge } from './merges';
 
 /** How many pull requests stay in memory once they are left, so going back to one shows it at once. */
 const KEPT = 5;
@@ -30,7 +31,10 @@ export function keepLast<T>(kept: Map<string, T>, key: string, value: T): void {
 }
 
 export function keptDetail(key: string): Kept | null {
-  return memory.get(globalThis.window?.bridge)?.get(key) ?? null;
+  const kept = memory.get(globalThis.window?.bridge)?.get(key) ?? null;
+  // Another page, or another account's way to it, may have merged it.
+  if (kept !== null) kept.detail = withMerge(kept.detail);
+  return kept;
 }
 
 export function keepDetail(key: string, detail: PullRequestDetailDto, edited = false): void {

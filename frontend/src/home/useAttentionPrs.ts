@@ -11,9 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCached, setCached } from '../dataCache';
 import { errorMessage } from '../errorMessage';
+import { useMerges } from '../pulls/merges';
 import type { PullRequestDto } from '../types';
 import { ATTENTION_SEED } from './attention';
 import { readAttentionPrs } from './attentionPrs';
@@ -61,5 +62,6 @@ export function useAttentionPrs(): {
       window.removeEventListener('shifting:pr-monitor-changed', reload);
     };
   }, [read, show]);
-  return { prs, error: prs === null ? error : null, read };
+  const merges = useMerges();
+  return { prs: useMemo(() => prs?.map(merges.of) ?? null, [prs, merges]), error: prs === null ? error : null, read };
 }

@@ -11,11 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react';
 import { pushedRows } from '../attentionUpdates';
 import { heldAttentionPrs } from '../home/attentionPrs';
 import type { PullRequestDto } from '../types';
+import { useMerges } from './merges';
 
 type StatePullRequest = (Pick<PullRequestDto, 'state' | 'draft'> & { queued?: boolean }) | null;
 
@@ -41,6 +42,7 @@ export function PullRequestStateIcon({ pullRequest, size, className }: {
 /** A pull request's stored row alone, kept current as syncs and attention updates land; it never asks GitHub. No number reads nothing. */
 export function useStoredPullRequest(repo: string, number: number | null, workspaceId?: string, accountId?: number): PullRequestDto | null {
   const [pullRequest, setPullRequest] = useState<PullRequestDto | null>(null);
+  const merges = useMerges();
   useEffect(() => {
     if (number === null) return;
     let version = 0;
@@ -74,7 +76,7 @@ export function useStoredPullRequest(repo: string, number: number | null, worksp
       window.removeEventListener('shifting:pr-attention-updated', updated);
     };
   }, [repo, number, workspaceId, accountId]);
-  return number === null ? null : pullRequest;
+  return useMemo(() => number === null || pullRequest === null ? null : merges.of(pullRequest), [merges, number, pullRequest]);
 }
 
 /** A pull request's state icon from its stored row alone. */

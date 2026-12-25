@@ -17,6 +17,7 @@ import { useCallback, useContext, useEffect, useReducer, useRef, useState } from
 import { ZOOM_REFERENCE, type ZoomedReference } from '../githubReference';
 import { LayerCovered } from '../Zoom';
 import { keepDetail, keptDetail } from './keptDetails';
+import { tellMerged, useMerges, withMerge } from './merges';
 import { mergePullRequestWriteDetail, type PullDetailUpdater } from './pullDetail';
 import { reviewDraftKey } from './reviewDraftUpdates';
 import { errorMessage } from '../errorMessage';
@@ -128,8 +129,10 @@ export function usePullRequestDetail(
   const latest = useCallback(() => {
     const kept = keptDetail(place);
     if (kept !== null && currentPlace.current === place) own.current = { place, detail: kept.detail };
-    return kept?.detail ?? (own.current?.place === place ? own.current.detail : null);
+    if (kept !== null || own.current?.place !== place) return kept?.detail ?? null;
+    return own.current.detail = withMerge(own.current.detail);
   }, [place]);
+  useMerges();
   /** The pull request the backend was last told is open here. */
   const opened = useRef<string | null>(null);
   const refreshInFlight = useRef<Promise<unknown> | null>(null);
@@ -149,6 +152,7 @@ export function usePullRequestDetail(
     if (value.number !== number || editsBefore !== edits()) return;
     // A merge is final, so an answer that does not know of it yet is an old one.
     if (latest()?.state === 'merged' && value.state !== 'merged') return;
+    if (value.state === 'merged') tellMerged(value, value.mergedAt);
     show(value);
     if (currentPlace.current !== place) return;
     setFailed(null);
