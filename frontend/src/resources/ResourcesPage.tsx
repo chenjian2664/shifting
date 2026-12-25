@@ -448,7 +448,7 @@ function TrashDialog({ dialog, pending, error, onChange, onConfirm, onCancel }: 
       <div className="rs-dlist">
         {dialog.items.map(item => (
           <label key={item.id} className="rs-ditem">
-            <input type="checkbox" checked={item.checked} onChange={event => onChange(dialog.items.map(entry => entry.id === item.id ? { ...entry, checked: event.target.checked } : entry))} />
+            <input type="checkbox" checked={item.checked} disabled={pending} onChange={event => onChange(dialog.items.map(entry => entry.id === item.id ? { ...entry, checked: event.target.checked } : entry))} />
             <span className="rs-name"><span className="rs-cut" title={item.name}>{item.name}</span>
               {item.warning && <span className="rs-warn"><TriangleAlert size={14} aria-hidden="true" />{item.warning}</span>}</span>
             <span className="rs-num">{bytes(item.bytes)}</span>

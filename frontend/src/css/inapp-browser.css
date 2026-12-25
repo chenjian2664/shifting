@@ -312,7 +312,7 @@
 .web-bookmarks__path button:hover { background-image: linear-gradient(var(--hover) 0 0); color: var(--foreground); }
 .web-bookmarks__path button[aria-current="page"] { color: var(--foreground); }
 .web-bookmarks__list { margin-top: var(--space-3); }
-.bookmark-edit { display: flex; flex-direction: column; gap: var(--space-2-5); min-width: 360px; }
+.bookmark-edit { display: flex; flex-direction: column; gap: var(--space-2-5); min-width: 360px; margin: 0; padding: 0; border: 0; }
 .bookmark-edit .sh-input { width: 100%; height: 30px; }
 .bookmark-edit__choice { display: flex; align-items: center; gap: var(--space-2); }
 .web-history__day h2 { margin: 0 0 var(--space-1-5); color: var(--muted-foreground); font-size: var(--font-size-sm); font-weight: 500; }

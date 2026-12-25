@@ -139,14 +139,14 @@ function EditBookmark({ item, items, parentId, onDone, onCancel }: {
   });
   return <ConfirmDialog title={item === null ? 'New folder' : item.kind === 'folder' ? 'Edit folder' : 'Edit bookmark'} confirmLabel="Save" pending={busy} error={error}
     confirmDisabled={!name.trim() || (item?.kind === 'page' && !url.trim())} onConfirm={() => void save()} onCancel={onCancel}>
-    <div className="bookmark-edit">
+    <fieldset className="bookmark-edit" disabled={busy}>
       <label className="bookmark-box__field"><span>Name</span>
         <input className="sh-input" aria-label="Name" value={name} onChange={event => setName(event.target.value)} /></label>
       {item?.kind === 'page' && <label className="bookmark-box__field"><span>Address</span>
         <input className="sh-input" aria-label="Address" value={url} onChange={event => setUrl(event.target.value)} /></label>}
       {item !== null && <label className="bookmark-box__field"><span>Folder</span>
         <FolderSelect items={items} value={folder} onChange={setFolder} label="Folder" skip={item.kind === 'folder' ? item.id : undefined} /></label>}
-    </div>
+    </fieldset>
   </ConfirmDialog>;
 }
 

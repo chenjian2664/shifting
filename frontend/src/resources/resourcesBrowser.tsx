@@ -93,6 +93,8 @@ const closing = Promise.withResolvers<void>();
 let stops = 0;
 /** A worktree that can't go the first time it is asked to. */
 let inUse: string | null = null;
+/** Whether what goes could still be chosen while the last one was on its way. */
+let choosing = true;
 /** Nothing can be read. */
 let silent = true;
 const read = <T,>(value: T) => { if (silent) throw new Error('The backend did not answer'); return value; };
@@ -113,6 +115,8 @@ export async function run() {
     clearEditorData: async () => 1,
     trashTaskWorktree: async (taskId: string) => {
       if (taskId === inUse) { inUse = null; throw new Error('Its terminal is still open.'); }
+      await settle();
+      choosing = document.querySelector('dialog[open] input:enabled') !== null;
       trashed.push(taskId);
     },
     showWorktree: async () => undefined,
@@ -181,7 +185,7 @@ export async function run() {
   assert((document.querySelector('dialog[open]')?.textContent ?? '').includes('2 commits not pushed'), 'The warning is missing');
   [...document.querySelectorAll<HTMLButtonElement>('dialog[open] button')].find(button => button.textContent === 'Move to Trash')?.click();
   await until(() => trashed.length === 1, 'Moving to the Trash did not happen');
-  assert(trashed[0] === 't5', 'Only the ticked worktree moves');
+  assert(trashed[0] === 't5' && !choosing, 'Only the ticked worktree moves, and none is unticked too late');
 
   // Of two, the second can't go the first time.
   await until(() => document.querySelector('dialog[open]') === null, 'The dialog closes once it worked');

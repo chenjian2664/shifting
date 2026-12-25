@@ -135,7 +135,7 @@ function mount(initial: InAppBrowserTab, recent: RecentWebPage[] = [], spaces: B
     setInAppBrowserAppFocus: async focused => { appFocused = focused; },
     bookmarkInAppPage: async id => { actions.push(`bookmark ${id}`); return BOOKMARKS.items[1]; },
     listBookmarks: () => readable(BOOKMARKS),
-    editBookmark: async (id, changes) => { actions.push(`edit ${id} ${JSON.stringify(changes)}`); },
+    editBookmark: async (id, changes) => { await settle(); actions.push(`edit ${id} ${JSON.stringify(changes)}`); },
     removeBookmark: async id => { actions.push(`remove ${id}`); return 1; },
     addBookmarkFolder: async (title, parentId) => { actions.push(`folder ${title} ${parentId}`); return { ...BOOKMARKS.items[0], id: 'f2', title }; },
     listBookmarkSources: () => readable([
@@ -807,6 +807,8 @@ async function bookmarksPage() {
     changeInput(element<HTMLInputElement>('[aria-label="Name"]', dialog()), 'Release steps');
     await settle();
     button('Save', dialog()).click();
+    flushSync(() => {});
+    assert(dialog().querySelector('input:enabled, select:enabled') === null, 'Nothing more can be written into it while it is saved');
     await until(() => browser.actions.includes('edit b1 {"title":"Release steps","url":"https://wiki.example.com/release","parentId":null}'), 'Save keeps the edits');
     changeInput(element<HTMLInputElement>('[aria-label="Search bookmarks"]'), '');
     await until(() => rows().length === 2, 'Clearing the search shows the top again');
