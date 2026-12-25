@@ -13,7 +13,7 @@
  */
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { useState } from 'react';
+import { Activity, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { prepareAgentInput } from '../preparedInput';
@@ -415,8 +415,11 @@ export async function utilityTabs(): Promise<string> {
   };
   const panel = () => host.querySelector('.agt-panel')?.getAttribute('aria-label');
   const tab = () => host.querySelector('[aria-label="Open pages"] [aria-label="Discussions"]') !== null;
+  /** As the app draws a page it keeps: hidden while another is on screen. */
+  const page = (shown = true) => flushSync(() => root.render(<Activity mode={shown ? 'visible' : 'hidden'}>
+    <AgentTaskScreen workspaceId="workspace-1" taskId={answer.taskId} bridge={bridge} /></Activity>));
   try {
-    flushSync(() => root.render(<AgentTaskScreen workspaceId="workspace-1" taskId={answer.taskId} bridge={bridge} />));
+    page();
     await footer();
     prepareAgentInput(answer.taskId, 'Selected test failure: expected 7, actual 6'); await settle();
     prepareAgentInput(answer.taskId, 'Please investigate this failure.'); await settle();
@@ -464,9 +467,44 @@ export async function utilityTabs(): Promise<string> {
     const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     element('textarea', card()).dispatchEvent(escape); await settle();
     assert(card().querySelector('textarea') === null && escape.defaultPrevented && said() === '', 'Escape closes the reply with its reason, and nothing around it');
+    const reply = () => card().querySelector('textarea')?.value;
+    button('Reply', card()).click(); await settle();
+    assert(reply() === 'And the refresh token?', `Its words wait for the next Reply: ${reply()}`);
+    const box = element<HTMLTextAreaElement>('textarea', card());
+    assert(document.activeElement === box && box.selectionStart === box.value.length, `With the keyboard behind them, not at ${box.selectionStart}`);
+    button('Changes', element('[aria-label="Open pages"]', host)).click(); await settle();
+    (await footer()).click(); await settle();
+    assert(reply() === 'And the refresh token?', `They stay while another tab is in front: ${reply()}`);
+    button('Cancel', card()).click(); await settle();
+    button('Reply', card()).click(); await settle();
+    assert(reply() === '', `Cancel lets go of them: ${reply()}`);
     assert(loadHandled()[attentionKey] === undefined, 'Switching task utility tabs must not consume its notification');
     flushSync(() => root.render(null)); await settle();
     assert(loadHandled()[attentionKey]?.label === 'Viewed', 'Leaving a task detail must acknowledge the displayed revision as Viewed');
+
+    // The card is opened again while its question is on its way, and other words are written in it.
+    const taken = Promise.withResolvers<TaskDiscussionDto>();
+    bridge.askTaskDiscussion = () => taken.promise;
+    page();
+    (await footer()).click(); await settle();
+    button('Reply', card()).click(); await settle();
+    changeInput(element<HTMLTextAreaElement>('textarea', card()), 'And the refresh token?'); await settle();
+    button('Ask', card()).click(); await settle();
+    button('Changes', element('[aria-label="Open pages"]', host)).click(); await settle();
+    (await footer()).click(); await settle();
+    changeInput(element<HTMLTextAreaElement>('textarea', card()), 'And who calls it?'); await settle();
+    taken.resolve(discussion); await settle();
+    assert(reply() === 'And who calls it?', `Only the words that were asked leave the box: ${reply()}`);
+
+    // Another page is opened, and something there has the keyboard when this one is back.
+    page(false); await settle();
+    const elsewhere = document.body.appendChild(document.createElement('button'));
+    elsewhere.focus();
+    page(); await settle();
+    const holds = document.activeElement;
+    elsewhere.remove();
+    assert(reply() === 'And who calls it?' && holds === elsewhere, `A reply that is open does not take the keyboard when its page is back: ${holds?.getAttribute('aria-label')}`);
+    button('Cancel', card()).click(); await settle();
     return 'Discussions opens from the conversation and closes back to the covered view';
   }
   finally {

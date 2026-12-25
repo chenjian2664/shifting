@@ -14,8 +14,10 @@
 
 
 import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Composer from '../../Composer';
+import { unsentWords, useReviewDraft } from '../../pulls/ReviewDrafts';
 import { useAsyncAction } from '../../useAsyncAction';
 
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -81,8 +83,8 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
   onJump?: (target: { turnId: string; discussionId?: string }) => void;
   onHover?: (discussionId: string | null) => void;
 }): React.ReactElement {
-  const [draft, setDraft] = useState('');
-  const [replying, setReplying] = useState(false);
+  const [draft, setDraft] = useReviewDraft(`reply:${discussion.id}`, '', unsentWords('task', discussion.taskId));
+  const [replying, setReplying] = useState(draft !== '');
   const { busy, error, setError, run } = useAsyncAction();
   const readOnly = discussions.disabledReason;
   const pill = status(discussion);
@@ -92,11 +94,24 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
   const blocked = discussions.busy ? ANSWERING_ELSEWHERE : undefined;
   const asked = discussion.messages.find(message => message.author === 'USER');
 
-  const reply = (open: boolean) => { setDraft(''); setError(null); setReplying(open); };
+  const reply = (open: boolean) => { setError(null); setReplying(open); };
+  const box = useRef<HTMLTextAreaElement>(null);
+  /** The press takes the keyboard into the box, behind the words that waited in it. A box that is open when its page is back leaves it alone. */
+  const write = () => {
+    flushSync(() => reply(true));
+    box.current?.focus();
+    box.current?.setSelectionRange(box.current.value.length, box.current.value.length);
+  };
+  const drop = () => { setDraft(''); reply(false); };
   const send = () => {
     const question = draft.trim();
     if (question === '' || busy || discussions.busy) return;
-    void run(async () => { await discussions.ask(discussion.id, question); reply(false); });
+    void run(async () => {
+      await discussions.ask(discussion.id, question);
+      // The card can have been opened again meanwhile, and other words written there. They were not asked yet.
+      setDraft(now => now.trim() === question ? '' : now);
+      reply(false);
+    });
   };
 
   return (
@@ -160,18 +175,18 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
 
           {readOnly !== null ? <p className="agt-disc-card__closed">{readOnly}</p>
             : replying ? (
-              <Composer variant="thin" className="agt-disc-reply" autoFocus aria-label="Reply" placeholder="Reply…"
+              <Composer variant="thin" className="agt-disc-reply" inputRef={box} aria-label="Reply" placeholder="Reply…"
                 value={draft} readOnly={busy} disabled={discussion.pending} onChange={event => setDraft(event.target.value)}
                 onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); if (!busy) reply(false); } }}
                 onSubmit={send} submitShortcut="mod-enter" busy={busy}
                 submitEnabled={!busy && !discussion.pending && !discussions.busy && draft.trim() !== ''}
                 submitLabel="Ask" submitContent="Ask" submitTitle={blocked}
                 end={<span className="agt-disc-reply__private">{LOCK}Private · reads code, never writes</span>}>
-                <button className="agt-compose__chip" type="button" disabled={busy} onClick={() => reply(false)}>Cancel</button>
+                <button className="agt-compose__chip" type="button" disabled={busy} onClick={drop}>Cancel</button>
               </Composer>
             ) : (
               <div className="agt-disc-card__actions">
-                {!discussion.resolved && <Button variant="outline" size="sm" type="button" onClick={() => reply(true)}>Reply</Button>}
+                {!discussion.resolved && <Button variant="outline" size="sm" type="button" onClick={write}>Reply</Button>}
                 <WaitButton variant="ghost" size="sm" busy={busy}
                   onClick={() => run(() => discussions.resolve(discussion.id, !discussion.resolved, discussion.version))}>
                   {discussion.resolved ? 'Reopen' : 'Mark done'}
