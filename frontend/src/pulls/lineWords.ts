@@ -22,7 +22,7 @@ const MOST_LINES = 1_500;
 const same = (left: DiffRow, right: DiffRow) => left.content === right.content && (left.newLine === null) === (right.newLine === null);
 
 /** For each line of `after`, which line of `before` it is, or -1 for a new one: the same text in the same order, as a diff of the two reads. */
-export function sameLines(before: readonly DiffRow[], after: readonly DiffRow[]): number[] {
+function sameLines(before: readonly DiffRow[], after: readonly DiffRow[]): number[] {
   const turned = (found: readonly number[], length: number) => {
     const back = new Array<number>(length).fill(-1);
     found.forEach((at, index) => { if (at >= 0) back[at] = index; });
@@ -108,7 +108,6 @@ export function useLineKeys(rows: readonly DiffRow[]): readonly number[] {
 type LineWords = { patch: string | null; headSha: string | null; range: RangeSelection; body: string; key?: string };
 
 const LINE = 'line:';
-const wordsKey = (path: string) => `${LINE}${path}`;
 
 /** The files with a comment being written on their lines, and its words. */
 export const writtenFiles = (storage: DraftStorage): [path: string, body: string][] => [...storage.keys()].flatMap(key => {
@@ -121,7 +120,7 @@ export const writtenFiles = (storage: DraftStorage): [path: string, body: string
  * it goes along with them, and once they changed it is `adrift`, still about the file it was written on. A file that is not `unfolded` has put it away.
  */
 export function useLineWords(path: string, patch: string | null, headSha: string | null, unfolded: boolean) {
-  const [kept, keep] = useReviewDraft<LineWords | null>(wordsKey(path), null);
+  const [kept, keep] = useReviewDraft<LineWords | null>(`${LINE}${path}`, null);
   // Opened here, the box takes the keyboard and may stand empty. One that comes back from where its words were kept does neither.
   const [opened, setOpened] = useState(false);
   if (opened && !unfolded) setOpened(false);

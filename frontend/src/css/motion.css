@@ -27,6 +27,9 @@
 @keyframes scrim-out { to { background-color: transparent; } }
 /* A check's drawing starts at its long end; a hand starts at the short one. */
 @keyframes tick-in { from { stroke-dasharray: 24; stroke-dashoffset: -24; } to { stroke-dasharray: 24; stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.slate-wait[data-shows='check'], .slate-wait-mark, .slate-refresh.is-done, .setw-save.is-kept) .lucide-check > path { animation: tick-in 180ms ease-out both; }
+}
 
 /* What opens says what it is with data-soft, and which corner it hangs from with data-from. soft.ts keeps its picture for the way out. */
 [data-soft][data-leaving] { pointer-events: none; }

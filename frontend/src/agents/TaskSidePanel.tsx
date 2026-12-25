@@ -57,7 +57,7 @@ import type { PageTarget } from '../workListOpening';
 import { useOutputWheel, type ApprovalDecider } from './AgentConversation';
 import type { ReviewCardFocus } from './InstructionCard';
 import SubagentsPanel from './SubagentsPanel';
-import { NoPullRequestChanges, NoPullRequestView, TaskChangesView, TaskPullRequestView, type TaskPullRequestChanges, type TaskPullRequestDetail } from './TaskPullRequestPanel';
+import { NoPullRequestView, TaskChangesView, TaskPullRequestView, type TaskPullRequestChanges, type TaskPullRequestDetail } from './TaskPullRequestPanel';
 import { findConversationReview } from './agentConversations';
 import { DiscussionsPanel } from './discussions/DiscussionsPanel';
 import type { TaskDiscussions } from './discussions/useTaskDiscussions';
@@ -583,7 +583,7 @@ export default function TaskSidePanel({
   if (tab === 'files') {
     return (
       <PanelFrame key="panel" label="Changes" head={ownHead(changesRow)} aside={aside} {...frame} {...keptPanels}>
-        {pullRequestNotice ?? <NoPullRequestChanges />}
+        {pullRequestNotice ?? <div className="agt-muted agt-panel__empty">No changes yet — this task&apos;s branch has no pull request.</div>}
       </PanelFrame>
     );
   }

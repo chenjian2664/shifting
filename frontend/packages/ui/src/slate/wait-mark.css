@@ -21,8 +21,4 @@
 .slate-wait-mark__ring > circle:last-child { stroke-dasharray: 1; }
 .slate-wait-mark:not([data-phase='held']) > .slate-wait-mark__ring { opacity: 0; }
 .slate-wait-mark > .slate-spinner { animation: appear var(--fade-in); }
-.slate-wait-mark > .lucide-check > path { animation: tick-in 180ms ease-out both; }
 .slate-wait-seconds { flex: none; font-variant-numeric: tabular-nums; }
-@media (prefers-reduced-motion: reduce) {
-  .slate-wait-mark > .lucide-check > path { animation: none; }
-}

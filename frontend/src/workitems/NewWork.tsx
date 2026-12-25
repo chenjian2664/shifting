@@ -12,13 +12,12 @@
  * limitations under the License.
  */
 
-import { Button, Failure } from '@shifting/ui/slate';
+import { Button, Failure, Spinner } from '@shifting/ui/slate';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, CircleDot, FolderGit2, Layers, LockKeyhole, Pencil, TriangleAlert } from 'lucide-react';
 import { AttachButton } from '../agents/AddWork';
 import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { FileChips, useMessageFiles } from '../assistant/MessageFiles';
-import { Working } from '../assistant/Transcript';
 import { SourceIcon } from '../cards/Card';
 import Composer, { StopButton } from '../Composer';
 import { errorMessage } from '../errorMessage';
@@ -126,7 +125,7 @@ export default function NewWork({ draft, workspaces, epics, jiraConnected, onBac
         {count > 0 && <div role="log" aria-label="Conversation with the agent">{said(0, asked)}</div>}
         {drafted && <DraftCard draft={draft} workspaces={workspaces} repository={repository} change={change} onCreate={create} onRead={() => input.current?.focus()} />}
         {asked < count && <div role="log" aria-label="What you asked for">{said(asked, count)}</div>}
-        {waiting && <div className="new-work__working"><Working label="Working" /><span>{Math.max(0, Math.round((now - answering.since) / 1000))}s</span></div>}
+        {waiting && <div className="new-work__working"><span className="assistant-typing" role="status"><Spinner /><span className="slate-shimmer">Working</span></span><span>{Math.max(0, Math.round((now - answering.since) / 1000))}s</span></div>}
         {draft.unanswered !== null && <div className="new-work__unanswered" role="alert"><span>{draft.unanswered}</span>
           <Button variant="outline" size="sm" type="button" onClick={() => void askAgent(id, workspaces)}>Ask again</Button></div>}
         <div ref={end} />

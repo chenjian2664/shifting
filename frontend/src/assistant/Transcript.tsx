@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { Fragment, createContext, useContext, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { AlarmClock, ArrowDown, ArrowUpRight, Ban, CalendarCheck, CalendarClock, CalendarPlus, CheckCheck, CircleCheck, CircleDot, Clock, Crosshair, EyeOff, Flag, GitBranch, GitCompareArrows, GitMerge, GitPullRequest, GitPullRequestArrow, GitPullRequestClosed, GitPullRequestDraft, ListEnd, ListPlus, Mail, MessageSquare, MessageSquarePlus, MessageSquareReply, Pencil, Play, RefreshCw, RotateCw, ScrollText, Send, ShieldCheck, SquareLibrary, SquarePlus, Tag, TriangleAlert, Undo2, UserPlus, Wrench, type LucideIcon } from 'lucide-react';
 import BotFace from '../BotFace';
@@ -54,13 +54,6 @@ function shownItems(items: AssistantItemDto[], notices: AppNotice[]): AssistantI
  * One conversation's words, answers, receipts and reports, wherever it is read: the user's words, the Assistant's replies and cards, what
  * its actions did, and what the tasks it started raised. Links in a reply open where their item's work lives.
  */
-/** Work in progress as Slate draws it: a spinner and the running light across its word. */
-export function Working({ label }: { label: string }) {
-  return <span className="assistant-typing" role="status">
-    <Spinner /><span className="slate-shimmer">{label}</span>
-  </span>;
-}
-
 export default function Transcript({ conversation, chat, notices, chatEnabled, turns = false, onShow, onOpenReceipt, onSettings, onRetry, onRefresh,
   onAnswered, onOpenNotice, onClearNotice, onFailure }: {
   conversation: string;

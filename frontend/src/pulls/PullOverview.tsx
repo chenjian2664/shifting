@@ -65,6 +65,7 @@ import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullDescription } from './usePullDescription';
 import { useViewer } from './useViewer';
 import { copied } from '../said';
+import { comeBack } from '../assistant/model';
 import { pullRef, usePointTarget } from '../assistant/pointTargets';
 
 /**
@@ -727,7 +728,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     setChangingResolution(false);
   };
   const takeBackReply = (words: string) => {
-    setBody(current => behind(words, current));
+    setBody(current => comeBack(words, current));
     setPreview(false);
     setReplying(true);
     writeBehind(textareaRef, words);
@@ -1222,7 +1223,7 @@ export function DiscussionComposer({
       focusComposer(textareaRef);
     },
     takeBack: words => {
-      setBody(current => behind(words, current));
+      setBody(current => comeBack(words, current));
       setPreview(false);
       writeBehind(textareaRef, words);
     },
@@ -1317,9 +1318,6 @@ function rise(box: HTMLElement, by: number): void {
   if (by <= 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   box.closest('.pr-composer')?.previousElementSibling?.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], RISE);
 }
-
-/** Words that come back to a box go before what is written there by now. */
-const behind = (words: string, written: string) => written.trim() === '' ? words : `${words}\n\n${written}`;
 
 /** Puts the keyboard behind the words that came back to a box, once they are drawn. */
 export function writeBehind(textarea: RefObject<HTMLTextAreaElement | null>, words: string): void {

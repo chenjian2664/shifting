@@ -34,7 +34,6 @@
 .setup-hint { font-size: var(--font-size-sm); color: var(--muted-foreground); line-height: 18px; margin: var(--space-2) 0; }
 .setup-error { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); overflow-wrap: anywhere; background: var(--destructive-subtle); color: var(--destructive); padding: var(--space-3); border-radius: var(--radius-md); font: var(--control-font); }
 .setup-main > .setup-error { margin-block: var(--space-4); }
-.setup-error .sh-button { margin-left: auto; }
 .setup-themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
 .setup-theme { border: 1px solid var(--input); background: var(--card); color: var(--foreground); border-radius: var(--radius-xl); padding: var(--space-3); text-align: left; }
 .setup-theme[aria-pressed=true] { border-color: var(--foreground); box-shadow: 0 0 0 1px var(--foreground); }

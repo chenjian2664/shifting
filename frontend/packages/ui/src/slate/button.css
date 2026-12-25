@@ -26,6 +26,4 @@
 .slate-wait__mark { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity var(--fade-out); pointer-events: none; }
 .slate-wait:is([data-shows='spinner'], [data-shows='check']) > .slate-wait__label { opacity: 0; }
 .slate-wait:is([data-shows='spinner'], [data-shows='check']) > .slate-wait__mark { opacity: 1; }
-.slate-wait[data-shows='check'] .lucide-check > path { animation: tick-in 180ms ease-out both; }
 .slate-wait[aria-busy='true'] { cursor: progress; }
-@media (prefers-reduced-motion: reduce) { .slate-wait[data-shows='check'] .lucide-check > path { animation: none; } }

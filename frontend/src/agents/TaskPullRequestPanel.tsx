@@ -172,11 +172,6 @@ export function TaskChangesView({
   );
 }
 
-/** The Changes tab before the branch has a pull request. */
-export function NoPullRequestChanges(): React.JSX.Element {
-  return <div className="agt-muted agt-panel__empty">No changes yet — this task&apos;s branch has no pull request.</div>;
-}
-
 /**
  * The PR tab before the branch has one.
  *

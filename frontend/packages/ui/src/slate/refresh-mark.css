@@ -19,9 +19,7 @@
 .slate-refresh.is-failed { color: var(--destructive); }
 /* The check is there for 1.2 s, and the arrows come back as it goes. */
 .slate-refresh.is-done > .lucide-check { animation: leave var(--fade-in) 1060ms both; }
-.slate-refresh.is-done > .lucide-check > path { animation: tick-in 180ms ease-out both; }
 .slate-refresh.is-done > .lucide-refresh-cw { animation: appear var(--fade-in) 1060ms both; }
 @media (prefers-reduced-motion: reduce) {
   .slate-refresh.is-turns { animation: skeleton-pulse 1s ease-in-out infinite; }
-  .slate-refresh.is-done > .lucide-check > path { animation: none; }
 }

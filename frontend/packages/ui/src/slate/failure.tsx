@@ -37,13 +37,12 @@ export function Failure({ title, why, onRetry, line = false, className, children
   </div>;
 }
 
-/** Nothing here, said only once that is known: what will be here, and one way to make it so when there is one. */
-export function Empty({ icon: Icon, title, why, className, children }: { icon: LucideIcon; title: string; why?: string; className?: string; children?: ReactNode }) {
-  return <div className={cn('slate-state', className)} role="status">
+/** Nothing here, said only once that is known, and a way on. */
+export function Empty({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
+  return <div className="slate-state" role="status">
     <span className="slate-state__icon"><Icon size={16} aria-hidden="true" /></span>
     <p className="slate-state__title">{title}</p>
-    {why !== undefined && <p className="slate-state__why">{why}</p>}
-    {children !== undefined && <div className="slate-state__do">{children}</div>}
+    <div className="slate-state__do">{children}</div>
   </div>;
 }
 
