@@ -650,6 +650,18 @@ export const run = () => runScenarios([
     textButton('Approve', sheet()).click(); await waits(50);
     assert(shown('.pr-review-sheet') === undefined && cards().length === 1 && says(cards()[0]).includes('approved these changes') && !says(cards()[0]).includes('Sending…'), `Taken, the sheet must close: ${cards().map(says).join(' | ')}`);
   }],
+  ['A review’s sheet goes with the comments it sent', async () => {
+    await open();
+    review = { ...review, items: [{ id: 'waits', source: 'MANUAL', findingId: null, findingRevision: null, path: 'src/One.ts', side: 'RIGHT', line: 20, startLine: null, commitId: 'one', body: 'Still waiting',
+      included: true, published: false, publication: null }] };
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle(); await look();
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    const sheet = need('.pr-review-sheet'), comments = () => sheet.querySelectorAll('.lrc-message').length;
+    let fewest = comments();
+    new MutationObserver(() => { fewest = Math.min(fewest, comments()); }).observe(sheet, { childList: true, subtree: true });
+    textButton('Post review', sheet).click(); await waits(50);
+    assert(shown('.pr-review-sheet') === undefined && fewest === 1, `It must not be emptied before it is gone, which shows while it slides away: ${fewest} left`);
+  }],
   ['A review half written is there again after its page was left, and one let go or sent is not', async () => {
     await open();
     const field = () => need<HTMLTextAreaElement>('textarea[aria-label="Review comment"]'), submit = async () => { need<HTMLButtonElement>('.submit-review').click(); await settle(); };

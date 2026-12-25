@@ -1609,7 +1609,11 @@ export function ReviewDialog({
   const [notSent, setNotSent] = useState(false);
   const setError = useCallback((text: string | null) => { setActionError(text); setNotSent(false); }, []);
   const error = actionError ?? draftError;
-  const draftComments = draft?.items.filter(item => !item.published && (item.included || item.publication !== null)) ?? [];
+  const waiting = draft?.items.filter(item => !item.published && (item.included || item.publication !== null)) ?? [];
+  // Taken, the draft is empty a moment before the sheet goes, which leaves with what it sent.
+  const sent = useRef(waiting);
+  if (!submitting || waiting.length > 0) sent.current = waiting;
+  const draftComments = sent.current;
   /** `from` is what the comment said when Edit was chosen, and `change` what its own card was changing it to. It is there again when the page was left, as long as its comment is. */
   const [unsavedEdit, setCommentEdit] = useUnsentWords<{ key: string; body: string; from: string; change: string | null } | null>('review:edit', null, wordsOf(detail));
   const commentEdit = draftComments.some(item => item.id === unsavedEdit?.key) ? unsavedEdit : null;
