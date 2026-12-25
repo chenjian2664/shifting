@@ -41,20 +41,28 @@ function facts({ steps, ruled }: Turn): string {
 
 type Turn = { steps: PullStep[]; ruled: RuledTicket[] };
 
+/** When a pull request merges, or what became of it. */
+function mergeOf({ stands, number }: StepPull): string {
+  const name = number === undefined ? 'it' : `#${number}`;
+  return stands === 'MERGED' ? `After ${name} merged` : stands === 'CLOSED' ? `${name} closed without a merge` : `When ${name} merges`;
+}
+
 /** What a turn planned, under its answer: each step with all that it writes, which the user can still change, and later what became of it. */
 export function PlannedSteps({ task, planned, turnId, onChanged }: { task: AgentTaskDto; planned: TaskSteps; turnId: string; onChanged: () => Promise<void> }) {
   const steps = planned.steps.filter(step => step.turnId === turnId);
   const ruled = planned.tickets.filter(each => each.turnId === turnId);
-  // All of a turn is for one pull request. The task may go on with another one by now.
-  const about: StepPull = [...steps, ...ruled].find(({ pull }) => pull !== null)?.pull ?? { title: task.title, address: '', stands: null };
-  const { stands, number } = about;
-  const name = number === undefined ? 'it' : `#${number}`;
+  const of = (pull: StepPull | null | undefined): StepPull => pull ?? { title: task.title, address: '', stands: null };
+  // The task may go on with another pull request by now, and what it planned keeps its own.
+  const about = of([...steps, ...ruled].find(({ pull }) => pull !== null)?.pull);
+  // Only a ticket goes on to the next one when that closes without a merge.
+  const later = about.stands === 'CLOSED' ? ruled.filter(({ pull }) => pull?.number !== about.number) : [];
+  const next = of(later[0]?.pull);
   const shared = { workspaceId: task.workspaceId ?? '', about, onChanged };
   // After the merge, now is when it merges.
-  const merged = steps.filter(({ moment }) => moment === 'MERGED' || moment === 'NOW' && stands === 'MERGED');
-  const head = stands === 'MERGED' ? `After ${name} merged` : stands === 'CLOSED' ? `${name} closed without a merge` : `When ${name} merges`;
+  const merged = steps.filter(({ moment }) => moment === 'MERGED' || moment === 'NOW' && about.stands === 'MERGED');
   return <>
-    <Planned {...shared} icon={<GitMerge size={16} aria-hidden="true" />} head={head} steps={merged} ruled={ruled} />
+    <Planned {...shared} icon={<GitMerge size={16} aria-hidden="true" />} head={mergeOf(about)} steps={merged} ruled={ruled.filter(each => !later.includes(each))} />
+    <Planned {...shared} about={next} icon={<GitMerge size={16} aria-hidden="true" />} head={mergeOf(next)} steps={[]} ruled={later} />
     <Planned {...shared} icon={<GitPullRequestArrow size={16} aria-hidden="true" />} head="When the pull request opens" steps={steps.filter(({ moment }) => moment === 'OPENED')} ruled={[]} />
     <Planned {...shared} icon={<Clock size={16} aria-hidden="true" />} head="Now" steps={steps.filter(step => step.moment === 'NOW' && !merged.includes(step))} ruled={[]} />
   </>;

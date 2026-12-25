@@ -519,6 +519,17 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(open.host.querySelector('header')?.textContent?.startsWith('When #40 merges') === true, `Nothing merged yet: ${open.host.querySelector('header')?.textContent}`);
       }
       finally { open.dispose(); }
+      // The message was for #40, which closed. The ticket waits for the next one of the task.
+      const told = step(SLACK, { state: 'LEFT_OUT', since: DAYS_AGO, turnId: 'turn-1', pull: pull('CLOSED') });
+      for (const [next, head] of [[null, 'When it merges'], [{ ...pull('OPEN'), number: 41 }, 'When #41 merges'], [{ ...pull('MERGED'), number: 41 }, 'After #41 merged']] as const) {
+        const moved = showTurn([], [], { getTaskSteps: async () => ({ steps: [told], tickets: [{ ...chosen, first: true, pull: next }] }) });
+        try {
+          await until(() => moved.rows().length === 2, 'Both show');
+          const parts = [...moved.host.querySelectorAll('.planned-steps')].map(part => [part.querySelector('header span')?.textContent, part.querySelector('footer') !== null]);
+          assert(JSON.stringify(parts) === JSON.stringify([['#40 closed without a merge', false], [head, next?.stands !== 'MERGED']]), `Each under its own: ${JSON.stringify(parts)}`);
+        }
+        finally { moved.dispose(); }
+      }
     }],
     ['the second click of a double click answers nothing', () => each({ ...none, steps: [step(SLACK, { state: 'IDEA' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls }) => {
       const click = (label: string, detail: number) => button(label, host).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
