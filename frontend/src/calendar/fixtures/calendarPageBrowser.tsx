@@ -16,6 +16,7 @@ import { flushSync } from 'react-dom';
 import { arrived, assert, button, changeInput, closeMenu, element, press, runScenarios, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
+import { unsentWords } from '../../pulls/ReviewDrafts';
 import { runningReviewFixture } from '../../pulls/agent-review/fixtures/review';
 import { isoDay, shiftDay } from '../../recent/model';
 import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AssistantItemDto, Bridge, CalendarFinishedDto, ReminderDraft, ReminderDto, ReportSpan, WeeklyReportDto } from '../../types';
@@ -188,7 +189,7 @@ async function summarizesASpan(): Promise<void> {
       return report(span, start, true);
     },
   };
-  window.bridge = { ...previous, ...composerReads, ...bridge };
+  window.bridge = { ...previous, ...composerReads, ...bridge, saveReport: async () => { throw new Error('Shifting is not connected.'); } };
   const { host, root, dispose } = createFixtureRoot();
   const panel = () => host.querySelector('section[aria-label="Summary"]');
   const shows = (text: string) => panel()?.textContent?.includes(text) === true;
@@ -219,11 +220,27 @@ async function summarizesASpan(): Promise<void> {
     await until(() => button('Week', host).getAttribute('aria-selected') === 'true' && shows('Shipped retries this week.'),
       'Home’s report opens the week with its Summary');
     assert(writes.length === 2, 'Opening a saved report writes nothing');
+
+    button('Open report', host).click();
+    await until(() => host.querySelector('.cal-sheet') !== null, 'The report opens');
+    button('Edit', host).click();
+    await until(() => host.querySelector('.cal-sheet__text') !== null, 'It can be changed');
+    changeInput(element<HTMLTextAreaElement>('.cal-sheet__text', host), 'My own words');
+    button('Close', element('.cal-sheet', host)).click();
+    await until(() => host.querySelector('.cal-sheet') === null, 'It closes with words that could not be saved');
+    button('Back', host).click();
+    await until(() => host.querySelector('.cal-summarize') !== null, 'The Summary closes too');
+    button('This week', host).click();
+    await until(() => shows('Shipped retries this week.'), 'The week’s Summary shows again');
+    button('Open report', host).click();
+    await until(() => host.querySelector('.cal-sheet')?.textContent?.includes('My own words') === true, 'The report still has the words');
+    assert(writes.length === 2, `and none is drafted beside them: ${writes.join()}`);
   }
   finally {
     dispose();
     window.bridge = previous;
     window.location.hash = hash;
+    unsentWords('report', `week:${monday}`).write('unsaved', undefined);
   }
 }
 

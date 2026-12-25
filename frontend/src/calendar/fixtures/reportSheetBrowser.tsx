@@ -15,6 +15,7 @@
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, controlTimers, element, runScenarios, settle } from '../../fixtures/harness';
+import { unsentWords } from '../../pulls/ReviewDrafts';
 import type { Bridge, WeeklyReportDto } from '../../types';
 import ReportSheet from '../ReportSheet';
 import '../../index.css';
@@ -43,29 +44,42 @@ function sheet(initial: WeeklyReportDto) {
   const saves: [string, string][] = [];
   let again = 0;
   let closed = 0;
+  /** Why the next saves fail. */
+  let refusal: string | null = null;
+  /** What the next save's answer waits for. */
+  let wait: Promise<void> = Promise.resolve();
   let shown = initial;
   const previous = window.bridge;
   window.bridge = { ...previous,
     saveReport: async (span: string, start: string, text: string) => {
       saves.push([`${span}:${start}`, text]);
+      await wait;
+      if (refusal !== null) throw new Error(refusal);
       return { ...shown, text, savedAt: new Date().toISOString() };
     },
     openInAppBrowser: async () => {},
   } as Bridge;
-  const draw = (value: WeeklyReportDto) => {
+  let open = true;
+  const draw = (value: WeeklyReportDto, asking = false) => {
     shown = value;
+    if (!open) return;
     flushSync(() => fixture.root.render(
       <div className="cal-page" style={{ height: 640 }}>
-        <ReportSheet key={`${value.span}:${value.start}:${value.draftedAt}:${value.drafting}`} report={value} asking={false} onClose={() => { closed++; }}
+        <ReportSheet key={`${value.span}:${value.start}:${value.draftedAt}:${value.drafting}`} report={value} asking={asking} onClose={() => { closed++; }}
           onWriteAgain={async () => { again++; }} onSaved={saved => draw(saved)} />
       </div>));
   };
   draw(initial);
   // Read through functions: an assertion on a plain count would narrow it to the number it checked.
   return {
+    /** Closes the sheet and opens it again on what its page holds by then. */
+    reopen: () => { open = false; flushSync(() => fixture.root.render(null)); open = true; draw(shown); },
     host: fixture.host, draw, saves: (): [string, string][] => saves, again: () => again, closed: () => closed,
     foot: () => element('.cal-sheet__foot', fixture.host).textContent ?? '',
-    dispose: () => { fixture.dispose(); window.bridge = previous; },
+    refuse: (why: string | null) => { refusal = why; },
+    /** Holds the answers of the saves from here on, until it is called. */
+    hold: () => { const { promise, resolve } = Promise.withResolvers<void>(); wait = promise; return resolve; },
+    dispose: () => { open = false; fixture.dispose(); window.bridge = previous; },
   };
 }
 
@@ -146,6 +160,18 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(view.again() === 1, 'The confirmed Write again drafts it fresh');
       }
       finally { view.dispose(); }
+      const typed = report(), typing = sheet(typed);
+      try {
+        button('Edit', typing.host).click(); await settle();
+        changeInput(element<HTMLTextAreaElement>('textarea', typing.host), `${DRAFTED}- Given up\n`); await settle();
+        button('Write again', typing.host).click(); await settle();
+        button('Write again', element('.cal-sheet__confirm', typing.host)).click(); await settle();
+        typing.draw(typed, true);
+        assert(element<HTMLTextAreaElement>('textarea', typing.host).readOnly, 'Until the fresh draft is begun, nothing can be written that it would replace');
+      }
+      finally { typing.dispose(); }
+      await settle();
+      assert(typing.saves().length === 0, `and the changes given up for it do not come over it: ${JSON.stringify(typing.saves())}`);
       const unchanged = sheet(report());
       try {
         button('Write again', unchanged.host).click(); await settle();
@@ -164,6 +190,86 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(view.saves().length === 1 && view.saves()[0][1].endsWith('- One more line\n'), `Closing keeps the change: ${JSON.stringify(view.saves())}`);
       }
       finally { timers.restore(); }
+    }],
+    ['sends a change that was not saved once more when the sheet closes, and says when that fails', async () => {
+      const timers = controlTimers(700);
+      const said: string[] = [];
+      const hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+      window.addEventListener('shifting:said', hear);
+      const write = async (view: ReturnType<typeof sheet>) => {
+        view.refuse('The backend is busy');
+        button('Edit', view.host).click(); await settle();
+        changeInput(element<HTMLTextAreaElement>('textarea', view.host), `${DRAFTED}- One more line\n`); await settle();
+        timers.tick(); await settle();
+        assert(view.foot().includes('Not saved: The backend is busy'), `The foot says why: ${view.foot()}`);
+      };
+      try {
+        let view = sheet(report());
+        await write(view);
+        view.refuse(null);
+        view.dispose();
+        await settle();
+        assert(view.saves().length === 2 && view.saves()[1][1].endsWith('- One more line\n') && said.length === 0, `Closing tries it again: ${view.saves().length}`);
+        view = sheet(report());
+        await write(view);
+        view.reopen();
+        button('Edit', view.host).click(); await settle();
+        const kept = element<HTMLTextAreaElement>('textarea', view.host).value;
+        assert(kept.endsWith('- One more line\n'), `Opened again at once, it goes on from the words that were not saved: ${kept.slice(-20)}`);
+        assert(view.foot().includes('Not saved: The backend is busy'), `and does not call them saved: ${view.foot()}`);
+        view.refuse(null);
+        view.dispose();
+        await settle();
+        assert(view.saves().length === 3 && view.saves()[2][1] === kept, `They are saved when it closes and Shifting answers again: ${view.saves().length}`);
+        said.length = 0;
+        view = sheet(report());
+        await write(view);
+        view.dispose();
+        await settle();
+        assert(said.join() === 'Couldn’t save your report. The backend is busy', `One that still can’t be saved is not dropped without a word: ${said.join()}`);
+      }
+      finally { timers.restore(); window.removeEventListener('shifting:said', hear); unsentWords('report', 'week:2026-11-16').write('unsaved', undefined); }
+    }],
+    ['goes on from the last words, however slowly they are saved', async () => {
+      const timers = controlTimers(700);
+      const view = sheet(report());
+      const words = () => element<HTMLTextAreaElement>('textarea', view.host);
+      const reopen = async () => { view.reopen(); button('Edit', view.host).click(); await settle(); };
+      try {
+        button('Edit', view.host).click(); await settle();
+        const first = view.hold();
+        changeInput(words(), `${DRAFTED}- One\n`); await settle();
+        timers.tick(); await settle();
+        await reopen();
+        assert(words().value.endsWith('- One\n'), `Opened again while they are being saved, it has them: ${words().value.slice(-20)}`);
+        const second = view.hold();
+        changeInput(words(), `${DRAFTED}- One\n- Two\n`); await settle();
+        timers.tick(); await settle();
+        second(); await settle();
+        first(); await settle();
+        await reopen();
+        assert(words().value.endsWith('- Two\n'), `An older save that is answered last changes nothing: ${words().value.slice(-20)}`);
+      }
+      finally { view.dispose(); timers.restore(); }
+    }],
+    ['makes way for a fresh draft asked for beside it, with words that are not saved', async () => {
+      const said: string[] = [];
+      const hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+      window.addEventListener('shifting:said', hear);
+      const view = sheet(report());
+      try {
+        button('Edit', view.host).click(); await settle();
+        changeInput(element<HTMLTextAreaElement>('textarea', view.host), `${DRAFTED}- One more line\n`); await settle();
+        view.refuse('The summary is still being written');
+        view.draw(report({ text: LISTS, drafted: LISTS, summary: null, drafting: true }));
+        for (let turn = 0; turn < 5; turn++) await settle();
+        assert(view.saves().length === 1 && said.length === 1, `The words are tried once more, and said not to be saved once: ${view.saves().length} saves, said ${said.length} times`);
+        assert(button('Write again', view.host).disabled, 'The page shows the draft being written');
+      }
+      finally {
+        view.dispose(); await settle();
+        window.removeEventListener('shifting:said', hear); unsentWords('report', 'week:2026-11-16').write('unsaved', undefined);
+      }
     }],
     ['says why there is no summary, with the way to get one', async () => {
       const signedOut = sheet(report({ text: LISTS, drafted: LISTS, summary: null, issue: 'NO_MODEL' }));

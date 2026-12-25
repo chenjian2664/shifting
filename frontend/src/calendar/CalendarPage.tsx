@@ -23,6 +23,7 @@ import { errorMessage } from '../errorMessage';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
 import { giveBack, keepUnsentWords, useUnsentWords } from '../assistant/unsent';
+import { unsentWords } from '../pulls/ReviewDrafts';
 import { useAssistant } from '../assistant/useAssistant';
 import { useMedals } from '../assistant/useMedals';
 import { useTodayAgenda, type PickMark } from '../home/useTodayAgenda';
@@ -313,13 +314,14 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     setReportError(null);
     reports.write(which, first).catch((failure: unknown) => setReportError(errorMessage(failure)));
   };
-  // A click on Summarize drafts the span afresh, as it asks; a report the user changed, or one still being written, opens as it is.
+  // A click on Summarize drafts the span afresh, as it asks; a report the user changed, saved or not, or one still being written, opens as it is.
   const summarize = (which: ReportSpan) => {
     const first = reportSpan(which, today).from;
     move({ view: which, cursor: today });
     setColumn('summary');
     void Promise.resolve().then(() => window.bridge.getReport(which, first)).then(found => {
-      if (found !== null && (found.drafting || found.text !== found.drafted)) reports.keep(found);
+      const unsaved = unsentWords('report', `${which}:${first}`).read('unsaved') !== undefined;
+      if (found !== null && (unsaved || found.drafting || found.text !== found.drafted)) reports.keep(found);
       else write(which, first);
     }, () => { /* The Summary reads it as well, and says why it could not. */ });
   };

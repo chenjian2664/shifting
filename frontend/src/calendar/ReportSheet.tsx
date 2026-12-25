@@ -17,6 +17,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleAlert, CircleCheck, CloudUpload, Copy, Eye, Pencil, RotateCcw, Sparkle, X } from 'lucide-react';
 import Avatar from '../Avatar';
 import { errorMessage } from '../errorMessage';
+import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
+import { say } from '../said';
 import { settingsRoute } from '../settings/routes';
 import { moveTab } from '../tabNavigation';
 import type { WeeklyReportDto } from '../types';
@@ -48,6 +50,9 @@ export function ReportCopyButton({ text, quiet = false }: { text: string; quiet?
   );
 }
 
+/** What was typed into a report and is not saved yet, with the reason once it could not be. */
+type Unsaved = { text: string; why: string | null };
+
 /**
  * A span's report over the Calendar's grid: the Assistant's summary over lists read from the record, as it will read or as Markdown to change.
  * Copy as Markdown copies what is shown; nothing is sent anywhere. A change saves as it is typed.
@@ -63,34 +68,46 @@ export default function ReportSheet({ report, asking, onClose, onWriteAgain, onS
 }) {
   const panelId = useId();
   const [mode, setMode] = useState<'preview' | 'edit'>('preview');
-  const [text, setText] = useState(report.text);
-  const [saving, setSaving] = useState(false);
+  const { span, start, drafting } = report;
+  // The text typed last, until it is saved. It outlives the sheet, which goes on from it when it opens again.
+  const words = unsentWords('report', `${span}:${start}`);
+  const [unsaved, setUnsaved] = useReviewDraft<Unsaved | null>('unsaved', null, words);
+  const [text, setText] = useState(unsaved?.text ?? report.text);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
-  // The text typed but not yet sent; leaving the sheet sends it at once rather than dropping it.
-  const pending = useRef<string | null>(null);
-  const { span, start, drafting } = report;
-  const save = (value: string) => {
-    pending.current = null;
-    window.bridge.saveReport(span, start, value).then(saved => { onSaved(saved); setSaving(false); },
-      (failure: unknown) => { setError(errorMessage(failure)); setSaving(false); });
+  const save = (value: string, closed = false) => {
+    // How an older text went says nothing any more, also when it is answered last.
+    const ended = (end: () => void) => { if ((words.read('unsaved') as Unsaved | undefined)?.text === value) end(); };
+    window.bridge.saveReport(span, start, value).then(saved => ended(() => {
+      setUnsaved(null);
+      onSaved(saved);
+    }), (failure: unknown) => ended(() => {
+      setUnsaved({ text: value, why: errorMessage(failure) });
+      if (closed) say(`Couldn’t save your report. ${errorMessage(failure)}`);
+    }));
   };
+  const latest = useRef({ unsaved, save });
+  useEffect(() => { latest.current = { unsaved, save }; });
+  // Leaving the sheet saves at once what is not saved yet. The page shows it only once it is saved, since a fresh draft closes the sheet as well.
   useEffect(() => () => {
     window.clearTimeout(timer.current);
-    if (pending.current !== null) void window.bridge.saveReport(span, start, pending.current).catch(() => undefined);
-  }, [span, start]);
+    const { unsaved, save } = latest.current;
+    if (unsaved !== null) save(unsaved.text, true);
+  }, []);
   const change = (value: string) => {
     setText(value);
-    setSaving(true);
     setError(null);
-    pending.current = value;
+    setUnsaved({ text: value, why: null });
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => save(value), 700);
   };
   const edited = text !== report.drafted;
   const again = () => {
     setConfirm(false);
+    // The user gave these up for a fresh draft, which they must not come over.
+    window.clearTimeout(timer.current);
+    setUnsaved(null);
     onWriteAgain().catch((failure: unknown) => setError(errorMessage(failure)));
   };
   const writeAgain = () => {
@@ -100,8 +117,9 @@ export default function ReportSheet({ report, asking, onClose, onWriteAgain, onS
   };
   const changed = summaryChanged(report, text);
   const editing = mode === 'edit' && !drafting;
-  const SaveIcon = error !== null ? CircleAlert : saving || drafting ? CloudUpload : CircleCheck;
-  const saveText = error !== null ? `Not saved: ${error}` : drafting ? 'Writing…' : saving ? 'Saving…' : `${edited ? 'Edited · saved ' : 'Saved '}${savedAt(report.savedAt, new Date())}`;
+  const failure = unsaved?.why ?? error;
+  const SaveIcon = failure !== null ? CircleAlert : unsaved !== null || drafting ? CloudUpload : CircleCheck;
+  const saveText = failure !== null ? `Not saved: ${failure}` : drafting ? 'Writing…' : unsaved !== null ? 'Saving…' : `${edited ? 'Edited · saved ' : 'Saved '}${savedAt(report.savedAt, new Date())}`;
   return (
     <div data-soft="sheet" className="cal-sheet-side"><aside className="cal-sheet" aria-label="Report">
       <div className="cal-sheet__head">
@@ -130,7 +148,7 @@ export default function ReportSheet({ report, asking, onClose, onWriteAgain, onS
       )}
       <div className="cal-sheet__body" id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${mode}`}>
         {editing
-          ? <textarea className="cal-sheet__text" aria-label="Report" value={text} spellCheck={false} rows={text.split('\n').length + 2}
+          ? <textarea className="cal-sheet__text" aria-label="Report" value={text} readOnly={asking} spellCheck={false} rows={text.split('\n').length + 2}
             onChange={event => change(event.target.value)} />
           : <div className="cal-report">{reportBlocks(report, text).map((block, index) => <BlockView key={index} block={block} onTryAgain={writeAgain} />)}</div>}
       </div>
