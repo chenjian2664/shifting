@@ -146,6 +146,11 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
     done();
   }), [perform, workspaceId]);
 
+  // A fold may take away the memory that is open; its drawer goes along.
+  useEffect(() => {
+    if (drawer?.kind === 'memory' && page?.memories.some(memory => memory.id === drawer.id) === false) setDrawer(null);
+  }, [drawer, page]);
+
   if (page === null || checks === null || build === null) {
     return <div className="rcp"><div className="rcp-scroll"><div className="rcp-inner">
       <h1 className="rcp-page-title">Memory</h1>

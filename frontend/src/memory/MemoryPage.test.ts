@@ -64,3 +64,9 @@ it('takes a deletion back while something else runs, and offers it again after a
     body: 'const results = await window.webContents.executeJavaScript("MemoryPageTests.runUndo()");' });
   expect(results).toEqual([{ name: 'Undo a deletion while something else runs' }]);
 }, deadline(30_000));
+
+it('closes the drawer of a memory that goes while it is open', async () => {
+  const results = await fixture.run<ScenarioResult[]>({
+    body: 'const results = await window.webContents.executeJavaScript("MemoryPageTests.runGone()");' });
+  expect(results).toEqual([{ name: 'Close the drawer of a memory that is gone' }]);
+}, deadline(30_000));

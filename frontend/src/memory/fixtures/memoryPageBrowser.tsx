@@ -419,3 +419,19 @@ export async function runUndo() {
   }
   finally { view.close(); }
 }
+
+/** A fold may take a memory away while someone looks at it. */
+export async function runGone() {
+  const view = mount();
+  try {
+    await until(() => rowOf('Run connector tests', view.host) !== undefined, 'The memories are read');
+    rowOf('Run connector tests', view.host)?.click(); await settle();
+    press(button('Edit', drawerOf(view.host) ?? undefined)); await settle();
+    window.bridge.editMemory = async () => ({ ...page, memories: page.memories.slice(1) });
+    press(button('Save', drawerOf(view.host) ?? undefined));
+    await until(() => drawerOf(view.host) === null, 'Gone, it is open no more');
+    assert(!element<HTMLElement>('.rcp-content', view.host).inert, 'and the page can be used again');
+    return [{ name: 'Close the drawer of a memory that is gone' }];
+  }
+  finally { view.close(); }
+}
