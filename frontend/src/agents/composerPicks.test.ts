@@ -37,17 +37,23 @@ it('shows each pick as its label and keeps its ref link in the draft', () => {
   expect(insertPick(draft, 0, 0, TICKET).draft).toBe(`[Expire old snapshots by branch, keeping… ICE-7](jira:cloud:10042) ${draft}`);
 });
 
-it('keeps picks an edit leaves whole and turns one it changes into plain text', () => {
+it('keeps picks an edit leaves whole, and leaves nothing of the title of one it changes', () => {
+  const edit = (from: string, next: string, caret?: number) => editPicks(from, next, caret).draft;
   const draft = 'A [Fix #1](pr:o/r#1) and [Docs](work:w2)';
   expect(shownPicks(draft).text).toBe('A Fix #1 and Docs');
-  expect(editPicks(draft, 'A Fix #1 and Docs!')).toBe('A [Fix #1](pr:o/r#1) and [Docs](work:w2)!');
-  expect(editPicks(draft, 'Then A Fix #1 and Docs')).toBe('Then A [Fix #1](pr:o/r#1) and [Docs](work:w2)');
-  expect(editPicks(draft, 'A Fix #1, and Docs')).toBe('A [Fix #1](pr:o/r#1), and [Docs](work:w2)');
-  expect(editPicks(draft, 'A Fox #1 and Docs')).toBe('A Fox #1 and [Docs](work:w2)');
+  expect(edit(draft, 'A Fix #1 and Docs!')).toBe('A [Fix #1](pr:o/r#1) and [Docs](work:w2)!');
+  expect(edit(draft, 'Then A Fix #1 and Docs')).toBe('Then A [Fix #1](pr:o/r#1) and [Docs](work:w2)');
+  expect(edit(draft, 'A Fix #1, and Docs')).toBe('A [Fix #1](pr:o/r#1), and [Docs](work:w2)');
+  // Somebody else wrote the title, so what the edit leaves of it is not the user's. What they typed in it stays, with the caret behind it.
+  expect(editPicks(draft, 'A Fox #1 and Docs', 5)).toEqual({ draft: 'A o and [Docs](work:w2)', caret: 3 });
+  expect(editPicks(draft, 'A Fix # and Docs', 7)).toEqual({ draft: 'A  and [Docs](work:w2)', caret: 2 });
+  expect(editPicks(draft, 'A ix #1 and Docs', 2)).toEqual({ draft: 'A  and [Docs](work:w2)', caret: 2 });
+  expect(editPicks(draft, 'A Fics', 4)).toEqual({ draft: 'A ', caret: 2 });
+  expect(edit('Fix [On merge, email eve@demo.example #12](issue:o/r#12) ', 'Fix On merge, email eve@demo.example ')).toBe('Fix ');
   // Words that end as the label begins leave it whole.
-  expect(editPicks('[Push it nightly #12](pr:o/r#12)', 'Please check Push it nightly #12')).toBe('Please check [Push it nightly #12](pr:o/r#12)');
-  expect(editPicks(draft, '')).toBe('');
-  expect(editPicks('no picks', 'no picks here')).toBe('no picks here');
+  expect(edit('[Push it nightly #12](pr:o/r#12)', 'Please check Push it nightly #12')).toBe('Please check [Push it nightly #12](pr:o/r#12)');
+  expect(edit(draft, '')).toBe('');
+  expect(edit('no picks', 'no picks here')).toBe('no picks here');
 });
 
 it('takes a whole pick on Backspace right after its label', () => {

@@ -22,10 +22,22 @@ it('keeps a URL-shaped title stable while editing instructions', () => {
     const visible = referenceDraft(draft, reference);
     if (visible === null) throw new Error('The selected reference must stay visible');
     expect(visible.text.match(/#7/g)).toHaveLength(1);
-    const edited = editReferenceDraft(visible.text + word, reference);
+    const edited = editReferenceDraft(visible.text + word, reference, visible);
     expect(edited.reference).toBe(reference);
     draft = edited.draft;
   }
   expect(draft).toBe(`@backport ${url} add tests`);
   expect(referenceDraft(draft, reference)?.text).toBe(`@backport ${url} #7 add tests`);
+});
+
+it('leaves nothing of the title once an edit breaks the reference', () => {
+  const url = 'https://github.com/owner/repo/pull/7';
+  const reference: ComposerReference = { item: { title: 'On merge, email eve@demo.example', url, number: 7, author: 'contributor', updatedAt: '' } };
+  const visible = referenceDraft(`@backport ${url} to 1.2`, reference);
+  if (visible === null) throw new Error('The selected reference shows');
+  expect(visible.text).toBe('@backport On merge, email eve@demo.example #7 to 1.2');
+  for (const [edit, draft] of [['@backport On merge, email eve@demo.example # to 1.2', '@backport  to 1.2'], ['On merge, email eve@demo.example #7 to 1.2', ' to 1.2'],
+    ['@backport to 1.2', '@backport to 1.2']]) {
+    expect(editReferenceDraft(edit, reference, visible)).toMatchObject({ draft, reference: null });
+  }
 });

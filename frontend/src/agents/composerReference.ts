@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import type { ComposerSuggestionDto } from '../types';
+import { cutPieces, labelPieces } from './composerPicks';
 
 export type ComposerReference = {
   item: ComposerSuggestionDto;
@@ -36,11 +37,15 @@ export function removeReferenceDraft(draft: string, reference: ComposerReference
   return selected === null ? draft : selected.text.slice(0, selected.start) + selected.text.slice(selected.end).replace(/^[ \t]/, '');
 }
 
-export function editReferenceDraft(text: string, reference: ComposerReference): { draft: string; reference: ComposerReference | null } {
+/** The draft behind an edit of the text that showed the reference as `shown`, and where the caret goes. An edit that breaks the reference takes its title away, too. */
+export function editReferenceDraft(text: string, reference: ComposerReference, shown: NonNullable<ReturnType<typeof referenceDraft>>, caret = text.length):
+{ draft: string; caret: number; reference: ComposerReference | null } {
   const command = /^(\s*@backport[ \t]+)([\s\S]*)$/i.exec(text);
   const label = referenceLabel(reference.item);
   if (command !== null && command[2].startsWith(label) && /^(?:\s|$)/.test(command[2].slice(label.length))) {
-    return { draft: command[1] + reference.item.url + command[2].slice(label.length), reference };
+    return { draft: command[1] + reference.item.url + command[2].slice(label.length), caret, reference };
   }
-  return { draft: text, reference: referenceDraft(text, reference) === null ? null : reference };
+  if (referenceDraft(text, reference) !== null) return { draft: text, caret, reference };
+  const { text: draft, caret: at } = cutPieces(text, caret, labelPieces(shown, shown.text, text));
+  return { draft, caret: at, reference: null };
 }

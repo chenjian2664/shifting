@@ -42,21 +42,37 @@ export function shownPicks(draft: string): { text: string; picks: ShownPick[] } 
   return { text: text + draft.slice(at), picks };
 }
 
-/** The draft behind an edit of the shown text. A pick the edit left whole keeps its ref; one it changed becomes the plain text it now shows. */
-export function editPicks(draft: string, next: string): string {
-  const { text, picks } = shownPicks(draft);
-  if (picks.length === 0 || next === text) return picks.length === 0 ? next : draft;
+/** Where a label that stood at `[start, end)` of `text` stands in `next`, an edit of it: in one piece, or in what the edit left before and behind itself. */
+export function labelPieces({ start, end }: { start: number; end: number }, text: string, next: string): [number, number][] {
   const longest = Math.min(text.length, next.length);
   let prefix = 0;
   while (prefix < longest && text[prefix] === next[prefix]) prefix++;
+  let suffix = 0;
+  while (suffix < longest - prefix && text[text.length - 1 - suffix] === next[next.length - 1 - suffix]) suffix++;
   const shift = next.length - text.length;
-  let draftOut = next;
+  if (end <= prefix) return [[start, end]];
+  // By its label rather than by where the edit ended: words that end as the label begins look as if they were typed inside it.
+  if (next.startsWith(text.slice(start, end), start + shift)) return [[start + shift, end + shift]];
+  return ([[start, prefix], [Math.max(start, text.length - suffix) + shift, end + shift]] satisfies [number, number][]).filter(([from, to]) => from < to) as [number, number][];
+}
+
+/** The text without these pieces of a label, and where its caret goes. A label is a title that somebody else wrote, so no part of it may stay as words that the user typed. */
+export function cutPieces(text: string, caret: number, pieces: readonly [number, number][]): { text: string; caret: number } {
+  return pieces.reduceRight(({ text: rest, caret: at }, [from, to]) => ({ text: rest.slice(0, from) + rest.slice(to), caret: at >= to ? at - to + from : Math.min(at, from) }), { text, caret });
+}
+
+/** The draft behind an edit of the shown text, and where the caret goes in the text it then shows. A pick that the edit left whole keeps its ref, and what it left of another goes. */
+export function editPicks(draft: string, next: string, caret = next.length): { draft: string; caret: number } {
+  const { text, picks } = shownPicks(draft);
+  if (picks.length === 0 || next === text) return { draft: picks.length === 0 ? next : draft, caret };
+  let edited = { text: next, caret };
   for (const pick of [...picks].reverse()) {
-    if (pick.end <= prefix) draftOut = draftOut.slice(0, pick.start) + pick.source + draftOut.slice(pick.end);
-    // By its label rather than by where the edit ended: words that end as the label begins look as if they were typed inside it.
-    else if (next.startsWith(text.slice(pick.start, pick.end), pick.start + shift)) draftOut = draftOut.slice(0, pick.start + shift) + pick.source + draftOut.slice(pick.end + shift);
+    const pieces = labelPieces(pick, text, next);
+    const [[from, to]] = pieces.length === 1 ? pieces : [[0, 0]];
+    if (to - from === pick.end - pick.start) edited.text = edited.text.slice(0, from) + pick.source + edited.text.slice(to);
+    else edited = cutPieces(edited.text, edited.caret, pieces);
   }
-  return draftOut;
+  return { draft: edited.text, caret: edited.caret };
 }
 
 /** Where a position in the shown text falls in the draft, outside any label. */

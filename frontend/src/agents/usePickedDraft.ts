@@ -32,7 +32,11 @@ export function usePickedDraft(draft: string, onDraftChange: (draft: string) => 
   return {
     text,
     highlights,
-    change: (next: string) => onDraftChange(editPicks(draft, next)),
+    change: (next: string) => {
+      const edited = editPicks(draft, next, inputRef.current?.selectionStart);
+      if (shownPicks(edited.draft).text !== next) caret.current = edited.caret;
+      onDraftChange(edited.draft);
+    },
     /** Puts the item in place of `[start, end)` of the shown text; the caret after it in the shown text. */
     pick: (start: number, end: number, item: ComposerItemDto): number => {
       const inserted = insertPick(draft, start, end, item);

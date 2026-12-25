@@ -983,9 +983,11 @@ export function TaskComposer({
   // The @backport reference shows its title first; then each pick shows its label.
   const changeReferenceDraft = (text: string) => {
     if (selected === null || reference === null) { changeWords(text); return; }
-    const edited = editReferenceDraft(text, reference);
+    const input = inputRef.current;
+    const edited = editReferenceDraft(text, reference, selected, input?.selectionStart);
     onReferenceChange?.(edited.reference);
     changeWords(edited.draft);
+    if (edited.reference === null && edited.draft !== text) requestAnimationFrame(() => input?.setSelectionRange(edited.caret, edited.caret));
   };
   const picks = usePickedDraft(selected?.text ?? words, changeReferenceDraft, inputRef);
   const visibleDraft = picks.text;
