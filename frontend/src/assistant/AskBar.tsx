@@ -260,20 +260,22 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
       .then(taken => { if (taken) dropFiles(outgoing.files); else outgoing.back(); });
   }, [conversation, outgoing, send]);
 
-  // The bar asks anew unless a conversation is picked to go on with; a follow-up goes from the answer's own box. A question that could not go
-  // is asked again where it was going, so one that did arrive is not asked twice.
-  const ask = (intent?: AssistantIntent, into: string = error !== null && items.length === 0 ? conversation : crypto.randomUUID(), words?: string) => {
+  // The bar asks anew unless a conversation is picked to go on with; a follow-up goes from the answer's own box.
+  const ask = (intent?: AssistantIntent, given?: string, words?: string) => {
     // The stored words, which keep each pick's link; the field shows only their titles. A verb sends its own words, then the typed ones.
     const text = (words ?? draft).trim();
     // The Assistant starts a task in the repository the words or the page name, so one picked here is said in front of them.
     const place = runsIn !== null && runsIn !== onScreenRepo && (intent === 'TASK' || intent === 'BRIEF') ? `In ${runsIn}: ` : '';
     if (!chatEnabled || text === '' || sending) return;
+    const lead = withAbout(about, place);
+    // A question that could not go is asked again where it was going, so one that did arrive, and may stand there by now, is not asked twice.
+    const into = given ?? (error !== null && items.every(item => item.kind !== 'USER' || item.text === lead + text) ? conversation : crypto.randomUUID());
     setConversation(into);
     setOpen(true);
     setFailure(null);
     openedAt.current = Date.now();
     // The backend takes what the target is and shows, not the bar's own kind for it.
-    setOutgoing({ conversation: into, text, lead: withAbout(about, place), screen, intent, files,
+    setOutgoing({ conversation: into, text, lead, screen, intent, files,
       target: target === null ? undefined : { ref: target.ref, label: target.label, excerpt: target.excerpt },
       back: () => {
         // Its own page has a box for words alone. A picked title, a file or what they are about stays whole only in the bar.

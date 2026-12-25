@@ -130,6 +130,29 @@ async function comesBackToTheField(): Promise<void> {
   finally { dispose(); }
 }
 
+async function asksOnceThoughItsAnswerWasLost(): Promise<void> {
+  const talk = answering();
+  const dispose = await openBar(talk);
+  try {
+    await ask(talk, field(), 'Start a task for the build');
+    const [first] = talk.sent;
+    talk.now.failing = 'No connection';
+    talk.refuse('No connection');
+    await until(() => panel() === null && field().value === 'Start a task for the build', 'Nothing says that it arrived, so its words are back');
+    // Connected again, the conversation has it.
+    Object.assign(talk.now, { failing: null, items: [item('USER', first.text, { key: first.key }), item('REPLY', 'Started it.')] });
+    talk.read();
+    await settle();
+    await settle();
+    enter(field());
+    await until(() => talk.sent.length === 2, 'Asked again');
+    assert(talk.sent[1].conversation === first.conversation && talk.sent[1].key === first.key, 'It is the same question in the same conversation, which has it only once');
+    talk.take();
+    await until(() => panel()?.textContent?.includes('Started it.') === true, 'and its answer opens');
+  }
+  finally { keepUnsentWords(NEW, ''); dispose(); }
+}
+
 async function keepsWhatIsWrittenMeanwhile(): Promise<void> {
   const talk = answering();
   let dispose = await openBar(talk);
@@ -683,6 +706,7 @@ export const run = () => runScenarios([
   ['The bar says what an answer takes, and grows to it', growsToTheAnswer],
   ['A question that could not go is back in the field', comesBackToTheField],
   ['With a picked title it is back there also while its own page is open', comesBackWhole],
+  ['A question that did arrive is not asked twice', asksOnceThoughItsAnswerWasLost],
   ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],
   ['Stop answers the press, and leaves the keyboard in the box', stopsAtThePress],
   ['A double press does one thing, whatever it moves', takesADoublePressOnce],
