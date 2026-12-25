@@ -14,6 +14,7 @@
 import { GmailScreen as Gmail, GoogleSettings as Settings, type GoogleHost, type GoogleSubject } from '@shifting/google/renderer';
 import { DayField, TimeField } from '../calendar/DayTimeFields';
 import { ConfirmDialog } from '../ConfirmDialog';
+import type { About } from '../ContextChip';
 import { settingsRoute } from '../settings/routes';
 import StarButton from '../starred/StarButton';
 
@@ -27,6 +28,17 @@ function isVideoCall(url: string): boolean {
 
 /** Opens the task composer about an email or event; absent while no repository workspace exists to run a task in. */
 export type AskAboutGoogle = ((subject: GoogleSubject) => void) | undefined;
+
+/** What a new task is about. The backend knows by the words in brackets that something private stands beside the user's. */
+export function aboutGoogle(subject: GoogleSubject): About {
+  const { profile, id, title, detail } = subject;
+  if (subject.kind === 'event') {
+    const name = title || '(no title)';
+    return { kind: 'event', name, detail, words: `About the event "${name}", ${detail} (Google Calendar event ${id}): ` };
+  }
+  const name = title || '(no subject)';
+  return { kind: 'mail', name, detail, words: `About the email "${name}" ${detail} (Gmail message ${id}): `, mail: { profile, threadId: subject.threadId, subject: title } };
+}
 
 /** What the Google pages and the Calendar's event popover reach the app through. */
 export const googleHost = (askAbout?: AskAboutGoogle, askBlocked?: string): GoogleHost => ({

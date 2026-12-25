@@ -511,12 +511,38 @@ class TestPrivateItems
     }
 
     @Test
-    void whatTheLastRoundReadWhileTheRepositoryWasPrivateKeepsTheNextOneFromPublishing()
+    void anEmailComesAlongWithEveryRoundOfTheWorkThatCameFromIt()
+    {
+        List<String> email = ImmutableList.of("mail:p1:t1", WorkLink.mail("p1", "t1"));
+        AgentTask first = task("public");
+        AgentTask second = task("public");
+        AgentTask unrelated = task("public");
+        made(first, 12);
+        made(second, 15);
+        when(origins.of(WorkLink.task(first.id().toString()), Optional.empty())).thenReturn(ImmutableList.of(from(WorkLink.mail("p1", "t1"))));
+        wentOn(second, WorkLink.pullRequest(8, 12));
+        wentOn(task, WorkLink.pullRequest(8, 15));
+
+        for (AgentTask each : ImmutableList.of(first, second, task)) {
+            assertThat(items.cameFrom(each)).extracting(WorkLink::to).contains(WorkLink.mail("p1", "t1"));
+            assertThat(items.brought(each).test(email)).isTrue();
+            // Whatever the message says of it, no turn that has it may publish by itself.
+            assertThat(items.refusal(each, "The email", email)).hasValueSatisfying(why -> assertThat(why).contains("opens with the user's next message"));
+            assertThat(items.given(each)).isTrue();
+            assertThat(items.refusal(each, "The email", email)).isEmpty();
+        }
+        assertThat(items.cameFrom(unrelated)).isEmpty();
+        assertThat(items.brought(unrelated).test(email)).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"JIRA:5:cloud:10042", "MAIL:p1:t1"})
+    void whatTheLastRoundReadWhileTheRepositoryWasPrivateKeepsTheNextOneFromPublishing(String read)
     {
         AgentTask maker = task("public");
         made(maker, 12);
         String key = WorkLink.task(maker.id().toString());
-        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, WorkLink.jira("cloud", "10042"), "public", NOW, "DEMO-7 Uploads fail", Optional.empty())));
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, read, "public", NOW, "DEMO-7 Uploads fail", Optional.empty())));
         wentOn(task, WorkLink.pullRequest(8, 12));
 
         assertThat(items.given(task)).isTrue();

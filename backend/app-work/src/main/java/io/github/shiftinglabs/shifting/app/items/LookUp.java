@@ -228,10 +228,12 @@ public class LookUp
     {
         String name = clip(called(viewer, asked).orElse(asked), 300);
         String kind = kind(viewer, name);
+        // The name of an email tells a person nothing.
+        String title = kind.equals(WorkRef.MAIL) ? line(viewer, name).map(WorkRef::title).orElse("") : "";
         // The user has to see that their own limit did it. What the agent is told about something private is for the agent.
         String why = limit(viewer, name).or(() -> closed(viewer, name).map(_ -> "private"))
                 .orElseGet(() -> kind.equals(WorkRef.TICKET) && reason.startsWith("sign-in ended") ? "Jira " + reason : clip(reason, 200));
-        return new WorkRef(kind, name, "", why, "", Optional.of(name).filter(address -> address.startsWith("https://")), Optional.empty());
+        return new WorkRef(kind, name, title, why, "", Optional.of(name).filter(address -> address.startsWith("https://")), Optional.empty());
     }
 
     void save(Viewer viewer, WorkRef unread)
@@ -512,7 +514,7 @@ public class LookUp
             return quoted(title);
         }
         String name = named.orElseThrow();
-        if (key.startsWith("SLACK:") && called(viewer, name).isEmpty()) {
+        if ((key.startsWith("SLACK:") || key.startsWith("MAIL:")) && called(viewer, name).isEmpty()) {
             return quoted(title);
         }
         // A saved ticket goes by the key it has now.
@@ -526,8 +528,8 @@ public class LookUp
     }
 
     /**
-     * What a saved link's other thing is called without looking: Shifting's own and a Slack message by its id, a page by its address, and an
-     * issue, a ticket or a request as its title begins. Empty for one that nothing opens.
+     * What a saved link's other thing is called without looking: Shifting's own, a Slack message and an email by its id, a page by its address,
+     * and an issue, a ticket or a request as its title begins. Empty for one that nothing opens.
      */
     static Optional<String> name(String key, String title)
     {
@@ -539,6 +541,7 @@ public class LookUp
             case "EPIC:" -> Optional.of(AgendaRefs.epic(id));
             case "JIRA:", "ISSUE:", "PULL:" -> Optional.of(first(title));
             case "SLACK:" -> Optional.of(id);
+            case "MAIL:" -> Optional.of("mail:" + id);
             case "PAGE:" -> Optional.of(id).filter(address -> address.startsWith("http"));
             default -> Optional.empty();
         };

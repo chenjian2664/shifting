@@ -56,6 +56,7 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import io.github.shiftinglabs.shifting.integration.google.impl.DefaultGoogleWorkspace;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
@@ -238,6 +239,9 @@ abstract class AbstractTestAgentHttpApi
 
     @MockitoBean
     protected WorkspaceHostingService workspaceHosting;
+
+    @MockitoSpyBean
+    protected DefaultGoogleWorkspace google;
 
     @MockitoSpyBean
     private DevelopmentGitInspector developmentGit;

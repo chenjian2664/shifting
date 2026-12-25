@@ -39,6 +39,7 @@ public record WorkRef(String kind, String name, String title, String facts, Stri
     public static final String WORK_ITEM = "work";
     public static final String EPIC = "epic";
     public static final String SLACK = "slack";
+    public static final String MAIL = "mail";
     /** Something of which only the name or the address is known. */
     public static final String LINK = "link";
 

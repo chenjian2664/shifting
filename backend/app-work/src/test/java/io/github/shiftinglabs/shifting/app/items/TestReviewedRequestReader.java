@@ -326,6 +326,18 @@ class TestReviewedRequestReader
     }
 
     @Test
+    void anEmailIsNamedWithoutTheAccountItIsIn()
+    {
+        AgentTask task = made(0);
+        said(task, new SentWords("About the email \"Uploads fail\" from Ben (Gmail message m1): ", "Fix this", ""));
+        saved.add(new WorkLink(WorkLink.task(task.id().toString()), CAME_FROM, WorkLink.mail("p1", "t1"), "ws1", START, "Uploads fail",
+                Optional.of("https://mail.google.com/mail/?authuser=ana%40demo.example#all/t1")));
+
+        assertThat(lines(read())).containsExactly("The user's words that started the work on 3 Dec 2026:", "Email “Uploads fail”");
+        assertThat(read()).doesNotContain("ana", "mail.google.com", "p1");
+    }
+
+    @Test
     void aSplitIsToldAsTheAgentsRequestBeforeWhatItsParentWasAsked()
     {
         AgentTask parent = task("ws1", -2, true, Optional.empty());

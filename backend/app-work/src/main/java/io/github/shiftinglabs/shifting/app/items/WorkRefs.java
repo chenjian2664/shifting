@@ -72,6 +72,7 @@ public class WorkRefs
             case "WORK" -> own(WorkRef.WORK_ITEM, AgendaRefs.work(id), link);
             case "EPIC" -> own(WorkRef.EPIC, AgendaRefs.epic(id), link);
             case "SLACK" -> of(WorkRef.SLACK, link.title(), "", "", link);
+            case "MAIL" -> of(WorkRef.MAIL, "mail:" + id, title("mail:" + id, link), "", link);
             default -> of(WorkRef.PAGE, link.address().orElse(id), title(link.address().orElse(id), link), "", link);
         };
     }
@@ -102,7 +103,7 @@ public class WorkRefs
             case TASK -> WorkRef.TASK;
             case WORK -> WorkRef.WORK_ITEM;
             case EPIC -> WorkRef.EPIC;
-            default -> TICKET.matcher(name).matches() ? WorkRef.TICKET : PULL_REQUEST.matcher(name).matches() ? WorkRef.PULL_REQUEST
+            default -> name.startsWith("mail:") ? WorkRef.MAIL : TICKET.matcher(name).matches() ? WorkRef.TICKET : PULL_REQUEST.matcher(name).matches() ? WorkRef.PULL_REQUEST
                     : ISSUE.matcher(name).matches() ? WorkRef.ISSUE : WorkRef.PAGE;
         };
         return of(kind, name, "", rest(link.title()), link);

@@ -268,6 +268,22 @@ final class InteractiveAgentHttpContract
     /** The pull request the user goes on from with a new task, as its page names it. One that the workspace does not have is no error. */
     record GoesOnFrom(String repo, int number) {}
 
+    /**
+     * The email the user asks about with a new task, as the page that shows it names it.
+     *
+     * @param profile Shifting's own id of the Google account's sign-in
+     * @param subject blank when it has none
+     */
+    record AskedMail(String profile, String threadId, String subject)
+    {
+        AskedMail
+        {
+            checkText(profile, "profile");
+            checkText(threadId, "threadId");
+            requireNonNull(subject, "subject is null");
+        }
+    }
+
     /** The first message creates the task and supplies its provisional title; there is no title field. */
     record CreateTaskRequest(
             String taskId,
@@ -283,7 +299,8 @@ final class InteractiveAgentHttpContract
             Optional<String> workItemId,
             Optional<ItemTaskStarter.ItemSettings> itemSettings,
             Optional<BrowserNotes> browserNotes,
-            Optional<GoesOnFrom> cameFrom)
+            Optional<GoesOnFrom> cameFrom,
+            Optional<AskedMail> mail)
     {
         CreateTaskRequest
         {
@@ -292,6 +309,7 @@ final class InteractiveAgentHttpContract
             requireNonNull(jiraSource, "jiraSource is null");
             requireNonNull(browserNotes, "browserNotes is null");
             requireNonNull(cameFrom, "cameFrom is null");
+            requireNonNull(mail, "mail is null");
             checkArgument(browserNotes.isEmpty() || jiraSource.isPresent(), "Browser notes require a Jira ticket");
             checkArgument(issueSource.isEmpty() || jiraSource.isEmpty(), "Choose only one issue source");
             requireNonNull(workItemId, "workItemId is null");

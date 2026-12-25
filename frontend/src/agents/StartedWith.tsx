@@ -21,12 +21,13 @@ import type { TurnStartDto, WorkRefDto } from '../types';
 import { refPlace, workRefNode, type RefPage } from '../workRef';
 import '../css/started-with.css';
 
-const SIGN_INS = { jira: 'Jira', github: 'GitHub', gitlab: 'GitLab' };
+const SIGN_INS = { jira: 'Jira', google: 'Google', github: 'GitHub', gitlab: 'GitLab' };
 
 /** The settings page where the sign-in that ended opens again. */
 function signInOf({ kind, facts }: WorkRefDto, { server }: RefPage): keyof typeof SIGN_INS | undefined {
   if (!facts.includes('sign-in ended')) return undefined;
   if (kind === 'jira') return 'jira';
+  if (kind === 'mail') return 'google';
   return kind === 'issue' || kind === 'pull' || kind === 'link' ? server?.provider === 'GITLAB' ? 'gitlab' : 'github' : undefined;
 }
 

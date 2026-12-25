@@ -24,11 +24,18 @@ public interface GoogleMailbox
     /** Reads a message and marks it read, as opening it in Gmail does. */
     GoogleMessage open(String profile, String messageId);
 
+    /**
+     * Reads a message with the answers to it, and leaves all of them as unread as they were.
+     *
+     * @param subject the subject of any of them, by which Gmail finds the others
+     */
+    GoogleMailThread thread(String profile, String threadId, String subject);
+
     /** Saves an attachment into Shifting's private temporary folder and returns the file. */
     Path attachment(String profile, String messageId, String attachmentId);
 
     /** Sends a new message, a reply in its thread, or a forward that carries the original's attachments. */
-    void send(String profile, GoogleOutgoingMail mail);
+    GoogleSentMail send(String profile, GoogleOutgoingMail mail);
 
     void archive(String profile, String messageId);
 

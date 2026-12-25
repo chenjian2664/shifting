@@ -450,7 +450,8 @@ async function askedFromGoogle(): Promise<void> {
   window.bridge = { ...bridge, getMcpServers: async () => [] } as Bridge;
   let taken = 0;
   const words = 'About the email "Release sync" from Riley Park, Sun, Dec 6 (Gmail message m1): ';
-  const about = { kind: 'mail', name: 'Release sync', detail: 'from Riley Park, Sun, Dec 6', words } as const;
+  const mail = { profile: 'google-one', threadId: 't1', subject: 'Release sync' };
+  const about = { kind: 'mail', name: 'Release sync', detail: 'from Riley Park, Sun, Dec 6', words, mail } as const;
   try {
     flushSync(() => root.render(<AgentTasksView workspaceId={f.workspaceId} bridge={f.bridge} mcpServerId="google-one" mcpAbout={about}
       onMcpLaunchTaken={() => { taken += 1; }} onOpenTask={() => {}} onOpenReview={() => {}} />));
@@ -464,6 +465,14 @@ async function askedFromGoogle(): Promise<void> {
     assert(f.created.at(-1)?.defaults?.mcpServerIds?.includes('google-one') === true, 'The task picks the account’s Google Workspace server');
     assert(f.created.at(-1)?.message === `${words}what do they need from me?`, `The chip's words go in front of the message: ${f.created.at(-1)?.message}`);
     assert(f.created.at(-1)?.typed === 'what do they need from me?', `The email's subject is not the user's words: ${f.created.at(-1)?.typed}`);
+    assert(JSON.stringify(f.created.at(-1)?.mail) === JSON.stringify(mail), `The task comes from the email: ${JSON.stringify(f.created.at(-1)?.mail)}`);
+    // Left out of the box, the email is nothing the next task comes from.
+    flushSync(() => root.render(<AgentTasksView key="left out" workspaceId={f.workspaceId} bridge={f.bridge} mcpAbout={about} onOpenTask={() => {}} onOpenReview={() => {}} />));
+    await settle(); await settle();
+    findButton('Leave out Release sync', host).click(); await settle();
+    changeInput(element<HTMLTextAreaElement>('textarea', host), 'Tidy up'); await settle();
+    findButton('Send — creates the task', host).click(); await settle();
+    assert(f.created.at(-1)?.message === 'Tidy up' && f.created.at(-1)?.mail === undefined, `An email left out leaves nothing behind: ${JSON.stringify(f.created.at(-1))}`);
   } finally {
     root.unmount(); host.remove();
     window.bridge = bridge as Bridge;

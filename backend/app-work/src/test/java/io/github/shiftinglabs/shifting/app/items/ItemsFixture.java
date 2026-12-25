@@ -82,6 +82,10 @@ import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
+import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
+import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
+import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
+import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
@@ -164,6 +168,9 @@ class ItemsFixture
     final HeldSources held;
     final AgentTurnStore turns = mock(AgentTurnStore.class);
     final TaskPullRequestLinkStore linked = mock(TaskPullRequestLinkStore.class);
+    final GoogleWorkspace google = mock(GoogleWorkspace.class);
+    final GoogleMailbox mailbox = mock(GoogleMailbox.class);
+    final Mails mails;
     /** What was saved while a test ran. */
     final List<WorkLink> kept = new ArrayList<>();
 
@@ -223,7 +230,8 @@ class ItemsFixture
                 clock);
         held = new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, clock);
         OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
-        lookUp = new LookUp(ImmutableList.of(hosted, own, new Pages(links, tasks, requests, limits),
+        mails = new Mails(links, google, mailbox, clock);
+        lookUp = new LookUp(ImmutableList.of(hosted, own, mails, new Pages(links, tasks, requests, limits),
                 new Tickets(sites, jira, news, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, held, clock);
         doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
         when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));
@@ -231,6 +239,8 @@ class ItemsFixture
         // As the real one does: a start button's own thing first, then what the user attached.
         when(origins.of(anyString(), any())).thenAnswer(call -> links.from(call.getArgument(0)).stream().filter(link -> link.kind() == WorkLink.Kind.CAME_FROM)
                 .collect(toImmutableList()));
+        when(gate.cameFrom(any())).thenAnswer(call -> origins.of(WorkLink.task(call.<AgentTask>getArgument(0).id().toString()), Optional.empty()));
+        signedIn(GoogleAccount.State.READY);
         LookUpTools viewers = mock(LookUpTools.class);
         when(viewers.viewer(any())).thenAnswer(call -> viewer(tasks.find(call.<TaskId>getArgument(0)).orElseThrow()));
         startList = new StartList(lookUp, own, origins, gate, requests, tasks, turns, ownership, linked, links, viewers, held, read -> Thread.ofVirtual().start(read), clock);
@@ -323,6 +333,14 @@ class ItemsFixture
     void unattended()
     {
         attended = false;
+    }
+
+    /** How the sign-in to ana's Google account stands; no state once she removed it. */
+    final void signedIn(GoogleAccount.State... state)
+    {
+        when(google.status()).thenReturn(new GoogleStatus(new GoogleStatus.Connector(GoogleStatus.ConnectorState.READY, 0, Optional.empty()),
+                Stream.of(state).map(each -> new GoogleAccount("p1", "people/1", "ana@demo.example", "Ana", each, Optional.empty())).collect(toImmutableList()),
+                Optional.empty()));
     }
 
     /** Everyone reads what this task publishes, and the user brought in only the things with these names. */

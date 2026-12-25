@@ -223,7 +223,7 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   the middle folded behind **Show N more events**. It starts with the pull request being
   opened, with its commits, its description, and **N files changed**, which
   lists them. When an agent made it, what the work started from, such as a
-  ticket or a Slack message, and what you asked come before that. A pull
+  ticket, an email or a Slack message, and what you asked come before that. A pull
   request's events look
   as on its page: pushes, labels, comments, and each review with its threads on
   their code, where a resolved thread folds to one line. What you ask agents
@@ -1198,8 +1198,8 @@ The button under the title says where the pull request stands. Click it to make
 it a **Draft**, **Open** or **Closed**; a merged one can't change.
 
 When one of your tasks worked on a pull request, or your reviewer read it, a
-line under the title says where it came from: the page, ticket or issue it
-started from, the agent, how it stands, and the task that came next. Click a
+line under the title says where it came from: the page, email, ticket or issue
+it started from, the agent, how it stands, and the task that came next. Click a
 name to open it. **History** opens the line in place: what you asked, what the
 agent read and what it could not, its last answer, each review with **Show its
 comments**, the checks that were repaired, and how it ended with the lines,
@@ -1433,16 +1433,17 @@ Watch the repository and pick a ready Review model first.
 2. Read the findings; the brief explains the change itself. The reviewer knows
    what the work was asked to do: the words you started its task with, and the
    issue, ticket, work item, page or Slack messages it came from, as they were
-   then. So it can say when a part is missing. It never sees the agent's
-   answers, your later messages to that task, or a task you started from the
-   pull request. Each finding appears as soon as the agent confirms it and stays
-   Provisional until the review finishes. The counts in the review's head filter
-   by severity, and the icons beside them open **Activity**, with the review's
-   coverage and warnings, and **Evidence**. A finding's comment is the short ask
-   that would be posted under your name, worded after review comments you typed
-   yourself on that repository when Shifting has some stored. The reasoning is
-   in **Walkthrough**, which follows one example input through the code, step by
-   step, to the result that goes wrong, then shows the fix; it is never posted.
+   then, or the subject of the email. So it can say when a part is missing. It
+   never sees the agent's answers, your later messages to that task, or a task
+   you started from the pull request. Each finding appears as soon as the agent
+   confirms it and stays Provisional until the review finishes. The counts in
+   the review's head filter by severity, and the icons beside them open
+   **Activity**, with the review's coverage and warnings, and **Evidence**. A
+   finding's comment is the short ask that would be posted under your name,
+   worded after review comments you typed yourself on that repository when
+   Shifting has some stored. The reasoning is in **Walkthrough**, which follows
+   one example input through the code, step by step, to the result that goes
+   wrong, then shows the fix; it is never posted.
    **Ask** on a finding opens a private discussion about it; the chat icon in
    the review's head asks about the review as a whole. Above the findings, and
    behind **Merge** in the pull request's header, the review says whether to
@@ -2004,8 +2005,9 @@ The line **Context** under your message names what the agent got with it: what
 the work started from, what that links to, and earlier tasks on the same thing.
 Point at a name for a preview, and click it to open it. An amber **DEMO-9 not
 read** means the agent did not get that one; point at it for the reason. The
-arrow at the end opens the whole list, with **Sign in to Jira** where a sign-in
-has ended. When there is nothing to name, there is no such line.
+arrow at the end opens the whole list, with **Sign in to Jira** or **Sign in to
+Google** where a sign-in has ended. When there is nothing to name, there is no such
+line.
 
 While a task works, **Steer** adds guidance to the turn, **Run next** lines up
 your words for the one after, and **Stop** interrupts. Check **Changes** and the
@@ -2151,7 +2153,8 @@ In a public repository, an agent gets a ticket, a web page, a Slack message, a
 mail, a local work item or anything of a private repository only when you bring
 it in: you start from it, attach it, pick it or name it in your own words. A name
 that only someone else wrote, such as a ticket's key in a comment, opens nothing.
-From a private thing you brought in, the agent may follow the links it holds.
+From a private thing you brought in, the agent may follow the links it holds, but not
+from an email, since anyone can send you one.
 An agent that needs it asks you, with **Open DEMO-9** as one of the answers, and
 the Assistant always leaves that question to you. An issue, a pull request or code
 of a public GitHub repository is not private. On GitLab an issue you attach counts as
@@ -2218,7 +2221,9 @@ The task's agent can open what its work touches and follow what that links to: a
 issue, a PR, a Jira ticket, or a task, work item or Epic of the same repository. From
 a ticket it finds the tickets linked to it, the PRs that name it and the tasks that
 worked on it; from a PR, the ticket and the request it came from. From another task
-it reads what you asked and what the agent answered. It uses what Shifting has saved
+it reads what you asked and what the agent answered. It opens
+[the email](#gmail-and-google-calendar) that the work came from with the answers to
+it, and no other one. It uses what Shifting has saved
 while that is current, and says how old a copy is. In a turn that Shifting starts by
 itself, it reads tickets only as they are saved. It can also search open or merged
 PRs and find merged PRs containing a commit. These reads use the workspace's
@@ -2888,15 +2893,23 @@ or be replaced by a different approach.
    event each show what will happen first; nothing reaches Google before you
    confirm.
 4. **Ask about this** on an email starts a task about it, with that account's
-   **Google Workspace** MCP server picked. On an event, it names the event in
-   the Calendar's Assistant composer.
+   **Google Workspace** MCP server picked. The task comes from that email: its
+   agent reads it with the answers to it, also those that arrive later and also
+   without that server, and so does the next task you start from its pull
+   request. Files are named, not read, and nothing is marked as read in Gmail.
+   The task and its pull request show the email by its subject; click it to open
+   it in Gmail. On an event, **Ask about this** names the event in the
+   Calendar's Assistant composer.
 5. In any development task, ask the agent to send an email, such as “Draft that
    question for the mailing list and send it.” **Send email** shows the sender,
    recipients, subject and full text; choose **Allow once** to send it. With
    several accounts, say which one sends. It sends plain text without
-   attachments and can't reply in an existing thread.
+   attachments and can't reply in an existing thread. The agent then tells you
+   where the sent email opens in Gmail.
 
-Mail and events stay in memory until you quit. Google's connector gives no
+Mail and events stay in memory until you quit. Of an email that a task came from,
+Shifting keeps the subject and where it opens, and its agent's conversation keeps
+what it read. Google's connector gives no
 profile photos or calendar colours, and doesn't email guests when you change or
 delete an event, so the Assistant offers an email with a new time. In place of a photo, mail from a company shows that company's
 site logo; mail from a personal address shows a plain person mark.

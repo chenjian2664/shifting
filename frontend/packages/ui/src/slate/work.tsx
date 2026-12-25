@@ -18,7 +18,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type FocusEvent
 import { cn } from 'cn';
 import { DropdownMenu } from 'radix-ui';
 import { ArrowRight, ArrowUpRight, ChevronDown, Circle, CircleCheck, CircleDot, CodeXml, Ellipsis, Eye, FileText, Flag, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest,
-  GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Loader, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
+  GitPullRequestClosed, GitPullRequestDraft, Hash, Link as LinkIcon, ListChecks, ListFilter, Loader, Mail, Reply, Search, SlidersHorizontal, Sparkle, SquareKanban, Ticket, TriangleAlert, User,
   Wrench, X, type LucideIcon } from 'lucide-react';
 import { Button } from './button';
 import './activity.css';
@@ -51,7 +51,7 @@ export interface WorkItemData {
 }
 
 export interface WorkLineageNode {
-  kind: 'issue' | 'jira' | 'slack' | 'assistant' | 'workitem' | 'epic' | 'pr' | 'task' | 'person' | 'page' | /** Anything else. */ 'link'; label?: string; title?: string; href?: string;
+  kind: 'issue' | 'jira' | 'slack' | 'assistant' | 'workitem' | 'epic' | 'pr' | 'task' | 'person' | 'page' | 'mail' | /** Anything else. */ 'link'; label?: string; title?: string; href?: string;
   /** Opens it inside the app, in place of following `href`. */ onOpen?: () => void;
   /** Of a pull request or an issue; its icon stays neutral until it is known. */ state?: PullState; current?: boolean; initials?: string; preview?: { status?: string; title?: string; body?: string; meta?: string; opens?: string };
 }
@@ -123,7 +123,7 @@ const OTHER: Record<Exclude<WorkItemData['kind'], 'pr'>, [LucideIcon, string]> =
 };
 /** The icon of each kind of thing that starts work. */
 export const WORK_INPUT_ICONS: Partial<Record<WorkLineageNode['kind'], LucideIcon>> = {
-  issue: CircleDot, jira: Ticket, slack: Hash, assistant: Sparkle, workitem: SquareKanban, epic: Flag, pr: GitPullRequest, person: User, page: FileText,
+  issue: CircleDot, jira: Ticket, slack: Hash, assistant: Sparkle, workitem: SquareKanban, epic: Flag, pr: GitPullRequest, person: User, page: FileText, mail: Mail,
 };
 
 type RowLinkProps = { href?: string; onSelect?: () => void; className: string; title?: string; current?: boolean; children: ReactNode; 'aria-describedby'?: string; 'aria-label'?: string;
@@ -337,7 +337,7 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
 }
 
 const KIND_NAME: Record<WorkLineageNode['kind'], string> = {
-  issue: 'Issue', jira: 'Jira', slack: 'Slack', assistant: 'Home', workitem: 'Work item', epic: 'Epic', pr: 'Pull request', task: 'Task', person: 'Person', page: 'Page', link: 'Link',
+  issue: 'Issue', jira: 'Jira', slack: 'Slack', assistant: 'Home', workitem: 'Work item', epic: 'Epic', pr: 'Pull request', task: 'Task', person: 'Person', page: 'Page', mail: 'Email', link: 'Link',
 };
 
 function iconOf({ kind, state }: Pick<WorkLineageNode, 'kind' | 'state'>): [LucideIcon, string?] {

@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
+import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +54,8 @@ import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools
 import static java.time.Instant.EPOCH;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -85,6 +88,7 @@ class TestMailTools
         when(publications.offered(id)).thenReturn(Optional.of(task));
         when(publications.requireTask(id, turn.id())).thenReturn(task);
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
+        when(mailbox.send(anyString(), any())).thenReturn(new GoogleSentMail("m1", "t1"));
         accounts(HOME);
     }
 
@@ -98,7 +102,8 @@ class TestMailTools
         assertThat(send(email, ProviderApprovalDecision.expired())).isEqualTo("Approval expired. Nothing was sent. Do not retry without a new user request.");
         verifyNoInteractions(mailbox);
 
-        assertThat(send(email, ProviderApprovalDecision.allow())).isEqualTo("Sent from riley@example.com to dev@lists.example.org.");
+        assertThat(send(email, ProviderApprovalDecision.allow())).isEqualTo("Sent from riley@example.com to dev@lists.example.org. The user opens it at "
+                + "https://mail.google.com/mail/?authuser=riley%40example.com#all/t1");
         verify(mailbox).send("p1", new GoogleOutgoingMail(ImmutableList.of("dev@lists.example.org"), ImmutableList.of("sam@example.com"), "[DISCUSS] Statistics",
                 "Hi all,\n\nReason: a question.", Optional.empty(), Optional.empty()));
         verifyNoMoreInteractions(mailbox);

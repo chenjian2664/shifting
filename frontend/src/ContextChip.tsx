@@ -15,10 +15,11 @@
 import { CalendarDays, CircleDot, CodeXml, GitPullRequest, Mail, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { SlackMark } from './slack/SlackMark';
+import type { CreateAgentTaskRequest } from './types';
 import './css/context-chip.css';
 
-/** What a message is about, shown in its composer as a chip; its words go in front of the message only when it is sent. */
-export type About = { kind: 'mail' | 'event' | 'slack' | 'pull' | 'issue' | 'task'; name: string; detail: string; words: string };
+/** What a message is about, shown in its composer as a chip; its words go in front of the message only when it is sent. A new task comes from its `mail`. */
+export type About = { kind: 'mail' | 'event' | 'slack' | 'pull' | 'issue' | 'task'; name: string; detail: string; words: string; mail?: CreateAgentTaskRequest['mail'] };
 
 /** The message to send: the chip's words, then what the user typed. */
 export const withAbout = (about: About | null, typed: string): string => about === null ? typed : `${about.words}${typed}`;

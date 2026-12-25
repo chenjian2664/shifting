@@ -26,7 +26,7 @@ import { PullRequestWorkspaceProvider } from '../pulls/PullRequestWorkspace';
 import type { Bridge, TimelineEntry, TurnStartDto } from '../types';
 import { assert, button, element, runScenarios, settle, until } from './harness';
 import { createFixtureRoot } from './reactFixture';
-import { LONG_START, TURN_START, workRef } from './workRefs';
+import { LONG_START, MAIL, TURN_START, workRef } from './workRefs';
 import '../index.css';
 
 declare global {
@@ -194,6 +194,10 @@ const scenarios: [string, () => Promise<void>][] = [
     flushSync(() => fold().click());
     assert(words(element('.started-with__list section:last-child')) === 'Not read 2 service#9 sign-in ended Sign in to GitHub service#8 sign-in ended', words(element('.started-with__list section:last-child')));
     assert(settings('GitHub') === '#/settings/integrations/github', window.location.hash);
+    showTask(848, { ...TURN_START, unread: [{ ...MAIL, facts: 'Google sign-in ended' }] });
+    flushSync(() => fold().click());
+    assert(words(element('.started-with__list section:last-child')) === 'Not read 1 Uploads fail over 10 MB Google sign-in ended Sign in to Google', words(element('.started-with__list section:last-child')));
+    assert(settings('Google') === '#/settings/integrations/google', window.location.hash);
   }],
   ['tells the history oldest first, the rest behind one pill, and keeps it open', async () => {
     reads = [];

@@ -71,6 +71,7 @@ import io.github.shiftinglabs.shifting.app.discussion.HeldReply;
 import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.home.DecisionTimelines;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
+import io.github.shiftinglabs.shifting.app.items.Mails;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
 import io.github.shiftinglabs.shifting.app.review.ReviewRound;
@@ -179,6 +180,7 @@ public class AgentController
     private final AssistantStore assistant;
     private final DecisionTimelines timelines;
     private final HeldSources held;
+    private final Mails mails;
 
     public AgentController(
             AgentTaskService taskService,
@@ -214,7 +216,8 @@ public class AgentController
             ReviewRound reviewRound,
             AssistantStore assistant,
             DecisionTimelines timelines,
-            HeldSources held)
+            HeldSources held,
+            Mails mails)
     {
         this.taskService = requireNonNull(taskService, "taskService is null");
         this.contextBuilds = requireNonNull(contextBuilds, "contextBuilds is null");
@@ -250,6 +253,7 @@ public class AgentController
         this.assistant = requireNonNull(assistant, "assistant is null");
         this.timelines = requireNonNull(timelines, "timelines is null");
         this.held = requireNonNull(held, "held is null");
+        this.mails = requireNonNull(mails, "mails is null");
     }
 
     /**
@@ -360,6 +364,7 @@ public class AgentController
                 files);
         // Before the start, since a stop right after it would lose what the task goes on from.
         request.cameFrom().ifPresent(pull -> ownership.cameFrom(taskId, request.workspaceId(), pull.repo(), pull.number()));
+        request.mail().ifPresent(mail -> mails.cameFrom(taskId, request.workspaceId(), mail.profile(), mail.threadId(), mail.subject()));
         AgentTask task;
         try {
             task = request.itemSettings().map(item -> itemStarter.startConfigured(start, item)).orElseGet(() -> taskStarter.start(start));

@@ -133,6 +133,12 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         return "SLACK:" + card;
     }
 
+    /** An email with the answers to it: by its thread, and by Shifting's own id of the account's sign-in, which does not tell the address. */
+    public static String mail(String profile, String threadId)
+    {
+        return "MAIL:" + profile + ":" + threadId;
+    }
+
     /** A web page, by its address. */
     public static String page(String address)
     {

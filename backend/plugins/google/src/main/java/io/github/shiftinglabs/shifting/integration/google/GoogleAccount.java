@@ -13,8 +13,10 @@
  */
 package io.github.shiftinglabs.shifting.integration.google;
 
+import java.net.URLEncoder;
 import java.util.Optional;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -43,5 +45,11 @@ public record GoogleAccount(String profile, String accountId, String email, Stri
         requireNonNull(name, "name is null");
         requireNonNull(state, "state is null");
         requireNonNull(problem, "problem is null");
+    }
+
+    /** Where Gmail opens a thread of this account, whichever others the browser is signed in to. The app's {@code gmailLink} makes the same address. */
+    public String threadPage(String threadId)
+    {
+        return "https://mail.google.com/mail/?authuser=" + URLEncoder.encode(email, UTF_8) + "#all/" + threadId;
     }
 }

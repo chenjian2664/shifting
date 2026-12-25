@@ -26,6 +26,7 @@ export const OLDER_TICKET = ticket('DEMO-3', 'Uploads are slow');
 export const CLOSED_TICKET = ticket('DEMO-9', '', 'Jira sign-in ended');
 export const ISSUE = workRef('issue', 'owner/repo#31', 'Blank error on a large upload', { facts: 'open · 14 comments', state: 'open', address: 'https://github.com/owner/repo/issues/31' });
 export const PULL = workRef('pull', 'owner/repo#12', 'Stream uploads to disk', { facts: 'merged 2 Dec', state: 'merged', address: 'https://github.com/owner/repo/pull/12' });
+export const MAIL = workRef('mail', 'mail:p1:t1', 'Uploads fail over 10 MB', { facts: '2 answers', address: 'https://mail.google.com/mail/?authuser=ana%40demo.example#all/t1' });
 export const EARLIER = workRef('task', 'task:why', 'Why do uploads fail?', { facts: 'answered 3 Dec', workspaceId: 'ws' });
 
 /** What a task got that began on a wiki page. */

@@ -282,7 +282,8 @@ export default function GmailScreen() {
               <span className="gw-grow" />
               {host.askAbout && <Button variant="outline" size="sm" type="button" aria-disabled={host.askBlocked !== undefined}
                 className={host.askBlocked ? 'gw-blocked' : ''} title={host.askBlocked ?? 'Start a task with your default agent, with Google Workspace picked and this email named'}
-                onClick={() => !host.askBlocked && host.askAbout?.({ kind: 'mail', profile: account?.profile ?? '', id: message.id, title: message.subject, detail: `from ${display(message.from)}, ${fullTime(message.date)}` })}>
+                onClick={() => !host.askBlocked && host.askAbout?.({ kind: 'mail', profile: account?.profile ?? '', id: message.id, threadId: message.threadId || message.id,
+                  title: message.subject, detail: `from ${display(message.from)}, ${fullTime(message.date)}` })}>
                 <Sparkle aria-hidden="true" className="gw-ai" />Ask about this</Button>}
             </div>
             <div className="gw-read">

@@ -30,7 +30,7 @@ import { placeLabel, RailPlaces, RailTools, railPlaces } from './RailPlaces';
 import FindBar from './FindBar';
 import { FocusBreakProvider } from './focus/FocusBreakProvider';
 import { JiraTicketLayer } from './jira/JiraScreen';
-import { GmailScreen } from './integrations/google';
+import { aboutGoogle, GmailScreen } from './integrations/google';
 import { useGoogle, type GoogleSubject } from '@shifting/google/renderer';
 import { waitsForBrowser } from '@shifting/remote/renderer';
 import { JIRA_CHANGED, anyJiraConnected, type JiraConnection } from './jira/contracts';
@@ -839,11 +839,8 @@ function AppContent() {
     if (workspaceId === undefined) return;
     // Without its server the composer still opens with the question; Settings → MCP servers says why the server is missing.
     const server = await window.bridge.getGoogleAgentServer(subject.profile).catch(() => null);
-    const name = subject.title || (subject.kind === 'mail' ? '(no subject)' : '(no title)');
-    const what = subject.kind === 'mail' ? `the email "${name}" ${subject.detail} (Gmail message ${subject.id})`
-      : `the event "${name}", ${subject.detail} (Google Calendar event ${subject.id})`;
     const route = workspaceRoute(workspaceId, 'tasks');
-    setMcpLaunch({ workspaceId, serverId: server?.id ?? null, about: { kind: subject.kind, name, detail: subject.detail, words: `About ${what}: ` } });
+    setMcpLaunch({ workspaceId, serverId: server?.id ?? null, about: aboutGoogle(subject) });
     navigateTo(route, 'push');
     setComposerFocus({ route, workspaceId });
   }, [navigateTo]);

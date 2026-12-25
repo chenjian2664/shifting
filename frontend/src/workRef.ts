@@ -23,7 +23,7 @@ import { host } from './webAddress';
 export type RefPage = { repo?: string | null; workspaceId?: string; server?: Pick<HostingServerDto, 'provider' | 'webBaseUrl'> };
 
 const KINDS: Partial<Record<string, WorkLineageNode['kind']>> = {
-  page: 'page', jira: 'jira', issue: 'issue', pull: 'pr', task: 'task', work: 'workitem', epic: 'epic', slack: 'slack',
+  page: 'page', jira: 'jira', issue: 'issue', pull: 'pr', task: 'task', work: 'workitem', epic: 'epic', slack: 'slack', mail: 'mail',
 };
 const OPENS: Partial<Record<WorkLineageNode['kind'], string>> = {
   jira: 'Opens the ticket', issue: 'Opens the issue', pr: 'Opens the pull request', task: 'Opens the task', workitem: 'Opens the work item', epic: 'Opens the Epic',
@@ -83,7 +83,7 @@ export function workRefNode(ref: WorkRefDto, page: RefPage = {}): WorkLineageNod
   const hosted = numbered(ref);
   const label = hosted !== null ? `${hosted.repo.toLowerCase() === page.repo?.toLowerCase() ? '' : hosted.repo.slice(hosted.repo.lastIndexOf('/') + 1)}${hosted.mark}${hosted.number}`
     // With several Jira sites a ticket goes by its address.
-    : kind === 'jira' ? ref.name.slice(ref.name.lastIndexOf('/') + 1) : ref.title || ref.name.replace(/^https?:\/\/|\/$/gi, '');
+    : kind === 'jira' ? ref.name.slice(ref.name.lastIndexOf('/') + 1) : kind === 'mail' ? ref.title || 'An email' : ref.title || ref.name.replace(/^https?:\/\/|\/$/gi, '');
   return {
     kind, label, href: webAddress(ref, page), onOpen: opener(ref, page), state: STATES.find(state => state === ref.state),
     preview: { title: ref.title || undefined, meta: [refPlace(ref), ref.facts].filter(part => part !== '').join(' · ') || undefined, opens: OPENS[kind] ?? (hosted === null ? 'Opens in the browser' : undefined) },

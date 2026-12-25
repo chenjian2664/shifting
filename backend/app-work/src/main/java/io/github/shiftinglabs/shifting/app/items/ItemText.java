@@ -44,6 +44,7 @@ final class ItemText
             .put(WorkRef.EPIC, "Epic")
             .put(WorkRef.PAGE, "web page")
             .put(WorkRef.SLACK, "Slack messages")
+            .put(WorkRef.MAIL, "email")
             .put(WorkRef.LINK, "link")
             .buildOrThrow();
     private static final Pattern HIDDEN = Pattern.compile("(?s)<!--.*?(?:-->|\\z)");

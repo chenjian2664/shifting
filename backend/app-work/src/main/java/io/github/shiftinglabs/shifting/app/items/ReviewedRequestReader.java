@@ -283,6 +283,8 @@ class ReviewedRequestReader
             case "JIRA" -> "Ticket " + title;
             case "WORK" -> "Work item " + title;
             case "PULL" -> "Pull request " + title;
+            // The page it opens on names the user's account.
+            case "MAIL" -> "Email " + title;
             // Nothing in the title of a page or a message says which one it is.
             default -> title + link.address().map(address -> " · " + clip(address, ADDRESS)).orElse("");
         } + text.map(accepted -> (accepted.isBlank() ? ", which had no text" : ", its text") + " when the work started on " + day(link.at())).orElse(""), text.orElse(""));

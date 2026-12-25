@@ -66,6 +66,8 @@ import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.DecisionEventStore;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
+import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
+import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.Test;
@@ -105,6 +107,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -324,6 +327,24 @@ class TestAgentTaskHttpApi
                 ImmutableMap.<String, Object>builder().putAll(createTaskBody("codex", "test-model", "Limit it by plan")).put("cameFrom", pullRequest).buildOrThrow(), null);
         assertThat(response.getStatusCode()).as("create response: %s", response.getBody()).isEqualTo(HttpStatus.CREATED);
         return WorkLink.task(response.getBody().required("id").asText());
+    }
+
+    @Test
+    void aTaskAboutAnEmailComesFromIt()
+            throws Exception
+    {
+        GoogleAccount ana = new GoogleAccount("p1", "people/1", "ana@demo.example", "Ana", GoogleAccount.State.READY, Optional.empty());
+        doReturn(new GoogleStatus(new GoogleStatus.Connector(GoogleStatus.ConnectorState.READY, 0, Optional.empty()), ImmutableList.of(ana), Optional.empty()))
+                .when(google).status();
+        Map<String, Object> request = ImmutableMap.<String, Object>builder().putAll(createTaskBody("codex", "test-model", "Limit it by plan"))
+                .put("mail", ImmutableMap.of("profile", "p1", "threadId", "t1", "subject", "Uploads fail over 10 MB")).buildOrThrow();
+
+        ResponseEntity<JsonNode> response = post("/agent/tasks", request, null);
+
+        assertThat(response.getStatusCode()).as("create response: %s", response.getBody()).isEqualTo(HttpStatus.CREATED);
+        assertThat(links.from(WorkLink.task(response.getBody().required("id").asText()))).filteredOn(link -> link.kind() == CAME_FROM)
+                .extracting(WorkLink::to, WorkLink::workspaceId, WorkLink::title, WorkLink::address).containsExactly(
+                        tuple(WorkLink.mail("p1", "t1"), workspaceId, "Uploads fail over 10 MB", Optional.of("https://mail.google.com/mail/?authuser=ana%40demo.example#all/t1")));
     }
 
     @Test

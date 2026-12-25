@@ -63,6 +63,9 @@ class TestWorkRefs
                 .isEqualTo(ref(WorkRef.PULL_REQUEST, "group/project!12", "Stream uploads", "https://gitlab.com/group/project/-/merge_requests/12"));
         assertThat(to(WorkLink.slack("slack:C1:1"), "Slack, #support", "https://demo.slack.com/archives/C1/p1"))
                 .isEqualTo(ref(WorkRef.SLACK, "Slack, #support", "", "https://demo.slack.com/archives/C1/p1"));
+        String gmail = "https://mail.google.com/mail/?authuser=ana%40demo.example#all/t1";
+        assertThat(to(WorkLink.mail("p1", "t1"), "Uploads fail", gmail)).isEqualTo(ref(WorkRef.MAIL, "mail:p1:t1", "Uploads fail", gmail));
+        assertThat(to(WorkLink.mail("p1", "t1"), "mail:p1:t1 Uploads fail", gmail)).isEqualTo(ref(WorkRef.MAIL, "mail:p1:t1", "Uploads fail", gmail));
         String page = "https://wiki.demo.example/upload-limits";
         assertThat(to(WorkLink.page(page), "Upload limits", page)).isEqualTo(ref(WorkRef.PAGE, page, "Upload limits", page));
         assertThat(to(WorkLink.page(page), page + " Upload limits", page)).isEqualTo(ref(WorkRef.PAGE, page, "Upload limits", page));
@@ -93,6 +96,7 @@ class TestWorkRefs
         assertThat(unread("owner/repo#9 not found or no access").kind()).isEqualTo(WorkRef.ISSUE);
         assertThat(unread("group/sub/project!9 no answer").kind()).isEqualTo(WorkRef.PULL_REQUEST);
         assertThat(unread("task:5f1c no longer kept").kind()).isEqualTo(WorkRef.TASK);
+        assertThat(unread("mail:p1:t1 Google sign-in ended").kind()).isEqualTo(WorkRef.MAIL);
         assertThat(unread("https://wiki.demo.example/limits-2026#4 not a page Shifting can open"))
                 .isEqualTo(new WorkRef(WorkRef.PAGE, "https://wiki.demo.example/limits-2026#4", "", "not a page Shifting can open", "",
                         Optional.of("https://wiki.demo.example/limits-2026#4"), NONE));

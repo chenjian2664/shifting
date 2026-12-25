@@ -53,13 +53,28 @@ final class GoogleMime
 {
     private static final Session SESSION = Session.getInstance(new Properties());
     private static final Pattern QUOTE_HEADER = Pattern.compile("(?m)^(?:On [^\\n]{3,300}?(?:\\n[^\\n]{0,160}?)?wrote:[ \\t]*$|-{2,}[ \\t]*Original Message[ \\t]*-{2,}[ \\t]*$)");
+    // The parts of an HTML mail. Each goes over a text only once, whoever wrote it: what is not seen takes all up to its end, and a tag ends before the next one.
+    private static final Pattern UNSEEN = Pattern.compile("(?is)<!--.*?(?:-->|\\z)|<(head|style|script)\\b.*?(?:</\\1\\s*+>|\\z)");
+    private static final Pattern LINK = Pattern.compile("(?i)<a\\s([^<>]*+)>");
+    private static final Pattern ADDRESS = Pattern.compile("(?i)\\bhref\\s*=\\s*[\"']?(https?://[^\"'\\s]++)");
+    private static final Pattern LINE = Pattern.compile("(?i)</?(?:br|hr|p|div|tr|li|h[1-6]|blockquote|pre|table|ul|ol)\\b[^<>]*+>");
+    private static final Pattern CELL_END = Pattern.compile("(?i)</t[dh]\\b[^<>]*+>");
+    private static final Pattern TAG = Pattern.compile("</?[a-zA-Z!?][^<>]*+>");
+    private static final Pattern CHARACTER = Pattern.compile("&#(?:(\\d{1,6})|[xX]([0-9a-fA-F]{1,5}));");
     private static final int DEPTH = 12;
     private static final int NAME_LIMIT = 120;
 
     private GoogleMime() {}
 
     record Parsed(GoogleMailAddress from, List<GoogleMailAddress> to, List<GoogleMailAddress> cc, List<GoogleMailAddress> replyTo, String subject,
-            Optional<Instant> date, Optional<String> html, String text) {}
+            Optional<Instant> date, Optional<String> html, String text)
+    {
+        /** The same without its HTML, whose words are the text when the sender wrote no other. */
+        Parsed inWords()
+        {
+            return new Parsed(from, to, cc, replyTo, subject, date, Optional.empty(), text.isBlank() ? html.map(GoogleMime::words).orElse("") : text);
+        }
+    }
 
     /** The newest text and the quoted history after it, which the reader folds. */
     record Split(String text, String quoted) {}
@@ -192,6 +207,18 @@ final class GoogleMime
     static String unescape(String snippet)
     {
         return snippet.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+    }
+
+    /** The words of an HTML mail, its paragraphs and rows on lines of their own, and the address of a link before what the link is called. */
+    static String words(String html)
+    {
+        String text = UNSEEN.matcher(html).replaceAll(" ").replaceAll("\\s+", " ");
+        text = LINK.matcher(text).replaceAll(link -> ADDRESS.matcher(link.group(1)).results().findFirst()
+                .map(address -> Matcher.quoteReplacement("(" + address.group(1) + ") ")).orElse(""));
+        text = CELL_END.matcher(LINE.matcher(text).replaceAll("\n")).replaceAll(" ");
+        text = CHARACTER.matcher(TAG.matcher(text).replaceAll("")).replaceAll(code -> Matcher.quoteReplacement(Character.toString(
+                code.group(1) != null ? Integer.parseInt(code.group(1)) : Integer.parseInt(code.group(2), 16))));
+        return unescape(text.replace("&nbsp;", " ")).replaceAll("[ \\u00a0]+", " ").replaceAll(" ?\n ?", "\n").replaceAll("\n{3,}", "\n\n").strip();
     }
 
     /**

@@ -17,10 +17,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
+import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccountsListener;
+import io.github.shiftinglabs.shifting.integration.google.GoogleAttachment;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailPage;
+import io.github.shiftinglabs.shifting.integration.google.GoogleMailThread;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMessage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
+import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,7 +37,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
+import static java.util.stream.Collectors.joining;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,6 +48,8 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -160,20 +168,150 @@ class TestDefaultGoogleMailbox
     }
 
     @Test
+    void readsAMailWithItsAnswersAndLeavesThemUnread()
+            throws Exception
+    {
+        when(session.call(eq("gmail_search"), anyMap())).thenReturn(json("""
+                {"messages":[{"id":"m3","threadId":"t1"},{"id":"x1","threadId":"t9"},{"id":"d1","threadId":"t1"},{"id":"m2","threadId":"t1"},{"id":"t1","threadId":"t1"}]}"""));
+        full("t1", "\"UNREAD\"", "[{\"filename\":\"notes.pdf\",\"mimeType\":\"application/pdf\",\"attachmentId\":\"a1\",\"size\":9}]");
+        full("m2", "\"UNREAD\"", "[]");
+        full("d1", "\"DRAFT\"", "[]");
+        full("m3", "\"SENT\"", "[]");
+        raw("t1", TestGoogleMime.MESSAGE);
+        raw("m2", "From: ben@demo.example\r\nTo: jamie@example.com\r\nSubject: Re: Release sync\r\nContent-Type: text/html\r\n\r\n<p>At <b>eleven</b>.</p>");
+        raw("m3", "From: jamie@example.com\r\nTo: ben@demo.example\r\nSubject: Re: Release sync\r\n\r\nFine.\r\n");
+
+        GoogleMailThread thread = mailbox.thread(profile, "t1", "AW: Re[2]: Release \"sync\" — notes");
+
+        // What stands before the subject differs from answer to answer.
+        verify(session).call(eq("gmail_search"), argThat(args -> "subject:\"Release  sync  — notes\"".equals(args.get("query"))));
+        assertThat(thread.leftOut()).isZero();
+        assertThat(thread.messages()).extracting(message -> message.from().email() + ": " + message.text())
+                .containsExactly("riley@example.com: Café at ten.", "ben@demo.example: At eleven.", "jamie@example.com: Fine.");
+        assertThat(thread.messages().getFirst()).satisfies(first -> {
+            assertThat(first.to()).hasSize(2);
+            assertThat(first.cc()).hasSize(1);
+            assertThat(first.subject()).isEqualTo("Release sync — notes");
+            assertThat(first.date()).isPresent();
+            assertThat(first.attachments()).extracting(GoogleAttachment::name).containsExactly("notes.pdf");
+        });
+        assertThat(thread.messages()).allSatisfy(message -> assertThat(message.html()).isEmpty());
+        verify(session, never()).call(eq("gmail_modify"), anyMap());
+    }
+
+    @Test
+    void readsTheFirstMailAndTheNewestAnswersOfALongThread()
+            throws Exception
+    {
+        String ids = IntStream.rangeClosed(1, 40).mapToObj(number -> "{\"id\":\"m" + (41 - number) + "\",\"threadId\":\"t1\"}").collect(joining(","));
+        when(session.call(eq("gmail_search"), anyMap())).thenReturn(json("{\"messages\":[" + ids + "]}"));
+        when(session.call(eq("gmail_get"), anyMap())).thenAnswer(call -> {
+            String id = (String) call.<Map<String, Object>>getArgument(1).get("messageId");
+            // All of them together are more than the connector can carry.
+            return json("{\"id\":\"" + id + "\",\"threadId\":\"t1\",\"from\":\"ben@demo.example\",\"body\":\"" + id + "\",\"raw\":\""
+                    + TestGoogleMime.raw("Subject: a\r\n\r\nraw " + id) + "\",\"attachments\":[{\"filename\":\"a.png\",\"mimeType\":\"image/png\",\"attachmentId\":\"a1\","
+                    + "\"size\":2000000}]}");
+        });
+
+        GoogleMailThread thread = mailbox.thread(profile, "t1", "Uploads");
+
+        assertThat(thread.leftOut()).isEqualTo(15);
+        assertThat(thread.messages()).hasSize(25).extracting(GoogleMessage::text).startsWith("m1", "m17", "m18").endsWith("m38", "raw m39", "raw m40");
+    }
+
+    @Test
+    void aSubjectGmailCannotSearchForStillFindsARecentMail()
+            throws Exception
+    {
+        when(session.call(eq("gmail_search"), anyMap())).thenReturn(json("{}"));
+        doReturn(json("{\"messages\":[{\"id\":\"m2\",\"threadId\":\"t1\"},{\"id\":\"x1\",\"threadId\":\"t9\"},{\"id\":\"t1\",\"threadId\":\"t1\"}]}"))
+                .when(session).call(eq("gmail_search"), argThat(args -> args != null && "".equals(args.get("query"))));
+        full("t1", "", "[]");
+        full("m2", "", "[]");
+        raw("t1", "Subject: !!!\r\n\r\nHello");
+        raw("m2", "Subject: Re: !!!\r\n\r\nYes?");
+
+        assertThat(mailbox.thread(profile, "t1", "!!!").messages()).extracting(GoogleMessage::text).containsExactly("Hello", "Yes?");
+    }
+
+    @Test
+    void aMailNoSearchFindsIsReadByTheIdOfItsThread()
+            throws Exception
+    {
+        when(session.call(eq("gmail_search"), anyMap())).thenReturn(json("{}"));
+        full("t1", "\"INBOX\"", "[]");
+        raw("t1", "From: ben@demo.example\r\n\r\nHello");
+        assertThat(mailbox.thread(profile, "t1", "Re: ").messages()).extracting(GoogleMessage::text).containsExactly("Hello");
+        verify(session).call(eq("gmail_search"), argThat(args -> "".equals(args.get("query"))));
+
+        // In the trash, or gone for good.
+        full("t1", "\"TRASH\"", "[]");
+        assertThat(mailbox.thread(profile, "t1", "").messages()).isEmpty();
+        when(session.call(eq("gmail_get"), anyMap())).thenThrow(new GoogleCallException("gmail_get", "Requested entity was not found."));
+        assertThat(mailbox.thread(profile, "t1", "").messages()).isEmpty();
+        doThrow(new GoogleCallException("gmail_get", "Quota exceeded")).when(session).call(eq("gmail_get"), anyMap());
+        assertThatThrownBy(() -> mailbox.thread(profile, "t1", "")).hasMessage("Google: Quota exceeded");
+    }
+
+    @Test
+    void aMailThatCannotBeParsedDoesNotHideTheOthers()
+            throws Exception
+    {
+        when(session.call(eq("gmail_search"), anyMap())).thenReturn(json("{\"messages\":[{\"id\":\"m2\",\"threadId\":\"t1\"},{\"id\":\"m1\",\"threadId\":\"t1\"}]}"));
+        full("m1", "", "[]");
+        full("m2", "", "[]");
+        raw("m1", "Subject: a\r\n\r\nHello");
+        raw("m2", "From: ben@@demo.example\r\n\r\nNever read");
+
+        assertThat(mailbox.thread(profile, "t1", "a").messages()).extracting(GoogleMessage::text).containsExactly("Hello", "Body of m2");
+        assertThatThrownBy(() -> mailbox.open(profile, "m2")).hasMessage("Gmail returned a message Shifting could not read. Open it in Gmail.");
+    }
+
+    @Test
+    void searchesALongSubjectUpToAWholeWord()
+            throws Exception
+    {
+        when(session.call(eq("gmail_search"), anyMap())).thenReturn(json("{}"));
+        when(session.call(eq("gmail_get"), anyMap())).thenThrow(new GoogleCallException("gmail_get", "Requested entity was not found."));
+
+        mailbox.thread(profile, "t1", "Uploads over ten megabytes ".repeat(20));
+
+        verify(session).call(eq("gmail_search"), argThat(args -> ("subject:\"" + "Uploads over ten megabytes ".repeat(3) + "Uploads over ten\"").equals(args.get("query"))));
+        assertThatThrownBy(() -> mailbox.thread(profile, "t1 OR from:ben", "a")).hasMessage("Unknown message.");
+    }
+
+    private void full(String id, String labels, String attachments)
+            throws Exception
+    {
+        doReturn(json("{\"id\":\"" + id + "\",\"threadId\":\"t1\",\"labelIds\":[" + labels + "],\"from\":\"ben@demo.example\",\"body\":\"Body of " + id
+                + "\",\"attachments\":" + attachments + "}")).when(session).call(eq("gmail_get"), argThat(args -> args != null && id.equals(args.get("messageId"))
+                && "full".equals(args.get("format"))));
+    }
+
+    private void raw(String id, String message)
+            throws Exception
+    {
+        doReturn(json("{\"id\":\"" + id + "\",\"raw\":\"" + TestGoogleMime.raw(message) + "\"}")).when(session).call(eq("gmail_get"), argThat(args -> args != null
+                && id.equals(args.get("messageId")) && "raw".equals(args.get("format"))));
+    }
+
+    @Test
     void sendsARepliesInItsThreadAndNewMailDirectly()
             throws Exception
     {
         when(session.call(eq("gmail_get"), argThat(args -> "metadata".equals(args.get("format"))))).thenReturn(json("{\"id\":\"m1\",\"threadId\":\"t1\"}"));
         when(session.call(eq("gmail_createDraft"), anyMap())).thenReturn(json("{\"id\":\"d1\"}"));
-        when(session.call(eq("gmail_sendDraft"), anyMap())).thenReturn(json("{\"id\":\"s1\"}"));
+        when(session.call(eq("gmail_sendDraft"), anyMap())).thenReturn(json("{\"id\":\"s1\",\"threadId\":\"t1\",\"status\":\"sent\"}"));
         when(session.call(eq("gmail_send"), anyMap())).thenReturn(json("{\"id\":\"s2\"}"));
 
-        mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of("sam@example.com"), "Re: Release sync", "Thanks.",
-                Optional.of("m1"), Optional.empty()));
+        assertThat(mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of("sam@example.com"), "Re: Release sync", "Thanks.",
+                Optional.of("m1"), Optional.empty()))).isEqualTo(new GoogleSentMail("s1", "t1"));
         verify(session).call(eq("gmail_createDraft"), argThat(args -> "t1".equals(args.get("threadId")) && List.of("sam@example.com").equals(args.get("cc"))));
         verify(session).call(eq("gmail_sendDraft"), argThat(args -> "d1".equals(args.get("draftId"))));
 
-        mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of(), "Hello", "Hi.", Optional.empty(), Optional.empty()));
+        // A sent message is sent, also when Google does not name its thread.
+        assertThat(mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of(), "Hello", "Hi.", Optional.empty(), Optional.empty())))
+                .isEqualTo(new GoogleSentMail("s2", "s2"));
         verify(session).call(eq("gmail_send"), argThat(args -> !args.containsKey("cc") && !args.containsKey("threadId")));
     }
 
@@ -208,6 +346,13 @@ class TestDefaultGoogleMailbox
 
         when(session.call(eq("gmail_send"), anyMap())).thenThrow(new IllegalStateException("Google did not respond in time."));
         assertThatThrownBy(() -> mailbox.send(profile, mail)).hasMessage("Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.");
+    }
+
+    @Test
+    void aThreadOpensInTheAccountThatHasIt()
+    {
+        GoogleAccount account = new GoogleAccount("p1", "people/one", "ana+work@demo.example", "Ana", GoogleAccount.State.READY, Optional.empty());
+        assertThat(account.threadPage("t1")).isEqualTo("https://mail.google.com/mail/?authuser=ana%2Bwork%40demo.example#all/t1");
     }
 
     @Test

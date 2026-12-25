@@ -66,6 +66,7 @@ import io.github.shiftinglabs.shifting.app.discussion.ReviewFixService;
 import io.github.shiftinglabs.shifting.app.git.command.GitCommandRunner;
 import io.github.shiftinglabs.shifting.app.home.DecisionTimelines;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
+import io.github.shiftinglabs.shifting.app.items.Mails;
 import io.github.shiftinglabs.shifting.app.items.SentSources;
 import io.github.shiftinglabs.shifting.app.mcp.McpServerRegistry;
 import io.github.shiftinglabs.shifting.app.merge.AutoMergeService;
@@ -221,7 +222,8 @@ class TestAgentHttpErrors
                 mock(ReviewRound.class),
                 mock(AssistantStore.class),
                 timelines,
-                held);
+                held,
+                mock(Mails.class));
         mvc = standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();

@@ -41,6 +41,8 @@ import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
+import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
+import io.github.shiftinglabs.shifting.integration.google.GoogleMailThread;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
@@ -79,6 +81,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -228,6 +231,46 @@ class TestStartList
         assertThat(items.open(WIKI)).startsWith(WIKI + " “Upload limits” · web page, 84 links · read ").contains("Only its first 3 links are here", "The largest upload is 10 MB.",
                 "Its links: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress; owner/repo#31 “Blank · error” · issue; https://other.example/a");
         assertThat(items.open("https://wiki.demo.example/another")).isEqualTo("https://wiki.demo.example/another could not be read: nothing Shifting can open goes by that name");
+    }
+
+    @Test
+    void anEmailComesWithItsTextItsAnswersAndWhatItNames()
+    {
+        items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "");
+        items.mails.cameFrom(task.id(), "workspace", "p1", "t1", "Uploads fail");
+        when(items.mailbox.thread("p1", "t1", "Uploads fail")).thenReturn(new GoogleMailThread(ImmutableList.of(TestMails.said("See DEMO-7"), TestMails.said("Any news?")), 0));
+
+        Reference start = sent(new SentWords("About the email \"Uploads fail\" from Ben (Gmail message m1): ", "Fix this", ""));
+
+        String between = "\n[mark begins]\nBen <ben@demo.example> to Ana <the user's address> · ";
+        assertThat(read(start)).contains("Started from\n- mail:p1:t1 “Uploads fail” · email, 1 answer · read now\n",
+                "Links to\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n", "mail:p1:t1, its text:" + between, "  See DEMO-7\n",
+                "mail:p1:t1, its comments, newest first:" + between, "  Any news?\n")
+                .doesNotContain("ana@demo.example");
+        assertThat(start.start().orElseThrow().from()).containsExactly(new WorkRef(WorkRef.MAIL, "mail:p1:t1", "Uploads fail", "1 answer", "",
+                Optional.of("https://mail.google.com/mail/?authuser=ana%40demo.example#all/t1"), Optional.empty()));
+        assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, WorkLink.mail("p1", "t1")));
+
+        // Nothing of an email is kept, and later turns wait for nobody, so a shortened conversation gets its line and can open it again.
+        answered(start, true);
+        assertThat(read(sent(SentWords.typed("Go on")))).contains("Started from\n- mail:p1:t1 “Uploads fail” · email\n\n").doesNotContain("Could not be read", "its text");
+        verify(items.mailbox, times(1)).thread(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void anEmailThatDoesNotOpenIsMissedByItsSubject()
+    {
+        items.mails.cameFrom(task.id(), "workspace", "p1", "t1", "Uploads fail");
+        items.signedIn(GoogleAccount.State.EXPIRED);
+        when(items.mailbox.thread(anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("The Google sign-in for ana@demo.example ended"));
+
+        Reference start = sent(SentWords.typed("Fix this"));
+
+        assertThat(read(start)).contains("Started from\n- mail:p1:t1 “Uploads fail” · email\n", "Could not be read\n- mail:p1:t1 “Uploads fail” · email, Google sign-in ended\n")
+                .doesNotContain("ana@demo.example");
+        assertThat(start.start().orElseThrow().unread()).containsExactly(new WorkRef(WorkRef.MAIL, "mail:p1:t1", "Uploads fail", "Google sign-in ended", "", Optional.empty(),
+                Optional.empty()));
+        assertThat(items.kept).filteredOn(link -> link.kind() == NOT_READ).extracting(WorkLink::title).containsExactly("mail:p1:t1 Google sign-in ended");
     }
 
     @Test

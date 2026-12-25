@@ -474,7 +474,8 @@ export async function run() {
       await mountGmail(undefined, { askAbout: subject => { asked.push(subject); } });
       rowButton('Release sync').click(); await settle(); await settle();
       button('Ask about this').click(); await settle();
-      assert(asked.at(0)?.kind === 'mail' && asked.at(0)?.id === 'm1' && asked.at(0)?.title === ROWS[0].subject && [ONE, TWO].includes(asked.at(0)?.profile ?? ''), 'Ask names the email');
+      const [mail] = asked;
+      assert(mail.kind === 'mail' && mail.id === 'm1' && mail.threadId === 't1' && mail.title === ROWS[0].subject && [ONE, TWO].includes(mail.profile), 'Ask names the email and its thread');
       await mountGmail(undefined, { askAbout: subject => { asked.push(subject); }, askBlocked: 'Add a workspace first' });
       rowButton('Release sync').click(); await settle(); await settle();
       const blocked = button('Ask about this');

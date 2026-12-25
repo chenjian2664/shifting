@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLOSED_TICKET, EARLIER, ISSUE, PAGE, PULL, TICKET, workRef } from './fixtures/workRefs';
+import { CLOSED_TICKET, EARLIER, ISSUE, MAIL, PAGE, PULL, TICKET, workRef } from './fixtures/workRefs';
 import { ZOOM_REFERENCE } from './githubReference';
 import type { WorkRefDto } from './types';
 import { workRefNode, type RefPage } from './workRef';
@@ -27,6 +27,8 @@ describe('workRefNode', () => {
     // Without a title it goes by its name, which is an address for a page.
     expect([workRef('page', 'https://wiki.demo.example/limits/'), workRef('slack', 'Slack, #support', '', { address: 'https://demo.slack.example/archives/C1/p1' }), CLOSED_TICKET].map(ref => label(ref)))
       .toEqual(['wiki.demo.example/limits', 'Slack, #support', 'DEMO-9']);
+    // The name of an email says nothing.
+    expect([label(MAIL), label(workRef('mail', 'mail:p1:t1', '', { facts: 'Google sign-in ended' }))]).toEqual(['Uploads fail over 10 MB', 'An email']);
     // With several Jira sites a ticket goes by its address, and GitHub's numbers do not say what they are.
     expect([workRef('jira', 'https://demo.atlassian.net/browse/DEMO-7', 'Uploads fail'), workRef('link', 'owner/repo#31'), workRef('link', 'https://wiki.demo.example/a#12')].map(ref => label(ref, HERE)))
       .toEqual(['DEMO-7', '#31', 'wiki.demo.example/a#12']);
@@ -35,8 +37,8 @@ describe('workRefNode', () => {
   });
 
   it('takes its icon from its kind and state, and shows a kind it does not know as a link', () => {
-    expect([PAGE, TICKET, PULL, EARLIER, workRef('work', 'work:1'), workRef('epic', 'epic:LOCAL:1'), workRef('slack', 'slack:1'), workRef('board', 'board:1')].map(ref => workRefNode(ref).kind))
-      .toEqual(['page', 'jira', 'pr', 'task', 'workitem', 'epic', 'slack', 'link']);
+    expect([PAGE, TICKET, PULL, EARLIER, workRef('work', 'work:1'), workRef('epic', 'epic:LOCAL:1'), workRef('slack', 'slack:1'), MAIL, workRef('board', 'board:1')].map(ref => workRefNode(ref).kind))
+      .toEqual(['page', 'jira', 'pr', 'task', 'workitem', 'epic', 'slack', 'mail', 'link']);
     expect([workRefNode(PULL).state, workRefNode(ISSUE).state, workRefNode(TICKET).state, workRefNode(workRef('pull', 'owner/repo#1', '', { state: 'locked' })).state]).toEqual(['merged', 'open', undefined, undefined]);
   });
 
@@ -85,8 +87,9 @@ describe('workRefNode', () => {
       expect(await open(either)).toEqual({ kind: 'pull', repo: 'owner/repo', number: 12 });
     });
 
-    it('a page, a ticket no connected site has and an Epic that is one in the browser', async () => {
+    it('a page, an email, a ticket no connected site has and an Epic that is one in the browser', async () => {
       expect(await open(PAGE)).toBe('https://wiki.demo.example/upload-limits');
+      expect(await open(MAIL)).toBe('https://mail.google.com/mail/?authuser=ana%40demo.example#all/t1');
       expect(await open(TICKET)).toBe('https://demo.atlassian.net/browse/DEMO-7');
       expect(await open(workRef('epic', 'epic:JIRA:4:demo:7', '', { workspaceId: 'ws', address: 'https://demo.atlassian.net/browse/DEMO-1' }))).toBe('https://demo.atlassian.net/browse/DEMO-1');
     });

@@ -13,15 +13,18 @@
  */
 package io.github.shiftinglabs.shifting.integration.google.impl;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailAddress;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class TestGoogleMime
 {
@@ -90,6 +93,29 @@ class TestGoogleMime
         assertThat(parsed.replyTo()).isEmpty();
         assertThat(parsed.html()).isEmpty();
         assertThat(parsed.text()).isEqualTo("Hello\r\n");
+    }
+
+    @Test
+    void aMailWithOnlyHtmlReadsAsItsWords()
+    {
+        String html = "From: ben@demo.example\r\nSubject: Hi\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n"
+                + "<!DOCTYPE html><html><head><title>Mail</title><style>p { color: red }</style></head><body><!-- [if mso]> Outlook <![endif] -->"
+                + "Hi Ana,<div>uploads&nbsp;over <b>10</b> MB fail,\r\n see <a class=\"x\" href=\"https://wiki.demo.example/limits?a=1&amp;b=2\">the limits</a>.</div>"
+                + "<table><tr><td>Plan</td><td>Free &#8212; &lt;10&#x20;MB&gt;</td></tr></table><script>alert(1)</script></body></html>";
+        GoogleMime.Parsed parsed = GoogleMime.parse(raw(html)).inWords();
+
+        assertThat(parsed.html()).isEmpty();
+        assertThat(parsed.text()).isEqualTo("Hi Ana,\nuploads over 10 MB fail, see (https://wiki.demo.example/limits?a=1&b=2) the limits.\n\nPlan Free — <10 MB>");
+        // The sender's own text stays as it is.
+        assertThat(GoogleMime.parse(raw(MESSAGE)).inWords().text()).startsWith("Café at ten.");
+    }
+
+    @Test
+    void aMailMadeToTakeLongReadsAsFastAsAnyOther()
+    {
+        for (String part : ImmutableList.of("<a href=\"https://demo.example/", "<a ", "<style>", "</style ", "<!--", "&#", "<div ")) {
+            assertTimeoutPreemptively(Duration.ofSeconds(20), () -> GoogleMime.words(part.repeat(2_000_000 / part.length())));
+        }
     }
 
     @Test

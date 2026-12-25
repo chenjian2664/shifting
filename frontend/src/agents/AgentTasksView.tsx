@@ -570,7 +570,7 @@ export function useAgentTaskCreation({ workspaceId, repository, initialLaunch, b
     const pageIds = draftFiles(said, pageDrafts.current);
     const pull = nextTaskIn(pages);
     const sent = { ...request, typed: words, ...(pageIds.length === 0 ? {} : { draftPageIds: pageIds }),
-      ...(pull === undefined ? {} : { cameFrom: { repo: pull.repo, number: pull.number } }) };
+      ...(pull === undefined ? {} : { cameFrom: { repo: pull.repo, number: pull.number } }), ...(given !== null || about?.mail === undefined ? {} : { mail: about.mail }) };
     // The create call blocks until the first turn is running; the backend names the step it is in meanwhile.
     let watching = true;
     const watch = setInterval(() => {

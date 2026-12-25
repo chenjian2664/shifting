@@ -420,8 +420,14 @@ public class PrivateItems
     private boolean readPrivate(AgentTask task, WorkLink link)
     {
         String key = link.to();
-        return key.startsWith("JIRA:") || WorkLink.repositoryId(key).isPresent() && privateKey(task, key)
+        return key.startsWith("JIRA:") || key.startsWith("MAIL:") || WorkLink.repositoryId(key).isPresent() && privateKey(task, key)
                 || key.startsWith("ISSUE:") && (privateKey(task, key) || !isPublic(task, HostedItems.Named.of(LookUp.name(key, link.title()).orElseThrow()).path()));
+    }
+
+    /** What the task came from, and what every task before it did, back to the first round. */
+    List<WorkLink> cameFrom(AgentTask task)
+    {
+        return line(task).from();
     }
 
     private List<WorkLink> from(String taskId)

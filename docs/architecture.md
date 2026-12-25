@@ -213,9 +213,9 @@ when Shifting opens it or delivers to it, when the task's page looks for its pul
 requests, and with each pull request refresh for every open task, which also finds one
 opened by hand or right before a stop. One that takes another's place is saved for
 every task of that one. And something *came from* something else: a task from a Slack
-message, a web page that was attached, an ended task or the merged or closed pull
-request it goes on from, a ticket from an agent's answer, a pull request from the one
-it replaced or brings over as a backport. A task *read* what its agent opened, and
+message, an email, a web page that was attached, an ended task or the merged or closed
+pull request it goes on from, a ticket from an agent's answer, a pull request from the
+one it replaced or brings over as a backport. A task *read* what its agent opened, and
 each earlier task whose request or last answer its start list told. The user *named*
 what their words bring to it, and what could *not* be *read* stays with the reason
 until it opens, by its key or by its address. And a task was *told* something of a
@@ -254,8 +254,9 @@ these rows and links with the rest.
 `look_up` is the one tool that opens what a task's work touches and shows what that
 links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
 task's own host, `Tickets` for the connected Jira sites, `OwnItems` for the tasks,
-work items and Epics of the same workspace, and `Pages` for the web pages and Slack
-messages the user attached, read back from the message that brought them. A reader
+work items and Epics of the same workspace, `Pages` for the web pages and Slack
+messages the user attached, read back from the message that brought them, and `Mails`
+for the email that the work came from, with the answers to it. A reader
 knows a thing's usual name, who may read it and its saved line for a list. Of an issue
 or a request it gives the saved copy while the host is not known to have more. A
 ticket is read from Jira in a turn the user starts, and as it is saved in any other.
@@ -977,7 +978,8 @@ preload bridge and preserves the existing IPC authorization checks.
 These are bundled, first-party modules with one Shifting release version. Build
 independence does not change activation or consent: connected Jira scopes keep
 their background refresh, Google agenda access still requires its existing
-consent, and a task reaches Google only through an account's MCP server it picks.
+consent, and a task reaches Google only through an account's MCP server it picks, to
+send an email the user allows, and to read the one it came from.
 
 ## Git hosting boundary
 
@@ -1599,16 +1601,31 @@ Each signed-in account is also an MCP server, **Google Workspace · email**, kep
 in step with the accounts, that runs the connector as that account and never
 opens a sign-in window. A task uses it only when the user picks it, like any MCP
 server; the task's agent starts the connector itself, so every agent can use it.
-**Ask about this** opens the task
-composer of the workspace used last with the email or event named and that
-server picked.
+**Ask about this** on an event names it in the Calendar's Assistant composer. On an
+email it opens the task composer of the workspace used last, with the email named and
+that server picked.
+
+A task that starts there *came from* the email. The saved link keeps its subject and
+the page on which Gmail opens it in the right account; nothing else of an email is
+kept, and what an agent reads of it stays in its task's conversation. The link's key
+is the thread and Shifting's own id of the sign-in, and in the messages an agent reads
+"the user's address" for the account's own. `Mails` opens the email in `look_up` and
+in the start list for that task and for the tasks of the same repository that go on
+from its work, also in a turn that Shifting starts by itself, since there is no copy.
+No other email opens, and none can be searched for. The connector has no call for a
+whole thread, so the backend searches Gmail for the subject and reads the first
+message of the thread and up to 24 of the newest, as plain text: no draft, no file,
+and nothing is marked as read. A list that waits for nobody has the subject alone.
+When Google refuses, its words may hold the address, so the agent gets Shifting's own
+reason.
 
 An attended development task can also send an email without that server picked,
 from any signed-in account. Only the root agent gets this one tool, which reads
 no mail. The backend checks the sender and addresses, then shows the sender,
 recipients, subject and full text for a one-time approval that neither the
 user's words nor the Assistant can stand in for. After approval it checks the
-task, turn and account again and sends exactly what was shown.
+task, turn and account again and sends exactly what was shown. Its answer has the
+page on which the user opens the sent email.
 
 Home's Slack cards come from Slack pages. A Slack page is Slack's own web app,
 signed in as the user, so Shifting registers no Slack app. Main follows
@@ -1748,14 +1765,15 @@ with Google.
 ## Agent execution
 
 `PrivateItems` keeps what is not public out of public repositories. A task there gets
-a ticket, a page, a message, a local work item or a private repository only when the
-user named it in words they typed, picked or attached it, or the work came from it, as
-`WorkOrigins` tells. When the user goes on from a pull request, the tasks that made it
-come along with what they came from, back to the first round. Of one that is not the
-user's own, only a task that they put on it does, since anyone can give a branch the
-name of a task's. Each turn's start asks whether the task, one it came from, another
-agent on the same pull request, or a task or a review of the pull request the user
-went on from was given one, or whether it read one while its repository was private.
+a ticket, a page, a message, an email, a local work item or a private repository only
+when the user named it in words they typed, picked or attached it, or the work came
+from it, as `WorkOrigins` tells. When the user goes on from a pull request, the tasks
+that made it come along with what they came from, back to the first round. Of one that
+is not the user's own, only a task that they put on it does, since anyone can give a
+branch the name of a task's. Each turn's start asks whether the task, one it came
+from, another agent on the same pull request, or a task or a review of the pull
+request the user went on from was given one, or whether it read one while its
+repository was private.
 Open findings and threads in a message that names no such pull request count as
 private, since nothing says whose they are. A page's links and the text the user
 marked on a page are as private as the page. A review that reads the developer's
@@ -1780,10 +1798,11 @@ line and the MCP servers a user picks are not asked: the agent's orders tell it 
 stay with public repositories there. In `look_up` a private thing leads on: what it
 links to opens too, and a ticket that was opened once stays open to the task. What
 Shifting's own texts name waits for the user, since an agent's answer or a stranger's
-issue title may stand in a task, a work item or an Epic. So does what an issue names
-that only members see, for anyone can file one, and what the user tied to work that
-everyone may read. A repository counts as public when the one it pushes to or the one
-its pull requests go to is public. The host's answer is kept on the repository's row
+issue title may stand in a task, a work item or an Epic. So does what an email names,
+for anyone can send one, what an issue names that only members see, for anyone can
+file one, and what the user tied to work that everyone may read. A repository counts
+as public when the one it pushes to or the one its pull requests go to is public. The
+host's answer is kept on the repository's row
 with every read of it; without one, a task's own repository counts as public and any
 other as private. What was saved before a rename still has the old name. A name that no
 repository has any more means those that had it, so a pick, an issue that was opened and
@@ -2000,7 +2019,8 @@ Private review requests name the frozen scope and retrieve pass guidance through
 can cite: the words that started each task before the pull request, or before one
 whose place it took, and what those tasks came from. That is an issue, a ticket or a
 work item with its text as it was then, an attached page, Slack messages, the request
-of the agent that split the task off, and a pull request by its title. It never holds
+of the agent that split the task off, a pull request by its title, and an email by its
+subject. It never holds
 an answer, a later message, a comment or a task started from the pull request, since
 those can carry what somebody already found, and what was asked in another repository
 stays there. A review of a task's own change is told about that task alone.

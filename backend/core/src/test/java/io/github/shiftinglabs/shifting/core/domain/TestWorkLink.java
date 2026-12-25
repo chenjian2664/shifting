@@ -29,6 +29,12 @@ class TestWorkLink
     }
 
     @Test
+    void anEmailGoesByItsThreadInOneAccount()
+    {
+        assertThat(WorkLink.mail("p1", "t1")).isEqualTo("MAIL:p1:t1").isNotEqualTo(WorkLink.mail("p2", "t1"));
+    }
+
+    @Test
     void aLongAddressStillFitsAKey()
     {
         String address = "https://wiki.demo.example/" + "x".repeat(2000);

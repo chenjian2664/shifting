@@ -1454,6 +1454,8 @@ export type CreateAgentTaskRequest = {
   workItemId?: string;
   /** The merged or closed pull request the task goes on from. */
   cameFrom?: { repo: string; number: number };
+  /** The email the task is about, which its agent can open with the answers to it. `profile` is Shifting's id for the account's sign-in. */
+  mail?: { profile: string; threadId: string; subject: string };
   developmentAutomation?: DevelopmentAutomationDto;
   /** Client-generated identity makes task provisioning safe to replay after a lost response. */
   taskId: string;

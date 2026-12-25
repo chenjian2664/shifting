@@ -14,8 +14,8 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { GoogleBridge } from '../contracts';
 
-/** What "Ask about this" names when it opens the task composer. */
-export type GoogleSubject = { kind: 'mail' | 'event'; profile: string; id: string; title: string; detail: string };
+/** What "Ask about this" names when it opens the task composer. An email's answers have its `threadId`. */
+export type GoogleSubject = { profile: string; id: string; title: string; detail: string } & ({ kind: 'mail'; threadId: string } | { kind: 'event' });
 
 export type GoogleHost = {
   bridge: GoogleBridge;
