@@ -4958,7 +4958,13 @@ async function bringsUndoAlong(): Promise<void> {
     await until(() => says() === failed, 'And fails once more');
     view.redraw();
     await until(() => toasts().length === 0, 'On Home the card says it instead');
-    assert(card(MERGE).querySelector('.home-fail p')?.textContent === 'Couldn’t finish “Marking done”: no connection', `It is first, with the reason: ${card(MERGE).textContent}`);
+    const why = () => card(MERGE).querySelector('.home-fail p')?.textContent;
+    assert(why() === 'Couldn’t finish “Marking done”: no connection', `It is first, with the reason: ${card(MERGE).textContent}`);
+    buttonIn(card(MERGE), 'Try again')?.click();
+    await settle();
+    assert(acting(card(MERGE)) === 'Marking done5sUndo', `Try again there does the same once more, and never what the card itself offers first: ${acting(card(MERGE))}`);
+    run();
+    await until(() => why() !== undefined, 'It fails here too');
     view.leave();
     await still();
     assert(toasts().length === 0, `It is not told twice: ${says()}`);

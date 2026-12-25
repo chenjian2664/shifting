@@ -61,8 +61,8 @@ import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
 import { useHandOver } from './handOver';
 import { HoldSign, spaced } from './HoldSign';
-import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useHoldPage, useHomeShows, useKept, useShowsHold, type Acting, type Held,
-  type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
+import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, again as holdAgain, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useHoldPage, useHomeShows, useKept, usePageHolds, useShowsHold,
+  type Acting, type Held, type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
 import WeekCard from './WeekCard';
 import UpdatesCard, { happened } from './Updates';
 import { fixStep, preparedStep } from './ownSteps';
@@ -1246,6 +1246,7 @@ const aboutOf = (read: EventReadDto | undefined): string => read?.intent || read
 
 /** Not interested on a queue card: unlike a pick's Less like this, it teaches nothing, since someone else may still wait on it. */
 const NOT_INTERESTED: HoldWords = { pending: 'Not interested', done: 'Not interested', icon: CircleMinus, tone: 'muted' };
+const REPLY: HoldWords = { pending: 'Sending reply', done: 'Reply sent', icon: Send, tone: 'link' };
 
 /**
  * An agenda item's kind: what a person waits for, an issue or ticket assigned to the user, or the step the user's own pull request needs;
@@ -1343,9 +1344,10 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   // The user's own words for the agent its step starts: the fix or the task.
   const [typed, setTyped] = useKept(card.key, 'words', '');
   const extra = typed.trim() === '' ? undefined : typed.trim();
+  const begins: HoldWords = { pending: step.reruns ? 'Rerunning checks' : 'Starting', done: step.reruns ? 'Checks rerun' : 'Started', icon: step.icon, tone: 'link' };
   const primary = () => {
     if (step.opens) { step.run(); return; }
-    step.begin(run => held({ pending: step.reruns ? 'Rerunning checks' : 'Starting', done: step.reruns ? 'Checks rerun' : 'Started', icon: step.icon, tone: 'link' }, run), extra);
+    step.begin(run => held(begins, run), extra);
   };
   // Got it: out until the item is read again after newer activity.
   const gotIt = (words: HoldWords) => held(words, async () => {
@@ -1403,7 +1405,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
     const body = reply.trim();
     const seen = thread === null ? null : threadSeen(thread, head);
     if (repo === null || number === null || body === '') return;
-    held({ pending: 'Sending reply', done: 'Reply sent', icon: Send, tone: 'link' }, async () => {
+    held(REPLY, async () => {
       if (replyTo === null) await window.bridge.commentPr(repo, number, body, route);
       else {
         if (seen !== null) await requireThreadSeen(item.target, replyTo, seen).catch(changed);
@@ -1419,7 +1421,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
     const body = deskWords.versions[deskWords.at].text.trim();
     const seen = threadSeen(to, head);
     if (repo === null || number === null || body === '') return;
-    onPart(card.key, subject)(`reply:${start}`).hold({ pending: 'Sending reply', done: 'Reply sent', icon: Send, tone: 'link' }, { reply: body }, async () => {
+    onPart(card.key, subject)(`reply:${start}`).hold(REPLY, { reply: body }, async () => {
       await requireThreadSeen(item.target, start, seen).catch(changed);
       await window.bridge.replyToReviewComment(repo, number, start, body, route);
       move({ type: 'resolve', key: `${deskPrefix}${start}` });
@@ -1430,11 +1432,11 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   };
   // The prepared step of the user's own pull request, or a reply to send; anything else takes the pick's own step.
   const own = card.group === 'work' ? preparedStep(card.entry, key, today.reload) : null;
-  const prepared: { label: string; icon: LucideIcon; title: string; run: () => void } | null = repo === null || number === null ? null
+  const prepared: { label: string; icon: LucideIcon; title: string; words?: HoldWords; run: () => void } | null = repo === null || number === null ? null
     : draft !== null ? { label: 'Send reply', icon: Send, title: replyIn === null ? `Post your reply on ${key}` : `Post your reply in its review thread on ${key}`,
-      run: sendReply }
+      words: REPLY, run: sendReply }
       : answering !== null && replyTo !== null ? { label: 'Reply', icon: MessageSquareReply, title: 'Write your reply in the thread', run: () => openDesk(answering, 'reply') }
-      : own === null ? null : { label: own.label, icon: own.icon, title: own.title, run: () => held(own.words, own.run) };
+      : own === null ? null : { label: own.label, icon: own.icon, title: own.title, words: own.words, run: () => held(own.words, own.run) };
   // The answer to the question its task had open, which the fix carries along.
   const [picked, setPicked] = useKept<string | null>(card.key, 'picked', null);
   const fixing = fixStep(card.entry, today.reload, extra, picked ?? undefined);
@@ -1502,7 +1504,11 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   // The threads the request shows itself, on their code, which leave only a line on the rail.
   // A review request shows none: its newest thread stays there, where it can be answered.
   const shown = new Set((item.reason === 'asked' && card.group === 'work' ? asked : thread === null || item.action === 'review' ? [] : [thread]).map(each => each.remoteId));
-  // Try again repeats the card's own action, never a thread's: that one still has its words and its button.
+  // Try again repeats what failed: the main step with what stands in its fields by now, anything else, such as Later, as it was asked. A
+  // thread's own action has no part in it: that one still has its words and its button.
+  const main = prepared ?? (fixFirst ? { words: fixing.words, run: fix } : { words: begins, run: primary });
+  const lost = usePageHolds('home').find(each => each.key === card.key && each.phase === 'failed');
+  const retry = lost === undefined || lost.pending === main.words?.pending ? main.run : () => holdAgain(card.key);
   const threadFailed = threads.some(each => ['reply', 'resolve'].some(part => onPart(card.key, subject)(`${part}:${threadStart(each)}`).failed !== undefined));
   // A thread's Reply opens its desk at its end. The one the card's own answer is for needs no Reply of its own.
   const desk: ThreadDesks = to => {
@@ -1646,7 +1652,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
         open={{ label: number === null ? 'Open it here' : `Open #${number}`, run: open }} side={ask.back}
         facts={<><ItemFacts target={item.target} text={key} author={item.author} viewer={viewer?.login} />{card.entry.chore && <ChoreMark action={item.action} />}</>}
         ask={{ icon: kind.icon, tone: kind.tone, text: happening }} needs={read?.why || undefined} people={people} />
-      {failed !== undefined && <FailTile why={failed} onRetry={threadFailed || review !== undefined ? undefined : prepared?.run ?? (fixFirst ? fix : primary)} />}
+      {failed !== undefined && <FailTile why={failed} onRetry={threadFailed || review !== undefined ? undefined : retry} />}
       <div className="upfront-pick__main">
         {about !== '' && about !== happening && <AiSummary>{named(about)}</AiSummary>}
         {item.target.kind === 'JIRA' && <TicketFolds item={item.ref} target={item.target} />}

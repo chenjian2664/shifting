@@ -209,6 +209,12 @@ export function again(key: string): void {
   if (held?.phase === 'failed' && did !== undefined) hold(key, held, held, did.run);
 }
 
+/**
+ * What Try again does on the card whose action was `lost`. The step the card itself offers goes with what stands in its fields by now; anything else,
+ * such as Later, goes once more as it was asked.
+ */
+export const retryOf = <T,>(lost: Held | undefined, { pending }: { pending?: string }, step: T): T | (() => void) => lost === undefined || lost.pending === pending ? step : () => again(lost.key);
+
 /** Whether nothing has said yet how an action ended, read once everything on screen has drawn. */
 export const unsaid = (key: string): boolean => list.some(held => held.key === key && held.told !== true);
 

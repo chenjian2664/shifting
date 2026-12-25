@@ -28,7 +28,7 @@ import { AnswerButtons, useAnswer } from '../assistant/Cards';
 import { SnoozeMenu } from './AttentionList';
 import { loadHandled, saveHandled, snoozeUntil, type HandledEntry } from './attention';
 import { useFold } from './foldState';
-import type { Acting, HoldSubject, HoldWords } from './hold';
+import { retryOf, usePageHolds, type Acting, type HoldSubject, type HoldWords } from './hold';
 import { handoffLive, SlackHandoffTalk } from './SlackHandoffTalk';
 import { SlackTicketForm, SlackTicketRow } from './SlackTicket';
 import { mentionAt, mentionPeople, offersAssistant, peopleIn, typedToAssistant, withMentions, type SlackPerson } from './slackMention';
@@ -39,6 +39,9 @@ import { useSlackGroupWorkspaces, useSlackView } from '../slack/slackWorkspaces'
 import '../css/slack-card.css';
 import { SlackFace } from '../slack/SlackFace';
 import { SlackMark } from '../slack/SlackMark';
+
+/** What a reply from a card says while it waits, and once it went. */
+export const REPLY: HoldWords = { pending: 'Sending reply', done: 'Reply sent', icon: Send, tone: 'link' };
 
 /** Why a Slack card is in Decide, as its head names it. */
 export function slackKind(card: SlackCardDto): CardKind {
@@ -218,6 +221,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     setDrafted(true);
   }, [suggestion, card.key, assistant, text]);
 
+  const lost = usePageHolds('home').find(({ key, phase }) => phase === 'failed' && (key === card.key || key === `${card.key}:reply`));
   const kind = slackKind(card);
   const where = slackWhere(card);
   const names = Object.fromEntries([...card.posts, ...(thread?.posts ?? [])].map(post => [post.authorId, post.authorName]));
@@ -359,7 +363,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     const body = withMentions(text, picked);
     // While the agent still has the question, a reply only tells the sender so: it is a part of the card, which stays on its hand-off.
     const working = handoff !== null && (handoffLive(handoff) || handoff.status === 'NEEDS_YOU');
-    hold(working ? `${card.key}:reply` : card.key, { pending: 'Sending reply', done: 'Reply sent', icon: Send, tone: 'link' }, subject, async () => {
+    hold(working ? `${card.key}:reply` : card.key, REPLY, subject, async () => {
       const sent = await window.bridge.sendSlack({ team: card.serverId, channelId: card.channelId, threadTs: flat ? null : card.threadTs, text: body });
       replies.delete(card.key);
       drafts.delete(card.key);
@@ -466,8 +470,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
           </div>
         </>}
         ask={{ icon: kind.icon, tone: 'needs', text: slackVerdict(card) }} people={people.map(person => person.name)} />
-      {/* It sends what the box holds, and that is no reply while the box asks the Assistant. */}
-      {failed !== undefined && <FailTile why={failed} onRetry={assistant ? undefined : send} />}
+      {/* A reply goes as the box holds it, and that is none while the box asks the Assistant. */}
+      {failed !== undefined && <FailTile why={failed} onRetry={retryOf(lost, REPLY, assistant ? undefined : send)} />}
       <div className="upfront-pick__main">
         {catchUp && (summary === null ? <div className="home-summary" role="status"><span className="home-summary__label"><Spinner />Summarizing</span></div>
           : 'text' in summary ? <AiSummary>{summary.text}</AiSummary> : <Failure line className="px-0" title="Couldn’t summarize it" why={summary.failed} onRetry={summarize} />)}
