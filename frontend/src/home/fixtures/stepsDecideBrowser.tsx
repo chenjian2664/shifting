@@ -13,13 +13,14 @@
  */
 import { flushSync } from 'react-dom';
 import { SHOW_GROUP_PAGE } from '../../browserGroups';
+import { forgetCached } from '../../dataCache';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, controlTimers, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { waitingStep, waitingSteps } from '../../pulls/fixtures/waitingSteps';
-import { STEPS_CHANGED, type StepPlace, type WaitingStep, type WaitingSteps } from '../../pulls/stepContracts';
+import { STEPS_CHANGED, type WaitingStep, type WaitingSteps } from '../../pulls/stepContracts';
 import type { Bridge } from '../../types';
-import { STEP_ENDS_MS, StepsDecideCard, useWaitingSteps } from '../StepsDecideCard';
+import { HOLD_MS } from '../hold';
 import UpFront, { forgetDecideCard } from '../UpFront';
 import type { TodayAgenda } from '../useTodayAgenda';
 import '../../index.css';
@@ -28,22 +29,11 @@ import '../../css/upfront.css';
 
 const LATE = waitingStep();
 const FAILED = waitingStep({ id: 'mail', revision: 5, state: 'FAILED', place: { kind: 'EMAIL', from: 'ana@demo.example' }, detail: 'Google sign-in ended', button: 'Try again',
-  question: 'Email cleo@demo.example that it merged?', words: 'From: ana@demo.example\nTo: cleo@demo.example\nSubject: Upload limits\n\nThey are in the settings now.' });
-const unsure = (place: StepPlace): WaitingStep => waitingStep({ id: 'unsure', state: 'UNSURE', place, detail: 'No answer came, so it may be there already', button: 'Send again' });
-
-function Decide() {
-  return <div className="upfront__body is-decide">{useWaitingSteps().map(work => <StepsDecideCard key={work.key} work={work} />)}</div>;
-}
-
-/** Decide with what the backend says waits; `rows` can change under it, as it does when a step ends. */
-async function show(rows: { waiting: WaitingSteps[] }, stubs: Partial<Bridge> = {}) {
-  window.bridge = { listWaitingSteps: async () => rows.waiting, findStoredPullRequest: async () => null, onPullRequestsSynced: () => () => {}, ...stubs } as Bridge;
-  const fixture = createFixtureRoot();
-  fixture.host.style.cssText = 'width:640px;margin:24px auto';
-  flushSync(() => fixture.root.render(<Decide />));
-  await until(() => fixture.host.querySelector('.steps-decide') !== null, 'The card shows');
-  return fixture;
-}
+  doing: 'Sending email', done: 'Email sent', question: 'Email cleo@demo.example that it merged?',
+  words: 'From: ana@demo.example\nTo: cleo@demo.example\nSubject: Upload limits\n\nThey are in the settings now.' });
+const unsure = (changes: Partial<WaitingStep> = {}): WaitingStep =>
+  waitingStep({ id: 'unsure', state: 'UNSURE', detail: 'No answer came, so it may be there already', button: 'Send again', ...changes });
+const OTHER = { ...waitingSteps(FAILED), key: 'PULL:8:41', number: 41, title: 'Say how large a file may be' };
 
 const TODAY: TodayAgenda = {
   agenda: { day: '2026-12-10', generatedAt: '2026-12-10T09:00:00Z', items: [], waiting: [], stepUp: null, lesson: null, lessons: {}, stories: {}, reads: {},
@@ -51,154 +41,248 @@ const TODAY: TodayAgenda = {
   error: null, mark: () => {}, gotIt: () => {}, start: async () => {}, hold: async () => {}, reload: () => {},
 };
 
-/** Home's own window, where nothing waits but planned steps. */
-async function showHome(rows: { waiting: WaitingSteps[] }, stubs: Partial<Bridge>) {
+type Answer = Bridge['answerWaitingStep'];
+
+/**
+ * Home's own window, where nothing waits but planned steps. `rows` is what the backend says waits, and `answer` what it does with a click. The
+ * clock stands still, so that the five seconds with Undo pass only by `pass`.
+ */
+async function showHome(rows: { waiting: WaitingSteps[] }, answer: Answer = async () => rows.waiting, stubs: Partial<Bridge> = {}) {
   forgetDecideCard();
+  forgetCached('seed:');
+  const calls: string[] = [];
   window.bridge = { listWaitingSteps: async () => rows.waiting, readNoticeDigests: async () => [], listRunningTasks: async () => [], homeDecisions: async () => [],
-    pullDecisions: async () => [], saveDecisionEvents: async () => {}, assistantFinished: async () => ({ did: [], quiet: [], answering: [] }),
-    findStoredPullRequest: async () => null, onPullRequestsSynced: () => () => {}, ...stubs } as unknown as Bridge;
-  const fixture = createFixtureRoot('main');
-  fixture.host.className = 'home-main';
-  flushSync(() => fixture.root.render(<UpFront notices={[]} today={TODAY} recap={null} rate={() => {}} work={[]} />));
-  await until(() => fixture.host.querySelector('.steps-decide') !== null, 'Decide shows the card');
-  return fixture;
+    recordHomeDecision: async () => ({}), pullDecisions: async () => [], saveDecisionEvents: async () => {}, assistantFinished: async () => ({ did: [], quiet: [], answering: [] }),
+    findStoredPullRequest: async () => null, onPullRequestsSynced: () => () => {},
+    answerWaitingStep: async (...said: Parameters<Answer>) => { calls.push(said.join(' ')); return answer(...said); }, ...stubs } as unknown as Bridge;
+  const clock = Date.now;
+  let now = clock();
+  Date.now = () => now;
+  const timers = controlTimers(HOLD_MS);
+  const mount = () => {
+    const mounted = createFixtureRoot('main');
+    mounted.host.className = 'home-main';
+    flushSync(() => mounted.root.render(<UpFront notices={[]} today={TODAY} recap={null} rate={() => {}} work={[]} />));
+    return mounted;
+  };
+  let fixture = mount();
+  const shown = () => fixture.host.querySelectorAll('.steps-decide__step').length;
+  await until(() => shown() > 0 || rows.waiting.length === 0, 'Decide shows the card');
+  return {
+    get host() { return fixture.host; },
+    calls, shown,
+    /** Clicks an answer, and waits until its five seconds run. */
+    say: async (label: string, question?: string) => {
+      button(label, question === undefined ? fixture.host : step(question, fixture.host)).click();
+      await until(() => fixture.host.querySelector('.steps-decide .card-acting') !== null, `${label} waits for its five seconds`);
+    },
+    pass: async () => {
+      now += HOLD_MS;
+      assert(timers.tick() > 0, 'Something waited');
+      await settle();
+    },
+    /** What the bar beside the tabs says of the newest answer. */
+    note: () => fixture.host.querySelector('.upfront__note-text')?.textContent,
+    tab: () => fixture.host.querySelector('.upfront__tab.is-on')?.textContent,
+    title: () => fixture.host.querySelector('.steps-decide .decision-card__name')?.textContent,
+    /** Another page, and Home again. */
+    comeBack: () => { fixture.dispose(); fixture = mount(); },
+    dispose: () => {
+      fixture.dispose();
+      timers.restore();
+      Date.now = clock;
+    },
+  };
 }
 
+type Home = Awaited<ReturnType<typeof showHome>>;
+
 const step = (question: string, host: ParentNode) => element(`[aria-label="${question}"]`, host);
+const alert = ({ host }: Home) => host.querySelector('.steps-decide [role="alert"]')?.textContent;
+
+/** Runs a scenario on Home's window and puts the clock back whatever happens. */
+const onHome = (rows: { waiting: WaitingSteps[] }, scenario: (home: Home) => Promise<void>, answer?: Answer, stubs?: Partial<Bridge>) => async () => {
+  const home = await showHome(rows, answer, stubs);
+  try { await scenario(home); }
+  finally { home.dispose(); }
+};
 
 export async function run(): Promise<{ name: string; error?: string }[]> {
   const restore = showPage();
   try {
+    const both = { waiting: [waitingSteps(LATE, FAILED)] };
+    const two = { waiting: [waitingSteps(LATE), OTHER] };
+    const again = { waiting: [waitingSteps(LATE), OTHER] };
+    const alone = { waiting: [waitingSteps(LATE)] };
+    const refused = { waiting: [waitingSteps(LATE)] };
+    const found = { waiting: [waitingSteps(unsure())] };
+    const back = { waiting: [waitingSteps(LATE), OTHER] };
+    let reads = 0;
+    let slow: ((rows: WaitingSteps[]) => void) | undefined;
+    let first: ((rows: WaitingSteps[]) => void) | undefined;
     return await runScenarios([
-      ['sends one step and leaves out another by their own buttons, and shows what waits then', async () => {
-        const calls: string[] = [];
-        const rows = { waiting: [waitingSteps(LATE, FAILED)] };
-        const fixture = await show(rows, {
-          sendWaitingStep: async (id, revision) => { calls.push(`send ${id} ${revision}`); rows.waiting = [waitingSteps(FAILED)]; },
-          leaveOutWaitingStep: async (id, revision) => { calls.push(`leave ${id} ${revision}`); rows.waiting = []; },
-        });
-        try {
-          button('Send', step(LATE.question, fixture.host)).click();
-          await until(() => fixture.host.querySelectorAll('.steps-decide__step').length === 1, 'The step that was sent is gone');
-          assert(fixture.host.querySelector('.decision-card__question')?.textContent === FAILED.question, 'The other step leads now');
-          button('Leave out', step(FAILED.question, fixture.host)).click();
-          await until(() => fixture.host.querySelector('.steps-decide') === null, 'Nothing waits');
-          assert(calls.join(', ') === 'send tell 2, leave mail 5', `What each did: ${calls.join(', ')}`);
-        }
-        finally { fixture.dispose(); }
-      }],
-      ['has a card in Home’s Decide for each pull request, and the next one comes up once the first is answered', async () => {
-        const other = { ...waitingSteps(FAILED), key: 'PULL:8:41', number: 41, title: 'Say how large a file may be' };
-        const rows = { waiting: [waitingSteps(LATE, unsure(LATE.place)), other] };
-        const fixture = await showHome(rows, { sendWaitingStep: async () => { rows.waiting = [other]; } });
-        try {
-          const count = () => fixture.host.querySelector('.is-decide .upfront__tab-count')?.textContent;
-          assert(fixture.host.querySelectorAll('.steps-decide').length === 1 && count() === '2', `Two pull requests wait, one at a time: ${count()}`);
-          const next = element('.upfront-next', fixture.host).textContent;
-          assert(next?.startsWith('Up nextPlanned stepEmail cleo@demo.example that it merged?') === true, `The next is named: ${next}`);
-          button('Send', fixture.host).click();
-          await until(() => fixture.host.querySelector('.steps-decide .decision-card__name')?.textContent === 'Say how large a file may be', 'The other pull request comes up');
-          assert(count() === '1' && fixture.host.querySelector('.upfront-next') === null, 'It is the last');
-        }
-        finally { fixture.dispose(); }
-      }],
-      ['brings a step that failed again back without a wait for the next minute', async () => {
-        const timers = controlTimers(STEP_ENDS_MS);
-        const rows = { waiting: [waitingSteps(LATE)] };
-        const fixture = await show(rows, { sendWaitingStep: async () => { rows.waiting = []; } });
-        try {
-          button('Send', fixture.host).click();
-          await until(() => fixture.host.querySelector('.steps-decide') === null, 'It is on its way');
-          rows.waiting = [waitingSteps({ ...LATE, revision: 5, state: 'FAILED', detail: 'Slack refused it: the channel is archived', button: 'Try again' })];
-          assert(timers.tick() === 1, 'One more read is due');
-          await until(() => fixture.host.textContent?.includes('Slack refused it: the channel is archived') === true, 'The card is back with the reason');
-          button('Try again', fixture.host);
-        }
-        finally {
-          timers.restore();
-          fixture.dispose();
-        }
-      }],
-      ['says why a step cannot go now, over buttons that work again, and reads it anew', async () => {
-        let reads = 0;
-        const changed = () => { reads++; };
-        window.addEventListener(STEPS_CHANGED, changed);
-        const fixture = await show({ waiting: [waitingSteps(LATE)] }, { sendWaitingStep: async () => { throw new Error('Open Slack first'); } });
-        try {
-          button('Send', fixture.host).click();
-          await until(() => fixture.host.querySelector('[role="alert"]')?.textContent === 'Open Slack first', 'The reason shows');
-          await settle();
-          assert(!button('Send', fixture.host).disabled && !button('Leave out', fixture.host).disabled && reads === 1, 'Both buttons work again');
-        }
-        finally {
-          window.removeEventListener(STEPS_CHANGED, changed);
-          fixture.dispose();
-        }
-      }],
-      ['looks in the place where a step may have happened, whatever its kind, and sends nothing', async () => {
+      ['answers each step by its own buttons, five seconds later, and shows what waits then', onHome(both, async home => {
+        await home.say('Send', LATE.question);
+        const acting = element('.card-acting', step(LATE.question, home.host)).textContent;
+        assert(acting === 'Sending messageUndo 5s' && home.note() === 'Sending message' && home.calls.length === 0, `It says what it is about to do: ${acting}, ${home.note()}`);
+        assert(!button('Try again', step(FAILED.question, home.host)).disabled, 'The other step can still be answered');
+        button('Undo 5s', home.host).click();
+        await until(() => home.host.querySelector('.card-acting') === null, 'Undo takes it back');
+        assert(home.calls.length === 0 && home.shown() === 2, 'Nothing was sent');
+        await home.say('Send', LATE.question);
+        await home.pass();
+        await until(() => home.shown() === 1, 'The step that was sent is gone');
+        assert(home.host.querySelector('.decision-card__question')?.textContent === FAILED.question && home.note() === 'Message sent', `The other step leads now: ${home.note()}`);
+        await home.say('Leave out');
+        await home.pass();
+        await until(() => home.shown() === 0, 'Nothing waits');
+        assert(home.calls.join(', ') === 'tell 2 send, mail 5 leave-out' && home.note() === 'Left out', `What each did: ${home.calls.join(', ')}`);
+      }, async id => { both.waiting = id === 'tell' ? [waitingSteps(FAILED)] : []; return both.waiting; })],
+      ['takes a double click for one answer, and sends nothing of the next step', onHome({ waiting: two.waiting }, async home => {
+        const { left, top, width, height } = button('Send', home.host).getBoundingClientRect();
+        const press = (detail: number) => document.elementFromPoint(left + width / 2, top + height / 2)
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+        press(1);
+        await until(() => home.host.querySelector('.card-acting') !== null, 'The first click counts');
+        press(2);
+        await settle();
+        assert(home.host.querySelector('.card-acting') !== null, 'The second one does not take it back');
+        await home.pass();
+        await until(() => home.title() === OTHER.title, 'The next pull request comes up');
+        await settle();
+        assert(home.calls.join(', ') === 'tell 2 send' && home.host.querySelector('.card-acting') === null, `One message went out: ${home.calls.join(', ')}`);
+      }, async () => [OTHER])],
+      ['has a card for each pull request, one at a time, and names the next', onHome({ waiting: [waitingSteps(LATE, unsure()), OTHER] }, async home => {
+        const count = home.host.querySelector('.is-decide .upfront__tab-count')?.textContent;
+        assert(home.host.querySelectorAll('.steps-decide').length === 1 && count === '2', `Two pull requests wait: ${count}`);
+        const next = element('.upfront-next', home.host).textContent;
+        assert(next?.startsWith('Up nextPlanned stepEmail cleo@demo.example that it merged?') === true, `The next is named: ${next}`);
+      })],
+      ['brings a step that failed again to the front with its reason', onHome(again, async home => {
+        await home.say('Send');
+        // The user goes on to the next card meanwhile.
+        button('Next card', home.host).click();
+        await until(() => home.title() === OTHER.title, 'The next card shows');
+        await home.pass();
+        await until(() => home.title() === 'Read the upload limit from the settings', 'The one that failed leads');
+        assert(alert(home) === 'Slack refused it: the channel is archived', `It says why: ${alert(home)}`);
+        const said = step(LATE.question, home.host).textContent ?? '';
+        assert(said.split('Slack refused it').length === 2 && !button('Try again', home.host).disabled, `It says so once: ${said}`);
+      }, async () => (again.waiting = [OTHER, waitingSteps({ ...LATE, revision: 5, state: 'FAILED', detail: 'Slack refused it: the channel is archived', button: 'Try again' })]))],
+      ['stays on the only card until its step has ended, also while the list is read again', onHome(alone, async home => {
+        await home.say('Send');
+        await home.pass();
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await settle();
+        assert(home.tab()?.startsWith('Decide') === true && home.shown() === 1 && home.note() === 'Sending message', `It is under way: ${home.tab()}, ${home.note()}`);
+        slow?.([waitingSteps({ ...LATE, revision: 5, state: 'UNSURE', detail: 'Slack did not answer, so it may be there already', button: 'Send again' })]);
+        await until(() => alert(home) === 'Slack did not answer, so it may be there already', 'It says how it ended');
+        assert(home.tab()?.startsWith('Decide') === true && home.host.querySelector('.upfront-back') === null, 'Home never left Decide');
+        button('Look', home.host);
+      }, () => { alone.waiting = []; return new Promise<WaitingSteps[]>(resolve => { slow = resolve; }); })],
+      ['says why a step cannot go now, over buttons that work again, and reads the list anew', onHome(refused, async home => {
+        const before = reads;
+        await home.say('Send');
+        await home.pass();
+        await until(() => alert(home) === 'Open Slack first', 'The reason shows');
+        assert(step(LATE.question, home.host).textContent?.includes('Merged 3 days ago') === true, 'Why it asks still stands there');
+        assert(!button('Send', home.host).disabled && !button('Leave out', home.host).disabled && reads === before + 1, `Both buttons work again: ${reads - before}`);
+      }, async () => { throw new Error('Open Slack first'); }, { listWaitingSteps: async () => { reads++; return refused.waiting; } })],
+      ['has the user look first where a step may have happened, and then say that it is there', onHome(found, async home => {
+        button('Look', home.host).click();
+        await until(() => home.host.textContent?.includes('It is there') === true, 'They can say so after the look');
+        // Looking can lead to another page.
+        home.comeBack();
+        await until(() => home.shown() === 1, 'The card is there');
+        await home.say('It is there');
+        await home.pass();
+        await until(() => home.shown() === 0, 'It is done');
+        assert(home.calls.join(', ') === 'unsure 2 found', `Nothing was sent: ${home.calls.join(', ')}`);
+      }, async () => (found.waiting = []), { openSlackInGroup: async () => 'tab-1' })],
+      ['looks in the place where a step may have happened, whatever its kind', async () => {
         const opened: string[] = [];
         const shown = (event: Event) => opened.push(`${event.type} ${JSON.stringify((event as CustomEvent).detail)}`);
         window.addEventListener(SHOW_GROUP_PAGE, shown);
         window.addEventListener(ZOOM_REFERENCE, shown);
-        const jira = { connectionId: 'c1', cloudId: 'cloud1' };
-        const places: [StepPlace, string][] = [
-          [{ kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1799.0001' }, 'slack T1 C1 1799.0001, shifting:show-group-page "tab-1"'],
-          [{ kind: 'TICKET_COMMENT', ...jira, issueId: '10042' }, 'shifting:zoom-reference {"kind":"jira","connectionId":"c1","cloudId":"cloud1","issueId":"10042"}'],
-          [{ kind: 'EMAIL', from: 'ana@demo.example' }, 'outside https://mail.google.com/mail/?authuser=ana%40demo.example#sent'],
-          [{ kind: 'NEW_TICKET', ...jira, project: 'DEMO' }, 'browser https://demo.atlassian.net/issues/?jql=project+%3D+%22DEMO%22+ORDER+BY+created+DESC'],
+        const ticket = { kind: 'TICKET_COMMENT', connectionId: 'c1', cloudId: 'cloud1', issueId: '10042' } as const;
+        const places: [Partial<WaitingStep>, string][] = [
+          [{ place: { kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1799.0001' } }, 'slack T1 C1 1799.0001, shifting:show-group-page "tab-1"'],
+          [{ place: ticket }, 'shifting:zoom-reference {"kind":"jira","connectionId":"c1","cloudId":"cloud1","issueId":"10042"}'],
+          // In the app's own browser, where the account is signed in.
+          [{ place: { kind: 'EMAIL', from: 'ana@demo.example' } }, 'browser https://mail.google.com/mail/?authuser=ana%40demo.example#sent'],
+          [{ place: { kind: 'NEW_TICKET' }, result: 'work:w1' }, 'shifting:zoom-reference {"kind":"work","workspaceId":"ws1","itemId":"w1"}'],
+          [{ place: ticket, result: 'https://demo.example/tickets/7' }, 'browser https://demo.example/tickets/7'],
         ];
         try {
-          for (const [place, expected] of places) {
-            const fixture = await show({ waiting: [waitingSteps(unsure(place))] }, {
-              openSlackInGroup: async (...where) => { opened.push(`slack ${where.join(' ')}`); return 'tab-1'; },
-              openExternal: async url => { opened.push(`outside ${url}`); },
-              openInAppBrowser: async url => { opened.push(`browser ${url}`); },
-              listJiraConnections: async () => [{ id: 'c1', authType: 'oauth', tokenEmail: null, state: 'connected', account: null, authorizationUrl: null,
-                pairingCode: null, error: null, duplicateOf: null, sites: [{ id: 'cloud1', name: 'Demo', url: 'https://demo.atlassian.net' }] }],
-              sendWaitingStep: async () => { opened.push('sent'); },
-            });
-            try {
+          for (const [index, [changes, expected]] of places.entries()) {
+            await onHome({ waiting: [waitingSteps(unsure({ id: `unsure-${index}`, ...changes }))] }, async home => {
               opened.length = 0;
-              button('Look', fixture.host).click();
-              await until(() => opened.join(', ') === expected, `Look for ${place.kind} opened: ${opened.join(', ')}`);
-            }
-            finally { fixture.dispose(); }
+              button('Look', home.host).click();
+              await until(() => opened.join(', ') === expected, `Look opened ${opened.join(', ')}, not ${expected}`);
+              assert(home.calls.length === 0, 'It sent nothing');
+            }, undefined, {
+              openSlackInGroup: async (...where) => { opened.push(`slack ${where.join(' ')}`); return 'tab-1'; },
+              openInAppBrowser: async url => { opened.push(`browser ${url}`); },
+              openExternal: async url => { opened.push(`outside ${url}`); },
+            })();
           }
+          // Nobody can look where there is no place, so the answers stand there at once.
+          await onHome({ waiting: [waitingSteps(unsure({ id: 'nowhere', place: { kind: 'NEW_TICKET' } }))] }, async home => { button('It is there', home.host); })();
         }
         finally {
           window.removeEventListener(SHOW_GROUP_PAGE, shown);
           window.removeEventListener(ZOOM_REFERENCE, shown);
         }
       }],
-      ['cuts a long message after ten lines, says how many are left, and opens all of it', async () => {
-        const fixture = await show({ waiting: [waitingSteps({ ...LATE, words: Array.from({ length: 30 }, (_, line) => `Line ${line + 1}`).join('\n') })] });
-        try {
-          const shown = () => element('.slate-tl-quote-text', fixture.host).getBoundingClientRect().height;
-          await until(() => fixture.host.querySelector('.slate-tl-pill') !== null, 'It says that there is more');
+      ['takes what waited before Home opened for no news, however late it hears of it', onHome({ waiting: [] }, async home => {
+        await settle();
+        await settle();
+        first?.([waitingSteps(LATE)]);
+        await until(() => home.host.textContent?.includes(LATE.question) === true, 'The step shows');
+        assert(home.shown() === 1 && home.host.querySelector('.upfront-back') === null, `Decide has it at once: ${home.tab()}`);
+      }, undefined, { listWaitingSteps: () => new Promise(resolve => { first = resolve; }) })],
+      ['has its card at once on the way back to Home, and takes no older list over an answer', onHome(back, async home => {
+        button('Next card', home.host).click();
+        await until(() => home.title() === OTHER.title, 'The next card shows');
+        home.comeBack();
+        assert(home.title() === OTHER.title && home.host.querySelector('.upfront-back') === null, `The same card is there: ${home.title()}`);
+        // A read that began before the click answers after it.
+        let late: ((rows: WaitingSteps[]) => void) | undefined;
+        window.bridge.listWaitingSteps = () => new Promise(resolve => { late = resolve; });
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        const old = back.waiting;
+        await home.say('Try again');
+        await home.pass();
+        await until(() => home.title() === 'Read the upload limit from the settings', 'The answered card is gone');
+        late?.(old);
+        await settle();
+        assert(home.host.querySelector('.upfront-next') === null && home.host.querySelector('.is-decide .upfront__tab-count')?.textContent === '1', 'It stays gone');
+      }, async () => (back.waiting = [waitingSteps(LATE)]))],
+      ['cuts a long message after ten lines, says how many are left, and opens all of it',
+        onHome({ waiting: [waitingSteps({ ...LATE, words: Array.from({ length: 30 }, (_, line) => `Line ${line + 1}`).join('\n') })] }, async ({ host }) => {
+          const shown = () => element('.slate-tl-quote-text', host).getBoundingClientRect().height;
+          await until(() => host.querySelector('.slate-tl-pill') !== null, 'It says that there is more');
           const cut = shown();
-          assert(button('20 more lines', fixture.host).title === 'Show all that goes out', 'It counts the lines that are left');
-          button('20 more lines', fixture.host).click();
+          assert(button('20 more lines', host).title === 'Show all that goes out', 'It counts the lines that are left');
+          button('20 more lines', host).click();
           await until(() => shown() > 2.5 * cut, `All of it shows: ${cut}, then ${shown()}`);
-        }
-        finally { fixture.dispose(); }
-      }],
-      ['sets every step in the two sizes of the app’s text, with nothing bold, and lines it up under its question', async () => {
-        const fixture = await show({ waiting: [waitingSteps(LATE, FAILED, unsure({ kind: 'EMAIL', from: 'ana@demo.example' }))] });
-        try {
-          const texts = [...fixture.host.querySelectorAll<HTMLElement>('.steps-decide__step *')]
+          assert(getComputedStyle(element('.decision-card__bar-ask', host)).display === 'flex', 'The bar that stays on top asks the only question');
+        })],
+      ['sets every step in the two sizes of the app’s text, with nothing bold, and lines it up under its question',
+        onHome({ waiting: [waitingSteps(LATE, FAILED, unsure({ place: { kind: 'EMAIL', from: 'ana@demo.example' } }))] }, async ({ host }) => {
+          const texts = [...host.querySelectorAll<HTMLElement>('.steps-decide__step *')]
             .filter(each => [...each.childNodes].some(node => node.nodeType === Node.TEXT_NODE));
           const wrong = texts.filter(each => {
             const { fontSize, fontWeight } = getComputedStyle(each);
             return !['14px', '12px'].includes(fontSize) || Number(fontWeight) > 400;
           });
           assert(texts.length > 9 && wrong.length === 0, `Off: ${wrong.map(each => `${each.textContent} ${getComputedStyle(each).font}`).join('; ')}`);
-          const question = element('.steps-decide__step .decision-card__ask-words', fixture.host).getBoundingClientRect().left;
-          const under = [...fixture.host.querySelectorAll('.steps-decide__why')].map(each => each.getBoundingClientRect().left);
+          const question = element('.steps-decide__step .decision-card__ask-words', host).getBoundingClientRect().left;
+          const under = [...host.querySelectorAll('.steps-decide__why')].map(each => each.getBoundingClientRect().left);
           assert(under.every(left => Math.abs(left - question) < 1), `Why it asks starts where the question does: ${question}, ${under.join(', ')}`);
-          assert(getComputedStyle(element('.steps-decide__words', fixture.host)).whiteSpace === 'pre-wrap', 'The lines of the words stay');
-        }
-        finally { fixture.dispose(); }
-      }],
+          assert(getComputedStyle(element('.steps-decide__words', host)).whiteSpace === 'pre-wrap', 'The lines of the words stay');
+          assert(getComputedStyle(element('.decision-card__bar-ask', host)).display === 'none', 'The bar never asks one question over the buttons of another');
+        })],
     ]);
   }
   finally { restore(); }

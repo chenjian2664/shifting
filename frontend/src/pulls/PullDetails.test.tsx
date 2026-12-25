@@ -32,7 +32,7 @@ it('shows each ticket behind a pull request once, with where it stands and how m
     title: 'Uploads fail over 10 MB', body: '', updatedAt: '2026-12-23T09:00:00Z', url: 'https://demo.atlassian.net/browse/DEMO-7', initialTurnId: null, instructions: 'Fix it' } };
   const saved = [ticket('7', 2), ticket('3', 0, { status: 'Done' }), ticket('7', 1, { cloudId: 'elsewhere', title: 'The same key on another site' })];
 
-  expect(rows(task, saved)).toEqual(['#31 / repo #31', 'Uploads fail over 10 MB / DEMO-7 · In progress · 2 new comments', 'Uploads fail over 3 MB / DEMO-3 · Done',
+  expect(rows(task, saved)).toEqual(['#31 / repo #31', 'Uploads fail over 7 MB / DEMO-7 · In progress · 2 new comments', 'Uploads fail over 3 MB / DEMO-3 · Done',
     'The same key on another site / DEMO-7 · In progress · 1 new comment']);
   // Before the tickets are known, what the task was started from stands there as it is.
   expect(rows(task, [])).toEqual(['#31 / repo #31', 'Uploads fail over 10 MB / DEMO-7']);

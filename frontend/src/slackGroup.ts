@@ -261,9 +261,13 @@ export class SlackGroupReader {
   /**
    * While there is a Slack page, asks the backend what it wants of Slack, which it cannot reach itself, does each thing once and says what became
    * of it. The backend holds its answer until there is something, so what it asks for is done at once.
+   *
+   * It begins with the first page that has loaded: Electron holds back what is to run in one that still loads, and a message that waits there
+   * until its time is over would count as one that may have been sent.
    */
   private async follow(): Promise<void> {
-    if (this.following) return;
+    const loaded = [...this.pages.values()].some(({ contents }) => !contents.isDestroyed() && !contents.isLoadingMainFrame());
+    if (this.following || !loaded) return;
     this.following = true;
     let version = -1;
     while (this.timer !== null && this.pages.size > 0) {
@@ -329,7 +333,7 @@ export class SlackGroupReader {
     const page = { contents, groupId };
     this.pages.set(contents.id, page);
     contents.once('destroyed', () => this.pages.delete(contents.id));
-    if (this.timer !== null) void this.follow();
+    contents.on('did-finish-load', () => void this.follow());
     if (setIcon) this.watchIcon(page, setIcon);
     const listen = () => {
       if (contents.isDestroyed() || contents.debugger.isAttached()) return;

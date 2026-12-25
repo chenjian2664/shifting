@@ -244,9 +244,9 @@ class Tickets
     }
 
     @Override
-    public int commentsSince(Viewer viewer, String name, Instant since)
+    public int commentsReadBetween(Viewer viewer, String name, Instant after, Instant until)
     {
-        return saved(ticket(name)).map(ticket -> news.commentsReadSince(ticket, since)).orElse(0);
+        return saved(ticket(name)).map(ticket -> news.commentsReadBetween(ticket, after, until)).orElse(0);
     }
 
     @Override

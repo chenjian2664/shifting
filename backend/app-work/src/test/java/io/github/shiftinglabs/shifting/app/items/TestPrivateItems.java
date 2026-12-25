@@ -443,6 +443,18 @@ class TestPrivateItems
     }
 
     @Test
+    void aSlackMessageLinkedInARunningTurnOpensWithTheNextMessage()
+    {
+        said(task, typed("Raise the limit"));
+        assertThat(items.given(task)).isFalse();
+
+        said(task, typed("Raise the limit"), typed("and do what " + ANSWER + " says"));
+        assertThat(items.refusal(task, LINK, SLACK)).hasValueSatisfying(reason -> assertThat(reason).contains("opens with the user's next message"));
+        assertThat(items.given(task)).isTrue();
+        assertThat(items.refusal(task, LINK, SLACK)).isEmpty();
+    }
+
+    @Test
     void anAnswerOnACardCountsAsTheUsersWords()
     {
         said(task, typed("Raise the limit"));

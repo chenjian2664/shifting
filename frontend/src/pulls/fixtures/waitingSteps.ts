@@ -17,9 +17,10 @@ const DAY = 86_400_000;
 
 /** A Slack message that came three days too late to go by itself. */
 export const waitingStep = (changes: Partial<WaitingStep> = {}): WaitingStep => ({
-  id: 'tell', revision: 2, state: 'ASKS', moment: 'MERGED', place: { kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1799000000.000100' }, detail: null,
+  id: 'tell', revision: 2, state: 'ASKS', moment: 'MERGED', place: { kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1799000000.000100' }, detail: null, result: null,
   updatedAt: new Date(Date.now() - 60_000).toISOString(), since: new Date(Date.now() - 3 * DAY - 60_000).toISOString(),
-  question: 'Tell ana in #uploads that it merged?', words: 'An upload over the limit says why now: https://github.com/owner/repo/pull/40', button: 'Send', ...changes,
+  question: 'Tell ana in #uploads that it merged?', words: 'An upload over the limit says why now: https://github.com/owner/repo/pull/40', button: 'Send', doing: 'Sending message', done: 'Message sent',
+  ...changes,
 });
 
 export const waitingSteps = (...steps: WaitingStep[]): WaitingSteps => ({

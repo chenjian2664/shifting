@@ -83,7 +83,9 @@ import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.CompanionRequest;
 import io.github.shiftinglabs.shifting.core.domain.HomeDecision;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.Reminder;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.review.ReviewInvalidRequestException;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -183,9 +185,11 @@ class TestCompanionHomeActions
     @Test
     void sendsAPlannedStepOrLeavesItOutAndSaysWhyItCannotGo()
     {
-        String card = "step:" + TASK + ":4";
+        String card = "step-" + TASK + ":4";
         offers(card, option("send", new AnswerStep("workspace", TASK, 4, true)), option("leave", new AnswerStep("workspace", TASK, 4, false)));
         when(home.logged(card)).thenReturn(Optional.of(new CompanionHomeReader.Logged("Tell ana in #uploads that it merged?", "owner/repo#58", ImmutableList.of("send", "leave"))));
+        when(steps.send(TASK, 4)).thenReturn(ended(PullRequestStep.State.DONE, Optional.empty()));
+        when(steps.leaveOut(TASK, 4)).thenReturn(ended(PullRequestStep.State.LEFT_OUT, Optional.empty()));
         assertThat(run(card, "send", Optional.empty()).result()).isEqualTo(new CompanionRequest.Result("homeAction", card, Optional.of("workspace")));
         verify(steps).send(TASK, 4);
         run(card, "leave", Optional.empty());
@@ -198,6 +202,27 @@ class TestCompanionHomeActions
         assertThatThrownBy(() -> run(card, "send", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage("Open Slack first");
         assertThatThrownBy(() -> run(card, "send", Optional.of("Other words"))).hasMessage("That option takes no words");
         assertThat(authorized).hasValue(3);
+    }
+
+    @Test
+    void aPlannedStepThatDidNotGoSaysWhyAndOneThatMayHaveGoneIsNoRefusal()
+    {
+        String card = "step-" + TASK + ":4";
+        offers(card, option("send", new AnswerStep("workspace", TASK, 4, true)));
+        when(home.logged(card)).thenReturn(Optional.of(new CompanionHomeReader.Logged("Tell ana in #uploads that it merged?", "owner/repo#58", ImmutableList.of("send"))));
+        when(steps.send(TASK, 4)).thenReturn(ended(PullRequestStep.State.FAILED, Optional.of("Slack refused it: the channel is archived")),
+                ended(PullRequestStep.State.UNSURE, Optional.of("Slack did not answer")));
+        assertThatThrownBy(() -> run(card, "send", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage("Slack refused it: the channel is archived");
+        // A refusal says that nothing changed, which nobody knows here.
+        assertThatThrownBy(() -> run(card, "send", Optional.empty())).isInstanceOf(IllegalStateException.class).isNotInstanceOf(CompanionRefused.class);
+        verify(log, never()).record(any());
+    }
+
+    private static PullRequestStep ended(PullRequestStep.State state, Optional<String> detail)
+    {
+        return new PullRequestStep(TASK, "workspace", Optional.of("PULL:8:58"), Optional.empty(), Optional.empty(), PullRequestStep.Moment.MERGED,
+                new StepAction.SlackMessage("T1", "C1", Optional.empty(), "ana in #uploads", "Merged."), PullRequestStep.Author.USER, Optional.empty(), state, Optional.empty(), 1,
+                detail, Optional.empty(), 5, NOW, NOW);
     }
 
     @Test

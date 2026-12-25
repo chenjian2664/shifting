@@ -167,7 +167,7 @@ class TestStepTools
             when(jira.refreshIssueByKey("connection", "cloud", "DEMO-" + number)).thenReturn(issue);
         }
         accounts("riley@demo.example");
-        when(ownership.linkedPullRequest(any())).thenReturn(Optional.empty());
+        when(ownership.ownPullRequest(any())).thenReturn(Optional.empty());
         when(ownership.key("workspace", 40)).thenReturn(Optional.of(PULL));
         when(ownership.makers(anyString(), anyInt())).thenReturn(ImmutableSet.of(id.toString()));
     }
@@ -625,7 +625,7 @@ class TestStepTools
         PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
         when(pull.number()).thenReturn(40);
         when(pull.state()).thenReturn(state);
-        when(ownership.linkedPullRequest(any())).thenReturn(Optional.of(pull));
+        when(ownership.ownPullRequest(any())).thenReturn(Optional.of(pull));
         when(pullRequests.findByHostingRepository(anyLong(), anyInt())).thenReturn(Optional.of(pull));
     }
 

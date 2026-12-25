@@ -135,8 +135,8 @@ class TestPullRequestStepsHttpApi
             throws Exception
     {
         saveListed(REPOSITORY, ImmutableList.of(pull("merged", Instant.now().minus(Duration.ofDays(3)))));
-        String failed = failed();
-        String unwanted = failed();
+        String failed = waits(PullRequestStep.State.FAILED);
+        String unwanted = waits(PullRequestStep.State.FAILED);
         JsonNode asks = waiting(get(WAITING)).orElseThrow();
         assertThat(asks.path("repository").asText()).isEqualTo(REPOSITORY);
         assertThat(asks.path("number").asInt()).isEqualTo(40);
@@ -153,10 +153,22 @@ class TestPullRequestStepsHttpApi
 
         assertThat(answer(HttpMethod.POST, failed + "/send?revision=7").getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(waiting(answer(HttpMethod.DELETE, unwanted + "?revision=0")).orElseThrow().path("steps")).hasSize(1);
+        // The answer comes once the step has ended.
         assertThat(waiting(answer(HttpMethod.POST, failed + "/send?revision=0"))).isEmpty();
-        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(stepRows.find(failed)).map(PullRequestStep::state).contains(PullRequestStep.State.DONE));
+        assertThat(stepRows.find(failed)).map(PullRequestStep::state).contains(PullRequestStep.State.DONE);
         assertThat(tasksOfWorkspace()).hasSize(1);
         assertThat(waiting(get(WAITING))).isEmpty();
+    }
+
+    @Test
+    void aStepThatTheUserFoundIsDoneWithoutASecondOne()
+    {
+        saveListed(REPOSITORY, ImmutableList.of(pull("merged", Instant.now().minus(Duration.ofDays(3)))));
+        String unsure = waits(PullRequestStep.State.UNSURE);
+        assertThat(waiting(get(WAITING)).orElseThrow().at("/steps/0/button").asText()).isEqualTo("Start again");
+        assertThat(waiting(answer(HttpMethod.POST, unsure + "/found?revision=0"))).isEmpty();
+        assertThat(stepRows.find(unsure)).map(PullRequestStep::state).contains(PullRequestStep.State.DONE);
+        assertThat(tasksOfWorkspace()).isEmpty();
     }
 
     @Test
@@ -181,13 +193,13 @@ class TestPullRequestStepsHttpApi
         assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
-    private String failed()
+    private String waits(PullRequestStep.State state)
     {
         String id = UUID.randomUUID().toString();
         Instant now = Instant.now();
         StepAction next = new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("codex"), Optional.of("test-model"), Optional.of("high"));
         stepRows.insertIfAbsent(new PullRequestStep(id, workspaceId, Optional.of(pullKey()), Optional.empty(), Optional.empty(), PullRequestStep.Moment.MERGED, next,
-                PullRequestStep.Author.USER, Optional.empty(), PullRequestStep.State.FAILED, Optional.empty(), 1, Optional.of("No model is ready"), Optional.empty(), 0, now, now));
+                PullRequestStep.Author.USER, Optional.empty(), state, Optional.empty(), 1, Optional.of("No model is ready"), Optional.empty(), 0, now, now));
         return id;
     }
 

@@ -77,7 +77,7 @@ import { SlackDecideCard, slackKind, slackVerdict } from './SlackDecideCard';
 import { handoffBack, handoffChip, handoffLive } from './SlackHandoffTalk';
 import { useSlackCards } from './useSlackCards';
 import { CloseDecideCard, closeVerb, useReadyToClose } from './CloseDecideCard';
-import { StepsDecideCard, stepAsk, useWaitingSteps } from './StepsDecideCard';
+import { StepsDecideCard, stepAsk, useWaitingSteps, type OnStepAnswer } from './StepsDecideCard';
 import type { WaitingSteps } from '../pulls/stepContracts';
 import type { WorkItemDto } from '../workitems/contracts';
 import { openTarget, pullTask, usePickStep } from './TodayList';
@@ -529,7 +529,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const waiting = today.agenda?.waiting ?? NO_WAITING;
   const slackCards = useSlackCards();
   const closing = useReadyToClose();
-  const planned = useWaitingSteps();
+  const { waiting: planned, ready: stepsRead, answer: answerStep } = useWaitingSteps();
   const reviews = useReviews({ agenda: today.agenda, prs, cards, tasks, viewer: login });
   const reminder = useReminder(reviews.asked);
   const decide = useMemo(() => withoutReviews(cards, waiting, reviews.asked, reminder), [cards, waiting, reviews.asked, reminder]);
@@ -643,7 +643,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   // Unknown until the first reads answer: what waits then is not news. People's asks and the user's own pull requests come with the
   // agenda, which answers after the notices, so the window waits for it too or the app's first open counts them down from Today.
   const previous = useRef<number | null>(null);
-  const loaded = ready && today.agenda !== null && decided;
+  const loaded = ready && today.agenda !== null && decided && stepsRead;
   useEffect(() => {
     // Pin the work by default. Only an explicit choice or an alert pins a particular request within it.
     const head = tab === 'decide' ? queue[0] : undefined;
@@ -874,7 +874,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       <div className={`upfront__body is-${tab}`} ref={head}>
         {tab === 'decide' && saveFailed && <div className="home-fold__note" role="status">Couldn’t save some timeline entries.</div>}
         {tab === 'decide' && <Decide queue={queue} now={now} settling={state.settling || decisionInProgress} failedOf={failedOf} acting={acting} onHold={holdCard} onPart={holdPart} onHoldItem={holdItem}
-          today={today} attention={attention} reviews={reviews.asked} openPicks={picks.length - handled} onTab={pick} />}
+          onStep={answerStep} today={today} attention={attention} reviews={reviews.asked} openPicks={picks.length - handled} onTab={pick} />}
         {tab === 'today' && <>
           {state.back !== null && queue[0] !== undefined && (
             <BackBanner back={state.back} verdict={cardVerdict(queue[0])} now={now}
@@ -993,7 +993,7 @@ function CaughtUp({ openPicks, onTab }: { openPicks: number; onTab: (tab: UpFron
 }
 
 /** Decide: the open decision. */
-function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHoldItem, today, attention, reviews, openPicks, onTab }: {
+function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHoldItem, onStep, today, attention, reviews, openPicks, onTab }: {
   queue: QueueCard[];
   now: number;
   settling: boolean;
@@ -1004,6 +1004,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   onHold: (card: NoticeItem, refs: RefItem[]) => HoldScope['hold'];
   onPart: OnPart;
   onHoldItem: ReturnType<typeof useHolds>['hold'];
+  onStep: OnStepAnswer;
   today: TodayAgenda;
   attention: readonly AttentionItem[];
   /** The reviews asked of the user, for the one that came back here. */
@@ -1017,7 +1018,11 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
       : <CaughtUp openPicks={openPicks} onTab={onTab} />;
   }
   if (isCloseCard(first)) return <CloseDecideCard key={first.key} work={first.close} />;
-  if (isStepsCard(first)) return <StepsDecideCard key={first.key} work={first.planned} />;
+  if (isStepsCard(first)) {
+    const { repository, number, title } = first.planned;
+    const part = onPart(first.key, { verdict: title, itemKey: repository === null ? '' : `${repository}#${number}`, by: title });
+    return <StepsDecideCard key={first.key} work={first.planned} answering={({ id }) => ({ held: part(id), acting: acting(`${first.key}:${id}`), onAnswer: onStep })} />;
+  }
   if (isAgendaCard(first)) {
     return <QueueItemCard key={`${workKey(first)}:${first.key}`} card={first} today={today} now={now} hold={onHoldItem} onPart={onPart} failed={failedOf(first.key)} acting={acting(first.key)}
       attention={attention} review={reviews.find(({ ref }) => ref === first.entry.item.ref)} />;

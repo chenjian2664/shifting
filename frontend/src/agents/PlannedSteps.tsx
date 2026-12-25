@@ -13,11 +13,11 @@
  */
 import { plural } from '@shifting/ui/displayText';
 import { Button } from '@shifting/ui/slate';
-import { GitMerge, GitPullRequestArrow } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Clock, GitMerge, GitPullRequestArrow } from 'lucide-react';
+import { useEffect, type ReactNode } from 'react';
 import type { StepPull } from '../pulls/PullStepForm';
-import { StepRow, TicketRow } from '../pulls/StepRow';
-import type { PullStep, StepAction, StepMoment, StepTicket, TaskSteps } from '../pulls/steps';
+import { setTicketRule, StepRow, TicketRow, useOpenRows } from '../pulls/StepRow';
+import type { PullStep, StepAction, StepTicket, TaskSteps } from '../pulls/steps';
 import type { AgentTaskDto, PullRequestDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
@@ -34,52 +34,56 @@ export function usePlannedSteps(task: AgentTaskDto | null, running: boolean): { 
 const SERVICES: Partial<Record<StepAction['kind'], string>> = { SLACK: 'Slack', TICKET_COMMENT: 'Jira', NEW_TICKET: 'Jira', EMAIL: 'email' };
 
 function facts({ steps, tickets }: Turn): string {
-  const services = [...new Set([...tickets.flatMap(({ kind }) => kind === 'JIRA' ? ['Jira'] : []), ...steps.flatMap(step => SERVICES[step.action.kind] ?? [])])].sort().reverse();
+  const used = new Set([...steps.map(step => SERVICES[step.action.kind]), ...tickets.map(({ kind }) => kind === 'JIRA' ? 'Jira' : undefined)]);
+  const services = ['Slack', 'Jira', 'email'].filter(service => used.has(service));
   const last = services.pop();
   return plural(steps.length + tickets.length, 'step') + (last === undefined ? '' : ` · ${services.length === 0 ? '' : `${services.join(', ')} and `}${last} as you`);
 }
 
 type Turn = { steps: PullStep[]; tickets: StepTicket[] };
 
-/** What a turn planned, under its answer: each step in its exact words, which the user can still change, and later what became of it. */
+/** What a turn planned, under its answer: each step with all that it writes, which the user can still change, and later what became of it. */
 export function PlannedSteps({ task, pull, planned, turnId, onChanged }: { task: AgentTaskDto; pull: PullRequestDto | null; planned: TaskSteps; turnId: string; onChanged: () => Promise<void> }) {
   const state = pull?.state?.toLowerCase();
-  const about = { title: pull?.title ?? task.title, address: pull?.htmlUrl ?? '', ended: state === 'merged' || state === 'closed', number: pull?.number };
+  const stands = pull === null ? null : state === 'merged' ? 'MERGED' : state === 'closed' ? 'CLOSED' : pull.draft ? 'DRAFT' : 'OPEN';
+  const about: StepPull = { title: pull?.title ?? task.title, address: pull?.htmlUrl ?? '', stands, number: pull?.number };
   const name = pull === null ? 'it' : `#${pull.number}`;
   const shared = { workspaceId: task.workspaceId ?? '', about, onChanged };
   const steps = planned.steps.filter(step => step.turnId === turnId);
   const tickets = planned.tickets.filter(each => each.turnId === turnId).map(each => each.ticket);
+  // After the merge, now is when it merges.
+  const merged = steps.filter(({ moment }) => moment === 'MERGED' || moment === 'NOW' && stands === 'MERGED');
   return <>
-    <Planned {...shared} head={state === 'merged' ? `After ${name} merged` : `When ${name} merges`} steps={steps.filter(step => step.moment === 'MERGED')} tickets={tickets} moment="MERGED" />
-    <Planned {...shared} head="When the pull request opens" steps={steps.filter(step => step.moment === 'OPENED')} tickets={NO_TICKETS} moment="OPENED" />
+    <Planned {...shared} icon={<GitMerge size={16} aria-hidden="true" />} head={stands === 'MERGED' ? `After ${name} merged` : stands === 'CLOSED' ? `${name} closed without a merge` : `When ${name} merges`} steps={merged} tickets={tickets} />
+    <Planned {...shared} icon={<GitPullRequestArrow size={16} aria-hidden="true" />} head="When the pull request opens" steps={steps.filter(({ moment }) => moment === 'OPENED')} tickets={NO_TICKETS} />
+    <Planned {...shared} icon={<Clock size={16} aria-hidden="true" />} head="Now" steps={steps.filter(step => step.moment === 'NOW' && !merged.includes(step))} tickets={NO_TICKETS} />
   </>;
 }
 
 const NO_TICKETS: StepTicket[] = [];
 
-function Planned({ workspaceId, about, head, moment, steps, tickets, onChanged }: Turn & { workspaceId: string; about: StepPull; head: string; moment: StepMoment; onChanged: () => Promise<void> }) {
-  const [editing, setEditing] = useState<string | null>(null);
+function Planned({ workspaceId, about, icon, head, steps, tickets, onChanged }: Turn & { workspaceId: string; about: StepPull; icon: ReactNode; head: string; onChanged: () => Promise<void> }) {
+  const rows = useOpenRows();
   const { busy, error, run } = useAsyncAction();
   const ids = [...tickets.map(({ key }) => key), ...steps.map(({ id }) => id)];
   if (ids.length === 0) return null;
-  const Icon = moment === 'MERGED' ? GitMerge : GitPullRequestArrow;
   // What has gone out cannot be undone.
-  const waits = !about.ended && steps.every(step => step.state === 'PLANNED' || step.state === 'IDEA');
+  const waits = about.stands !== 'MERGED' && about.stands !== 'CLOSED' && steps.every(step => step.state === 'PLANNED' || step.state === 'IDEA');
   const undo = () => run(async () => {
     try {
-      for (const ticket of tickets) await window.bridge.setWorkItemCloseRule(workspaceId, ticket.workItemId ?? '', ticket.revision, null);
-      for (const step of steps) await window.bridge.answerPullStep(workspaceId, step.id, step.revision, 'leave-out');
+      for (const ticket of tickets) await setTicketRule(workspaceId, about.number, ticket, null, ticket.revision);
+      for (const step of steps) await window.bridge.answerPullStep(step.workspaceId, step.id, step.revision, 'leave-out');
     }
     finally { await onChanged(); }
   });
-  const row = (id: string) => ({ workspaceId, onChanged, editing: editing === id, onEdit: (open: boolean) => setEditing(open ? id : null) });
+  const row = (id: string) => ({ ...rows.row(id), onChanged, spelled: true });
   return <section className="planned-steps" aria-label={head}>
-    <header><Icon size={16} aria-hidden="true" /><span>{head}</span><small>{facts({ steps, tickets })}</small></header>
-    {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} number={about.number ?? null} ended={about.ended} ticket={ticket} />)}
-    {steps.map(step => <StepRow key={step.id} {...row(step.id)} pull={about} tickets={tickets} step={step} spelled />)}
+    <header>{icon}<span>{head}</span><small>{facts({ steps, tickets })}</small></header>
+    {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} workspaceId={workspaceId} pull={about} ticket={ticket} />)}
+    {steps.map(step => <StepRow key={step.id} {...row(step.id)} pull={about} tickets={tickets} step={step} />)}
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
-    {waits && editing === null && <footer>
-      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => setEditing(ids[0])}>Change</Button>
+    {waits && !rows.any && <footer>
+      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => rows.row(ids[0]).onEdit(true)}>Change</Button>
       <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { void undo(); }}>Undo</Button>
     </footer>}
   </section>;

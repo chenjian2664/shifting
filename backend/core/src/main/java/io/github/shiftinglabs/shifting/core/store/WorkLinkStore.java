@@ -22,6 +22,9 @@ public interface WorkLinkStore
     /** Saves a fact once: one already saved keeps its time and its title. */
     void save(WorkLink link);
 
+    /** Saves a fact that comes true again and again, with the time it last did. */
+    void renew(WorkLink link);
+
     /** What is saved about a thing, oldest first. */
     List<WorkLink> from(String key);
 

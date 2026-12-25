@@ -37,6 +37,7 @@ import static io.github.shiftinglabs.shifting.app.slack.SlackFailure.Kind.NO_ANS
 import static io.github.shiftinglabs.shifting.app.slack.SlackFailure.Kind.REFUSED;
 import static io.github.shiftinglabs.shifting.app.slack.SlackFailure.Kind.UNREACHABLE;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
@@ -126,6 +127,20 @@ class TestSlackMessages
         assertThat(items.open(CARD)).contains("The thread as it is now opens at " + LINK + "\n", "]\nben: Uploads fail\n[").doesNotContain("Its text names: ");
         assertThat(items.shown()).filteredOn(saved -> saved.kind() == READ && WorkLink.isSlack(saved.to()))
                 .containsExactly(link(WorkLink.task(items.task.id().toString()), READ, card.to(), LINK + " ben in #platform", LINK));
+    }
+
+    @Test
+    void anotherRepositorysTaskLendsNoTitleAndALinkMakesNoCard()
+    {
+        String other = WorkLink.task(items.saved(task("another", "Secret plan")).id().toString());
+        items.kept.add(new WorkLink(other, READ, WorkLink.slack(CARD), "another", NOW, LINK + " ana in #takeover", Optional.of(LINK)));
+        items.kept.add(link(WorkLink.task(items.task.id().toString()), NAMED, WorkLink.slack(CARD), LINK + " ben in #platform", LINK));
+        items.ticket("10042", "DEMO-7", "Uploads fail over 10 MB", "From " + LINK);
+
+        assertThat(items.open(CARD)).isEqualTo(CARD + " could not be read: nothing Shifting can open goes by that name");
+        assertThat(items.open("DEMO-7")).contains("Its text names: " + LINK + " “ben in #platform” · Slack messages\n");
+        items.kept.removeIf(saved -> saved.kind() == NAMED);
+        assertThat(items.open("DEMO-7")).contains("Its text names: " + LINK + "\n").doesNotContain("takeover");
     }
 
     @Test
@@ -271,7 +286,7 @@ class TestSlackMessages
     }
 
     @Test
-    void aMessageBehindATicketTheUserBroughtInOpensAndLeadsOn()
+    void aMessageBehindATicketTheUserBroughtInOpensAndLeadsNoFurther()
     {
         items.publicWith("DEMO-7");
         items.ticket("10009", "DEMO-9", "The proxy closes connections", "");
@@ -280,9 +295,9 @@ class TestSlackMessages
 
         assertThat(items.open(LINK)).isEqualTo(LINK + " could not be read: " + LINK + " is private");
         assertThat(items.open("DEMO-7")).contains("Its text names: " + LINK + "\n");
+        // Anyone may have written there what it names.
+        assertThat(items.open(LINK)).contains("Same here", "Its text names: DEMO-9 · private, ask the user to name it\n");
         assertThat(items.open("DEMO-9")).isEqualTo("DEMO-9 could not be read: DEMO-9 is private");
-        assertThat(items.open(LINK)).contains("Same here");
-        assertThat(items.open("DEMO-9")).startsWith("DEMO-9 “The proxy closes connections”");
         assertThat(items.open("https://demo.slack.com/archives/C2/p1797079600000003")).endsWith(" is private");
     }
 

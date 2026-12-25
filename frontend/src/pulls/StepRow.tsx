@@ -13,20 +13,21 @@
  */
 import { JiraIcon } from '@shifting/jira/renderer';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button, RowLink } from '@shifting/ui/slate';
+import { Button, RowLink, TimelineQuote } from '@shifting/ui/slate';
 import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, LoaderCircle, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import BotFace from '../BotFace';
 import { openWebLink, zoomReference } from '../githubReference';
 import { eventTime } from '../home/HomeCard';
 import { laneLabel } from '../settings/model';
-import { showInSlack } from '../slack/showInSlack';
+import { settingsRoute } from '../settings/routes';
+import { openInSlack, showInSlack } from '../slack/showInSlack';
 import { SlackMark } from '../slack/SlackMark';
 import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
 import { Verdict } from './DetailSection';
-import { StepForm, TicketRuleForm, type StepKind, type StepPull } from './PullStepForm';
-import { stepSays, stepWords, ticketWords, type PullStep, type StepAction, type StepMoment, type StepTicket } from './steps';
+import { DOES, isDue, StepForm, TicketRuleForm, type StepKind, type StepPull } from './PullStepForm';
+import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepMoment, type StepTicket } from './steps';
 import '../css/pull-details.css';
 import '../css/pull-steps.css';
 
@@ -40,10 +41,27 @@ function placeOf(action: StepAction): (() => Promise<unknown> | void) | undefine
   }
 }
 
-/** Opens what a step made: a task or a work item of Shifting's own, or an address. */
-function openResult(result: string, workspaceId: string): Promise<void> | void {
-  const [, kind, id] = /^(task|work):(.+)$/.exec(result) ?? [];
-  return kind === 'task' ? zoomReference({ kind, workspaceId, taskId: id }) : kind === 'work' ? zoomReference({ kind, workspaceId, itemId: id }) : openWebLink(result);
+/** Where the user signs in again, when that is what a step lacks. */
+function signInOf(action: StepAction, why: string | null): (() => Promise<unknown> | void) | undefined {
+  if (why === null || !/sign[- ]in|signed in|not connected/i.test(why)) return undefined;
+  switch (action.kind) {
+    case 'SLACK': return () => window.bridge.openInAppBrowser(`https://app.slack.com/client/${encodeURIComponent(action.team)}`);
+    case 'EMAIL': return () => { window.location.hash = settingsRoute('google'); };
+    case 'TASK': return undefined;
+    default: return () => { window.location.hash = settingsRoute('jira'); };
+  }
+}
+
+/** Opens what a step made: a task or a work item of Shifting's own, a message where Slack is signed in, or an address. */
+function openResult({ action, result, workspaceId }: PullStep): Promise<unknown> | void {
+  const made = result ?? '';
+  const [, kind, id] = /^(task|work):(.+)$/.exec(made) ?? [];
+  if (kind === 'task') return zoomReference({ kind, workspaceId, taskId: id });
+  if (kind === 'work') return zoomReference({ kind, workspaceId, itemId: id });
+  if (action.kind !== 'SLACK') return openWebLink(made);
+  // A message in the channel itself opens by its own time.
+  const [, seconds, rest] = /\/p(\d+)(\d{6})(?:\?|$)/.exec(made) ?? [];
+  return openInSlack({ ...action, thread: action.thread ?? (seconds === undefined ? null : `${seconds}.${rest}`) }, made);
 }
 
 export const STEP_ICONS: Record<StepKind, ReactNode> = {
@@ -55,9 +73,13 @@ type LineProps = {
   icon: ReactNode;
   name: string;
   says: string | null;
+  /** All that it writes, under the row. */
+  words?: string;
   title?: string;
-  /** Stands out as something that did not work. */
+  /** Stands out as something that did not work, and says why in full. */
   tone?: 'warning';
+  /** What it says needs to be read to the end. */
+  wraps?: boolean;
   onOpen?: () => void;
   /** The one thing that it waits for. */
   act?: { label: string; run: () => void };
@@ -67,20 +89,26 @@ type LineProps = {
   busy?: boolean;
   /** Why the last answer did nothing. */
   error?: string | null;
+  line?: RefObject<HTMLDivElement | null>;
 };
 
-export function StepLine({ icon, name, says, title, tone, onOpen, act, other, onLeaveOut, busy = false, error = null }: LineProps) {
+/** Longer words fold here, behind a line that shows them all. */
+const WORDS = 8;
+
+export function StepLine({ icon, name, says, words, title, tone, wraps = tone !== undefined, onOpen, act, other, onLeaveOut, busy = false, error = null, line }: LineProps) {
   const button = act !== undefined && <Button variant="outline" size="xs" type="button" className="pull-step__act" disabled={busy} onClick={act.run}>{act.label}</Button>;
+  const all = words !== undefined && <TimelineQuote boxed={false} lines={WORDS} more="Show all that it writes" className="pull-step__words">{words}</TimelineQuote>;
   return <>
-    <div className={`pull-details__linked pull-step${other === undefined ? '' : ' is-asking'}`}>
+    <div ref={line} className={`pull-details__linked pull-step${other === undefined ? '' : ' is-asking'}${wraps ? ' is-told' : ''}`}>
       <RowLink onSelect={onOpen} className="pull-details__row is-tall" title={title}>
         <span className={`pull-details__state${tone === undefined ? '' : ` is-${tone}`}`}>{icon}</span>
         <span className="pull-details__name">{name}{says !== null && <small>{says}</small>}</span>
       </RowLink>
-      {other === undefined ? button : <span className="pull-step__answers">{button}<Button variant="ghost" size="xs" type="button" disabled={busy} onClick={other.run}>{other.label}</Button></span>}
+      {other === undefined ? button : <>{all}<div className="pull-step__answers">{button}<Button variant="ghost" size="xs" type="button" disabled={busy} onClick={other.run}>{other.label}</Button></div></>}
       {onLeaveOut !== undefined && <button type="button" className="pull-details__again" title="Leave this out" aria-label={`Leave out: ${name}`} disabled={busy} onClick={onLeaveOut}>
         <X aria-hidden="true" /></button>}
     </div>
+    {other === undefined && all}
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
   </>;
 }
@@ -93,70 +121,109 @@ export const whyItAsks = ({ detail, moment, since, updatedAt }: Pick<PullStep, '
 
 const done = <Verdict passed label="Done" />;
 const warning = { icon: <TriangleAlert aria-hidden="true" />, tone: 'warning' as const };
+const unknown = { icon: <CircleQuestionMark aria-hidden="true" />, tone: 'warning' as const };
 const working = <span className="sh-spinner is-spinning"><LoaderCircle size={16} aria-hidden="true" /></span>;
 
-/** A row of a list in which one at a time is open to change it. */
+/** A row of a list that can open to change it. */
 export type Changeable = {
-  workspaceId: string;
   editing: boolean;
   onEdit: (editing: boolean) => void;
   /** Has everything that shows steps read again how things stand. */
   onChanged: () => Promise<void>;
+  /** Under an answer: shows all that a step writes. */
+  spelled?: boolean;
 };
 
+/** Which rows of a list are open. Several can be, so no row folds what stands in another one. */
+export function useOpenRows(): { any: boolean; row: (id: string) => Pick<Changeable, 'editing' | 'onEdit'> } {
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const row = (id: string) => ({
+    editing: open.has(id),
+    onEdit: (editing: boolean) => setOpen(now => new Set(editing ? [...now, id] : [...now].filter(each => each !== id))),
+  });
+  return { any: open.size > 0, row };
+}
+
 /** One answer at a time, after which how things stand is read again, also when it was refused because they had moved on. */
-function useAnswers({ onEdit, onChanged }: Changeable) {
+function useAnswers({ editing, onEdit, onChanged }: Changeable) {
   const { busy, error, setError, run } = useAsyncAction();
+  const line = useRef<HTMLDivElement>(null);
+  const was = useRef(editing);
+  // The keyboard goes on where it left the list.
+  useEffect(() => {
+    if (was.current && !editing && document.activeElement === document.body) line.current?.querySelector('button')?.focus();
+    was.current = editing;
+  }, [editing]);
+  const changing = useCallback(async (work: () => Promise<unknown>) => {
+    try { await work(); }
+    finally { await onChanged(); }
+  }, [onChanged]);
   return {
-    busy, error,
+    shared: { busy, error, line },
+    changing,
     edit: () => { setError(null); onEdit(true); },
-    cancel: () => { setError(null); onEdit(false); },
+    close: () => onEdit(false),
     open: (work: () => Promise<unknown> | void) => () => { void run(async () => { await work(); }); },
-    answer: (work: () => Promise<unknown>) => () => {
-      void run(async () => {
-        try { await work(); onEdit(false); }
-        finally { await onChanged(); }
-      });
-    },
+    answer: (work: () => Promise<unknown>) => () => { void run(() => changing(work)); },
   };
 }
 
+/** What nobody knows is looked at first. Then the user says that it is there, or has it done again. */
+function useLook(about: string, place: (() => Promise<unknown> | void) | undefined, { open, found, again }: { open: (work: () => Promise<unknown> | void) => () => void; found: () => void; again: () => void }): Pick<LineProps, 'act' | 'other'> {
+  const [looked, setLooked] = useState('');
+  if (place !== undefined && looked !== about) return { act: { label: 'Look', run: open(async () => { await place(); setLooked(about); }) } };
+  return { act: { label: 'It is there', run: found }, other: { label: 'Try again', run: again } };
+}
+
+/** What waits, asks or went wrong can be changed. */
+const CHANGEABLE: ReadonlySet<PullStep['state']> = new Set(['IDEA', 'PLANNED', 'ASKS', 'FAILED', 'UNSURE'] as const);
+
 /** One step: what it will do or what became of it. A click opens it to change it, or opens what it made. */
-export function StepRow({ pull, tickets, step, spelled, ...row }: Changeable & { pull: StepPull; tickets: StepTicket[]; step: PullStep; /** Says what a task is asked. */ spelled?: boolean }) {
-  const { workspaceId, editing } = row;
-  const { busy, error, edit, cancel, open, answer } = useAnswers(row);
-  /** The attempt that the user has looked for. */
-  const [looked, setLooked] = useState(-1);
-  const { action, state, detail, result } = step;
-  const say = (what: Parameters<typeof window.bridge.answerPullStep>[3], revision = step.revision) => window.bridge.answerPullStep(workspaceId, step.id, revision, what);
-  if (editing) {
-    const save = (moment: StepMoment, next: StepAction) => answer(async () => {
-      const { revision } = await window.bridge.changePullStep(workspaceId, step.id, { revision: step.revision, moment, action: next });
-      if (state !== 'PLANNED') await say(state === 'IDEA' ? 'accept' : 'send', revision);
-    })();
-    return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} busy={busy} error={error} onSave={save} onCancel={cancel} />;
+export function StepRow({ pull, tickets, step, spelled = false, ...row }: Changeable & { pull: StepPull; tickets: StepTicket[]; step: PullStep }) {
+  const { shared, changing, edit, close, open, answer } = useAnswers(row);
+  const { workspaceId, action, state, moment, detail, result } = step;
+  const say = (what: Parameters<typeof window.bridge.answerPullStep>[3], { id, revision }: Pick<PullStep, 'id' | 'revision'> = step) => window.bridge.answerPullStep(workspaceId, id, revision, what);
+  const send = answer(() => say('send'));
+  const look = useLook(`${step.revision}`, result === null ? placeOf(action) : () => openResult(step), { open, found: answer(() => say('found')), again: send });
+  if (row.editing && CHANGEABLE.has(state)) {
+    const save = (when: StepMoment, next: StepAction, revision: number) => changing(async () => {
+      const changed = await window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next });
+      if (changed.state !== 'PLANNED') await say(changed.state === 'IDEA' ? 'accept' : 'send', changed);
+    });
+    return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} onSave={save} onClose={close} />;
   }
-  const words = stepWords(action, result);
-  const says = stepSays(action, pull.address, spelled);
-  const shared = { busy, error, title: action.kind === 'EMAIL' ? `To ${[...action.to, ...action.cc].join(', ')}` : state === 'DONE' ? new Date(step.updatedAt).toLocaleString() : undefined };
-  const change = { ...shared, onOpen: edit, onLeaveOut: answer(() => say('leave-out')) };
-  const send = (label: string) => ({ label, run: answer(() => say('send')) });
+  const name = stepWords(action, result);
+  const due = isDue(moment, pull);
+  // An idea that goes out with its yes is read before that, here too.
+  const full = spelled || state === 'IDEA' && due;
+  const said = full ? null : stepSays(action, pull.address);
+  const words = full ? stepQuote(action, pull.address) : undefined;
+  const change = {
+    ...shared, words, onOpen: edit, onLeaveOut: answer(() => say('leave-out')),
+    title: `${action.kind === 'EMAIL' ? `To ${[...action.to, ...action.cc].join(', ')}\n\n` : ''}${stepText(action, pull.address)}`,
+  };
   switch (state) {
-    case 'IDEA': return <StepLine {...shared} onOpen={edit} icon={<BotFace who="dev" size={16} />} name={`${words.will}?`} says={`${says} · from ${step.agent === null ? 'an agent' : laneLabel(step.agent)}`}
-      act={{ label: 'Add', run: answer(() => say('accept')) }} other={{ label: 'Leave out', run: change.onLeaveOut }} />;
-    case 'PLANNED': return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={words.will} says={step.waitsFor ?? says} />;
-    case 'STARTED': return <StepLine {...shared} icon={working} name={words.will} says="Doing it now" />;
-    case 'ASKS': return <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${words.will}?`} says={whyItAsks(step)} act={send('Send')} />;
-    case 'DONE': return <StepLine {...shared} icon={done} name={words.done} says={[detail, eventTime(step.updatedAt)].filter(Boolean).join(' · ')}
-      onOpen={result === null ? undefined : open(() => openResult(result, workspaceId))} />;
-    case 'FAILED': return <StepLine {...change} {...warning} name={words.not} says={detail} act={send('Try again')} />;
-    case 'UNSURE': {
-      const place = result === null ? placeOf(action) : () => openResult(result, workspaceId);
-      const maybe = { ...change, ...warning, icon: <CircleQuestionMark aria-hidden="true" />, name: words.maybe, says: detail };
-      if (place !== undefined && looked !== step.revision) return <StepLine {...maybe} act={{ label: 'Look', run: open(async () => { await place(); setLooked(step.revision); }) }} />;
-      return <StepLine {...maybe} act={{ label: 'It is there', run: answer(() => say('found')) }} other={{ label: 'Try again', run: answer(() => say('send')) }} />;
+    case 'IDEA': {
+      const from = `from ${step.agent === null ? 'an agent' : laneLabel(step.agent)}`;
+      return <StepLine {...change} onLeaveOut={undefined} icon={<BotFace who="dev" size={16} />} name={`${name.will}?`} says={said === null ? from : `${said} · ${from}`}
+        act={{ label: due ? DOES[action.kind] : 'Add', run: answer(() => say('accept')) }} other={{ label: 'Leave out', run: change.onLeaveOut }} />;
     }
-    case 'LEFT_OUT': return <StepLine {...shared} icon={<CircleSlash aria-hidden="true" />} name={`Left out: ${words.will}`} says={step.since === null ? detail : `Closed ${eventTime(step.since)}`} />;
+    case 'PLANNED': {
+      const signIn = signInOf(action, step.waitsFor);
+      return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={name.will} says={step.waitsFor ?? (said !== null && moment === 'OPENED' ? `When it opens · ${said}` : said)}
+        act={signIn && { label: action.kind === 'SLACK' ? 'Open Slack' : 'Sign in', run: open(signIn) }} />;
+    }
+    case 'STARTED': return <StepLine {...shared} icon={working} name={name.will} says="Doing it now" />;
+    case 'ASKS': return <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${name.will}?`} says={whyItAsks(step)} act={{ label: DOES[action.kind], run: send }} />;
+    case 'DONE': return <StepLine {...shared} icon={done} name={name.done} says={[detail, eventTime(step.updatedAt)].filter(Boolean).join(' · ')} wraps={detail !== null}
+      title={new Date(step.updatedAt).toLocaleString()} onOpen={result === null ? undefined : open(() => openResult(step))} />;
+    case 'FAILED': {
+      const signIn = signInOf(action, detail);
+      const again = { label: 'Try again', run: send };
+      return <StepLine {...change} {...warning} name={name.not} says={detail} {...signIn === undefined ? { act: again } : { act: { label: 'Sign in', run: open(signIn) }, other: again }} />;
+    }
+    case 'UNSURE': return <StepLine {...change} {...unknown} name={name.maybe} says={detail} {...look} />;
+    case 'LEFT_OUT': return <StepLine {...shared} icon={<CircleSlash aria-hidden="true" />} name={`Left out: ${name.will}`} says={step.since === null ? detail : `Closed ${eventTime(step.since)}`} />;
   }
 }
 
@@ -164,47 +231,48 @@ export function StepRow({ pull, tickets, step, spelled, ...row }: Changeable & {
 const sentence = (status: string): string => status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
 
 /** Whether something happens to a ticket when the pull request merges, or did. */
-export const hasTicketStep = ({ closing, comment }: StepTicket): boolean => closing !== null || (comment !== null && comment.state !== 'LEFT_OUT');
+export const hasTicketStep = ({ closing, comment }: StepTicket): boolean => closing !== null || comment !== null;
 export const ticketDone = ({ closing, comment }: StepTicket): boolean => closing === null ? comment?.state === 'DONE' : closing.stage === 'CLOSED';
 
+/** Sets what happens to a ticket at the end, or that nothing does, as `revision` showed it. */
+export async function setTicketRule(workspaceId: string, number: number | undefined, { kind, key, workItemId }: StepTicket, rule: CloseRule | null, revision: number): Promise<void> {
+  if (number !== undefined) await window.bridge.setPullTicketRule(workspaceId, number, { kind, key, revision }, rule);
+  else await window.bridge.setWorkItemCloseRule(workspaceId, workItemId ?? '', revision, rule);
+}
+
 /** What happens to a ticket or an issue: its close rule, or only the comment that the start of a task chose for the pull request's end. */
-export function TicketRow({ number, ended, ticket, ...row }: Changeable & { /** Null while there is no pull request. */ number: number | null; ended: boolean; ticket: StepTicket }) {
-  const { workspaceId, editing } = row;
-  const { busy, error, edit, cancel, open, answer } = useAnswers(row);
+export function TicketRow({ workspaceId, pull, ticket, spelled = false, ...row }: Changeable & { workspaceId: string; pull: StepPull; ticket: StepTicket }) {
+  const { shared, changing, edit, close, open, answer } = useAnswers(row);
   const { closing, comment, workItemId, label, kind, url, status } = ticket;
-  const tell = (what: 'drop' | 'again') => window.bridge.answerPullComment(workspaceId, number ?? 0, workItemId ?? '', comment?.taskId ?? '', what);
-  const set = (rule: CloseRule | null) => answer(async () => {
-    // Without a comment means neither the rule's nor the one that the start chose.
-    if (comment?.state === 'PLANNED' && rule?.comment !== true) await tell('drop');
-    if (number !== null) await window.bridge.setPullTicketRule(workspaceId, number, { kind, key: ticket.key, revision: ticket.revision }, rule);
-    else await window.bridge.setWorkItemCloseRule(workspaceId, workItemId ?? '', ticket.revision, rule);
-  })();
-  if (editing) return <TicketRuleForm ticket={ticket} number={number} busy={busy} error={error} onSave={set} onCancel={cancel} />;
+  const tell = (what: 'drop' | 'again' | 'found') => answer(() => window.bridge.answerPullComment(workspaceId, pull.number ?? 0, workItemId ?? '', comment?.taskId ?? '', what));
+  const show = url === null ? undefined : () => openWebLink(url);
+  const look = useLook(`${ticket.revision}`, show, { open, found: tell('found'), again: tell('again') });
+  const set = (rule: CloseRule | null, revision: number) => setTicketRule(workspaceId, pull.number, ticket, rule, revision);
+  if (row.editing) return <TicketRuleForm ticket={ticket} onSave={(rule, revision) => changing(() => set(rule, revision))} onClose={close} />;
   const icon = kind === 'JIRA' ? <JiraIcon size={16} aria-hidden="true" /> : <CircleDot aria-hidden="true" />;
-  const shared = { busy, error, title: ticket.title };
-  const show = url === null ? undefined : open(() => openWebLink(url));
+  const opens = show === undefined ? undefined : open(show);
   const stands = status === '' ? null : `${sentence(status)} now`;
   if (closing === null) {
     switch (comment?.state) {
-      case undefined:
-      case 'LEFT_OUT': return null;
-      case 'DONE': return <StepLine {...shared} icon={done} name={`Commented on ${label}`} says={stands} onOpen={show} />;
-      case 'FAILED':
-      case 'UNSURE': return <StepLine {...shared} {...warning} name={`${comment?.state === 'FAILED' ? 'No comment on' : 'Maybe commented on'} ${label}`} says={comment?.detail ?? null} onOpen={show}
-        act={{ label: 'Try again', run: answer(() => tell('again')) }} />;
-      default: return <StepLine {...shared} icon={icon} name={`Comment on ${label}`} says="What became of the pull request" onOpen={show} onLeaveOut={answer(() => tell('drop'))} />;
+      case undefined: return null;
+      case 'DONE': return <StepLine {...shared} icon={done} name={`Commented on ${label}`} says={stands} onOpen={opens} />;
+      case 'FAILED': return <StepLine {...shared} {...warning} name={`No comment on ${label}`} says={comment?.detail ?? null} onOpen={opens} act={{ label: 'Try again', run: tell('again') }} />;
+      case 'UNSURE': return <StepLine {...shared} {...unknown} name={`Maybe commented on ${label}`} says={comment?.detail ?? null} onOpen={opens} {...look} />;
+      default: return <StepLine {...shared} icon={icon} name={`Comment on ${label}`} says="What became of the pull request" onOpen={opens} onLeaveOut={tell('drop')} />;
     }
   }
   const { rule, stage, detail } = closing;
-  const words = ticketWords(ticket, { ...rule, comment: rule.comment || comment?.state === 'PLANNED' || comment?.state === 'DONE' });
-  const change = { ...shared, onOpen: edit, onLeaveOut: () => set(null) };
-  const close = (name: string) => ({ label: name, run: answer(() => window.bridge.closeWorkItemSource(workspaceId, workItemId ?? '')) });
+  const comments = rule.comment || comment !== null;
+  const name = ticketWords(ticket, { ...rule, comment: comments });
+  const change = { ...shared, title: comments ? ticket.says : ticket.title, words: spelled && comments ? `“${ticket.says}”` : undefined, onOpen: edit, onLeaveOut: answer(() => set(null, ticket.revision)) };
+  const closes = (does: string) => ({ label: does, run: answer(() => window.bridge.closeWorkItemSource(workspaceId, workItemId ?? '')) });
   switch (stage) {
-    case 'CLOSED': return <StepLine {...shared} icon={done} name={words} says={ticket.closedAt === null ? null : eventTime(ticket.closedAt)} onOpen={show} />;
-    case 'FAILED': return <StepLine {...change} {...warning} name={kind === 'JIRA' ? `${label} not set to ${rule.status ?? 'Done'}` : `${label} not closed`} says={detail} act={close('Try again')} />;
-    case 'READY': return rule.mode === 'AUTO' ? <StepLine {...shared} icon={working} name={words} says="Doing it now" />
-      : <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${words}?`} says={detail} act={close(kind === 'JIRA' ? 'Set' : 'Close')} />;
-    case 'WAITING': return <StepLine {...change} icon={icon} name={words}
-      says={ticket.waitsFor.length > 0 ? `Waits for ${ticket.waitsFor.join(', ')} too` : ended ? detail : rule.mode === 'ASK' ? 'Asks you first' : stands} />;
+    // What really happened, which is less than the rule says when somebody had closed it already.
+    case 'CLOSED': return <StepLine {...shared} icon={done} name={detail} says={ticket.closedAt === null ? null : eventTime(ticket.closedAt)} title={ticket.title} onOpen={opens} />;
+    case 'FAILED': return <StepLine {...change} {...warning} name={kind === 'JIRA' ? `${label} not set to ${rule.status ?? 'Done'}` : `${label} not closed`} says={detail} act={closes('Try again')} />;
+    case 'READY': return rule.mode === 'AUTO' ? <StepLine {...change} icon={icon} name={name} says={detail} />
+      : <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${name}?`} says={detail} act={closes(kind === 'JIRA' ? 'Set' : 'Close')} />;
+    case 'WAITING': return <StepLine {...change} icon={icon} name={name}
+      says={ticket.waitsFor.length > 0 ? `Waits for ${ticket.waitsFor.join(', ')} too` : pull.stands === 'MERGED' || pull.stands === 'CLOSED' ? detail : rule.mode === 'ASK' ? 'Asks you first' : spelled && comments ? null : stands} />;
   }
 }

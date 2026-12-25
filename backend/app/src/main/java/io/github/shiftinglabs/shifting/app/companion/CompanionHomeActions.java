@@ -80,6 +80,7 @@ import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.CompanionRequest;
 import io.github.shiftinglabs.shifting.core.domain.HomeDecision;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.Reminder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -96,6 +97,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
+import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
@@ -405,8 +407,13 @@ public class CompanionHomeActions
     private void answerStep(AnswerStep answer, Runnable authorize)
     {
         authorize.run();
-        answered(() -> answer.send() ? steps.send(answer.stepId(), answer.revision()) : steps.leaveOut(answer.stepId(), answer.revision()),
-                "That can't be done from here; see its card on the Mac");
+        String otherwise = "That can't be done from here; see its card on the Mac";
+        PullRequestStep ended = answered(() -> answer.send() ? steps.send(answer.stepId(), answer.revision()) : steps.leaveOut(answer.stepId(), answer.revision()), otherwise);
+        if (ended.state() == PullRequestStep.State.FAILED) {
+            throw CompanionRefused.of(new IllegalArgumentException(ended.detail().orElse(otherwise)), otherwise);
+        }
+        // It may have happened. What ends this way shows on the phone as an outcome that nobody knows, and never goes out again by itself.
+        checkState(ended.state() != PullRequestStep.State.UNSURE, "The answer to the step %s got lost", ended.id());
     }
 
     /**

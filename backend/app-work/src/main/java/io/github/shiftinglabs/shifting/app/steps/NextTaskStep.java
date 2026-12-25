@@ -33,7 +33,7 @@ import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import org.springframework.stereotype.Component;
@@ -112,10 +112,8 @@ class NextTaskStep
             SentWords message = message(step, next, pull);
             creator.createRelated(id, workspaceId, message.text(), agent, defaults, key, Optional.empty());
             ownership.cameFrom(id, workspaceId, pull.repo(), pull.number());
-            // What an agent wrote may retell what its task had read.
-            if (step.author() == Author.AGENT) {
-                step.taskId().ifPresent(planner -> held.tell(id, workspaceId, held.sources(AgendaRefs.task(planner))));
-            }
+            // What an agent wrote may retell what its task had read, and most of it stays when the user changes a word.
+            step.taskId().ifPresent(planner -> held.tell(id, workspaceId, held.sources(AgendaRefs.task(planner))));
             turnService.start(StartAgentTurnCommand.trustedInitialInteractiveTurn(id, message, ImmutableList.of(), key)
                     .withDevelopmentAutomation(defaults.developmentAutomation()));
             naming.schedule(id, agent, defaults, message.text(), message.words());
@@ -123,10 +121,14 @@ class NextTaskStep
         return Outcome.done(Optional.of(AgendaRefs.task(id.toString())));
     }
 
-    /** Only words the user wrote are theirs. An agent's say so, whatever the user asked it for. */
+    /** Only what the user planned by hand is theirs. What an agent planned says so, also after they changed its words, and how the pull request stands. */
     private static SentWords message(PullRequestStep step, NextTask next, PullRequest pull)
     {
-        return step.author() == Author.USER ? SentWords.typed(next.text())
-                : SentWords.untyped("Shifting: " + pull.repo() + "#" + pull.number() + " merged. An agent planned this for then, as the user asked it to:\n\n" + next.text());
+        if (step.taskId().isEmpty()) {
+            return SentWords.typed(next.text());
+        }
+        String stands = PullRequestSteps.merged(pull) ? " merged" : TaskPullRequestOwnership.isOpen(pull) ? " is open" : " closed without a merge";
+        return SentWords.untyped("Shifting: " + pull.repo() + "#" + pull.number() + stands + ". An agent planned this" + (step.moment() == Moment.MERGED ? " for then" : "")
+                + (step.said().isPresent() ? ", as the user asked it to" : ", and the user agreed") + ":\n\n" + next.text());
     }
 }

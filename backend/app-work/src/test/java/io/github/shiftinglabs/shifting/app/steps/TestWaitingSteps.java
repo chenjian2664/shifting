@@ -21,8 +21,11 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
+import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
 import io.github.shiftinglabs.shifting.app.steps.WaitingSteps.Asked;
 import io.github.shiftinglabs.shifting.app.steps.WaitingSteps.Waiting;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
@@ -39,7 +42,10 @@ import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.file.Path;
@@ -48,6 +54,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,6 +63,9 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.withSettings;
 
@@ -126,6 +136,9 @@ class TestWaitingSteps
         NextTask next = new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty());
         assertThat(asked(next, State.FAILED)).extracting(Asked::question, Asked::words, Asked::button)
                 .containsExactly("Start “Limit by plan”?", "Let each plan have its own limit.", "Try again");
+        assertThat(Stream.of(TELL_ANA, MAIL, COMMENT, ticket, next).map(action -> asked(action, State.FAILED))).extracting(Asked::doing, Asked::done).containsExactly(
+                tuple("Sending message", "Message sent"), tuple("Sending email", "Email sent"), tuple("Posting comment", "Comment posted"),
+                tuple("Creating ticket", "Ticket created"), tuple("Starting task", "Task started"));
     }
 
     @Test
@@ -144,14 +157,38 @@ class TestWaitingSteps
         store.insertIfAbsent(step("late", TELL_ANA, State.ASKS));
         when(slack.waitsFor(TELL_ANA)).thenReturn(Optional.of("Open Slack first"));
         assertThatThrownBy(() -> waiting.send("late", 0)).isInstanceOf(IllegalArgumentException.class).hasMessage("Open Slack first");
-        assertThat(waiting.list()).hasSize(1);
+        assertThat(waiting.list().getFirst().steps().getFirst().step()).isEqualTo(step("late", TELL_ANA, State.ASKS));
+        verify(slack, never()).run(any(), any());
+    }
 
-        when(slack.waitsFor(TELL_ANA)).thenReturn(Optional.empty());
-        assertThat(waiting.send("late", 0)).isEmpty();
-        assertThat(store.find("late")).hasValueSatisfying(sent -> {
-            assertThat(sent.state()).isEqualTo(State.PLANNED);
-            assertThat(sent.released()).contains(NOW);
-        });
+    @Test
+    void theClickDoesItAtOnceAndAnswersHowItEnded()
+    {
+        store.insertIfAbsent(step("late", TELL_ANA, State.ASKS));
+        when(slack.run(any(), any())).thenReturn(Outcome.failed("Slack refused it: the channel is archived"), Outcome.unsure("Slack did not answer"), Outcome.done(Optional.empty()));
+        assertThat(waiting.send("late", 0)).extracting(PullRequestStep::state, PullRequestStep::detail)
+                .containsExactly(State.FAILED, Optional.of("Slack refused it: the channel is archived"));
+        PullRequestStep failed = waiting.list().getFirst().steps().getFirst().step();
+        assertThat(waiting.send("late", failed.revision()).state()).isEqualTo(State.UNSURE);
+        PullRequestStep unsure = waiting.list().getFirst().steps().getFirst().step();
+        assertThat(waiting.send("late", unsure.revision()).state()).isEqualTo(State.DONE);
+        assertThat(waiting.list()).isEmpty();
+
+        // Each click is one attempt, with the words that the card showed.
+        ArgumentCaptor<PullRequestStep> ran = ArgumentCaptor.forClass(PullRequestStep.class);
+        verify(slack, times(3)).run(ran.capture(), any());
+        assertThat(ran.getAllValues()).extracting(PullRequestStep::attempt).containsExactly(1, 2, 3);
+        assertThat(((SlackMessage) ran.getValue().action()).text()).isEqualTo("An upload over the limit says why now: " + URL);
+    }
+
+    @Test
+    void whatTheUserFoundIsDoneAndNeverGoesOutAgain()
+    {
+        store.insertIfAbsent(step("unsure", TELL_ANA, State.UNSURE));
+        assertThat(waiting.found("unsure", 0).state()).isEqualTo(State.DONE);
+        assertThat(waiting.list()).isEmpty();
+        assertThatThrownBy(() -> waiting.send("unsure", 1)).hasMessageContaining("changed meanwhile");
+        verify(slack, never()).run(any(), any());
     }
 
     @Test
@@ -160,9 +197,11 @@ class TestWaitingSteps
         store.insertIfAbsent(step("late", TELL_ANA, State.ASKS));
         store.insertIfAbsent(step("failed", TELL_ANA, State.FAILED));
         assertThatThrownBy(() -> waiting.send("late", 1)).isInstanceOf(ResponseStatusException.class).hasMessageContaining("changed meanwhile");
-        assertThat(waiting.leaveOut("late", 0)).singleElement().satisfies(rest -> assertThat(rest.steps()).extracting(asked -> asked.step().id()).containsExactly("failed"));
-        assertThat(waiting.send("failed", 0)).isEmpty();
+        assertThat(waiting.leaveOut("late", 0).state()).isEqualTo(State.LEFT_OUT);
+        assertThat(waiting.list().getFirst().steps()).extracting(asked -> asked.step().id()).containsExactly("failed");
+        assertThat(waiting.send("failed", 0).state()).isEqualTo(State.DONE);
         assertThatThrownBy(() -> waiting.send("failed", 0)).hasMessageContaining("changed meanwhile");
+        verify(slack).run(any(), any());
         assertThatThrownBy(() -> waiting.send("gone", 0)).hasMessageContaining("This step is gone");
     }
 
@@ -184,7 +223,8 @@ class TestWaitingSteps
 
         when(tasks.find(task.id())).thenReturn(Optional.empty());
         assertThat(waiting.list()).singleElement().satisfies(early -> assertThat(early.taskId()).isEmpty());
-        assertThat(waiting.leaveOut("early", 0)).isEmpty();
+        waiting.leaveOut("early", 0);
+        assertThat(waiting.list()).isEmpty();
     }
 
     private Asked asked(StepAction action, State state)
@@ -198,8 +238,12 @@ class TestWaitingSteps
     {
         doReturn(SlackMessage.class).when(work).kind();
         when(work.waitsFor(any())).thenReturn(Optional.empty());
-        return new WaitingSteps(new PullRequestSteps(rows, mock(TaskPullRequestOwnership.class), pullRequests, ImmutableList.of(work), _ -> {}, Clock.fixed(NOW, ZoneOffset.UTC)),
-                tasks);
+        when(work.run(any(), any())).thenReturn(Outcome.done(Optional.empty()));
+        TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        PullRequestSteps steps = new PullRequestSteps(rows, ownership, pullRequests, ImmutableList.of(work), _ -> {}, clock);
+        return new WaitingSteps(steps, new StepRunner(rows, steps, ownership, pullRequests, tasks, new DefaultListableBeanFactory().getBeanProvider(PullRequestRefreshService.class),
+                clock, new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestWaitingSteps.class))), tasks);
     }
 
     private static PullRequestStep step(String id, StepAction action, State state)

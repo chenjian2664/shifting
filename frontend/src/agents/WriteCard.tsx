@@ -26,8 +26,9 @@ export type WriteAsked = { icon: ReactNode; question: string; facts?: string; wo
 export function writeAsked({ title, detail }: Pick<ApprovalBlock, 'title' | 'detail'>): WriteAsked | null {
   switch (title) {
     case 'Comment on Jira ticket': {
-      const [, key, user, words] = /^(\S+) · \S+ as ([^\n]+)\n\n([^]+)$/.exec(detail) ?? [];
-      return words === undefined ? null : { icon: <JiraIcon size={16} aria-hidden="true" />, question: `Comment on ${key}?`, words, does: 'Post comment', as: `As ${user}, in Jira` };
+      const [, key, site, user, words] = /^(\S+) · https?:\/\/([^/\s]+)\S* as ([^\n]+)\n\n([^]+)$/.exec(detail) ?? [];
+      // Another site may have a ticket with the same key.
+      return words === undefined ? null : { icon: <JiraIcon size={16} aria-hidden="true" />, question: `Comment on ${key}?`, facts: site, words, does: 'Post comment', as: `As ${user}, in Jira` };
     }
     case 'Send email': {
       const [, from, to, cc, words] = /^From: (\S+)\nTo: ([^\n]+)(?:\nCc: ([^\n]+))?\n(Subject: [^]+)$/.exec(detail) ?? [];

@@ -109,10 +109,13 @@ public class DefaultJiraNews
     }
 
     @Override
-    public int commentsReadSince(JiraIssue ticket, Instant since)
+    public int commentsReadBetween(JiraIssue ticket, Instant after, Instant until)
     {
         Map<String, Instant> arrived = arrivals.of(ticket);
-        return byOthers(ticket, comment -> Optional.ofNullable(arrived.get(comment.id())).orElseGet(() -> JiraMapping.instant(comment.created())).isAfter(since));
+        return byOthers(ticket, comment -> {
+            Instant read = Optional.ofNullable(arrived.get(comment.id())).orElseGet(() -> JiraMapping.instant(comment.created()));
+            return read.isAfter(after) && !read.isAfter(until);
+        });
     }
 
     private static int byOthers(JiraIssue ticket, Predicate<JiraDtos.Comment> counts)

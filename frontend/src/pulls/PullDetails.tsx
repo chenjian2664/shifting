@@ -221,8 +221,9 @@ function useLinkedIssues(detail: PullRequestDetailDto, url: string, task: AgentT
         const reference = parseGitHubReference(href(number));
         if (reference !== null) void openGitHubReference(reference);
       } })),
-    ...started.map(input => ({ ...input, ticket: tickets.find(ticket => isTicket(input, ticket)) })),
-    ...tickets.filter(ticket => !started.some(input => isTicket(input, ticket))).map(ticket => ({ ...ticketInput(ticket), ticket })),
+    // A ticket opens with the account that has it now. The one the task was started with may be gone.
+    ...started.filter(input => !tickets.some(ticket => isTicket(input, ticket))),
+    ...tickets.map(ticket => ({ ...ticketInput(ticket), ticket })),
   ];
 }
 

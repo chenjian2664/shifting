@@ -268,15 +268,18 @@ public class TaskPullRequestOwnership
 
     private Stream<WorkLink> own(AgentTask task, List<PullRequest> owned)
     {
-        String id = task.id().toString();
-        String workspaceId = task.workspaceId().orElseThrow();
         Optional<Integer> assigned = assigned(task).map(PullRequestTask::number);
-        Set<String> branch = task.taskWorktree().map(TaskWorktree::generatedBranch).stream().collect(toImmutableSet());
         // A task that was started from a pull request may have opened another one since.
         return Stream.concat(owned.stream(), assigned.isPresent() ? branchPullRequests(task).stream() : Stream.empty())
-                .filter(pr -> assigned.filter(number -> number == pr.number()).isPresent() || pr.headRef() != null && branch.contains(pr.headRef())
-                        || pr.createdAt().isAfter(task.createdAt()) && taskIds(workspaceId, pr.number()).stream().allMatch(id::equals))
-                .flatMap(pr -> workLink(id, workspaceId, pr.number()).stream());
+                .filter(pr -> assigned.filter(number -> number == pr.number()).isPresent() || madeBy(task, pr))
+                .flatMap(pr -> workLink(task.id().toString(), task.workspaceId().orElseThrow(), pr.number()).stream());
+    }
+
+    /** Whether a pull request on one of the task's branches is its work, and not one that its checkout only looks at. */
+    private boolean madeBy(AgentTask task, PullRequest pr)
+    {
+        return pr.headRef() != null && task.taskWorktree().filter(worktree -> worktree.generatedBranch().equals(pr.headRef())).isPresent()
+                || pr.createdAt().isAfter(task.createdAt()) && taskIds(task.workspaceId().orElseThrow(), pr.number()).stream().allMatch(task.id().toString()::equals);
     }
 
     /** Saves that Shifting opened the pull request for the task, or delivered to it. */
@@ -343,6 +346,17 @@ public class TaskPullRequestOwnership
         return assignedPullRequests(task).flatMap(assigned -> assigned.stream().findFirst())
                 .or(() -> task.taskWorktree().flatMap(worktree -> workspaces.findById(worktree.workspaceId())
                         .flatMap(workspace -> newestLive(byHead(worktree.workspaceId(), workspace.monitoredRepository().fullName(), worktree.generatedBranch())))));
+    }
+
+    /**
+     * The pull request that what was planned for the task's own goes by: the assigned one, else the newest live one that the user opened for its
+     * work, also from a branch that was renamed. As in {@link #makers}, somebody else's with the name of its branch never is, and as in {@link
+     * #found}, nor is one that its checkout only looks at.
+     */
+    public Optional<PullRequest> ownPullRequest(AgentTask task)
+    {
+        return assignedPullRequests(task).flatMap(assigned -> assigned.stream().findFirst())
+                .or(() -> newestLive(branchPullRequests(task).stream().filter(pr -> pr.origin() == PullRequest.Origin.AUTHORED && madeBy(task, pr)).collect(toImmutableList())));
     }
 
     /** Assignments take priority; a missing cached PR falls back to the task's generated branch. */

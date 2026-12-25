@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.Optional;
 
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ_COMMENTS;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -59,5 +60,17 @@ class TestSqliteWorkLinkStore
         assertThat(links.to(PULL)).extracting(WorkLink::from, WorkLink::kind).containsExactly(
                 tuple(TASK, WORKS_ON), tuple(WorkLink.task("77ab"), CAME_FROM));
         assertThat(links.from(PULL)).isEmpty();
+    }
+
+    @Test
+    void aFactThatComesTrueAgainGetsItsNewTime()
+    {
+        for (int minute = 0; minute < 3; minute++) {
+            WorkLink read = new WorkLink(TASK, READ_COMMENTS, WorkLink.jira("cloud", "10042"), "ws", NOW.plusSeconds(60 * minute), "DEMO-7 Uploads fail", Optional.empty());
+            links.renew(read);
+            entities.flush();
+            entities.clear();
+            assertThat(links.from(TASK)).containsExactly(read);
+        }
     }
 }

@@ -396,7 +396,8 @@ export function ActingButtons({ acting, children }: { acting?: Acting; children:
   return <>
     {acting !== undefined && <span className="card-acting" role="status">
       <span className="sh-spinner is-spinning"><LoaderCircle size={14} aria-hidden="true" /></span>{acting.label}
-      {acting.left !== null && <button type="button" className="hold-status__undo" title="Take it back before anything happens" onClick={acting.onUndo}>
+      {/* It takes the place of the button that was clicked, so the second click of a double click must not take the answer back. */}
+      {acting.left !== null && <button type="button" className="hold-status__undo" title="Take it back before anything happens" onClick={({ detail }) => { if (detail < 2) acting.onUndo(); }}>
         <Undo2 size={14} aria-hidden="true" />Undo {acting.left}s
       </button>}
     </span>}

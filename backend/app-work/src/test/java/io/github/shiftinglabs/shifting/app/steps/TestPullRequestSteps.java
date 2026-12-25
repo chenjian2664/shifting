@@ -278,7 +278,7 @@ class TestPullRequestSteps
             assertThat(sent.revision()).as("nothing planned it").isZero();
         });
 
-        when(ownership.linkedPullRequest(any())).thenThrow(new IllegalStateException("The database is closed"));
+        when(ownership.ownPullRequest(any())).thenThrow(new IllegalStateException("The database is closed"));
         steps.sent(task, turn, COMMENT, Optional.empty());
         assertThat(steps.list("workspace", 40)).hasSize(1);
     }
@@ -365,6 +365,76 @@ class TestPullRequestSteps
     }
 
     @Test
+    void whatTheUserMovesToNowOrChangesAfterTheMergeIsNoOldNews()
+    {
+        PullRequestStep first = steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
+        PullRequestStep second = steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
+        clock.now = NOW.plus(Duration.ofDays(3));
+        steps.change(first.id(), first.revision(), Moment.NOW, TELL_ANA);
+        look();
+        assertThat(slack.ran).hasSize(1);
+
+        merge(clock.now.minusSeconds(60));
+        SlackMessage corrected = new SlackMessage("T1", "C1", Optional.of("1799000000.000100"), "ana in #uploads", "An upload over the limit says why.");
+        steps.change(second.id(), second.revision(), Moment.MERGED, corrected);
+        look();
+        assertThat(slack.ran).extracting(PullRequestStep::action).containsExactly(TELL_ANA, corrected);
+        assertThat(steps.waiting()).isEmpty();
+    }
+
+    @Test
+    void whatTheUserMovesToTheMergeWaitsForItAlsoWhenTheyHadSentItBefore()
+    {
+        steps.add("workspace", 40, Moment.NOW, TELL_ANA);
+        slack.answer = _ -> Outcome.failed("Slack refused it: the channel is archived");
+        look();
+        slack.answer = Work::sent;
+        slack.waitsFor = Optional.of("Open Slack");
+        steps.send(only().id(), only().revision());
+        assertThat(steps.change(only().id(), only().revision(), Moment.MERGED, TELL_ANA).released()).isEmpty();
+        slack.waitsFor = Optional.empty();
+        look();
+        assertThat(slack.ran).as("the pull request is still open").hasSize(1);
+
+        merge(clock.now);
+        look();
+        assertThat(slack.ran).hasSize(2);
+        assertThat(only().state()).isEqualTo(State.DONE);
+    }
+
+    @Test
+    void whatFailedWaitsForItsNewMomentAndNotForTheUser()
+    {
+        steps.add("workspace", 40, Moment.NOW, TELL_ANA);
+        slack.answer = _ -> Outcome.failed("Slack refused it: the channel is archived");
+        look();
+        PullRequestStep moved = steps.change(only().id(), only().revision(), Moment.MERGED, TELL_ANA);
+        assertThat(steps.waiting()).isEmpty();
+        // The page saves the new moment and then says that the user wants it.
+        steps.send(moved.id(), moved.revision());
+        look();
+        assertThat(slack.ran).hasSize(1);
+        assertThat(only()).extracting(PullRequestStep::state, PullRequestStep::detail).containsExactly(State.PLANNED, Optional.empty());
+
+        PullRequestStep now = steps.change(only().id(), only().revision(), Moment.NOW, COMMENT);
+        look();
+        assertThat(ticket.ran).hasSize(1);
+        assertThat(now.author()).isEqualTo(Author.USER);
+    }
+
+    @Test
+    void anIdeaForNowThatTheUserAddsDaysLaterGoesAtOnce()
+    {
+        PullRequestStep idea = steps.add(task(Optional.empty()), TurnId.random(), Moment.NOW, TELL_ANA, Optional.empty());
+        clock.now = NOW.plus(Duration.ofDays(3));
+        PullRequestStep changed = steps.change(idea.id(), idea.revision(), Moment.NOW, TELL_ANA);
+        assertThat(changed.state()).isEqualTo(State.IDEA);
+        steps.accept(changed.id(), changed.revision());
+        look();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
     void itsWordsGetTheAddressOfThePullRequest()
     {
         when(pull.htmlUrl()).thenReturn("https://github.com/owner/repo/pull/40");
@@ -379,6 +449,16 @@ class TestPullRequestSteps
         look();
         assertThat(steps.require(early.id()).detail()).contains("Its words name the pull request, and there is none yet");
         assertThat(ticket.ran).hasSize(1);
+
+        // Once there is one, a second try has it.
+        when(ownership.ownPullRequest(task)).thenReturn(Optional.of(pull));
+        look();
+        assertThat(ticket.ran).hasSize(1);
+        assertThat(steps.require(early.id()).pullRequest()).contains(PULL);
+        steps.send(early.id(), steps.require(early.id()).revision());
+        look();
+        assertThat(ticket.ran).extracting(ran -> ((TicketComment) ran.action()).text()).last().isEqualTo("See https://github.com/owner/repo/pull/40");
+        assertThat(steps.require(early.id()).state()).isEqualTo(State.DONE);
     }
 
     @Test
@@ -486,7 +566,7 @@ class TestPullRequestSteps
         assertThat(again.state()).isEqualTo(State.PLANNED);
         assertThat(again.id()).isNotEqualTo(planned.id());
         assertThat(steps.list(task)).extracting(PullRequestStep::state).containsExactlyInAnyOrder(State.LEFT_OUT, State.PLANNED);
-        when(ownership.linkedPullRequest(task)).thenReturn(Optional.empty());
+        when(ownership.ownPullRequest(task)).thenReturn(Optional.empty());
         assertThat(steps.list(task)).as("a task without a pull request has its own").containsExactly(again);
     }
 
@@ -499,7 +579,7 @@ class TestPullRequestSteps
         assertThat(ticket.ran).isEmpty();
 
         when(pull.createdAt()).thenReturn(NOW);
-        when(ownership.linkedPullRequest(task)).thenReturn(Optional.of(pull));
+        when(ownership.ownPullRequest(task)).thenReturn(Optional.of(pull));
         look();
         assertThat(ticket.ran).hasSize(1);
         assertThat(steps.list("workspace", 40)).hasSize(1);
@@ -562,7 +642,7 @@ class TestPullRequestSteps
         AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Stream uploads", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
                 Path.of("/tmp/task"), new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO), NOW);
         when(tasks.find(task.id())).thenReturn(Optional.of(task));
-        when(ownership.linkedPullRequest(any())).thenReturn(opened);
+        when(ownership.ownPullRequest(any())).thenReturn(opened);
         return task;
     }
 

@@ -78,11 +78,14 @@ import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.creat
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.AUTHORED;
 import static io.github.shiftinglabs.shifting.core.domain.PullRequest.Origin.OTHER;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -108,7 +111,7 @@ class TestPullRequestTickets
     private final AppSettingsService settings = mock(AppSettingsService.class);
     private final Clock clock = mock(Clock.class);
     private final PullRequestTickets tickets = new PullRequestTickets(ownership, new WorkOrigins(links, tasks, mock(IssueDevelopmentStore.class), starts, workItems, ownership,
-            mock(RelatedWorkspaceWork.class)), workItems, tasks, workspaces, pullRequests, rows, jira, connections, news, settings, clock,
+            mock(RelatedWorkspaceWork.class)), links, workItems, tasks, workspaces, pullRequests, rows, jira, connections, news, settings, clock,
             new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestPullRequestTickets.class)));
 
     private final Map<String, JiraIssue> saved = new HashMap<>();
@@ -127,12 +130,8 @@ class TestPullRequestTickets
         when(pullRequests.storedCandidates()).thenReturn(stored);
         when(rows.findHostingIdentities(any())).thenAnswer(call -> call.<Set<Long>>getArgument(0).stream()
                 .collect(toImmutableMap(id -> id, id -> new HostingPullRequest(id, 8, id.intValue()))));
-        when(jira.cachedIssues(any(Set.class))).thenAnswer(call -> call.<Set<TicketId>>getArgument(0).stream().flatMap(ticket -> Optional.ofNullable(saved.get(ticket.issueId()))
-                .stream()).collect(toImmutableList()));
-        when(jira.detail(anyString(), anyString(), anyString(), eq(true))).thenAnswer(call -> {
-            read.add(call.getArgument(0) + " " + call.getArgument(2));
-            return JiraDtos.Detail.builder().issue(saved.get(call.<String>getArgument(2))).build();
-        });
+        when(jira.cachedIssue(eq("cloud"), anyString())).thenAnswer(call -> Optional.ofNullable(saved.get(call.<String>getArgument(1))));
+        doAnswer(call -> read.add(call.getArgument(0) + " " + call.getArgument(2))).when(jira).refreshChanged(anyString(), anyString(), anyString());
         signedIn(connection("account", "connected", "cloud"));
     }
 
@@ -225,6 +224,21 @@ class TestPullRequestTickets
     }
 
     @Test
+    void aTicketOpensWithAnAccountThatIsStillThere()
+    {
+        JiraIssue ticket = ticket(1, Optional.empty());
+        behind(40, 1);
+        signedIn(connection("ended", "error", "cloud"), connection("added", "connected", "cloud"));
+        // The account that read it was removed, and that copy is all there is.
+        when(jira.cachedIssue("cloud", "1")).thenReturn(Optional.empty());
+        when(jira.cachedIssues(ImmutableSet.of(new TicketId("cloud", "1")))).thenReturn(ImmutableList.of(ticket));
+
+        assertThat(tickets.newComments("ws1", 40)).containsExactly(new News("DEMO-1", 0, "Uploads fail over 1 MB", "In progress", "added", "cloud", "1"));
+        signedIn();
+        assertThat(tickets.newComments("ws1", 40)).as("what is saved still shows").extracting(News::connectionId).containsExactly("account");
+    }
+
+    @Test
     void theListsBringWhatWasSaidBehindOpenPullRequests()
     {
         IntStream.rangeClosed(1, 5).forEach(id -> ticket(id, Optional.empty()));
@@ -250,6 +264,24 @@ class TestPullRequestTickets
         tickets.listsRefreshed(new PullRequestsRefreshed());
 
         assertThat(read).as("each once, and none behind the merged or the stranger's pull request").containsExactly("account 1", "account 2", "account 3");
+    }
+
+    @Test
+    void aTicketThatTheUserOnlyNamedIsReadForTheAgentAndIsNotBehindThePullRequest()
+    {
+        IntStream.rangeClosed(1, 3).forEach(id -> ticket(id, Optional.empty()));
+        AgentTask task = task(NOW);
+        made(40, task);
+        pull(40, AUTHORED, "open", NOW);
+        when(links.from(key(task))).thenReturn(ImmutableList.of(link(key(task), CAME_FROM, jira(1)), link(key(task), NAMED, jira(2)), link(key(task), READ, jira(3))));
+
+        tickets.listsRefreshed(new PullRequestsRefreshed());
+        assertThat(read).containsExactly("account 1", "account 2");
+        read.clear();
+        when(clock.instant()).thenReturn(NOW.plus(Duration.ofMinutes(3)));
+        tickets.opened("ws1", 40, false);
+        assertThat(read).containsExactly("account 1", "account 2");
+        assertThat(keys(40)).containsExactly("DEMO-1");
     }
 
     @Test
@@ -282,10 +314,10 @@ class TestPullRequestTickets
     void aTicketThatCannotBeReadGivesWayToTheOthers()
     {
         behind(40, IntStream.rangeClosed(1, 21).toArray());
-        when(jira.detail(anyString(), anyString(), anyString(), eq(true))).thenAnswer(call -> {
+        doAnswer(call -> {
             read.add(call.getArgument(2));
             throw new IllegalStateException("Jira request was rejected (HTTP 404)");
-        });
+        }).when(jira).refreshChanged(anyString(), anyString(), anyString());
 
         tickets.listsRefreshed(new PullRequestsRefreshed());
         assertThat(read).hasSize(20).doesNotContain("21");
@@ -330,11 +362,11 @@ class TestPullRequestTickets
 
         // It ends with the first request.
         signedIn(connection("account", "connected", "cloud"));
-        when(jira.detail(anyString(), anyString(), anyString(), eq(true))).thenAnswer(call -> {
+        doAnswer(call -> {
             read.add(call.getArgument(2));
             signedIn(connection("account", "error", "cloud"));
             throw new IllegalStateException("Jira request was rejected (HTTP 401)");
-        });
+        }).when(jira).refreshChanged(anyString(), anyString(), anyString());
         tickets.listsRefreshed(new PullRequestsRefreshed());
         assertThat(read).containsExactly("1");
     }
@@ -398,8 +430,12 @@ class TestPullRequestTickets
 
     private void from(String key, String... origins)
     {
-        when(links.from(key)).thenReturn(Stream.of(origins).map(origin -> new WorkLink(key, CAME_FROM, origin, "ws1", NOW, "What it came from", Optional.empty()))
-                .collect(toImmutableList()));
+        when(links.from(key)).thenReturn(Stream.of(origins).map(origin -> link(key, CAME_FROM, origin)).collect(toImmutableList()));
+    }
+
+    private static WorkLink link(String key, WorkLink.Kind kind, String to)
+    {
+        return new WorkLink(key, kind, to, "ws1", NOW, "Raise the limit", Optional.empty());
     }
 
     private PullRequest pull(int number, Origin origin, String state, Instant opened)

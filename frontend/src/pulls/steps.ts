@@ -32,6 +32,8 @@ export type StepAction =
 /** Something that is done once for a pull request. */
 export type PullStep = {
   id: string;
+  /** The workspace it was planned in. Another one may watch the same repository. */
+  workspaceId: string;
   turnId: string | null;
   moment: StepMoment;
   action: StepAction;
@@ -60,6 +62,8 @@ export type StepTicket = {
   status: string;
   workItemId: string | null;
   revision: number;
+  /** What a comment on it says once the pull request merges, as things stand. */
+  says: string;
   closing: ReturnType<typeof parseClosing> | null;
   /** The other pull requests that have to end first. */
   waitsFor: string[];
@@ -82,8 +86,8 @@ export type StepBridge = {
   /** Adds an agent's idea, sends what waits for the user, says that an unsure one is there, or leaves a step out. */
   answerPullStep: (workspaceId: string, id: string, revision: number, answer: 'accept' | 'send' | 'found' | 'leave-out') => Promise<void>;
   setPullTicketRule: (workspaceId: string, number: number, ticket: { kind: StepTicket['kind']; key: string; revision: number }, rule: CloseRule | null) => Promise<void>;
-  /** Drops the comment that a task's start chose for the pull request's end, or posts it again after it failed. */
-  answerPullComment: (workspaceId: string, number: number, workItemId: string, taskId: string, answer: 'drop' | 'again') => Promise<void>;
+  /** The comment that a task's start chose for the pull request's end: drops it, posts it again after it failed, or says that an unsure one is there. */
+  answerPullComment: (workspaceId: string, number: number, workItemId: string, taskId: string, answer: 'drop' | 'again' | 'found') => Promise<void>;
 };
 
 function parseAction(value: unknown): StepAction {
@@ -106,7 +110,7 @@ export function parsePullStep(value: unknown): PullStep {
   const planned = object(value, 'planned step');
   const step = object(planned.step, 'step');
   return {
-    id: text(step.id, 'step'), turnId: optionalText(step.turnId, 'step turn'), moment: oneOf(step.moment, MOMENTS, 'step moment'), action: parseAction(step.action),
+    id: text(step.id, 'step'), workspaceId: text(step.workspaceId, 'step workspace'), turnId: optionalText(step.turnId, 'step turn'), moment: oneOf(step.moment, MOMENTS, 'step moment'), action: parseAction(step.action),
     state: oneOf(step.state, STATES, 'step state'), detail: optionalText(step.detail, 'step detail'), result: optionalText(step.result, 'step result'),
     revision: count(step.revision, 'step revision'), updatedAt: text(step.updatedAt, 'step time'), waitsFor: optionalText(planned.waitsFor, 'step wait'),
     since: optionalText(planned.since, 'step moment'), agent: optionalText(planned.agent, 'step agent'),
@@ -119,7 +123,7 @@ function parseTicket(value: unknown): StepTicket {
   return {
     kind: oneOf(ticket.kind, ['ISSUE', 'JIRA'] as const, 'ticket kind'), key: text(ticket.key, 'ticket key'), label: text(ticket.label, 'ticket label'), title: text(ticket.title, 'ticket title'),
     url: optionalText(ticket.url, 'ticket address'), status: text(ticket.status, 'ticket status'), workItemId: optionalText(ticket.workItemId, 'ticket work'),
-    revision: count(ticket.revision, 'ticket revision'), closing: ticket.closing == null ? null : parseClosing(ticket.closing),
+    revision: count(ticket.revision, 'ticket revision'), says: text(ticket.says, 'ticket comment'), closing: ticket.closing == null ? null : parseClosing(ticket.closing),
     waitsFor: list(ticket.waitsFor, 'ticket waits', name => text(name, 'pull request')), closedAt: optionalText(ticket.closedAt, 'ticket time'),
     comment: comment === null ? null : { taskId: text(comment.taskId, 'task'), state: oneOf(comment.state, STATES, 'comment state'), detail: optionalText(comment.detail, 'comment detail') },
   };
@@ -177,12 +181,23 @@ export function stepWords(action: StepAction, result: string | null = null): { w
   }
 }
 
-/** Its own words in one line. A task goes by its agent, unless it is `spelled` out. */
-export function stepSays(action: StepAction, address: string, spelled = false): string {
-  const agent = action.kind === 'TASK' && action.agent !== null ? laneLabel(action.agent) : '';
-  if (action.kind === 'TASK' && !spelled) return `${agent === '' ? '' : `${agent} · `}goes on from here`;
+const agentOf = (action: StepAction): string => action.kind === 'TASK' && action.agent !== null ? laneLabel(action.agent) : '';
+
+/** All that it writes, to the letter. */
+export function stepText(action: StepAction, address: string): string {
+  const words = action.kind === 'NEW_TICKET' ? [action.title, action.body] : action.kind === 'EMAIL' ? [action.subject, action.body] : [action.text];
+  return withAddress(words.filter(part => part !== '').join('\n\n'), address);
+}
+
+/** The same as a quote, with the agent of a task. */
+export const stepQuote = (action: StepAction, address: string): string => `“${stepText(action, address)}”${agentOf(action) === '' ? '' : ` · ${agentOf(action)}`}`;
+
+/** How its words begin, in one line. A task goes by its agent. */
+export function stepSays(action: StepAction, address: string): string {
+  const agent = agentOf(action);
+  if (action.kind === 'TASK') return `${agent === '' ? '' : `${agent} · `}goes on from here`;
   const words = action.kind === 'NEW_TICKET' ? action.title : action.kind === 'EMAIL' ? action.body : action.text;
-  return `“${withAddress(words, address).replace(/\s+/g, ' ').trim()}”${agent === '' ? '' : ` · ${agent}`}`;
+  return `“${withAddress(words, address).replace(/\s+/g, ' ').trim()}”`;
 }
 
 /** What the close rule of a ticket or an issue does. */

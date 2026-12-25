@@ -12,21 +12,35 @@
  * limitations under the License.
  */
 import { Button, SegmentedControl, Textarea } from '@shifting/ui/slate';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import ComposerModelControls from '../agents/ComposerModelControls';
 import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
 import { errorMessage } from '../errorMessage';
 import type { JiraConnection } from '../jira/contracts';
 import { laneModels } from '../settings/model';
-import type { SlackGroupChannelDto, SlackGroupWorkspaceDto } from '../types';
+import type { PullRequestDetailDto, PullRequestDto, SlackGroupChannelDto, SlackGroupWorkspaceDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
-import type { SlackPlace } from './messages';
-import { withAddress, type PullStep, type StepAction, type StepMoment, type StepTicket } from './steps';
+import type { PullMessage, SlackPlace } from './messages';
+import { displayState } from './PullRequestHeader';
+import { stepText, withAddress, type PullStep, type StepAction, type StepMoment, type StepTicket } from './steps';
 
 export type StepKind = StepAction['kind'];
 type Of<K extends StepKind> = Extract<StepAction, { kind: K }>;
-/** The pull request that a step is for. `ended`, merged or closed, nothing can wait for its merge any more. */
-export type StepPull = { title: string; address: string; ended: boolean; /** Absent while there is none. */ number?: number };
+/** The pull request that a step is for and how it stands, which is null while there is none. */
+export type StepPull = { title: string; address: string; stands: 'DRAFT' | 'OPEN' | 'MERGED' | 'CLOSED' | null; number?: number };
+
+/** The same for the page of a pull request. */
+export function stepPull(pr: PullRequestDto, detail: PullRequestDetailDto): StepPull {
+  const state = displayState(pr, detail);
+  return {
+    title: detail.title ?? pr.title ?? '', address: detail.htmlUrl ?? pr.htmlUrl ?? '', number: detail.number,
+    stands: state === 'Merged' ? 'MERGED' : state === 'Closed' ? 'CLOSED' : state === 'Draft' ? 'DRAFT' : 'OPEN',
+  };
+}
+
+/** Whether the moment of a step is here, so that it is done as soon as the user says yes to it. */
+export const isDue = (moment: StepMoment, { stands }: StepPull): boolean => moment === 'NOW' || stands === 'MERGED' || moment === 'OPENED' && stands !== null && stands !== 'DRAFT';
 
 /** A ticket's place in Jira, from the key that a work item has for it. */
 function jiraPlace(ticket: StepTicket): { connectionId: string; cloudId: string; issueId: string } {
@@ -62,21 +76,39 @@ function ready(action: StepAction): boolean {
 }
 
 /** What the button that does it at once says. */
-const NOW: Record<StepKind, string> = { SLACK: 'Send', TICKET_COMMENT: 'Comment', NEW_TICKET: 'Create', EMAIL: 'Send', TASK: 'Start' };
+export const DOES: Record<StepKind, string> = { SLACK: 'Send', TICKET_COMMENT: 'Comment', NEW_TICKET: 'Create', EMAIL: 'Send', TASK: 'Start' };
 const AS_YOU: Partial<Record<StepKind, string>> = { SLACK: 'Posts as you', TICKET_COMMENT: 'Comments as you', NEW_TICKET: 'Creates it as you', EMAIL: 'Sends as you' };
 const NAMES: Record<StepKind, string> = { SLACK: 'Slack message', TICKET_COMMENT: 'Comment', NEW_TICKET: 'New ticket', EMAIL: 'Email', TASK: 'Task' };
 
-/** The words a message starts with until the user writes their own. */
-const firstWords = ({ title, address }: StepPull, moment: StepMoment): string => `${moment === 'NOW' ? '' : 'Merged: '}${title} ${address}`;
+/** The words a message starts with until the user writes their own. "Merged" is said only when that is true by then. */
+const firstWords = ({ title, address, stands }: StepPull, moment: StepMoment): string => `${stands === 'MERGED' || moment === 'MERGED' ? 'Merged: ' : ''}${title} ${address}`;
 
-const MOMENTS: readonly { value: StepMoment; label: string }[] = [{ value: 'MERGED', label: 'When it merges' }, { value: 'NOW', label: 'Now' }];
+const MOMENTS: Record<StepMoment, string> = { OPENED: 'When it opens', MERGED: 'When it merges', NOW: 'Now' };
+
+/** What the user typed in a form and has not saved. A page that closes, or a form that folds away, loses none of it; Cancel does. */
+const typed = new Map<string, { moment: StepMoment; action: StepAction; revision: number }>();
+
+/** The focus goes into a form as it opens. Escape then folds the form away, and not the page around it. */
+function useFormFocus(): RefObject<HTMLFormElement | null> {
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => { form.current?.querySelector<HTMLElement>('select, textarea, input:not([type="checkbox"])')?.focus(); }, []);
+  return form;
+}
+
+function onEscape(event: KeyboardEvent, fold: () => void): void {
+  // An input method takes Escape to drop what it offers.
+  if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+  event.preventDefault();
+  event.stopPropagation();
+  fold();
+}
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="pull-step__field"><span>{label}</span>{children}</label>;
 }
 
 /** A new step, or one to change: all that it will do, in its exact words, and when. */
-export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', action: initial, busy, error, onSave, onCancel }: {
+export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', action: initial, onSave, onClose }: {
   workspaceId: string;
   pull: StepPull;
   tickets: StepTicket[];
@@ -85,38 +117,64 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   /** When a new one happens unless the user says otherwise. */
   first?: StepMoment;
   action: StepAction;
-  busy: boolean;
-  error: string | null;
-  onSave: (moment: StepMoment, action: StepAction) => void;
-  onCancel: () => void;
+  /** Saves it as `revision` showed it. */
+  onSave: (moment: StepMoment, action: StepAction, revision: number) => Promise<void>;
+  onClose: () => void;
 }) {
-  const [moment, setMoment] = useState<StepMoment>(step?.moment ?? (pull.ended ? 'NOW' : first));
-  const [action, setAction] = useState<StepAction>(() => step === null ? startWith(initial, firstWords(pull, pull.ended ? 'MERGED' : moment), pull.title) : readable(initial, pull.address));
+  const ended = pull.stands === 'MERGED' || pull.stands === 'CLOSED';
+  const key = `${workspaceId} ${pull.number ?? ''} ${step?.id ?? `${first} ${initial.kind}`}`;
+  const [start] = useState(() => {
+    const moment = step?.moment ?? (ended ? 'NOW' : first);
+    return { moment, action: step === null ? startWith(initial, firstWords(pull, moment), pull.title) : readable(initial, pull.address), revision: step?.revision ?? 0 };
+  });
+  const [moment, setMoment] = useState(typed.get(key)?.moment ?? start.moment);
+  const [action, setAction] = useState(typed.get(key)?.action ?? start.action);
+  const [revision, setRevision] = useState(typed.get(key)?.revision ?? start.revision);
   const [refused, setRefused] = useState<string | null>(null);
+  const { busy, error, run } = useAsyncAction();
+  const form = useFormFocus();
+  useEffect(() => {
+    if (said(action) === said(start.action)) typed.delete(key);
+    else typed.set(key, { moment, action, revision });
+  }, [key, start, moment, action, revision]);
+  // It changed meanwhile, and the user was told. What they save next is meant for what stands there now.
+  useEffect(() => { if (error !== null && step !== null) setRevision(step.revision); }, [error, step]);
   const waits = step !== null && step.state !== 'PLANNED' && step.state !== 'IDEA';
-  const now = moment === 'NOW' || waits;
-  const chooseMoment = (next: StepMoment) => {
-    // Words that nobody touched go with the moment: "Merged" is not true yet when it goes out now.
+  const chooseMoment = useCallback((next: StepMoment) => {
+    // Words that nobody touched go with the moment.
     const [before, after] = [firstWords(pull, moment), firstWords(pull, next)];
-    if (action.kind === 'EMAIL' && action.body === before) setAction({ ...action, body: after });
-    if ((action.kind === 'SLACK' || action.kind === 'TICKET_COMMENT') && action.text === before) setAction({ ...action, text: after });
+    setAction(now => now.kind === 'EMAIL' && now.body === before ? { ...now, body: after }
+      : (now.kind === 'SLACK' || now.kind === 'TICKET_COMMENT') && now.text === before ? { ...now, text: after } : now);
     setMoment(next);
-  };
+  }, [pull, moment]);
+  // The next task goes on from the pull request, so it needs one.
+  const moments: StepMoment[] = ended ? [] : [...step?.moment === 'OPENED' && pull.stands !== 'OPEN' ? ['OPENED' as const] : [], 'MERGED', ...action.kind === 'TASK' && pull.stands === null ? [] : ['NOW' as const]];
+  const does = !isDue(moment, pull) ? step === null || step.state === 'IDEA' ? 'Add' : 'Save' : waits && step.state !== 'ASKS' ? 'Try again' : DOES[action.kind];
+  const wrong = error ?? refused ?? (step?.state === 'FAILED' ? step.detail : null);
   const fields = { action, busy, onRefused: setRefused };
-  return <form className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); if (ready(action) && !busy) onSave(moment, step === null ? action : kept(initial, action, pull.address)); }}
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); } }}>
+  const save = () => {
+    if (!busy && ready(action)) void run(async () => { await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision); typed.delete(key); onClose(); });
+  };
+  return <form ref={form} className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => {
+    onEscape(event, onClose);
+    // What goes out cannot be taken back, so only the button sends it.
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
+  }}>
     {action.kind === 'SLACK' && <SlackFields {...fields} action={action} workspaceId={workspaceId} number={pull.number} onChange={setAction} />}
     {action.kind === 'TICKET_COMMENT' && <CommentFields {...fields} action={action} tickets={jiraTickets(tickets)} onChange={setAction} />}
     {action.kind === 'NEW_TICKET' && <TicketFields {...fields} action={action} workspaceId={workspaceId} tickets={jiraTickets(tickets)} onChange={setAction} />}
     {action.kind === 'EMAIL' && <MailFields {...fields} action={action} onChange={setAction} />}
     {action.kind === 'TASK' && <TaskFields {...fields} action={action} workspaceId={workspaceId} onChange={setAction} />}
-    {!pull.ended && !waits && <SegmentedControl aria-label="When" className="pull-step__when" options={MOMENTS} value={moment} onValueChange={chooseMoment} />}
-    {(error ?? refused) !== null && <div className="pull-details__error" role="alert">{error ?? refused}</div>}
-    <footer><Button size="sm" type="submit" disabled={busy || !ready(action)}>{now ? waits && step.state !== 'ASKS' ? 'Try again' : NOW[action.kind] : step === null || step.state === 'IDEA' ? 'Add' : 'Save'}</Button>
-      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={onCancel}>Cancel</Button>
+    {moments.length > 1 && <SegmentedControl aria-label="When" className="pull-step__when" options={moments.map(value => ({ value, label: MOMENTS[value] }))} value={moment} onValueChange={chooseMoment} />}
+    {wrong !== null && <div className="pull-details__error" role="alert">{wrong}</div>}
+    <footer><Button size="sm" type="submit" disabled={busy || !ready(action)}>{does}</Button>
+      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { typed.delete(key); onClose(); }}>Cancel</Button>
       {AS_YOU[action.kind] !== undefined && <small>{AS_YOU[action.kind]}</small>}</footer>
   </form>;
 }
+
+/** What the user can have typed. */
+const said = (action: StepAction): string => `${action.kind === 'EMAIL' ? action.to.join() : ''} ${stepText(action, '')}`;
 
 /** With the first words in the places that hold some. */
 function startWith(action: StepAction, words: string, title: string): StepAction {
@@ -144,40 +202,57 @@ const slackKey = ({ team, channel, thread }: Pick<SlackPlace, 'team' | 'channel'
 
 type FieldsProps<K extends StepKind> = { action: Of<K>; busy: boolean; onChange: (action: Of<K>) => void; onRefused: (why: string | null) => void };
 
+/** How much of a thread's first words tells it from the next one. */
+const HINT = 40;
+/** Where it was asked is the likeliest place to answer. */
+const LIKELY: PullMessage['how'][] = ['ASKED', 'SENT', 'READ'];
+
 /** The threads that belong to the pull request first, then every channel the user is in. */
 function SlackFields({ action, busy, workspaceId, number, onChange, onRefused }: FieldsProps<'SLACK'> & { workspaceId: string; number?: number }) {
-  const [threads, setThreads] = useState<SlackPlace[]>([]);
-  const [workspaces, setWorkspaces] = useState<{ workspace: SlackGroupWorkspaceDto; channels: SlackGroupChannelDto[] }[] | null>(null);
+  const [threads, setThreads] = useState<(PullMessage & { place: SlackPlace })[]>([]);
+  const [workspaces, setWorkspaces] = useState<{ workspace: SlackGroupWorkspaceDto; channels: SlackGroupChannelDto[]; failed: string | null }[] | null>(null);
   useEffect(() => {
     if (number === undefined) return;
     let live = true;
     void window.bridge.getPullMessages(workspaceId, number).then(messages => {
-      if (live) setThreads([...new Map(messages.flatMap(({ place }) => place === null ? [] : [[slackKey(place), place]])).values()]);
+      // A channel itself stands among the channels.
+      const inThreads = messages.flatMap(message => message.place?.thread == null ? [] : [{ ...message, place: message.place }]).sort((one, other) => LIKELY.indexOf(one.how) - LIKELY.indexOf(other.how));
+      if (live) setThreads(inThreads.filter((message, index) => inThreads.findIndex(({ place }) => slackKey(place) === slackKey(message.place)) === index));
     }, () => {});
     return () => { live = false; };
   }, [workspaceId, number]);
-  // Where it was asked is the likeliest place to answer.
-  useEffect(() => { if (action.channel === '' && threads.length > 0) onChange({ ...action, ...threads[0] }); }, [action, threads, onChange]);
+  // Any other place is the user's to choose.
+  const asked = threads.find(({ how }) => how === 'ASKED')?.place;
+  useEffect(() => { if (action.channel === '' && asked !== undefined) onChange({ ...action, ...asked }); }, [action, asked, onChange]);
   useEffect(() => {
     let live = true;
-    void window.bridge.getSlackGroupSettings().then(found => Promise.all(found.filter(workspace => workspace.live).map(async workspace => ({ workspace, channels: await window.bridge.listSlackGroupChannels(workspace.team) }))))
+    void window.bridge.getSlackGroupSettings().then(found => Promise.all(found.map(workspace => window.bridge.listSlackGroupChannels(workspace.team)
+      .then(channels => ({ workspace, channels, failed: null }), (failure: unknown) => ({ workspace, channels: [], failed: errorMessage(failure) })))))
       .then(found => { if (live) setWorkspaces(found); }, failure => { if (live) { setWorkspaces([]); onRefused(errorMessage(failure)); } });
     return () => { live = false; };
   }, [onRefused]);
   const value = slackKey(action);
-  const groups: { label: string; places: SlackPlace[] }[] = [
-    ...threads.length === 0 ? [] : [{ label: 'About this pull request', places: threads }],
-    ...(workspaces ?? []).map(({ workspace, channels }) => ({ label: workspace.name, places: channels.map(({ id, name }) => ({ team: workspace.team, channel: id, thread: null, to: `#${name}` })) })),
+  const several = (workspaces ?? []).length > 1;
+  const groups: { label: string; places: (SlackPlace & { hint: string })[]; failed: string | null }[] = [
+    ...threads.length === 0 ? [] : [{
+      label: 'About this pull request', failed: null,
+      places: threads.map(({ place, how, title }) => ({ ...place, hint: how === 'ASKED' ? ' where it was asked' : ` · ${title.length <= HINT ? title : `${title.slice(0, HINT).trimEnd()}…`}` })),
+    }],
+    // A channel's name alone does not say which of two workspaces has it.
+    ...(workspaces ?? []).map(({ workspace, channels, failed }) => ({
+      label: workspace.name, failed, places: channels.map(({ id, name }) => ({ team: workspace.team, channel: id, thread: null, to: several ? `#${name} in ${workspace.name}` : `#${name}`, hint: '' })),
+    })),
   ];
   const places = groups.flatMap(group => group.places);
   return <>
     <Field label="To"><select value={value} disabled={busy} onChange={event => {
       const place = places.find(each => slackKey(each) === event.target.value);
-      if (place !== undefined) onChange({ ...action, ...place });
+      if (place !== undefined) onChange({ ...action, team: place.team, channel: place.channel, thread: place.thread, to: place.to });
     }}>
       {places.every(place => slackKey(place) !== value) && <option value={value}>{action.to !== '' ? action.to : workspaces === null ? 'Reading channels…' : 'Choose a channel'}</option>}
-      {groups.map(({ label, places: inside }) => <optgroup key={label} label={label}>
-        {inside.map(place => <option key={slackKey(place)} value={slackKey(place)}>{place.to}</option>)}
+      {groups.map(({ label, places: inside, failed }) => <optgroup key={label} label={label}>
+        {inside.map(place => <option key={slackKey(place)} value={slackKey(place)}>{place.to}{place.hint}</option>)}
+        {failed !== null && <option value={`failed ${label}`} disabled>{failed}</option>}
       </optgroup>)}
     </select></Field>
     <Field label="Message"><Textarea value={action.text} maxLength={5000} disabled={busy} onChange={event => onChange({ ...action, text: event.target.value })} /></Field>
@@ -281,26 +356,35 @@ function TaskFields({ action, busy, workspaceId, onChange }: FieldsProps<'TASK'>
     if (picked && (laneId !== action.agent || model !== action.model || effort !== action.effort)) onChange({ ...action, agent: laneId, model, effort });
   }, [picked, laneId, model, effort, action, onChange]);
   return <>
-    <Field label="What it should do"><Textarea value={action.text} maxLength={32_000} disabled={busy} autoFocus onChange={event => onChange({ ...action, text: event.target.value, title: titleOf(event.target.value) })} /></Field>
+    <Field label="What it should do"><Textarea value={action.text} maxLength={32_000} disabled={busy} onChange={event => {
+      const text = event.target.value;
+      // A name that somebody gave it stays.
+      onChange({ ...action, text, title: action.title === '' || action.title === titleOf(action.text) ? titleOf(text) : action.title });
+    }} /></Field>
     {providers !== null && <div className="pull-step__agent"><ComposerModelControls models={laneModels(providers, choice.laneId)} model={choice.model} effort={choice.effort} providers={providers} laneId={choice.laneId}
       disabled={busy} modelLabel="Model and effort" onSelectProvider={choice.onSelectLane} onSelectModel={(next, level) => { choice.onSelectModel(next); choice.onSelectEffort(level ?? ''); }} /></div>}
   </>;
 }
 
 /** What happens to a ticket or an issue once the pull request delivers it. */
-export function TicketRuleForm({ ticket, number, busy, error, onSave, onCancel }: { ticket: StepTicket; number: number | null; busy: boolean; error: string | null; onSave: (rule: CloseRule) => void; onCancel: () => void }) {
+export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket; /** Saves it as `revision` showed the ticket. */ onSave: (rule: CloseRule, revision: number) => Promise<void>; onClose: () => void }) {
   const rule = ticket.closing?.rule;
   const [status, setStatus] = useState(rule?.status ?? '');
   const [comment, setComment] = useState(rule === undefined ? true : rule.comment || ticket.comment !== null);
   const [mode, setMode] = useState<CloseRule['mode']>(rule?.mode ?? 'AUTO');
-  return <form className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => {
-    event.preventDefault();
-    if (!busy) onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false });
-  }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); } }}>
-    {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" disabled={busy} autoFocus onChange={event => setStatus(event.target.value)} /></Field>}
-    <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment that links {number === null ? 'the pull request' : `#${number}`}</label>
+  const [revision, setRevision] = useState(ticket.revision);
+  const { busy, error, run } = useAsyncAction();
+  const form = useFormFocus();
+  useEffect(() => { if (error !== null) setRevision(ticket.revision); }, [error, ticket.revision]);
+  const save = () => {
+    if (!busy) void run(async () => { await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision); onClose(); });
+  };
+  return <form ref={form} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onEscape(event, onClose)}>
+    {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" disabled={busy} onChange={event => setStatus(event.target.value)} /></Field>}
+    <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment</label>
+    {comment && <p className="pull-step__says">“{ticket.says}”</p>}
     <SegmentedControl aria-label="How" className="pull-step__when" options={[{ value: 'AUTO', label: 'By itself' }, { value: 'ASK', label: 'Ask me first' }]} value={mode} onValueChange={setMode} />
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
-    <footer><Button size="sm" type="submit" disabled={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={onCancel}>Cancel</Button></footer>
+    <footer><Button size="sm" type="submit" disabled={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={onClose}>Cancel</Button></footer>
   </form>;
 }

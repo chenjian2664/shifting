@@ -21,10 +21,11 @@ const ENDS = 4_000;
 
 /**
  * What `read` answers for `about`, asked again every few seconds while the page is in sight, and at once by `reload`. After the user changed a step,
- * `changed` has every such list on the screen read again, and waits for this one. Null until the first answer.
+ * `changed` has every such list on the screen read again, and waits for this one. A new `stand` is read at once, over what is there. Null until the
+ * first answer.
  * A read that fails keeps the last one, and one that is overtaken by a newer read is dropped.
  */
-export function usePolled<T>(about: string, read: () => Promise<T>): { value: T | null; reload: () => Promise<void>; changed: () => Promise<void> } {
+export function usePolled<T>(about: string, read: () => Promise<T>, stand = ''): { value: T | null; reload: () => Promise<void>; changed: () => Promise<void> } {
   const [kept, setKept] = useState<{ about: string; value: T } | null>(null);
   const covered = useContext(LayerCovered);
   const latest = useRef({ read, version: 0, reading: Promise.resolve() });
@@ -54,7 +55,7 @@ export function usePolled<T>(about: string, read: () => Promise<T>): { value: T 
     };
     window.addEventListener(STEPS_CHANGED, answered);
     return () => { active = false; clearTimeout(timer); clearTimeout(ends); window.removeEventListener(STEPS_CHANGED, answered); };
-  }, [covered, reload]);
+  }, [covered, reload, stand]);
   const changed = useCallback(() => {
     window.dispatchEvent(new Event(STEPS_CHANGED));
     return latest.current.reading;

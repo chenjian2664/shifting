@@ -184,6 +184,8 @@ class ItemsFixture
     final Mails mails;
     /** What was saved while a test ran. */
     final List<WorkLink> kept = new ArrayList<>();
+    /** What time it is. */
+    Instant now = NOW;
 
     private final HostingAccess access;
     private final HostingRepository repository;
@@ -228,8 +230,8 @@ class ItemsFixture
                 limits);
         when(jira.refreshIssueByKey(anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("https://token@demo.atlassian.net failed"));
         JiraNews news = mock(JiraNews.class);
-        when(news.commentsReadSince(any(), any())).thenAnswer(call -> (int) commented.get(call.<JiraIssue>getArgument(0).id()).stream()
-                .filter(at -> at.isAfter(call.<Instant>getArgument(1))).count());
+        when(news.commentsReadBetween(any(), any(), any())).thenAnswer(call -> (int) commented.get(call.<JiraIssue>getArgument(0).id()).stream()
+                .filter(at -> at.isAfter(call.<Instant>getArgument(1)) && !at.isAfter(call.<Instant>getArgument(2))).count());
         slackWorkspaces("Demo");
         when(slack.workspace(anyString())).thenAnswer(call -> slackGroup.at(call.getArgument(0))
                 .orElseThrow(() -> new SlackFailure(SlackFailure.Kind.UNREACHABLE, "Slack could not be reached: sign in to " + call.getArgument(0))));
@@ -239,7 +241,9 @@ class ItemsFixture
         when(gate.everyones(any())).thenAnswer(call -> call.getArgument(0));
         when(gate.refusal(any(), anyString(), anyCollection(), any())).thenAnswer(call -> call.<Predicate<Collection<String>>>getArgument(3).test(call.getArgument(2))
                 ? Optional.empty() : Optional.of(call.getArgument(1) + " is private"));
-        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        Clock clock = mock(Clock.class);
+        when(clock.instant()).thenAnswer(_ -> now);
+        when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         HostedItems hosted = new HostedItems(workspaces, hosting, connections, integrations, identities, pullRequests, details, issues, issueDetails, issueStarts, ownership, lanes,
                 clock);
         held = new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, clock);
@@ -249,6 +253,10 @@ class ItemsFixture
                 new SlackMessages(slack, slackThreads, slackGroup, limits, links, new SlackPlaces(slack, slackThreads, slackGroup, limits), clock),
                 new Tickets(sites, jira, news, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, held, clock);
         doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
+        doAnswer(call -> {
+            kept.removeIf(link -> sameFact(link, call.getArgument(0)));
+            return kept.add(call.getArgument(0));
+        }).when(links).renew(any());
         when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));
         when(links.to(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.to().equals(call.getArgument(0))).collect(toImmutableList()));
         // As the real one does: a start button's own thing first, then what the user attached.
@@ -269,7 +277,7 @@ class ItemsFixture
     /** What was saved that a screen can show. */
     List<WorkLink> shown()
     {
-        return kept.stream().filter(link -> link.kind() != WorkLink.Kind.TOLD).collect(toImmutableList());
+        return kept.stream().filter(link -> link.kind() != WorkLink.Kind.TOLD && link.kind() != WorkLink.Kind.READ_COMMENTS).collect(toImmutableList());
     }
 
     StartList list()

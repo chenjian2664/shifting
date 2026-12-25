@@ -55,16 +55,20 @@ public class WaitingSteps
     /**
      * @param words all that goes out, to the letter
      * @param button the answer that does it
+     * @param doing what Shifting does then, such as "Sending message"
+     * @param done the same once it is done
      * @param since when its moment was
      */
-    public record Asked(PullRequestStep step, String question, String words, String button, Optional<Instant> since) {}
+    public record Asked(PullRequestStep step, String question, String words, String button, String doing, String done, Optional<Instant> since) {}
 
     private final PullRequestSteps steps;
+    private final StepRunner runner;
     private final AgentTaskStore tasks;
 
-    public WaitingSteps(PullRequestSteps steps, AgentTaskStore tasks)
+    public WaitingSteps(PullRequestSteps steps, StepRunner runner, AgentTaskStore tasks)
     {
         this.steps = requireNonNull(steps, "steps is null");
+        this.runner = requireNonNull(runner, "runner is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
     }
 
@@ -74,21 +78,22 @@ public class WaitingSteps
                 .map(group -> waiting(group.getKey(), ImmutableList.copyOf(group.getValue()))).collect(toImmutableList());
     }
 
-    /** The user's click on what still waits. What cannot go out right now is refused with the reason, or they would take it for sent. */
-    public List<Waiting> send(String id, long revision)
+    /** The user's click on what still waits: it is done at once. The answer is how it ended. */
+    public PullRequestStep send(String id, long revision)
     {
-        StepAction action = steps.require(id).action();
-        steps.work(action).waitsFor(action).ifPresent(reason -> {
-            throw new IllegalArgumentException(reason);
-        });
-        steps.send(id, revision);
-        return list();
+        return runner.send(id, revision);
     }
 
-    public List<Waiting> leaveOut(String id, long revision)
+    /** The user looked, and what nobody knew of is there. */
+    public PullRequestStep found(String id, long revision)
+    {
+        return steps.found(id, revision);
+    }
+
+    public PullRequestStep leaveOut(String id, long revision)
     {
         steps.leaveOut(id, revision);
-        return list();
+        return steps.require(id);
     }
 
     private Waiting waiting(String key, List<PullRequestStep> waiting)
@@ -103,7 +108,9 @@ public class WaitingSteps
 
     private static Asked asked(PullRequestStep step, Optional<PullRequest> pull)
     {
-        return new Asked(step, question(step), words(PullRequestSteps.addressed(step.action(), pull)), button(step), PullRequestSteps.moment(step, pull));
+        Verb verb = verb(step.action());
+        String button = step.state() == State.FAILED ? "Try again" : step.state() == State.UNSURE ? verb.button() + " again" : verb.button();
+        return new Asked(step, question(step), words(PullRequestSteps.addressed(step.action(), pull)), button, verb.doing(), verb.done(), PullRequestSteps.moment(step, pull));
     }
 
     private static String question(PullRequestStep step)
@@ -140,17 +147,17 @@ public class WaitingSteps
         };
     }
 
-    private static String button(PullRequestStep step)
+    /** What a step does, on its button, while it is under way and once it is done. */
+    private record Verb(String button, String doing, String done) {}
+
+    private static Verb verb(StepAction action)
     {
-        if (step.state() == State.FAILED) {
-            return "Try again";
-        }
-        String does = switch (step.action()) {
-            case SlackMessage _, Email _ -> "Send";
-            case TicketComment _ -> "Comment";
-            case NewTicket _ -> "Create";
-            case NextTask _ -> "Start";
+        return switch (action) {
+            case SlackMessage _ -> new Verb("Send", "Sending message", "Message sent");
+            case Email _ -> new Verb("Send", "Sending email", "Email sent");
+            case TicketComment _ -> new Verb("Comment", "Posting comment", "Comment posted");
+            case NewTicket _ -> new Verb("Create", "Creating ticket", "Ticket created");
+            case NextTask _ -> new Verb("Start", "Starting task", "Task started");
         };
-        return step.state() == State.UNSURE ? does + " again" : does;
     }
 }

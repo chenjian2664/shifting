@@ -37,10 +37,10 @@ public interface JiraNews
     int unseenComments(JiraIssue ticket, Instant began);
 
     /**
-     * How many comments by others on a saved ticket Shifting first read after a time, which can be long after they were written. Those of the
-     * ticket's first read count from when they were written.
+     * How many comments by others on a saved ticket Shifting first read after one time and until another, which can be long after they were
+     * written. Those of the ticket's first read count from when they were written.
      */
-    int commentsReadSince(JiraIssue ticket, Instant since);
+    int commentsReadBetween(JiraIssue ticket, Instant after, Instant until);
 
     /**
      * What one ticket's news are.

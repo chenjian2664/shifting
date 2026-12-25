@@ -61,7 +61,7 @@ public class PullRequestSteps
     private static final Logger log = LoggerFactory.getLogger(PullRequestSteps.class);
     private static final int MOST = 30;
     private static final int IDEAS = 5;
-    private static final Set<State> OPEN = ImmutableSet.of(State.IDEA, State.PLANNED, State.ASKS, State.FAILED, State.UNSURE);
+    static final Set<State> OPEN = ImmutableSet.of(State.IDEA, State.PLANNED, State.ASKS, State.FAILED, State.UNSURE);
 
     private final PullRequestStepStore steps;
     private final TaskPullRequestOwnership ownership;
@@ -138,7 +138,7 @@ public class PullRequestSteps
     /** The steps of a task's pull request, or those planned in the task while it has none. */
     public List<PullRequestStep> list(AgentTask task)
     {
-        return ownership.linkedPullRequest(task).map(pull -> list(task.workspaceId().orElseThrow(), pull.number())).orElseGet(() -> listByTask(task.id().toString()));
+        return ownership.ownPullRequest(task).map(pull -> list(task.workspaceId().orElseThrow(), pull.number())).orElseGet(() -> listByTask(task.id().toString()));
     }
 
     /** The steps planned in a task, which its conversation shows at the turn that planned them. */
@@ -207,7 +207,7 @@ public class PullRequestSteps
     public StepAction ready(AgentTask task, StepAction action)
     {
         StepAction checked = work(action).check(task.workspaceId().orElseThrow(), action);
-        Optional<PullRequest> pull = ownership.linkedPullRequest(task);
+        Optional<PullRequest> pull = ownership.ownPullRequest(task);
         StepAction ready = addressed(checked, pull);
         unaddressed(ready, pull).or(() -> work(ready).waitsFor(ready)).ifPresent(reason -> {
             throw new IllegalStateException(reason);
@@ -247,7 +247,7 @@ public class PullRequestSteps
 
     private Optional<String> key(AgentTask task, String workspaceId)
     {
-        return ownership.linkedPullRequest(task).flatMap(pull -> ownership.key(workspaceId, pull.number()));
+        return ownership.ownPullRequest(task).flatMap(pull -> ownership.key(workspaceId, pull.number()));
     }
 
     private PullRequestStep plan(PullRequestStep step)
@@ -280,9 +280,22 @@ public class PullRequestSteps
     {
         PullRequestStep step = require(id, revision);
         StepAction checked = work(action).check(step.workspaceId(), action);
-        PullRequestStep changed = step.toBuilder().moment(step.pullRequest().map(key -> stillToCome(moment, key)).orElse(moment)).action(checked).updatedAt(clock.instant())
-                .author(checked.equals(step.action()) ? step.author() : Author.USER).build();
-        return save(step, changed);
+        PullRequestStep planned = agreed(step.toBuilder().moment(due(step, moment)).action(checked).author(checked.equals(step.action()) ? step.author() : Author.USER).build());
+        // An idea still waits for their yes. What waited for their click still does, unless its moment is to come now.
+        boolean waits = step.state() == State.IDEA || step.state().waitsForUser() && planned.moment() == Moment.NOW;
+        return save(step, waits ? planned.toBuilder().state(step.state()).detail(step.detail()).build() : planned);
+    }
+
+    /** The step with the user's yes of now: it goes at once when its moment has passed, however long ago, and else not before that comes. */
+    private PullRequestStep agreed(PullRequestStep step)
+    {
+        Instant now = clock.instant();
+        return step.in(State.PLANNED, Optional.empty(), now).toBuilder().released(Optional.of(now).filter(_ -> due(step, step.moment()) == Moment.NOW)).build();
+    }
+
+    private Moment due(PullRequestStep step, Moment moment)
+    {
+        return step.pullRequest().map(key -> stillToCome(moment, key)).orElse(moment);
     }
 
     /** The user adds an agent's idea. */
@@ -290,16 +303,14 @@ public class PullRequestSteps
     {
         PullRequestStep step = require(id, revision);
         checkArgument(step.state() == State.IDEA, "This step is planned already");
-        PullRequestStep planned = step.in(State.PLANNED, Optional.empty(), clock.instant());
-        boolean passed = step.pullRequest().filter(key -> stillToCome(step.moment(), key) == Moment.NOW).isPresent();
-        return save(step, passed ? planned.toBuilder().released(Optional.of(clock.instant())).build() : planned);
+        return save(step, agreed(step));
     }
 
     /** The user sends what waited for their click. */
     public PullRequestStep send(String id, long revision)
     {
         PullRequestStep step = require(id, revision);
-        return save(step, step.release(clock.instant()));
+        return save(step, agreed(step));
     }
 
     /** The user looked, and what nobody knew of is there. */
@@ -321,6 +332,14 @@ public class PullRequestSteps
     {
         PullRequestStep step = require(id, revision);
         save(step, step.in(State.LEFT_OUT, why, clock.instant()));
+    }
+
+    /** Begins what waited for the user's click. */
+    PullRequestStep begin(String id, long revision)
+    {
+        PullRequestStep step = require(id, revision);
+        Instant now = clock.instant();
+        return save(step, step.release(now).begin(now));
     }
 
     public PullRequestStep require(String id)

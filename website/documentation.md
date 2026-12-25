@@ -333,17 +333,16 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   marked **Drafted** until you change it, and nothing is posted until you send
   it. See
   [Reply in a review thread](#reply-in-a-review-thread).
-- What you planned for when a pull request opens or merges comes here when it
-  could not go by itself. A pull request has one card for all of it, beside the
-  one for its other requests. Each step asks what its button does, such as **Tell
-  ana in #uploads that it merged?**, and shows the exact words that go out and why
-  it asks. A message to people goes by itself for one day; later, **Send** sends
-  it. When something went wrong, such as a Google sign-in that ended, put that
-  right and choose **Try again**. When nobody knows whether it went out, choose
-  **Look** first: it opens the place, such as the Slack thread, so that you don't
-  send it twice. **Leave out** drops a step. These buttons act at once, with no
-  countdown. If a step can't go at that moment, the card says why, and nothing is
-  sent.
+- A step you planned for a pull request waits here when it could not go by itself.
+  A pull request has one card for all its steps, beside the one for its other
+  requests. Each step asks what its button does, such as **Tell ana in #uploads
+  that it merged?**, and shows the exact words that go out and why it asks. A
+  message to people goes by itself for one day; later, **Send** sends it. When
+  something went wrong, such as a Google sign-in that ended, put that right and
+  choose **Try again**. When nobody knows whether it went out, choose **Look**
+  first: it opens the place, such as the Slack thread. Then choose **It is
+  there**, which sends nothing, or **Send again**. **Leave out** drops a step. If a
+  step can't go at that moment, the card says why, and nothing is sent.
 - The **Assistant** line under the card says what the Assistant handled in the
   last 24 hours: what it did for you, and what it read that needed nothing from
   you, such as a thank-you, a bot's report, or a task that finished with nothing
@@ -2174,17 +2173,18 @@ details. If it finds one, it holds the publication and says why without showing
 the private value. Private and internal destinations skip this check; when
 Shifting can't tell a destination's visibility, it holds publication.
 
-In a public repository, an agent gets a ticket, a web page, a Slack message, a
-mail, a local work item or anything of a private repository only when you bring
-it in: you start from it, attach it, pick it or name it in your own words. A name
-that only someone else wrote, such as a ticket's key in a comment, opens nothing.
-From a private thing you brought in, the agent may follow the links it holds, but not
-from an email, since anyone can send you one.
-An agent that needs it asks you, with **Open DEMO-9** as one of the answers, and
-the Assistant always leaves that question to you. An issue, a pull request or code
-of a public GitHub repository is not private. On GitLab an issue you attach counts as
-private, because it may be for members only, and notes for members only never get
-there. What Ask answered counts as private too: it may have looked at your tickets.
+In a public repository, an agent gets a ticket, a web page, a Slack message, a mail, a
+local work item or anything of a private repository only when you bring it in: you
+start from it, attach it, pick it or name it in your own words. A name that only
+someone else wrote, such as a ticket's key in a comment, opens nothing. From a private
+thing you brought in, the agent may follow the links it holds, but not those in an
+email or in a Slack thread or channel that it opened, since anyone can send you an
+email and strangers may write in Slack. An agent that needs it asks you, with **Open
+DEMO-9** as one of the answers, and the Assistant always leaves that question to you.
+An issue, a pull request or code of a public GitHub repository is not private. On
+GitLab an issue you attach counts as private, because it may be for members only, and
+notes for members only never get there. What Ask answered counts as private too: it
+may have looked at your tickets.
 
 Once a task in a public repository holds something private, its agent can't use
 `gh`, `glab` or `git push` itself, each of its commands is checked, and it saves
@@ -2264,7 +2264,10 @@ Reading marks nothing read in Slack. For a website that you limit to some
 repositories, such as `slack.com`, the limit counts here too.
 
 When others comment on a ticket that a task came from, read or was given by name, your
-next message tells the agent, once: “DEMO-7 has 2 new comments”.
+next message tells the agent, once: “DEMO-7 has 2 new comments”. It counts what
+Shifting has read by then and the agent has not. While the task's PR is open, Shifting
+looks about every half hour for comments on the tickets that the task came from or was
+given by name. It sees those on any other ticket when you or an agent opens it.
 
 On your own open PR, the agent keeps the description, title and labels current
 without asking, such as adding a source PR link or a backport label. Shifting
@@ -3178,8 +3181,7 @@ or a request is on its way to a Mac.
   pull request, or picks another Mac. **Chats** at the top left opens earlier
   conversations. A step you planned for a pull request that waits for you is a
   card of its own, with the words that go out under **Context**. One that may have
-  gone out already waits on the Mac, where you can look first; only a comment on a
-  Jira ticket shows here, as the phone opens the ticket.
+  gone out already waits on the Mac, where you can look first.
 - **Work:** **Pull requests**, **Work items**, and **Tasks** open their lists;
   a repository opens its **Pull requests** and **Work items**; **Recent** shows
   what you opened on this phone. The top-right button shows work from **All Macs** or one, and

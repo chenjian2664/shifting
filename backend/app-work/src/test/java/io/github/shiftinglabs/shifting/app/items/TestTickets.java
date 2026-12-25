@@ -44,6 +44,7 @@ import static io.github.shiftinglabs.shifting.app.items.LookUp.Part.FILE;
 import static io.github.shiftinglabs.shifting.app.items.LookUp.Part.LINKS;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ_COMMENTS;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingServer.GITHUB_COM;
 import static io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility.PRIVATE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -413,6 +414,8 @@ class TestTickets
 
         assertThat(items.open("DEMO-7")).contains(" · saved without its comments, links, fields and files, last changed " + ItemText.time(NOW.minusSeconds(86_400)) + "\n",
                 "Its oldest comments are not here\n", "It has more parts than are here\n", "Text: none.");
+        assertThat(items.open("DEMO-7", COMMENTS, 0)).endsWith("Comments, newest first: none.");
+        assertThat(items.kept).extracting(WorkLink::kind).as("what was said there is still new to the task").contains(READ).doesNotContain(READ_COMMENTS);
         // One that was read in full always has a field, but not when an older version of Shifting saved it.
         doReturn(bare(issue, Optional.of(NOW.minusSeconds(3 * 3600)))).when(items.jira).detail(anyString(), anyString(), anyString(), anyBoolean());
         assertThat(items.open("DEMO-7")).contains(" · saved 3 hours ago, without its fields and files\n");

@@ -26,7 +26,7 @@ import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 
-/** The steps of every pull request that wait for the user's click, for Home. An answer to one says what waits then. */
+/** The steps of every pull request that wait for the user's click, for Home. An answer to one says what waits then: it again, when it did not go. */
 @RestController
 @RequestMapping("/api/pull-request-steps/waiting")
 public class WaitingStepsController
@@ -47,12 +47,22 @@ public class WaitingStepsController
     @PostMapping("/{id}/send")
     public List<WaitingSteps.Waiting> send(@PathVariable String id, @RequestParam long revision)
     {
-        return steps.send(id, revision);
+        steps.send(id, revision);
+        return steps.list();
+    }
+
+    /** The user looked, and what nobody knew of is there. */
+    @PostMapping("/{id}/found")
+    public List<WaitingSteps.Waiting> found(@PathVariable String id, @RequestParam long revision)
+    {
+        steps.found(id, revision);
+        return steps.list();
     }
 
     @DeleteMapping("/{id}")
     public List<WaitingSteps.Waiting> leaveOut(@PathVariable String id, @RequestParam long revision)
     {
-        return steps.leaveOut(id, revision);
+        steps.leaveOut(id, revision);
+        return steps.list();
     }
 }

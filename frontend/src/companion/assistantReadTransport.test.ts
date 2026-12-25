@@ -69,7 +69,7 @@ it('passes every Decide kind through, an ask with no known time, and a card with
   for (const passed of [{ ...home, cards: [{ ...card, kind: 'outdated' }] }, { ...home, cards: [{ ...card, kind: 'fyi', since: null }] },
     { ...home, cards: [{ ...card, kind: 'close' }] },
     // A planned step that waits for a click belongs to no task and has no deadline.
-    { ...home, cards: [{ ...card, id: `step:${taskID}:4`, kind: 'question', taskID: null, deadline: null }] },
+    { ...home, cards: [{ ...card, id: `step-${taskID}:4`, kind: 'question', taskID: null, deadline: null }] },
     { ...home, cards: [{ ...card, pull: { ...card.pull, commits: 3, files: null } }, { ...card, pull: null }] },
     { ...home, cards: [{ ...card, findings: [{ ...finding, place: null, anchor: null }, { ...finding, anchor: { ...finding.anchor, side: 'LEFT' } }] }] }]) {
     expect(JSON.parse(Buffer.from(readProjection({ kind: 'assistantHome' }, passed), 'base64').toString())).toEqual(passed);

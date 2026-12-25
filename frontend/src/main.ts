@@ -39,7 +39,7 @@ import { ArtifactView } from './artifactView';
 import { Diagrams } from './diagrams';
 import { parseArtifactPage, parseArtifactRows, parseArtifactView, parseBrief, parseBriefRules, type BriefRulesDto, type BriefSubject } from './artifacts/contracts';
 import { guideRecall, guideRequest, parseGuideView, type GuideRecall, type GuideRequest, type GuideSubject } from './pulls/guide/contracts';
-import { parseWaitingSteps } from './pulls/stepContracts';
+import { parseWaitingSteps, type StepAnswer } from './pulls/stepContracts';
 import { repositoryAvatar, siteLogo } from './repositoryAvatars';
 import { ARTIFACT_NOTICE, REMINDER_NOTICE, reminderNotice } from './notices/contracts';
 import { NoticeHost } from './notices/host';
@@ -2909,14 +2909,14 @@ function registerIpc(): void {
   ipcMain.handle('pull-steps:ticket-rule', (_event, workspaceId: string, number: number, ticket: Parameters<StepBridge['setPullTicketRule']>[2], rule: CloseRule | null) =>
     backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/ticket-rule`), jsonInit('PUT', { ...ticket, rule })));
   ipcMain.handle('pull-steps:ticket-comment', (_event, workspaceId: string, number: number, workItemId: string, taskId: string, answer: Parameters<StepBridge['answerPullComment']>[4]) =>
-    backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/ticket-comment?${new URLSearchParams({ workItemId, taskId })}`), { method: answer === 'drop' ? 'DELETE' : 'POST' }));
+    backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/ticket-comment${answer === 'found' ? '/found' : ''}?${new URLSearchParams({ workItemId, taskId })}`), { method: answer === 'drop' ? 'DELETE' : 'POST' }));
   ipcMain.handle('pull-messages:get', (_event, workspaceId: string, number: number) => backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/messages`)).then(parsePullMessages));
   const waitingStepsUrl = (path = '') => `${backendBase()}/api/pull-request-steps/waiting${path}`;
   ipcMain.handle('steps:waiting', () => backendJson(waitingStepsUrl()).then(waiting => parseList(waiting, parseWaitingSteps, 'waiting steps')));
-  ipcMain.handle('steps:send', (_event, id: string, revision: number) =>
-    backendJson(waitingStepsUrl(`/${encodeURIComponent(id)}/send?revision=${Number(revision)}`), { method: 'POST' }).then((): void => undefined));
-  ipcMain.handle('steps:leave-out', (_event, id: string, revision: number) =>
-    backendJson(waitingStepsUrl(`/${encodeURIComponent(id)}?revision=${Number(revision)}`), { method: 'DELETE' }).then((): void => undefined));
+  // It answers once the step has ended, and a task's makes its worktree first.
+  ipcMain.handle('steps:answer', (_event, id: string, revision: number, answer: StepAnswer) =>
+    backendJson(waitingStepsUrl(`/${encodeURIComponent(id)}${answer === 'leave-out' ? '' : `/${answer}`}?revision=${revision}`),
+      { method: answer === 'leave-out' ? 'DELETE' : 'POST', signal: AbortSignal.timeout(15 * 60_000) }).then(waiting => parseList(waiting, parseWaitingSteps, 'waiting steps')));
   ipcMain.handle('work-items:draft', (_event, request: WorkDraftRequest, files: { id: string; title: string; message: number }[]) =>
     backendJson(`${backendBase()}/api/work-items/draft`, withFiles(request, files)).then(parseWorkDraftReply));
   ipcMain.handle('work-items:draft-stop', (_event, key: string) => backendJson(`${backendBase()}/api/work-items/draft/stop`, jsonInit('POST', { key })));

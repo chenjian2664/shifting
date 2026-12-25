@@ -136,22 +136,39 @@ public class StepRunner
         });
     }
 
+    /**
+     * Does at once what waited for the user's click, and tells how it went. What something holds back, such as an app that is closed, is refused with
+     * the reason, or they would take it for sent.
+     */
+    public PullRequestStep send(String id, long revision)
+    {
+        StepAction action = planned.require(id).action();
+        StepWork work = planned.work(action);
+        work.waitsFor(action).ifPresent(reason -> {
+            throw new IllegalArgumentException(reason);
+        });
+        PullRequestStep begun = planned.begin(id, revision);
+        end(begun, run(work, begun, pullRequest(begun)));
+        return planned.require(id);
+    }
+
     void check()
     {
+        // Also one that failed or waits for the user, whose words may name the pull request.
+        steps.listIn(PullRequestSteps.OPEN).stream().filter(step -> step.pullRequest().isEmpty())
+                .forEach(step -> worker.attempt("The pull request of a step could not be looked for", () -> attach(step)));
         List<PullRequestStep> waiting = steps.listIn(PLANNED);
         waiting.forEach(step -> worker.attempt("A step of " + step.pullRequest().orElse("a task") + " could not be done", () -> look(step)));
     }
 
-    private void look(PullRequestStep saved)
+    private void look(PullRequestStep step)
     {
-        Optional<PullRequestStep> found = saved.pullRequest().isPresent() || saved.moment() == PullRequestStep.Moment.NOW ? Optional.of(saved) : attach(saved);
-        if (found.isEmpty()) {
-            return;
-        }
-        PullRequestStep step = found.orElseThrow();
         Optional<PullRequest> pull = pullRequest(step);
         Optional<Instant> due = step.released().or(() -> PullRequestSteps.moment(step, pull));
         if (due.isEmpty()) {
+            if (step.pullRequest().isEmpty() && task(step).filter(task -> !task.state().terminal()).isEmpty()) {
+                steps.update(step, step.in(State.LEFT_OUT, Optional.of("Its task ended without a pull request"), clock.instant()));
+            }
             return;
         }
         if (step.action().speaks() && due.orElseThrow().isBefore(clock.instant().minus(NEWS))) {
@@ -178,17 +195,15 @@ public class StepRunner
     }
 
     /** The first pull request of its task takes the step. */
-    private Optional<PullRequestStep> attach(PullRequestStep step)
+    private void attach(PullRequestStep step)
     {
-        Optional<AgentTask> task = tasks.find(TaskId.valueOf(step.taskId().orElseThrow()));
-        Optional<String> key = task.flatMap(ownership::linkedPullRequest).flatMap(pull -> ownership.key(step.workspaceId(), pull.number()));
-        if (key.isEmpty()) {
-            if (task.filter(found -> !found.state().terminal()).isEmpty()) {
-                steps.update(step, step.in(State.LEFT_OUT, Optional.of("Its task ended without a pull request"), clock.instant()));
-            }
-            return Optional.empty();
-        }
-        return steps.update(step, step.toBuilder().pullRequest(key).build()) ? steps.find(step.id()) : Optional.empty();
+        task(step).flatMap(ownership::ownPullRequest).flatMap(pull -> ownership.key(step.workspaceId(), pull.number()))
+                .ifPresent(key -> steps.update(step, step.toBuilder().pullRequest(Optional.of(key)).build()));
+    }
+
+    private Optional<AgentTask> task(PullRequestStep step)
+    {
+        return tasks.find(TaskId.valueOf(step.taskId().orElseThrow()));
     }
 
     private Optional<PullRequest> pullRequest(PullRequestStep step)

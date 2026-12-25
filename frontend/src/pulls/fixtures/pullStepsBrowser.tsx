@@ -36,14 +36,14 @@ export const TICKET: Of<'NEW_TICKET'> = { kind: 'NEW_TICKET', connectionId: 'jir
 
 let ids = 0;
 export const step = (action: StepAction, extra: Partial<PullStep> = {}): PullStep => ({
-  id: `step-${++ids}`, turnId: null, moment: 'MERGED', action, state: 'PLANNED', detail: null, result: null, revision: 0, updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
+  id: `step-${++ids}`, workspaceId: 'workspace', turnId: null, moment: 'MERGED', action, state: 'PLANNED', detail: null, result: null, revision: 0, updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
   waitsFor: null, since: null, agent: null, ...extra,
 });
 /** Three days before now. */
 const DAYS_AGO = new Date(Date.now() - 3 * 86_400_000).toISOString();
 export const rule = (extra: Partial<CloseRule> = {}): Required<CloseRule> => ({ mode: 'AUTO', status: null, comment: true, includeUnmerged: false, ...extra });
 export const ticket = (extra: Partial<StepTicket> = {}): StepTicket => ({
-  kind: 'JIRA', key: 'jira:cloud:10042', label: 'DEMO-7', title: 'Uploads fail over 10 MB', url: 'https://demo.example/browse/DEMO-7', status: 'In Progress', workItemId: 'work-1', revision: 3,
+  kind: 'JIRA', key: 'jira:cloud:10042', label: 'DEMO-7', title: 'Uploads fail over 10 MB', url: 'https://demo.example/browse/DEMO-7', status: 'In Progress', workItemId: 'work-1', revision: 3, says: 'The work is done: owner/repo#40 merged: https://github.com/owner/repo/pull/40',
   closing: { rule: rule(), source: 'DEMO-7', stage: 'WAITING', detail: 'Waiting on #40.', dismissed: false }, waitsFor: [], closedAt: null, comment: null, ...extra,
 });
 
@@ -95,7 +95,7 @@ function fakeSteps(kept: PullSteps, stubs: Partial<Bridge>) {
     setPullTicketRule: async (_workspace: string, _number: number, { key }: { key: string }, set: CloseRule | null) => {
       calls.push(['rule', key, set]);
       current = { ...current, tickets: current.tickets.map(each => each.key === key
-        ? { ...each, closing: set === null ? null : { rule: rule(set), source: each.label, stage: 'WAITING', detail: 'Waiting on #40.', dismissed: false } } : each) };
+        ? { ...each, comment: set?.comment === true ? each.comment : null, closing: set === null ? null : { rule: rule(set), source: each.label, stage: 'WAITING', detail: 'Waiting on #40.', dismissed: false } } : each) };
     },
     answerPullComment: async (_workspace: string, _number: number, _item: string, taskId: string, said: string) => {
       calls.push(['comment', taskId, said]);
@@ -123,10 +123,12 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
   fixture.host.style.width = '320px';
   const value = prDetail({ repo: 'owner/repo', number: 40, title: 'Read the upload limit from the settings', htmlUrl: ADDRESS, ...detail });
   const row = pr({ repo: 'owner/repo', number: 40, title: value.title ?? undefined, htmlUrl: ADDRESS, state: value.state });
-  flushSync(() => fixture.root.render(<PullDetails pr={row} detail={value} over={false} workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }}
-    onRefresh={async () => {}} onDetailUpdate={() => {}} />));
+  /** Draws it again, as a newer read of the pull request does. */
+  const draw = (newer: Partial<PullRequestDetailDto> = {}) => flushSync(() => fixture.root.render(<PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }} over={false}
+    workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />));
+  draw();
   const section = () => fixture.host.querySelector<HTMLElement>('section:is([aria-label="When it merges"], [aria-label="After the merge"])');
-  return { calls, put, section, host: fixture.host, rows: () => rowsOf(section()), dispose: () => { fixture.dispose(); restore(); } };
+  return { calls, put, draw, section, host: fixture.host, rows: () => rowsOf(section()), dispose: () => { fixture.dispose(); restore(); } };
 }
 
 function Turn({ pull }: { pull: PullRequestDto | null }) {
@@ -198,13 +200,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       window.addEventListener(ZOOM_REFERENCE, onZoom);
       try {
         await each({
-          tickets: [ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'Moved DEMO-7 to Done.', dismissed: false }, closedAt: new Date(Date.now() - 86_400_000).toISOString() })],
+          tickets: [ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'Moved DEMO-7 to Done', dismissed: false }, closedAt: new Date(Date.now() - 86_400_000).toISOString() })],
           steps: [step(SLACK, { state: 'DONE', result: 'https://demo.slack.com/archives/C1/p1766600000000200' }), step(MAIL, { state: 'FAILED', detail: 'Google sign-in ended' }),
             step(NEXT, { state: 'DONE', result: 'task:task-3' }), step(SLACK, { state: 'UNSURE', detail: 'No answer from Slack' }), step(SLACK, { state: 'ASKS', since: DAYS_AGO }),
             step(MAIL, { state: 'LEFT_OUT', since: new Date(Date.now() - 86_400_000).toISOString() }), step(TICKET, { state: 'DONE', result: 'https://demo.example/browse/DEMO-12' })],
           waiting: [],
         }, async ({ rows, section, calls, host }) => {
-          assert(JSON.stringify(rows()) === JSON.stringify(['Set DEMO-7 to Done, with a comment | yesterday', 'Told ana in #uploads | yesterday', 'Not sent to cleo | Google sign-in ended',
+          assert(JSON.stringify(rows()) === JSON.stringify(['Moved DEMO-7 to Done | yesterday', 'Told ana in #uploads | yesterday', 'Not sent to cleo | Google sign-in ended',
             'Started “Limit by plan” | yesterday', 'Maybe sent to ana in #uploads | No answer from Slack', 'Tell ana in #uploads? | Merged 3 days ago', 'Left out: Email cleo | Closed yesterday',
             'Created DEMO-12 | yesterday']), `The rows: ${rows().join('\n')}`);
           assert(section()?.querySelector('.work-count')?.textContent === '4/7', `Four of seven are done: ${section()?.querySelector('.work-count')?.textContent}`);
@@ -212,7 +214,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           open('Told ana');
           open('Started');
           await until(() => calls.length === 1 && zoomed.length === 1, 'Both open');
-          assert(JSON.stringify([calls, zoomed]) === JSON.stringify([[['open', 'https://demo.slack.com/archives/C1/p1766600000000200']], [{ kind: 'task', workspaceId: 'workspace', taskId: 'task-3' }]]),
+          assert(JSON.stringify([calls, zoomed]) === JSON.stringify([[['slack', 'T1', 'C1', '1766600000.000100']], [{ kind: 'task', workspaceId: 'workspace', taskId: 'task-3' }]]),
             `What opened: ${JSON.stringify([calls, zoomed])}`);
           await settle();
           button('Look', host).click();
@@ -295,11 +297,77 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await settle();
       button('Add', form).click();
       await until(() => shown.rows()[0]?.startsWith('Set DEMO-7 to Released'), 'The rule is there');
-      assert(JSON.stringify(shown.calls) === JSON.stringify([['comment', 'task-1', 'drop'], ['rule', 'jira:cloud:10042', rule({ mode: 'ASK', status: 'Released', comment: false })]]),
+      assert(JSON.stringify(shown.calls) === JSON.stringify([['rule', 'jira:cloud:10042', rule({ mode: 'ASK', status: 'Released', comment: false })]]),
         `What was saved: ${JSON.stringify(shown.calls)}`);
       element<HTMLButtonElement>('[aria-label^="Leave out"]', shown.host).click();
       await until(() => shown.rows().length === 0, 'The rule is gone');
-      assert(JSON.stringify(shown.calls[2]) === JSON.stringify(['rule', 'jira:cloud:10042', null]), 'No rule is left');
+      assert(JSON.stringify(shown.calls[1]) === JSON.stringify(['rule', 'jira:cloud:10042', null]), 'No rule is left');
+    })],
+    ['typed words outlive a new state, an answer elsewhere and a folded form, but not Cancel', () => each({ ...none, steps: [step(MAIL, { state: 'IDEA' })] }, async shown => {
+      const { host, calls } = shown;
+      const words = 'The limit is read from the settings.';
+      const text = () => element<HTMLTextAreaElement>('.pull-step__form textarea', host);
+      changeInput(element('textarea', await choose(shown, 'Tell someone in Slack')), words);
+      await settle();
+      button('Leave out', host).click();
+      await until(() => calls.length === 1 && !host.querySelector('.pull-step__answers'), 'The idea is gone');
+      assert(text().value === words, 'An answer on another row leaves the form alone');
+      shown.draw({ state: 'merged' });
+      await until(() => shown.section()?.getAttribute('aria-label') === 'After the merge', 'The merge shows');
+      assert(text().value === words, 'So does the merge');
+      assert(host.querySelector('.pull-step__form footer button')?.textContent === 'Send', 'The button says that it goes out at once');
+      text().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await until(() => host.querySelector('.pull-step__form') === null, 'Escape folds the form');
+      assert(element<HTMLTextAreaElement>('textarea', await choose(shown, 'Tell someone in Slack')).value === words, 'The words are still there');
+      button('Cancel', element('.pull-step__form', host)).click();
+      await until(() => host.querySelector('.pull-step__form') === null, 'Cancel closes it');
+      assert(element<HTMLTextAreaElement>('textarea', await choose(shown, 'Tell someone in Slack')).value === `Merged: Read the upload limit from the settings ${ADDRESS}`, 'Cancel drops the words');
+      button('Cancel', element('.pull-step__form', host)).click();
+    })],
+    ['only the button sends, and what an idea does at once stands on it', () => each({ ...none, steps: [step(SLACK, { state: 'IDEA', agent: 'codex' })] }, async shown => {
+      assert([...shown.host.querySelectorAll('.pull-step__act')].map(each => each.textContent).join() === 'Send', 'An idea after the merge goes out with its yes, so the button says so');
+      assert(shown.host.querySelector('.pull-step__words')?.textContent === `“An upload over the limit says why now: ${ADDRESS}”`, 'All that it says can be read');
+      const form = await choose(shown, 'Send an email');
+      const to = element<HTMLInputElement>('input', form);
+      changeInput(to, 'cleo@demo.example');
+      await settle();
+      assert(!button('Send', form).disabled, 'It could go out');
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      to.dispatchEvent(enter);
+      assert(enter.defaultPrevented && shown.calls.length === 0, 'Enter in a field sends nothing');
+      button('Cancel', form).click();
+    }, { state: 'merged' })],
+    ['a pull request that closed is never called merged', () => each({ ...none, steps: [step(SLACK, { state: 'LEFT_OUT', since: DAYS_AGO })] }, async shown => {
+      const words = element<HTMLTextAreaElement>('textarea', await choose(shown, 'Tell someone in Slack')).value;
+      assert(words === `Read the upload limit from the settings ${ADDRESS}`, `The first words: ${words}`);
+      button('Cancel', element('.pull-step__form', shown.host)).click();
+    }, { state: 'closed' })],
+    ['each workspace lists its own channels, or says why not', () => each(none, async shown => {
+      const form = await choose(shown, 'Tell someone in Slack');
+      await until(() => form.querySelectorAll('optgroup').length === 3, 'The groups are there');
+      const groups = [...form.querySelectorAll('optgroup')].map(group => `${group.label}: ${[...group.children].map(option => option.textContent).join(', ')}`);
+      assert(JSON.stringify(groups) === JSON.stringify(['About this pull request: ana in #uploads where it was asked, ben in #platform · What does the proxy allow?', 'Demo: #general in Demo', 'Acme: Slack gave no answer']),
+        `The places: ${groups.join('\n')}`);
+      assert(element<HTMLSelectElement>('select', form).value === 'T1 C1 1766600000.000100', 'It answers where it was asked');
+      button('Cancel', form).click();
+    }, {}, {
+      getPullMessages: async () => MESSAGES,
+      getSlackGroupSettings: async () => [{ team: 'T1', name: 'Demo', live: false }, { team: 'T2', name: 'Acme', live: true }] as never,
+      listSlackGroupChannels: async (team: string) => { if (team === 'T2') throw new Error('Slack gave no answer'); return [{ id: 'C5', name: 'general', private: false }]; },
+    })],
+    ['a form saves over what the user saw, and only then over what is there now', () => each({ ...none, steps: [step(NEXT, { id: 'next' })] }, async ({ host, calls, put, rows }) => {
+      element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+      await settle();
+      changeInput(element<HTMLTextAreaElement>('textarea', host), 'Let each plan have its own limit, and say so.');
+      await settle();
+      put({ ...none, steps: [step(NEXT, { id: 'next', revision: 1, turnId: 'elsewhere' })] });
+      button('Save', host).click();
+      await until(() => host.querySelector('[role="alert"]')?.textContent === 'This step changed meanwhile. Look at it again.', 'The change elsewhere is told');
+      button('Save', host).click();
+      await until(() => calls.length === 2 && host.querySelector('.pull-step__form') === null, 'Then it is saved');
+      const [, , action] = calls[1] as [string, string, { title: string; text: string }];
+      assert(action.title === 'Limit by plan' && action.text === 'Let each plan have its own limit, and say so.', `A name stays: ${JSON.stringify(action)}`);
+      assert(rows().length === 1, 'One step');
     })],
     ['what changed meanwhile is told and shown again', () => each({ ...none, steps: [step(SLACK, { id: 'late', state: 'ASKS', since: DAYS_AGO })] }, async ({ host, put, rows }) => {
       put({ ...none, steps: [step(SLACK, { id: 'late', state: 'DONE', revision: 2 })] });
@@ -341,7 +409,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         inMenu('Tell someone in Slack').click();
         await until(() => (shown.host.querySelector<HTMLSelectElement>('.pull-step__form select')?.options.length ?? 0) === 4, 'The threads and the channels are there');
         const form = element<HTMLFormElement>('.pull-step__form', shown.host);
-        assert(element<HTMLSelectElement>('select', form).selectedOptions[0].textContent === 'ana in #uploads', 'The answer goes where it was asked');
+        assert(element<HTMLSelectElement>('select', form).selectedOptions[0].textContent === 'ana in #uploads where it was asked', 'The answer goes where it was asked');
         button('Send', form).click();
         await until(() => shown.calls.length === 3, 'It goes out');
         assert(JSON.stringify(shown.calls[2]) === JSON.stringify(['add', 'NOW', { kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1766600000.000100', to: 'ana in #uploads',
@@ -353,11 +421,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const turn = showTurn([step(SLACK), step(NEXT), step(MAIL, { moment: 'OPENED' })], null, [ticket()]);
       try {
         await until(() => turn.rows().length === 4, 'The steps show');
+        const words = () => [...turn.host.querySelectorAll('.pull-step__words .slate-tl-quote-text')].map(each => each.textContent);
         const heads = () => [...turn.host.querySelectorAll('.planned-steps > header')].map(head => [...head.children].map(part => part.textContent).filter(Boolean).join(' | '));
         assert(JSON.stringify(heads()) === JSON.stringify(['When it merges | 3 steps · Slack and Jira as you', 'When the pull request opens | 1 step · email as you']), `The heads: ${heads().join('\n')}`);
-        assert(turn.rows()[0].startsWith('Set DEMO-7 to Done, with a comment'), `The ticket’s rule: ${turn.rows()[0]}`);
-        assert(turn.rows()[1].endsWith('says why now: {pull request}”'), `No address is there yet: ${turn.rows()[1]}`);
-        assert(turn.rows()[2] === 'Start “Limit by plan” | “Read the limit from the plan.” · Codex', `The task’s words: ${turn.rows()[2]}`);
+        assert(JSON.stringify(turn.rows()) === JSON.stringify(['Set DEMO-7 to Done, with a comment', 'Tell ana in #uploads', 'Start “Limit by plan”', 'Email cleo']), `The rows: ${turn.rows().join('\n')}`);
+        // The address is not there yet.
+        assert(JSON.stringify(words()) === JSON.stringify(['“The work is done: owner/repo#40 merged: https://github.com/owner/repo/pull/40”', `“${SLACK.text}”`, '“Read the limit from the plan.” · Codex',
+          '“Upload limits\n\nThe demo works with 20 MB now.”']), `All that they write: ${words().join('\n')}`);
         button('Change', turn.host).click();
         await until(() => turn.host.querySelector('.pull-step__form') !== null, 'The first opens');
         button('Cancel', turn.host).click();
@@ -367,17 +437,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         changeInput(element<HTMLTextAreaElement>('textarea', turn.host), 'The limit is read from the settings.');
         await settle();
         button('Save', turn.host).click();
-        await until(() => turn.rows()[1] === 'Tell ana in #uploads | “The limit is read from the settings.”', 'The new words show');
+        await until(() => words()[1] === '“The limit is read from the settings.”', 'The new words show');
         button('Undo', turn.host).click();
         await until(() => turn.rows().length === 1, 'What the merge would do is gone');
         assert(JSON.stringify(turn.calls.map(([what]) => what)) === JSON.stringify(['change', 'work-rule', 'leave-out', 'leave-out']), `What was said: ${JSON.stringify(turn.calls)}`);
       }
       finally { turn.dispose(); }
-      const after = showTurn([step(SLACK, { state: 'DONE' }), step(NEXT, { state: 'FAILED', detail: 'The agent is not signed in' })], pr({ number: 40, state: 'merged', htmlUrl: ADDRESS }));
+      const lines = Array.from({ length: 30 }, (_, line) => `Line ${line}`).join('\n');
+      const after = showTurn([step(SLACK, { state: 'DONE' }), step(NEXT, { state: 'FAILED', detail: 'The agent is not signed in' }), step({ ...SLACK, text: lines }, { state: 'IDEA', moment: 'NOW' })],
+        pr({ number: 40, state: 'merged', htmlUrl: ADDRESS }));
       try {
-        await until(() => after.rows().length === 2, 'What became of them shows');
-        assert(after.host.querySelector('header')?.textContent?.startsWith('After #40 merged') === true, 'It tells of the merge');
+        await until(() => after.rows().length === 3, 'What became of them shows, with an idea of after the merge');
+        assert(after.host.querySelectorAll('.planned-steps').length === 1 && after.host.querySelector('header')?.textContent?.startsWith('After #40 merged') === true, 'It tells of the merge');
         assert([...after.host.querySelectorAll('footer')].length === 0, 'What went out cannot be undone');
+        const more = element<HTMLButtonElement>('[title="Show all that it writes"]', after.host);
+        assert(/^\d+ more lines$/.test(more.textContent ?? ''), `Long words fold: ${more.textContent}`);
+        more.click();
+        await until(() => [...after.host.querySelectorAll('button')].some(each => each.textContent === 'Show less'), 'All of them show');
       }
       finally { after.dispose(); }
     }],

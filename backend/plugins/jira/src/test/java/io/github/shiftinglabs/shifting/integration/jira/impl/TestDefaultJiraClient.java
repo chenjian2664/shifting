@@ -74,6 +74,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -209,6 +210,32 @@ class TestDefaultJiraClient
         assertThat(jira.searchableCachedIssues()).containsExactly(kept);
         assertThat(jira.cachedIssues()).containsExactlyInAnyOrder(kept, removed);
         verify(remote, never()).request(anyString(), anyString(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void aSavedTicketComesFromAnAccountThatCanOpenItAndThenFromTheNewestCopy()
+            throws Exception
+    {
+        ObjectNode moved = (ObjectNode) ticket();
+        ((ObjectNode) moved.path("fields")).put("updated", "2026-10-01T00:00:00.000+0000");
+        ImmutableMap.of("a-removed", moved, "b-ended", moved, "c-old", ticket(), "d-new", moved).forEach((account, ticket) ->
+                cache.write(account + ".cloud.issue.1001", JiraMapping.issue(account, "cloud", "https://example.atlassian.net", ticket)));
+        JiraDtos.Connection ended = connection("b-ended", "error");
+
+        doReturn(ImmutableList.of(ended, connection("c-old", "connected"), connection("d-new", "connected"))).when(remote).list();
+        assertThat(jira.cachedIssue("cloud", "1001")).map(JiraIssue::connectionId).contains("d-new");
+        doReturn(ImmutableList.of(ended, connection("c-old", "connected"))).when(remote).list();
+        assertThat(jira.cachedIssue("cloud", "1001")).map(JiraIssue::connectionId).contains("c-old");
+        doReturn(ImmutableList.of(ended)).when(remote).list();
+        assertThat(jira.cachedIssue("cloud", "1001")).map(JiraIssue::connectionId).contains("b-ended");
+        doReturn(ImmutableList.of()).when(remote).list();
+        assertThat(jira.cachedIssue("cloud", "1001")).isEmpty();
+    }
+
+    private static JiraDtos.Connection connection(String id, String state)
+    {
+        return new JiraDtos.Connection(id, state, ImmutableList.of(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), "api_token",
+                Optional.empty());
     }
 
     @Test
@@ -1192,20 +1219,60 @@ class TestDefaultJiraClient
         cache.write("connection.cloud.issue.1001", JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", ticket()));
         comments(first);
         jira.detail("connection", "cloud", "1001", true);
-        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), Instant.parse("2026-09-26T00:15:00Z"))).isZero();
-        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), Instant.parse("2026-09-26T00:05:00Z"))).isEqualTo(1);
+        assertThat(news.commentsReadBetween(jira.issue("connection", "cloud", "1001"), Instant.parse("2026-09-26T00:15:00Z"), Instant.MAX)).isZero();
+        assertThat(news.commentsReadBetween(jira.issue("connection", "cloud", "1001"), Instant.parse("2026-09-26T00:05:00Z"), Instant.MAX)).isEqualTo(1);
 
         Instant before = Instant.now().minusMillis(1);
         comments(first, late, mine);
         jira.detail("connection", "cloud", "1001", true);
         Instant after = Instant.now();
-        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), before)).as("the late one, and nothing of the user's own").isEqualTo(1);
-        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), after)).isZero();
+        assertThat(news.commentsReadBetween(jira.issue("connection", "cloud", "1001"), before, after)).as("the late one, and nothing of the user's own").isEqualTo(1);
+        assertThat(news.commentsReadBetween(jira.issue("connection", "cloud", "1001"), after, Instant.MAX)).isZero();
+        assertThat(news.commentsReadBetween(jira.issue("connection", "cloud", "1001"), Instant.parse("2026-09-26T00:05:00Z"), before)).as("until the late one was read")
+                .isEqualTo(1);
 
         comments(first.replace("\"author\"", "\"updated\":\"" + after + "\",\"author\""), late, mine);
         jira.detail("connection", "cloud", "1001", true);
-        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), after)).as("an edited comment is no new one").isZero();
-        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), before)).isEqualTo(1);
+        assertThat(news.commentsReadBetween(jira.issue("connection", "cloud", "1001"), after, Instant.MAX)).as("an edited comment is no new one").isZero();
+        assertThat(news.commentsReadBetween(jira.issue("connection", "cloud", "1001"), before, after)).isEqualTo(1);
+    }
+
+    @Test
+    void aTicketIsReadWholeAgainOnlyOnceItChanged()
+            throws Exception
+    {
+        String comment = "{\"id\":\"1\",\"created\":\"2026-09-26T00:10:00.000+0000\",\"author\":{\"accountId\":\"alice\"}}";
+        String next = comment.replace("\"1\"", "\"2\"");
+        Instant hourAgo = Instant.now().minus(Duration.ofHours(1));
+        changed(hourAgo);
+        jira.refreshChanged("connection", "cloud", "1001");
+        clearInvocations(remote);
+        jira.refreshChanged("connection", "cloud", "1001");
+        verify(remote).request("connection", "cloud", "/rest/api/3/issue/1001?fields=updated", "GET", Optional.empty());
+        verify(remote).request(anyString(), anyString(), anyString(), anyString(), any());
+
+        // A list brings the change first, and it has no comments.
+        cache.write("connection.cloud.issue.1001", JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", changed(hourAgo.plusSeconds(60))));
+        comments(comment);
+        jira.refreshChanged("connection", "cloud", "1001");
+        assertThat(jira.issue("connection", "cloud", "1001").comments()).extracting(JiraDtos.Comment::id).containsExactly("1");
+
+        // The next one is written just as the ticket is read, which has its time already but not its words.
+        changed(Instant.now());
+        jira.refreshChanged("connection", "cloud", "1001");
+        comments(comment, next);
+        jira.refreshChanged("connection", "cloud", "1001");
+        assertThat(jira.issue("connection", "cloud", "1001").comments()).extracting(JiraDtos.Comment::id).containsExactly("1", "2");
+    }
+
+    /** Someone changed the ticket then. */
+    private JsonNode changed(Instant at)
+            throws Exception
+    {
+        ObjectNode ticket = (ObjectNode) ticket();
+        ((ObjectNode) ticket.path("fields")).put("updated", at.toString());
+        doReturn(ticket).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001?"), eq("GET"), any());
+        return ticket;
     }
 
     private void comments(String... comments)

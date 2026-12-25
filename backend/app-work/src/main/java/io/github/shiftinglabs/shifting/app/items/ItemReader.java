@@ -73,8 +73,8 @@ interface ItemReader
         return Optional.empty();
     }
 
-    /** How many comments by others are saved on it that Shifting first read after a time. */
-    default int commentsSince(Viewer viewer, String name, Instant since)
+    /** How many comments by others are saved on it that Shifting first read after one time and until another. */
+    default int commentsReadBetween(Viewer viewer, String name, Instant after, Instant until)
     {
         return 0;
     }

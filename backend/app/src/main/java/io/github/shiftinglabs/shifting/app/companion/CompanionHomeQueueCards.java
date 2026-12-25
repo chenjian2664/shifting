@@ -38,7 +38,6 @@ import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Reply
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Review;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Start;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Subject;
-import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Ticket;
 import io.github.shiftinglabs.shifting.app.home.PullDecisions;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.pr.AttentionPullRequest;
@@ -62,7 +61,6 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
-import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingProvider;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
@@ -482,14 +480,12 @@ class CompanionHomeQueueCards
 
     /**
      * The planned steps that wait for the user's click. A card here has room for three buttons, so each step has its own, not each pull request as
-     * on the Mac. What may be there already has to be looked for first, and of all such places the phone opens only a ticket: the others stay on
-     * the Mac.
+     * on the Mac. What may be there already has to be looked for first, and the phone shows no such place as it is now, not even a ticket, so that
+     * waits on the Mac.
      */
     List<Card> steps()
     {
-        return steps.list().stream()
-                .flatMap(waiting -> waiting.steps().stream().filter(asked -> asked.step().state() != State.UNSURE || asked.step().action() instanceof TicketComment)
-                        .map(asked -> stepCard(waiting, asked)))
+        return steps.list().stream().flatMap(waiting -> waiting.steps().stream().filter(asked -> asked.step().state() != State.UNSURE).map(asked -> stepCard(waiting, asked)))
                 .collect(toImmutableList());
     }
 
@@ -499,22 +495,15 @@ class CompanionHomeQueueCards
         Optional<String> workspace = Optional.of(step.workspaceId());
         Subject work = waiting.number().map(number -> subjects.pull(waiting.repository().orElseThrow(), number, workspace))
                 .orElseGet(() -> CompanionHomeSubjects.task("waiting", waiting.title(), workspace, waiting.taskId()));
-        Optional<Subject> ticket = Optional.of(step.action()).filter(TicketComment.class::isInstance).map(TicketComment.class::cast)
-                .map(comment -> CompanionHomeSubjects.jira(comment.key(), Optional.empty(), workspace, Optional.of(new Ticket(comment.cloudId(), comment.issueId()))));
-        ImmutableList.Builder<Option> options = ImmutableList.builder();
-        if (step.state() == State.UNSURE) {
-            // It opens what the card is about, which is the ticket.
-            options.add(Option.onPhone("look", "Look", "Opened"));
-        }
-        options.add(Option.of("send", asked.button(), "On its way", new AnswerStep(step.workspaceId(), step.id(), step.revision(), true)));
-        options.add(Option.of("leave", "Leave out", "Left out", new AnswerStep(step.workspaceId(), step.id(), step.revision(), false)));
-        // The phone keeps a card it has answered away for the day. With its revision in the name, a step that failed again comes back, and a tap
-        // on what the card said before is refused.
-        return Card.saying("step:" + step.id() + ":" + step.revision(), "question", ticket.orElse(work), asked.question())
-                .links(ticket.isPresent() ? ImmutableList.of(work) : ImmutableList.of())
+        // The phone takes the cards of two Macs about one pull request for the same when their names begin alike, up to the colon, so that part
+        // names the step. It keeps a card that it answered away for the day. The revision brings back a step that failed again, and has a tap on
+        // what the card said before refused.
+        return Card.saying("step-" + step.id() + ":" + step.revision(), "question", work, asked.question())
                 .since((step.state() == State.ASKS ? asked.since() : Optional.of(step.updatedAt())).map(Instant::toEpochMilli))
                 .facts(step.detail().stream().map(why -> new Fact("triangle-alert", text(why, 300), "warn", false)).collect(toImmutableList()))
-                .context(CompanionHomeTaskCards.sentWords(asked.words(), "There is more. Read all of it on the Mac before you send it.")).options(options.build()).build();
+                .context(CompanionHomeTaskCards.sentWords(asked.words(), "There is more. Read all of it on the Mac before you send it.")).options(ImmutableList.of(
+                        Option.of("send", asked.button(), asked.done(), new AnswerStep(step.workspaceId(), step.id(), step.revision(), true)),
+                        Option.of("leave", "Leave out", "Left out", new AnswerStep(step.workspaceId(), step.id(), step.revision(), false)))).build();
     }
 
     private static Optional<Integer> number(GoalItemView link)

@@ -50,7 +50,10 @@ public record PullRequestStep(String id, String workspaceId, Optional<String> pu
         MERGED,
     }
 
-    /** Whose words the step holds. An agent's are never told to anybody as the user's. */
+    /**
+     * Who put its words last. After the user changed a word of what an agent planned, the others are still the agent's, so only a step without a
+     * task is told to anybody as the user's.
+     */
     public enum Author
     {
         USER,

@@ -26,7 +26,7 @@ const html = (title: string, detail: string, approvalKind = 'TOOL'): string => r
 describe('the card that asks before an agent writes as the user', () => {
   it('names the place, shows the words to the letter, and says what its button does', () => {
     expect(writeAsked({ title: 'Comment on Jira ticket', detail: COMMENT })).toMatchObject({
-      question: 'Comment on DEMO-7?', words: 'The app stops at 10 MB, not the proxy.\n\nThe fix reads the limit from the settings.', does: 'Post comment', as: 'As Dan Demo, in Jira' });
+      question: 'Comment on DEMO-7?', facts: 'demo.example', words: 'The app stops at 10 MB, not the proxy.\n\nThe fix reads the limit from the settings.', does: 'Post comment', as: 'As Dan Demo, in Jira' });
     expect(writeAsked({ title: 'Send email', detail: 'From: dan@demo.example\nTo: cleo@demo.example, ben@demo.example\nCc: ana@demo.example\nSubject: Upload limits\n\nCc: nobody\nIt works.' })).toMatchObject({
       question: 'Email cleo@demo.example, ben@demo.example?', facts: 'Copy to ana@demo.example', words: 'Subject: Upload limits\n\nCc: nobody\nIt works.', does: 'Send email', as: 'From dan@demo.example' });
     expect(writeAsked({ title: 'Write in Slack', detail: 'ana in #uploads · Demo\n\nIt works with 20 MB now.' })).toMatchObject({ question: 'Tell ana in #uploads?', facts: 'Demo', words: 'It works with 20 MB now.' });

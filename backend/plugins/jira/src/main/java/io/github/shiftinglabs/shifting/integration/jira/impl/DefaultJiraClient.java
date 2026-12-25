@@ -34,6 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -78,6 +79,8 @@ public class DefaultJiraClient
     private static final String KEY = "[A-Z][A-Z0-9_]*-[1-9][0-9]*";
     private static final Pattern ISSUE_CACHE_KEY = Pattern.compile("[A-Za-z0-9_-]+\\.([A-Za-z0-9_-]+)\\.issue\\.([A-Za-z0-9_-]+)");
     private static final int MAX_PAGES = 20;
+    /** A ticket that was read so shortly after it changed is read once more: a comment that came just as it was read can be missing. */
+    private static final Duration SETTLED = Duration.ofMinutes(1);
     private static final String WATCHED_KEY = "watched";
     private final DefaultJiraConnections connections;
     private final JiraCache cache;
@@ -335,12 +338,13 @@ public class DefaultJiraClient
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Ticket is not cached. Refresh it in Jira first.")));
     }
 
-    /** A ticket as any saved connection last cached it; no network. */
+    /** The copy of a saved connection, first of one that is signed in and so can open the ticket, then the newest; no network. */
     @Override
     public Optional<JiraIssue> cachedIssue(String cloudId, String issueId)
     {
-        return connections.list().stream().flatMap(connection -> cache.read(issueKey(connection.id(), cloudId, issueId), JiraIssue.class).stream()).findFirst()
-                .map(this::metadata);
+        Map<String, Boolean> signedIn = connections.list().stream().collect(toImmutableMap(JiraDtos.Connection::id, connection -> connection.state().equals("connected")));
+        return signedIn.keySet().stream().flatMap(id -> cache.read(issueKey(id, cloudId, issueId), JiraIssue.class).stream())
+                .max(Comparator.comparing((JiraIssue copy) -> signedIn.get(copy.connectionId())).thenComparing(JiraIssue::updatedAt)).map(this::metadata);
     }
 
     @Override
@@ -383,6 +387,19 @@ public class DefaultJiraClient
         return cache.read(issueKey(connectionId, cloudId, issueId) + ".detail", JiraDtos.Detail.class).map(JiraDtos.Detail::toBuilder)
                 .orElseGet(JiraDtos.Detail::builder)
                 .issue(issue).comments(issue.comments()).commentsTruncated(issue.commentsTruncated()).build();
+    }
+
+    @Override
+    public void refreshChanged(String connectionId, String cloudId, String issueId)
+    {
+        Optional<JiraDtos.Detail> read = cache.read(issueKey(connectionId, cloudId, issueId) + ".detail", JiraDtos.Detail.class);
+        if (read.isPresent()) {
+            Instant changed = JiraMapping.instant(get(connectionId, cloudId, updatePath(issueId)).path("fields").path("updated").asText());
+            if (!changed.isAfter(read.get().issue().updatedAt()) && read.get().fetchedAt().filter(at -> at.isAfter(changed.plus(SETTLED))).isPresent()) {
+                return;
+            }
+        }
+        refreshDetail(connectionId, cloudId, issueId);
     }
 
     @Override

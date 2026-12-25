@@ -49,6 +49,9 @@ public interface JiraClient
 
     JiraDtos.Detail detail(String connectionId, String cloudId, String issueId, boolean refresh);
 
+    /** Reads a ticket with its comments again when it changed in Jira since this account last did. One request tells that. */
+    void refreshChanged(String connectionId, String cloudId, String issueId);
+
     /** Live ticket values, without editing options or a refresh of the local catalog. */
     JiraDtos.TicketContent ticketContent(String connectionId, String cloudId, String issueId);
 

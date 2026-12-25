@@ -61,6 +61,7 @@ import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.ActivityState.COMPLETED;
 import static io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.ActivityState.FAILED;
@@ -70,6 +71,7 @@ import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ_COMMENTS;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
@@ -171,7 +173,7 @@ public class StartList
             Optional<SentWords> message = isSplit(turn) ? Optional.empty()
                     : said.stream().filter(request -> request.turnId().equals(turn.id().toString())).map(TaskRequests.Request::message).findFirst();
             // Before this message brings along anything new to the task.
-            List<String> news = message.isEmpty() ? ImmutableList.of() : news(viewer, all, said);
+            List<String> news = message.isEmpty() ? ImmutableList.of() : news(viewer, turn, all, said);
             boolean held = task.sessionReference().isPresent()
                     && ReviewTurnInputResolver.stillInConversation(all, previous -> previous.start().isPresent()).isPresent();
             return (held ? Optional.<Reference>empty() : list(viewer, all, said, message, news, steps)).orElseGet(() -> lines(viewer, message, news));
@@ -192,6 +194,8 @@ public class StartList
     private Optional<Reference> list(Viewer viewer, List<AgentTurn> all, List<TaskRequests.Request> said, Optional<SentWords> message, List<String> news,
             BiConsumer<String, ToolActivity> steps)
     {
+        // The message can have waited for long before this, and what was said on a ticket meanwhile stands in the texts below.
+        Instant began = clock.instant();
         // Once in the life of a task, what it starts with is read anew. After that no turn waits for anybody.
         boolean first = all.stream().allMatch(turn -> turn.providerTurnReference().isEmpty());
         boolean again = all.stream().anyMatch(turn -> turn.start().isPresent());
@@ -253,6 +257,7 @@ public class StartList
                 .forEach(item -> items.save(asking, READ, item));
         // So may what the tasks before this one left, and they may be deleted.
         told.stream().filter(from::contains).flatMap(entry -> entry.item().stream()).forEach(item -> items.tell(asking, item));
+        told.stream().flatMap(entry -> entry.item().stream()).forEach(item -> items.toldComments(asking, item, began));
         held.tell(asking.task(), held.sources(asking.task()));
         return Optional.of(new Reference(Optional.of(start), text.toString()));
     }
@@ -301,27 +306,32 @@ public class StartList
 
     /**
      * The tickets that the task came from, read or was given by name, each with how many comments by others are new to it: those that Shifting first
-     * read after the user's last message that reached the agent, and after the task had the ticket. So each comment is told once, however late it
-     * was read.
+     * read between the user's last message that reached the agent and this one, after the task had the ticket and was last told its comments. So each
+     * comment is told once, however late it was read. One that comes while this message waits to be sent is told with the next.
      */
-    private List<String> news(Viewer viewer, List<AgentTurn> all, List<TaskRequests.Request> said)
+    private List<String> news(Viewer viewer, AgentTurn turn, List<AgentTurn> all, List<TaskRequests.Request> said)
     {
-        Optional<Instant> last = all.stream().filter(turn -> turn.providerTurnReference().isPresent() && startedByUser(turn, said)).map(AgentTurn::createdAt).max(naturalOrder());
+        Optional<Instant> last = all.stream().filter(earlier -> earlier.providerTurnReference().isPresent() && startedByUser(earlier, said)).map(AgentTurn::createdAt)
+                .max(naturalOrder());
         if (last.isEmpty()) {
             return ImmutableList.of();
         }
         String key = WorkLink.task(viewer.task().id().toString());
+        List<WorkLink> saved = links.from(key);
+        Map<String, Instant> known = saved.stream().filter(link -> link.kind() == READ_COMMENTS).collect(toImmutableMap(WorkLink::to, WorkLink::at));
         Map<String, WorkLink> tickets = new LinkedHashMap<>();
         Stream.concat(origins.of(key, Optional.empty()).stream().filter(link -> link.workspaceId().equals(viewer.workspaceId())),
-                        links.from(key).stream().filter(link -> link.kind() == NAMED || link.kind() == READ))
+                        saved.stream().filter(link -> link.kind() == NAMED || link.kind() == READ))
                 .filter(link -> link.to().startsWith("JIRA:"))
                 .forEach(link -> tickets.merge(link.to(), link, (one, other) -> other.at().isBefore(one.at()) ? other : one));
         ImmutableList.Builder<String> news = ImmutableList.builder();
         tickets.values().forEach(link -> {
-            Instant since = Stream.of(last.orElseThrow(), link.at()).max(naturalOrder()).orElseThrow();
+            Instant since = Stream.of(last.orElseThrow(), link.at(), known.getOrDefault(link.to(), link.at())).max(naturalOrder()).orElseThrow();
             items.names(viewer, ImmutableList.of(link)).forEach(name -> {
-                int count = items.commentsSince(viewer, name, since);
+                int count = items.commentsReadBetween(viewer, name, since, turn.createdAt());
                 if (count > 0) {
+                    // Its agent may have opened the ticket a moment ago, and that copy has none of them.
+                    items.forget(viewer, name);
                     news.add(name + " has " + StartText.count(count, "new comment"));
                 }
             });

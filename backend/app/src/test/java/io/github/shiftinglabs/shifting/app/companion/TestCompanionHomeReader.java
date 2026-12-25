@@ -271,44 +271,42 @@ class TestCompanionHomeReader
         String question = "Tell ana in #uploads that it merged?";
         // Two workspaces can watch one repository. Each step goes by the one it was planned in.
         when(steps.list()).thenReturn(ImmutableList.of(new Waiting("PULL:8:58", "another", Optional.of("owner/repo"), Optional.of(58), Optional.empty(), merged.title(),
-                ImmutableList.of(new Asked(step(FIRST, tell, State.ASKS, Optional.empty()), question, "An upload over the limit says why now.", "Send", Optional.of(since)),
-                        new Asked(step(SECOND, tell, State.FAILED, Optional.of("Slack refused it: the channel is archived")), question, "Now ".repeat(2000), "Try again",
-                                Optional.of(since)),
+                ImmutableList.of(new Asked(step(FIRST, tell, State.ASKS, Optional.empty()), question, "An upload over the limit says why now.", "Send", "Sending message",
+                                "Message sent", Optional.of(since)),
+                        new Asked(step(SECOND, comment, State.FAILED, Optional.of("Jira sign-in ended")), "Comment on DEMO-7?", "Now ".repeat(2000), "Try again", "Posting comment",
+                                "Comment posted", Optional.of(since)),
                         new Asked(step(TASK, comment, State.UNSURE, Optional.of("Jira did not answer, so it may be there already")), "Comment on DEMO-7?", "Merged.",
-                                "Comment again", Optional.of(since)),
-                        new Asked(step(TURN, tell, State.UNSURE, Optional.of("Slack did not answer")), question, "Now.", "Send again", Optional.of(since))))));
+                                "Comment again", "Posting comment", "Comment posted", Optional.of(since)),
+                        new Asked(step(TURN, tell, State.UNSURE, Optional.of("Slack did not answer")), question, "Now.", "Send again", "Sending message", "Message sent",
+                                Optional.of(since))))));
 
         List<Card> cards = reader.home().cards();
-        // Slack does not open on the phone, so nobody could look there first.
-        assertThat(cards).extracting(Card::id).containsExactly("step:" + FIRST + ":4", "step:" + SECOND + ":4", "step:" + TASK + ":4");
+        // Slack does not open on the phone, and a ticket shows there as it was before the comment, so nobody could look first.
+        assertThat(cards).extracting(Card::id).containsExactly("step-" + FIRST + ":4", "step-" + SECOND + ":4");
         assertThat(cards).extracting(Card::kind).containsOnly("question");
+        assertThat(cards).extracting(card -> card.subject().ref()).containsOnly("owner/repo#58");
+        // The phone takes cards of two Macs for one when they are about one pull request and their names begin alike.
+        assertThat(cards.stream().map(card -> card.id().substring(0, card.id().indexOf(':')))).doesNotHaveDuplicates();
         assertThat(cards).allSatisfy(card -> assertThat(card.taskId().isEmpty() && card.deadline().isEmpty() && card.dismiss().isEmpty()).isTrue());
 
         Card late = cards.getFirst();
-        assertThat(late.subject().ref()).isEqualTo("owner/repo#58");
         assertThat(late.subject().title()).contains(merged.title());
         assertThat(late.verdict()).isEqualTo(question);
         assertThat(late.context()).containsExactly("An upload over the limit says why now.");
         assertThat(late.since()).contains(since.toEpochMilli());
         assertThat(late.facts()).isEmpty();
-        assertThat(late.options()).extracting(Option::label).containsExactly("Send", "Leave out");
+        assertThat(late.options()).extracting(Option::label, Option::done).containsExactly(tuple("Send", "Message sent"), tuple("Leave out", "Left out"));
 
-        Card failed = cards.get(1);
-        assertThat(failed.facts()).extracting(Fact::text).containsExactly("Slack refused it: the channel is archived");
+        Card failed = cards.getLast();
+        assertThat(failed.facts()).extracting(Fact::text).containsExactly("Jira sign-in ended");
         assertThat(failed.since()).contains(NOW.toEpochMilli());
         assertThat(failed.context()).hasSize(6).last().isEqualTo("There is more. Read all of it on the Mac before you send it.");
         assertThat(failed.options()).extracting(Option::label).containsExactly("Try again", "Leave out");
 
-        Card unsure = cards.getLast();
-        assertThat(unsure.subject().kind()).isEqualTo("jira");
-        assertThat(unsure.subject().ticket()).contains(new Ticket("cloud", "10042"));
-        assertThat(unsure.links()).extracting(Subject::ref).containsExactly("owner/repo#58");
-        assertThat(unsure.options()).extracting(Option::label, Option::opens).containsExactly(tuple("Look", true), tuple("Comment again", false), tuple("Leave out", false));
-
         assertThat(reader.offered(late.id())).hasValueSatisfying(options -> assertThat(options).filteredOn(option -> option.id().equals("send")).extracting(Option::act)
                 .containsExactly(Optional.of(new AnswerStep("workspace", FIRST, 4, true))));
         // What the phone showed before the step changed is not on offer any more.
-        assertThat(reader.offered("step:" + FIRST + ":3")).isEmpty();
+        assertThat(reader.offered("step-" + FIRST + ":3")).isEmpty();
     }
 
     private static PullRequestStep step(String id, StepAction action, State state, Optional<String> detail)

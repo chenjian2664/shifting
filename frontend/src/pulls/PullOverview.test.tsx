@@ -1312,7 +1312,7 @@ describe('PullOverview', () => {
       // Only someone who has answered can be asked again.
       expect(reviewers.match(/to review again/g)).toHaveLength(4);
     }
-    expect([...html.matchAll(/<h3>([^<]+)/g)].map(match => match[1])).toEqual(['Reviewers', 'Checks', 'Task', 'Labels', 'Linked issues', 'Linked pull requests', 'Properties']);
+    expect([...html.matchAll(/<h3>([^<]+)/g)].map(match => match[1])).toEqual(['Reviewers', 'Checks', 'Task', 'Linked issues', 'Labels', 'Linked pull requests', 'Properties']);
   });
 
   it('pins selected reviewers and assignees before repository users', () => {

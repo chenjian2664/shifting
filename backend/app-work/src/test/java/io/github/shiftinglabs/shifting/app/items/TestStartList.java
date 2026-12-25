@@ -64,6 +64,7 @@ import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.link;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.post;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.said;
 import static io.github.shiftinglabs.shifting.app.items.ItemsFixture.task;
+import static io.github.shiftinglabs.shifting.app.items.LookUp.Part.COMMENTS;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
@@ -222,18 +223,20 @@ class TestStartList
         items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "");
         SentWords page = new SentWords("", "Do what this says", "\n\n" + page("Upload limits", WIKI, "The largest upload is 10 MB.")
                 + "\n\nAdded here: “84 links on Upload limits”. " + NOTE + "\n```\n- the ticket · https://demo.atlassian.net/browse/DEMO-7\n"
-                + "- Blank · error · https://github.com/owner/repo/issues/31\n- https://other.example/a\n```");
+                + "- where we said so · " + THREAD + "\n- Blank · error · https://github.com/owner/repo/issues/31\n- https://other.example/a\n```");
 
         Reference start = sent(page);
 
         assertThat(read(start)).contains("Started from\n- " + WIKI + " “Upload limits” · web page, 84 links · read ",
-                "Links to\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n- owner/repo#31 “Blank · error” · issue\n- 1 other link with part=links\n")
+                "Links to\n- DEMO-7 “Uploads fail over 10 MB” · ticket, In progress\n- " + THREAD + " “where we said so” · Slack messages\n"
+                        + "- owner/repo#31 “Blank · error” · issue\n- 1 other link with part=links\n")
                 // It stands in the message.
                 .doesNotContain("The largest upload");
         assertThat(items.shown()).containsExactly(new WorkLink(WorkLink.task(task.id().toString()), CAME_FROM, WorkLink.page(WIKI), "workspace", NOW, "Upload limits",
                 Optional.of(WIKI)));
-        assertThat(items.open(WIKI)).startsWith(WIKI + " “Upload limits” · web page, 84 links · read ").contains("Only its first 3 links are here", "The largest upload is 10 MB.",
-                "Its links: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress; owner/repo#31 “Blank · error” · issue; https://other.example/a");
+        assertThat(items.open(WIKI)).startsWith(WIKI + " “Upload limits” · web page, 84 links · read ").contains("Only its first 4 links are here", "The largest upload is 10 MB.",
+                "Its links: DEMO-7 “Uploads fail over 10 MB” · ticket, In progress; " + THREAD + " “where we said so” · Slack messages; owner/repo#31 “Blank · error” · issue; "
+                        + "https://other.example/a");
         assertThat(items.open("https://wiki.demo.example/another")).isEqualTo("https://wiki.demo.example/another could not be read: nothing Shifting can open goes by that name");
     }
 
@@ -288,6 +291,18 @@ class TestStartList
         items.slackThreads.given("T1", said(post(FIRST, "ben", "Since noon"), post("1797079500.000002", "cleo", "Same here")), FIRST);
         assertThat(read(sent(SentWords.untyped("Implement DEMO-7")))).contains("Links to\n- " + THREAD + " “ben in #platform” · Slack messages, 1 answer\n");
         verify(items.slack, never()).thread(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void theThreadThatTheWorkCameFromIsNoOtherLinkOfATicket()
+    {
+        items.ticket("9", "DEMO-9", "The proxy closes connections", "As ben says in " + THREAD);
+        items.kept.add(link(WorkLink.task(task.id().toString()), CAME_FROM, WorkLink.slack("slack:C1:" + FIRST), "Slack, #platform", THREAD));
+
+        Reference start = sent(SentWords.typed("Is it DEMO-9?").followedBy("\n\n<slack-messages>\nben: Uploads fail\n</slack-messages>\n"));
+
+        assertThat(names(start.start().orElseThrow().from())).containsExactly("slack:C1:" + FIRST, "DEMO-9");
+        assertThat(start.start().orElseThrow().links()).isEmpty();
     }
 
     @Test
@@ -498,7 +513,7 @@ class TestStartList
         items.commented.put("9", NOW.plusSeconds(60));
         clearInvocations(items.jira);
 
-        now = NOW.plusSeconds(600);
+        items.now = NOW.plusSeconds(600);
         Reference next = sent(SentWords.typed("Go on"));
         assertThat(next).isEqualTo(new Reference(Optional.empty(), """
                 From Shifting, not from the user:
@@ -510,7 +525,7 @@ class TestStartList
         verify(items.jira, never()).detail(anyString(), anyString(), anyString(), eq(true));
         answered(next, false);
 
-        now = NOW.plusSeconds(1200);
+        items.now = NOW.plusSeconds(1200);
         assertThat(sent(SentWords.typed("Go on"))).isEqualTo(Reference.NONE);
         // Shifting may read a comment long after it was written, and this one came while the agent's program was still starting.
         items.commented.put("7", NOW.plusSeconds(602));
@@ -524,15 +539,15 @@ class TestStartList
         answered(sent(SentWords.typed("Fix it")), false);
         items.commented.put("7", NOW.plusSeconds(60));
 
-        now = NOW.plusSeconds(600);
-        assertThat(started(AgentTurn.accepted(TurnId.random(), task.id(), "review-fix:1", SETTINGS, now)).before()).as("Shifting's own turn").doesNotContain("DEMO-7");
+        items.now = NOW.plusSeconds(600);
+        assertThat(started(AgentTurn.accepted(TurnId.random(), task.id(), "review-fix:1", SETTINGS, items.now)).before()).as("Shifting's own turn").doesNotContain("DEMO-7");
         answered(Reference.NONE, false);
-        requests.add(new Request(turns.getLast().id().toString(), now.plusSeconds(60), SentWords.typed("And the label"), Optional.empty()));
-        now = NOW.plusSeconds(1200);
+        requests.add(new Request(turns.getLast().id().toString(), items.now.plusSeconds(60), SentWords.typed("And the label"), Optional.empty()));
+        items.now = NOW.plusSeconds(1200);
         assertThat(sent(SentWords.typed("Go on")).before()).as("what the user adds to a running turn brings no news").contains("- DEMO-7 has 1 new comment\n");
-        turns.add(turns.removeLast().finishKnownUnsent(AgentMetrics.empty(), "No connection", now));
+        turns.add(turns.removeLast().finishKnownUnsent(AgentMetrics.empty(), "No connection", items.now));
 
-        now = NOW.plusSeconds(1800);
+        items.now = NOW.plusSeconds(1800);
         assertThat(sent(SentWords.typed("Go on")).before()).as("the agent never got the last message").contains("- DEMO-7 has 1 new comment\n");
     }
 
@@ -547,10 +562,111 @@ class TestStartList
         items.kept.add(new WorkLink(WorkLink.task(task.id().toString()), READ, opened, "workspace", NOW.plusSeconds(300), "DEMO-3 Raise the limit", Optional.empty()));
         items.commented.put("9", NOW.plusSeconds(60));
 
-        now = NOW.plusSeconds(600);
+        items.now = NOW.plusSeconds(600);
         assertThat(sent(SentWords.typed("And DEMO-9?")).before()).contains("- named in this message: DEMO-9 “Blank error”").doesNotContain("new comment");
         items.commented.put("3", NOW.plusSeconds(301));
         assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-3 has 1 new comment\n");
+    }
+
+    @Test
+    void whatTheAgentReadItselfIsNoNews()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").comments("It is the proxy").key(), "DEMO-7 Uploads fail over 10 MB");
+        items.ticket("9", "DEMO-9", "Blank error", "").comments("It has no limit");
+        answered(sent(SentWords.typed("Fix it")), false);
+        items.now = NOW.plusSeconds(600);
+        answered(sent(SentWords.typed("Ana answered, read it and DEMO-9")), false);
+        // Jira is asked in this turn, so this is when Shifting first reads what was said.
+        items.now = NOW.plusSeconds(660);
+        items.commented.put("7", items.now);
+        items.commented.putAll("9", ImmutableList.of(items.now, items.now));
+        items.open("DEMO-7", COMMENTS, 0);
+        items.open("DEMO-9", COMMENTS, 0);
+
+        items.now = NOW.plusSeconds(1200);
+        assertThat(sent(SentWords.typed("Go on"))).isEqualTo(Reference.NONE);
+        items.commented.put("7", NOW.plusSeconds(700));
+        Reference next = sent(SentWords.typed("Go on"));
+        assertThat(next.before()).as("it came after that").contains("- DEMO-7 has 1 new comment\n").doesNotContain("DEMO-9");
+        answered(next, false);
+
+        // The agent reads it once more.
+        items.now = NOW.plusSeconds(1260);
+        items.commented.put("7", items.now);
+        items.open("DEMO-7", COMMENTS, 0);
+        items.now = NOW.plusSeconds(1800);
+        assertThat(sent(SentWords.typed("Go on"))).isEqualTo(Reference.NONE);
+    }
+
+    @Test
+    void theTextOfATicketTellsNoneOfItsComments()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").comments("It is the proxy").key(), "DEMO-7 Uploads fail over 10 MB");
+        answered(sent(SentWords.typed("Fix it")), false);
+        items.now = NOW.plusSeconds(60);
+        items.commented.put("7", items.now);
+        items.open("DEMO-7");
+
+        items.now = NOW.plusSeconds(600);
+        assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-7 has 1 new comment\n");
+    }
+
+    @Test
+    void whatCameAfterTheCopyThatTheAgentReadIsNews()
+    {
+        ItemsFixture.Ticket ticket = items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").comments("Same here");
+        cameFrom(ticket.key(), "DEMO-7 Uploads fail over 10 MB");
+        answered(sent(SentWords.typed("Fix it")), false);
+        items.now = NOW.plusSeconds(10);
+        items.open("DEMO-7");
+        ticket.comments("Same here", "It is the proxy");
+        items.commented.put("7", NOW.plusSeconds(20));
+        items.now = NOW.plusSeconds(30);
+        assertThat(items.open("DEMO-7", COMMENTS, 0)).as("the copy from a moment ago").doesNotContain("It is the proxy");
+
+        assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-7 has 1 new comment\n");
+        assertThat(items.open("DEMO-7", COMMENTS, 0)).as("what was told is there").contains("It is the proxy");
+    }
+
+    @Test
+    void aCommentThatCameWhileTheMessageWaitedIsToldOnce()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").key(), "DEMO-7 Uploads fail over 10 MB");
+        answered(sent(SentWords.typed("Fix it")), false);
+
+        // The user has to sign in to the repository first.
+        items.now = NOW.plusSeconds(600);
+        AgentTurn waiting = accepted(SentWords.typed("Go on"));
+        items.commented.put("7", NOW.plusSeconds(660));
+        items.now = NOW.plusSeconds(700);
+        Reference told = started(waiting);
+        assertThat(told).isEqualTo(Reference.NONE);
+        answered(told, false);
+
+        items.now = NOW.plusSeconds(1200);
+        Reference next = sent(SentWords.typed("Go on"));
+        assertThat(next.before()).contains("- DEMO-7 has 1 new comment\n");
+        answered(next, false);
+        items.now = NOW.plusSeconds(1800);
+        assertThat(sent(SentWords.typed("Go on"))).isEqualTo(Reference.NONE);
+    }
+
+    @Test
+    void whatTheListTellsOfATicketIsNoNewsAfterIt()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").comments("It is the proxy").key(), "DEMO-7 Uploads fail over 10 MB");
+        // The start did not wait for all that was said, and it was saved just before the list was made.
+        AgentTurn waiting = accepted(SentWords.untyped("Implement DEMO-7"));
+        items.commented.put("7", NOW.plusSeconds(2));
+        items.now = NOW.plusSeconds(3);
+        Reference list = started(waiting);
+        assertThat(read(list)).contains("  It is the proxy\n");
+        answered(list, false);
+
+        items.now = NOW.plusSeconds(600);
+        assertThat(sent(SentWords.typed("Go on"))).isEqualTo(Reference.NONE);
+        items.commented.put("7", NOW.plusSeconds(4));
+        assertThat(sent(SentWords.typed("Go on")).before()).as("saved after the list").contains("- DEMO-7 has 1 new comment\n");
     }
 
     @Test
@@ -559,7 +675,7 @@ class TestStartList
         cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").key(), "DEMO-7 Uploads fail over 10 MB");
         answered(sent(SentWords.typed("Fix it")), false);
         items.commented.put("7", NOW.plusSeconds(60));
-        now = NOW.plusSeconds(600);
+        items.now = NOW.plusSeconds(600);
         clearInvocations(items.gate);
 
         items.publicWith();
@@ -581,7 +697,7 @@ class TestStartList
         cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").key(), "DEMO-7 Uploads fail over 10 MB");
         answered(sent(SentWords.typed("Fix it")), true);
         items.commented.put("7", NOW.plusSeconds(60));
-        now = NOW.plusSeconds(600);
+        items.now = NOW.plusSeconds(600);
 
         assertThat(read(sent(SentWords.typed("Go on")))).contains("Started from\n- DEMO-7 “Uploads fail over 10 MB”", "Where the work stands\n- DEMO-7 has 1 new comment\n");
     }
@@ -1072,14 +1188,19 @@ class TestStartList
     /** The next message of the task, up to where it is sent. */
     private Reference sent(SentWords message)
     {
+        return started(accepted(message));
+    }
+
+    private AgentTurn accepted(SentWords message)
+    {
         if (!turns.isEmpty() && turns.getLast().state() == TurnState.ACCEPTED) {
             turns.removeLast();
             requests.removeLast();
         }
-        AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), turns.isEmpty() ? firstTurn : "input-" + turns.size(), SETTINGS, now);
-        requests.add(new Request(turn.id().toString(), now, message, Optional.empty()));
+        AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), turns.isEmpty() ? firstTurn : "input-" + turns.size(), SETTINGS, items.now);
+        requests.add(new Request(turn.id().toString(), items.now, message, Optional.empty()));
         when(items.requests.read(task.id())).thenReturn(ImmutableList.copyOf(requests));
-        return started(turn);
+        return turn;
     }
 
     private Reference started(AgentTurn turn)
@@ -1098,7 +1219,8 @@ class TestStartList
     /** The agent got the message with this before it. */
     private void answered(Reference told, boolean shortened)
     {
-        AgentTurn sent = turns.removeLast().withStart(told.start()).markDeliveryStarted(now.plusSeconds(5)).running(new ProviderTurnRef("turn-" + turns.size()), Optional.empty());
+        AgentTurn sent = turns.removeLast().withStart(told.start()).markDeliveryStarted(items.now.plusSeconds(5))
+                .running(new ProviderTurnRef("turn-" + turns.size()), Optional.empty());
         turns.add(shortened ? sent.withMetrics(new AgentMetrics(0, 0, 0, Optional.empty(), Duration.ZERO, new ToolCounters(1, 0, 1))) : sent);
         task = task.withSessionReference(new AgentSessionRef(task.laneId(), 1, "conversation"), NOW);
         items.saved(task);

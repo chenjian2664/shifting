@@ -40,8 +40,8 @@ let answered: Record<string, SlackAnswer>;
 /** A Slack page: it answers the calls Shifting makes inside it from `answers`, by method. */
 function slackPage(url = 'https://app.slack.com/client/T1/C1') {
   const contents = Object.assign(new EventEmitter(), {
-    id: Math.floor(Math.random() * 1e6), url, destroyed: false,
-    getURL: () => contents.url, isDestroyed: () => contents.destroyed,
+    id: Math.floor(Math.random() * 1e6), url, destroyed: false, loading: false,
+    getURL: () => contents.url, isDestroyed: () => contents.destroyed, isLoadingMainFrame: () => contents.loading,
     debugger: Object.assign(new EventEmitter(), { attached: false, isAttached: () => contents.debugger.attached,
       attach: vi.fn(() => { contents.debugger.attached = true; }), sendCommand: vi.fn(async () => ({})) }),
     executeJavaScript: vi.fn(async (code: string) => {
@@ -401,8 +401,11 @@ it('asks the backend only while there is a Slack page, and again a little later 
     group.start();
     expect(polls).toEqual([]);
     const page = slackPage();
+    const other = slackPage();
     group.watch(page as unknown as WebContents, 'g');
-    group.watch(slackPage() as unknown as WebContents, 'g');
+    group.watch(other as unknown as WebContents, 'g');
+    page.emit('did-finish-load');
+    other.emit('did-finish-load');
     expect(polls.map(poll => poll.after)).toEqual([-1]);
     polls[0].hand({ version: 7, requests: [] });
     await vi.advanceTimersByTimeAsync(0);
@@ -419,6 +422,26 @@ it('asks the backend only while there is a Slack page, and again a little later 
   finally { vi.useRealTimers(); }
 });
 
+it('asks for nothing where nobody started it, as in the window of a remote host\'s client', () => {
+  const page = slackPage();
+  reader().watch(page as unknown as WebContents, 'g');
+  page.emit('did-finish-load');
+  expect(polls).toEqual([]);
+});
+
+it('lets a message wait in the backend, not in a page that still loads', () => {
+  const group = reader();
+  const page = slackPage();
+  page.loading = true;
+  group.watch(page as unknown as WebContents, 'g');
+  group.start();
+  expect(polls).toEqual([]);
+  page.loading = false;
+  page.emit('did-finish-load');
+  expect(polls.map(poll => poll.after)).toEqual([-1]);
+  group.dispose();
+});
+
 it('stops asking once the last Slack page closed, and starts anew with the next one', async () => {
   const { group, page } = await asking();
   await vi.waitFor(() => expect(polls).toHaveLength(2));
@@ -426,7 +449,9 @@ it('stops asking once the last Slack page closed, and starts anew with the next 
   polls[1].hand({ version: 1, requests: [] });
   await new Promise(resolve => setImmediate(resolve));
   expect(polls).toHaveLength(2);
-  group.watch(slackPage() as unknown as WebContents, 'g');
+  const next = slackPage();
+  group.watch(next as unknown as WebContents, 'g');
+  next.emit('did-finish-load');
   expect(polls.map(poll => poll.after)).toEqual([-1, 1, -1]);
   group.dispose();
 });

@@ -93,6 +93,12 @@ class TestTaskPullRequestOwnership
         }
 
         @Override
+        public void renew(WorkLink link)
+        {
+            throw new AssertionError("Nothing here comes true again");
+        }
+
+        @Override
         public List<WorkLink> from(String key)
         {
             return saved.stream().filter(link -> link.from().equals(key)).toList();
@@ -402,6 +408,34 @@ class TestTaskPullRequestOwnership
         // Nor once the user closed their own.
         when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(pullRequest(12, "closed", PullRequest.Origin.AUTHORED), copied));
         assertThat(ownership.linkedPullRequest(task)).isEmpty();
+    }
+
+    @Test
+    void whatIsPlannedForATasksOwnPullRequestGoesByTheOneThatTheUserOpenedForItsWork()
+    {
+        Instant start = task.createdAt();
+        // Anybody can copy the name of its branch, and its checkout can be on another branch just for a look.
+        PullRequest copied = pullRequest(7, "open", PullRequest.Origin.OTHER);
+        when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(copied));
+        when(pullRequests.findByHostingHeadRef(42L, "renamed")).thenReturn(ImmutableList.of(onBranch(5, "renamed", start.minusSeconds(60))));
+        assertThat(ownership.linkedPullRequest(task)).contains(copied);
+        assertThat(ownership.ownPullRequest(task)).isEmpty();
+
+        PullRequest opened = onBranch(9, "renamed", start.plusSeconds(60));
+        when(pullRequests.findByHostingHeadRef(42L, "renamed")).thenReturn(ImmutableList.of(opened));
+        assertThat(ownership.ownPullRequest(task)).contains(opened);
+        when(pullRequests.findByHostingRepository(42L, 9)).thenReturn(Optional.of(opened));
+        when(tasks.findIdsByGeneratedBranch("workspace", "renamed")).thenReturn(ImmutableSet.of(TaskId.random().toString()));
+        assertThat(ownership.ownPullRequest(task)).as("another task opened it").isEmpty();
+
+        PullRequest generated = pullRequest(3, "merged", PullRequest.Origin.AUTHORED);
+        when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(copied, generated));
+        assertThat(ownership.ownPullRequest(task)).contains(generated);
+
+        PullRequest assigned = pullRequest(2, "open", PullRequest.Origin.OTHER);
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/repo", 2, "context")));
+        when(pullRequests.findByHostingRepository(42L, 2)).thenReturn(Optional.of(assigned));
+        assertThat(ownership.ownPullRequest(task)).contains(assigned);
     }
 
     @Test

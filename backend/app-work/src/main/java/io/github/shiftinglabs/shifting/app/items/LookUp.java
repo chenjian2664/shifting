@@ -62,6 +62,7 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FRO
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NOT_READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
+import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ_COMMENTS;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -98,7 +99,7 @@ public class LookUp
     private final HeldSources held;
     private final Clock clock;
     // The next part of a long text goes on with the same text.
-    private final Cache<Key, Item> recent = CacheBuilder.newBuilder().maximumSize(50).expireAfterWrite(Duration.ofMinutes(2)).build();
+    private final Cache<Key, Kept> recent = CacheBuilder.newBuilder().maximumSize(50).expireAfterWrite(Duration.ofMinutes(2)).build();
     private final Cache<Key, String> files = CacheBuilder.newBuilder().maximumSize(5).expireAfterWrite(Duration.ofMinutes(10)).build();
     // A private thing that opened leads on to what it links. After a restart the agent opens that thing again.
     private final LoadingCache<TaskId, Set<String>> reached = CacheBuilder.newBuilder().maximumSize(100).build(CacheLoader.from(() -> Sets.newConcurrentHashSet()));
@@ -106,6 +107,9 @@ public class LookUp
     private record Key(TaskId task, boolean attended, String name) {}
 
     private record Found(ItemReader reader, String name) {}
+
+    /** A thing as it was read at a time. */
+    private record Kept(Item item, Instant at) {}
 
     /**
      * What an item links to, each once and the most telling first.
@@ -145,8 +149,12 @@ public class LookUp
         String wanted = asked.map(String::strip).orElseGet(() -> AgendaRefs.task(asking.task().id().toString()));
         Part shown = part.orElse(asked.isEmpty() ? Part.LINKS : Part.TEXT);
         try {
-            Item item = item(viewer, wanted, shown == Part.TEXT && offset == 0);
+            Kept kept = item(viewer, wanted, shown == Part.TEXT && offset == 0);
+            Item item = kept.item();
             save(viewer, READ, item);
+            if (shown == Part.COMMENTS && offset == 0) {
+                toldComments(viewer, item, kept.at());
+            }
             Links linked = links(viewer, item, item.key().equals(task));
             String again = item.failure().map(why -> "; reading it again failed: " + why).orElse("");
             return item.name() + " " + quoted(item.ref().title()) + " · " + ellipsize(about(item.ref()), ABOUT) + " · " + item.age() + again + "\n" + switch (shown) {
@@ -173,7 +181,7 @@ public class LookUp
      */
     Opened opened(Viewer viewer, String asked)
     {
-        Item item = item(viewer, asked, false);
+        Item item = item(viewer, asked, false).item();
         return new Opened(item, links(viewer, item, false).shown());
     }
 
@@ -186,7 +194,7 @@ public class LookUp
     /** The key by which saved links and work items know what a name means; empty for what is no name. */
     public Optional<String> key(Viewer viewer, String asked)
     {
-        return called(viewer, asked).map(name -> item(reaching(viewer).saved(), name, false).key()).map(key -> key.startsWith("WORK:") || key.startsWith("EPIC:")
+        return called(viewer, asked).map(name -> item(reaching(viewer).saved(), name, false).item().key()).map(key -> key.startsWith("WORK:") || key.startsWith("EPIC:")
                 ? key.substring("WORK:".length()) : key);
     }
 
@@ -206,21 +214,36 @@ public class LookUp
     void save(Viewer viewer, WorkLink.Kind kind, Item item)
     {
         if (!item.key().equals(WorkLink.task(viewer.task().id().toString()))) {
-            WorkLink link = link(viewer, kind, item);
+            WorkLink link = link(viewer, kind, item, clock.instant());
             links.save(link);
             held.tell(viewer.task(), held.sources(link));
         }
     }
 
+    /** The task was told what people said on a ticket until then, so none of that is new to it. */
+    void toldComments(Viewer viewer, Item item, Instant until)
+    {
+        // Of a ticket that was only listed the comments were never read, so none are told.
+        if (item.ref().kind().equals(WorkRef.TICKET) && !item.comments().isEmpty()) {
+            links.renew(link(viewer, READ_COMMENTS, item, until));
+        }
+    }
+
+    /** The task's next read of a thing is a new one, however shortly ago the last one was. */
+    void forget(Viewer viewer, String name)
+    {
+        recent.invalidateAll(ImmutableList.of(new Key(viewer.task().id(), true, name), new Key(viewer.task().id(), false, name)));
+    }
+
     /** The task was given the text of a thing that its agent did not open. */
     void tell(Viewer viewer, Item item)
     {
-        held.tell(viewer.task(), held.sources(link(viewer, WorkLink.Kind.READ, item)));
+        held.tell(viewer.task(), held.sources(link(viewer, WorkLink.Kind.READ, item, clock.instant())));
     }
 
-    private WorkLink link(Viewer viewer, WorkLink.Kind kind, Item item)
+    private static WorkLink link(Viewer viewer, WorkLink.Kind kind, Item item, Instant at)
     {
-        return new WorkLink(WorkLink.task(viewer.task().id().toString()), kind, item.key(), viewer.workspaceId(), clock.instant(),
+        return new WorkLink(WorkLink.task(viewer.task().id().toString()), kind, item.key(), viewer.workspaceId(), at,
                 clip(item.name() + " " + item.ref().title(), 200), item.ref().address());
     }
 
@@ -302,27 +325,27 @@ public class LookUp
      *
      * @throws ItemUnavailableException with the reason when the task cannot read it now
      */
-    private Item item(Viewer viewer, String asked, boolean again)
+    private Kept item(Viewer viewer, String asked, boolean again)
     {
         // Before anything kept from a moment ago, so that a changed limit holds from the next read.
         limit(viewer, asked).ifPresent(ItemUnavailableException::refuse);
         try {
             Found found = find(viewer, asked).orElseThrow(() -> new ItemUnavailableException(UNKNOWN));
             if (viewer.local()) {
-                return found.reader().read(viewer, found.name());
+                return new Kept(found.reader().read(viewer, found.name()), clock.instant());
             }
             Key key = new Key(viewer.task().id(), viewer.attended(), found.name());
-            Optional<Item> kept = Optional.ofNullable(again ? null : recent.getIfPresent(key));
+            Optional<Kept> kept = Optional.ofNullable(again ? null : recent.getIfPresent(key));
             if (kept.isPresent()) {
-                return kept.orElseThrow().again();
+                return new Kept(kept.orElseThrow().item().again(), kept.orElseThrow().at());
             }
-            Item item = found.reader().read(viewer, found.name());
-            recent.put(key, item);
-            return item;
+            Kept read = new Kept(found.reader().read(viewer, found.name()), clock.instant());
+            recent.put(key, read);
+            return read;
         }
         catch (ItemUnavailableException unavailable) {
             // A task never loses its assignment, whatever became of the sign-in or the copy.
-            return accepted(viewer, asked).map(item -> item.failed(unavailable.getMessage())).orElseThrow(() -> unavailable);
+            return accepted(viewer, asked).map(item -> new Kept(item.failed(unavailable.getMessage()), clock.instant())).orElseThrow(() -> unavailable);
         }
     }
 
@@ -401,10 +424,10 @@ public class LookUp
         return found(viewer, asked).filter(_ -> closed(viewer, asked).isEmpty()).flatMap(found -> found.reader().line(viewer, found.name()));
     }
 
-    /** How many comments by others Shifting first read after a time, by what is saved; none on a thing of which the task may know no more than its name. */
-    int commentsSince(Viewer viewer, String asked, Instant since)
+    /** How many comments by others Shifting first read after one time and until another. Zero when the task may not open the thing. */
+    int commentsReadBetween(Viewer viewer, String asked, Instant after, Instant until)
     {
-        return found(viewer, asked).filter(_ -> closed(viewer, asked).isEmpty()).map(found -> found.reader().commentsSince(viewer, found.name(), since)).orElse(0);
+        return found(viewer, asked).filter(_ -> closed(viewer, asked).isEmpty()).map(found -> found.reader().commentsReadBetween(viewer, found.name(), after, until)).orElse(0);
     }
 
     Optional<String> closed(Viewer viewer, String asked)

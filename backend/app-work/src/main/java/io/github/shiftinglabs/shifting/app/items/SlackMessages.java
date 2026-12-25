@@ -208,12 +208,12 @@ class SlackMessages
                 window.history(channel.workspace().team(), channel.channel()));
     }
 
-    /** What it links to opens like what a ticket links to. */
+    /** Strangers write in an open workspace, too, so what these messages link to stays closed until the user names it. */
     private static Item item(String card, WorkRef ref, String age, List<String> facts, SlackThread thread)
     {
         // The words of a message are indented, so none of them passes for another person's.
         String said = thread.posts().stream().map(post -> (clip(post.authorName(), NAME) + " · " + time(post.sentAt()) + " · p" + post.ts().replace(".", "") + "\n  "
                 + SlackPrompt.words(post, MESSAGE)).stripTrailing()).collect(joining("\n"));
-        return new Item(WorkLink.slack(card), ref, age, true, ImmutableSet.of(), Optional.empty(), facts, said, ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
+        return new Item(WorkLink.slack(card), ref, age, false, ImmutableSet.of(), Optional.empty(), facts, said, ImmutableList.of(), ImmutableList.of(), ImmutableList.of());
     }
 }

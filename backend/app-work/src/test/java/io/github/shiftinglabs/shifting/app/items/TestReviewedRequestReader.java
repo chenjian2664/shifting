@@ -135,6 +135,12 @@ class TestReviewedRequestReader
         }
 
         @Override
+        public void renew(WorkLink link)
+        {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public List<WorkLink> from(String key)
         {
             return saved.stream().filter(link -> link.from().equals(key)).collect(toImmutableList());

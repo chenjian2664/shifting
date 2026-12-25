@@ -52,6 +52,13 @@ public class SqliteWorkLinkStore
     }
 
     @Override
+    @Transactional
+    public void renew(WorkLink link)
+    {
+        links.findById(WorkLinkEntity.id(link)).ifPresentOrElse(saved -> saved.renew(link.at()), () -> links.save(new WorkLinkEntity(link)));
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<WorkLink> from(String key)
     {

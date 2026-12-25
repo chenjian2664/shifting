@@ -18,10 +18,16 @@
 .pull-step > .pull-details__row { min-width: 0; }
 .pull-step.is-asking { display: block; }
 .pull-step__act { margin: 5px 0 0 var(--space-3); }
-/* The button that leaves a step out stands over the end of its words, before the button that acts. */
-.pull-step:has(> .pull-step__act) > .pull-details__again { position: static; order: 1; margin: 5px calc(-1 * var(--space-1)) 0 var(--space-1); background: none; }
+/* The button that leaves a step out stands over the end of its words, or before the button that acts. */
+.pull-step:has(> .pull-step__act) > .pull-details__again { position: static; margin: 5px calc(-1 * var(--space-2)) 0 var(--space-1); background: none; }
+.pull-step > .pull-step__act { order: 1; }
 .pull-step__answers { display: flex; gap: var(--space-1); margin: 0 0 var(--space-1-5) 24px; }
 .pull-step__answers > .pull-step__act { margin: 0; }
+/* Why something went wrong is read to its end. */
+.pull-step.is-told :is(.pull-details__name, .pull-details__name > small) { overflow-wrap: anywhere; white-space: normal; }
+/* All that a step writes, under its row. */
+.pull-step__words { margin: calc(-1 * var(--space-1)) 0 var(--space-1-5) 24px; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.pull-step__says { max-height: 160px; margin: calc(-1 * var(--space-2)) 0 0 24px; overflow-y: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .pull-step__form { display: grid; gap: var(--space-3); margin-top: var(--space-2); padding-block: var(--space-3) var(--space-2); border-top: 1px solid var(--border); }
 header + .pull-step__form { margin-top: 0; padding-top: 0; border-top: 0; }

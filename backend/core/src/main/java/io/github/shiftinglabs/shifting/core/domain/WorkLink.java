@@ -49,6 +49,8 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         WORKS_ON,
         /** The task's agent opened the other thing, or was told at its start what was asked or answered in that one, an earlier task. */
         READ,
+        /** The task was last told the comments on the other thing at this link's time. Only the count of new ones asks for it, and no screen shows it. */
+        READ_COMMENTS,
         /** The user named the other thing in their own words. */
         NAMED,
         /** Neither Shifting nor the task's agent could open the other thing. Its key is only its name, and the title says why. It opens nothing. */

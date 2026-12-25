@@ -17,17 +17,15 @@ import { zoomReference } from '../githubReference';
 import { ChoiceMenu } from '../home/AttentionList';
 import { HISTORY_CHANGED, pullWork } from '../home/timelineEvent';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
-import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
-import { displayState } from './PullRequestHeader';
-import { newStep, StepForm, type StepKind } from './PullStepForm';
-import { hasTicketStep, STEP_ICONS, StepLine, StepRow, ticketDone, TicketRow } from './StepRow';
+import { newStep, StepForm, stepPull, TicketRuleForm, type StepKind } from './PullStepForm';
+import { hasTicketStep, setTicketRule, STEP_ICONS, StepLine, StepRow, ticketDone, TicketRow, useOpenRows } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
 import { ticketWords, type StepAction, type StepTicket } from './steps';
 
-/** What is open to write in: a new step, or the step or ticket with this id. */
-type Open = { step: StepAction } | { id: string };
+/** What the plus opened: a new step, or the rule of a ticket that has none. */
+type Open = { step: StepAction } | { ticket: string };
 
 /**
  * What happens when a pull request merges, and after the merge what became of it: the tickets it closes, the steps that the user or an agent
@@ -35,9 +33,9 @@ type Open = { step: StepAction } | { id: string };
  */
 export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: string; pr: PullRequestDto; detail: PullRequestDetailDto }) {
   const { number } = detail;
-  const state = displayState(pr, detail);
-  const pull = { title: detail.title ?? pr.title ?? '', address: detail.htmlUrl ?? pr.htmlUrl ?? '', ended: state === 'Merged' || state === 'Closed', number };
-  const { value, changed } = usePolled(`${workspaceId} ${number} ${state}`, () => window.bridge.getPullSteps(workspaceId, number));
+  const pull = stepPull(pr, detail);
+  const merged = pull.stands === 'MERGED';
+  const { value, changed } = usePolled(`${workspaceId} ${number}`, () => window.bridge.getPullSteps(workspaceId, number), `${pull.stands}`);
   // What ended by itself while the page is open stands in its history, too.
   const ended = value === null ? null : value.tickets.filter(ticketDone).length + value.steps.filter(step => step.state === 'DONE').length;
   const before = useRef(ended);
@@ -49,32 +47,34 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   }, [ended, workspaceId, detail.repo, number]);
   const [menu, setMenu] = useState<{ anchor: DOMRect; choices: Choice[] } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
-  const { busy, error, setError, run } = useAsyncAction();
+  const rows = useOpenRows();
   if (value === null) return null;
   // What went out before the merge had nothing to do with it; the history and the messages have it.
-  const steps = value.steps.filter(step => step.moment !== 'NOW' || step.state !== 'DONE' || (detail.mergedAt !== null && Date.parse(step.updatedAt) >= Date.parse(detail.mergedAt)));
+  const steps = value.steps.filter(step => step.moment === 'MERGED' || step.state !== 'DONE' || (detail.mergedAt !== null && Date.parse(step.updatedAt) >= Date.parse(detail.mergedAt)));
   const { waiting } = value;
-  const change = (next: Open | null) => { setError(null); setOpen(next); };
-  const row = (id: string) => ({ workspaceId, onChanged: changed, editing: open !== null && 'id' in open && open.id === id, onEdit: (editing: boolean) => change(editing ? { id } : null) });
-  const tickets = value.tickets.filter(ticket => hasTicketStep(ticket) || row(ticket.key).editing);
+  const row = (id: string) => ({ ...rows.row(id), onChanged: changed });
+  const tickets = value.tickets.filter(hasTicketStep);
   const count = tickets.length + steps.length + waiting.length;
-  if (state === 'Closed' && count === 0) return null;
+  if (pull.stands === 'CLOSED' && count === 0) return null;
+  const ruled = open !== null && 'ticket' in open ? value.tickets.find(ticket => ticket.key === open.ticket && ticket.closing === null) : undefined;
   const real = steps.filter(step => step.state !== 'IDEA' && step.state !== 'LEFT_OUT');
   const all = tickets.length + real.length;
   const finished = tickets.filter(ticketDone).length + real.filter(step => step.state === 'DONE').length;
-  return <DetailSection title={state === 'Merged' ? 'After the merge' : 'When it merges'} onlyYou count={state === 'Merged' && all > 0 ? `${finished}/${all}` : undefined}
+  return <DetailSection title={merged ? 'After the merge' : 'When it merges'} onlyYou count={merged && all > 0 ? `${finished}/${all}` : undefined}
     tools={<DetailTool label="Add a step" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null} onClick={event => {
       const anchor = event.currentTarget.getBoundingClientRect();
       void choicesFor(value.tickets).then(choices => setMenu({ anchor, choices }));
     }} />}>
-    {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} number={number} ended={pull.ended} ticket={ticket} />)}
+    {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} workspaceId={workspaceId} pull={pull} ticket={ticket} />)}
     {steps.map(step => <StepRow key={step.id} {...row(step.id)} pull={pull} tickets={value.tickets} step={step} />)}
     {waiting.map(task => <StepLine key={task.taskId} icon={<ListChecks aria-hidden="true" />} name={task.title} says="Goes on when it merges"
       onOpen={() => zoomReference({ kind: 'task', workspaceId: task.workspaceId, taskId: task.taskId })} />)}
     {count === 0 && open === null && <DetailNone />}
-    {open !== null && 'step' in open && <StepForm key={open.step.kind} workspaceId={workspaceId} pull={pull} tickets={value.tickets} step={null} action={open.step} busy={busy} error={error} onCancel={() => change(null)}
-      onSave={(moment, action) => { void run(async () => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await changed(); change(null); }); }} />}
-    {menu !== null && <ChoiceMenu anchor={menu.anchor} label="Add a step" options={menu.choices} onPick={({ opens }) => { setMenu(null); change(opens); }} onClose={() => setMenu(null)} />}
+    {open !== null && 'step' in open && <StepForm key={open.step.kind} workspaceId={workspaceId} pull={pull} tickets={value.tickets} step={null} action={open.step} onClose={() => setOpen(null)}
+      onSave={async (moment, action) => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await changed(); }} />}
+    {ruled !== undefined && <TicketRuleForm key={ruled.key} ticket={ruled} onClose={() => setOpen(null)}
+      onSave={async (rule, revision) => { try { await setTicketRule(workspaceId, number, ruled, rule, revision); } finally { await changed(); } }} />}
+    {menu !== null && <ChoiceMenu anchor={menu.anchor} label="Add a step" options={menu.choices} onPick={({ opens }) => { setMenu(null); setOpen(opens); }} onClose={() => setMenu(null)} />}
   </DetailSection>;
 }
 
@@ -92,7 +92,7 @@ async function choicesFor(tickets: StepTicket[]): Promise<Choice[]> {
     ...write('SLACK'),
     ...inJira.length > 0 ? [step('TICKET_COMMENT', inJira.length === 1 ? `Comment on ${inJira[0].label}` : 'Comment on a ticket')] : [],
     ...tickets.filter(ticket => ticket.closing === null).map(ticket => ({ id: ticket.key, label: ticketWords(ticket, { status: null, comment: false }), icon: <CircleCheck aria-hidden="true" />,
-      opens: { id: ticket.key } })),
+      opens: { ticket: ticket.key } })),
     ...jira ? [step('NEW_TICKET', 'Create a ticket')] : [],
     ...write('EMAIL'),
     step('TASK', 'Start a task'),

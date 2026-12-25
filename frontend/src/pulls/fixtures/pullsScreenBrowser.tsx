@@ -1934,9 +1934,12 @@ export async function runTicketNews(): Promise<string> {
   const zoomed: unknown[] = [];
   const onZoom = (event: Event): void => { zoomed.push((event as CustomEvent).detail); };
   window.addEventListener(ZOOM_REFERENCE, onZoom);
+  // Its Jira account was removed and added again since.
+  const task: AgentTaskDto = { ...previewTask('workspace', 'task'), issueSource: null, jiraSource: { connectionId: 'removed', cloudId: 'cloud', issueId: '7', key: 'DEMO-7',
+    title: 'Uploads fail over 10 MB', body: '', updatedAt: '2026-12-23T09:00:00Z', url: 'https://demo.atlassian.net/browse/DEMO-7', initialTurnId: null, instructions: 'Fix it' } };
   const render = (covered: boolean) => flushSync(() => root.render(<LayerCovered.Provider value={covered}>
     <PullDetails pr={pr({ repo: 'owner/repo', number: 7, origin: 'AUTHORED' })} detail={prDetail({ repo: 'owner/repo', number: 7, author: 'viewer' })} workspaceId="workspace" over={false}
-      work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />
+      work={{ tasks: [], start: [], task, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />
   </LayerCovered.Provider>));
   const row = () => host.querySelector<HTMLButtonElement>('[aria-label="Linked issues"] .pull-details__row');
   const says = (text: string) => () => row()?.textContent === `Uploads fail over 10 MBDEMO-7 · Selected for development${text}`;

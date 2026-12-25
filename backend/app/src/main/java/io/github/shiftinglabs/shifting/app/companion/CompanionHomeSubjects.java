@@ -153,7 +153,7 @@ class CompanionHomeSubjects
                 page(workspaceId, Optional.empty(), repo, (provider, web, path) -> provider.issueUrl(web, path, number)));
     }
 
-    static Subject jira(String ref, Optional<String> title, Optional<String> workspaceId, Optional<Ticket> ticket)
+    private static Subject jira(String ref, Optional<String> title, Optional<String> workspaceId, Optional<Ticket> ticket)
     {
         return new Subject("jira", "open", text(ref, 512), title, Optional.empty(), workspaceId, Optional.empty(), Optional.empty(), Optional.empty(), ticket);
     }

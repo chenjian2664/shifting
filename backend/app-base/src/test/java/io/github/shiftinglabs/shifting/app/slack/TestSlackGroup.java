@@ -161,6 +161,17 @@ class TestSlackGroup
     }
 
     @Test
+    void knowsAWorkspaceByTheHostOfItsLinksOnly()
+    {
+        assertThat(group.at("acme.slack.com")).contains(group.workspaces().getFirst());
+        assertThat(group.at("evil-acme.slack.com")).isEmpty();
+        assertThat(group.at("slack.com")).isEmpty();
+        // Nobody is signed in any more.
+        group.report(ImmutableList.of());
+        assertThat(group.at("acme.slack.com")).isEmpty();
+    }
+
+    @Test
     void showsACatchUpOnItsDaysFromEightAndRefusesBadSettings()
     {
         DayOfWeek today = NOW.atZone(ZoneId.systemDefault()).getDayOfWeek();

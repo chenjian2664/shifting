@@ -78,6 +78,11 @@ public class WorkLinkEntity
         return link.from() + " " + link.kind() + " " + link.to();
     }
 
+    public void renew(Instant at)
+    {
+        savedAt = at;
+    }
+
     public WorkLink toDomain()
     {
         return new WorkLink(fromItem, WorkLink.Kind.valueOf(kind), toItem, workspaceId, savedAt, title, Optional.ofNullable(address));
