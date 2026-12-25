@@ -865,7 +865,7 @@ class TestDefaultJiraClient
         assertThat(stale.issues()).isEqualTo(first.issues());
         assertThat(stale.fetchedAt()).isEqualTo(first.fetchedAt());
         assertThat(stale.nextPageToken()).isEqualTo(first.nextPageToken());
-        assertThat(stale.error()).contains("Jira refresh failed. Showing saved tickets. Refresh to try again.");
+        assertThat(stale.error()).contains("Jira did not say why.");
         assertThat(issues(Optional.of(82L), Optional.of(9L), true, false, false, Optional.empty())).isEqualTo(stale);
 
         doReturn(json("{\"issues\":[],\"isLast\":true}"))

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Loading, RefreshButton } from '@shifting/ui/slate';
+import { Failure, Loading, RefreshButton } from '@shifting/ui/slate';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, Columns3, List, Search } from 'lucide-react';
 import { ago, relativeTime } from '@shifting/ui/relativeTime';
@@ -23,8 +23,6 @@ import { useJiraHost } from './host';
 import { GROUP_TONES, JiraAvatar, JiraParent, JiraPriority, JiraTypeIcon, JiraWorkspaceBadge, MenuItem, Popover, StatusPill, message } from './parts';
 import { completedGroups, JIRA_WORKFLOW_GROUPS, jiraWorkflowGroup } from './presentation';
 import './jira.css';
-
-const emptyPage: JiraIssuePage = { issues: [], fetchedAt: null, error: null, nextPageToken: null, sprints: [], teams: [] };
 
 /** The tickets assigned to one Shifting workspace, whichever site, board or person they are on. */
 export default function JiraScreen({ workspace }: { workspace: { id: string; name: string } }) {
@@ -37,7 +35,10 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
   // A workflow group, as the board's columns name them; empty shows every status.
   const [status, setStatus] = useState('');
   const [filtering, setFiltering] = useState(false);
-  const [page, setPage] = useState<JiraIssuePage>(emptyPage);
+  /** Null until they were read once. */
+  const [page, setPage] = useState<JiraIssuePage | null>(null);
+  /** Why they could not be read, or not again where the viewer asked for that. */
+  const [unread, setUnread] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [launch, setLaunch] = useState<{ issue: JiraIssue; onChanged?: (detail: JiraIssueDetail) => void } | null>(null);
@@ -54,31 +55,40 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
     window.addEventListener('hashchange', open);
     return () => window.removeEventListener('hashchange', open);
   }, [host]);
-  /** False when the tickets could not be read. */
-  const reload = useCallback(async (refresh = true): Promise<boolean> => {
+  /** Tickets are there, and a read that fails leaves them. */
+  const shows = useRef(false);
+  /** False when the tickets could not be read. Over those that are there, only a refresh the viewer asked for says so. */
+  const reload = useCallback(async (refresh = true, asked = false): Promise<boolean> => {
     const request = ++generation.current;
+    const show = (value: JiraIssuePage) => { shows.current = value.issues.length > 0; setPage(value); };
+    const tell = (why: string | null) => { if (why === null || asked || !shows.current) setUnread(why); };
     setLoading(true);
     setError(null);
     if (refresh) {
       try {
         const cached = await host.bridge.listWorkspaceJiraIssues(workspaceId, false);
-        if (request === generation.current) setPage(cached);
+        if (request === generation.current) {
+          // Why there was nothing to show says nothing of these.
+          if (!shows.current && cached.issues.length > 0) setUnread(null);
+          show(cached);
+        }
       }
       catch { /* Keep any displayed snapshot if its cache read fails. */ }
     }
     if (request !== generation.current) return true;
     try {
       const value = await host.bridge.listWorkspaceJiraIssues(workspaceId, refresh);
-      if (request !== generation.current) return true;
-      setPage(value); setError(value.error); notifyJiraChanged();
+      // A change to a ticket has the list read again meanwhile, in silence, so the refresh that was asked for still says how it went.
+      if (request !== generation.current) { if (asked) tell(value.error); return value.error === null; }
+      show(value); tell(value.error); notifyJiraChanged();
       return value.error === null;
     }
-    catch (cause) { if (request === generation.current) setError(message(cause)); return false; }
+    catch (cause) { if (asked || request === generation.current) tell(message(cause)); return false; }
     finally { if (request === generation.current) setLoading(false); }
   }, [host.bridge, workspaceId]);
   const activeReload = useRef<typeof reload | null>(reload);
   useLayoutEffect(() => { activeReload.current = reload; return () => { activeReload.current = null; }; }, [reload]);
-  useEffect(() => { setPage(emptyPage); void reload(false); return () => { generation.current += 1; }; }, [reload]);
+  useEffect(() => { shows.current = false; setPage(null); setUnread(null); void reload(false); return () => { generation.current += 1; }; }, [reload]);
   useEffect(() => {
     if (wasCovered.current && !covered) void reload(false);
     wasCovered.current = covered;
@@ -99,7 +109,7 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
     notifyJiraChanged();
     // A mutation can finish after navigation and still hold the previous scope's reload.
     if (activeReload.current !== reload) return;
-    setPage(value => ({ ...value, issues: value.issues.map(issue => issue.id === detail.issue.id && issue.cloudId === detail.issue.cloudId ? detail.issue : issue) }));
+    setPage(value => value && ({ ...value, issues: value.issues.map(issue => issue.id === detail.issue.id && issue.cloudId === detail.issue.cloudId ? detail.issue : issue) }));
     void reload(refresh);
   };
   const failed = (cause: unknown) => { if (activeReload.current === reload) setError(message(cause)); };
@@ -108,14 +118,16 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
   const chooseView = (next: 'current' | 'completed') => { setView(next); setStatus(''); };
   const open = (issue: JiraIssue) => host.openTicket(jiraIssueLocation(issue));
   const openParent = (issue: JiraIssue) => host.openTicket({ ...jiraIssueLocation(issue), issueId: issue.parent?.id ?? '' });
-  const scopedIssues = page.issues.filter(issue => issue.workspace?.id === workspaceId);
+  const scopedIssues = (page?.issues ?? []).filter(issue => issue.workspace?.id === workspaceId);
   const needle = query.trim().toLowerCase();
   const matching = scopedIssues.filter(issue => (view === 'completed') === (issue.status.category === 'done') && `${issue.key} ${issue.title} ${issue.labels.join(' ')}`.toLowerCase().includes(needle));
   const shown = matching.filter(issue => !status || jiraWorkflowGroup(issue) === status);
   const workflowGroups = [...JIRA_WORKFLOW_GROUPS, ...new Set(scopedIssues.map(jiraWorkflowGroup).filter(value => !JIRA_WORKFLOW_GROUPS.some(group => group === value)))];
   const columns = workflowGroups.map(group => ({ label: group, tone: GROUP_TONES[group] ?? 'other', issues: shown.filter(issue => jiraWorkflowGroup(issue) === group) }));
   const groups = view === 'completed' ? completedGroups(shown).map(group => ({ ...group, tone: 'done' })) : columns.filter(column => column.issues.length > 0);
-  const tasks = host.useTasks(scopedIssues, page.fetchedAt);
+  const fetchedAt = page?.fetchedAt ?? null;
+  const empty = page === null || page.issues.length === 0;
+  const tasks = host.useTasks(scopedIssues, fetchedAt);
   const count = `${shown.length} ticket${shown.length === 1 ? '' : 's'} assigned to ${workspace.name}`;
   const card = (issue: JiraIssue, group: string) => {
     const differs = issue.status.name.toLowerCase() !== group.toLowerCase();
@@ -152,12 +164,12 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
     <header className="jira-header">
       <h1><JiraIcon size={16} />Jira</h1>
       <nav data-tabs="page" aria-label="Jira views">
-        <button type="button" aria-current={view === 'current' ? 'page' : undefined} onClick={() => chooseView('current')}>Open{view === 'current' && <span className="jira-tabs__count">{scopedIssues.filter(issue => issue.status.category !== 'done').length}</span>}</button>
+        <button type="button" aria-current={view === 'current' ? 'page' : undefined} onClick={() => chooseView('current')}>Open{view === 'current' && page !== null && <span className="jira-tabs__count">{scopedIssues.filter(issue => issue.status.category !== 'done').length}</span>}</button>
         <button type="button" aria-current={view === 'completed' ? 'page' : undefined} onClick={() => chooseView('completed')}>Completed</button>
       </nav>
       <span className="jira-spacer" />
-      <span className="jira-muted jira-header__updated">{loading ? 'Updating…' : page.fetchedAt === null ? '' : `Updated ${relativeTime(page.fetchedAt)}`}</span>
-      <RefreshButton className="sh-iconbtn" aria-label="Refresh tickets" title="Refresh tickets" onRefresh={() => reload()} />
+      <span className="jira-muted jira-header__updated">{loading ? 'Updating…' : fetchedAt === null ? '' : `Updated ${relativeTime(fetchedAt)}`}</span>
+      <RefreshButton className="sh-iconbtn" aria-label="Refresh tickets" title="Refresh tickets" onRefresh={() => reload(true, true)} />
     </header>
     <div className="jira-toolbar">
       <span className="jira-muted">Assigned to {workspace.name} · All boards and assignees</span>
@@ -168,26 +180,28 @@ export default function JiraScreen({ workspace }: { workspace: { id: string; nam
         </Popover>}
       </div>
       <div className="jira-search"><Search size={14} aria-hidden="true" /><input ref={search} type="search" aria-label="Search tickets" placeholder="Search tickets" value={query} onChange={event => setQuery(event.target.value)} /><kbd aria-hidden="true">/</kbd></div>
-      <span className="jira-muted jira-count-label">{count}</span>
+      <span className="jira-muted jira-count-label">{page !== null && count}</span>
       {view === 'current' && <div className="jira-layout" data-tabs="choice" role="group" aria-label="Ticket layout">
         <button type="button" aria-label="List view" title="List" aria-pressed={layout === 'list'} onClick={() => setLayout('list')}><List size={14} /></button>
         <button type="button" aria-label="Board view" title="Board" aria-pressed={layout === 'board'} onClick={() => setLayout('board')}><Columns3 size={14} /></button>
       </div>}
     </div>
     {error && <div className="ws-error jira-error" role="alert">{error}</div>}
+    {!empty && unread !== null && <Failure line title="Couldn’t refresh the tickets" why={unread} onRetry={() => reload(true, true)} />}
     <div className="jira-content" aria-busy={loading}>
-      {view === 'current' && layout === 'board'
-        ? <div className="jira-board">{columns.map(column => <section className="jira-column" key={column.label} aria-label={column.label}>
-          <GroupHead label={column.label} tone={column.tone} count={column.issues.length} />
-          {column.issues.map(issue => card(issue, column.label))}
-          {column.issues.length === 0 && <p className="jira-column__empty">No tickets</p>}
-        </section>)}</div>
-        : groups.length > 0 && <div className="jira-list">{groups.map(group => <section className="jira-list__group" key={group.label} aria-label={group.label}>
-          <GroupHead label={group.label} tone={group.tone} count={group.issues.length} />
-          <div className="jira-list__rows">{group.issues.map(row)}</div>
-        </section>)}</div>}
-      {shown.length === 0 && (loading ? <Loading className="px-5 py-10 text-center">Loading tickets…</Loading>
-        : <div className="jira-empty">{page.issues.length === 0 && error !== null ? 'Tickets could not be loaded. Refresh tickets to try again.' : 'No tickets match these filters.'}</div>)}
+      {empty && unread !== null ? <Failure title="Couldn’t load the tickets" why={unread} onRetry={() => reload(true, true)} />
+        : page === null ? <Loading className="px-5 py-10 text-center">Loading tickets…</Loading> : <>
+          {view === 'current' && layout === 'board'
+            ? <div className="jira-board">{columns.map(column => <section className="jira-column" key={column.label} aria-label={column.label}>
+              <GroupHead label={column.label} tone={column.tone} count={column.issues.length} />
+              {column.issues.map(issue => card(issue, column.label))}
+              {column.issues.length === 0 && <p className="jira-column__empty">No tickets</p>}
+            </section>)}</div>
+            : groups.length > 0 && <div className="jira-list">{groups.map(group => <section className="jira-list__group" key={group.label} aria-label={group.label}>
+              <GroupHead label={group.label} tone={group.tone} count={group.issues.length} />
+              <div className="jira-list__rows">{group.issues.map(row)}</div>
+            </section>)}</div>}
+          {shown.length === 0 && <div className="jira-empty">No tickets match these filters.</div>}</>}
     </div>
     {launch && <JiraLaunch issue={launch.issue} onChanged={detail => { update(detail, false); launch.onChanged?.(detail); }} onClose={() => setLaunch(null)} />}
   </div>;

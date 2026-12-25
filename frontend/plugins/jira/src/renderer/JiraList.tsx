@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading, WaitButton } from '@shifting/ui/slate';
+import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { Fragment, useState, type ReactNode } from 'react';
 import { ArrowUp, Bot, CalendarDays, CheckCheck, ChevronDown, ChevronsUp, CircleDot, GitMerge, MessageSquare, UserRound, type LucideIcon } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -122,7 +122,7 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
     </div>;
   };
 
-  if (rows.length === 0) return <Nothing tickets={tickets} finding={finding} />;
+  if (rows.length === 0) return <><Nothing tickets={tickets} finding={finding} />{tickets.open.known && tickets.open.failed !== null && <Further tickets={tickets} completed={false} />}</>;
   return <>
     {waiting !== null && <div className="jira-news__waiting"><button type="button" onClick={waiting.show}><ArrowUp size={14} aria-hidden="true" />{waiting.count} new {waiting.count === 1 ? 'change' : 'changes'}</button></div>}
     {(!finding || changed.length > 0) && <section className="jira-news__group is-changed" aria-label="What changed">
@@ -135,7 +135,9 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
           onClick={() => { const ids = changed.map(each => each.issue.id), { undo, keep } = tickets.markSeen(ids); setKind(null); onNote(`${ids.length} marked as seen`, undo, keep); }}><CheckCheck aria-hidden="true" /></Button>}
       </div>
       {listed.map(each => draw(each, newsLines(only === null ? each.news : each.news.filter(change => newsKind(change) === only))))}
-      {changed.length === 0 && <p className="jira-news__calm">Nothing changed {SINCE[since]}. New comments, priorities, dates and moves show here first.</p>}
+      {tickets.news.failed !== null ? <Failure line title="Couldn’t load what changed" why={tickets.news.failed} onRetry={tickets.open.again} />
+        : changed.length === 0 && (tickets.news.known ? <p className="jira-news__calm">Nothing changed {SINCE[since]}. New comments, priorities, dates and moves show here first.</p>
+          : <Loading className="jira-news__calm">Reading what changed…</Loading>)}
     </section>}
     {only === null && groups.map(group => {
       const done = group.name === 'Done';
@@ -146,28 +148,30 @@ export function JiraList({ tickets, rows, selected, onSelect, finding, doneOpen,
           <JiraStatusMark issue={{ status: { id: '', name: group.name, category: done ? 'done' : group.name === 'To do' ? 'new' : group.name === 'In progress' || group.name === 'In review' ? 'indeterminate' : '' } }} />
           <span>{group.name}</span>{group.rows.length > 0 && <small>{group.rows.length}</small>}{group.above > 0 && <small>{group.above} more above</small>}</button>
         {open && group.rows.map(each => draw(each, []))}
-        {open && done && group.rows.length === 0 && (tickets.loading ? <Loading className="pt-1 pr-2 pb-2 pl-[38px]">Reading finished tickets…</Loading>
-          : <p className="jira-news__calm">Nothing finished here.</p>)}
-        {open && done && tickets.moreDone !== null && <More tickets={tickets} completed />}
+        {open && done && group.rows.length === 0 && tickets.done.failed === null && (tickets.done.known ? <p className="jira-news__calm">Nothing finished here.</p>
+          : <Loading className="jira-news__calm">Reading finished tickets…</Loading>)}
+        {open && done && <Further tickets={tickets} completed />}
       </section>;
     })}
-    {only === null && tickets.more !== null && <More tickets={tickets} completed={false} />}
-    {tickets.error !== null && <p className="jira-beside__error" role="alert">{tickets.error}</p>}
+    {(only === null || tickets.open.failed !== null) && <Further tickets={tickets} completed={false} />}
   </>;
 }
 
-function More({ tickets, completed }: { tickets: JiraTickets; completed: boolean }) {
-  return <WaitButton variant="ghost" size="sm" className="jira-news__load" busy={tickets.loading} onClick={() => tickets.loadMore(completed)}>{completed ? 'Load older ones' : 'Load more tickets'}</WaitButton>;
+/** How a list goes on: its next page, or why it could not be read and the way to try that again. */
+function Further({ tickets, completed }: { tickets: JiraTickets; completed: boolean }) {
+  const { known, more, reading, failed, readOn, again } = completed ? tickets.done : tickets.open;
+  if (failed !== null) return <Failure line title={failed.more ? 'Couldn’t load more tickets' : `Couldn’t ${known ? 'refresh' : 'load'} ${completed ? 'finished' : 'your'} tickets`} why={failed.why} onRetry={again} />;
+  return more && <WaitButton variant="ghost" size="sm" className="jira-news__load" busy={reading} onClick={readOn}>{completed ? 'Load older ones' : 'Load more tickets'}</WaitButton>;
 }
 
 /** Why the list is empty, and what to do about it. */
 function Nothing({ tickets, finding }: { tickets: JiraTickets; finding: boolean }) {
-  const { listed, error, fetchedAt, noTeam, choose, issues } = tickets;
+  const { listed, open, noTeam, choose, issues } = tickets;
   const wider = listed.where.kind === 'active' ? <Button variant="outline" size="sm" type="button" onClick={() => choose(now => ({ ...now, where: { kind: 'any' } }))}>Show tickets in any sprint</Button> : null;
   if (finding && issues.length > 0) return <p className="jira-news__none" role="status">Nothing matches.</p>;
-  if (error !== null) return <div className="jira-news__none" role="alert"><p>Couldn’t load your tickets. {error}</p><div><Button variant="outline" size="sm" type="button" onClick={() => { void tickets.reload(); }}>Try again</Button></div></div>;
+  if (open.failed !== null && !open.known) return <Failure title="Couldn’t load your tickets" why={open.failed.why} onRetry={open.again} />;
   if (noTeam) return <div className="jira-news__none" role="status"><p>You have no ticket in an active sprint, so there is no team to show yet. Add people above.</p></div>;
-  if (fetchedAt === null) return <div className="jira-skeleton is-rows" role="status" aria-label="Loading your tickets">{[0, 1, 2, 3, 4].map(row => <Fragment key={row}><i /></Fragment>)}</div>;
+  if (!open.known) return <div className="jira-skeleton is-rows" role="status" aria-label="Loading your tickets">{[0, 1, 2, 3, 4].map(row => <Fragment key={row}><i /></Fragment>)}</div>;
   return <div className="jira-news__none" role="status">
     <p>{listed.who === 'mine' ? 'No tickets for you' : listed.who === 'team' ? 'No tickets for your team' : 'No tickets'} {listed.where.kind === 'active' ? 'in an active sprint' : listed.where.kind === 'backlog' ? 'in the backlog' : listed.where.kind === 'any' ? 'right now' : `in ${whereName(listed.where)}`}</p>
     <div>{wider}{listed.who === 'mine' && <Button variant={wider === null ? 'outline' : 'ghost'} size="sm" type="button" onClick={() => choose(now => ({ ...now, who: 'everyone' }))}>Show everyone’s</Button>}</div>

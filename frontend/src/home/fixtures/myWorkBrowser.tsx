@@ -1194,7 +1194,7 @@ async function loadsMoreFinishedTickets(): Promise<void> {
   const { host } = view;
   const done = () => element<HTMLButtonElement>('[aria-label="Done"] > .jira-news__head', host);
   try {
-    await until(() => host.querySelector('.jira-news__none')?.textContent?.includes('Jira could not be reached.') === true, 'A failed first read says why');
+    await until(() => host.querySelector('.slate-state')?.textContent === 'Couldn’t load your ticketsJira could not be reached.Try again', 'A failed first read says why');
     broken = false;
     held.connections = [{ ...jiraConnection, state: 'error' }];
     notifyJiraChanged();
@@ -1207,9 +1207,9 @@ async function loadsMoreFinishedTickets(): Promise<void> {
     await until(() => listed(host) === 'ENG-7,ENG-1,ENG-2', `Done lists the finished tickets: ${listed(host)}`);
     await until(() => !button('Load older ones', host).disabled, 'And offers older ones');
     button('Load older ones', host).click();
-    await until(() => host.querySelector('.mw-list > [role="alert"]')?.textContent === 'That page could not be loaded.', 'A page that fails says so');
+    await until(() => host.querySelector('[aria-label="Done"] > .slate-state')?.textContent === 'Couldn’t load more ticketsThat page could not be loaded.Try again', 'A page that fails says so');
     assert(listed(host) === 'ENG-7,ENG-1,ENG-2', 'What was listed stays, to try again');
-    button('Load older ones', host).click();
+    button('Try again', host).click();
     await until(() => listed(host) === 'ENG-7,ENG-1,ENG-2,ENG-3' && ![...host.querySelectorAll('button')].some(each => each.textContent === 'Load older ones'), 'The last page ends the list');
     done().click();
     await until(() => listed(host) === 'ENG-7', 'Finished tickets fold again');

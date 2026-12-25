@@ -21,13 +21,23 @@ import { useJiraStore } from './ticketStore';
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 const REFRESH_MS = 60_000;
 const NEWS_FOR = 500;
+/** The site while no account is known. */
+const NO_SITE = '/';
 
 export type JiraWho = 'mine' | 'team' | 'everyone';
 export type JiraWhere = { kind: 'active' | 'backlog' | 'any' } | { kind: 'sprint'; sprint: JiraSprint } | { kind: 'board'; board: JiraBoard };
 /** Who "My team" is: whoever has a ticket in the viewer's active sprints, without those taken out and with those added, or a team Jira knows. */
 export type JiraTeam = { members: JiraUser[]; added: JiraUser[]; out: string[]; group: JiraChoice | null };
 export type JiraListed = { who: JiraWho; where: JiraWhere; team: JiraTeam };
-type List = { page: JiraIssuePage; news: ReadonlyMap<string, JiraTicketNews> };
+/** `news` is null until it was read; `unreadNews` is why it was not, or not again. */
+type List = { page: JiraIssuePage; news: ReadonlyMap<string, JiraTicketNews> | null; unreadNews: string | null };
+/** Why a list could not be read, or not further when its next page was asked for. */
+type Unread = { why: string; more: boolean };
+/**
+ * Who wants a list read. Opening it forgets why it failed before; asking `again` keeps the reason until the answer. A `check` over tickets that are there
+ * says on its own button why it failed, and a `tick` fails in silence.
+ */
+type Reason = 'open' | 'again' | 'check' | 'tick';
 
 const NO_TEAM: JiraTeam = { members: [], added: [], out: [], group: null };
 export const FIRST_LIST: JiraListed = { who: 'mine', where: { kind: 'active' }, team: NO_TEAM };
@@ -113,19 +123,24 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
   const mine = mySprints[siteKey] ?? null;
   const [lists, setLists] = useState<Record<string, List>>({});
   const [waiting, setWaiting] = useState<{ key: string; list: List; count: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // By list. What a list needs first, the accounts and the viewer's sprints, stands under its site.
+  const [unread, setUnread] = useState<Record<string, Unread>>({});
+  /** The lists that are read because the viewer opened them or asked, one entry a read. */
+  const [reading, setReading] = useState<readonly string[]>([]);
   const [since, setSince] = useState<JiraSince>('look');
   /** When the viewer last looked at each ticket before this visit; what they open now stays listed as changed until they leave. */
   const [looks, setLooks] = useState<Record<string, string>>({});
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   // The latest read of each list; an older one that answers late is dropped.
   const [reads] = useState<Record<string, number>>({});
-  const live = useRef({ siteKey, lists, looks });
-  live.current = { siteKey, lists, looks };
+  const live = useRef({ siteKey, lists, looks, reading });
+  live.current = { siteKey, lists, looks, reading };
 
+  // Whoever has a ticket in the viewer's sprints is the team. Until its people are known from there, a list of theirs in another place has those listed first.
+  const derives = listed.who === 'team' && listed.team.group === null && listed.team.added.length === 0;
+  const unnamed = derives && listed.where.kind !== 'active' && listed.team.members.length === 0;
   // What a read teaches, such as the viewer's sprints, must not make the same question a new one: that would read it again.
-  const asked = JSON.stringify(connectionId === '' ? null : listQuery(listed, mine, false));
+  const asked = JSON.stringify(connectionId === '' ? null : listQuery(unnamed ? { ...listed, where: FIRST_LIST.where } : listed, mine, false));
   const query = useMemo(() => JSON.parse(asked) as JiraQuery | null, [asked]);
   const keyOf = useCallback((each: JiraQuery) => `${siteKey} ${JSON.stringify(each)}`, [siteKey]);
   const key = query === null ? null : keyOf(query);
@@ -133,17 +148,23 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
   const viewer = connection?.account?.accountId ?? null;
   const state = connection?.state;
 
+  /** Keeps why something could not be read, or forgets it with null. */
+  const tell = useCallback((what: string, why: string | null, more = false) => setUnread(({ [what]: _over, ...now }) => why === null ? now : { ...now, [what]: { why, more } }), []);
+  const readConnections = useCallback(async (): Promise<string | null> => {
+    const why = await bridge.listJiraConnections().then(value => { setConnections(now => JSON.stringify(now) === JSON.stringify(value) ? now : value); return null; }, message);
+    tell(NO_SITE, why);
+    return why;
+  }, [bridge, tell]);
   useEffect(() => {
     if (!shown) return;
-    let active = true;
-    const load = () => { void bridge.listJiraConnections().then(value => { if (active) setConnections(now => JSON.stringify(now) === JSON.stringify(value) ? now : value); }).catch(cause => { if (active) setError(message(cause)); }); };
-    load();
-    window.addEventListener(JIRA_CHANGED, load);
-    return () => { active = false; window.removeEventListener(JIRA_CHANGED, load); };
-  }, [shown, bridge]);
+    const read = () => { void readConnections(); };
+    read();
+    window.addEventListener(JIRA_CHANGED, read);
+    return () => window.removeEventListener(JIRA_CHANGED, read);
+  }, [shown, readConnections]);
   useEffect(() => { if (connectionId !== '') save(SITE_KEY, place); }, [connectionId, place]);
   // The next visit starts from what is saved, with the looks of this one counted.
-  useEffect(() => { if (!shown) { setLists({}); setLooks({}); setOpened(new Set()); setSince('look'); } }, [shown]);
+  useEffect(() => { if (!shown) { setLists({}); setUnread({}); setLooks({}); setOpened(new Set()); setSince('look'); } }, [shown]);
 
   const choose = useCallback((change: (now: JiraListed) => JiraListed) => setChoices(now => {
     const next = change(now[siteKey] ?? savedList(siteKey));
@@ -155,73 +176,80 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
   const [menuOpened, setMenuOpened] = useState(false);
   const wantSprints = useCallback(() => setMenuOpened(true), []);
   const sprintsWait = shown && connectionId !== '' && mine === null && (menuOpened || listed.who === 'team' && listed.team.group === null);
-  useEffect(() => {
-    if (!sprintsWait) return;
-    let active = true;
-    void (async () => {
-      const saved = await bridge.listJiraIssues(place, MY_SPRINTS, false).catch((): null => null);
-      const page = saved !== null && saved.sprints.length > 0 ? saved : await bridge.listJiraIssues(place, MY_SPRINTS, true).catch((): null => null);
-      if (active) setMySprints(now => ({ ...now, [`${place.connectionId}/${place.cloudId}`]: page?.sprints ?? [] }));
-    })();
-    return () => { active = false; };
-  }, [bridge, place, sprintsWait]);
+  const readMine = useCallback(async (asked: boolean): Promise<string | null> => {
+    try {
+      const saved = asked ? null : await bridge.listJiraIssues(place, MY_SPRINTS, false).catch((): null => null);
+      const page = saved !== null && saved.sprints.length > 0 ? saved : await bridge.listJiraIssues(place, MY_SPRINTS, true);
+      if (page.error !== null && page.sprints.length === 0) throw new Error(page.error);
+      setMySprints(now => ({ ...now, [siteKey]: page.sprints }));
+      tell(siteKey, null);
+      return null;
+    }
+    catch (cause) { tell(siteKey, message(cause)); return message(cause); }
+  }, [bridge, place, siteKey, tell]);
+  useEffect(() => { if (sprintsWait) void readMine(false); }, [readMine, sprintsWait]);
 
   const store = useJiraStore();
   const show = useCallback((listKey: string, list: List) => {
     store.know(list.page.issues);
     setLists(now => ({ ...now, [listKey]: list }));
     setWaiting(now => now?.key === listKey ? null : now);
-    setLooks(now => ({ ...Object.fromEntries([...list.news.values()].map(each => [each.issueId, each.lookedAt])), ...now }));
+    setLooks(now => ({ ...Object.fromEntries([...list.news?.values() ?? []].map(each => [each.issueId, each.lookedAt])), ...now }));
   }, [store]);
 
-  /** False when the tickets could not be read. */
-  const load = useCallback(async (reason: 'open' | 'asked' | 'tick', completed = false, nextPageToken?: string): Promise<boolean> => {
-    if (query === null) return true;
+  /** Answers null, or why the tickets could not be read. */
+  const load = useCallback(async (reason: Reason, completed = false, nextPageToken?: string): Promise<string | null> => {
+    if (query === null) return null;
     const wanted = { ...query, completed };
     const listKey = keyOf(wanted);
     const request = (reads[listKey] ?? 0) + 1;
     reads[listKey] = request;
     const current = () => reads[listKey] === request;
-    const newsOf = async (page: JiraIssuePage, refresh: boolean): Promise<List['news']> => {
+    const says = (known: boolean) => !known || reason === 'open' || reason === 'again';
+    const newsOf = async (page: JiraIssuePage, refresh: boolean): Promise<NonNullable<List['news']>> => {
       const ids = page.issues.slice(0, NEWS_FOR).map(issue => issue.id);
       return new Map(ids.length === 0 ? [] : (await bridge.readJiraNews(place, ids, refresh)).map(each => [each.issueId, each]));
     };
-    if (reason !== 'tick') { setLoading(true); setError(null); }
+    if (reason !== 'tick') setReading(now => [...now, listKey]);
+    if (reason === 'open') tell(listKey, null);
     try {
       if (live.current.lists[listKey] === undefined) {
         const saved = await bridge.listJiraIssues(place, wanted, false).catch((): null => null);
         if (saved !== null && saved.fetchedAt !== null) {
-          const news = await newsOf(saved, false).catch((): List['news'] => new Map());
-          if (!current()) return true;
-          show(listKey, { page: saved, news });
+          const news = await newsOf(saved, false).catch((): null => null);
+          if (!current()) return null;
+          show(listKey, { page: saved, news, unreadNews: null });
         }
       }
-      if (!current()) return true;
+      if (!current()) return null;
       const answer = await bridge.listJiraIssues(place, wanted, true, nextPageToken);
-      if (!current()) return true;
+      if (!current()) return null;
+      // Nothing was ever saved to show instead.
+      if (answer.error !== null && answer.fetchedAt === null) throw new Error(answer.error);
       const before = live.current.lists[listKey];
       // Jira answers a check with its first page; what the viewer loaded after that stays until they leave.
       const told = new Set(answer.issues.map(issue => issue.id));
       const page = answer.nextPageToken === null || before === undefined ? answer : { ...answer, issues: [...answer.issues, ...before.page.issues.filter(issue => !told.has(issue.id))] };
-      if (page.error !== null && reason !== 'tick') setError(page.error);
+      if (page.error === null || says(true)) tell(listKey, page.error, nextPageToken !== undefined);
       if (wanted.mine && wanted.sprints === 'ACTIVE' && !completed) setMySprints(now => ({ ...now, [siteKey]: page.sprints }));
-      if (before === undefined) show(listKey, { page, news: new Map() });
-      const news = await newsOf(page, true).catch(() => before?.news ?? new Map());
-      if (!current()) return true;
-      const list = { page, news };
+      if (before === undefined) show(listKey, { page, news: null, unreadNews: null });
+      const seen = before?.news ?? null;
+      const { news, why } = await newsOf(page, true).then(read => ({ news: read, why: null }), (cause: unknown) => ({ news: seen, why: message(cause) }));
+      if (!current()) return null;
+      const list = { page, news, unreadNews: why === null || says(seen !== null) ? why : before?.unreadNews ?? null };
       // While the viewer reads, rows stay where they are: what is new waits behind one button.
-      const count = reason !== 'tick' || before === undefined ? 0 : page.issues.filter(issue => {
-        const known = new Set(before.news.get(issue.id)?.changes.map(change => change.id));
+      const count = reason !== 'tick' || seen === null || news === null ? 0 : page.issues.filter(issue => {
+        const known = new Set(seen.get(issue.id)?.changes.map(change => change.id));
         const each = news.get(issue.id);
         return each !== undefined && recentChanges(each.changes, Date.parse(live.current.looks[issue.id] ?? each.lookedAt), viewer).some(change => !known.has(change.id));
       }).length;
       if (count > 0) setWaiting({ key: listKey, list, count });
       else show(listKey, list);
-      return page.error === null;
+      return page.error ?? why;
     }
-    catch (cause) { if (current() && reason !== 'tick') setError(message(cause)); return false; }
-    finally { if (current()) setLoading(false); }
-  }, [bridge, keyOf, place, query, reads, show, siteKey, viewer]);
+    catch (cause) { if (current() && says(live.current.lists[listKey] !== undefined)) tell(listKey, message(cause), nextPageToken !== undefined); return message(cause); }
+    finally { if (reason !== 'tick') setReading(now => now.toSpliced(now.indexOf(listKey), 1)); }
+  }, [bridge, keyOf, place, query, reads, show, siteKey, tell, viewer]);
 
   useEffect(() => {
     if (!shown || key === null) return;
@@ -236,14 +264,15 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
   }, [shown, finished, doneKey, load, reads, state]);
   useEffect(() => {
     if (!shown || covered || key === null) return;
-    const timer = window.setInterval(() => { if (!document.hidden) void load('tick'); }, REFRESH_MS);
+    // What the viewer waits for is never given up for this check: it tells them how it went, and this one would not.
+    const timer = window.setInterval(() => { if (!document.hidden && !live.current.reading.includes(key)) void load('tick'); }, REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [covered, key, load, shown]);
 
-  const list = key === null ? undefined : lists[key];
-  const done = doneKey === null || !finished ? undefined : lists[doneKey];
-  // Whoever has a ticket in the viewer's sprints is the team, and stays so for the lists that name people.
-  const derived = listed.who === 'team' && listed.where.kind === 'active' && listed.team.group === null && listed.team.added.length === 0 ? list?.page.issues : undefined;
+  const list = key === null || unnamed ? undefined : lists[key];
+  const done = doneKey === null || unnamed || !finished ? undefined : lists[doneKey];
+  // The people found stay the team for the lists that name people.
+  const derived = key !== null && derives && (unnamed || listed.where.kind === 'active') ? lists[key]?.page.issues : undefined;
   useEffect(() => {
     if (derived === undefined || derived.length === 0) return;
     const found = [...new Map(derived.flatMap(issue => issue.assignee === null ? [] : [[issue.assignee.accountId, issue.assignee]])).values()].sort((left, right) => left.displayName.localeCompare(right.displayName));
@@ -276,7 +305,7 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
 
   /** What others changed on a ticket in the time picked, newest first. */
   const newsOf = useCallback((issue: JiraIssue) => {
-    const news = list?.news.get(issue.id) ?? done?.news.get(issue.id);
+    const news = list?.news?.get(issue.id) ?? done?.news?.get(issue.id);
     if (news === undefined) return [];
     return recentChanges(news.changes, sinceWhen(since, looks[issue.id] ?? news.lookedAt), viewer);
   }, [done, list, looks, since, viewer]);
@@ -287,14 +316,23 @@ export function useJiraTickets(shown: boolean, finished: boolean) {
     return live.current.siteKey === siteKey ? issue : null;
   }, [bridge, place, siteKey]);
 
+  /** Reads a list, or first what it still lacks: the accounts, or the sprints that say who the team is. */
+  const read = (reason: 'again' | 'check', completed = false, nextPageToken?: string) => connections === null ? readConnections() : query === null ? readMine(true) : load(reason, completed, nextPageToken);
+  /** How far a list is read, whether the viewer waits for it, why it is not read further, and the way to read on. */
+  const far = (completed: boolean, listKey: string | null, each: List | undefined) => {
+    const next = each?.page.nextPageToken ?? undefined, failed = unread[listKey ?? siteKey] ?? null;
+    return { known: each !== undefined, more: next !== undefined, reading: reading.includes(listKey ?? ''), failed, readOn: () => read('again', completed, next), again: () => read('again', completed, failed?.more ? next : undefined) };
+  };
   return {
-    connections, connection, site, place, listed, choose, chooseSite: setChosen, wantSprints, issues, viewer, since, setSince, newsOf, lookedAt, opened, look, markSeen, find, error, loading,
-    mySprints: mine ?? [], teams: list?.page.teams ?? [], fetchedAt: list?.page.fetchedAt ?? null, more: list?.page.nextPageToken ?? null,
+    connections, connection, site, place, listed, choose, chooseSite: setChosen, wantSprints, issues, viewer, since, setSince, newsOf, lookedAt, opened, look, markSeen, find,
+    mySprints: mine ?? [], teams: list?.page.teams ?? [], fetchedAt: list?.page.fetchedAt ?? null, open: far(false, key, list), done: far(true, doneKey, done),
+    /** Whether what changed on the listed tickets is known, and why it could not be read. */
+    news: { known: list?.news != null, failed: list?.unreadNews ?? null },
     /** My team has nobody to list yet: the viewer has no ticket in an active sprint and added no one. */
-    noTeam: listed.who === 'team' && query === null && mine !== null,
+    noTeam: listed.who === 'team' && mine !== null && (query === null || unnamed && derived?.every(issue => issue.assignee === null) === true),
     waiting: waiting !== null && waiting.key === key ? { count: waiting.count, show: () => show(waiting.key, waiting.list) } : null,
-    moreDone: done?.page.nextPageToken ?? null,
-    reload: () => load('asked'), loadMore: (completed: boolean) => load('asked', completed, (completed ? done : list)?.page.nextPageToken ?? undefined),
+    /** Asks Jira now, and rejects with the reason when it did not answer. */
+    check: async (): Promise<void> => { const why = await read('check'); if (why !== null) throw new Error(why); },
   };
 }
 

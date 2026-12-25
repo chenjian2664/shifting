@@ -748,11 +748,11 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       await until(() => document.querySelectorAll('.jira-row').length === 1 && document.querySelector('.jira-row .card-key')?.textContent === 'ENG-2001', 'Completed workspace tickets are separate');
       button('Open').click(); await until(() => document.querySelectorAll('.jira-row').length === 2);
       offline = true;
-      button('Refresh tickets').click(); await until(() => document.querySelector('.jira-error')?.textContent?.includes('Showing saved tickets') === true);
+      button('Refresh tickets').click(); await until(() => document.querySelector('.slate-state')?.textContent?.includes('Showing saved tickets') === true);
       assert(document.querySelectorAll('.jira-row').length === 2, 'A failed refresh preserves assigned tickets');
       offline = false; assigned = [another];
       button('Refresh tickets').click(); await until(() => document.querySelectorAll('.jira-row').length === 1);
-      assert(document.querySelector('.jira-row .card-key')?.textContent === 'OPS-7', 'Reassigned tickets leave the old workspace');
+      assert(document.querySelector('.jira-row .card-key')?.textContent === 'OPS-7' && document.querySelector('.slate-state') === null, 'Reassigned tickets leave the old workspace');
     },
     async 'keeps a cached ticket visible offline'() {
       await mountPreview(true); await until(() => document.body.textContent?.includes('Jira is offline') ?? false);
@@ -768,17 +768,17 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       const mounted = root; assert(mounted !== null, 'Screen is mounted');
       flushSync(() => mounted.render(<JiraScreen key="failing" workspace={assignedTo} />));
       await until(() => cards().length === 0); button('Refresh tickets').click();
-      await until(() => document.querySelector('.jira-error') !== null);
-      assert(document.querySelector('.jira-empty')?.textContent === 'Tickets could not be loaded. Refresh tickets to try again.', 'A failure is not mistaken for having no tickets');
+      await until(() => document.querySelector('.slate-state') !== null);
+      assert(document.querySelector('.jira-content')?.textContent === 'Couldn’t load the ticketsJira could not be reached.Try again', `A failure is not mistaken for having no tickets: ${document.querySelector('.jira-content')?.textContent}`);
       let finish: (() => void) | undefined;
       window.bridge.listWorkspaceJiraIssues = async (workspaceId, refresh) => {
         if (refresh) await new Promise<void>(resolve => { finish = resolve; });
         return listIssues(workspaceId, refresh);
       };
-      button('Refresh tickets').click(); await until(() => finish !== undefined);
-      assert(document.querySelector('.jira-error') === null, 'Retry clears the previous error while loading');
-      finish?.(); await until(() => button('Refresh tickets').ariaDisabled !== 'true');
-      assert(cards().length === 3, 'Retry brings the tickets back');
+      button('Try again').click(); await until(() => finish !== undefined);
+      assert(document.querySelector('.slate-state') === null && cards().length === 3, 'The saved tickets take its place at once');
+      finish?.(); await until(() => document.querySelector('.jira-content')?.getAttribute('aria-busy') === 'false');
+      assert(document.querySelector('.slate-state') === null && cards().length === 3, 'and stay once Jira has answered');
     },
     async 'marks automatic detail refresh'() {
       const interval = window.setInterval;

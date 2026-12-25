@@ -256,11 +256,17 @@ public class DefaultJiraClient
         }
         catch (ResponseStatusException failure) {
             JiraDtos.IssuePage failed = new JiraDtos.IssuePage(previous.issues(), previous.fetchedAt(),
-                    Optional.of("Jira refresh failed. Showing saved tickets. " + Optional.ofNullable(failure.getReason()).orElse("Refresh to try again.")),
+                    Optional.of(reason(failure)),
                     previous.nextPageToken(), previous.sprints(), previous.teams());
             cache.write(scope.key(), failed);
             return failed;
         }
+    }
+
+    /** The page names what could not be read, so this is only why. */
+    private static String reason(RuntimeException failure)
+    {
+        return failure instanceof ResponseStatusException refused && refused.getReason() != null ? refused.getReason() : "Jira did not say why.";
     }
 
     private static <T, K> List<T> joined(List<T> first, List<T> second, Function<T, K> id)
@@ -824,10 +830,10 @@ public class DefaultJiraClient
             try {
                 refreshWatchedScope(scope);
             }
-            catch (RuntimeException ignored) {
+            catch (RuntimeException failure) {
                 JiraDtos.IssuePage previous = page(scope);
                 cache.write(scope.key(), new JiraDtos.IssuePage(previous.issues(), previous.fetchedAt(),
-                        Optional.of("Jira refresh failed. Showing saved tickets."), previous.nextPageToken(), previous.sprints(), previous.teams()));
+                        Optional.of(reason(failure)), previous.nextPageToken(), previous.sprints(), previous.teams()));
             }
         }
         readNewComments();
