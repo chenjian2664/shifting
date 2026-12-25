@@ -598,10 +598,6 @@
 .pr-description-editor :is(.agt-compose__input, .pull-diff-review__preview) { min-height: min(360px, 50vh); max-height: 70vh; }
 .pr-description-editor textarea { font-family: var(--font-mono); line-height: 1.5; resize: vertical; }
 .pr-description-editor .pull-diff-review__preview { overflow: auto; }
-.pr-description-editor__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.pr-description-editor__actions button { border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--muted); color: var(--foreground); padding: var(--space-1-5) var(--space-3); font: inherit; }
-.pr-description-editor__actions button.is-primary { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
-.pr-description-editor__actions button:disabled { opacity: 0.5; }
 .pr-description__error { padding: 0 var(--space-4) var(--card-pad-y); color: var(--destructive); font-size: var(--ui-font-size); }
 .markdown-body > :first-child { margin-top: 0; }
 .markdown-body > :last-child { margin-bottom: 0; }
@@ -1302,7 +1298,7 @@
 
 /* ── Buttons and fields in the shared parts ───────────────────────────────── */
 
-:root :is(.pr-description-editor__actions button, .sh-btn) {
+:root :is(a, button).sh-btn {
   height: var(--control-height);
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
@@ -1313,16 +1309,16 @@
   font-weight: 500;
   box-shadow: var(--shadow-xs);
 }
-:root :is(.pr-description-editor__actions button, .sh-btn):hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
-:root :is(.pr-description-editor__actions button.is-primary, .sh-btn.is-primary) {
+:root :is(a, button).sh-btn:hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
+:root :is(a, button).sh-btn.is-primary {
   border-color: transparent;
   background: var(--primary);
   color: var(--primary-foreground);
 }
-:root :is(.pr-description-editor__actions button.is-primary, .sh-btn.is-primary):hover:not(:disabled) {
+:root :is(a, button).sh-btn.is-primary:hover:not(:disabled) {
   background: color-mix(in oklab, var(--primary) 90%, transparent);
 }
-:root :is(.pr-description-editor__actions button, .sh-btn):disabled { opacity: 0.5; }
+:root :is(a, button).sh-btn:disabled { opacity: 0.5; }
 
 :root .pr-title-editor textarea { border-color: var(--input); border-radius: var(--radius-md); background: var(--control); padding: var(--space-2) var(--space-3); }
 :root .pr-meta__error {

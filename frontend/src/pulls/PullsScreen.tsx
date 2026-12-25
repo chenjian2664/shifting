@@ -16,7 +16,7 @@ import { PullRequestWorkspaceProvider, useHostingPresentation, usePullRequestBri
 import { shortSha } from '@shifting/ui/displayText';
 import { useListMotion, useStillRows } from '@shifting/ui/lists';
 import type { LucideIcon } from 'lucide-react';
-import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, RefreshCw, UserRound, X } from 'lucide-react';
+import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, UserRound, X } from 'lucide-react';
 import { startTransition, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { findConversationReview, followAgentReview } from '../agents/agentConversations';
 import type { ReviewCardFocus } from '../agents/InstructionCard';
@@ -2063,10 +2063,6 @@ function DetailBody({
 function PullConversation({ source, ...overview }: { source?: PrivateThreadSource } & Omit<ComponentProps<typeof PullOverview>, 'privateThreads'>) {
   const privateThreads = usePrivateThreads(source, String(overview.pr.id));
   return <PullOverview {...overview} privateThreads={privateThreads} />;
-}
-
-export function RefreshIcon() {
-  return <RefreshCw size={16} aria-hidden="true" />;
 }
 
 export function PaneIcon() {
