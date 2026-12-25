@@ -127,6 +127,15 @@ async function givesBackWhatDidNotLeave(): Promise<void> {
   server.reject(new Error('Chat isn’t running.'));
   await until(() => document.querySelector('.chat-foot .chat-error')?.textContent === 'Chat isn’t running.', 'It couldn’t leave');
   assert(box().value === 'Is it back?\n\nOr only here?', `Both are in the box: ${JSON.stringify(box().value)}`);
+  const again = Promise.withResolvers<void>();
+  answer = again.promise;
+  press('Enter');
+  await settle();
+  again.reject(new Error('Chat isn’t running.'));
+  for (let turn = 0; turn < 100 && box().value === ''; turn++) await null;
+  type(`${box().value}!`);
+  await settle();
+  assert(box().value === 'Is it back?\n\nOr only here?!', `A letter typed in the moment they come back takes nothing away: ${JSON.stringify(box().value)}`);
   type('');
   answer = Promise.resolve();
 }

@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { ArrowDown, Check, Copy, Download, Ellipsis, Flag, ImagePlus, MessagesSquare, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { CHAT_PAGE, MOST_PINS, MOST_TEXT, NEWEST, type ChatConversation, type ChatFile, type ChatMessage, type ChatPin, type ChatSharedFile, type RemoteGitHubUser } from '@shifting/remote/contracts';
 import { badgeCount, clock, plural } from '@shifting/ui/displayText';
@@ -290,8 +291,8 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
     const taken = room === undefined ? null : takeFiles(kept);
     const send = () => act({ kind: 'send', id, ...(conversation === undefined ? { githubID } : { conversation: conversation.id }), text,
       ...(taken === null || taken.files.length === 0 ? {} : { files: taken.files }), ...(replyTo === null ? {} : { replyTo: replyTo.id }), ...(under === undefined ? {} : { thread: under.id }) });
-    // What didn't leave comes back, above what you wrote meanwhile.
-    const back = () => { keep(comeBack(text, drafts.get(kept) ?? '')); taken?.back(); };
+    // What didn't leave comes back, above what you wrote meanwhile. At once: a letter typed before it is drawn would take its place.
+    const back = () => { flushSync(() => keep(comeBack(text, drafts.get(kept) ?? ''))); taken?.back(); };
     void (taken === null || taken.files.length === 0 ? send() : taken.given().then(send)).then(went => { if (!went) back(); else if (text !== '') onSent?.(id, text); }, (failure: unknown) => { failed(failure); back(); });
     keep('');
     setReplyTo(null);
