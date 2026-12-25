@@ -101,8 +101,14 @@ export async function run(): Promise<boolean> {
     assert(element('.create-epic__message.is-user').textContent === 'Cache Iceberg catalog metadata', 'The user\'s words show as sent');
     element<HTMLButtonElement>('[aria-label="Close Create Epic"]').click();
     assert(closes === 1, 'Close asks to close');
+    changeInput(element<HTMLTextAreaElement>('[aria-label="Message the agent about the Epic"]'), 'Only the'); await settle();
+    button('Create yourself').click(); await settle(); changeInput(element<HTMLInputElement>('.create-epic__form input'), 'Cache it'); await settle();
     close(); render(); await settle();
     assert(document.querySelectorAll('.create-epic__message').length === 2, 'Reopening keeps the conversation');
+    assert(element<HTMLTextAreaElement>('[aria-label="Message the agent about the Epic"]').value === 'Only the', 'with the words that were not sent');
+    button('Create yourself').click(); await settle();
+    assert(element<HTMLInputElement>('.create-epic__form input').value === 'Cache it', 'and what was written by hand');
+    button('Talk it through').click(); await settle();
 
     // A failed reply can be asked again with the same conversation.
     replies.push(new Error('The selected model could not answer: timed out'));
@@ -137,6 +143,7 @@ export async function run(): Promise<boolean> {
 
     // Created by hand: Local, a GitHub issue, or a Jira ticket.
     button('Create yourself').click(); await settle();
+    assert(element<HTMLInputElement>('.create-epic__form input').value === '', 'and leaves nothing for the next one');
     const [title, description, context] = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.create-epic__form :is(input, textarea)')];
     assert(button('Create Epic').disabled, 'A Local Epic needs a title');
     changeInput(title, 'Pin product-test images'); changeInput(description, 'Every image has a digest.'); changeInput(context, '');

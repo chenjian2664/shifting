@@ -21,6 +21,7 @@ import type { EpicDraftDto, EpicDraftMessage, UnifiedWorkItem } from '../workite
 import { notifyJiraChanged } from '../jira/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
+import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
 import { useKept } from '../settings/saves';
 import { useAsyncAction } from '../useAsyncAction';
 import { useConfirm, useModalDialog } from '../useModalDialog';
@@ -60,7 +61,7 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
   const titleId = useId();
   const [mode, setMode] = useState<Mode>('talk');
   const [source, setSource] = useState<Source>('LOCAL');
-  const [fields, setFields] = useState<EpicDraftDto>(EMPTY);
+  const [fields, setFields] = useReviewDraft<EpicDraftDto>('fields', EMPTY, unsentWords(workspaceId, 'epic'));
   // One id for every attempt: creating is idempotent for the same request, so a retry never makes a second item.
   const [itemId] = useState(() => crypto.randomUUID());
   const { busy, error, setError, run } = useAsyncAction();
@@ -70,6 +71,7 @@ export default function CreateEpicDialog({ workspaceId, marked, jiraConnected, o
   const createLocal = (value: EpicDraftDto): Promise<void> => run(async () => {
     await createLocalEpic(workspaceId, { id: itemId, title: value.title.trim(), description: value.description, context: value.context });
     conversations.delete(workspaceId);
+    setFields(EMPTY);
     await onCreated({ kind: 'local', itemId });
   });
 
@@ -151,7 +153,7 @@ function Talk({ workspaceId, creating, why, onCreate, onEdit }: {
     conversations.set(workspaceId, next);
     setMessages(next);
   };
-  const [text, setText] = useState('');
+  const [text, setText] = useReviewDraft('words', '', unsentWords(workspaceId, 'epic'));
   const [waiting, setWaiting] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const alive = useRef(false);
