@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 
+import { useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { createJiraBridge } from './preload';
@@ -25,7 +26,7 @@ it('renders settings and ticket surfaces using explicit host services without de
     bridge: createJiraBridge({ invoke }),
     openExternal: vi.fn(), openInAppBrowser: vi.fn(), settingsUrl: '#/jira-settings', generalSettingsUrl: '#/general-settings',
     route: () => '#/jira', location: () => null, openTicket: vi.fn(), openWorkItem: vi.fn(),
-    createLocalChild: vi.fn(), useCovered: () => false, useTasks: () => ({}),
+    createLocalChild: vi.fn(), useCovered: () => false, useUnsent: (_at, _key, initial) => useState(initial), useTasks: () => ({}),
     acted: vi.fn(), IssueActions: () => null, Launch: () => null, Sites: () => null,
     Markdown: ({ body }) => <p>{body}</p>, BetterWords: () => <button type="button">Better words</button>,
   };

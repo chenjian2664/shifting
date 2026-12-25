@@ -46,8 +46,8 @@ export function draftStorage(disk?: Pick<DraftStorage, 'read' | 'write'>): Draft
 
 const unsent = new Map<string, DraftStorage>();
 
-/** What is written about a pull request and not sent, for as long as the app runs: another view, pull request or page loses none of it. */
-export function unsentWords(place: string, id: number): DraftStorage {
+/** What is written about a pull request, an issue or a ticket and not sent, for as long as the app runs: another view, subject or page loses none of it. */
+export function unsentWords(place: string, id: number | string): DraftStorage {
   const subject = `${place}#${id}`;
   const words = unsent.get(subject) ?? draftStorage();
   unsent.set(subject, words);
@@ -59,11 +59,11 @@ export type Subject = { id: number | string; number: number };
 /** The number belongs to it, since the id of a row is given out again once the row is deleted. */
 export const wordsOf = ({ id, number }: Subject): DraftStorage => unsentWords(String(id), number);
 
-/** State that is kept where the page keeps its drafts, or with the part itself where the page keeps none. */
-export function useReviewDraft<T>(key: string, initial: T): [T, Dispatch<SetStateAction<T>>] {
+/** State that is `kept` where it says, else where the page keeps its drafts, or with the part itself where the page keeps none. */
+export function useReviewDraft<T>(key: string, initial: T, kept?: DraftStorage): [T, Dispatch<SetStateAction<T>>] {
   const page = useContext(ReviewDraftStorage);
   const [own] = useState(() => draftStorage());
-  const storage = page ?? own;
+  const storage = kept ?? page ?? own;
   const read = useCallback(() => storage.read(key) as T | undefined, [key, storage]);
   const written = useSyncExternalStore(storage.listen, read, read);
   const unwritten = useRef(initial);

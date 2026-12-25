@@ -44,6 +44,7 @@ import { useUnmarkEpic } from '../workspaces/useUnmarkEpic';
 import { workItemRoute } from '../workitems/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import BetterWordsButton from '../pulls/BetterWordsButton';
+import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
 import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
@@ -271,6 +272,7 @@ const jiraHost: JiraHost = {
   createLocalChild: (location, id, title, description) => window.bridge.createLocalJiraChild(location, id, title, description),
   openWorkItem: (workspaceId, id) => { window.location.hash = workItemRoute(workspaceId, id); },
   useCovered: () => useContext(LayerCovered),
+  useUnsent: (at, key, initial) => useReviewDraft(key, initial, unsentWords(`jira/${at.cloudId}`, at.issueId)),
   useTasks: useTaskLines,
   acted: (action, issue) => recordAttentionAction(`jira:${issue.cloudId}:${issue.id}`, action, 1, jiraAttentionItem(issue)),
   IssueActions: JiraIssueActions,

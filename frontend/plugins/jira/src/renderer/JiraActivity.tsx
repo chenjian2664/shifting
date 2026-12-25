@@ -60,15 +60,17 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
   inputRef?: RefObject<HTMLTextAreaElement | null>;
 }) {
   const host = useJiraHost();
-  const { Markdown, BetterWords } = host;
+  const { Markdown, BetterWords, useUnsent } = host;
   const store = useJiraTicketStates();
   const { detail, loading, comments: sending } = store.state(at);
   const [view, setView] = useState<View>('all');
   const [whole, setWhole] = useState(false);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useUnsent(at, 'comment', '');
   const [revision, setRevision] = useState(0);
-  const [reply, setReply] = useState<{ threadId: string; parentId: string; to: string; body: string } | null>(null);
-  const [edit, setEdit] = useState<{ id: string; body: string; updated: string; saving: boolean; error: string | null } | null>(null);
+  const [reply, setReply] = useUnsent<{ threadId: string; parentId: string; to: string; body: string } | null>(at, 'reply', null);
+  const [edit, setEdit] = useUnsent<{ id: string; body: string; updated: string; saving: boolean; error: string | null } | null>(at, 'edit', null);
+  // Opened here, a box takes the keyboard. One that comes back with its words does not.
+  const [opened, setOpened] = useState(false);
   const [wordsError, setWordsError] = useState<string | null>(null);
   const own = useRef<HTMLTextAreaElement>(null);
   const box = inputRef ?? own;
@@ -110,16 +112,16 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
   const state = (each: JiraSending) => each.error === null ? <span className="jira-said__sending"><Spinner size={12} />Sending</span> : 'not sent';
   const said = (value: JiraComment, threadId: string, parentId: string) => edit?.id === value.id
     ? <form className="jira-said__edit" onKeyDown={event => leave(event, () => { if (!edit.saving) setEdit(null); })} onSubmit={event => { event.preventDefault(); void saveEdit(); }}>
-      <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={editBox} disabled={edit.saving || disabled} aria-label="Edit comment" autoFocus value={edit.body} onValue={body => setEdit({ ...edit, body })} />}
+      <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={editBox} disabled={edit.saving || disabled} aria-label="Edit comment" autoFocus={opened} value={edit.body} onValue={body => setEdit({ ...edit, body })} />}
         notice={edit.error !== null && <p className="jira-beside__error" role="alert">{edit.error}</p>}>
         <Button size="sm" type="submit" pending={edit.saving} disabled={disabled || edit.body.trim() === ''}>Save</Button>
         <Button variant="ghost" size="sm" type="button" disabled={edit.saving} onClick={() => setEdit(null)}>Cancel</Button>
         <BetterWords text={edit.body} textareaRef={editBox} workspaceId={detail?.issue.workspace?.id} disabled={edit.saving || disabled} onError={onWordsError} />
       </ThinComposer></form>
     : <div className="jira-said__body"><Markdown body={value.body} /><div className="jira-said__actions">
-      <Button variant="ghost" size="xs" type="button" disabled={disabled} aria-label={`Reply to ${value.author.displayName}`} onClick={() => setReply(now => ({ threadId, parentId, to: value.author.displayName, body: now?.threadId === threadId ? now.body : '' }))}><Reply aria-hidden="true" />Reply</Button>
+      <Button variant="ghost" size="xs" type="button" disabled={disabled} aria-label={`Reply to ${value.author.displayName}`} onClick={() => { setOpened(true); setReply(now => ({ threadId, parentId, to: value.author.displayName, body: now?.threadId === threadId ? now.body : '' })); }}><Reply aria-hidden="true" />Reply</Button>
       {value.mine && <Button variant="ghost" size="xs" type="button" disabled={disabled || edit?.saving === true} aria-label={value.editableText === null ? 'Edit comment in Jira' : 'Edit comment'} title={value.editableText === null ? 'Edit in Jira: this comment has formatting Shifting cannot edit' : undefined}
-        onClick={() => { if (value.editableText !== null) setEdit({ id: value.id, body: value.editableText, updated: value.updated, saving: false, error: null }); else if (detail !== null) void host.openInAppBrowser(`${detail.issue.url}?focusedCommentId=${encodeURIComponent(value.id)}`); }}><Pencil aria-hidden="true" />Edit</Button>}
+        onClick={() => { setOpened(true); if (value.editableText !== null) setEdit({ id: value.id, body: value.editableText, updated: value.updated, saving: false, error: null }); else if (detail !== null) void host.openInAppBrowser(`${detail.issue.url}?focusedCommentId=${encodeURIComponent(value.id)}`); }}><Pencil aria-hidden="true" />Edit</Button>}
     </div></div>;
 
   const entries: Entry[] = [];
@@ -137,7 +139,7 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
               {fresh(value.created) && !fresh(root.created) && <span className="jira-news__dot is-on" role="img" aria-label="New" title="New since you last looked" />}</p>{said(value, root.id, parentId)}</div></article>)}
           {pending.map(each => <article key={each.key} className="jira-said__reply" aria-label="Your reply"><JiraAvatar person={null} label="You" /><div><p className="slate-tl-text"><span className="slate-tl-actor">You</span> {state(each)}</p>{waiting(each)}</div></article>)}
           {reply?.threadId === root.id && <form className="jira-said__edit" onKeyDown={event => leave(event, () => setReply(null))} onSubmit={event => { event.preventDefault(); answer(); }}>
-            <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={replyBox} disabled={disabled} aria-label={`Reply to ${reply.to}`} autoFocus placeholder={`Reply to ${reply.to}`} value={reply.body} onValue={body => setReply({ ...reply, body })} />}>
+            <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={replyBox} disabled={disabled} aria-label={`Reply to ${reply.to}`} autoFocus={opened} placeholder={`Reply to ${reply.to}`} value={reply.body} onValue={body => setReply({ ...reply, body })} />}>
               <Button size="sm" type="submit" title="Reply (⌘Enter)" disabled={disabled || reply.body.trim() === ''}>Reply</Button>
               <Button variant="ghost" size="sm" type="button" onClick={() => setReply(null)}>Cancel</Button>
               <BetterWords text={reply.body} textareaRef={replyBox} workspaceId={detail.issue.workspace?.id} disabled={disabled} onError={onWordsError} />

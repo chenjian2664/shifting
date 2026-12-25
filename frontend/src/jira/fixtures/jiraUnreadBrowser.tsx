@@ -199,6 +199,16 @@ export async function run() {
         assert(edits().length === 1 && edits()[0].disabled, 'While one comment is saved no other takes the place of its words');
         asked[0].answer.reject(new Error(REFUSED)); await until(() => !edits()[0].disabled, 'It was not saved');
         assert(element<HTMLTextAreaElement>('textarea[aria-label="Edit comment"]').value === 'One, better', 'and its words are there');
+
+        // What was not sent waits with its ticket, and does not take the keyboard from a page that opens.
+        press(element('button[aria-label^="Reply to"]')); await settle(); changeInput(element<HTMLTextAreaElement>('textarea[aria-label^="Reply to"]'), 'Half an answer');
+        changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Add a comment"]'), 'Half a thought'); await settle();
+        const written = () => [...document.querySelectorAll('textarea')].map(box => box.value).sort().join();
+        flushSync(() => view.root.render(null)); flushSync(() => view.root.render(ticket)); await until(() => document.querySelector('textarea') !== null, 'Its page is there again');
+        await settle();
+        assert(written() === 'Half a thought,Half an answer,One, better', `Nothing written is lost: ${written()}`);
+        assert(!(document.activeElement instanceof HTMLTextAreaElement), `The keyboard stays where it was: ${document.activeElement?.ariaLabel}`);
+        document.querySelectorAll<HTMLButtonElement>('.jira-said__edit button').forEach(each => { if (each.textContent === 'Cancel') each.click(); }); changeInput(element<HTMLTextAreaElement>('textarea[aria-label="Add a comment"]'), ''); await settle();
       }
       finally { view.dispose(); }
     }],

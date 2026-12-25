@@ -34,7 +34,7 @@ const failures = () => [...document.querySelectorAll('.slate-state')].map(each =
 const part = (title: string) => element(`.pull-details__section[aria-label="${title}"]`);
 
 /** An issue page over a bridge whose reads fail while `offline` names them. */
-function page(offline: Set<string>, more: Partial<Bridge> = {}) {
+function page(offline: Set<string>, more: Partial<Bridge> = {}, workspaceId = 'one') {
   const reads = issueReads(() => [issue], { owner: 'owner', repo: 'repo' });
   const answer = async <T,>(what: string, value: () => T | Promise<T>): Promise<T> => { if (offline.has(what)) throw new Error(REFUSED); return value(); };
   window.bridge = { ...reads,
@@ -45,7 +45,7 @@ function page(offline: Set<string>, more: Partial<Bridge> = {}) {
     listUnifiedWorkItems: () => answer('work', () => [work('note', 'Write the guide')]), fetchRepoUsers: () => answer('people', () => [{ login: 'ari-lane', avatarUrl: null, bot: false }]),
     ...more } as unknown as Bridge;
   const view = createFixtureRoot();
-  flushSync(() => view.root.render(<><Said /><WorkspaceIssuesScreen workspaceId="one" repository="owner/repo" initialIssueNumber={7} /></>));
+  flushSync(() => view.root.render(<><Said /><WorkspaceIssuesScreen workspaceId={workspaceId} repository="owner/repo" initialIssueNumber={7} /></>));
   return view;
 }
 
@@ -64,8 +64,23 @@ export async function run() {
         press(button('Try again'));
         await until(() => document.querySelector('.issues-detail h1') !== null, 'and gives way to the issue');
         assert(failures().length === 0, `Nothing is left of it: ${failures().join()}`);
+        changeInput(element<HTMLTextAreaElement>('[aria-label="Add a comment"]'), 'Half a thought'); await settle();
       }
       finally { view.dispose(); }
+      const mirror = page(offline, {}, 'two');
+      try {
+        await until(() => document.querySelector('[aria-label="Add a comment"]') !== null, 'Another server has a repository of the same name, with an issue of the same number');
+        assert(element<HTMLTextAreaElement>('[aria-label="Add a comment"]').value === '', `whose box has none of these words: ${element<HTMLTextAreaElement>('[aria-label="Add a comment"]').value}`);
+      }
+      finally { mirror.dispose(); }
+      const later = page(offline);
+      try {
+        await until(() => document.querySelector('[aria-label="Add a comment"]') !== null, 'It is there once more');
+        const box = element<HTMLTextAreaElement>('[aria-label="Add a comment"]');
+        assert(box.value === 'Half a thought', `with the words that were not sent: ${box.value}`);
+        changeInput(box, ''); await settle();
+      }
+      finally { later.dispose(); }
     }],
     ['Read its details again', async () => {
       const offline = new Set(['detail', 'work', 'people']);

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { createContext, useContext, type ComponentType, type ReactNode, type RefObject } from 'react';
+import { createContext, useContext, type ComponentType, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import type { JiraBridge, JiraIssue, JiraIssueDetail, JiraLocation, JiraSite } from '../contracts';
 
 export type JiraIssueActionsProps = {
@@ -37,6 +37,8 @@ export type JiraHost = {
   createLocalChild: (location: JiraLocation, id: string, title: string, description: string) => Promise<{ workspaceId: string; id: string }>;
   openWorkItem: (workspaceId: string, id: string) => void;
   useCovered: () => boolean;
+  /** State that waits with a ticket, so what is written and not sent outlasts its page. */
+  useUnsent: <T>(at: JiraLocation, key: string, initial: T) => [T, Dispatch<SetStateAction<T>>];
   useTasks: (issues: JiraIssue[], version: string | null) => Record<string, ReactNode>;
   /** After a change to a ticket or a comment on it reached Jira. */
   acted: (action: 'comment' | 'update', issue: JiraIssue) => void;

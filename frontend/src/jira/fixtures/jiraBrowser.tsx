@@ -27,6 +27,7 @@ import { assert, changeInput, headerChoice, settle, until as untilSettled, eleme
 import { ZOOM_REFERENCE, type ZoomedReference } from '../../githubReference';
 import { loadHandled, visibleAttention } from '../../home/attention';
 import { loadPinned } from '../../home/pinned';
+import { unsentWords } from '../../pulls/ReviewDrafts';
 import { jiraAttentionItem } from '../attention';
 import '../../css/base.css';
 import '../../css/pulls.css';
@@ -133,6 +134,7 @@ function Ticket() {
 export async function mountPreview(offline = false, openIssue = true, body = jiraIssue.body) {
   root?.unmount(); document.body.innerHTML = ''; calls.length = 0; taskRequest = null; commentFails = true; assignmentFails = false;
   issue = { ...jiraIssue, body, workspace: openIssue ? null : assignedTo }; detail = jiraDetail(issue);
+  const words = unsentWords(`jira/${issue.cloudId}`, issue.id); for (const key of words.keys()) words.write(key, undefined);
   window.location.hash = jiraRoute(undefined, assignedTo.id);
   const preview = createPreviewBridge('workspace');
   const fake = {

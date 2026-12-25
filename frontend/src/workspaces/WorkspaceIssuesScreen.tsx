@@ -32,6 +32,7 @@ import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { useUsedName } from '../lastUsed';
 import { useViewer } from '../pulls/useViewer';
 import { reactionEmoji } from '../pulls/PullReactions';
+import { ReviewDraftStorage, wordsOf } from '../pulls/ReviewDrafts';
 import { useDevelopmentTask } from '../pulls/usePullWork';
 import type { MentionCandidate } from '../pulls/useMentions';
 import { zoomReference } from '../githubReference';
@@ -653,10 +654,10 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
             ? <SkeletonTimeline label="Loading activity…" />
             : <div className="pr-event issues-activity-loading"><span className="issues-event-marker"><Spinner /></span><span>Loading activity…</span></div>)}
         </section>
-        {!readOnly && <DiscussionComposer ref={composer} betterWords viewer={viewer} workspaceId={workspaceId}
+        {!readOnly && <ReviewDraftStorage value={wordsOf(page)}><DiscussionComposer ref={composer} betterWords viewer={viewer} workspaceId={workspaceId}
           candidates={candidates} repository={repository} closeLabel="Close issue"
           onClose={onClose} onSend={body => send(page, { to: { kind: 'comment' }, body, viewer, there: said },
-            { post: () => onComment(body), look: async () => commentsOf(await onLook()) })} />}
+            { post: () => onComment(body), look: async () => commentsOf(await onLook()) })} /></ReviewDraftStorage>}
       </main>
     </div>
   );
