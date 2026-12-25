@@ -463,6 +463,51 @@ async function givesTheWordsBack(): Promise<void> {
   finally { page.dispose(); }
 }
 
+async function keepsAReminderWhileAway(): Promise<void> {
+  const page = await open();
+  const [title, note] = ['.cal-dialog input', '.cal-dialog textarea'].map(part => () => element<HTMLInputElement>(part, page.host));
+  try {
+    await page.press(button('Reminder', page.host));
+    await page.goAndComeBack();
+    assert(page.form() === null, 'A form with nothing written in it goes with its page');
+    await page.press(button('Reminder', page.host));
+    changeInput(title(), 'Call the bank');
+    changeInput(note(), 'about the card');
+    await settle();
+    // Such as by a link in what the Assistant answered over it.
+    await page.goAndComeBack();
+    assert(page.form()?.matches(':modal') === true && title().value === 'Call the bank' && note().value === 'about the card', 'One with words in it is there again');
+    await until(() => document.activeElement === title() && title().selectionStart === title().value.length, `with the caret after them, so typing on replaces nothing: ${title().selectionStart}`);
+    await page.key('Escape');
+    assert(page.said() === 'Discard this reminder?', `and still asks before it drops them: ${page.said()}`);
+    await page.key('Escape');
+
+    // The Assistant's bar puts the form away, and leaves the page in reach.
+    page.cover(true);
+    await settle();
+    await page.press(button('Reminder', page.host));
+    page.cover(false);
+    await settle();
+    assert(title().value === 'Call the bank' && note().value === 'about the card', `Reminder pressed once more goes on with it: ${title().value}`);
+
+    let go = page.hold();
+    await page.press(button('Save reminder', page.host));
+    assert(title().readOnly && note().readOnly, 'What is on its way takes no more letters, which would go with the form');
+    const [time, iPhone] = [element<HTMLInputElement>('#cal-rem-time', page.host), button('Notify on iPhone', page.host)], was = time.value;
+    changeInput(time, '21:15');
+    iPhone.click();
+    await settle();
+    assert(time.value === was && iPhone.ariaChecked === 'true', `nor another time or choice: ${time.value}, ${iPhone.ariaChecked}`);
+    await page.goAndComeBack(async () => { go('Shifting is not connected.'); await settle(); });
+    assert(page.said() === 'Shifting is not connected.' && title().value === 'Call the bank', `One that could not be saved meanwhile says why: ${page.said()}`);
+    go = page.hold();
+    await page.press(button('Save reminder', page.host));
+    await page.goAndComeBack(async () => { go(); await settle(); });
+    assert(page.form() === null && page.calls.length === 2, `Saved meanwhile, it is gone for good: ${page.calls.join()}`);
+  }
+  finally { page.dispose(); }
+}
+
 async function keepsWordsWithTheirConversation(): Promise<void> {
   const page = await open({ assistantOn: true });
   const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Ask the Assistant"]', page.host);
@@ -502,6 +547,6 @@ const unsent = (conversation: string) => new Map(JSON.parse(window.localStorage.
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
     ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent],
-    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['gives back words the Assistant did not take', givesTheWordsBack],
+    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['keeps a half-written reminder the same way', keepsAReminderWhileAway], ['gives back words the Assistant did not take', givesTheWordsBack],
     ['keeps words with the conversation they are for', keepsWordsWithTheirConversation]]);
 }

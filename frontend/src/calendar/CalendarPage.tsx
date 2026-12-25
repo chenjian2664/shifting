@@ -36,7 +36,7 @@ import { clock24 } from './day';
 import { DayView, type DayViewProps } from './DayView';
 import { useOpenCard } from './GridCard';
 import { datedDays, reportSpan, spanLabel, stepCursor, storySubjects, viewSpan, viewTitle, type CalendarData, type CalendarView } from './model';
-import { ReminderForm, ReminderPopover, reminderKey } from './Reminders';
+import { ReminderForm, ReminderPopover, reminderKey, useReminderForm, openReminderForm } from './Reminders';
 import { calendarAsk, onCalendarAsk, takeCalendarAsk } from './report';
 import ReportSheet from './ReportSheet';
 import { MonthView } from './MonthView';
@@ -210,7 +210,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // The span's report, open over the grid.
   const [sheet, setSheet] = useState(false);
   // The reminder being written: a new one, or one opened for Edit.
-  const [form, setForm] = useState<{ reminder: ReminderDto | null } | null>(null);
+  const form = useReminderForm();
   const [making, setMaking] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
   const [storyError, setStoryError] = useState<string | null>(null);
@@ -308,7 +308,6 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     setReportError(null);
   };
   const openDay = (day: string) => move({ view: 'day', cursor: day });
-  const closeForm = useCallback(() => setForm(null), []);
   const spanDays = [...data.days.values()].filter(day => day.day >= span.from && day.day <= span.to);
   const write = (which: ReportSpan, first: string) => {
     setReportError(null);
@@ -405,7 +404,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
       {layer.popover}
       {openReminder !== null && reminderCard.card !== null && (
         <ReminderPopover key={reminderKey(openReminder)} reminder={openReminder} from={reminderCard.card.from} now={now} onClose={reminderCard.close}
-          onEdit={() => { setForm({ reminder: openReminder }); reminderCard.close(); }} onChanged={() => { void reminders.again('changed'); }} />
+          onEdit={() => { openReminderForm(openReminder, cursor, now); reminderCard.close(); }} onChanged={() => { void reminders.again('changed'); }} />
       )}
     </>,
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
@@ -445,7 +444,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
             aria-busy={waiting} onClick={() => { if (!waiting) void refresh(); }}>
             <RefreshMark reading={refreshing || turning} asked={refreshing} failed={failure} rests />
           </Button>
-          <Button size="sm" variant="outline" type="button" aria-label="Reminder" title="Reminder" onClick={() => setForm({ reminder: null })}><AlarmClock aria-hidden="true" /><span className="cal-label">Reminder</span></Button>
+          <Button size="sm" variant="outline" type="button" aria-label="Reminder" title="Reminder" onClick={() => openReminderForm(null, cursor, now)}><AlarmClock aria-hidden="true" /><span className="cal-label">Reminder</span></Button>
           {accounts.length > 0 && <Button size="sm" type="button" aria-label="Event" title="Event" onClick={layer.create}><Plus aria-hidden="true" /><span className="cal-label">Event</span></Button>}
           <span className="cal-wide"><Button variant="ghost" size="icon-sm" type="button" className="cal-quiet" aria-expanded={!folded}
             aria-label={folded ? 'Show the right column' : 'Hide the right column'} title={folded ? 'Show the right column' : 'Hide the right column'} onClick={() => setFolded(!folded)}>
@@ -468,7 +467,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         )}
       </div>
       {layer.dialog}
-      {form !== null && <ReminderForm reminder={form.reminder} day={cursor} now={now} onClose={closeForm} onSaved={() => { void reminders.again('changed'); }} />}
+      {form !== null && <ReminderForm form={form} onSaved={() => { void reminders.again('changed'); }} />}
     </div>
   );
 }
