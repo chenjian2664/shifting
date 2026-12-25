@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { composerReads } from '../../fixtures/composerReads';
+import { Wrench } from 'lucide-react';
 import { useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { controlClock, createFixtureRoot } from '../../fixtures/reactFixture';
@@ -23,7 +24,7 @@ import type { StoredThread } from '../../home/storedThreads';
 import { EMPTY_TIMELINE_PAYLOAD } from '../../pulls/model';
 import { dropWords } from '../../home/commentWords';
 import { resetFolds } from '../../home/foldState';
-import { HOLD_MS, LINGER_MS, PageInView, forgetHolds } from '../../home/hold';
+import { HOLD_MS, LINGER_MS, PageInView, Stopped, forgetHolds, hold } from '../../home/hold';
 import { forgetReminder } from '../../reviews/useReviews';
 import { AGENDA_CHANGED, useTodayAgenda, type TodayAgenda } from '../../home/useTodayAgenda';
 import '../../index.css';
@@ -4994,6 +4995,49 @@ async function bringsUndoAlong(): Promise<void> {
     assert(Math.max(...[...words.getClientRects()].map(each => each.right)) <= element('.hold-toast__why + button', toasts()[0]).getBoundingClientRect().left, 'A long name breaks into lines, and none of its words lie under the buttons');
     element<HTMLButtonElement>('[aria-label="Close"]', toasts()[0], 'It can be closed').click();
     await until(() => toasts().length === 0, 'Closed, it goes');
+
+    // A step asked for in My work waits for the window too, so its card shows that one and asks for no second.
+    view.queue([QUEUE_CHANGES]);
+    const CHANGES = QUEUE_CHANGES.item.title;
+    const inMyWork = () => hold('work:pr:4023', { pending: 'Starting the fix', done: 'Fix started', icon: Wrench }, { pull: 'owner/repository#4023', verdict: CHANGES, itemKey: 'repository #4023', by: 'My work' },
+      async () => { throw new Error('no connection'); });
+    await until(() => view.host.querySelector(`.upfront-pick[aria-label="${CHANGES}"]`) !== null, 'Its card shows');
+    inMyWork();
+    await still();
+    assert(acting(card(CHANGES)) === 'Starting the fix5sUndo' && buttonsOff(card(CHANGES)) && says() === '', `The card says it, and no toast: ${acting(card(CHANGES))} ${says()}`);
+    await takeBack(card(CHANGES).querySelector<HTMLButtonElement>('.hold-undo'));
+    assert(acting(card(CHANGES)) === null && run() === 0, 'Undo there takes it back');
+    inMyWork();
+    await settle();
+    run();
+    await until(() => card(CHANGES).querySelector('.home-fail p')?.textContent === 'Couldn’t finish “Starting the fix”: no connection', 'And why it failed');
+    await still();
+    assert(says() === '', `Once: ${says()}`);
+    window.bridge.fixAgendaItem = async () => { throw new Error('not saved'); };
+    buttonIn(card(CHANGES), 'Try again')?.click();
+    await settle();
+    now += 1;
+    run();
+    await until(() => card(CHANGES).querySelector('.home-fail p')?.textContent === 'Couldn’t finish “Starting the fix”: not saved', `A newer try says why it failed: ${card(CHANGES).querySelector('.home-fail p')?.textContent}`);
+    inMyWork();
+    await settle();
+    assert(acting(card(CHANGES)) === 'Starting the fix5sUndo' && card(CHANGES).querySelector('.home-fail') === null, `Tried again in My work, it waits here too, and nothing offers a second one: ${card(CHANGES).querySelector('.home-fail')?.textContent}`);
+    await takeBack(card(CHANGES).querySelector<HTMLButtonElement>('.hold-undo'));
+
+    // Two fail while Home is away. Show it leads to the card it is about, also where that is not the newest failure.
+    view.leave();
+    view.queue([QUEUE_MERGE, QUEUE_MENTION]);
+    view.leave();
+    for (const [{ item }, why] of [[QUEUE_MENTION, new Stopped('The thread changed')], [QUEUE_MERGE, new Error('no connection')]] as const) {
+      hold(`wait:${item.ref}`, { pending: 'Sending', done: 'Sent', icon: Wrench }, { verdict: item.title, itemKey: '', by: '' }, async () => { throw why; });
+    }
+    run();
+    const older = () => toasts().find(each => buttonIn(each, 'Show it') !== undefined);
+    await until(() => toasts().length === 2 && older() !== undefined, 'Both say so');
+    buttonIn(element('.sh-toasts', document.body), 'Show it')?.click();
+    view.redraw();
+    await until(() => view.host.querySelector('.upfront-pick .home-fail') !== null, 'Home leads with a failure');
+    assert(view.host.querySelector('.upfront-pick')?.getAttribute('aria-label') === MENTION, `The one it was asked to show: ${view.host.querySelector('.upfront-pick')?.getAttribute('aria-label')}`);
   }
   finally { view.dispose(); timers.restore(); Date.now = clock; }
 }

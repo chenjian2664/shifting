@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { GitMerge } from 'lucide-react';
 import { flushSync } from 'react-dom';
 import '../../index.css';
 import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
@@ -33,7 +34,7 @@ import type { AgentTaskDto, AuthoredIssueDto, Bridge, IssueStandingDto, IssueSta
 import type { Issue } from '../../workspaces/IssueRow';
 import { ZoomAsPage } from '../../Zoom';
 import { resetFolds } from '../foldState';
-import { HOLD_MS, forgetHolds, forgetKept } from '../hold';
+import { HOLD_MS, forgetHolds, forgetKept, hold } from '../hold';
 import HoldToasts from '../HoldToasts';
 import { forgetShown } from '../lastShown';
 import WorkPage from '../WorkPage';
@@ -332,6 +333,39 @@ async function mergesOnceAfterItsWait(): Promise<void> {
     assert(view.opens() === 0 && view.host.querySelector('.mw-panel') === null, 'Merging opens nothing');
   }
   finally { window.removeEventListener('shifting:pr-attention-updated', onRefresh); view.dispose(); }
+}
+
+/** What waits on a click is one list for the window. A merge asked for on its card on Home shows in its row, with its Undo, and the row asks for no second one. */
+async function showsAMergeAskedForOnHome(): Promise<void> {
+  const calls = installBridge([row(42, READY), row(43, READY)], { merge: async number => { if (number === 43) throw new Error('Branch protection changed'); } });
+  const view = await mount();
+  const merge = () => act(view.row(42)), states = () => stateOf(view.row(42));
+  const onHome = (number = 42) => hold(`wait:pr:owner/repository#${number}`, { pending: 'Merging', done: 'Merge requested', icon: GitMerge }, { pull: `owner/repository#${number}`, verdict: `Change ${number}`, itemKey: `repository#${number}`, by: 'Your pull request' },
+    async () => { throw new Error('Branch protection changed'); });
+  try {
+    onHome();
+    await until(() => states() === 'Merging in 5s', 'Its row says so');
+    assert(offers(merge()) === 'Undo' && offers(act(view.row(43))) === 'Merge', `With Undo, and only that row: ${offers(merge())} ${offers(act(view.row(43)))}`);
+    await takeBack(merge());
+    assert(offers(merge()) === 'Merge' && states() === 'Approved', `Which takes back that very one: ${states()}`);
+    onHome();
+    await view.pass();
+    await until(() => view.row(42).querySelector('.mw-row__note.is-error')?.textContent === 'Merging failed. Branch protection changed', 'Its row says why it failed');
+    // Longer than a toast waits for something else to say it.
+    await new Promise(resolve => setTimeout(resolve, 120));
+    assert(away() === null && offers(merge()) === 'Merge', `And no toast says it too: ${away()}`);
+    merge().click();
+    await view.pass();
+    await until(() => mergeCalls(calls).length === 1, 'From there it can be asked for again');
+
+    act(view.row(43)).click();
+    await view.pass();
+    await until(() => view.row(43).querySelector('.mw-row__note.is-error') !== null, 'One asked for here fails');
+    onHome(43);
+    await settle();
+    assert(stateOf(view.row(43)) === 'Merging in 5s' && offers(act(view.row(43))) === 'Undo', `Tried again on Home, the row says that, and offers no second one: ${stateOf(view.row(43))} ${offers(act(view.row(43)))}`);
+  }
+  finally { view.dispose(); }
 }
 
 /**
@@ -1886,6 +1920,7 @@ export function run() {
     ['filters by when it last changed', filtersByWhenItLastChanged],
     ['says what it could not read', saysWhatItCouldNotRead],
     ['merges once after its wait, with Undo', mergesOnceAfterItsWait],
+    ['shows a merge asked for on Home', showsAMergeAskedForOnHome],
     ['follows a merge to its group', followsAMergeToItsGroup],
     ['hears of a merge on its page', hearsOfAMergeOnItsPage],
     ['goes down the list with the keys', goesDownTheListWithTheKeys],

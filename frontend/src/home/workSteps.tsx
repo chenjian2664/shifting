@@ -17,7 +17,7 @@ import { StartItemDialog } from '../agents/StartItemDialog';
 import { mergePull } from '../assistant/pullActions';
 import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail } from '../jira/contracts';
 import type { AgendaTargetDto } from '../types';
-import { WORK_HOLD, actingOf, failedWords, hold, holdOver, isActing, useHoldPage, type Acting, type Held, type HeldRun, type HoldWords } from './hold';
+import { WORK_HOLD, actingOf, failedWords, hold, holdOver, isActing, useHoldPage, usePageHolds, type Acting, type Held, type HeldRun, type HoldWords } from './hold';
 import { fixStep, nextStep, type OwnStep } from './ownSteps';
 import { routeOf } from './storedThreads';
 import { openTarget } from './TodayList';
@@ -35,6 +35,8 @@ const START = 'Start task';
 
 export const pullTarget = (pr: WorkPr): AgendaTargetDto =>
   ({ kind: 'PULL', repo: pr.repo, number: pr.number, workspaceId: pr.workspaceId, accountId: pr.accountId, id: null, connectionId: null, cloudId: null });
+
+const pullKey = (pr: WorkPr): string => `${pr.repo}#${pr.number}`.toLowerCase();
 
 export const pullRouteOf = (pr: WorkPr) => routeOf(pr.workspaceId ?? undefined, pr.workspaceId === null ? pr.accountId ?? undefined : undefined);
 
@@ -89,7 +91,7 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   telling: boolean;
   dialog: ReactNode;
 } {
-  const holds = useHoldPage('work');
+  const holds = useHoldPage('work'), home = usePageHolds('home');
   const [turn, draw] = useReducer((turns: number) => turns + 1, 0);
   const until = Math.max(0, ...holds.map(({ phase, doneAt }) => phase === 'done' ? (doneAt ?? 0) + TOLD_MS : 0));
   const saying = Date.now() < until;
@@ -133,14 +135,14 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   };
 
   /** Where a row's action stands, in the box of the button that started it. */
-  const actingStep = (row: WorkRow, held: Held | undefined): RowStep | null => {
+  const actingStep = (held: Held | undefined, label?: string): RowStep | null => {
     const acting = held && actingOf(held);
-    return acting === undefined ? null : { ...idleStep(row), label: held?.button ?? acting.label, title: acting.label, acting, run: () => {} };
+    return held === undefined || acting === undefined ? null : { key: held.key, disabled: false, error: null, label: held.button ?? label ?? acting.label, title: acting.label, acting, run: () => {} };
   };
   const stepOf = (row: WorkRow): RowStep | null => {
     const idle = idleStep(row);
     // Until it has said what it did, whatever the row itself offers by now.
-    const now = actingStep(row, holds.find(({ key, doneAt }) => key === idle.key && (doneAt === null || Date.now() < doneAt + TOLD_MS)));
+    const now = actingStep(holds.find(({ key, doneAt }) => key === idle.key && (doneAt === null || Date.now() < doneAt + TOLD_MS)));
     if (now !== null) return now;
     if (row.action === null) return null;
     if (row.action === 'reply') return { ...idle, label: 'Reply', title: 'Read it and reply', run: () => onDetails(row) };
@@ -157,17 +159,18 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   };
   /** An action as the button of its row, or what the row already waits for or did in its place. */
   const offer = (row: WorkRow, action: Action | null): RowStep | null => {
-    const idle = idleStep(row), { startKey } = row.item;
-    const last = holds.find(each => each.key === idle.key);
-    const held = last !== undefined && holdOver(last, row.at) ? undefined : last;
+    const idle = idleStep(row), { pr, item: { startKey } } = row;
+    // The same step can have been asked for on the pull request's card on Home. The last one says where the step stands.
+    const held = [holds.find(each => each.key === idle.key), pr === null || action === null ? undefined : home.find(each => each.pull === pullKey(pr) && each.pending === action.words.pending)]
+      .filter((each): each is Held => each !== undefined && !holdOver(each, row.at)).toSorted((one, other) => other.at - one.at).at(0);
     if (row.action === 'start' && startKey === null) return null;
-    const now = actingStep(row, held);
+    const now = actingStep(held, action?.label);
     if (now !== null) return now;
     if (row.action === 'start' && startKey !== null) return { ...idle, label: START, title: 'Have an agent work on it', error: whyOf(held, row), run: () => setStarting({ row, key: startKey }) };
     if (action === null) return null;
-    return { ...idle, label: action.label, title: action.title, error: whyOf(held, row), run: () => {
+    return { ...idle, key: held?.key ?? idle.key, label: action.label, title: action.title, error: whyOf(held, row), run: () => {
       const run = action.begin();
-      hold(idle.key, action.words, { verdict: row.title, itemKey: row.ref, by: 'My work', button: action.label }, async () => { const did = await run(); settled(); return did; });
+      hold(idle.key, action.words, { verdict: row.title, itemKey: row.ref, by: 'My work', button: action.label, ...pr === null ? {} : { pull: pullKey(pr) } }, async () => { const did = await run(); settled(); return did; });
     } };
   };
 

@@ -61,7 +61,7 @@ import { dropReview } from '../reviews/reads';
 import { useReminder, useReviews } from '../reviews/useReviews';
 import { useHandOver } from './handOver';
 import { HoldSign, spaced } from './HoldSign';
-import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, again as holdAgain, hold as startHold, holdState, isActing, shownHolds, toggle, undo, useHoldPage, useHomeShows, useKept, usePageHolds, useShowsHold,
+import { BACK_MS, HoldContext, LINGER_MS, Stopped, actingOf, hold as startHold, holdOver, holdState, isActing, retryOf, shownHolds, toggle, undo, useHoldPage, useHomeShows, useKept, usePageHolds, useShowsHold,
   type Acting, type Held, type Hold, type HoldScope, type HoldSubject, type HoldWords, type PartHold } from './hold';
 import WeekCard from './WeekCard';
 import UpdatesCard, { happened } from './Updates';
@@ -77,7 +77,7 @@ import { EventBody, PullParts, RequestLine, RequestThreads, type ThreadDesks } f
 import type { PullEvent } from './pullTimeline';
 import { HISTORY_CHANGED } from './timelineEvent';
 import { dayText, pickKey } from './today';
-import { SlackDecideCard, slackKind, slackVerdict } from './SlackDecideCard';
+import { REPLY, SlackDecideCard, slackKind, slackVerdict } from './SlackDecideCard';
 import { handoffBack, handoffChip, handoffLive } from './SlackHandoffTalk';
 import { useSlackCards } from './useSlackCards';
 import { CloseDecideCard, closeVerb, useReadyToClose } from './CloseDecideCard';
@@ -694,7 +694,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   };
   const failedOf = (key: string) => {
     const held = holds.find(each => (each.key === key || each.key.startsWith(`${key}:`)) && each.phase === 'failed');
-    return held === undefined ? undefined : held.stopped === true && held.error !== null ? held.error : `Couldn’t finish “${held.pending.replace(/…$/, '')}”${held.error === null ? '.' : `: ${held.error}`}`;
+    return held && whyFailed(held);
   };
   useEffect(() => {
     // Pin the work by default. Only an explicit choice or an alert pins a particular request within it.
@@ -963,6 +963,10 @@ type OnPart = (card: string, about: HoldSubject) => (name: string) => PartHold;
 
 /** Between a card and its thread that is open, in what Home is asked about. */
 const OPEN_THREAD = ':thread:';
+
+/** Why an action failed, on its own card. */
+const whyFailed = ({ stopped, error, pending }: Held): string =>
+  stopped === true && error !== null ? error : `Couldn’t finish “${pending.replace(/…$/, '')}”${error === null ? '.' : `: ${error}`}`;
 
 /** What an action on a card answered, as its row says it. */
 const holdSubject = (card: NoticeItem, refs: RefItem[]): HoldSubject => ({
@@ -1246,7 +1250,6 @@ const aboutOf = (read: EventReadDto | undefined): string => read?.intent || read
 
 /** Not interested on a queue card: unlike a pick's Less like this, it teaches nothing, since someone else may still wait on it. */
 const NOT_INTERESTED: HoldWords = { pending: 'Not interested', done: 'Not interested', icon: CircleMinus, tone: 'muted' };
-const REPLY: HoldWords = { pending: 'Sending reply', done: 'Reply sent', icon: Send, tone: 'link' };
 
 /**
  * An agenda item's kind: what a person waits for, an issue or ticket assigned to the user, or the step the user's own pull request needs;
@@ -1307,7 +1310,7 @@ function markOf(target: AgendaTargetDto, action: AgendaItemDto['action']): { ico
  * and the answer: a field for the words an agent's step takes, or the reply drafted for it, over the buttons. Each action waits five seconds
  * with Undo, as every action here does.
  */
-function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attention, review }: {
+function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting: waits, attention, review }: {
   card: AgendaCard & QueueCard;
   today: TodayAgenda;
   now: number;
@@ -1337,7 +1340,14 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   // Words in a review thread are answered in that thread.
   const replyIn = replyAction?.thread ?? null;
   const refs = pickRefs(item, key);
-  const subject = { event: card.event, verdict: item.title, itemKey: pickShort(item, key), by: [card.group === 'people' ? 'Waiting on you' : 'Your pull request', key].join(' · '), refs };
+  const subject = { event: card.event, verdict: item.title, itemKey: pickShort(item, key), by: [card.group === 'people' ? 'Waiting on you' : 'Your pull request', key].join(' · '), refs,
+    ...card.group === 'work' && { pull: key.toLowerCase() } };
+  const here = usePageHolds('home').find(each => each.key === card.key);
+  // The same step can have been asked for in My work, where it waits under its row's key. The last one says where the step stands.
+  const inWork = usePageHolds('work').find(each => each.pull !== undefined && each.pull === subject.pull && !holdOver(each, item.at ?? ''));
+  const there = here !== undefined && inWork !== undefined && here.at > inWork.at ? undefined : inWork;
+  useShowsHold(there?.key ?? null);
+  const acting = waits ?? (there && actingOf(there)), lost = [there ?? here].find(each => each?.phase === 'failed');
   const held: HoldScope['hold'] = (words, run, extra) => hold(card.key, words, { ...subject, ...extra }, run);
   const { viewer, id: askId, enter, move } = useAsk();
   const ask = useCardAsk({ id: card.key, itemRef: item.ref, visible: card.key, agents: cardAgents(item.ref, card.group === 'work'), about: aboutItem(item, key) });
@@ -1504,12 +1514,10 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
   // The threads the request shows itself, on their code, which leave only a line on the rail.
   // A review request shows none: its newest thread stays there, where it can be answered.
   const shown = new Set((item.reason === 'asked' && card.group === 'work' ? asked : thread === null || item.action === 'review' ? [] : [thread]).map(each => each.remoteId));
-  // Try again repeats what failed: the main step with what stands in its fields by now, anything else, such as Later, as it was asked. A
-  // thread's own action has no part in it: that one still has its words and its button.
+  // A thread's own action has no part in Try again: that one still has its words and its button.
   const main = prepared ?? (fixFirst ? { words: fixing.words, run: fix } : { words: begins, run: primary });
-  const lost = usePageHolds('home').find(each => each.key === card.key && each.phase === 'failed');
-  const retry = lost === undefined || lost.pending === main.words?.pending ? main.run : () => holdAgain(card.key);
   const threadFailed = threads.some(each => ['reply', 'resolve'].some(part => onPart(card.key, subject)(`${part}:${threadStart(each)}`).failed !== undefined));
+  const failed = there === undefined || threadFailed ? refused : lost && whyFailed(lost);
   // A thread's Reply opens its desk at its end. The one the card's own answer is for needs no Reply of its own.
   const desk: ThreadDesks = to => {
     const start = threadStart(to);
@@ -1652,7 +1660,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
         open={{ label: number === null ? 'Open it here' : `Open #${number}`, run: open }} side={ask.back}
         facts={<><ItemFacts target={item.target} text={key} author={item.author} viewer={viewer?.login} />{card.entry.chore && <ChoreMark action={item.action} />}</>}
         ask={{ icon: kind.icon, tone: kind.tone, text: happening }} needs={read?.why || undefined} people={people} />
-      {failed !== undefined && <FailTile why={failed} onRetry={threadFailed || review !== undefined ? undefined : retry} />}
+      {failed !== undefined && <FailTile why={failed} onRetry={threadFailed || review !== undefined ? undefined : retryOf(lost, main.words ?? {}, main.run)} />}
       <div className="upfront-pick__main">
         {about !== '' && about !== happening && <AiSummary>{named(about)}</AiSummary>}
         {item.target.kind === 'JIRA' && <TicketFolds item={item.ref} target={item.target} />}

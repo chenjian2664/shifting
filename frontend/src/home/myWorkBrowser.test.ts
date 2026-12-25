@@ -47,6 +47,6 @@ it('groups My work by status, acts with Undo, replies in place and moves Jira ti
       }
     `,
   });
-  expect(results).toHaveLength(32);
+  expect(results).toHaveLength(33);
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
 }, deadline(SCREENSHOTS ? 70_000 : 50_000));

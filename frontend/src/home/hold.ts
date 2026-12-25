@@ -60,6 +60,8 @@ export type HoldSubject = {
   button?: string;
   /** The updates it marks as read or puts off, by their keys. */
   updates?: readonly string[];
+  /** The user's own pull request it is a step of, "owner/repo#34" in lower case. Home and My work both offer those, and each shows one asked for on the other. */
+  pull?: string;
   /** The route that shows where it was clicked, when that is more than its page. */
   link?: string;
 };
