@@ -12,6 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useState } from 'react';
+import { errorMessage } from '../errorMessage';
+import { say } from '../said';
 import type { DevelopmentAutomationDto } from '../types';
 import { AutomationControl } from './AutomationControl';
 
@@ -28,6 +30,6 @@ export default function DefaultAutomation() {
   return <AutomationControl value={value} disabled={saving} onChange={next => {
     setValue(next);
     setSaving(true);
-    void window.bridge.saveDevelopmentAutomation(next).then(setValue, () => setValue(value)).finally(() => setSaving(false));
+    void window.bridge.saveDevelopmentAutomation(next).then(setValue, (failure: unknown) => { setValue(value); say(`Couldn’t change the automation. ${errorMessage(failure)}`); }).finally(() => setSaving(false));
   }} />;
 }

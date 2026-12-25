@@ -12,6 +12,8 @@
  * limitations under the License.
  */
 import { useEffect, useState } from 'react';
+import { errorMessage } from '../errorMessage';
+import { say } from '../said';
 import { providerAvailable } from '../settings/model';
 import type { AgentModelType, ModelSettingsDto } from '../types';
 import ComposerModelControls from './ComposerModelControls';
@@ -43,7 +45,7 @@ export default function RoleModel({ type, workspaceId }: { type: AgentModelType;
     setSaving(true);
     // A failed save leaves the model that is still used on the button.
     void window.bridge.setAgentModel(type, configId, model, effort).then(saved => workspaceId === undefined ? saved : window.bridge.getModelSettings(workspaceId))
-      .then(setSettings, () => {}).finally(() => setSaving(false));
+      .then(setSettings, (failure: unknown) => say(`Couldn’t change the model. ${errorMessage(failure)}`)).finally(() => setSaving(false));
   };
   return <ComposerModelControls models={models} model={agent.model} effort={agent.effort} providers={providers} laneId={agent.configId} disabled={saving || (workspaceId !== undefined && agent.explicit)} modelLabel={LABELS[type]}
     onSelectProvider={id => {

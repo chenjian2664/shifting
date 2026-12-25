@@ -22,6 +22,8 @@ import { AgentHomeView } from '../AgentHome';
 import { AgentTaskList, type TaskComposerProps } from '../AgentTasksView';
 import { NO_AGENT_CAPABILITIES } from '../capabilities';
 import { AgentAvailabilityProvider, useAgentAvailability } from '../availability';
+import DefaultAutomation from '../DefaultAutomation';
+import RoleModel from '../RoleModel';
 import ProviderSignInDialog, { type SignInBridge } from '../ProviderSignInDialog';
 
 async function readinessAndScope() {
@@ -196,8 +198,33 @@ async function signInLink() {
   finally { view.dispose(); }
 }
 
+async function refusedChoices() {
+  const { host, root, dispose } = createFixtureRoot();
+  const refuse = async () => { throw new Error('The backend is busy'); }, said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+  window.bridge = {
+    getModelSettings: async () => ({ agents: [{ type: 'DEVELOPMENT', explicit: true, configId: 'codex', label: 'Codex', model: 'sol', modelLabel: 'Sol' }], apiKeys: [], keyProviders: [],
+      providers: [{ id: 'codex', label: 'Codex', readiness: 'READY', diagnostic: '', selectedModel: 'sol', selectedEffort: '', capabilities: { ...NO_AGENT_CAPABILITIES, permissionPolicies: ['AUTO'] },
+        models: ['Sol', 'Luna'].map(name => ({ id: name.toLowerCase(), name, description: '', efforts: [] })) }] }),
+    getDevelopmentAutomation: async () => ({ level: 'MERGE', ciLaneId: null }), setAgentModel: refuse, saveDevelopmentAutomation: refuse,
+  } as Pick<Bridge, 'getModelSettings' | 'getDevelopmentAutomation' | 'setAgentModel' | 'saveDevelopmentAutomation'> as Bridge;
+  window.addEventListener('shifting:said', hear);
+  try {
+    flushSync(() => root.render(<><RoleModel type="DEVELOPMENT" /><DefaultAutomation /></>));
+    await settle();
+    button('Model and effort for the Assistant and new tasks', host).click(); await settle();
+    element<HTMLElement>('[role="menuitem"]', host).click(); await settle();
+    element<HTMLElement>('[role="option"][aria-selected="false"]', host).click(); await settle();
+    assert(said.join() === 'Couldn’t change the model. The backend is busy', `A model that was not taken is said, with why: ${said.join()}`);
+    element<HTMLButtonElement>('.agt-auto-chip', host).click(); await settle();
+    element<HTMLInputElement>('.agt-auto-card input:not(:checked):enabled', host).click(); await settle();
+    assert(said.at(-1) === 'Couldn’t change the automation. The backend is busy' && element('.agt-auto-chip', host).getAttribute('aria-label') === 'Automation: Auto-merge', `So is the automation: ${said.join()}`);
+  }
+  finally { window.removeEventListener('shifting:said', hear); dispose(); }
+}
+
 export async function run() {
   return runScenarios([
+    ['A model or an automation that could not be saved says so', refusedChoices],
     ['Readiness changes and scope preserve history and gate new work', readinessAndScope],
     ['GitLab workspace Home and Tasks explain unavailable composers', workspaceComposers],
     ['Cancel and Escape stop pending and active provider sign-ins', cancelSignIn],
