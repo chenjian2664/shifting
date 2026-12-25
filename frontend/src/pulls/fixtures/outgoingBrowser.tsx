@@ -331,6 +331,16 @@ export const run = () => runScenarios([
     assert(shown('.pr-composer') !== undefined && box().value === 'Half a thought', `They must still be there: ${shown('.pr-composer') === undefined ? 'no box' : box().value}`);
     assert(field === box() && editing(field), 'With the caret in them');
   }],
+  ['What you do shows at once also while the list has the name from before', async () => {
+    await open([comment(1, 'jordan', 'Old words'), thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })], {}, 'old-owner/repo');
+    await type(box(), '/test'); button('Comment', need('.pr-composer')).click(); await waits(20);
+    assert(cards().length === 2 && says(cards()[1]).includes('/test'), `The comment: ${cards().map(says).join(' | ')}`);
+    need<HTMLButtonElement>('.pr-comment-card .pr-card-actions__trigger').click(); await settle(); textButton('Edit', need('.pr-card-actions.is-open')).click(); await settle();
+    await type(need('textarea[aria-label="Edit comment"]'), 'New words'); textButton('Update comment', cards()[0]).click(); await waits(20);
+    assert(says(cards()[0]).includes('New words'), `The change to one: ${says(cards()[0])}`);
+    textButton('Resolve', need('.lrc')).click(); await waits(20);
+    assert(says(need('.lrc')).includes('Resolved'), `And the thread that is done: ${says(need('.lrc'))}`);
+  }],
   ['A pull request of the same name on another server has none of the words', async () => {
     await open();
     github.refuses = 'You are offline.';

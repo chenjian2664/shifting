@@ -1100,7 +1100,7 @@ function PullsContent({
   const applyWrittenDetail = (value: PullRequestDetailDto,
     mark: (pr: PullRequestDto, written: Pick<PullRequestDetailDto, 'state' | 'updatedAt'>, at: string) => PullRequestDto) => {
     const current = selectedPullRequest.current;
-    if (current?.key !== `${value.repo.toLowerCase()}#${value.number}`) return;
+    if (current?.id !== value.id) return;
     updateSelectedDetail(value.repo, value.number, detail => mergePullRequestWriteDetail(detail, value));
     setPrs(rows => rows.map(pr => pr.id === current.id
       ? mark(pr, { state: value.state, updatedAt: value.updatedAt }, new Date().toISOString())

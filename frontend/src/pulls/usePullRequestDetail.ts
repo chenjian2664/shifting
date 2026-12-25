@@ -347,11 +347,11 @@ export function usePullRequestDetail(
 
   const update = useCallback<PullDetailUpdater>((updatedRepo, updatedNumber, change) => {
     const current = latest();
-    if (current === null
-      || current.repo.toLowerCase() !== updatedRepo.toLowerCase()
-      || current.number !== updatedNumber) return;
+    // Its row may still name the repository as it was before that moved.
+    if (current === null || current.number !== updatedNumber
+      || ![current.repo, repo].some(name => name?.toLowerCase() === updatedRepo.toLowerCase())) return;
     show(change(current), true);
-  }, [latest, show]);
+  }, [latest, repo, show]);
 
   // A write returns the pull request as the provider now has it, which does not carry the reactions,
   // label edits and thread resolutions this session applied locally. Merging keeps them.

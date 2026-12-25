@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'shows how the words you send are doing, in Chromium',
-  expected: 34,
+  expected: 35,
   timeout: 60_000,
   fixture: { prefix: 'shifting-outgoing-', entry: 'src/pulls/fixtures/outgoingBrowser.tsx', global: 'OutgoingTests', styles: true, width: 1300, height: 760,
     // The scenarios take about 20 s on a developer Mac, the fixture's default.
