@@ -16,6 +16,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, useWaiting } from '@shifting/ui/slate';
 import { errorMessage } from '../errorMessage';
+import { say } from '../said';
 import type { InlineReviewCommentDto, PullCommentTarget, PullRequestDetailDto, PullRequestViewer, PullTimelineCommentDto } from '../types';
 import { movedSelection } from './lineWords';
 import { EMPTY_TIMELINE_PAYLOAD } from './model';
@@ -57,6 +58,9 @@ const NONE: readonly Outgoing[] = [];
 const on = (page: DraftStorage) => (page.read(KEY) ?? NONE) as readonly Outgoing[];
 /** Every page that words were sent to, with the turn that the next ones wait for. */
 const turns = new Map<DraftStorage, Promise<unknown>>();
+/** Each mark on the page, and the words it stands on. */
+const marks = new Map<object, number>();
+const WORDS = { comment: 'comment', line: 'comment', reply: 'reply', edit: 'edited comment', review: 'review' };
 let last = 0;
 
 const same = (left: string | null, right: string) => (left ?? '').replaceAll('\r\n', '\n').trim() === right.trim();
@@ -70,12 +74,13 @@ const became = ({ to, body, viewer, known, state }: Outgoing, { remoteId, actor,
   && (state === 'sent' || same(shown, body) && (to.kind !== 'line' || lines === linesOf(to.comment.path, to.comment.side, to.comment.line)));
 
 /**
- * Sends words to a pull request's or an issue's page. How it went, they say themselves where they stand, and the answer is whether the host took
- * them. `there` is what the host shows in that place now. `post` puts its answer on the page. `look` reads the place anew, before words are sent a
- * second time. Words that are `held` where they were written leave the page when they were not taken, and what went wrong is for their holder.
+ * Sends words to a pull request's or an issue's page. How it went, they say themselves where they stand, or the window does when they show
+ * nowhere, and the answer is whether the host took them. `there` is what the host shows in that place now. `post` puts its answer on the page.
+ * `look` reads the place anew, before words are sent a second time. `after` hears of the end of every try. Words that are `held` where they were
+ * written leave the page when they were not taken, and what went wrong is for their holder.
  */
 export function send(subject: Subject, { there, ...words }: Pick<Outgoing, 'to' | 'body' | 'viewer'> & { there: readonly Shown[] },
-  { post, look, held = false }: { post: () => Promise<unknown>; look?: () => Promise<readonly Shown[]>; held?: boolean }): Promise<boolean> {
+  { post, look, after = () => {}, held = false }: { post: () => Promise<unknown>; look?: () => Promise<readonly Shown[]>; after?: () => void; held?: boolean }): Promise<boolean> {
   const page = wordsOf(subject);
   const id = ++last;
   const change = (next: (list: readonly Outgoing[]) => readonly Outgoing[]) => page.write(KEY, next(on(page)));
@@ -97,11 +102,15 @@ export function send(subject: Subject, { there, ...words }: Pick<Outgoing, 'to' 
           change(list => list.filter(each => each.id !== id));
           throw failure;
         }
-        set({ state: 'failed', error: errorMessage(failure) });
+        const error = errorMessage(failure);
+        set({ state: 'failed', error });
+        // Behind another view or on a page that was left they say it to nobody.
+        if (![...marks.values()].includes(id)) say(`Couldn’t send your ${WORDS[words.to.kind]} on #${subject.number}. ${error}`);
         return false;
       }
     });
     turns.set(page, turn.catch(() => {}));
+    void turn.then(after, after);
     return turn;
   };
   change(list => [...list, { ...words, id, state: 'sending', error: null, known: new Set(there.map(each => each.remoteId)),
@@ -169,12 +178,17 @@ export function useOutgoingThreads<T extends { pr: Subject; activities: Activity
 }
 
 /** How it went stands where the time of the words will: on their way, or not sent, with why and the two ways on. */
-export function OutgoingMark({ outgoing: { to, state, error, body, again, drop }, edit }: {
+export function OutgoingMark({ outgoing: { id, to, state, error, body, again, drop }, edit }: {
   outgoing: Outgoing;
   /** Takes the words back into the box they came from; without it that box is not on this page. `blocked` says why it cannot now. */
   edit?: { take: (words: string, to: Destination) => void; blocked?: string | null };
 }) {
   const waits = useWaiting(state === 'sending');
+  useEffect(() => {
+    const mark = {};
+    marks.set(mark, id);
+    return () => { marks.delete(mark); };
+  }, [id]);
   if (state !== 'failed') return <time role="status">{state === 'sent' ? relativeTime(Date.now()) : waits ? 'Sending…' : ''}</time>;
   // The press leaves the keyboard in the box, where the next words may be half written.
   const keepKeyboard = { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() };

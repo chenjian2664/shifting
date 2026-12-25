@@ -11,13 +11,20 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Outgoing, send, unconfirmedComments, unsentCount } from './outgoing';
 import { wordsOf } from './ReviewDrafts';
 
 const viewer = { login: 'jordan', avatarUrl: null };
 let number = 0;
-beforeEach(() => { number++; });
+/** What the window said. */
+const told: string[] = [];
+beforeEach(() => {
+  number++;
+  told.length = 0;
+  vi.stubGlobal('window', { dispatchEvent: ({ detail }: CustomEvent<string>) => told.push(detail) });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
 const page = () => ({ id: 1, number });
 const list = () => (wordsOf(page()).read('outgoing') ?? []) as Outgoing[];
 const said = (remoteId: number, body: string, actor = 'jordan') => ({ remoteId, actor, body });
@@ -47,6 +54,8 @@ describe('sending words', () => {
     expect(list().map(({ body, state, error }) => ({ body, state, error }))).toEqual([
       { body: 'One', state: 'failed', error: 'GitHub did not answer in time.' }, { body: 'Two', state: 'sent', error: null }]);
     expect(unconfirmedComments(page())).toEqual(['One']);
+    // They stand on no page here, which could say it.
+    expect(told).toEqual([`Couldn’t send your comment on #${number}. GitHub did not answer in time.`]);
     const waiting = unsentCount();
     list()[0].drop();
     expect(unsentCount()).toBe(waiting - 1);

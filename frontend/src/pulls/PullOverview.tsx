@@ -203,7 +203,8 @@ export default function PullOverview({ pr, detail, contributorsWorkspaceId, work
         onSend={body => send(pr, { to: { kind: 'comment' }, body, viewer, there: said }, {
           post: () => submitPullRequestComment(bridge, pr.repo, pr.number, body, onDetailChange),
           look: async () => commentsOf(await readAgain(bridge, pr, onDetailUpdate)),
-        }).finally(() => { void saveDraft(pr); })}
+          after: () => { void saveDraft(pr); },
+        })}
       />
     </ReviewCommentIndex>
   </ReviewDraftStorage>;

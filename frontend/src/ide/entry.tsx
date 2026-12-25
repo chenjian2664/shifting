@@ -16,6 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { watchHands, watchSoft } from '@shifting/ui/soft';
 import LogoLoading from '../LogoLoading';
+import Said from '../said';
 import { attachPart, Parts } from '@codingame/monaco-vscode-views-service-override';
 import type { TextEditor } from 'vscode';
 import type { Bridge } from '../types';
@@ -424,7 +425,7 @@ function App() {
     <span aria-hidden="true"><LogoLoading size={56} /></span>
     <span>Loading code tools…</span>
   </div>;
-  return <PullRequestWorkspaceProvider server={context.server}><DraftWorkbench {...ready} context={context} /></PullRequestWorkspaceProvider>;
+  return <PullRequestWorkspaceProvider server={context.server}><DraftWorkbench {...ready} context={context} /><Said /></PullRequestWorkspaceProvider>;
 }
 
 const root = document.getElementById('root');

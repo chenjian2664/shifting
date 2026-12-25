@@ -41,6 +41,9 @@ let rows = 0;
 let gate: ReturnType<typeof Promise.withResolvers<void>> | null = null;
 let page: ReturnType<typeof createFixtureRoot>;
 let number = 100, ids = 900;
+/** What the window said, since nothing else on the page did. */
+let said: string[] = [];
+window.addEventListener('shifting:said', event => { said.push((event as CustomEvent<string>).detail); });
 
 const detail = () => prDetail({ id: rows + number, repo: 'owner/repo', number, title: 'Shorter waits', author: 'dana-park', body: 'What it is about.', recentActivity: github.activity, additions: github.additions,
   viewerCanWrite: true, reviewers: [{ login: 'jordan', avatarUrl: null, state: 'PENDING' }] });
@@ -57,6 +60,7 @@ const reply = (root: number, body: string) => { github.activity = github.activit
 
 async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): Promise<void> {
   number++;
+  said = [];
   gate = null;
   rows = 0;
   github = { activity, calls: [], refuses: null, files: [fileOf(...lines(1))], commits: [commit('one', 'base')], additions: 30,
@@ -196,7 +200,7 @@ export const run = () => runScenarios([
     github.refuses = 'GitHub did not answer in time.';
     await type(box(), 'First'); button('Comment', need('.pr-composer')).click(); await waits(20);
     assert(says(cards()[0]).includes('Not sent') && says(cards()[0]).includes('GitHub did not answer in time.') && says(cards()[0]).includes('First'), `It must say so, with the reason: ${says(cards()[0])}`);
-    assert(github.calls.at(-1) === 'remember First', 'Recent must remember what never arrived');
+    assert(github.calls.at(-1) === 'remember First' && said.length === 0, `Recent must remember what never arrived, and nothing be said twice: ${said.join()}`);
     await type(box(), 'Second');
     const edit = textButton('Edit', cards()[0]);
     edit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
@@ -245,6 +249,7 @@ export const run = () => runScenarios([
     flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
     github.refuses = 'You are offline.';
     answer.resolve(); await waits(20);
+    assert(said.join() === `Couldn’t send your comment on #${number}. You are offline.`, `Where its card is not, the window must say it: ${said.join() || 'nothing said'}`);
     await look();
     assert(says(cards()[0]).includes('Off it goes') && says(cards()[0]).includes('Not sent') && says(cards()[0]).includes('You are offline.'), `It must say so: ${says(cards()[0])}`);
     github.refuses = null;
@@ -252,6 +257,8 @@ export const run = () => runScenarios([
     flushSync(() => page.root.render(<p>Elsewhere</p>)); await waits(20);
     await look();
     assert(cards().length === 1 && !says(cards()[0]).includes('Not sent') && wrote().filter(each => each.startsWith('comment')).length === 2, `Once GitHub has it, it stands there once: ${cards().map(says).join(' | ')}`);
+    const remembered = github.calls.filter(each => each.startsWith('remember'));
+    assert(remembered.join() === 'remember Off it goes,remember ', `And Recent, which kept it as never posted, must let it go: ${remembered.join()}`);
   }],
   ['A pull request of the same name on another server has none of the words', async () => {
     await open();
@@ -482,8 +489,6 @@ export const run = () => runScenarios([
   }],
   ['A review that was not sent says so also when its page was left', async () => {
     await open();
-    const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
-    window.addEventListener('shifting:said', hear);
     need<HTMLButtonElement>('.submit-review').click(); await settle();
     [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')][1].click(); await settle();
     github.refuses = 'You are offline.';
@@ -491,7 +496,6 @@ export const run = () => runScenarios([
     textButton('Approve', need('.pr-review-sheet')).click(); await settle();
     flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
     answer.resolve(); await waits(20);
-    window.removeEventListener('shifting:said', hear);
     assert(said.join() === `Couldn’t send your review of #${number}. You are offline.`, `Nobody may think that it is approved: ${said.join() || 'nothing said'}`);
   }],
   ['A review’s words stand there once, also where the host makes a comment of them', async () => {
