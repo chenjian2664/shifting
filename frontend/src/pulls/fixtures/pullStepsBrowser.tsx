@@ -24,7 +24,7 @@ import type { AgentTaskDto, Bridge, PullRequestDetailDto } from '../../types';
 import { GOALS_CHANGED } from '../../workitems/changes';
 import type { CloseRule } from '../../workitems/contracts';
 import type { PullMessage } from '../messages';
-import PullDetails from '../PullDetails';
+import PullDetails, { PullColumns } from '../PullDetails';
 import { STEPS_CHANGED, type PullStep, type PullSteps, type StepAction, type StepMoment, type StepPull, type StepTicket } from '../steps';
 import { pr, prDetail } from './pullRequest';
 import '../../index.css';
@@ -119,18 +119,19 @@ function fakeSteps(kept: PullSteps, stubs: Partial<Bridge>) {
 const rowsOf = (host: ParentNode | null): string[] =>
   [...host?.querySelectorAll('.pull-details__name') ?? []].map(name => [name.firstChild?.textContent, name.querySelector('small')?.textContent].filter(Boolean).join(' | '));
 
-/** The panel beside a pull request. */
-export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto> = {}, stubs: Partial<Bridge> = {}) {
+/** The panel beside a pull request, or `over` a narrow page until the user puts it away. */
+export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto> = {}, stubs: Partial<Bridge> = {}, over = false) {
   const { calls, put, restore } = fakeSteps(kept, stubs);
   const fixture = createFixtureRoot();
-  fixture.host.style.width = '320px';
+  fixture.host.style.width = over ? '640px' : '320px';
   const value = prDetail({ repo: 'owner/repo', number: 40, title: 'Read the upload limit from the settings', htmlUrl: ADDRESS, ...detail });
   const row = pr({ repo: 'owner/repo', number: 40, title: value.title ?? undefined, htmlUrl: ADDRESS, state: value.state });
-  /** Draws it again, as a newer read of the pull request does, or as its page is put away and back. */
-  const draw = (newer: Partial<PullRequestDetailDto> = {}, shown = true) => flushSync(() => fixture.root.render(<Activity mode={shown ? 'visible' : 'hidden'}>
-    <PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
-      workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />
-  </Activity>));
+  /** Draws it again, as a newer read of the pull request does, or as its button brings a floating one back. */
+  const draw = (newer: Partial<PullRequestDetailDto> = {}, shown = true) => flushSync(() => {
+    const panel = <PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
+      workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />;
+    fixture.root.render(!over ? <Activity mode={shown ? 'visible' : 'hidden'}>{panel}</Activity> : <PullColumns details={{ columns: () => {}, shown, over, onToggle: () => {}, onClose: () => draw(newer, false) }} aside={panel}><p className="beside">The page</p></PullColumns>);
+  });
   draw();
   const section = () => fixture.host.querySelector<HTMLElement>('section:is([aria-label="When it merges"], [aria-label="After the merge"])');
   /** The steps were read, so one can be added. */
@@ -686,6 +687,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         const text = element<HTMLTextAreaElement>('textarea', host);
         changeInput(text, 'Go on with the limit of each plan.');
         await settle();
+        const save = button('Save', host);
+        press(save);
+        await until(() => save.getAttribute('aria-busy') === 'true', 'It is being saved');
+        save.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+        await settle();
+        assert(save.isConnected, 'Nothing can take it back now, so it stays until it says how it went');
+        end(new Error('It gave no answer'));
+        await until(() => save.getAttribute('aria-busy') === null, 'It can be pressed again');
         await waits(element('.pull-step__form', host), 'Save', ['Cancel']);
         assert(text.value === 'Go on with the limit of each plan.' && !text.disabled, 'The words are still there');
         button('Cancel', host).click();
@@ -784,6 +793,30 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           assert(menu() === null, 'A menu that found no button to hang from stays closed');
         }
       }, {}, { getGoogleStatus: status });
+    }],
+    ['Escape in a form over a narrow page folds the form and nothing else', async () => {
+      const shown = showSteps({ ...none, tickets: [ticket({ closing: null }), ticket({ kind: 'ISSUE', key: 'owner/repo#31', label: '#31', closing: null })] }, {}, {}, true);
+      const escape = (repeat = false) => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, repeat }));
+      try {
+        await until(shown.isRead, 'The part shows');
+        // An issue's form has no field to type in.
+        for (const name of ['Set DEMO-7 to Done', 'Close #31', 'Tell someone in Slack']) {
+          const form = await choose(shown, name);
+          assert(form.contains(document.activeElement), 'The keyboard is in the form');
+          // As a press between its fields leaves it.
+          (document.activeElement as HTMLElement).blur();
+          form.focus();
+          escape();
+          await until(() => !form.isConnected, 'It folds');
+          // The key is still down.
+          escape(true);
+          await settle();
+          assert(shown.host.querySelector('.pull-details') !== null, 'The panel stays');
+        }
+        escape();
+        await until(() => shown.host.querySelector('.pull-details') === null, 'The next press puts the panel away');
+      }
+      finally { shown.dispose(); }
     }],
     ['what could not be read says why, and is read again when asked', async () => {
       let failing = true;

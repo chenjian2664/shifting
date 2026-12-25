@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, SegmentedControl, Textarea } from '@shifting/ui/slate';
-import { pressedAway } from '@shifting/ui/usePopoverDismiss';
+import { pressedAway, spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import ComposerModelControls from '../agents/ComposerModelControls';
 import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
@@ -94,16 +94,19 @@ export const keepsWords = (workspaceId: string, number: number): boolean => [...
 /** The focus goes into a form as it opens. Escape then folds the form away, and not the page around it. */
 function useFormFocus(): RefObject<HTMLFormElement | null> {
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => { form.current?.querySelector<HTMLElement>('select, textarea, input:not([type="checkbox"])')?.focus(); }, []);
+  useEffect(() => { (form.current?.querySelector<HTMLElement>('select, textarea, input:not([type="checkbox"])') ?? form.current)?.focus(); }, []);
   return form;
 }
 
-function onEscape(event: KeyboardEvent, fold: () => void): void {
+/** One that is `busy` stays, to say how it went. */
+function onEscape(event: KeyboardEvent, busy: boolean, fold: () => void): void {
   // An input method takes Escape to drop what it offers.
   if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
   event.preventDefault();
   event.stopPropagation();
-  fold();
+  // Held on, it would go to the page around it next.
+  spendKey();
+  if (!busy) fold();
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -163,8 +166,8 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
     pressedAway();
     void run(async () => { await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision); typed.delete(key); onClose(); });
   };
-  return <form ref={form} className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => {
-    onEscape(event, onClose);
+  return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => {
+    onEscape(event, busy, onClose);
     // What goes out cannot be taken back, so only the button sends it.
     if (event.key === 'Enter' && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) event.preventDefault();
   }}>
@@ -398,7 +401,7 @@ export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket
     pressedAway();
     void run(async () => { await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision); onClose(); });
   };
-  return <form ref={form} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onEscape(event, onClose)}>
+  return <form ref={form} tabIndex={-1} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onEscape(event, busy, onClose)}>
     {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" readOnly={busy} onChange={event => setStatus(event.target.value)} /></Field>}
     <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment</label>
     {comment && <p className="pull-step__says">“{ticket.ruleSays}”</p>}
