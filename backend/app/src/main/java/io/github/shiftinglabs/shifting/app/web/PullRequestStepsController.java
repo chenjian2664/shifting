@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.web;
 
+import io.github.shiftinglabs.shifting.app.steps.PullRequestMessages;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.app.steps.StepsReader;
 import io.github.shiftinglabs.shifting.app.steps.StepsReader.Planned;
@@ -45,12 +46,14 @@ public class PullRequestStepsController
     private final StepsReader reader;
     private final PullRequestSteps steps;
     private final TicketSteps tickets;
+    private final PullRequestMessages messages;
 
-    public PullRequestStepsController(StepsReader reader, PullRequestSteps steps, TicketSteps tickets)
+    public PullRequestStepsController(StepsReader reader, PullRequestSteps steps, TicketSteps tickets, PullRequestMessages messages)
     {
         this.reader = requireNonNull(reader, "reader is null");
         this.steps = requireNonNull(steps, "steps is null");
         this.tickets = requireNonNull(tickets, "tickets is null");
+        this.messages = requireNonNull(messages, "messages is null");
     }
 
     public record NewStep(Moment moment, StepAction action) {}
@@ -108,6 +111,13 @@ public class PullRequestStepsController
     public void leaveOut(@PathVariable String workspaceId, @PathVariable String id, @RequestParam long revision)
     {
         steps.leaveOut(id, revision);
+    }
+
+    /** The conversations that belong to the pull request's work. */
+    @GetMapping("/pull-requests/{number}/messages")
+    public List<PullRequestMessages.Message> messages(@PathVariable String workspaceId, @PathVariable int number)
+    {
+        return messages.list(workspaceId, number);
     }
 
     @PutMapping("/pull-requests/{number}/ticket-rule")
