@@ -357,6 +357,20 @@ export async function run(): Promise<ScenarioResult[]> {
       await key('Escape');
       heard.length = 0;
     }],
+    ['a double click on a row', async () => {
+      await press(named('Portal')); await until(() => live().length === 1, 'The menu is open');
+      const after = named('After'), at = spot(row('Rename'));
+      after.style.cssText = `position: fixed; left: ${at.x - 20}px; top: ${at.y - 10}px`;
+      await moveTo(row('Rename'));
+      for (const clickCount of [1, 2]) for (const type of ['mouseDown', 'mouseUp']) await window.input({ type, ...at, button: 'left', clickCount });
+      await settle();
+      assert(said(picked) === 'Rename', 'Its second press is not for what stands under the menu');
+      await until(() => document.querySelector('.test-menu') === null, 'The menu is gone');
+      await press(after);
+      assert(said(picked) === 'After', 'which hears a press of its own');
+      after.style.cssText = '';
+      heard.length = 0;
+    }],
     ['a list in a box that comes to lie over the page, or beside it again', async () => {
       const box = () => document.querySelector('.test-card:not([data-leaving])'), away = { Escape: () => key('Escape'), 'A press beside it': () => press(element('.test-scrim')) };
       const openList = async () => { await press(named('Its list')); await until(() => live().length === 1, 'The list is open'); };

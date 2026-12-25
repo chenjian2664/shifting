@@ -14,6 +14,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import type { WaitPhase } from '@shifting/ui/slate';
+import { TWICE_MS, pressedAway } from '@shifting/ui/usePopoverDismiss';
 import type { CardAsk } from './askInCard';
 import type { PinnedRequest } from './DecisionTimeline';
 import type { DecisionNow } from './HomeCard';
@@ -21,7 +22,6 @@ import type { RefItem } from './RefChips';
 import type { PointTarget } from '../assistant/pointTargets';
 import { errorMessage } from '../errorMessage';
 import { createListeners } from '../listeners';
-import { TWICE_MS, pressedAway } from '../pressedAway';
 import type { DecisionEventDto, PullDecisionDto } from '../types';
 import { LayerCovered } from '../Zoom';
 

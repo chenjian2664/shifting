@@ -11,10 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { overlaps, underNativeView } from './nativeViews';
-import { pressedAway } from './pressedAway';
 import './css/toasts.css';
 
 type Props = {

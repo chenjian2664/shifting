@@ -36,6 +36,17 @@ const repeats = (event: KeyboardEvent): void => {
 };
 export const spendKey = (): void => window.addEventListener('keydown', repeats, true);
 
+/** The second press of a double click comes within this, and still means the button it came from, never what took its place. */
+export const TWICE_MS = 400;
+
+/** For a press that changed what stands under it: nobody hears the second one of a double click, nor the key that is held on. */
+export function pressedAway(): void {
+  const click = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
+  window.addEventListener('click', click, true);
+  setTimeout(() => window.removeEventListener('click', click, true), TWICE_MS);
+  spendKey();
+}
+
 /** Gives `button` the keyboard `host` had. One that is off while what was chosen in there is on its way gets it once it is on again, if nothing else has it by then. */
 export function giveTo(button: HTMLElement, host: HTMLElement): void {
   const focus = () => button.focus({ preventScroll: true });
@@ -120,6 +131,8 @@ export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClos
       document.removeEventListener('keydown', escape);
       layers.splice(layers.indexOf(host), 1);
       open.current = false;
+      // What was picked in it may have stood right over a button of the page.
+      if (host.matches(':hover')) pressedAway();
       giveBack();
       // React puts the focus back where it was if that is still on the page, as in a popover that is only hidden while it is closed. One that
       // stays in sight, as details with room beside their page again, keeps it.

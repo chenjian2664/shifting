@@ -11,9 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { giveTo, spendKey } from '@shifting/ui/usePopoverDismiss';
+import { giveTo, pressedAway, spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
-import { pressedAway } from './pressedAway';
 import { toastsIn } from './Toast';
 
 /** Whether a field takes words now, which a choice, a file and one that is off or only shows something don't. */

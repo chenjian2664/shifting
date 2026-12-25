@@ -28,5 +28,5 @@ it('gives every menu the same keys, one lit row and an Escape of its own', async
       const results = await window.webContents.executeJavaScript('Menus.run()');`,
   });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(27);
+  expect(results).toHaveLength(28);
 }, deadline(60_000));

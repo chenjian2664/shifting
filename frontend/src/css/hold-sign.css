@@ -21,7 +21,7 @@
 /* With room for the ring of the button at its end. */
 .hold-sign__back > span { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); overflow: clip; overflow-clip-margin: var(--space-1); }
 .hold-sign__back .slate-wait-seconds { color: var(--muted-foreground); }
-/* Dim for as long as a press still means the button it came from, which is TWICE_MS in pressedAway.ts. */
+/* Dim for as long as a press still means the button it came from, which is TWICE_MS in usePopoverDismiss.ts. */
 .hold-undo { animation: undo-ready 400ms linear backwards; }
 @keyframes undo-ready { 0%, 80% { opacity: 0.5; } }
 

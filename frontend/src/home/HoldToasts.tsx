@@ -15,7 +15,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { TriangleAlert, X } from 'lucide-react';
 import { Button } from '@shifting/ui/slate';
-import { pressedAway } from '../pressedAway';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { place, toastStack } from '../Toast';
 import { WORK_HOLD, actingOf, again, close, failedWords, useAwayHolds, type Held } from './hold';
 import { HoldSign, spaced } from './HoldSign';

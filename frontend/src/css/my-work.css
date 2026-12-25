@@ -91,7 +91,7 @@
 .mw-row.is-calm:not(:hover, .is-on, :focus-within) .mw-act:not([data-phase], :disabled) { opacity: 0; }
 /*
  * A step keeps the box of its first words. What takes their place comes only once they are gone: Undo beside its ring, then the ring's spinner alone,
- * which moves to the middle as Undo folds away. What it says beside it stands where the row's state did. The 400ms are TWICE_MS in pressedAway.ts.
+ * which moves to the middle as Undo folds away. What it says beside it stands where the row's state did. The 400ms are TWICE_MS in usePopoverDismiss.ts.
  */
 .mw-step { position: relative; }
 .mw-step__first { transition: opacity var(--motion-fast); }
