@@ -345,15 +345,26 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   // Before anything paints, so a modal under the bar gives way in the same task.
   useLayoutEffect(() => onActive(active), [active, onActive]);
 
+  const hit = useRef<Node | null>(null);
   // A click elsewhere puts the bar away, as Esc does.
   useEffect(() => {
     // While letters show, a click picks what it lands on instead.
     if ((!focused && !open) || pointing) return;
-    const outside = (event: PointerEvent) => {
-      if (event.target instanceof Node && root.current?.contains(event.target) !== true) putAway(false);
+    // Quick presses that began on the page are all for the page, also while the bar still folds.
+    let away = false;
+    const press = (event: MouseEvent) => {
+      if (!(event.target instanceof Node)) return;
+      const outside = root.current?.contains(event.target) !== true;
+      // Send, Stop and a row change the bar under the pointer, so the second press of a double one is not for what came there.
+      if (event.detail > 1 && !away && (outside || hit.current?.isConnected === false)) { event.preventDefault(); event.stopPropagation(); return; }
+      if (event.type !== 'mousedown') return;
+      hit.current = event.target;
+      away = outside;
+      if (outside) putAway(false);
     };
-    window.addEventListener('pointerdown', outside, true);
-    return () => window.removeEventListener('pointerdown', outside, true);
+    const kinds = ['mousedown', 'click', 'dblclick'] as const;
+    for (const kind of kinds) window.addEventListener(kind, press, true);
+    return () => { for (const kind of kinds) window.removeEventListener(kind, press, true); };
   }, [focused, open, pointing, putAway]);
 
   if (!chatEnabled) {

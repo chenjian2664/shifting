@@ -184,6 +184,41 @@ async function stopsAtThePress(): Promise<void> {
   finally { dispose(); }
 }
 
+async function takesADoublePressOnce(): Promise<void> {
+  const talk = answering([item('USER', 'Why did the sync time out?'), item('REPLY', 'The token ran out.')], SUMMARIES);
+  const dispose = await openBar(talk);
+  const page = document.createElement('button');
+  const presses: string[] = [];
+  page.onclick = () => { presses.push('page'); };
+  document.body.append(page);
+  /** One of the presses of a hand that presses more than once in a place. */
+  const press = async (target: Element, detail: number) => {
+    const took = target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, detail }));
+    target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+    await settle();
+    return took;
+  };
+  try {
+    const row = element('.ask-bar__choice');
+    await press(row, 1);
+    await until(() => panel()?.textContent?.includes('The token ran out.') === true && !row.isConnected, 'A row opens its conversation');
+    await press(button('New question'), 2);
+    assert(panel() !== null, 'The second press of a double one is not for what has just come there');
+    // A reply that stops makes the bar smaller, so the page is under the pointer then.
+    assert(!await press(page, 2) && presses.length === 0 && document.querySelector('.ask-bar.is-closing') === null, `Nor for the page under it: ${presses.join()}`);
+    assert(await press(element('.ask-bar__log'), 1) && await press(element('.ask-bar__log'), 2), 'Twice on the same words picks one');
+    await press(page, 1);
+    assert(presses.join() === 'page' && document.querySelector('.ask-bar.is-closing') !== null, 'A new press on the page is for it, and puts the bar away');
+    await press(page, 2);
+    await press(page, 3);
+    assert(presses.join() === 'page,page,page', `So are the ones right after it, as on Next day, while the bar still folds: ${presses.join()}`);
+    await until(() => document.querySelector('.ask-bar__field.is-resting') !== null, 'It rests');
+    await press(element('.ask-bar__field.is-resting'), 1);
+    assert(!await press(page, 2) && presses.join() === 'page,page,page' && document.querySelector('.ask-bar.is-focused:not(.is-closing)') !== null, 'A double press on the resting bar opens it, and leaves the page and the bar alone');
+  }
+  finally { page.remove(); dispose(); }
+}
+
 async function tellsWhereTheUserIs(): Promise<void> {
   const talk = answering([item('USER', 'Why did the sync time out?'), item('REPLY', 'The token ran out.')], SUMMARIES);
   const dispose = await openBar(talk), hash = window.location.hash;
@@ -643,6 +678,7 @@ export const run = () => runScenarios([
   ['With a picked title it is back there also while its own page is open', comesBackWhole],
   ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],
   ['Stop answers the press, and leaves the keyboard in the box', stopsAtThePress],
+  ['A double press does one thing, whatever it moves', takesADoublePressOnce],
   ['A question that could not go is told where the user is by then', tellsWhereTheUserIs],
   ['The bar comes back as it folds', comesBackAsItFolds],
   ['An old conversation opens, or says why it can’t', opensAnOldOne],
