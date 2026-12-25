@@ -41,8 +41,8 @@ export default function RunNumbers({ startedAt, usage, model }: { startedAt: str
     <button type="button" className="work-live" aria-label="This run" aria-haspopup="dialog" aria-expanded={open} disabled={rows.length === 0} onClick={toggle}>
       <span><Spinner />{startedAt !== null && formatDuration(now - Date.parse(startedAt))}</span>
       {usage !== null && <>
-        <span title="Tokens in"><ArrowUp aria-hidden="true" />{tokenCount(usage.inputTokens)}</span>
-        <span title="Tokens out"><ArrowDown aria-hidden="true" />{tokenCount(usage.outputTokens)}</span>
+        <span className="work-live__tokens" title="Tokens in"><ArrowUp aria-hidden="true" />{tokenCount(usage.inputTokens)}</span>
+        <span className="work-live__tokens" title="Tokens out"><ArrowDown aria-hidden="true" />{tokenCount(usage.outputTokens)}</span>
       </>}
     </button>
     {open && rows.length > 0 && <div ref={dismiss} className="work-live-pop slate-menu" data-soft="popover" role="dialog" aria-label="This run">

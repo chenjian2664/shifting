@@ -35,14 +35,14 @@ function split(text: string, separator: RegExp): string[] {
   return parts.map(part => part.trim()).filter(part => part !== '');
 }
 
-/** Whether every element a selector can end on is named by a class, an id or an attribute. */
+/** Whether every element a selector can end on is named by a class, an id or data of the app's own; a title or a role is on half the page. */
 function endsNamed(selector: string): boolean {
   const last = split(selector, /[\s>+~]/).at(-1) ?? '';
   const either = /^:(?:is|where)\((.*)\)$/s.exec(last);
-  return either === null ? /[.#[]/.test(last.replace(/:[\w-]+\(.*\)/s, '')) : split(either[1], /,/).every(endsNamed);
+  return either === null ? /[.#]|\[data-/.test(last.replace(/:[\w-]+\(.*\)/s, '')) : split(either[1], /,/).every(endsNamed);
 }
 
-/** Rules that look inside an element with :has() to style something else, and end on `*` or a bare tag. */
+/** Rules that look inside an element with :has() to style something else, and end on `*`, a bare tag or a title. */
 function wideRules(css: string): string[] {
   const wide: string[] = [];
   const parents: string[] = [];
@@ -63,11 +63,11 @@ function wideRules(css: string): string[] {
   return wide;
 }
 
-// Chromium keeps one list of what to restyle for all :has() rules. A single one that ends on `*` or a bare tag, on a page that is
+// Chromium keeps one list of what to restyle for all :has() rules. A single one that ends on `*`, a bare tag or a title, on a page that is
 // not even open, makes every typed key restyle the whole window, so these rules end in a class.
 it('ends every rule behind a :has() in a class', () => {
-  expect(wideRules('.a:has(> .b) > * {} .a:has(.b) :is(.c, .d svg) {} .a:has(.b) { & button {} & .c {} } @media print { .a:not(:hover, :has(.b)) i {} }'))
-    .toEqual(['.a:has(> .b) > *', '.a:has(.b) :is(.c, .d svg)', '.a:has(.b) { & button', '@media print { .a:not(:hover, :has(.b)) i']);
+  expect(wideRules('.a:has(> .b) > * {} .a:has(.b) :is(.c, .d svg) {} .a:has(.b) > [title] {} .a:has(.b) { & button {} & .c {} } @media print { .a:not(:hover, :has(.b)) i {} }'))
+    .toEqual(['.a:has(> .b) > *', '.a:has(.b) :is(.c, .d svg)', '.a:has(.b) > [title]', '.a:has(.b) { & button', '@media print { .a:not(:hover, :has(.b)) i']);
   expect(wideRules('.a:has(.b) {} .a:has(.b) .c:not(.d) {} .a > :has(.b) {} .a svg, .a:has(.b) [data-c] {} .a:has(.b) { &:hover {} }')).toEqual([]);
 
   const files = globSync('{src,packages/ui/src,plugins/*/src}/**/*.css');
