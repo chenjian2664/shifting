@@ -61,6 +61,18 @@ it('replaces only the changed account, then reads again', async () => {
   expect(renderToStaticMarkup(<Probe />)).toContain('2:1');
 });
 
+it('keeps the circles it shows when they can’t be read again', async () => {
+  const hooks = await import('./useTeams');
+  getTeams.mockResolvedValueOnce([directory(1, 'alice')]).mockRejectedValue(new Error('The backend did not answer'));
+  await hooks.refreshTeams();
+  function Probe() { const state = hooks.useTeams(); return <span>{state.directories?.map(item => `${item.accountLogin}:${item.circles[0]?.name ?? ''}`).join() ?? state.error ?? 'empty'}</span>; }
+  await hooks.refreshTeams();
+  expect(renderToStaticMarkup(<Probe />)).toContain('alice:');
+  hooks.updateTeams(directory(1, 'alice', [saved]));
+  await hooks.refreshTeams();
+  expect(renderToStaticMarkup(<Probe />)).toContain('alice:Saved');
+});
+
 it('does not overwrite a mutation with an earlier read, reloads on a sign-in change and clears failed reads', async () => {
   const hooks = await import('./useTeams');
   getTeams.mockResolvedValueOnce([directory(1, 'alice')]);

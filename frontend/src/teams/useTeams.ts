@@ -25,12 +25,14 @@ type TeamsState = { directories: TeamDirectory[] | null; loading: boolean; error
 const EMPTY: TeamsState = { directories: null, loading: false, error: null };
 const { subscribe: addListener, notify } = createListeners();
 let generation = 0;
+/** The accounts changed since the last read, so what is held may be of one that left. */
+let stale = false;
 let pending: Promise<void> | null = null;
 let listening = false;
 const snapshot = (): TeamsState => getCached<TeamsState>(CACHE_KEY) ?? EMPTY;
 const publish = (state: TeamsState) => { setCached(CACHE_KEY, state); notify(); };
 
-/** A local directory read is shared by the page and attention cards. */
+/** A local directory read is shared by the page and attention cards. One that fails leaves what they show. */
 export function refreshTeams(): Promise<void> {
   if (pending !== null) return pending;
   if (typeof window === 'undefined' || window.bridge?.getTeams === undefined) return Promise.resolve();
@@ -38,9 +40,11 @@ export function refreshTeams(): Promise<void> {
   const request = ++generation;
   publish({ ...snapshot(), loading: true, error: null });
   pending = window.bridge.getTeams().then(directories => {
-    if (request === generation) publish({ directories, loading: false, error: null });
+    if (request !== generation) return;
+    stale = false;
+    publish({ directories, loading: false, error: null });
   }).catch((error: unknown) => {
-    if (request === generation) publish({ directories: null, loading: false, error: errorMessage(error) });
+    if (request === generation) publish({ directories: stale ? null : snapshot().directories, loading: false, error: errorMessage(error) });
   }).finally(() => { if (request === generation) pending = null; });
   return pending;
 }
@@ -60,6 +64,7 @@ function changed(event: Event): void {
 
 /** The desktop sign-in can add or remove a directory. */
 function accountChanged(): void {
+  stale = true;
   generation++;
   pending = null;
   void refreshTeams();
