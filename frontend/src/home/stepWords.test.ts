@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { pr, prDetail } from '../pulls/fixtures/pullRequest';
 import type { WaitingDto } from '../types';
-import { fixStep, nextStep } from './ownSteps';
+import { fixStep, nextStep, preparedStep } from './ownSteps';
 import { reviewPull } from './TodayList';
 
 // An open review whose pull request has moved on, so Review updates it as well.
@@ -43,9 +44,9 @@ describe('The words a card adds for the agent its step starts', () => {
     const calls: unknown[][] = [];
     const reload = vi.fn();
     vi.stubGlobal('window', { bridge: { fixAgendaItem: async (...args: unknown[]) => { calls.push(args); return {}; } } });
-    await fixStep(entry, reload, 'Keep the old tag order').run();
-    await fixStep(entry, reload).run();
-    await fixStep(entry, reload, undefined, 'Keep the flag').run();
+    await fixStep(entry, reload, 'Keep the old tag order').begin()();
+    await fixStep(entry, reload).begin()();
+    await fixStep(entry, reload, undefined, 'Keep the flag').begin()();
     expect(calls).toEqual([['pr:owner/repo#7', 'Keep the old tag order'], ['pr:owner/repo#7'], ['pr:owner/repo#7', undefined, 'Keep the flag']]);
     expect(reload).toHaveBeenCalledTimes(3);
   });
@@ -59,5 +60,29 @@ describe('The step My work offers for failing checks', () => {
     expect(label({})).toBe('Rerun checks');
     expect(label({ failsAgain: true })).toBe('Fix it');
     expect(label({ failsAgain: true, fixable: false })).toBeUndefined();
+  });
+});
+
+describe('A merge from a card', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('is for the commit of its click, and asks for it again where that failed', async () => {
+    let head = 'shown', down = false;
+    const mergePr = vi.fn(async () => ({ merged: true }));
+    vi.stubGlobal('window', { bridge: { findStoredPullRequest: async () => pr({ number: 7 }), refreshPullRequestDetailByRef: async () => {}, fetchMergeMode: async () => ({ mergeQueue: false }), mergePr,
+      fetchPullRequestDetailByRef: async () => {
+        if (down) throw new Error('The backend is starting');
+        return prDetail({ number: 7, state: 'open', headSha: head, viewerCanWrite: true, mergeableState: 'clean' });
+      } } });
+    const click = () => preparedStep({ ...entry, item: { ...entry.item, action: 'merge' } } as WaitingDto, 'owner/repo#7', () => {})?.begin();
+    const seen = click();
+    head = 'pushed';
+    await expect(seen?.()).rejects.toThrow('New commits arrived');
+    expect(mergePr).not.toHaveBeenCalled();
+    down = true;
+    const unread = click();
+    await expect(unread?.()).rejects.toThrow('The backend is starting');
+    down = false;
+    await expect(unread?.()).resolves.toBe('Merged');
   });
 });

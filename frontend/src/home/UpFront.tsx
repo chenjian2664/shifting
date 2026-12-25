@@ -1446,11 +1446,11 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
     : draft !== null ? { label: 'Send reply', icon: Send, title: replyIn === null ? `Post your reply on ${key}` : `Post your reply in its review thread on ${key}`,
       words: REPLY, run: sendReply }
       : answering !== null && replyTo !== null ? { label: 'Reply', icon: MessageSquareReply, title: 'Write your reply in the thread', run: () => openDesk(answering, 'reply') }
-      : own === null ? null : { label: own.label, icon: own.icon, title: own.title, words: own.words, run: () => held(own.words, own.run) };
+      : own === null ? null : { label: own.label, icon: own.icon, title: own.title, words: own.words, run: () => held(own.words, own.begin()) };
   // The answer to the question its task had open, which the fix carries along.
   const [picked, setPicked] = useKept<string | null>(card.key, 'picked', null);
   const fixing = fixStep(card.entry, today.reload, extra, picked ?? undefined);
-  const fix = () => held(fixing.words, fixing.run);
+  const fix = () => held(fixing.words, fixing.begin());
   // Failing checks keep Rerun first while another run may pass; anything else that has a fix makes it the step.
   const fixFirst = fixable && (item.action !== 'rerun' || failsAgain);
   const Primary = prepared?.icon ?? (fixFirst ? Wrench : step.icon);

@@ -14,11 +14,10 @@
 import { useCallback, useEffect, useReducer, useState, type ReactNode } from 'react';
 import { CircleCheck, Eye, GitMerge, Play, type LucideIcon } from 'lucide-react';
 import { StartItemDialog } from '../agents/StartItemDialog';
-import { mergePull } from '../assistant/pullActions';
 import { jiraIssueLocation, notifyJiraChanged, type JiraIssue, type JiraIssueDetail } from '../jira/contracts';
 import type { AgendaTargetDto } from '../types';
 import { WORK_HOLD, actingOf, failedWords, hold, holdOver, isActing, useHoldPage, usePageHolds, type Acting, type Held, type HeldRun, type HoldWords } from './hold';
-import { fixStep, nextStep, type OwnStep } from './ownSteps';
+import { beginMerge, fixStep, nextStep } from './ownSteps';
 import { routeOf } from './storedThreads';
 import { openTarget } from './TodayList';
 import type { TodayAgenda } from './useTodayAgenda';
@@ -60,7 +59,7 @@ async function finishTicket(ticket: JiraIssue): Promise<JiraIssueDetail> {
   return detail;
 }
 
-/** The commit a merge is for, read at the click, so commits pushed while it waits are refused rather than merged unseen. */
+/** The commit its row shows, which a merge is for. */
 async function shownHead(pr: WorkPr): Promise<string | null> {
   if (pr.row?.headSha != null) return pr.row.headSha;
   const { full, detail } = await window.bridge.refreshPullRequestDetailByRef(pr.repo, pr.number, undefined, true, pullRouteOf(pr));
@@ -108,7 +107,6 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   }, [reload]);
 
   const entryOf = (pr: WorkPr) => today.agenda?.waiting?.find(({ group, item: { target } }) => group === 'work' && target.number === pr.number && target.repo?.toLowerCase() === pr.repo.toLowerCase());
-  const own = (step: OwnStep | null): Action | null => step === null ? null : { label: step.label, title: step.title, words: step.words, begin: () => step.run };
   const actionOf = (row: WorkRow): Action | null => {
     const { pr, item, action } = row;
     if (action === 'done' && item.ticket !== null) {
@@ -119,11 +117,7 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
     const name = `${pr.repo} #${pr.number}`;
     if (action === 'merge') {
       // An accepted request may still be queued; the pull request's own state confirms the merge.
-      return { label: 'Merge', title: `Merge ${name}`, words: words('Merging', 'Merge requested', GitMerge), begin: () => {
-        const head = shownHead(pr);
-        head.catch(() => {});
-        return async () => mergePull(pr.repo, pr.number, await head, pullRouteOf(pr));
-      } };
+      return { label: 'Merge', title: `Merge ${name}`, words: words('Merging', 'Merge requested', GitMerge), begin: () => beginMerge(pr.repo, pr.number, () => shownHead(pr), pullRouteOf(pr)) };
     }
     if (action === 'ready') {
       return { label: 'Mark ready', title: `Mark ${name} ready for review`, words: words('Marking ready', 'Marked ready', Eye),
@@ -131,7 +125,7 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
     }
     if (action !== 'fix') return null;
     const entry = entryOf(pr);
-    return own(entry === undefined ? null : nextStep(entry, name, reload));
+    return entry === undefined ? null : nextStep(entry, name, reload);
   };
 
   /** Where a row's action stands, in the box of the button that started it. */
@@ -155,7 +149,7 @@ export function useWorkSteps({ today, onDetails, onTicket }: {
   const fixOf = (row: WorkRow): RowStep | null => {
     if (row.action !== 'fix' || row.pr === null) return null;
     const entry = entryOf(row.pr);
-    return offer(row, own(entry?.fixable === true ? fixStep(entry, reload) : null));
+    return offer(row, entry?.fixable === true ? fixStep(entry, reload) : null);
   };
   /** An action as the button of its row, or what the row already waits for or did in its place. */
   const offer = (row: WorkRow, action: Action | null): RowStep | null => {
