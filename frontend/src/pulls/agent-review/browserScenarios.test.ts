@@ -41,7 +41,7 @@ testBrowserScenarios([
   },
   {
     name: 'recovers stale review controls without losing or resending the draft in Chromium',
-    expected: 24, timeout: 45_000,
+    expected: 25, timeout: 45_000,
     fixture: {
       prefix: 'shifting-review-turn-recovery-',
       entry: 'src/pulls/agent-review/fixtures/reviewTurnRecoveryBrowser.tsx',

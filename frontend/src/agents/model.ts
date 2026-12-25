@@ -752,6 +752,8 @@ export function createTaskDraft(initial = '') {
     uncertain: { current: null as PendingMessage | null },
     /** The last message to CI Autofix, whose retry keeps its key and its target. */
     ciRequest: { current: null as { runId: string; message: string; key: string; expectedTurnId?: string } | null },
+    /** The last message to a reviewer, and the point in its log it was sent at. */
+    pendingSend: { current: null as { key: string; after: number } | null },
   };
 }
 

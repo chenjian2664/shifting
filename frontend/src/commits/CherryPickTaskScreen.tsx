@@ -15,7 +15,6 @@ import { moveTab } from '../tabNavigation';
 import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { Check, CircleAlert, CornerDownRight, Plus, RotateCw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
 import { Pill } from '@shifting/ui/cards';
 import { plural, shortDate } from '@shifting/ui/displayText';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -31,6 +30,7 @@ import { usePreparedAgentInput } from '../agents/preparedInput';
 import { projectTranscript, withApprovalAuthority, type ApprovalReads, type TranscriptTurn } from '../agents/transcript';
 import { mergePull } from '../assistant/pullActions';
 import { PullRequestChip } from '../pulls/PullRequestChip';
+import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
 import { useUsedName } from '../lastUsed';
 import { usePullRequestDetail } from '../pulls/usePullRequestDetail';
 import { errorMessage } from '../errorMessage';
@@ -133,7 +133,7 @@ function CherryPickTask({ listed, onChange, lost, onBack, headerAction, onOpenPu
   const models = useModels(execution.workspaceId);
   const [activityChoice, setActivityChoice] = useState<Record<string, boolean>>({});
   const [turnChoice, setTurnChoice] = useState<Record<string, boolean>>({});
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useReviewDraft('message', '', unsentWords('cherry-pick', execution.executionId));
   usePreparedAgentInput(execution.agentTaskId ?? null, text => setDraft(current => addToDraft(current, text)));
   const [acting, setActing] = useState<Act | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -161,8 +161,7 @@ function CherryPickTask({ listed, onChange, lost, onBack, headerAction, onOpenPu
     scroll.followSend();
     setDraft('');
     void act('send', () => window.bridge.sendCherryPickMessage(execution.executionId, text).catch((failure: unknown) => {
-      // At once: a letter typed before they are drawn would take their place.
-      flushSync(() => setDraft(current => addToDraft(text, current)));
+      setDraft(current => addToDraft(text, current));
       throw failure;
     }));
   };

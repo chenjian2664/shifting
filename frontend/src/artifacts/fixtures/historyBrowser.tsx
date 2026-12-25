@@ -394,6 +394,12 @@ async function wordsOutliveThePage(): Promise<void> {
     await settle();
     element<HTMLButtonElement>('.artifacts-row', host).click();
     await until(() => host.querySelector('.agt-transcript') !== null && box().value === 'The write path', 'Words that did not get through wait for the conversation to open again');
+    changeInput(box(), 'Only the write path');
+    await settle();
+    button('Back to Artifacts', host).click();
+    await settle();
+    element<HTMLButtonElement>('.artifacts-row', host).click();
+    await until(() => host.querySelector('.agt-transcript') !== null && box().value === 'Only the write path', 'So do words that were not sent yet');
   }
   finally { dispose(); timers.restore(); }
 }

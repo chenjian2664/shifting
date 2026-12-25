@@ -521,6 +521,31 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       flushSync(() => show(true)); await settle(); await settle();
       assert(input().value.includes('what are you doing?') && input().value.includes('Then check the tests'), `The words should wait in the box: ${input().value}`);
       assert(host.querySelector('[data-history-anchor="pending-message"]') === null, 'Nothing is on its way any more');
+      const words = input().value;
+      flushSync(() => root.render(null));
+      flushSync(() => root.render(<AgentReviewTab workspaceId={completed.workspaceId} viewer={null} review={completed} onReviewChange={() => {}} mode="conversation" focusFindingId={null} onNavigateToChanges={() => {}} />));
+      await settle(); await settle();
+      assert(input().value === words, `So they should when the page was closed and opens again: ${input().value}`);
+    });
+    await scenario('A message whose answer was lost is the same one from the next page', async () => {
+      const keys: string[] = [];
+      const history: AgentEventEnvelope[] = [...inputEvents, endEvent];
+      const open = () => mount(completed, () => completed, async (_id, _text, _delivery, key) => {
+        keys.push(key);
+        if (keys.length === 1) throw new Error(UNCONFIRMED_REQUEST);
+        return completed;
+      }, { readAgentReviewHistory: async () => ({ events: [...history], firstSequence: 1, lastSequence: history.length, beforeCursor: null, afterCursor: null, latestSequence: history.length }) });
+      const send = async () => { host.querySelector<HTMLButtonElement>('[aria-label="Send message"]')?.click(); await settle(); await settle(); };
+      await open();
+      await send();
+      assert(input().value === 'what are you doing?', 'Its words come back');
+      flushSync(() => root.render(null));
+      // It had arrived, and the log of the next page shows it.
+      history.push({ ...inputEvents[0], eventId: 'arrived', sequence: 4, turnId: 'chat-turn', type: 'user_message', payload: { text: 'what are you doing?', attachments: [], deliveryKind: 'TURN' } });
+      await open();
+      await send();
+      assert(keys.length === 2 && keys[0] === keys[1], 'It should go out under the key it had, so that it cannot run twice');
+      await until(() => host.querySelector('[data-history-anchor="pending-message"]') === null && input().value === '', 'And not stand there as if it were still on its way');
     });
     await scenario('A background read that fails is tried again in silence, and tells once it is given up', async () => {
       let saved = running, broken = false, reads = 0;

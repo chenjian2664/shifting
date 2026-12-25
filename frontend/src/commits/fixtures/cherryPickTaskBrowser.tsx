@@ -164,6 +164,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       refuse(new Error('The agent has finished'));
       await until(() => box().value === 'Keep the old name\n\nAnd add a test', `A refused message comes back above the next one: ${box().value}`);
       assert(host.textContent?.includes('message waits') === false && host.textContent?.includes('The agent has finished') === true, 'It no longer waits, and its reason shows');
+      const { host: later, root, dispose } = createFixtureRoot();
+      try {
+        flushSync(() => root.render(<CherryPickTaskScreen executionId="range-1" onBack={() => {}} />));
+        await until(() => later.querySelector<HTMLTextAreaElement>('[aria-label="Message the agent"]')?.value === box().value, 'Its page goes on with them when it opens again');
+      }
+      finally { dispose(); changeInput(box(), ''); }
     }, execution('CI_FIX', false), active),
     await scenario('Squash waits for the user and binds to the reviewed head', async (host, calls) => {
       await until(() => button(host, 'Approve squash') !== undefined, `Approve squash must be offered: ${host.textContent}`);

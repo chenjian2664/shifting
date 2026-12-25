@@ -14,7 +14,6 @@
 import { Button, Failure, Spinner } from '@shifting/ui/slate';
 import { ArrowLeft, BookOpen, Clock, FileText, Files, MessagesSquare, TriangleAlert } from 'lucide-react';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { useFocusBreakSurface } from '../focus/background';
 import { AgentConversation, ConversationComposer, useApprovalReads, useConversationHistory, type ApprovalDecider, type ConversationHistory } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
@@ -27,6 +26,7 @@ import { projectTranscript, withApprovalAuthority } from '../agents/transcript';
 import { stopwatch } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
 import { useNoticeSource } from '../notices/useNoticeSource';
+import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
 import { errorMessage } from '../errorMessage';
 import { useNow } from '../useNow';
 import { useResizablePane } from '../useResizablePane';
@@ -140,7 +140,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
   /** The last read that failed. What a poll reads heals by itself; an older or a newer part waits for the reader who asked for it. */
   const [missed, setMissed] = useState<{ why: string; direction: 'poll' | 'older' | 'newer' | 'latest' } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useReviewDraft('message', '', unsentWords('artifact', artifactId));
   usePreparedAgentInput(artifactId, text => setDraft(current => addToDraft(current, text)));
   const [pending, setPending] = useState<PendingMessage | null>(null);
   const [shown, setShown] = useState<string | null>(null);
@@ -271,10 +271,7 @@ function Conversation({ workspaceId, artifactId, initial, onBack }: {
     setDraft('');
     act(window.bridge.sendArtifact(workspaceId, artifactId, text)).catch(() => {
       setPending(null);
-      // A page that has gone meanwhile hands them to the next one.
-      // At once: a letter typed before they are drawn would take their place.
-      if (live.current) flushSync(() => setDraft(current => addToDraft(text, current)));
-      else prepareAgentInput(artifactId, text);
+      setDraft(current => addToDraft(text, current));
     });
   };
   const answer = (offerId: string, accept: boolean) => act(window.bridge.answerArtifactOffer(workspaceId, artifactId, offerId, accept)).catch(() => {});

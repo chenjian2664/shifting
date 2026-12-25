@@ -26,7 +26,6 @@ import type { ReviewCardFocus, ReviewRequestTarget } from '../../agents/Instruct
 import { ProviderAvatar } from '../../agents/ProviderIcon';
 import {
   agentTaskReducer,
-  createDraftSubmissionTracker,
   historyAfter,
   historyBefore,
   initialAgentTaskState,
@@ -37,7 +36,7 @@ import {
 import { alreadySent, CHECKING_ACCEPTANCE, unconfirmedRequest } from '../../agents/contracts';
 import { addToDraft } from '../../agents/pageBlocks';
 import { TO_AGENT } from '../../agents/pasted';
-import { prepareAgentInput, usePreparedAgentInput } from '../../agents/preparedInput';
+import { draftOf, usePreparedAgentInput } from '../../agents/preparedInput';
 import { useReviewCardFocus } from '../../agents/reviewCardNavigation';
 import { gaveUpOn, useBackgroundRead, useRestart } from '../../agents/useBackgroundRead';
 import { useNoticeSource } from '../../notices/useNoticeSource';
@@ -56,6 +55,7 @@ import { workspaceRoute } from '../../workspaces/model';
 import MarkdownBody from '../MarkdownBody';
 import { errorMessage } from '../../errorMessage';
 import ReviewCommentIndex, { agentAnswer, commentIndexTarget } from '../ReviewCommentIndex';
+import { unsentWords, useReviewDraft } from '../ReviewDrafts';
 import LocalReviewThreadCard from '../local-review/LocalReviewThreadCard';
 import type { LocalReviewThreads } from '../local-review/types';
 import ReviewActivity, { type ReviewConversationPanel } from './ReviewActivity';
@@ -182,13 +182,13 @@ export default function AgentReviewTab({
   const projectionRevision = useRef(0);
   const mounted = useRef(true);
   const actionRequest = useRef<symbol | null>(null);
-  const [submissions] = useState(createDraftSubmissionTracker);
-  const pendingSend = useRef<{ key: string; after: number } | null>(null);
+  // The cards have no such box, and need not be drawn with every letter in it.
+  const draftId = mode === 'conversation' ? review?.task.id ?? '' : '', { submissions, pendingSend } = draftOf(draftId);
   const { events, turns } = conversation;
   const lost = conversation.connection === 'reconnecting' || conversation.gap;
   useEffect(() => { onLost?.(lost); }, [lost, onLost]);
   const [approvals, setApprovals] = useState<AgentPendingApprovalDto[]>([]);
-  const [composer, setComposer] = useState('');
+  const [composer, setComposer] = useReviewDraft('message', '', unsentWords('task', draftId));
   usePreparedAgentInput(mode === 'conversation' ? review?.task.id ?? null : null, text => setComposer(current => addToDraft(current, text)));
   const [providers, setProviders] = useState<ModelProviderDto[]>([]);
   const models = useMemo(() => providers.flatMap(provider => provider.models), [providers]);
@@ -338,7 +338,6 @@ export default function AgentReviewTab({
   useEffect(() => {
     const revisions = projectionRevision;
     mounted.current = true;
-    pendingSend.current = null;
     setPendingAction(null);
     setError(null);
     setStale(false);
@@ -673,8 +672,8 @@ export default function AgentReviewTab({
       // A steer is for the turn on screen; the retained key also makes changing delivery after a lost answer safe.
       const updated = await window.bridge.messageAgentReview(review.id, text, delivery, key, delivery === 'STEER' ? review.activeTurn?.id : undefined);
       submissions.settled(key);
-      // Also when Stop was pressed meanwhile.
-      if (currentReviewId.current === review.id) clearSent();
+      // Also when Stop was pressed meanwhile, or another review is on the page by now.
+      clearSent();
       if (pendingSend.current?.key === key && conversationRef.current.pendingMessage === null) pendingSend.current = null;
       if (!current()) return;
       onReviewChange(updated);
@@ -684,7 +683,8 @@ export default function AgentReviewTab({
       if (!current()) {
         // The page was left, or Stop came after it. It is on its way no more, and words that did not get through wait for the box.
         setConversation(now => now.pendingMessage === sent ? { ...now, pendingMessage: null } : now);
-        if (delivery === 'TURN' && !unconfirmedRequest(failure) && !alreadySent(failure)) prepareAgentInput(review.task.id, composer);
+        if (alreadySent(failure)) { submissions.settled(key); clearSent(); }
+        else if (delivery === 'TURN') setComposer(current => addToDraft(composer, current));
         throw failure;
       }
       // Steer or Queue can finish while an earlier Send still awaits its review presentation.
@@ -697,8 +697,7 @@ export default function AgentReviewTab({
       }
       else {
         if (ownsPending) dispatchConversation({ type: unconfirmedRequest(failure) ? 'message/unconfirmed' : 'message/cleared' });
-        // At once: a letter typed before they are drawn would take their place.
-        if (delivery === 'TURN') flushSync(() => setComposer(current => addToDraft(composer, current)));
+        if (delivery === 'TURN') setComposer(current => addToDraft(composer, current));
       }
       throw failure;
     }
