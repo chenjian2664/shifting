@@ -782,7 +782,7 @@ describe('PullOverview', () => {
     expect(names).toEqual(['failed', 'running', 'queued', 'lint', 'skipped']);
     expect(html).toContain('class="merge-check__name">running</span><span class="merge-check__time">started 5m ago</span>');
     // Only the running row's ring turns: the queued ring stays still.
-    expect(html.match(/class="sh-spinner is-spinning merge-box__turn"/g)).toHaveLength(1);
+    expect(html.match(/class="merge-box__turn"/g)).toHaveLength(1);
     expect(html).toContain('class="merge-check__name">queued</span><span class="merge-check__actions">');
     expect(html).toContain('class="merge-check__name">lint</span><span class="merge-check__time">2m 14s</span>');
     expect(html).toContain('<span class="work-count">2/5</span>');

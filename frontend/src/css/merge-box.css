@@ -36,7 +36,9 @@
 .merge-box__mark.is-passed { color: var(--success-text); }
 .merge-box__mark.is-failed { color: var(--destructive); }
 .merge-box__mark.is-pending { color: var(--warning-text); }
-.sh-spinner.is-spinning.merge-box__turn { animation-duration: 3s; }
+/* A box around the ring turns, as in Slate's spinner, which says why. */
+.merge-box__turn { display: inline-flex; flex: none; }
+@media (prefers-reduced-motion: no-preference) { .merge-box__turn { animation: sh-spin 3s linear infinite; } }
 .merge-box__mark.is-link { color: var(--brand-text); }
 .merge-box__mark.is-merged { color: var(--merged-text); }
 .merge-box__chevron { flex: none; width: 14px; height: 14px; color: var(--muted-foreground); transition: transform 0.15s; }

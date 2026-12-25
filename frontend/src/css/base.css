@@ -379,10 +379,6 @@ samp {
 .sh-slash-3 { animation-delay: 0.26s; }
 
 @keyframes sh-spin { to { transform: rotate(360deg); } }
-/* Chromium rotates an <svg>'s own transform on the main thread and redraws the page every frame; the same rotation on an
-   HTML box runs on the compositor. Spinning icons sit inside one of these. */
-.sh-spinner { display: inline-flex; flex: none; }
-.sh-spinner.is-spinning { animation: sh-spin 1s linear infinite; }
 /* Slate's Skeleton: a quiet pulse, stopped with Reduce Motion. */
 @keyframes skeleton-pulse { 50% { opacity: .5; } }
 @keyframes sh-pulse {
@@ -408,7 +404,6 @@ samp {
 @keyframes sh-draw-slash { to { stroke-dashoffset: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .sh-spinner.is-spinning,
   .sh-sweep,
   .sh-slash,
   .sh-onboarding .sh-ring,

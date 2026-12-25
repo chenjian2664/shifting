@@ -678,7 +678,7 @@ function isRunning(check: CheckRun): boolean {
 /** The ring turns while a check runs and stays still while it is queued, so the row needs no "Running" word. */
 function PendingRing({ className, running }: { className: string; running: boolean }): ReactNode {
   const ring = <CircleDashed className={`${className} is-pending`} aria-hidden="true" />;
-  return running ? <span className="sh-spinner is-spinning merge-box__turn">{ring}</span> : ring;
+  return running ? <span className="merge-box__turn">{ring}</span> : ring;
 }
 
 function duration(start: string, end: string): string | null {
