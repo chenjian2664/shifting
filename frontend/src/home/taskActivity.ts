@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ContextLogLine } from '@shifting/ui/slate';
 import { memberLabel, shellCommand } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
-import { activitySummary, projectTranscript, type ActivityMember } from '../agents/transcript';
+import { activitySummary, memberFailed, projectTranscript, type ActivityMember } from '../agents/transcript';
 import type { DecisionEventDto, TimelineEntry } from '../types';
 import { stepTime } from './today';
 
@@ -37,12 +37,12 @@ export type LogLine = {
 function line(member: ActivityMember, at: string): LogLine {
   const base = { id: `log:${member.id}`, at };
   if (member.kind === 'file') return { ...base, kind: 'edit', text: member.path, additions: member.added, deletions: member.removed };
-  const failed = member.state === 'FAILED' || (member.kind === 'command' && member.exitCode !== null && member.exitCode !== 0);
+  const failed = memberFailed(member);
   const running = member.state === 'STARTED' || member.state === 'PROGRESS';
   const status = failed ? 'failed' : running ? 'running' : undefined;
   if (member.kind === 'tool') return { ...base, kind: 'tool', text: toolWords(memberLabel(member)), status };
   const [action] = member.actions;
-  const result = member.exitCode !== null && member.exitCode !== 0 ? `exit ${member.exitCode}` : undefined;
+  const result = failed && member.exitCode !== null && member.exitCode !== 0 ? `exit ${member.exitCode}` : undefined;
   // A command that only reads a file or searches is listed as that, as the task's own page names it.
   if (member.actions.length === 1 && action.kind === 'READ' && action.path !== null) return { ...base, kind: 'read', text: action.path, status, result };
   if (member.actions.length === 1 && action.kind === 'SEARCH' && action.query !== null) return { ...base, kind: 'search', text: `“${action.query}”`, status, result };

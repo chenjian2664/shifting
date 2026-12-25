@@ -291,6 +291,7 @@ describe('The whole queue', () => {
       event(1, 'assistant_message', { phase: 'FINAL', messageKind: 'COMMENTARY', text: 'Checking the cache key.' }),
       event(2, 'command', command(['cat', 'src/key.ts'], 0, [{ kind: 'READ', name: 'key.ts', path: 'src/key.ts', query: null }])),
       event(3, 'command', command(['rg', 'lockfileHash'], 1, [{ kind: 'SEARCH', name: null, path: null, query: 'lockfileHash' }])),
+      event(7, 'command', command(['rg', '[', 'src'], 2, [{ kind: 'SEARCH', name: null, path: null, query: '[' }])),
       event(4, 'command', command(['npm', 'test'], 1, [])),
       event(5, 'tool', { state: 'COMPLETED', name: 'hook/PreToolUse:mcp__shifting__read_pull_request_context', summary: '', durationMs: null, description: null }),
       event(6, 'tool', { state: 'COMPLETED', name: 'read_pull_request_context', summary: '', durationMs: null, description: null }),
@@ -298,7 +299,9 @@ describe('The whole queue', () => {
     expect(lines.map(({ kind, text, status, result }) => [kind, text, status, result])).toEqual([
       ['message', 'Checking the cache key.', undefined, undefined],
       ['read', 'src/key.ts', undefined, undefined],
-      ['search', '“lockfileHash”', 'failed', 'exit 1'],
+      // It found nothing, which is an answer.
+      ['search', '“lockfileHash”', undefined, undefined],
+      ['search', '“[”', 'failed', 'exit 2'],
       ['command', 'npm test', 'failed', 'exit 1'],
       ['tool', 'Read pull request context', undefined, undefined],
     ]);

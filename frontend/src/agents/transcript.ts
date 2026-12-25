@@ -701,6 +701,13 @@ export function rememberedMemory(member: ToolMember): { updated: boolean; id: st
   return match === null ? null : { updated: match[1] === 'Updated', id: match[2], text: match[3] };
 }
 
+/** Whether a step failed. A search that finds nothing also exits with 1, and that is an answer. */
+export function memberFailed(member: ActivityMember): boolean {
+  if (member.kind === 'file') return false;
+  if (member.kind === 'command' && member.exitCode === 1 && member.actions.at(-1)?.kind === 'SEARCH') return false;
+  return member.state === 'FAILED' || (member.kind === 'command' && member.exitCode !== null && member.exitCode !== 0);
+}
+
 export function activitySummary(members: ActivityMember[]): string {
   const counts = activityCounts(members);
   const parts: string[] = [];
