@@ -37,7 +37,7 @@ const SETUP = `
   ipcMain.handle('test:motion', (_event, on) => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] }));
   ipcMain.handle('test:key', async (event, keyCode, modifiers = []) => {
     event.sender.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
-    if (keyCode === 'Enter' && modifiers.length === 0) event.sender.sendInputEvent({ type: 'char', keyCode: '\\r' });
+    if (keyCode === 'Enter' && !modifiers.includes('meta')) event.sender.sendInputEvent({ type: 'char', keyCode: '\\r', modifiers });
     event.sender.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
     await drawn();
   });

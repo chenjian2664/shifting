@@ -361,10 +361,13 @@ export async function run(): Promise<ScenarioResult[]> {
       await press(named('Portal')); await until(() => live().length === 1, 'The menu is open');
       const after = named('After'), at = spot(row('Rename'));
       after.style.cssText = `position: fixed; left: ${at.x - 20}px; top: ${at.y - 10}px`;
+      let twice = 0;
+      after.ondblclick = () => { twice++; };
       await moveTo(row('Rename'));
       for (const clickCount of [1, 2]) for (const type of ['mouseDown', 'mouseUp']) await window.input({ type, ...at, button: 'left', clickCount });
       await settle();
-      assert(said(picked) === 'Rename', 'Its second press is not for what stands under the menu');
+      assert(said(picked) === 'Rename' && twice === 0, `Its second press is not for what stands under the menu, nor is it a double click there: ${twice}`);
+      after.ondblclick = null;
       await until(() => document.querySelector('.test-menu') === null, 'The menu is gone');
       await press(after);
       assert(said(picked) === 'After', 'which hears a press of its own');

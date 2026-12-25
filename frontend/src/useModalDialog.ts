@@ -42,6 +42,8 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     const outer = dialog.parentElement?.closest('dialog');
     if (outer?.open === false) outer.showModal();
     dialog.showModal();
+    // It comes and goes under the hand, so the second press of a double click would answer it, or reach what stands under it once it is gone.
+    pressedAway();
     toastsOut.current = toastsIn(dialog);
     const words = firstWords(dialog);
     (left.current?.isConnected ? left.current : words ?? start?.current)?.focus();
@@ -62,7 +64,6 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
       toastsOut.current();
       left.current = document.activeElement instanceof HTMLElement && dialog.contains(document.activeElement) ? document.activeElement : null;
       dialog.close();
-      // A press on one of its buttons may have closed it, right over a button of the page.
       pressedAway();
       if (opener.current instanceof HTMLElement && opener.current.isConnected) giveTo(opener.current, dialog);
     };

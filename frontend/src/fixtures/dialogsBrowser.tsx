@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { watchSoft } from '@shifting/ui/soft';
+import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -73,7 +74,9 @@ function Covered({ under = false }) {
 }
 
 /** A sheet over the whole window, as a review's is. */
-function Sheet() { return <dialog ref={useModalDialog()} closedby="any" data-soft="sheet" className="pr-sheet-overlay"><section className="pr-review-sheet"><button type="button">Close</button></section></dialog>; }
+function Sheet({ onBeside }: { onBeside?: () => void }) {
+  return <dialog ref={useModalDialog()} closedby="any" data-soft="sheet" className="pr-sheet-overlay" onMouseDown={onBeside}><section className="pr-review-sheet"><button type="button">Close</button></section></dialog>;
+}
 
 const question = (title: string, cancel = close) => <ConfirmDialog key={title} title={title} confirmLabel="Delete" destructive onConfirm={close} onCancel={cancel}><p>It goes for good.</p></ConfirmDialog>;
 
@@ -107,8 +110,12 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert(document.activeElement === button('Open'), 'What is off until the dialog’s own action ended gets the keyboard then');
   },
   async 'starts on Cancel when it asks for nothing'() {
+    // Another key, which ends what the last one may still hold back.
+    await window.pressKey('Shift');
     await open(question('Delete it?'));
     assert(document.activeElement === button('Cancel'), 'A question starts on the safe answer');
+    await window.pressKey('Enter', ['isAutoRepeat']);
+    assert(shown() !== null, 'which the Return that opened it does not press while it stays down');
     await gone();
     await open(<Dialog title="Delete it?" confirmLabel="Delete" danger onConfirm={close} onCancel={close}><p>It goes for good.</p></Dialog>);
     assert(document.activeElement === button('Cancel'), 'So does one in Settings');
@@ -227,6 +234,19 @@ const scenarios: Record<string, () => Promise<void>> = {
     assert(presses === before, 'and the second is not for what stood under it');
     button('Close pull request').click();
     assert(presses === before + 1, 'which hears a press of its own');
+    await open(question('Delete it?'));
+    const confirm = button('Delete').getBoundingClientRect();
+    for (const [at, there, dialog] of [['its button', confirm, question('Delete it?')], ['what is dim beside it', { x: 5, y: 5 }, <Sheet key="sheet" onBeside={close} />]] as const) {
+      await gone();
+      // The one that just closed still spares a second press.
+      await new Promise(done => setTimeout(done, TWICE_MS));
+      show(<button type="button" style={{ position: 'fixed', inset: 0 }} onClick={() => show(dialog)}>Ask</button>);
+      await until(() => document.querySelector('main > button + button') !== null, 'What opens it is there');
+      await window.movePointer(there.x + 5, there.y + 5); await window.pressTwice();
+      await until(() => document.querySelector('main > button + button') === null, 'The first press opens it');
+      assert(shown() !== null, `and the second is not for ${at}`);
+    }
+    await gone();
   },
   async 'leaves a picture of itself, in its own shape'() {
     for (const dialog of [question('Delete it?'), <Dialog key="wide" wide title="Add a rule" confirmLabel="Save" onConfirm={close} onCancel={close}><p style={{ height: 200 }}>Words</p></Dialog>, <Sheet key="sheet" />]) {

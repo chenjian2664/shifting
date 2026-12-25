@@ -39,11 +39,13 @@ export const spendKey = (): void => window.addEventListener('keydown', repeats, 
 /** The second press of a double click comes within this, and still means the button it came from, never what took its place. */
 export const TWICE_MS = 400;
 
-/** For a press that changed what stands under it: nobody hears the second one of a double click, nor the key that is held on. */
+/** For a press that changed what stands under it: nobody hears the second one of a double click, which is no double click there either, nor the key that is held on. */
 export function pressedAway(): void {
-  const click = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
-  window.addEventListener('click', click, true);
-  setTimeout(() => window.removeEventListener('click', click, true), TWICE_MS);
+  const second = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
+  for (const type of ['mousedown', 'click', 'dblclick'] as const) {
+    window.addEventListener(type, second, true);
+    setTimeout(() => window.removeEventListener(type, second, true), TWICE_MS);
+  }
   spendKey();
 }
 
