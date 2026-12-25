@@ -87,17 +87,19 @@ export function startupSteps(phase: AgentTaskStartupPhase | null, provider: stri
  * `typed` is read as it goes, since the user can type until the task opens.
  */
 export async function deliverEarlyInput(bridge: AgentBridgePort, task: AgentTaskDto, typed: { input: EarlyInput }, lineUp = true): Promise<void> {
-  let sent = 0;
+  const sent: string[] = [];
+  // By their words, not by their place: one can be taken out meanwhile, also the one on its way.
+  const waiting = (): string[] => sent.reduce((left, message) => left.includes(message) ? left.toSpliced(left.indexOf(message), 1) : left, typed.input.messages);
   try {
-    for (; lineUp && sent < typed.input.messages.length; sent++) {
-      const message = typed.input.messages[sent];
+    for (let [message] = waiting(); lineUp && message !== undefined; [message] = waiting()) {
       await requestTaskFix(bridge, new Map(), 'early', task.id, task.workspaceId, message, message, 'early:');
+      sent.push(message);
     }
   }
   catch {
     // The task's composer takes the rest below.
   }
-  const rest = [...typed.input.messages.slice(sent), typed.input.draft.trim()].filter(Boolean).join('\n\n');
+  const rest = [...waiting(), typed.input.draft.trim()].filter(Boolean).join('\n\n');
   if (rest !== '') prepareAgentInput(task.id, rest);
 }
 

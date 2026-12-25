@@ -62,6 +62,17 @@ describe('deliverEarlyInput', () => {
     expect(prepared.mock.calls).toEqual([['task-1', 'Second\n\nThird\n\nTyping']]);
   });
 
+  it('loses none that wait when one is taken out while it is on its way', async () => {
+    const typed: { input: EarlyInput } = { input: { messages: ['First', 'Second', 'Third', 'Third'], draft: '' } }, queued: string[] = [];
+    const bridge = { getAgentTask: async () => task, queueAgentInput: async ({ message }: { message: string }) => {
+      queued.push(message);
+      if (message === 'First') typed.input = { ...typed.input, messages: typed.input.messages.slice(1) };
+    } } as unknown as AgentBridgePort;
+    await deliverEarlyInput(bridge, task, typed);
+    expect(queued).toEqual(['First', 'Second', 'Third', 'Third']);
+    expect(prepared).not.toHaveBeenCalled();
+  });
+
   it('runs nothing behind a turn the user stopped', async () => {
     await deliverEarlyInput({} as AgentBridgePort, task, { input: { messages: ['Then run the tests'], draft: 'Typing' } }, false);
     expect(prepared.mock.calls).toEqual([['task-1', 'Then run the tests\n\nTyping']]);
