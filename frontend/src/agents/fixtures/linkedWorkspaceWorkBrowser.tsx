@@ -64,6 +64,7 @@ const settings: ModelSettingsDto = {
 
 export function mount() {
   const stops: unknown[][] = [];
+  const reads = { count: 0 };
   const answers: unknown[][] = [];
   const links = [
     { ...base, state: 'NEEDS_YOU', result: null, createdAt: '1' },
@@ -79,7 +80,7 @@ export function mount() {
     elsewhere,
   ];
   Object.defineProperty(window, 'bridge', { configurable: true, value: {
-    getLinkedWorkspaceWork: async () => links,
+    getLinkedWorkspaceWork: async () => { reads.count++; return links; },
     getAgentRuntimeStopImpact: async (...args: unknown[]) => { stops.push(args); return { generation: 'expected-generation' }; },
     stopAgentRuntime: async (...args: unknown[]) => { stops.push(args); },
     startLinkedWork: async (...args: unknown[]) => { answers.push(['start', ...args]); return suggested; },
@@ -95,7 +96,7 @@ export function mount() {
   flushSync(() => root.render(<AgentTaskList workspaceId="repository" repository="owner/repository" tasks={[]} loading={false}
     laneId="codex" providers={[]} models={[]} selection={null} draft="" blocker={null} initialType="linked"
     onDraftChange={() => {}} onSelectProvider={() => {}} onSelectModel={() => {}} onCreate={() => {}} onOpenTask={() => {}} />));
-  return { host, stops, answers, links, showSplits: () => {
+  return { host, stops, reads, answers, links, showSplits: () => {
     const shown: string[] = [];
     flushSync(() => root.render(<>
       <SplitChips taskId="source" links={links} incoming={null} onShowSplits={() => shown.push('splits')} />
@@ -208,7 +209,9 @@ export async function run() {
     assert(needsYou?.querySelector('.sh-btn.is-primary')?.textContent === 'Answer', 'Needs you makes Answer the primary action');
     const stop = [...view.host.querySelectorAll<HTMLButtonElement>('.linked-card.is-live button')].find(button => button.textContent === 'Stop');
     assert(stop !== undefined, 'Stop action');
+    const before = view.reads.count;
     stop.click(); await settle();
+    assert(view.reads.count > before, 'What it stopped is read again at once, so the card does not offer Stop for another five seconds');
     assert(JSON.stringify(view.stops) === JSON.stringify([['destination', 'iceberg'], ['destination', 'iceberg', 'expected-generation']]), 'Reuse version-guarded destination Stop');
     view.host.style.width = '560px'; await settle();
     const wide = [...view.host.querySelectorAll<HTMLElement>('.linked-card')].filter(each => each.scrollWidth > each.clientWidth);

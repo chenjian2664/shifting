@@ -185,6 +185,7 @@ export function LinkedWorkCard({ work, source = false }: { work: LinkedWorkspace
     return run(async () => {
       const impact = await window.bridge.getAgentRuntimeStopImpact(taskId, work.targetWorkspaceId);
       await window.bridge.stopAgentRuntime(taskId, work.targetWorkspaceId, impact.generation);
+      linkedWorkChanged();
     });
   };
   const head = <>
