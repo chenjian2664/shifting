@@ -16,7 +16,8 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, changeInput, element, settle, until } from '../../fixtures/harness';
 import { CI_RUN } from '../../agents/fixtures/ciAutofix';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
-import type { AgentApprovalDecision, AgentApprovalDto, AgentHistoryPageDto, AgentPendingApprovalDto, AgentTurnDto, CherryPickExecution, CiAutofixRunDto } from '../../types';
+import type { AgentApprovalDecision, AgentApprovalDto, AgentHistoryPageDto, AgentPendingApprovalDto, AgentTurnDto, CherryPickExecution, CiAutofixRunDto, MergeResultDto, PullRequestDetailDto } from '../../types';
+import { prDetail } from '../../pulls/fixtures/pullRequest';
 import CherryPickTaskScreen from '../CherryPickTaskScreen';
 import { lifecycle } from './lifecycle';
 import { errorMessage } from '../../errorMessage';
@@ -58,7 +59,7 @@ const APPROVAL: AgentPendingApprovalDto = {
 type Calls = { decisions: Array<[string, string]>; squash: Array<[string, string]>; cancels: number };
 
 /** Installs a bridge for one execution: the cherry-pick agent is quiet, the CI agent has a live turn waiting on one approval. */
-async function install(value: CherryPickExecution, run: CiAutofixRunDto): Promise<Calls> {
+async function install(value: CherryPickExecution, run: CiAutofixRunDto, pull?: PullRequestDetailDto): Promise<Calls> {
   const preview = createPreviewBridge('workspace-1');
   const event = preview.events.find(entry => entry.turnId !== null);
   assert(event !== undefined && event.turnId !== null, 'The fixture needs an event in a turn');
@@ -89,16 +90,16 @@ async function install(value: CherryPickExecution, run: CiAutofixRunDto): Promis
     },
     approveCherryPickSquash: async (executionId: string, head: string) => { calls.squash.push([executionId, head]); return value; },
     cancelCherryPickExecution: async () => { calls.cancels++; return { ...value, status: 'FINISHED', finishReason: 'CANCELLED' }; },
-    fetchPullRequestDetailByRef: async () => { throw new Error('PR detail unavailable in this fixture'); },
-    refreshPullRequestDetailByRef: async () => { throw new Error('PR detail unavailable in this fixture'); },
+    fetchPullRequestDetailByRef: async () => { if (pull === undefined) throw new Error('PR detail unavailable in this fixture'); return pull; },
+    refreshPullRequestDetailByRef: async () => { if (pull === undefined) throw new Error('PR detail unavailable in this fixture'); return { full: true, detail: pull, status: null }; },
   } });
   return calls;
 }
 
-async function scenario(name: string, body: (host: HTMLElement, calls: Calls) => Promise<void>, value: CherryPickExecution, run: CiAutofixRunDto)
+async function scenario(name: string, body: (host: HTMLElement, calls: Calls) => Promise<void>, value: CherryPickExecution, run: CiAutofixRunDto, pull?: PullRequestDetailDto)
   : Promise<{ name: string; error?: string }> {
   const original = Object.getOwnPropertyDescriptor(window, 'bridge');
-  const calls = await install(value, run);
+  const calls = await install(value, run, pull);
   const { host, root, dispose } = createFixtureRoot();
   let backs = 0;
   flushSync(() => root.render(<div style={{ height: '760px', display: 'flex' }}><CherryPickTaskScreen executionId={value.executionId} onBack={() => { backs++; }} /></div>));
@@ -130,6 +131,8 @@ async function scenario(name: string, body: (host: HTMLElement, calls: Calls) =>
     else Object.defineProperty(window, 'bridge', original);
   }
 }
+
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
 const button = (host: HTMLElement, text: string): HTMLButtonElement | undefined =>
   [...host.querySelectorAll<HTMLButtonElement>('button')].find(candidate => candidate.textContent?.trim() === text);
@@ -183,7 +186,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     await scenario('A cherry-pick that can’t be read says so once there is nothing to show, and heals in silence later', async host => {
       const read = window.bridge.getCherryPickExecution;
       window.bridge.getCherryPickExecution = async () => { throw new Error('The backend is busy'); };
-      await new Promise(resolve => setTimeout(resolve, 3200));
+      await sleep(3200);
       assert(host.querySelector('[role="alert"]') === null && host.querySelector('[aria-label="Cherry-pick conversation"]') !== null, 'A later read that fails says nothing');
       const { host: other, root, dispose } = createFixtureRoot();
       try {
@@ -198,6 +201,43 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await until(() => host.querySelector('.cpt-ci [role="alert"]')?.textContent === 'Couldn’t load the checksPR detail unavailable in this fixtureTry again', 'So do its checks');
       assert(!host.textContent?.includes('No checks reported yet'), 'They are not called none');
     }, execution('CI_FIX', false), active),
+    await scenario('Merge waits in its place, and what GitHub answered ends the cherry-pick before the backend looks again', async host => {
+      const merges: PromiseWithResolvers<MergeResultDto>[] = [];
+      Object.assign(window.bridge, {
+        findStoredPullRequest: async () => ({ id: 17 }),
+        fetchMergeMode: async () => ({ mergeQueue: false }),
+        mergePr: () => { merges.push(Promise.withResolvers()); return merges[merges.length - 1].promise; },
+        refreshAllPullRequestDetailByRef: () => new Promise(() => {}),
+      });
+      await until(() => button(host, 'Merge pull request')?.disabled === false, `A green cherry-pick can be merged: ${host.textContent}`);
+      const merge = element<HTMLButtonElement>('.cpt-actions button', host);
+      const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+      window.addEventListener('shifting:said', hear, { once: true });
+      window.bridge.fetchMergeMode = async () => ({ mergeQueue: true });
+      merge.click();
+      await until(() => merges.length === 1, 'It asks for a place in the queue');
+      merges.pop()?.resolve({ merged: false, sha: null, queued: true, autoMergeEnabled: false, localQueued: false, message: '' });
+      await until(() => said.join() === 'Merge requested' && merge.getAttribute('aria-busy') === null, `A place in the queue is said, as nothing else shows it: ${said.join()}`);
+      window.bridge.fetchMergeMode = async () => ({ mergeQueue: false });
+      merge.focus();
+      merge.click();
+      await settle();
+      merge.click();
+      await until(() => merges.length === 1, 'It asks GitHub');
+      assert(merge.getAttribute('aria-busy') === 'true' && document.activeElement === merge && merge.textContent?.includes('Merge pull request') === true, 'The pressed button waits with its words and the keyboard');
+      assert(button(host, 'Pause')?.disabled === true && button(host, 'Abort…')?.disabled === true, 'Nothing else can be pressed meanwhile');
+      merges[0].reject(new Error('GitHub did not answer in time'));
+      await until(() => host.querySelector('.agt-notice')?.textContent === 'GitHub did not answer in time', 'A merge that failed says why');
+      assert(merge.getAttribute('aria-busy') === null && !merge.disabled && document.activeElement === merge, 'and can be asked for again');
+      merge.click();
+      await until(() => Number(merges.length) === 2, 'It asks again');
+      merges[1].resolve({ merged: true, sha: null, queued: false, autoMergeEnabled: false, localQueued: false, message: '' });
+      const told = () => `${host.querySelector('.cpt-hint')?.textContent}, ${host.querySelectorAll('.cpt-actions button').length} buttons`;
+      await until(() => told() === 'Merged · PR #17, 0 buttons', `It says so at the answer: ${told()}`);
+      assert(host.textContent?.includes('Merged into release') === true && host.querySelector('.agt-notice') === null, 'So does the end of the conversation');
+      await sleep(3200);
+      assert(told() === 'Merged · PR #17, 0 buttons', `A read from before the backend has looked changes nothing: ${told()}`);
+    }, execution('MERGE', false), green, prDetail({ id: 17, repo: 'acme/demo', number: 17, headSha: COPY, baseRef: 'release', headRef: 'cp-work' })),
     await scenario('An answer from before the abort does not bring the cherry-pick back', async host => {
       const answers: PromiseWithResolvers<CherryPickExecution>[] = [];
       window.bridge.getCherryPickExecution = () => { answers.push(Promise.withResolvers()); return answers[answers.length - 1].promise; };

@@ -34,6 +34,7 @@ import { PullRequestChip } from '../pulls/PullRequestChip';
 import { useUsedName } from '../lastUsed';
 import { usePullRequestDetail } from '../pulls/usePullRequestDetail';
 import { errorMessage } from '../errorMessage';
+import { say } from '../said';
 import type { AgentPendingApprovalDto, AgentTurnDto, CherryPickExecution, CiAutofixRunDto, ModelOptionDto, PullRequestDetailDto } from '../types';
 import { useNow } from '../useNow';
 import { useResizablePane } from '../useResizablePane';
@@ -94,15 +95,16 @@ export default function CherryPickTaskScreen({ executionId, onBack, headerAction
       {error === null ? <Loading className="p-6">Loading cherry-pick…</Loading> : <Failure title="Couldn’t load this cherry-pick" why={error} onRetry={read} />}
     </section>;
   }
-  return <CherryPickTask execution={execution} onChange={change} lost={error !== null} onBack={onBack} headerAction={headerAction}
+  return <CherryPickTask listed={execution} onChange={change} lost={error !== null} onBack={onBack} headerAction={headerAction}
     onOpenPullRequest={onOpenPullRequest} />;
 }
 
 /** What the user has just asked of the cherry-pick, whose button waits. */
 type Act = 'send' | 'squash' | 'merge' | 'pause' | 'abort';
 
-function CherryPickTask({ execution, onChange, lost, onBack, headerAction, onOpenPullRequest }: {
-  execution: CherryPickExecution;
+function CherryPickTask({ listed, onChange, lost, onBack, headerAction, onOpenPullRequest }: {
+  /** As the backend last told it. */
+  listed: CherryPickExecution;
   onChange: (execution: CherryPickExecution) => void;
   /** Its last read failed; the next one comes in three seconds. */
   lost: boolean;
@@ -110,7 +112,12 @@ function CherryPickTask({ execution, onChange, lost, onBack, headerAction, onOpe
   headerAction?: ReactNode;
   onOpenPullRequest?: (number: number) => void;
 }): React.JSX.Element {
-  const lifecycle = execution.lifecycle;
+  const lifecycle = listed.lifecycle;
+  const pullNumber = listed.delivery?.pullRequestNumber ?? null;
+  const pull = usePullRequestDetail(pullNumber === null ? null : { repo: listed.repository, number: pullNumber });
+  // Merged, it is done. The backend asks only every half a minute, so until then it would still offer the merge.
+  const merged = listed.status === 'RUNNING' && lifecycle.stage === 'MERGE' && lifecycle.hold == null && pull.detail?.state === 'merged';
+  const execution = merged ? { ...listed, status: 'FINISHED', finishReason: 'COMPLETED', summary: `Merged into ${listed.targetBranch}`, terminalAt: pull.detail?.mergedAt ?? null } : listed;
   const finished = execution.status === 'FINISHED';
   const rounds = useCiRounds(lifecycle.ciRunIds, !finished);
   const taskIds = [execution.agentTaskId, ...rounds.map(round => round.agentTaskId)].filter((id): id is string => typeof id === 'string');
@@ -133,8 +140,6 @@ function CherryPickTask({ execution, onChange, lost, onBack, headerAction, onOpe
   const [tab, setTab] = useState<Tab>('stages');
   const [commitView, setCommitView] = useState<'interleaved' | 'split'>('interleaved');
   const pane = useResizablePane(560, 340, 1200, 'start');
-  const pullNumber = execution.delivery?.pullRequestNumber ?? null;
-  const pull = usePullRequestDetail(pullNumber === null ? null : { repo: execution.repository, number: pullNumber });
 
   const act = async (what: Act, action: () => Promise<CherryPickExecution | void>): Promise<void> => {
     setActing(what);
@@ -165,8 +170,11 @@ function CherryPickTask({ execution, onChange, lost, onBack, headerAction, onOpe
   const merge = (): void => {
     if (pullNumber === null) return;
     void act('merge', async () => {
-      await mergePull(execution.repository, pullNumber, pull.detail?.headSha ?? null);
-      await pull.refresh();
+      const outcome = await mergePull(execution.repository, pullNumber, pull.detail?.headSha ?? null);
+      // GitHub's answer is enough to say that it merged. The rest is read behind it, and nothing waits for that.
+      if (outcome === 'Merged') pull.update(execution.repository, pullNumber, detail => ({ ...detail, state: 'merged', mergedAt: new Date().toISOString() }));
+      else say(outcome);
+      void pull.refresh();
     });
   };
   // Read again after a failure too: it may have been settled somewhere else.
