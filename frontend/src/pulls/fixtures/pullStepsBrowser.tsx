@@ -38,7 +38,7 @@ export const TICKET: Of<'NEW_TICKET'> = { kind: 'NEW_TICKET', connectionId: 'jir
 let ids = 0;
 export const step = (action: StepAction, extra: Partial<PullStep> = {}): PullStep => ({
   id: `step-${++ids}`, workspaceId: 'workspace', turnId: null, moment: 'MERGED', action, state: 'PLANNED', detail: null, result: null, revision: 0, updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
-  waitsFor: null, since: null, agent: null, pull: null, ...extra,
+  waitsFor: null, since: null, agent: null, pull: null, asked: false, ...extra,
 });
 /** Three days before now. */
 const DAYS_AGO = new Date(Date.now() - 3 * 86_400_000).toISOString();
@@ -278,6 +278,11 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await settle();
       assert(host.querySelector('.pull-step__form') === null && rows().length === 1, 'Escape closes the form alone');
     })],
+    ['what the user wants to see first says so, and an idea says whose it is', () => each({ ...none, steps: [step(MAIL, { state: 'IDEA', agent: 'codex', asked: true }), step(MAIL, { state: 'IDEA', agent: 'codex' }),
+      step(MAIL, { state: 'IDEA', moment: 'OPENED', asked: true })] }, async ({ rows }) => {
+      const words = '“The demo works with 20 MB now.”';
+      assert(JSON.stringify(rows()) === JSON.stringify([`Email cleo? | Asks you first · ${words}`, `Email cleo? | ${words} · from Codex`, `Email cleo? | When it opens · Asks you first · ${words}`]), `The rows: ${rows().join('\n')}`);
+    }, { draft: true })],
     ['an agent’s idea waits for Add or Leave out', () => each({ ...none, steps: [step(TICKET, { state: 'IDEA', agent: 'codex' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls, rows }) => {
       button('Add', host).click();
       await until(() => rows().includes('Create a ticket in DEMO | “Name the limit in the API docs”'), 'The first is planned');

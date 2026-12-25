@@ -1283,8 +1283,8 @@ A step is something Shifting does once for a pull request: at once, when it open
 when it merges. It writes in Slack, comments on a ticket, creates one, sends an email
 or starts the next task. Its row in `pull_request_step` alone makes it happen; the
 links between things stay facts about the past. The row has the ids of where it goes,
-its exact words, whose words they are, and the user's sentence that asked an agent for
-it. An agent's own idea has no such sentence and does nothing until the user adds it.
+its exact words, whose words they are, and the user's own that asked an agent for it.
+An agent's own idea has none of those and does nothing until the user adds it.
 What the merge does to a ticket's status is no step but the close rule of its work
 item, which the pull request's page shows and changes in the same place, for each
 ticket that `PullRequestTickets` finds behind it. What the user sets or takes away
@@ -1314,21 +1314,22 @@ same turn may open the pull request, and nobody could look at the words. What wa
 keeps its address, which opens it.
 
 A planned step of a pull request (`PullRequestStep`) that did not go by itself waits
-for the user's click: words to people more than a day after their moment, a step that
-failed, and one whose answer got lost, so that it may have happened. `WaitingSteps`
-turns each into a question that its button answers, with the words that go out to the
-letter. Home has one Decide card for each pull request, beside those for a ticket to
-close; the phone has one for each step, since a card there holds three buttons. An
-answer names the step's revision, so it counts only for what the user saw. Send does
-the step at once and tells how that ended, so Home keeps the card until then and
-brings a step that failed again to the front with its reason. What something holds
-back, such as a closed Slack page, is refused with the reason and keeps its card, or
-the user would take it for sent. For what may have happened already the main button is
-Look, which opens the place, and only after it the user can say that it is there,
-which ends the step. Home offers to send it again beside that; the pull request's row
-does only after the look. The phone gets a step as a `question`, a kind of card that
-every version of its app shows. It shows no place as it is now, only the Mac's saved
-copy of a ticket, so what may have happened already waits on the Mac.
+for the user's click: one that they wanted to be asked about first, words to people
+more than a day after their moment, a step that failed, and one whose answer got lost,
+so that it may have happened. `WaitingSteps` turns each into a question that its
+button answers, with the words that go out to the letter. Home has one Decide card for
+each pull request, beside those for a ticket to close; the phone has one for each
+step, since a card there holds three buttons. An answer names the step's revision, so
+it counts only for what the user saw. Send does the step at once and tells how that
+ended, so Home keeps the card until then and brings a step that failed again to the
+front with its reason. What something holds back, such as a closed Slack page, is
+refused with the reason and keeps its card, or the user would take it for sent. For
+what may have happened already the main button is Look, which opens the place, and
+only after it the user can say that it is there, which ends the step. Home offers to
+send it again beside that; the pull request's row does only after the look. The phone
+gets a step as a `question`, a kind of card that every version of its app shows. It
+shows no place as it is now, only the Mac's saved copy of a ticket, so what may have
+happened already waits on the Mac.
 
 A step that was planned in a task goes with that task's own pull request: the assigned
 one, or the one that the user opened for its work, also when the branch was renamed.
@@ -1766,30 +1767,33 @@ page on which the user opens the sent email.
 The agent of an attended development task can also plan what follows its pull request,
 through one tool: a Slack message, a ticket comment, a new ticket, an email or the
 next task for the moment the pull request opens or merges, and the close rule of a
-ticket for its merge. That only saves it. Only the user's own sentence in the running
-turn makes a plan. They have to have started the turn themselves, not a rule, another
-task, a merge or an earlier step, and to have typed the sentence there without quoting
-it. What the Assistant passed on is not enough, since it may be cut out of a question.
-`StepSentence` reads the sentence as a whole, in English: it names the moment of this
-pull request and asks for the deed, and no refusal, question, doubt or second
-condition stands anywhere in it. What they say around it counts, too, before and after
-it and in a later message of the turn: a delay, a wish to see the words first or a
-refusal holds it back. What looks pasted is nobody's sentence: a line of a chat behind
-its writer or time, all behind the head of an email or of a comment on a page, all
-above a signature, and the acceptance criteria of a ticket. It can still hold a step
-back. A step waits for its moment alone, and a draft is not open yet. Each ticket,
-project, address, channel and thread is one that the user typed in the task, or the
-ticket or thread the work came from, and the sentence names no other in its place.
-Anything else is saved as an idea, which does nothing until the user adds it. So is a
-plan whose moment has passed, because nobody could look at it before it goes out. A
-task leaves at most five ideas that the user did not add. A place gets one message for
-one moment, whichever task of the pull request plans it: new words, and an idea that
-the user adds, take the place of those that an agent planned, the user's own stay, and
-what they left out does not come back in that turn. A correction such as “make it
-shorter” goes with the sentence before it, and any other sentence changes nothing.
-Once the moment has passed, corrected words go out only with a click. A close rule
-acts by itself, so without a sentence that asks for the end of that very ticket it is
-refused, and it comments there only when the user wants that, too.
+ticket for its merge. That only saves it. The agent has read what the user said, so it
+says of each step whether it goes by itself or asks first. Shifting does not try to
+understand the sentence. To be asked first is always right, so nothing is checked for
+that. A step goes by itself only when facts bear it out: the user started the turn
+themselves, not a rule, another task, a merge or an earlier step; they typed these
+words in it, without quoting them or saying not to do it; the words say in English
+when, what and where; and each ticket, project, address, channel and thread is one
+that they typed in the task, or the ticket or thread the work came from. What the
+Assistant passed on is not enough, since it may be cut out of a question. What looks
+pasted is nobody's words, and names nobody: a line of a chat behind its writer or
+time, all behind the head of an email or of a comment on a page, all above a
+signature, and the acceptance criteria of a ticket. Whatever fails a check asks first.
+So does a plan whose moment has passed, because nobody could look at it before it goes
+out.
+
+A step that asks first waits for the user's click, which they can give at once. When
+they typed the words behind it in that turn, pasted or not, it asks them on Home once
+its moment comes. An idea of the agent's own only waits, and a task leaves at most
+five of those that the user did not add. A place gets one message for one moment,
+whichever task of the pull request plans it: new words, and an idea that the user adds
+or asks for, take the place of those that an agent planned, the user's own stay, and
+what they left out does not come back in that turn. Words that only put a planned
+message right need not name its moment or its place again, only whom it did not go to
+before. What the user wanted to see first never goes by itself in words that they have
+not seen. Once the moment has passed, corrected words go out only with a click. A
+close rule has the same two ways, by itself or with a card that asks. Nobody has to
+add it, so without words of the user's that end that very ticket it is refused.
 
 The same tool writes in Slack and creates a ticket at once, each on a card of its own
 that has the place and the exact words. No sentence and no Assistant stands in for
@@ -1802,8 +1806,8 @@ steps cannot start one another without end. The agent reads back each step with 
 exact words and state. In a public repository, a turn that can publish by itself gets
 back only the words its own agent wrote, without what became of them. The agent takes
 back its own ideas freely, and what it planned in the same turn while the user has not
-changed it. Anything else it takes back only on words of the user's that say so and
-name the step; they then stand beside it as the reason.
+changed it. Anything else it takes back only on words that the user typed in that
+turn; they then stand beside it as the reason.
 
 Home's Slack cards come from Slack pages. A Slack page is Slack's own web app,
 signed in as the user, so Shifting registers no Slack app. Main follows

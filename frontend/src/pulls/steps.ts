@@ -49,12 +49,14 @@ export type PullStep = {
   updatedAt: string;
   /** What holds it back although its moment has come. */
   waitsFor: string | null;
-  /** When its moment was, while it asks the user because that is too long ago, or when the pull request closed without it. */
+  /** When its moment was, while it asks the user, or when the pull request closed without it. */
   since: string | null;
   /** The account of the agent that planned it. */
   agent: string | null;
   /** Its pull request, as it stood when the step was read. */
   pull: StepPull | null;
+  /** The user's own words asked for it. While they want to see it first, it asks them once its moment comes. An agent's own idea only waits. */
+  asked: boolean;
 };
 
 /** A ticket or an issue that the pull request is for, and where the rule that closes it stands. */
@@ -91,7 +93,7 @@ export type TaskSteps = { steps: PullStep[]; tickets: RuledTicket[] };
 /** Fired after the user answered or changed a step, so whatever shows steps reads them again. */
 export const STEPS_CHANGED = 'shifting:steps-changed';
 
-/** A step that waits for the user's click after its moment: it came too late to go by itself, failed, or may have happened already. */
+/** A step that waits for the user's click after its moment: they wanted to be asked, or it came too late to go by itself, failed, or may have happened already. */
 export type WaitingStep = PullStep & {
   state: 'ASKS' | 'FAILED' | 'UNSURE';
   question: string;
@@ -164,7 +166,7 @@ export function parsePullStep(value: unknown): PullStep {
     id: text(step.id, 'step'), workspaceId: text(step.workspaceId, 'step workspace'), turnId: optionalText(step.turnId, 'step turn'), moment: oneOf(step.moment, MOMENTS, 'step moment'), action: parseAction(step.action),
     state: oneOf(step.state, STATES, 'step state'), detail: optionalText(step.detail, 'step detail'), result: optionalText(step.result, 'step result'),
     revision: count(step.revision, 'step revision'), updatedAt: text(step.updatedAt, 'step time'), waitsFor: optionalText(planned.waitsFor, 'step wait'),
-    since: optionalText(planned.since, 'step moment'), agent: optionalText(planned.agent, 'step agent'), pull: parsePull(planned.pull),
+    since: optionalText(planned.since, 'step moment'), agent: optionalText(planned.agent, 'step agent'), pull: parsePull(planned.pull), asked: step.said != null,
   };
 }
 

@@ -25,7 +25,6 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
-import static java.util.Comparator.naturalOrder;
 import static java.util.stream.Collectors.joining;
 
 /**
@@ -62,23 +61,28 @@ public final class UserWords
     private static final Pattern WRAPPED = Pattern.compile("(?<=[,:])[ \\t]*\\R[ \\t]*+(?!" + LIST_MARK + ")");
     private static final Pattern ITEM = Pattern.compile("[ \\t]*" + LIST_MARK);
     private static final String TIME = "\\d{1,2}:\\d{2}(?::\\d{2})?(?:[ \\u202f]?[AaPp]\\.?[Mm]\\.?)?";
-    private static final String NAME = "\\p{L}[\\p{L}\\p{M}.'’_-]*(?: \\p{L}[\\p{L}\\p{M}.'’_-]*){0,2}";
+    private static final String CAPITALS = "\\p{Lu}[\\p{L}\\p{M}.'’-]*(?: \\p{Lu}[\\p{L}\\p{M}.'’-]*){0,2}";
+    /** One word can be anybody's name in a chat. More are one only in capitals: "One more thing" is none. */
+    private static final String NAME = "(?:(?-i:" + CAPITALS + ")|\\p{L}[\\p{L}\\p{M}.'’_-]*)";
     private static final String DATE = "(?:(?:\\d[\\d./-]*|yesterday|today|(?:mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\\p{L}*)[ ,]+(?:at )?)*";
     /** In front of a name in a chat: "[25.12.26, 14:05:11]", "10:32" or "Yesterday 2:31 PM". A time with seconds and without brackets begins a line of a log. */
     private static final String STAMP = "(?:[\\[(]" + DATE + TIME + "[\\])]|" + DATE + "\\d{1,2}:\\d{2}(?!:)(?:[ \\u202f]?[AaPp]\\.?[Mm]\\.?)?)[ \\t]*[-–]?[ \\t]*";
     // In a pasted chat, what stands behind a name is that person's. The moment or a label of the user's own, such as "Then:", is no name.
     private static final Pattern SPEAKER = Pattern.compile("(?iu)[ \\t]*(?:" + STAMP + ")?@?(?!(?:when|whenever|once|after|as soon as|if|on|at|upon|then|also|and|but|please"
-            + "|next|finally|first|last|later|afterwards|to ?do|note|reminder|fyi|btw|ps|plan|steps?|tasks?|goal|merge|pr|pull request|follow-ups?|ticket|issue|slack|jira"
-            + "|docs?|yes|no|ok|okay|important)\\b)" + NAME + ":(?=[ \\t]|$)");
+            + "|next|finally|first|last|later|afterwards|to ?do|note|reminder|remember|fyi|btw|ps|plan|steps?|tasks?|goal|merge|pr|pull request|follow-ups?|ticket|issue|slack|jira"
+            + "|docs?|yes|no|ok|okay|important|sorry|actually|update|edit|correction|question|wait)\\b)" + NAME + ":(?=[ \\t]|$)");
     // Chat programs copy a message under a line with its writer and time. It ends at the next empty line.
     private static final Pattern STAMPED = Pattern.compile("(?iu)[ \\t]*(?:" + STAMP + NAME + "|" + NAME + "[ \\t,·•|—–-]*" + DATE + TIME + "\\]?:?)[ \\t]*");
     // What begins an email, a quoted one, or a comment copied from a page. Where that ends nobody can tell, so all behind it may be somebody else's.
     private static final Pattern LETTER = Pattern.compile("(?iu)[ \\t*]*(?:(?:from|von|sent|gesendet|subject|betreff|date|datum)\\*{0,2}:\\*{0,2}[ \\t]*\\S.*"
             + "|(?:on|am) .{0,120}?\\d.{0,200}?\\b(?:wrote|schrieb)\\b.{0,120}?:.*|-{2,} ?(?:original|forwarded) message ?-{2,}.*|begin forwarded message:.*"
-            + "|(?!(?:i|we|you|it|this|that|he|she|they|somebody|someone|nobody|the|an?|my|our)\\b)" + NAME + " (?:commented|replied|wrote|said|posted|asked|opened|closed"
-            + "|reopened|created|reported|reviewed|approved|requested changes|(?:left|added) a comment|updated|edited)\\b.{0,200}?"
-            + "\\b(?:ago|yesterday|today|just now|last (?:week|month|year)|\\d{4}|" + TIME + ")\\W*"
-            + "|(?:hi|hello|hey|dear|hallo|liebe|lieber|moin) (?!(?:claude|codex|gemini|agent|assistant|shifting|there)\\b)" + NAME + ",.*)");
+            // The head of a comment is no sentence, so it has no full stop.
+            + "|(?!(?:i|we|you|it|this|that|he|she|they|somebody|someone|nobody|the|an?|my|our)\\b)@?" + NAME + "\\*{0,2} (?:(?:commented|replied|wrote|posted|reviewed"
+            + "|approved these changes|requested changes|(?:left|added) a comment)\\b|(?:opened|closed|reopened|created|updated|edited) "
+            + "(?:(?:this|an?) (?:issue|ticket|(?:pull|merge) request)\\b|on\\b|(?=\\d)))"
+            + ".{0,200}?\\b(?:ago|yesterday|today|just now|last (?:week|month|year)|\\d{4}|" + TIME + ")[^\\w.!?]*(?:\\d+ comments?\\s*)?"
+            // A name has capital letters here. "Hey one more thing," greets nobody.
+            + "|(?:hi|hello|hey|dear|hallo|liebe|lieber|moin) (?!(?:claude|codex|gemini|agent|assistant|shifting|there)\\b)(?-i:" + CAPITALS + "),.*)");
     // Whoever signs has written a letter, and all above it is theirs.
     private static final Pattern SIGNED = Pattern.compile("(?u)\\s*(?i:(?:kind |best |warm )?regards|best|cheers|thanks|many thanks|thanks a lot|thank you|thx|sincerely|yours"
             + "|(?:viele |beste |liebe )?(?:grüße|gruß)|lg|mfg)[,!.]?\\s+(?!(?i:claude|codex|gemini|agent|assistant|shifting)\\b)"
@@ -160,28 +164,20 @@ public final class UserWords
 
     /**
      * The sentences of the message that hold the words, each as a whole and as the checks compare text. Only what the user says there themselves
-     * counts, not what they quote. An item of a list comes with the line above the list, such as "when this is merged:".
+     * counts, not what they quote, and no words out of a sentence that says not to do it. An item of a list comes with the line above the list, such as
+     * "when this is merged:".
      */
     public static List<String> sentences(String message, String words)
     {
         List<Sentence> sentences = read(message, false);
-        return holding(sentences, message, words).stream().map(index -> sentences.get(index).whole()).distinct().collect(toImmutableList());
+        return holding(sentences, message, words).stream().map(sentences::get).filter(sentence -> !saysNot(sentence.text(), words)).map(Sentence::whole).distinct()
+                .collect(toImmutableList());
     }
 
-    /** What else a message says beside some words in it, sentence by sentence. */
-    public record Beside(List<String> before, List<String> behind) {}
-
-    /**
-     * What the message says before the words and behind them, but for what stands in quotation marks. All of it counts as said before them when it does
-     * not hold them. What the user may have pasted is in it, too: it can hold back what they ask for, while it asks for nothing itself.
-     */
-    public static Beside beside(String message, String words)
+    /** The sentences of some words, as the checks compare text. */
+    public static List<String> split(String words)
     {
-        List<Sentence> sentences = read(message, true);
-        Set<Integer> held = holding(sentences, message, words);
-        int first = held.stream().min(naturalOrder()).orElse(sentences.size());
-        return new Beside(sentences.stream().limit(first).map(Sentence::text).collect(toImmutableList()),
-                IntStream.range(first, sentences.size()).filter(index -> !held.contains(index)).mapToObj(index -> sentences.get(index).text()).collect(toImmutableList()));
+        return read(words, true).stream().map(Sentence::text).collect(toImmutableList());
     }
 
     /** Which of the message's sentences hold the words. */
@@ -244,21 +240,12 @@ public final class UserWords
     private static List<Sentence> read(String text, boolean all)
     {
         ImmutableList.Builder<Sentence> sentences = ImmutableList.builder();
-        List<String> lines = WRAPPED.matcher(withoutQuotes(text)).replaceAll(" ").lines().toList();
-        int signed = all ? 0 : signed(lines);
         String above = "";
-        Pasted pasted = Pasted.NOTHING;
-        for (int index = 0; index < lines.size(); index++) {
-            String line = lines.get(index);
+        for (String line : all ? lines(text) : own(lines(text))) {
             Matcher mark = ITEM.matcher(line);
             boolean item = mark.lookingAt();
-            String own = item ? line.substring(mark.end()) : line;
-            pasted = pasted.after(line, item);
-            if (!all && (index < signed || pasted != Pasted.NOTHING || SPEAKER.matcher(own).lookingAt())) {
-                continue;
-            }
             String last = "";
-            for (String sentence : NEXT_SENTENCE.split(own)) {
+            for (String sentence : NEXT_SENTENCE.split(item ? line.substring(mark.end()) : line)) {
                 String said = normal(sentence);
                 if (!said.isEmpty()) {
                     sentences.add(new Sentence(said, item ? (above + " " + said).strip() : said));
@@ -270,6 +257,34 @@ public final class UserWords
             }
         }
         return sentences.build();
+    }
+
+    private static List<String> lines(String text)
+    {
+        return WRAPPED.matcher(withoutQuotes(text)).replaceAll(" ").lines().toList();
+    }
+
+    /** The text without what it quotes and what the user may have pasted from somebody else. */
+    public static String own(String text)
+    {
+        return String.join("\n", own(lines(text)));
+    }
+
+    private static List<String> own(List<String> lines)
+    {
+        ImmutableList.Builder<String> own = ImmutableList.builder();
+        int signed = signed(lines);
+        Pasted pasted = Pasted.NOTHING;
+        for (int index = 0; index < lines.size(); index++) {
+            String line = lines.get(index);
+            Matcher mark = ITEM.matcher(line);
+            boolean item = mark.lookingAt();
+            pasted = pasted.after(line, item);
+            if (index >= signed && pasted == Pasted.NOTHING && !SPEAKER.matcher(item ? line.substring(mark.end()) : line).lookingAt()) {
+                own.add(line);
+            }
+        }
+        return own.build();
     }
 
     /** How many lines end with the name of somebody who signs, which may stand on a line of its own; none when nobody does. */

@@ -31,7 +31,7 @@ import static java.util.Objects.requireNonNull;
  * @param pullRequest the key {@link WorkLink#pullRequest} makes; empty while the task has no pull request yet
  * @param taskId the task it was planned in. Its first pull request takes the step
  * @param turnId the turn it was planned in, which shows it to the user
- * @param said the user's own sentence that asked for it; empty for an agent's idea and for a step the user made by hand
+ * @param said the user's own words that asked for it; empty for an agent's own idea, and once the user added or made a step by hand
  * @param released when the user sent it by a click after all, so that nothing holds it back any more
  * @param attempt how often it was begun. After an outcome nobody knows, the next one is another attempt
  * @param detail why it waits for the user, failed or was left out, or what a done one lacks
@@ -62,10 +62,10 @@ public record PullRequestStep(String id, String workspaceId, Optional<String> pu
 
     public enum State
     {
-        /** An agent's own idea, which does nothing until the user adds it. */
+        /** It does nothing until the user adds it: an agent's own idea, or what they {@link #said} they want to be asked about first. */
         IDEA,
         PLANNED,
-        /** Its moment was seen too late for it to go by itself. */
+        /** Its moment has come and it asks the user, because they wanted that or because it came too late for it to go by itself. */
         ASKS,
         STARTED,
         DONE,

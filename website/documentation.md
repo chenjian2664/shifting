@@ -1242,8 +1242,8 @@ that workspace.
 
 You can also say it in a task, as in “when this is merged, tell ana in the thread
 and set DEMO-7 to Done”. The steps then stand under the answer in their exact words,
-with **Change** and **Undo**. An idea of the agent's own waits for **Add** or
-**Leave out**.
+with **Change** and **Undo**. What you want to be asked about first, and an idea of
+the agent's own, waits for **Add** or **Leave out**.
 
 After the merge the list says what became of each step, and a click opens the
 message, the ticket or the task. A step that could not be done says why, with **Try
@@ -2089,22 +2089,20 @@ Recent names the link on each line.
 To have something done once a task's own pull request opens or merges, say so in the
 task, as in "when this is merged, set DEMO-7 to Done and start on the limit by plan".
 Shifting can write in Slack, comment on a Jira ticket, set one to Done, create one,
-send an email or start the next task. Your sentence is enough: the step is planned at
-once, with the exact words for you to read, and you can change it or leave it out
-until its moment comes. Name the ticket, the project, the channel or the address
-yourself; the ticket the task came from needs no name, and its Slack thread is "the
-thread". Say it in one plain English sentence, also as a request, as in "can you
-comment on DEMO-7 when this is merged?". A real question, a "not", a delay or a
-further condition makes the step wait for your **Add**, and so does a wish to read the
-words first. So does what you did not ask for that way: an agent's own idea, a request
-that only stands in a page, a ticket or a quote, words that the Assistant passed on,
-and a step whose moment has already passed. It waits as well when you pasted the
-sentence with an email, a chat or a ticket. A place gets one message: other words that
-you ask for take the place of the first. Setting a ticket to Done never waits: without
-a plain sentence the task does not plan it, and it comments there only when you ask
-for that, too. A step waits for nothing but the opening or the merge, so it cannot
-wait for a green nightly run as well, and a draft is not open yet. To take a step
-back, name it, as in "leave the ticket alone after all".
+send an email or start the next task. Your words are enough: the step is planned at
+once, with the exact text for you to read, and you can change it or leave it out until
+its moment comes. For that they have to say in plain English when, what and where; the
+ticket and the Slack thread that the task came from need no name.
+
+To decide later, say that too, as in "but ask me first". Such a step waits for your
+**Add**, and asks you on Home once the pull request merges if you have not answered by
+then. A step also asks first when it should wait for more than the merge, such as a
+green nightly run, when you only wonder about it, when its words stand in an email, a
+chat or a ticket that you pasted, when the Assistant passed them on, when you say it
+in another language, and when its moment has already passed. An agent's own idea only
+waits for **Add**. A place gets one message: other words that you ask for take the
+place of the first. A draft is not open yet. To take a step back, say so, as in "leave
+the ticket alone after all".
 
 A task can also write in Slack or create a ticket while it works. It shows you the
 place and the exact words first, and nothing goes out before you click **Post

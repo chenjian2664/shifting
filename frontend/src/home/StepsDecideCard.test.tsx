@@ -94,7 +94,7 @@ describe('parseWaitingSteps', () => {
       step({ kind: 'TICKET_COMMENT', ...jira, issueId: '10042', key: 'DEMO-7', text: 'Done.' }),
       step({ kind: 'NEW_TICKET', ...jira, project: 'DEMO', type: '1', title: 'Docs', body: '', relates: null }),
       step({ kind: 'TASK', title: 'Limit by plan', text: 'Go on', agent: null, model: null, effort: null })));
-    expect(read.steps[0]).toEqual({ id: 's1', workspaceId: 'ws1', turnId: null, revision: 4, state: 'FAILED', moment: 'MERGED', waitsFor: null, agent: null, pull: null,
+    expect(read.steps[0]).toEqual({ id: 's1', workspaceId: 'ws1', turnId: null, revision: 4, state: 'FAILED', moment: 'MERGED', waitsFor: null, agent: null, pull: null, asked: false,
       action: { kind: 'EMAIL', from: 'ana@demo.example', to: ['cleo@demo.example'], cc: [], subject: 'Upload limits', body: 'Done.' },
       detail: 'Google sign-in ended', result: null, updatedAt: '2026-12-10T09:00:00Z', since: '2026-12-10T08:30:00Z', question: 'Email cleo@demo.example that it merged?',
       words: 'Subject: Upload limits', button: 'Try again', doing: 'Sending email', done: 'Email sent' });

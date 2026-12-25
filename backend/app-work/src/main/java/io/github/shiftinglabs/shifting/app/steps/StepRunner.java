@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService.reason;
@@ -66,6 +67,7 @@ public class StepRunner
     /** Words to people go out by themselves only while they are news. */
     private static final Duration NEWS = Duration.ofDays(1);
     private static final Set<State> PLANNED = ImmutableSet.of(State.PLANNED);
+    private static final Set<State> IDEAS = ImmutableSet.of(State.IDEA);
     private static final Set<State> STARTED = ImmutableSet.of(State.STARTED);
 
     private final PullRequestStepStore steps;
@@ -128,8 +130,8 @@ public class StepRunner
     public void listsRefreshed(PullRequestsRefreshed event)
     {
         worker.run(FAILURE, () -> {
-            Set<PullRequest> open = steps.listIn(PLANNED).stream().flatMap(step -> planned.pullRequest(step).stream()).filter(TaskPullRequestOwnership::isOpen)
-                    .collect(toImmutableSet());
+            Set<PullRequest> open = Stream.concat(steps.listIn(PLANNED).stream(), steps.listIn(IDEAS).stream().filter(PullRequestSteps::asksInTime))
+                    .flatMap(step -> planned.pullRequest(step).stream()).filter(TaskPullRequestOwnership::isOpen).collect(toImmutableSet());
             open.forEach(pull -> worker.attempt("Could not read a pull request that steps wait for", () -> refresh.getObject().refreshDetail(pull.repo(), pull.number())));
             check();
         });
@@ -162,6 +164,8 @@ public class StepRunner
         // Also one that failed or waits for the user, whose words may name the pull request.
         steps.listIn(PullRequestSteps.OPEN).stream().filter(step -> step.pullRequest().isEmpty())
                 .forEach(step -> worker.attempt("The pull request of a step could not be looked for", () -> attach(step)));
+        steps.listIn(IDEAS).stream().filter(step -> PullRequestSteps.asksInTime(step) && PullRequestSteps.moment(step, planned.pullRequest(step)).isPresent())
+                .forEach(step -> steps.update(step, step.in(State.ASKS, Optional.empty(), clock.instant())));
         List<PullRequestStep> waiting = steps.listIn(PLANNED);
         waiting.forEach(step -> worker.attempt("A step of " + step.pullRequest().orElse("a task") + " could not be done", () -> look(step)));
     }
@@ -212,11 +216,9 @@ public class StepRunner
         return outcome;
     }
 
-    /** The first pull request of its task takes the step. */
     private void attach(PullRequestStep step)
     {
-        tasks.find(TaskId.valueOf(step.taskId().orElseThrow())).flatMap(planned::key)
-                .ifPresent(key -> steps.update(step, step.toBuilder().pullRequest(Optional.of(key)).build()));
+        tasks.find(TaskId.valueOf(step.taskId().orElseThrow())).flatMap(planned::key).ifPresent(key -> planned.attach(step, key));
     }
 
     private Outcome run(StepWork work, PullRequestStep step, Optional<PullRequest> pull)

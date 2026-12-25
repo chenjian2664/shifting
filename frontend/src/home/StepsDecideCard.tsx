@@ -148,8 +148,9 @@ function Step({ step, led, held, acting, onAnswer }: StepAnswering & { step: Wai
 }
 
 /**
- * The planned steps of a pull request that wait for the user: one that came too late to go by itself, failed, or may have happened already.
- * Each is a question, then what goes out to the letter, then why it asks; with several they stand one under the other, each with its own answer.
+ * The planned steps of a pull request that wait for the user: one they wanted to be asked about, or that came too late to go by itself, failed, or
+ * may have happened already. Each is a question, then what goes out to the letter, then why it asks; with several they stand one under the other,
+ * each with its own answer.
  */
 export function StepsDecideCard({ work, answering }: { work: WaitingSteps; answering: (step: WaitingStep) => StepAnswering }) {
   const { viewer } = useAsk();

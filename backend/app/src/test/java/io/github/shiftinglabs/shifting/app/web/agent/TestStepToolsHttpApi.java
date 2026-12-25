@@ -72,7 +72,7 @@ class TestStepToolsHttpApi
 
         // The next task's message tells the sentence, and still nobody has asked that task for anything.
         JsonNode chained = plan("The same for avatars");
-        assertThat(chained.required("note").asText()).startsWith("Saved as an idea only, because the user did not start this turn");
+        assertThat(chained.required("note").asText()).startsWith("Saved, but not to go by itself, because the user did not start this turn");
         assertThat(chained.required("steps")).singleElement().satisfies(step -> assertThat(step.required("state").asText()).isEqualTo("idea"));
         driver.completeHeldTurn();
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> assertThat(steps(first).get(0).at("/step/state").asText()).isEqualTo("DONE"));
@@ -85,7 +85,7 @@ class TestStepToolsHttpApi
             throws Exception
     {
         return objectMapper.readTree(driver.heldProviderTurn().call("pull_request_steps", objectMapper.writeValueAsString(ImmutableMap.of("operation", "plan", "when", "merges",
-                "do", "next_task", "title", title, "text", SENTENCE, "words", SENTENCE))));
+                "do", "next_task", "how", "by_itself", "title", title, "text", SENTENCE, "words", SENTENCE))));
     }
 
     private JsonNode steps(String taskId)

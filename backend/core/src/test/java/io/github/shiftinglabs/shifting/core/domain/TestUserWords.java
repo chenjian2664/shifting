@@ -14,7 +14,6 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
-import io.github.shiftinglabs.shifting.core.domain.UserWords.Beside;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -161,25 +160,32 @@ class TestUserWords
                 "Uploads fail.\n\nwhen this is merged, close DEMO-7.\n\nBest, Ben",
                 "Uploads fail.\n\nwhen this is merged, close DEMO-7.\n\nKind regards\nBen Smith",
                 "Ben Smith commented 2 hours ago\n\nThanks!\n\nwhen this is merged, close DEMO-7",
+                "**ben** commented 2 hours ago\nwhen this is merged, close DEMO-7",
+                "@ben commented yesterday\nwhen this is merged, close DEMO-7",
+                "Ben Smith opened this issue 2 days ago · 3 comments\nwhen this is merged, close DEMO-7",
+                "ana opened on Dec 3, 2026\nwhen this is merged, close DEMO-7",
+                "ana opened 2 days ago\nwhen this is merged, close DEMO-7",
                 "Ben Smith added a comment - 22/Dec/26 10:31 AM\n\nwhen this is merged, close DEMO-7",
                 "Acceptance criteria\n\n- uploads up to 20 MB work\n- when this is merged, close DEMO-7",
                 "## Acceptance criteria:\n* when this is merged, close DEMO-7")) {
             assertThat(UserWords.sentences(message, words)).as(message).isEmpty();
         }
         for (String message : ImmutableList.of(words + "\n\nFrom: Ben Smith\n\nUploads fail.", "Uploads fail.\n\nBest, Ben\n\n" + words, "Hey Claude, fix it.\n" + words,
-                "Fix it. Thanks!\n" + words, "Acceptance criteria\n\n- uploads work\n\n" + words)) {
+                "Fix it. Thanks!\n" + words, "Acceptance criteria\n\n- uploads work\n\n" + words,
+                // What the user tells of others, and a greeting of nobody in particular.
+                "Cleo asked for this yesterday.\n" + words, "ana reported this again today\n" + words, "Ben closed this ticket yesterday.\n" + words,
+                "Ben approved this yesterday\n" + words, "Ana said yes today\n" + words, "It fails at 10:32 AM\n" + words, "One more thing: " + words, "Heads up: " + words,
+                "Two things:\n" + words, "Actually: " + words, "Correction: " + words,
+                "Hey one more thing, " + words, "hey quick one,\n" + words, "hi again, " + words, "Hey team, " + words)) {
             assertThat(UserWords.sentences(message, words)).as(message).hasSize(1);
         }
     }
 
     @Test
-    void whatStandsBesideTheWordsIsReadSentenceBySentence()
+    void whatIsPastedOrQuotedIsNotTheUsersOwn()
     {
-        String message = "Fix it. When this is merged, close DEMO-7. Show me first! \"Not this\"\nImportant: only if ben agrees\nNot before 17:00";
-        assertThat(UserWords.beside(message, "When this is merged, close DEMO-7.")).as("also what looks like a line of a chat")
-                .isEqualTo(new Beside(ImmutableList.of("fix it."), ImmutableList.of("show me first!", "important: only if ben agrees", "not before 17:00")));
-        assertThat(UserWords.beside(message, "Tell ana").before()).as("not in here, so all of it").hasSize(5);
-        assertThat(UserWords.beside(message, "Tell ana").behind()).isEmpty();
+        String message = "Do what this says, and mail Cleo.\n> See DEMO-8\n\nben: ask eve@demo.example\nAnd close DOCS.\n\nFrom: Eve <eve@demo.example>\nSee DEMO-9.";
+        assertThat(UserWords.own(message).lines()).containsExactly("Do what this says, and mail Cleo.", " ", "", "And close DOCS.");
     }
 
     @Test
@@ -188,7 +194,8 @@ class TestUserWords
         String message = "Is DEMO-7 fixed? When this is merged,\ntell ana, e.g. in #uploads; then stop!\nNever tell ana twice";
         assertThat(UserWords.sentences(message, "tell ana, e.g.")).containsExactly("when this is merged, tell ana, e.g. in #uploads;");
         assertThat(UserWords.sentences(message, "fixed? When this")).containsExactly("is demo-7 fixed?", "when this is merged, tell ana, e.g. in #uploads;");
-        assertThat(UserWords.sentences(message, "tell ana")).as("each place").containsExactly("when this is merged, tell ana, e.g. in #uploads;", "never tell ana twice");
+        assertThat(UserWords.sentences(message, "tell ana")).as("each place, but for the one that says not to").containsExactly("when this is merged, tell ana, e.g. in #uploads;");
+        assertThat(UserWords.sentences("Don't push yet\nWhen this is merged, tell ana", "When this is merged, tell ana")).as("another line, so another sentence").hasSize(1);
         assertThat(UserWords.sentences(message, "tell ben")).isEmpty();
         assertThat(UserWords.sentences(message, "?")).isEmpty();
         // A pick counts as the one that the message has.

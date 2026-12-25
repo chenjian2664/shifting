@@ -203,6 +203,9 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   // An idea that goes out with its yes is read before that, here too.
   const full = spelled || state === 'IDEA' && due;
   const said = full ? null : stepSays(action, pull.address);
+  // The part of the page is about the merge. Under an answer, those for the opening stand by themselves.
+  const opens = moment === 'OPENED' && !due && said !== null ? 'When it opens' : null;
+  const tell = (...parts: (string | null)[]) => parts.filter(part => part !== null).join(' · ') || null;
   const words = full ? stepQuote(action, pull.address) : undefined;
   const change = {
     ...shared, words, onOpen: edit, onLeaveOut: answer(() => say('leave-out')),
@@ -211,12 +214,12 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   switch (state) {
     case 'IDEA': {
       const from = `from ${step.agent === null ? 'an agent' : laneLabel(step.agent)}`;
-      return <StepLine {...change} onLeaveOut={undefined} icon={<BotFace who="dev" size={16} />} name={`${name.will}?`} says={said === null ? from : `${said} · ${from}`}
+      return <StepLine {...change} onLeaveOut={undefined} icon={<BotFace who="dev" size={16} />} name={`${name.will}?`} says={step.asked ? tell(opens, 'Asks you first', said) : tell(opens, said, from)}
         act={{ label: due ? DOES[action.kind] : 'Add', run: send }} other={{ label: 'Leave out', run: change.onLeaveOut }} />;
     }
     case 'PLANNED': {
       const signIn = signInOf(action, step.waitsFor);
-      return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={name.will} says={step.waitsFor ?? (said !== null && moment === 'OPENED' ? `When it opens · ${said}` : said)} wraps={step.waitsFor !== null}
+      return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={name.will} says={step.waitsFor ?? tell(opens, said)} wraps={step.waitsFor !== null}
         act={signIn && { label: action.kind === 'SLACK' ? 'Open Slack' : 'Sign in', run: open(signIn) }} />;
     }
     case 'STARTED': return <StepLine {...shared} icon={working} name={name.will} says="Doing it now" />;

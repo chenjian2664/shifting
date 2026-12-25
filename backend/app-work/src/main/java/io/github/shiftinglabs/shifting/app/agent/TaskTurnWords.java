@@ -28,7 +28,6 @@ import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
-import io.github.shiftinglabs.shifting.core.domain.UserWords.Beside;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
@@ -139,30 +138,42 @@ public class TaskTurnWords
      */
     public List<String> sentences(TaskId taskId, TurnId turnId, String words)
     {
-        return messages(taskId, turnId).filter(message -> message.typed().isPresent())
-                .flatMap(message -> UserWords.sentences(SlackAddress.toThreads(message.words()), SlackAddress.toThreads(words)).stream()).distinct().collect(toImmutableList());
+        String said = SlackAddress.toThreads(words);
+        List<String> messages = typed(taskId, turnId);
+        List<String> together = sentences(messages, said);
+        if (!together.isEmpty()) {
+            return together;
+        }
+        // They may stand in several messages, or with something else between them.
+        List<List<String>> each = UserWords.split(said).stream().map(sentence -> sentences(messages, sentence)).collect(toImmutableList());
+        return each.stream().anyMatch(List::isEmpty) ? ImmutableList.of() : each.stream().flatMap(List::stream).distinct().collect(toImmutableList());
     }
 
-    /** What the user said in that turn before the words and behind them, in the same message and in the others that they sent while it ran. */
-    public Beside beside(TaskId taskId, TurnId turnId, String words)
+    private static List<String> sentences(List<String> messages, String words)
+    {
+        return messages.stream().flatMap(message -> UserWords.sentences(message, words).stream()).distinct().collect(toImmutableList());
+    }
+
+    /** What the user typed in that turn, message by message. A link to any message of a thread in Slack stands there as the one to the thread. */
+    private List<String> typed(TaskId taskId, TurnId turnId)
+    {
+        return messages(taskId, turnId).filter(message -> message.typed().isPresent()).map(message -> SlackAddress.toThreads(message.words())).collect(toImmutableList());
+    }
+
+    /** Whether the user typed the words in that turn at all, in one piece or sentence by sentence, also where they look pasted. */
+    public boolean wrote(TaskId taskId, TurnId turnId, String words)
     {
         String said = SlackAddress.toThreads(words);
-        ImmutableList.Builder<String> before = ImmutableList.builder();
-        ImmutableList.Builder<String> behind = ImmutableList.builder();
-        boolean found = false;
-        for (String message : messages(taskId, turnId).filter(sent -> sent.typed().isPresent()).map(sent -> SlackAddress.toThreads(sent.words())).toList()) {
-            Beside beside = UserWords.beside(message, said);
-            (found ? behind : before).addAll(beside.before());
-            behind.addAll(beside.behind());
-            found |= !UserWords.sentences(message, said).isEmpty();
-        }
-        return new Beside(before.build(), behind.build());
+        List<String> messages = typed(taskId, turnId);
+        List<String> sentences = UserWords.split(said);
+        return messages.stream().anyMatch(message -> UserWords.inMessage(message, said))
+                || !sentences.isEmpty() && sentences.stream().allMatch(sentence -> messages.stream().anyMatch(message -> UserWords.inMessage(message, sentence)));
     }
 
-    /** What the user typed in the task so far, message by message, without what they quote there. */
+    /** What the user typed in the task so far, message by message, without what they quote there or may have pasted. */
     public List<String> said(TaskId taskId)
     {
-        return messages(taskId, _ -> true).filter(message -> message.typed().isPresent()).map(message -> UserWords.withoutQuotes(message.words())).collect(toImmutableList());
+        return messages(taskId, _ -> true).filter(message -> message.typed().isPresent()).map(message -> UserWords.own(message.words())).collect(toImmutableList());
     }
 
     /** Whether the text is part of a message the user sent in that turn, as a reply they dictated is. */

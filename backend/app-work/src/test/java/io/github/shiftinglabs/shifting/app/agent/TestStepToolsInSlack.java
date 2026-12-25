@@ -44,7 +44,6 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
-import io.github.shiftinglabs.shifting.core.domain.UserWords.Beside;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
@@ -71,6 +70,7 @@ import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.pro
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
@@ -120,8 +120,8 @@ class TestStepToolsInSlack
             String typed = SlackAddress.toThreads(call.getArgument(2));
             return UserWords.sentences(typed, typed);
         });
+        when(words.wrote(any(), any(), anyString())).thenReturn(true);
         when(words.said(any())).thenReturn(ImmutableList.of(SENTENCE));
-        when(words.beside(any(), any(), anyString())).thenReturn(new Beside(ImmutableList.of(), ImmutableList.of()));
         when(privateItems.closed(any())).thenReturn(true);
         when(origins.of(any(), any())).thenReturn(ImmutableList.of());
         when(places.thread("workspace", SlackAddress.of(THREAD).orElseThrow()))
@@ -129,8 +129,9 @@ class TestStepToolsInSlack
         when(places.channel("workspace", "#uploads")).thenReturn(new Place(DEMO, "C1", Optional.empty(), "#uploads", Optional.empty()));
         when(places.workspace("T1")).thenReturn("Demo");
         when(steps.ready(any(), any())).thenAnswer(call -> call.getArgument(1));
-        when(steps.add(any(), any(), any(), any(), any())).thenAnswer(call -> step(call.getArgument(3),
-                call.<Optional<String>>getArgument(4).isPresent() ? State.PLANNED : State.IDEA, Optional.empty()));
+        when(steps.checked(any(), any())).thenAnswer(call -> call.getArgument(1));
+        when(steps.add(any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(call -> step(call.getArgument(3),
+                call.<Boolean>getArgument(5) ? State.PLANNED : State.IDEA, Optional.empty()));
     }
 
     @Test
@@ -141,7 +142,11 @@ class TestStepToolsInSlack
                 WorkLink.slack(CARD), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
 
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", SENTENCE)).path("note").asText()).startsWith("Planned.");
-        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(SENTENCE));
+        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(SENTENCE), true);
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", "When this is merged, tell Ana")).path("note").asText()).as("who began it")
+                .startsWith("Planned.");
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", "When this is merged, tell me")).path("note").asText())
+                .startsWith("Saved, but not to go by itself");
     }
 
     @Test
@@ -151,19 +156,19 @@ class TestStepToolsInSlack
         SlackMessage inChannel = new SlackMessage("T1", "C1", Optional.empty(), "#uploads", ANSWER.text());
         String sentence = "Once it is merged, post in #uploads that it works.";
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "uploads", "words", sentence)).path("note").asText())
-                .startsWith("Saved as an idea only, because the user did not name #uploads");
-        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.empty());
+                .startsWith("Saved, but not to go by itself, because the user did not name #uploads");
+        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.of(sentence), false);
 
         when(words.said(any())).thenReturn(ImmutableList.of(sentence));
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads", "words", sentence)).path("note").asText()).startsWith("Planned.");
-        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.of(sentence));
+        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.of(sentence), true);
 
         // The user pasted the link to an answer in the thread.
         String answer = "https://demo.slack.com/archives/C1/p1766610000000200?thread_ts=1766600000.000100&cid=C1";
         String linked = "When it is merged, reply in the thread " + answer;
         when(words.said(any())).thenReturn(ImmutableList.of(linked));
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", answer, "words", linked)).path("note").asText()).startsWith("Planned.");
-        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(linked));
+        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(linked), true);
 
         assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text()))).hasMessageContaining("did not come from a thread in Slack");
     }
@@ -171,7 +176,7 @@ class TestStepToolsInSlack
     @ParameterizedTest
     @ValueSource(strings = {"When this is merged, tell #uploads that uploads over 10 MB don't fail any more", "Once it lands, drop a note in #uploads.",
             "After the merge, let the uploads channel know: it works, no need to split files", "Post it in #uploads as soon as this is merged",
-            "When this is merged, comment on DEMO-7 and announce it in #uploads", "When it's merged, message #uploads"})
+            "When this is merged, comment on DEMO-7 and announce it in #uploads", "When it's merged, message #uploads", "When this is merged, give #uploads a heads up"})
     void theUserCanTellAChannelInManyWays(String sentence)
             throws Exception
     {
@@ -180,26 +185,24 @@ class TestStepToolsInSlack
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"When this is merged, don't tell #uploads yet", "Should we tell #uploads when this is merged?", "When this is merged, tell #random, not #uploads",
-            "When this is merged, fix the slack integration for #uploads", "Tell #uploads that we look into it", "If ana agrees, tell #uploads when this is merged",
-            "When this is merged, comment on DEMO-7 as we do in #uploads", "A day after the merge, tell #uploads that it works"})
-    void inDoubtAChannelIsToldNothing(String sentence)
+    @ValueSource(strings = {"When this is merged, don't tell #uploads yet", "When this is merged, tell #random, not #uploads", "Tell #uploads that we look into it"})
+    void aChannelIsToldNothingWhenTheWordsLeaveItOutOrNameNoMoment(String sentence)
             throws Exception
     {
         when(words.said(any())).thenReturn(ImmutableList.of(sentence));
-        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads", "words", sentence)).path("note").asText()).startsWith("Saved as an idea only");
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads", "words", sentence)).path("note").asText())
+                .startsWith("Saved, but not to go by itself");
     }
 
     @Test
-    void aSentenceAboutAnotherPlaceOrTheTicketDoesNotMeanTheThread()
+    void aSentenceAboutAnotherPlaceDoesNotMeanTheThread()
             throws Exception
     {
         when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
                 WorkLink.slack(CARD), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
-        for (String sentence : ImmutableList.of("When this is merged, post in the channel #random about the ticket", "When this is merged, say in the ticket that it works",
-                "When this is merged, answer the thread https://demo.slack.com/archives/C2/p1766600000000300", "When this is merged, reply in the review thread that it is done",
-                "When this is merged, update the thread pool size")) {
-            assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", sentence)).path("note").asText()).as(sentence).startsWith("Saved as an idea only");
+        for (String sentence : ImmutableList.of("When this is merged, post in the channel #random about the ticket",
+                "When this is merged, answer the thread https://demo.slack.com/archives/C2/p1766600000000300")) {
+            assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", sentence)).path("note").asText()).as(sentence).startsWith("Saved, but not to go by itself");
         }
     }
 
@@ -215,7 +218,7 @@ class TestStepToolsInSlack
         String sentence = "Once it is merged, post in #uploads that it works.";
         when(words.said(any())).thenReturn(ImmutableList.of(sentence));
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads in Acme", "words", sentence)).path("note").asText())
-                .startsWith("Saved as an idea only, because the user did not name acme");
+                .startsWith("Saved, but not to go by itself, because the user did not name acme");
     }
 
     @Test
@@ -288,7 +291,8 @@ class TestStepToolsInSlack
     private String text(String when, Map<String, Object> what)
             throws Exception
     {
-        return tool(ImmutableMap.<String, Object>builder().put("operation", "plan").put("when", when).put("do", "slack").putAll(what).buildOrThrow());
+        return tool(ImmutableMap.<String, Object>builder().put("operation", "plan").put("when", when).put("do", "slack")
+                .put("how", what.containsKey("words") ? "by_itself" : "ask_first").putAll(what).buildOrThrow());
     }
 
     private String tool(Map<String, Object> input)
