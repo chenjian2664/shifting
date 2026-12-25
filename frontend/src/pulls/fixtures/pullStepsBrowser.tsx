@@ -126,7 +126,7 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
   fixture.host.style.width = over ? '640px' : '320px';
   const value = prDetail({ repo: 'owner/repo', number: 40, title: 'Read the upload limit from the settings', htmlUrl: ADDRESS, ...detail });
   const row = pr({ repo: 'owner/repo', number: 40, title: value.title ?? undefined, htmlUrl: ADDRESS, state: value.state });
-  /** Draws it again, as a newer read of the pull request does, or as its button brings a floating one back. */
+  /** Draws it again, as a newer read of the pull request does, or as it is put away and back: a floating one with its button, the other with its page. */
   const draw = (newer: Partial<PullRequestDetailDto> = {}, shown = true) => flushSync(() => {
     const panel = <PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
       workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />;
@@ -879,6 +879,18 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { shown.dispose(); }
     }],
+    ['a form that is open takes no keyboard when its page is back', () => each(none, async shown => {
+      const form = await choose(shown, 'Tell someone in Slack');
+      changeInput(element<HTMLTextAreaElement>('textarea', form), 'The limit is read from the settings.');
+      (document.activeElement as HTMLElement).blur();
+      shown.draw({}, false);
+      await settle();
+      shown.draw();
+      await settle();
+      assert(form.isConnected && element<HTMLTextAreaElement>('textarea', form).value === 'The limit is read from the settings.', 'It is still there, with its words');
+      assert(!form.contains(document.activeElement), 'It was opened before, not now');
+      button('Cancel', form).click();
+    })],
     ['what could not be read says why, and is read again when asked', async () => {
       let failing = true;
       const read = async <T,>(value: T): Promise<T> => { if (failing) throw new Error('The backend is starting'); return value; };

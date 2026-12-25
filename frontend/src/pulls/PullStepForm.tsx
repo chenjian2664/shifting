@@ -96,7 +96,13 @@ export const keepsWords = (workspaceId: string, number: number): boolean => [...
 /** The focus goes into a form as it opens. Escape then folds the form away, and not the page around it. */
 function useFormFocus(): RefObject<HTMLFormElement | null> {
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => { (form.current?.querySelector<HTMLElement>('select, textarea, input:not([type="checkbox"])') ?? form.current)?.focus(); }, []);
+  // A page that was put away and is back has its forms as they were left.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    (form.current?.querySelector<HTMLElement>('select, textarea, input:not([type="checkbox"])') ?? form.current)?.focus();
+  }, []);
   return form;
 }
 
