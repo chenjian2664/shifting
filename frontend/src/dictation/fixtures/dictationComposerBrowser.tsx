@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { createRef, useState } from 'react';
+import { Activity, createRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Composer from '../../Composer';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
@@ -70,6 +70,8 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') esca
 const { host, root, dispose } = createFixtureRoot();
 const field = createRef<HTMLTextAreaElement>();
 let mounts = 0;
+/** What keeps `promise` waiting until `go`. */
+const held = () => { const { promise, resolve } = Promise.withResolvers<void>(); return { promise, go: async () => { resolve(); await settle(); await settle(); } }; };
 
 function Host() {
   const [draft, setDraft] = useState(DRAFT);
@@ -177,7 +179,6 @@ export function run() {
       finally { watch.disconnect(); microphone = 0; }
     }],
     ['Turns no microphone on once it was cancelled or its composer is gone', async () => {
-      const held = () => { const { promise, resolve } = Promise.withResolvers<void>(); return { promise, go: async () => { resolve(); await settle(); await settle(); } }; };
       flushSync(() => voiceChanged({ enabled: false, spoken: null, written: null }));
       let asks = held();
       permission = asks.promise;
@@ -214,6 +215,44 @@ export function run() {
       mic()?.click();
       await until(() => strip().includes('Listening…'), 'And the next one is free to start');
       await send({ id: 'd41', type: 'cancelled' });
+    }],
+    ['Leaves nothing of it in a composer whose page is put away for later', async () => {
+      const page = async (shown: boolean) => { flushSync(() => root.render(<Activity mode={shown ? 'visible' : 'hidden'}><Host key={mounts} /></Activity>)); await settle(); };
+      const open = async () => { mounts++; calls = []; sent = 0; await page(true); field.current?.focus(); };
+      const leave = async () => { await page(false); await page(true); };
+      flushSync(() => voiceChanged({ enabled: false, spoken: null, written: null }));
+      const asks = held();
+      permission = asks.promise;
+      await open();
+      mic()?.click();
+      await until(() => calls.includes('enable true'), 'macOS asks for the microphone');
+      await page(false);
+      await asks.go();
+      await page(true);
+      assert(mic()?.disabled === false && !calls.includes('start'), 'Allowed meanwhile, nothing listens, and the mic is ready for the next press');
+      permission = Promise.resolve();
+
+      nextStart = { id: 'd43' };
+      await open();
+      mic()?.click();
+      await until(() => strip().includes('Listening…'), 'It listens');
+      await leave();
+      assert(calls.includes('cancel d43') && strip() === '' && mic()?.getAttribute('aria-label') !== 'Stop dictation', `Back on the page, it does not say that it still listens: ${strip()}`);
+
+      const timers = controlTimers(3000);
+      try {
+        nextStart = { id: 'd44' };
+        await open();
+        const input = field.current as HTMLTextAreaElement;
+        key(input, 'keydown', rightOption);
+        await until(() => strip().includes('Listening…'), 'Held, it listens');
+        key(input, 'keyup', rightOption);
+        await send({ id: 'd44', type: 'done', text: 'Ship it.' });
+        assert(strip().startsWith('Sending in 3'), `Its words are about to be sent: ${strip()}`);
+        await leave();
+        assert(timers.tick() === 0 && sent === 0 && strip() === '' && field.current?.value.includes('Ship it.') === true, `Back on the page, they are a draft: ${strip()}`);
+      }
+      finally { timers.restore(); }
     }],
     ['Shows live words and inserts the finished text at the caret, without sending', async () => {
       const input = await listening('d1');

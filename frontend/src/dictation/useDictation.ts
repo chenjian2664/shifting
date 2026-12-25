@@ -373,6 +373,9 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
     // The draft goes with the composer, so its words have nowhere to land.
     if (live.current !== null) void window.bridge.cancelDictation(live.current);
     if (owner === me) setOwner(null);
+    // One whose page is only put away hears no more of it, and says and sends nothing of it once it is back.
+    setTurningOn(false);
+    setView(now => now.kind === 'failed' ? now : idle);
   }, [me]);
 
   const ready = view.kind === 'idle' || view.kind === 'notice' || view.kind === 'sending';
