@@ -14,7 +14,7 @@
 
 import { Button, Failure, Loading, Textarea } from '@shifting/ui/slate';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
-import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, useRef, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, useRef, type FormEvent, type KeyboardEvent, useSyncExternalStore } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
 import { clockOf, instant, isoDay, shiftDay, when } from './calendarFormat';
 import { useGoogleHost } from './host';
@@ -32,8 +32,8 @@ export type EventItem = { profile: string; event: GoogleEvent; color: string; ca
 type Open = EventItem & { from: HTMLElement; detail: GoogleEventDetail | null; error: string | null; review: Review; writing: boolean; writeError: string | null };
 type Form = { profile: string; calendarId: string; title: string; day: string; startTime: string; endTime: string; allDay: boolean; guests: string[]; description: string;
   meet: boolean };
-/** `saved` runs once Google took a new event the dialog was opened with, such as one the Assistant offered. */
-type Dialog = { form: Form; editing: GoogleEvent | null; review: boolean; saving: boolean; error: string | null; saved?: () => void };
+/** `opened` is the form as it opened. `saved` runs once Google took a new event the dialog was opened with, such as one the Assistant offered. */
+type Dialog = { form: Form; opened: Form; editing: GoogleEvent | null; review: boolean; saving: boolean; error: string | null; saved?: () => void };
 
 /** A new event's values to open the dialog with: its account and calendar, title, times, guests, description and whether it gets a Meet link. */
 export type EventFill = { profile: string; calendarId: string; title: string; start: string; end: string; guests: string[]; description: string; meet: boolean };
@@ -44,7 +44,30 @@ const draftOf = (form: Form): GoogleEventDraft => ({
   calendarId: form.calendarId, title: form.title.trim(), description: form.description, allDay: form.allDay, attendees: form.guests, meet: form.meet,
   start: form.allDay ? form.day : instant(form.day, form.startTime), end: form.allDay ? shiftDay(form.day, 1) : instant(form.day, form.endTime),
 });
+const editForm = (item: GoogleEventDetail, profile: string): Form => ({
+  profile, calendarId: item.event.calendarId, title: item.event.title, description: item.description,
+  day: item.event.allDay ? item.event.start : isoDay(new Date(item.event.start)), allDay: item.event.allDay,
+  startTime: item.event.allDay ? '09:00' : clockOf(item.event.start), endTime: item.event.allDay ? '10:00' : clockOf(item.event.end),
+  guests: item.attendees.filter(person => !person.self).map(person => person.email), meet: false,
+});
+/** An edit over what its event says by now: only what the user changed stays, so saving it takes nothing back that was changed elsewhere. */
+const caughtUp = (dialog: Dialog, now: Form): Dialog => {
+  const { form, opened } = dialog;
+  const mine = Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(opened[key as keyof Form]));
+  return { ...dialog, opened: now, form: { ...now, ...Object.fromEntries(mine) } };
+};
+/** Whether something is written that nobody saved. */
+const unsaved = ({ form, opened }: Dialog) => JSON.stringify(form) !== JSON.stringify(opened) && [form.title, form.description, ...form.guests].some(text => text.trim() !== '');
 const REPLY_WORD: Record<Exclude<GoogleReply, 'NEEDS_ACTION'>, string> = { ACCEPTED: 'Yes', DECLINED: 'No', TENTATIVE: 'Maybe' };
+
+// The dialog covers one page, so another can be opened over a half-written event, which then waits here for the user to come back. Never saved.
+let writing: Dialog | null = null;
+const watchers = new Set<() => void>();
+const watch = (changed: () => void) => { watchers.add(changed); return () => { watchers.delete(changed); }; };
+function setDialog(next: Dialog | null | ((now: Dialog | null) => Dialog | null)): void {
+  writing = typeof next === 'function' ? next(writing) : next;
+  watchers.forEach(changed => changed());
+}
 
 /**
  * An event's popover, and the dialog that creates or edits one; every write is reviewed first. The popover belongs in the grid of the
@@ -59,7 +82,15 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
 } {
   const { bridge } = useGoogleHost();
   const [open, setOpen] = useState<Open | null>(null);
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const dialog = useSyncExternalStore(watch, () => writing);
+  useEffect(() => () => setDialog(now => now !== null && (now.saving || unsaved(now)) ? now : null), []);
+  // An edit that waited can be of an event that was changed since.
+  useEffect(() => {
+    if (writing === null || writing.editing === null || writing.saving) return;
+    const { editing, form: { profile } } = writing;
+    void bridge.readGoogleEvent(profile, editing.calendarId, editing.id)
+      .then(detail => setDialog(now => now?.editing === editing && !now.saving ? caughtUp(now, editForm(detail, profile)) : now), () => {});
+  }, [bridge]);
 
   /** Changes one event's card, or closes it with null. When a late answer comes, it may be gone, or another's in its place, which stays as it is. */
   const patch = ({ event }: EventItem, change: Partial<Open> | null) => setOpen(now => now?.event === event ? change && { ...now, ...change } : now);
@@ -88,12 +119,6 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
     return { profile: account?.profile ?? '', calendarId: primary?.id ?? 'primary', title: '', day, startTime: '14:00', endTime: '14:45',
       allDay: false, guests: [], description: '', meet: false };
   };
-  const editForm = (item: GoogleEventDetail, profile: string): Form => ({
-    profile, calendarId: item.event.calendarId, title: item.event.title, description: item.description,
-    day: item.event.allDay ? item.event.start : isoDay(new Date(item.event.start)), allDay: item.event.allDay,
-    startTime: item.event.allDay ? '09:00' : clockOf(item.event.start), endTime: item.event.allDay ? '10:00' : clockOf(item.event.end),
-    guests: item.attendees.filter(person => !person.self).map(person => person.email), meet: false,
-  });
   const save = async () => {
     if (!dialog) return;
     const { form, editing } = dialog;
@@ -106,11 +131,12 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
       setDialog(value => value && { ...value, saving: false, error: errorText(cause, 'Google Calendar did not save it.') });
     }
   };
-  const create = () => { close(); setDialog({ form: newForm(), editing: null, review: false, saving: false, error: null }); };
+  const openForm = (form: Form, editing: GoogleEvent | null = null, saved?: () => void) => setDialog({ form, opened: form, editing, review: false, saving: false, error: null, saved });
+  const create = () => { close(); openForm(newForm()); };
   const createFrom = (fill: EventFill, saved: () => void) => {
     close();
-    setDialog({ form: { profile: fill.profile, calendarId: fill.calendarId, title: fill.title, day: isoDay(new Date(fill.start)), startTime: clockOf(fill.start),
-      endTime: clockOf(fill.end), allDay: false, guests: fill.guests, description: fill.description, meet: fill.meet }, editing: null, review: false, saving: false, error: null, saved });
+    openForm({ profile: fill.profile, calendarId: fill.calendarId, title: fill.title, day: isoDay(new Date(fill.start)), startTime: clockOf(fill.start),
+      endTime: clockOf(fill.end), allDay: false, guests: fill.guests, description: fill.description, meet: fill.meet }, null, saved);
   };
 
   return {
@@ -122,7 +148,7 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
       onClose={close} onReview={review => patch(open, { review })} onReadAgain={() => read(open)}
       onReply={reply => { void write(open, () => bridge.answerGoogleInvite(open.profile, open.event.calendarId, open.event.id, reply)); }}
       onDelete={() => { void write(open, () => bridge.deleteGoogleEvent(open.profile, open.event.calendarId, open.event.id)); }}
-      onEdit={() => { if (open.detail) setDialog({ form: editForm(open.detail, open.profile), editing: open.detail.event, review: false, saving: false, error: null }); }} />,
+      onEdit={() => { if (open.detail) openForm(editForm(open.detail, open.profile), open.detail.event); }} />,
     dialog: dialog && <EventDialog dialog={dialog} accounts={accounts} calendars={calendars} onChange={next => setDialog(now => now && next)} onSave={() => { void save(); }} onClose={() => setDialog(null)} />,
   };
 }
@@ -246,15 +272,11 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
   const title = dialog.review ? (editing ? 'Review the change' : 'Review the new event') : editing ? 'Edit event' : 'New event';
   const { start, end } = draftOf(form);
   const preview: GoogleEvent = { id: '', calendarId: form.calendarId, title: form.title, allDay: form.allDay, myReply: null, mine: true, start, end };
-  const written = JSON.stringify(form);
-  const [before] = useState(() => ({ written, focus: document.activeElement }));
   // Each step takes the keyboard where it begins: the title, or the way back to it.
   const first = useRef<HTMLElement>(null);
   const begins = (element: HTMLElement | null) => { first.current = element; };
   useEffect(() => { first.current?.focus(); }, [dialog.review]);
-  useEffect(() => () => { if (before.focus instanceof HTMLElement) before.focus.focus(); }, [before]);
-  const { leave, question } = useLeave({ ask: editing ? 'Discard your changes?' : 'Discard this event?', first, onClose,
-    unsaved: written !== before.written && [form.title, form.description, ...form.guests].some(text => text.trim() !== '') });
+  const { leave, question } = useLeave({ ask: editing ? 'Discard your changes?' : 'Discard this event?', first, onClose, unsaved: unsaved(dialog) });
   const edit = () => onChange({ ...dialog, review: false, error: null });
   const keys = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Tab') goRound(event);

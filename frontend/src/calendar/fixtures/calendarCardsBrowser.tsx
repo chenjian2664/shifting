@@ -61,6 +61,7 @@ async function open({ assistantOn = false } = {}) {
     deleteReminder: id => send(`delete ${id}`),
     startAgentReview: async (_workspace, repo, number) => { await send(`review ${repo}#${number}`); throw new Error('No review here'); },
     saveReminder: async draft => { await send(`save ${draft.title}`); return { ...REMINDER, ...draft }; },
+    createGoogleEvent: (_profile, draft) => send(`create ${draft.title}`),
     getAssistantConversation: async id => ({ id, model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0 }),
     listAssistantConversations: async () => [], listCalendarConversations: async () => [],
     sendAssistantMessage: async (conversation, text, _visible, _screen, key) => { await send([conversation, key, text].join('|')); return { itemId: 'u1' }; },
@@ -70,10 +71,12 @@ async function open({ assistantOn = false } = {}) {
   /** The page beside something of the rest of the app, which may draw the Assistant above it. */
   const draw = (covered: boolean) => flushSync(() => root.render(<><button type="button">Beside</button><LayerCovered.Provider value={covered}><CalendarPage assistantOn={assistantOn} /></LayerCovered.Provider></>));
   draw(false);
+  /** Opens another page of the app, and comes back from it. */
+  const goAndComeBack = async (there = async () => {}) => { flushSync(() => root.render(null)); await there(); draw(false); await settle(); };
   const on = (title: string) => [...host.querySelectorAll<HTMLElement>('.cal-day__plane button')].find(each => each.textContent?.includes(title)) as HTMLElement;
   await until(() => ['Planning', 'Retro', PICK.title, REMINDER.title].every(title => on(title) !== undefined), 'The day shows its events, its pick and its reminder');
   return {
-    host, calls, on, cover: draw,
+    host, calls, on, cover: draw, goAndComeBack,
     /** The form over the page. */
     form: () => host.querySelector<HTMLDialogElement>('dialog[open]'),
     said: () => host.querySelector('dialog[open] [role="alert"]')?.textContent ?? null,
@@ -363,6 +366,60 @@ async function keepsTheWordsOfAnEvent(): Promise<void> {
   finally { page.dispose(); }
 }
 
+async function keepsAnEventWhileAway(): Promise<void> {
+  const page = await open();
+  const title = () => field(page.form(), 'Title');
+  try {
+    await page.press(button('Event', page.host));
+    await page.goAndComeBack();
+    assert(page.form() === null, 'A form with nothing written in it goes with its page');
+    await page.press(button('Event', page.host));
+    changeInput(title(), 'Plan the release');
+    await settle();
+    await page.goAndComeBack();
+    assert(page.form() !== null && title().value === 'Plan the release' && document.activeElement === title(), 'One with words in it is there again, with the caret in it');
+    await page.key('Escape');
+    assert(page.said() === 'Discard this event?', `and still asks before it drops them: ${page.said()}`);
+    await page.press(button('Keep', page.host));
+
+    await page.press(button('Review', page.host));
+    let go = page.hold();
+    await page.press(button('Save', page.host));
+    await until(() => page.calls.length === 1, 'It is on its way');
+    await page.goAndComeBack(async () => { go('Google did not answer.'); await settle(); });
+    assert(page.form()?.textContent?.includes('Google did not answer.') === true && button('Save', page.host).ariaBusy === null, 'One that Google refused meanwhile says why');
+    go = page.hold();
+    await page.press(button('Save', page.host));
+    await page.goAndComeBack(async () => { go(); await settle(); });
+    assert(page.form() === null && page.calls.length === 2, `Taken meanwhile, it is gone for good: ${page.calls.join()}`);
+  }
+  finally { page.dispose(); }
+}
+
+async function catchesUpWithItsEvent(): Promise<void> {
+  const page = await open();
+  const updates: string[] = [];
+  const { readGoogleEvent } = window.bridge;
+  window.bridge.updateGoogleEvent = async (_profile, id, draft) => { updates.push([id, draft.title, draft.start, draft.description].join('|')); };
+  try {
+    await page.press(page.on('Planning'));
+    await until(() => page.host.querySelector('[aria-label="Edit event"]') !== null, 'An event of the user’s own can be edited');
+    await page.press(button('Edit event', page.host));
+    changeInput(field(page.form(), 'Title'), 'Planning the release');
+    await settle();
+    // Someone moves it meanwhile.
+    await page.goAndComeBack(async () => {
+      window.bridge.readGoogleEvent = async (...which) => { const now = await readGoogleEvent(...which); return { ...now, description: 'With numbers.', event: { ...now.event, start: at('11:00'), end: at('12:00') } }; };
+    });
+    await until(() => field(page.form(), 'Description').value === 'With numbers.', 'What the user left alone is as it is by now');
+    await page.press(button('Review', page.host));
+    await page.press(button('Save', page.host));
+    await until(() => page.form() === null, 'It is saved');
+    assert(updates.join() === ['plan', 'Planning the release', at('11:00'), 'With numbers.'].join('|'), `The new title goes, and the event is not moved back: ${updates.join()}`);
+  }
+  finally { page.dispose(); }
+}
+
 async function givesTheWordsBack(): Promise<void> {
   const page = await open({ assistantOn: true });
   const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Ask the Assistant"]', page.host);
@@ -409,5 +466,5 @@ async function givesTheWordsBack(): Promise<void> {
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
     ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent],
-    ['gives back words the Assistant did not take', givesTheWordsBack]]);
+    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['gives back words the Assistant did not take', givesTheWordsBack]]);
 }
