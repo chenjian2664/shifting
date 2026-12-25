@@ -903,6 +903,13 @@ export const run = () => runScenarios([
     flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
     saving.reject(new Error('Shifting did not answer.')); await waits(20);
     assert(said.join() === `Couldn’t save your review of #${number}. Shifting did not answer.`, `Nor that its words are kept: ${said.join() || 'nothing said'}`);
+    // Nor where they could not be, as what was saved before never loaded.
+    page.dispose(); await open(); flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
+    Object.defineProperty(window, 'bridge', { configurable: true, value: { ...window.bridge, getReviewDraft: async () => { throw new Error('Shifting did not answer.'); } } });
+    await look(); need<HTMLButtonElement>('.submit-review').click(); await waits(20);
+    await type(need('textarea[aria-label="Review comment"]'), 'Not yet:');
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await waits(20);
+    assert(said.join().startsWith(`Couldn’t save your review of #${number}. `), `Words that nothing keeps must not go in silence: ${said.join() || 'nothing said'}`);
   }],
   ['A review’s words stand there once, also where the host makes a comment of them', async () => {
     await open([comment(1, 'jordan', 'Looks good now.')], { reviewed: body => comment(ids++, 'jordan', body) });

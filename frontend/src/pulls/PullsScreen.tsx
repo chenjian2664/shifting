@@ -1662,12 +1662,17 @@ export function ReviewDialog({
   }, [draft, authored]);
 
   /** Closes it once its words are saved, sent, or let go on purpose. */
-  const finish = useCallback(() => { savedDraft.current = null; setCommentEdit(null); onClose(); }, [onClose, setCommentEdit]);
+  const finish = useCallback(() => { savedDraft.current = null; edited.current = false; setCommentEdit(null); onClose(); }, [onClose, setCommentEdit]);
   // The window's own keys can leave its page while it is open. What is written is saved then as Close saves it.
   const leave = useRef(() => {});
   leave.current = () => {
     const saved = savedDraft.current;
-    if (saved === null || inFlight.current || reviewSend !== null || (body === saved.body && event === saved.event)) return;
+    if (inFlight.current || reviewSend !== null) return;
+    if (saved === null) {
+      if (edited.current && body.trim() !== '') sayUnsaved(detail.number)(draftError ?? 'Its saved draft had not loaded before you wrote.');
+      return;
+    }
+    if (body === saved.body && event === saved.event) return;
     // A page that is only hidden comes back with this sheet, which goes on from what was saved here.
     inFlight.current = true;
     bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event)
