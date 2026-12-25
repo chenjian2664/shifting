@@ -162,6 +162,9 @@ function Work({ github }: { github: boolean }) {
   const signedOut = onJira && tickets.connection !== null && tickets.connection.state !== 'connected';
   const key = onJira ? jiraIssueKey(find ?? '') : null;
   const finds = onJira ? 'Find a ticket' : 'Find in my work';
+  /** The key that is looked for by now: a ticket found after that has changed opens over nothing else. */
+  const wanted = useRef<string | null>(null);
+  useEffect(() => { wanted.current = key; return () => { wanted.current = null; }; }, [key]);
   // Words filter the tickets listed; a key or a link finds any ticket the account can read.
   const openKey = async () => {
     if (key === null || found.busy) return;
@@ -170,7 +173,7 @@ function Work({ github }: { github: boolean }) {
     setFound({ busy: true, error: null });
     try {
       const issue = await tickets.find(key);
-      if (issue !== null) zoomReference({ kind: 'jira', ...jiraIssueLocation(issue) });
+      if (issue !== null && wanted.current === key) zoomReference({ kind: 'jira', ...jiraIssueLocation(issue) });
       setFound(NOT_FOUND);
     }
     catch (cause) { setFound({ busy: false, error: errorMessage(cause) }); }
