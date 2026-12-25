@@ -58,3 +58,9 @@ it('retains edited memory text when saving fails and a newer version reloads', a
   });
   expect(results).toEqual([{ name: 'Retain memory draft through failed save and version refresh' }]);
 }, deadline(30_000));
+
+it('takes a deletion back while something else runs, and offers it again after a failure', async () => {
+  const results = await fixture.run<ScenarioResult[]>({
+    body: 'const results = await window.webContents.executeJavaScript("MemoryPageTests.runUndo()");' });
+  expect(results).toEqual([{ name: 'Undo a deletion while something else runs' }]);
+}, deadline(30_000));

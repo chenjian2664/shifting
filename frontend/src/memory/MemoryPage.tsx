@@ -85,7 +85,8 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   const [source, setSource] = useState<MemorySourceFilter>('ANY');
   const [query, setQuery] = useState('');
   const mounted = useRef(true);
-  const inFlight = useRef(false);
+  /** Settles once what runs is done. */
+  const inFlight = useRef<Promise<void> | null>(null);
   const opener = useRef<HTMLElement | null>(null);
   const panel = useRef<HTMLDivElement>(null);
 
@@ -126,13 +127,14 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   }, [drawerOpen]);
 
   const perform = useCallback(async (operation: () => Promise<void>) => {
-    if (inFlight.current) return false;
-    inFlight.current = true;
+    if (inFlight.current !== null) return false;
+    const { promise, resolve } = Promise.withResolvers<void>();
+    inFlight.current = promise;
     setBusy(true);
     setActionError(null);
     try { await operation(); return true; }
     catch (cause) { if (mounted.current) { setActionError(errorMessage(cause)); void load().catch(() => {}); } return false; }
-    finally { inFlight.current = false; if (mounted.current) setBusy(false); }
+    finally { inFlight.current = null; resolve(); if (mounted.current) setBusy(false); }
   }, [load]);
 
   /** Applies a change the backend answered with the whole page, and tells the sidebar count. */
@@ -235,6 +237,12 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
     const retired = started.retired > 0 ? ` · ${plural(started.retired, 'unused rule')} retired` : '';
     say(started.started ? `Folding learned rules${retired}` : `Fewer than two learned rules to fold${retired}`);
   });
+  /** Waits for what runs, and is offered again where it did not work. */
+  const undoDelete = async (id: string) => {
+    setToast(null);
+    await inFlight.current;
+    if (!await change(() => window.bridge.undoDeleteMemory(workspaceId, id), () => say('Memory restored'))) say('Memory deleted', id);
+  };
   const saveSwitches = (next: { reviews: boolean; development: boolean }) =>
     change(() => window.bridge.saveMemorySwitches(workspaceId, next), () => say(next.reviews || next.development ? 'Memory switches saved' : 'Agents get no memory now'));
   const outcomeCount = page.outcomes.reviews.length + page.outcomes.development.length + page.outcomes.growing.length;
@@ -508,12 +516,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
       })}>
       Stop the remaining agent runtime of this check. Its findings and worktree are kept. {impact.liveProcess ? 'An agent process is still running.' : 'No live agent process was reported.'}
     </ConfirmDialog>}
-    {toast !== null && <Toast key={toast.id} text={toast.text} onDismiss={() => setToast(null)}
-      onUndo={toast.undo === null ? undefined : () => {
-        const id = toast.undo as string;
-        setToast(null);
-        change(() => window.bridge.undoDeleteMemory(workspaceId, id), () => say('Memory restored'));
-      }} />}
+    {toast !== null && <Toast key={toast.id} text={toast.text} onDismiss={() => setToast(null)} onUndo={toast.undo === null ? undefined : () => void undoDelete(toast.undo as string)} />}
   </div>;
 }
 

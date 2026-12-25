@@ -385,3 +385,37 @@ export async function runDraftSave() {
   }
   finally { view.close(); }
 }
+
+const rowOf = (title: string, host: HTMLElement) => [...host.querySelectorAll<HTMLButtonElement>('.mem-row')].find(each => each.textContent?.includes(title));
+const drawerOf = (host: HTMLElement) => host.querySelector<HTMLElement>('.rcp-scrim:not([data-leaving]) .rcp-drawer');
+
+/** Undo waits for whatever else runs, and is there again where it did not work. */
+export async function runUndo() {
+  let known = page;
+  const calls: string[] = [];
+  const view = mount(false, page, bridge => {
+    bridge.getMemoryPage = async () => known;
+    bridge.deleteMemory = async (_workspace, id) => { calls.push(`delete ${id}`); known = { ...known, memories: known.memories.filter(memory => memory.id !== id) }; return known; };
+    bridge.undoDeleteMemory = async (_workspace, id) => { calls.push(`undo ${id}`); if (calls.length === 2) throw new Error('The disk is full'); known = page; return known; };
+  });
+  const row = () => rowOf('Run connector tests', view.host);
+  const undo = () => [...document.querySelectorAll<HTMLButtonElement>('.sh-toast:not([data-leaving]) .sh-toast__undo')].at(-1);
+  try {
+    await until(() => row() !== undefined, 'The memories are read');
+    row()?.click(); await settle();
+    press(button('Delete', drawerOf(view.host) ?? undefined));
+    await until(() => drawerOf(view.host) === null && undo() !== undefined, 'A memory is deleted, with Undo');
+    const saving = Promise.withResolvers<MemoryPageDto>();
+    window.bridge.saveMemorySwitches = () => saving.promise;
+    element<HTMLInputElement>('.mem-switches input', view.host).click(); await settle();
+    undo()?.click(); await settle();
+    assert(calls.join() === 'delete m0', 'While something else is being saved, Undo waits for it');
+    saving.resolve(known);
+    await until(() => view.host.querySelector('.rcp-error')?.textContent?.startsWith('The disk is full') === true, 'and then says why it did not work');
+    await until(() => undo() !== undefined, 'without being gone');
+    undo()?.click();
+    await until(() => row() !== undefined, 'Another press brings the memory back');
+    return [{ name: 'Undo a deletion while something else runs' }];
+  }
+  finally { view.close(); }
+}
