@@ -41,7 +41,7 @@ let login = 'jordan';
 /** What the rows of the server that is asked begin after: two servers can have a repository of the same name. */
 let rows = 0;
 /** The review that is being written, as it is saved. */
-let review: Pick<ReviewDraftDto, 'version' | 'body' | 'event'>;
+let review: Pick<ReviewDraftDto, 'version' | 'body' | 'event' | 'items'>;
 let gate: ReturnType<typeof Promise.withResolvers<void>> | null = null;
 let page: ReturnType<typeof createFixtureRoot>;
 let number = 100, ids = 900;
@@ -67,7 +67,7 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): 
   said = [];
   gate = null;
   rows = 0;
-  review = { version: 0, body: '', event: 'COMMENT' };
+  review = { version: 0, body: '', event: 'COMMENT', items: [] };
   github = { activity, calls: [], refuses: null, files: [fileOf(...lines(1))], commits: [commit('one', 'base')], additions: 30,
     reviewed: (body, state) => timelineActivity({ actor: 'jordan', eventType: 'reviewed', timestamp: AT, body, remoteId: ids++ }, { state }), ...over };
   const bridge = {
@@ -85,12 +85,13 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): 
     getReviewDraft: async (repo, wanted) => reviewDraftFixture({ repo, number: wanted, ...review }),
     saveReviewDraft: async (repo, wanted, version, body, event) => {
       if (version !== review.version) throw new Error('Your pending review changed in another window; reload it');
-      review = { version: version + 1, body, event };
+      review = { ...review, version: version + 1, body, event };
       return reviewDraftFixture({ repo, number: wanted, ...review });
     },
+    removeReviewDraftComment: async (repo, wanted, version, id) => { review = { ...review, version: version + 1, items: review.items.filter(each => each.id !== id) }; return reviewDraftFixture({ repo, number: wanted, ...review }); },
     submitReviewDraft: async (repo, wanted, version, body, event) => {
       await write(`review ${event} ${body}`, () => { github.activity = [...github.activity, github.reviewed(body, event === 'APPROVE' ? 'APPROVED' : 'COMMENTED')]; });
-      review = { version: version + 1, body: '', event: 'COMMENT' };
+      review = { version: version + 1, body: '', event: 'COMMENT', items: [] };
       return reviewDraftFixture({ repo, number: wanted, ...review });
     },
     fetchPullRequestDetailByRef: async () => detail(),
@@ -406,6 +407,15 @@ export const run = () => runScenarios([
     await keys(textButton('Edit', need('.is-review-thread')));
     const words = need<HTMLTextAreaElement>('.is-review-composer textarea');
     is(words, 'Words that go back into an open box must bring it along'); assert(words.value === 'Why twelve?' && words.selectionStart === 11, `Behind them: ${words.selectionStart}`);
+    review = { ...review, items: [{ id: 'waits', source: 'MANUAL', findingId: null, findingRevision: null, path: 'src/One.ts', side: 'RIGHT', line: 20, startLine: null, commitId: 'one', body: 'Still waiting',
+      included: true, published: false, publication: null }] };
+    await show('Overview'); flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle(); await look();
+    await keys(need('.submit-review')); await keys(need('.pr-review-sheet__edit')); await keys(textButton('Cancel', need('.pr-review-sheet')));
+    is(need('.pr-review-sheet .lrc-message'), 'In the review sheet it must stay on the comment whose edit is over');
+    const remove = textButton('Remove', need('.pr-review-sheet')), drawn = getComputedStyle(remove).color;
+    remove.style.color = 'var(--destructive)';
+    assert(drawn === getComputedStyle(remove).color, `What throws a comment away must be red there, and not gray like the header’s own buttons: ${drawn}`);
+    await keys(textButton('Remove', need('.pr-review-sheet'))); is(need('textarea[aria-label="Review comment"]'), 'Without that comment the review itself is next');
   }],
   ['A reaction counts at once, and its button neither goes pale nor loses the keyboard', async () => {
     await open([timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: 'Done', remoteId: 1 }, { reactions: [{ content: '+1', count: 2, viewerHasReacted: false }] })]);

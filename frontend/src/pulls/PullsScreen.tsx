@@ -102,6 +102,7 @@ import PullRowItem from './PullRowItem';
 import { PendingReviewComments, type PendingReviewCommentChange } from './ReviewDrafts';
 import { usePendingReviewComments, useReviewDraft } from './usePendingReviewComments';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
+import { useKeptKeyboard } from './useKeptKeyboard';
 import { useLanding } from './useLanding';
 import { useNextTask } from './useNextTask';
 import { usePrCommentCommand } from './usePrCommentCommand';
@@ -1493,6 +1494,7 @@ function PullActionSheet({ number, busy, onClose, children, footer }: {
   footer: ReactNode;
 }) {
   const dialog = useModalDialog();
+  useKeptKeyboard(dialog);
   return <dialog ref={dialog} data-soft="sheet" className="pr-sheet-overlay" aria-modal="true" aria-labelledby="pr-review-title"
     onKeyDown={event => event.stopPropagation()}
     onCancel={event => {

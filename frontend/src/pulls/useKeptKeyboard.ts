@@ -33,7 +33,7 @@ function placesOf(part: Element, page: HTMLElement): (() => HTMLElement | null |
   while (line !== null && !line.hasAttribute('data-diff-row')) line = line.previousElementSibling;
   // Whoever is still typing must not go on in another box.
   const typing = part instanceof HTMLTextAreaElement;
-  return [...homes.map(home => () => restIn(home)), () => lineButton(line), () => homes.at(-1)?.isConnected === false && !typing ? firstShown(page, '.pr-composer textarea') : null];
+  return [...homes.map(home => () => restIn(home)), () => lineButton(line), () => homes.at(-1)?.isConnected === false && !typing ? firstShown(page, ':is(.pr-composer, .pr-review-sheet__content > .comment-box) textarea') : null];
 }
 
 /**
@@ -48,7 +48,8 @@ export function useKeptKeyboard(page: RefObject<HTMLElement | null>): void {
     const come = ({ target }: FocusEvent) => { places = placesOf(target as Element, host); };
     const go = ({ target, relatedTarget }: FocusEvent) => {
       // A menu gives it back to its button itself.
-      if (relatedTarget !== null || (target as Element).closest('[data-soft]') !== null) return;
+      const over = (target as Element).closest('[data-soft]');
+      if (relatedTarget !== null || over !== null && over !== host && host.contains(over)) return;
       const from = places;
       // Whoever took the part away may have a place for it.
       queueMicrotask(() => {
