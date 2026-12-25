@@ -48,6 +48,9 @@ export function writeAsked({ title, detail }: Pick<ApprovalBlock, 'title' | 'det
   }
 }
 
+/** The one line of a card that is answered: what it asked, and where. */
+export const askedLine = ({ question, facts }: WriteAsked): string => [question.replace(/\?$/, ''), facts].filter(Boolean).join(' · ');
+
 /** Asks before an agent writes as the user. */
 export function WriteCard({ asked, label, left, sent, failure, children, onAllow, onDeny }: {
   asked: WriteAsked;

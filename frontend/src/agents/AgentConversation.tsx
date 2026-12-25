@@ -59,7 +59,7 @@ import { prepareAgentInput } from './preparedInput';
 import { AttachButton } from './AddWork';
 import ComposerModelControls from './ComposerModelControls';
 import { WorkItemPrompt, type TaskWorkItem } from './WorkItemPrompt';
-import { WriteCard, writeAsked } from './WriteCard';
+import { askedLine, WriteCard, writeAsked } from './WriteCard';
 import { WorkingLabel } from '../NavRow';
 import Toast from '../Toast';
 import { InstructionCard, type Instruction, type ReviewRequest, type ReviewRequestTarget } from './InstructionCard';
@@ -752,6 +752,7 @@ function SettledApproval({ block, failure }: {
   failure: string | null;
 }): React.JSX.Element {
   const questions = approvalQuestions(block);
+  const asked = block.approvalKind === 'TOOL' ? writeAsked(block) : null;
   const allowed = block.outcome === 'ALLOWED';
   const decided = allowed && block.authorization?.ruleId === DECIDE_FOR_ME;
   const outcome = decided && block.authorization != null
@@ -766,9 +767,9 @@ function SettledApproval({ block, failure }: {
       {/* A denial is the user's own choice, so it isn't red. */}
       <Glyph icon={allowed ? ShieldCheck : ShieldX} className={allowed ? 'is-ok' : 'is-pending'} />
       <span>{outcome} —</span>
-      {/* The tool input is only readable as a question once it is one. */}
-      <span className={questions.length > 0 ? undefined : 'agt-mono'}>
-        {questions.length > 0 ? questions.map((question) => question.question).join(' ') : block.detail}
+      {/* The tool input is only readable as a question once it is one. The words of a write are in its tip. */}
+      <span className={questions.length > 0 || asked !== null ? undefined : 'agt-mono'} title={asked === null ? undefined : block.detail}>
+        {questions.length > 0 ? questions.map((question) => question.question).join(' ') : asked !== null ? askedLine(asked) : block.detail}
       </span>
       {decided && <WrongDecision target={{ approvalId: block.approvalId }} />}
       <NotSent failure={failure} />

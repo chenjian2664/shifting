@@ -1208,6 +1208,28 @@ async function questionShowsFromItsTop(): Promise<void> {
   finally { task.dispose(); }
 }
 
+async function writeIsAnsweredLikeTheRest(): Promise<void> {
+  const task = await liveTask();
+  try {
+    task.begin(running(), 'Tell them that it works');
+    task.ask('write', { title: 'Write in Slack', detail: 'ana in #uploads · Demo\n\nIt works with 20 MB now.', approvalKind: 'TOOL' })();
+    await task.open();
+    const card = () => element('.write-card', task.host), answer = task.hold('resolveAgentApproval'), post = button('Post message', card()), { width } = post.getBoundingClientRect();
+    await press(post);
+    await press(post);
+    assert(answer.calls.length === 1 && post.getAttribute('aria-busy') === 'true' && !post.disabled && post.getBoundingClientRect().width === width && button('Not now', card()).disabled,
+      'The pressed button should wait in its place, with the other one off');
+    await answer.refuse('The task did not reply in time');
+    assert(element('.agt-appr__failed', card()).textContent === 'Not sent. The task did not reply in time' && !button('Not now', card()).disabled, 'The reason should stand on the card');
+    await press(post);
+    await answer.answer();
+    const line = element('.agt-appr-done', task.host), said = element('[title]', line);
+    assert(line.textContent === 'Allowed once —Tell ana in #uploads · Demo' && !said.matches('.agt-mono') && said.title.endsWith('It works with 20 MB now.'), `The line should read like the card: ${line.outerHTML}`);
+    await until(() => task.host.querySelector('.agt-settle__card') === null, 'The card should close over its line');
+  }
+  finally { task.dispose(); }
+}
+
 async function denialIsNoFailure(): Promise<void> {
   const task = await liveTask();
   try {
@@ -1271,6 +1293,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['shows a turn that ended long ago as it is', oldTurnsAreSimplyThere],
     ['keeps a half-written answer, sends it once and ends in one line', answerCounts],
     ['denies without red, and leaves a request settled elsewhere to the log', denialIsNoFailure],
+    ['answers a card that asks to write as the user like every other one, and leaves a line that reads', writeIsAnsweredLikeTheRest],
     ['shows a question that is taller than the view from its top', questionShowsFromItsTop],
     ['gives the words of an answer to the box when its time runs out', lateAnswerGoesToTheBox],
     ['comes back as it was left, with its half-written answer and its place', comesBackAsItWasLeft],

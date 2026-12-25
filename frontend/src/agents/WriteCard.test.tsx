@@ -15,7 +15,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { AgentPendingApprovalDto } from '../types';
 import { PendingApprovalCard } from './AgentConversation';
-import { writeAsked } from './WriteCard';
+import { askedLine, writeAsked, type WriteAsked } from './WriteCard';
 
 const COMMENT = 'DEMO-7 · https://demo.example/browse/DEMO-7 as Dan Demo\n\nThe app stops at 10 MB, not the proxy.\n\nThe fix reads the limit from the settings.';
 
@@ -30,6 +30,7 @@ describe('the card that asks before an agent writes as the user', () => {
     expect(writeAsked({ title: 'Send email', detail: 'From: dan@demo.example\nTo: cleo@demo.example, ben@demo.example\nCc: ana@demo.example\nSubject: Upload limits\n\nCc: nobody\nIt works.' })).toMatchObject({
       question: 'Email cleo@demo.example, ben@demo.example?', facts: 'Copy to ana@demo.example', words: 'Subject: Upload limits\n\nCc: nobody\nIt works.', does: 'Send email', as: 'From dan@demo.example' });
     expect(writeAsked({ title: 'Write in Slack', detail: 'ana in #uploads · Demo\n\nIt works with 20 MB now.' })).toMatchObject({ question: 'Tell ana in #uploads?', facts: 'Demo', words: 'It works with 20 MB now.' });
+    expect(askedLine(writeAsked({ title: 'Comment on Jira ticket', detail: COMMENT }) as WriteAsked)).toBe('Comment on DEMO-7 · demo.example');
     const card = html('Comment on Jira ticket', COMMENT);
     expect(card).toContain('Post comment');
     expect(card).toContain('Not now');
