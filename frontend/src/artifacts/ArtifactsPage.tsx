@@ -96,7 +96,7 @@ function ConversationList({ workspaceId, onOpen }: { workspaceId: string; onOpen
     setStartError(null);
     setSending(true);
     window.bridge.startArtifact(workspaceId, text).then(view => {
-      const more = written.current.startsWith(draft) ? written.current.slice(draft.length).trim() : '';
+      const now = written.current, more = (now.startsWith(draft) ? now.slice(draft.length) : now).trim();
       if (more !== '') prepareAgentInput(view.artifact.id, more);
       onOpen(view.artifact.id, view);
     }, failure => {

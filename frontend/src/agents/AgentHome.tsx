@@ -164,7 +164,10 @@ export default function AgentHome({
   const [askError, setAskError] = useState<string | null>(null);
   const askArtifacts = useCallback((question: string) => {
     setAskError(null);
-    return window.bridge.startArtifact(workspaceId, question).then(view => openArtifact(workspaceId, view.artifact.id, view), failure => {
+    return window.bridge.startArtifact(workspaceId, question).then(view => {
+      openArtifact(workspaceId, view.artifact.id, view);
+      return view.artifact.id;
+    }, failure => {
       setAskError(errorMessage(failure));
       throw failure;
     });

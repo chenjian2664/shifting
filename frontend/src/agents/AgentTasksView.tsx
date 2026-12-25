@@ -977,8 +977,8 @@ export type TaskComposerProps = {
   onAttach?: () => void;
   onPasteImages?: () => void;
   onRemoveImage?: (id: string) => void;
-  /** Asks a leading-@artifacts draft in a new Artifacts conversation instead of creating a task; without it @artifacts is not offered. */
-  onAskArtifacts?: (question: string) => Promise<unknown>;
+  /** Asks a leading-@artifacts draft in a new Artifacts conversation, whose id it answers, instead of creating a task; without it @artifacts is not offered. */
+  onAskArtifacts?: (question: string) => Promise<string>;
 };
 
 /** What follows a leading @artifacts, or null when the draft does not start with it. */
@@ -1041,14 +1041,18 @@ export function TaskComposer({
     onPick: picks.pick,
   });
   const question = onAskArtifacts === undefined ? null : artifactsQuestion(words);
-  // What is written while a question is on its way stays in the box.
   const written = useRef(words);
   written.current = words;
   const submit = (): void => {
     if (question === null) onCreate();
     else if (question !== '' && !asking && onAskArtifacts !== undefined) {
       setAsking(true);
-      onAskArtifacts(question).then(() => onDraftChange(written.current.startsWith(words) ? written.current.slice(words.length).trimStart() : ''), () => {}).finally(() => setAsking(false));
+      onAskArtifacts(question).then(conversation => {
+        // Its page opens now, and what was written meanwhile goes on there.
+        const now = written.current, more = (now.startsWith(words) ? now.slice(words.length) : now).trim();
+        if (more !== '') prepareAgentInput(conversation, more);
+        onDraftChange('');
+      }, () => {}).finally(() => setAsking(false));
     }
   };
   if (!availability.any && !busy) return <AgentSetupNotice workspaceId={workspaceId} />;

@@ -58,9 +58,9 @@ const starting = (overrides: Partial<TaskStart> = {}): Partial<typeof props> => 
 });
 
 describe('asking Artifacts from Home', () => {
-  const render = (draft: string, onAskArtifacts?: (question: string) => Promise<unknown>) => renderToStaticMarkup(
+  const render = (draft: string, onAskArtifacts?: (question: string) => Promise<string>) => renderToStaticMarkup(
     <AgentHomeView {...props} draft={draft} images={[]} onAskArtifacts={onAskArtifacts} repository="shifting/shifting" onOpenReview={() => {}} onShowAll={() => {}} />);
-  const ask = () => Promise.resolve();
+  const ask = () => Promise.resolve('conversation');
 
   it('reads only a leading @artifacts as the question', () => {
     expect(artifactsQuestion('  @Artifacts What is a checkpoint? ')).toBe('What is a checkpoint?');

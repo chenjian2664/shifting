@@ -19,6 +19,7 @@ import { createPreviewBridge } from './previewBridge';
 import { AgentHomeView } from '../AgentHome';
 import { BackportChainCard, BackportChainList } from '../BackportChains';
 import type { ComposerReference } from '../composerReference';
+import { usePreparedAgentInput } from '../preparedInput';
 import type { BackportChainViewDto, BackportChainRouteDto, ComposerSuggestionDto, CreateAgentTaskRequest, LinkedWorkspaceWorkDto, ModelProviderDto } from '../../types';
 import { assert, changeInput, controlTimers, settle, element, textButton, until } from '../../fixtures/harness';
 import '../../css/base.css';
@@ -184,6 +185,8 @@ export async function runSelectionOrder() {
 export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', workspaceId?: string, backports = true) {
   const sends: string[] = [];
   const asks: string[] = [];
+  /** What went on in the conversation that a question to Artifacts started. */
+  const handed: string[] = [];
   let answered = Promise.resolve();
   let currentDraft = '';
   let childVersion = 0;
@@ -191,10 +194,11 @@ export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', work
     const [draft, setDraft] = useState('');
     const [reference, setReference] = useState<ComposerReference | null>(null);
     currentDraft = draft;
+    usePreparedAgentInput('conversation', text => { handed.push(text); });
     const props: Omit<ComponentProps<typeof AgentTaskList>, 'inGoal'> & { repository: string } = { draft, onDraftChange: setDraft, onCreate: () => sends.push(draft), tasks: [], loading: false,
       workspaceId, backports, reference, onReferenceChange: setReference, laneId: 'codex', providers: [], models: [], selection: { model: 'test', effort: null }, blocker: null,
       repository: 'example/repository', onSelectProvider: () => {}, onSelectModel: () => {}, onOpenTask: () => {} };
-    if (surface === 'Home') return <AgentHomeView key={version} {...props} onAskArtifacts={async question => { asks.push(question); await answered; }} onOpenReview={() => {}} onShowAll={() => {}} />;
+    if (surface === 'Home') return <AgentHomeView key={version} {...props} onAskArtifacts={async question => { asks.push(question); await answered; return 'conversation'; }} onOpenReview={() => {}} onShowAll={() => {}} />;
     if (surface === 'Tasks') return <AgentTaskList key={version} {...props} />;
     return <TaskComposer key={version} {...props} />;
   }
@@ -203,7 +207,7 @@ export function mountComposer(surface: 'Home' | 'Tasks' | 'Other' = 'Home', work
   document.body.append(host);
   const root = createRoot(host);
   flushSync(() => root.render(<Composer version={childVersion} />));
-  return { host, sends, asks, answers: (when: Promise<void>) => { answered = when; }, draft: () => currentDraft,
+  return { host, sends, asks, handed, answers: (when: Promise<void>) => { answered = when; }, draft: () => currentDraft,
     remount: () => { flushSync(() => root.render(<Composer version={++childVersion} />)); },
     close: () => { flushSync(() => root.unmount()); host.remove(); } };
 }
@@ -317,8 +321,7 @@ export async function runComposer() {
       await type('@artifacts What is a checkpoint?'); await key('Enter');
       await type('@artifacts What is a checkpoint? Then add one.');
       asked.resolve(); await settle();
-      assert(value() === 'Then add one.', `What was written after the question stays: ${value()}`);
-      await type('');
+      assert(view.handed.join() === 'Then add one.' && value() === '', `What was written after the question goes on where it is answered, as that page opens now: ${view.handed.join()} | ${value()}`);
       assert(view.asks.join() === 'What is a checkpoint?' && view.sends.join() === '@backport #1234,/contribute ' && value() === '', 'Enter asks Artifacts instead of creating a task');
     } finally { view.close(); }
   }
