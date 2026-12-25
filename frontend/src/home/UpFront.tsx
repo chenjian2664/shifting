@@ -614,6 +614,9 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   // A part of a card, such as a comment being posted, holds under its card's key and its own name.
   const isPartOf = (card: QueueCard, key: string) => key.startsWith(`${card.key}:`);
   const isAbout = (card: QueueCard, key: string) => key === card.key || isPartOf(card, key);
+  // A toast about such a part asks for its card.
+  const wanted = asked;
+  if (wanted !== null) asked = natural.flatMap(sourcesOf).find(card => isPartOf(card, wanted))?.key ?? wanted;
   // A card whose action failed leads with the reason, unless the user is asking about another, or asked for one from an alert or a toast. One that
   // leads already stays, so its reason can be read; a toast says the next.
   const failures = decisionHolds.filter(each => each.phase === 'failed'), failure = failures.at(-1);
@@ -1061,7 +1064,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   if (isCloseCard(first)) return <CloseDecideCard key={first.key} work={first.close} hold={onHoldItem} failed={failedOf(first.key)} acting={acting(first.key)} />;
   if (isStepsCard(first)) {
     const { repository, number, title } = first.planned;
-    const part = onPart(first.key, { verdict: title, itemKey: repository === null ? '' : `${repository}#${number}`, by: title });
+    const part = onPart(first.key, { verdict: title, itemKey: repository === null || number === null ? '' : repoKey(repository, number), by: title });
     return <StepsDecideCard key={first.key} work={first.planned} answering={({ id }) => ({ held: { ...part(id), acting: acting(`${first.key}:${id}`) }, onAnswer: onStep })} />;
   }
   if (isAgendaCard(first)) {

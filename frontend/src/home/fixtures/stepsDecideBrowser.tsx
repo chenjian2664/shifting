@@ -21,6 +21,7 @@ import { waitingStep, waitingSteps } from '../../pulls/fixtures/waitingSteps';
 import { STEPS_CHANGED, type StepAction, type WaitingStep, type WaitingSteps } from '../../pulls/steps';
 import type { Bridge } from '../../types';
 import { HOLD_MS, forgetHolds } from '../hold';
+import HoldToasts from '../HoldToasts';
 import UpFront, { forgetDecideCard } from '../UpFront';
 import { AGENDA_CHANGED, type TodayAgenda } from '../useTodayAgenda';
 import '../../index.css';
@@ -91,6 +92,8 @@ async function showHome(rows: { waiting: WaitingSteps[] }, answer: Answer = asyn
     count: () => fixture.host.querySelector('.is-decide .upfront__tab-count')?.textContent,
     /** What the card itself says of an answer. */
     says: () => fixture.host.querySelector('.steps-decide .card-acting .hold-sign__words')?.textContent,
+    /** Another page, where the window says what still waits. */
+    leave: () => { flushSync(() => fixture.root.render(<HoldToasts onPage={() => {}} />)); },
     /** Another page, and Home again. */
     comeBack: () => { fixture.dispose(); fixture = mount(); },
     dispose: () => {
@@ -124,6 +127,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const refused = { waiting: [waitingSteps(LATE)] };
     const found = { waiting: [waitingSteps(unsure())] };
     const back = { waiting: [waitingSteps(LATE), OTHER] };
+    const elsewhere = { waiting: [waitingSteps(LATE)] };
     let reads = 0;
     let slow: ((rows: WaitingSteps[]) => void) | undefined;
     let first: ((rows: WaitingSteps[]) => void) | undefined;
@@ -190,6 +194,45 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => step(FAILED.question, home.host).textContent?.includes('Email sent') === true, 'Now it has ended, too');
         await until(() => home.shown() === 0, 'Then the card goes');
       }, id => new Promise<WaitingSteps[]>(resolve => { if (id === 'tell') first = resolve; else slow = resolve; }))],
+      ['waits in a toast named by its pull request once Home is left, which tries again what failed', onHome(elsewhere, async home => {
+        const toast = () => document.querySelector('.hold-toast:not([data-leaving])');
+        await home.say('Send');
+        home.leave();
+        await until(() => toast() !== null, 'It waits on every page');
+        assert(toast()?.textContent === 'Sending messagerepo #405sUndo', `It is named as others are: ${toast()?.textContent}`);
+        await home.pass();
+        await until(() => toast()?.getAttribute('role') === 'alert', 'It failed');
+        assert(toast()?.textContent === 'Sending message failed · repo #40Slack refused it: the channel is archivedTry again', `It says so: ${toast()?.textContent}`);
+        button('Try again', toast() ?? document).click();
+        await until(() => toast()?.getAttribute('role') === 'status', 'It waits once more');
+        await home.pass();
+        await until(() => home.calls.length === 2, 'It goes again');
+        assert(home.calls.join(', ') === 'tell 2 send, tell 5 send', `As the first try left it: ${home.calls.join(', ')}`);
+        await until(() => toast()?.textContent?.startsWith('Message sent') === true, `It worked: ${toast()?.textContent}`);
+      }, async (_id, revision) => (elsewhere.waiting = revision === 5 ? [] : [waitingSteps({ ...LATE, revision: 5, state: 'FAILED', detail: 'Slack refused it: the channel is archived', button: 'Try again' })]))],
+      ['leads from that toast to its card where nobody knows whether it went, and sends nothing again by itself', onHome({ waiting: [waitingSteps(LATE), OTHER] }, async home => {
+        const toast = () => document.querySelector('.hold-toast[role="alert"]:not([data-leaving])');
+        await home.say('Send');
+        button('Next card', home.host).click();
+        await until(() => home.title() === OTHER.title, 'The user goes on');
+        home.leave();
+        await home.pass();
+        await until(() => toast() !== null, 'It says that something is not right');
+        assert([...toast()?.querySelectorAll('button') ?? []].map(each => each.textContent).join() === 'Show it,', `There is no second message to press for: ${toast()?.textContent}`);
+        button('Show it', toast() ?? document).click();
+        home.comeBack();
+        await until(() => home.title() !== undefined, 'Decide shows a card');
+        assert(home.title() !== OTHER.title && button('Look', home.host) !== undefined, `It is the one to look at: ${home.title()}`);
+        assert(home.calls.join(', ') === 'tell 2 send', `Once is all it went: ${home.calls.join(', ')}`);
+      }, async () => [OTHER, waitingSteps({ ...LATE, revision: 5, state: 'UNSURE', detail: 'Slack did not answer, so it may be there already', button: 'Send again' })])],
+      ['leads from that toast to a step that changed after its answer was given', onHome({ waiting: [waitingSteps(LATE)] }, async home => {
+        const toast = () => document.querySelector('.hold-toast[role="alert"]:not([data-leaving])');
+        await home.say('Send');
+        home.leave();
+        await home.pass();
+        await until(() => toast() !== null, 'It says that nothing was sent');
+        assert(toast()?.textContent?.endsWith('This step changed meanwhile. Look at it again.Show it') === true, `The same click would be refused each time: ${toast()?.textContent}`);
+      }, async () => { throw new Error('This step changed meanwhile. Look at it again.'); })],
       ['has a card for each pull request, one at a time, and names the next', onHome({ waiting: [waitingSteps(LATE, unsure()), OTHER] }, async home => {
         assert(home.host.querySelectorAll('.steps-decide').length === 1 && home.count() === '2', `Two pull requests wait: ${home.count()}`);
         const next = element('.upfront-next', home.host).textContent;

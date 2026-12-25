@@ -17,13 +17,14 @@ import { Check, CircleMinus, CircleQuestionMark, Clock, GitPullRequest, ListChec
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
 import { useSeeded } from '../dataCache';
+import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
 import { placeOf, whyItAsks } from '../pulls/StepRow';
 import { STEPS_CHANGED, type StepAnswer, type WaitingStep, type WaitingSteps } from '../pulls/steps';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAsk } from './askInCard';
-import { useKept, type HoldWords, type PartHold } from './hold';
+import { Stopped, useKept, type HoldWords, type PartHold } from './hold';
 import { DecisionHead, type DecisionAsk } from './HomeCard';
 import { ItemFacts } from './RefChips';
 import { AGENDA_CHANGED } from './useTodayAgenda';
@@ -42,6 +43,8 @@ export function useWaitingSteps(): { waiting: WaitingSteps[]; ready: boolean; an
   const { value, run } = useSeeded<WaitingSteps[]>('seed:waiting-steps');
   const [failed, setFailed] = useState(false);
   const answering = useRef(0);
+  /** The revision that a try which failed left its step at. */
+  const leftAt = useRef(new Map<string, number>());
   useEffect(() => {
     const load = async () => {
       // What is under way waits for nobody, so its card would be gone before anybody knows how it ended.
@@ -69,18 +72,26 @@ export function useWaitingSteps(): { waiting: WaitingSteps[]; ready: boolean; an
     const tell = () => { window.dispatchEvent(new Event(STEPS_CHANGED)); };
     const end = () => { answering.current -= 1; };
     answering.current += 1;
-    const next = await window.bridge.answerWaitingStep(id, revision, said).catch((refusal: unknown) => {
+    // Away from its card the same click is tried again, on the step as its last try left it. One that somebody changed since is refused.
+    const shown = `${id} ${revision}`;
+    const next = await window.bridge.answerWaitingStep(id, leftAt.current.get(shown) ?? revision, said).catch((refusal: unknown) => {
       // What this list shows may be old, so it is read again with the others.
       end();
       tell();
-      throw refusal;
+      // One that somebody changed since is looked at first; the same click would be refused each time.
+      throw /changed meanwhile/.test(errorMessage(refusal)) ? new Stopped(errorMessage(refusal)) : refusal;
     });
     await run(async () => next);
     // This one has the answer already.
     tell();
     end();
     const back = next.flatMap(work => work.steps).find(step => step.id === id);
-    if (back !== undefined) throw new Error(back.detail ?? 'It did not go.');
+    if (back === undefined) return;
+    const why = back.detail ?? 'It did not go.';
+    // It may be there already, so the card has the user look before anything is sent again.
+    if (back.state === 'UNSURE') throw new Stopped(why);
+    leftAt.current.set(shown, back.revision);
+    throw new Error(why);
   }, [run]);
   return { waiting: value ?? NONE, ready: value !== null || failed, answer };
 }
