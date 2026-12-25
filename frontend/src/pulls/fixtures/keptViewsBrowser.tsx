@@ -24,11 +24,13 @@ import type { Bridge, DiffCommitDto, DiffFileDto, PullRequestDetailDto } from '.
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { remotePullRequest } from '../model';
 import PullsScreen, { SubmitReviewButton } from '../PullsScreen';
+import { LayerCovered } from '../../Zoom';
 import { usePullRequestChanges } from '../usePullRequestChanges';
 import { reviewDraftFixture } from '../agent-review/fixtures/review';
 import { prDetail, timelineActivity, timelineComment } from './pullRequest';
 import '../../css/base.css';
 import '../../css/agents.css';
+import '../../css/assistant.css';
 
 const AT = '2026-10-01T00:00:00Z';
 const filenames = ['src/First.ts', 'src/Second.ts', 'src/Third.ts'];
@@ -306,6 +308,20 @@ export const run = () => runScenarios([
     reads = [];
     beside(details[1]); await settle();
     assert(page.host.querySelector('.pr-review-sheet') === null && reads.join() === `save ${details[0].number} More about it.`, `So must they beside a task: ${reads.join() || 'nothing saved'}`);
+  }],
+  ['A review being written gives way to a card that opens over its page', async () => {
+    await openPage(undefined, 'jordan');
+    const draw = (covered: boolean) => flushSync(() => page.root.render(<LayerCovered.Provider value={covered}><div className="browser-workspace">
+      <SubmitReviewButton pr={remotePullRequest(details[0], 'sam-reyes')} detail={details[0]} pendingComments={[]} onReviewSubmitted={() => {}} /><div className="ask-dock" /></div></LayerCovered.Provider>));
+    const bar = () => getComputedStyle(element('.ask-dock')).visibility;
+    draw(false); shown<HTMLButtonElement>('.submit-review').click(); await settle();
+    changeInput(shown<HTMLTextAreaElement>('textarea[aria-label="Review comment"]'), 'Half a review'); await settle();
+    assert(bar() === 'hidden', 'The sheet stands where the Assistant’s bar was');
+    draw(true); await settle();
+    assert(document.querySelector('dialog:modal') === null && bar() === 'visible', `Nothing should lie over the card, and the bar should be back: ${bar()}`);
+    draw(false); await settle();
+    const box = shown<HTMLTextAreaElement>('dialog:modal textarea[aria-label="Review comment"]');
+    assert(box.value === 'Half a review' && document.activeElement === box, 'and the sheet should be back after it, with its words and the keyboard');
   }],
   ['A file folded and opened again brings its comment box back, and leaves the keyboard on its header', async () => {
     await openPage(); await show('Changes'); await until(() => page.host.querySelectorAll('.pull-diff-file').length === 3, 'The files must show');

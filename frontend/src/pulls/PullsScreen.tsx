@@ -41,7 +41,7 @@ import UserAvatar from '../UserAvatar';
 import { useModalDialog } from '../useModalDialog';
 import { useResizablePane } from '../useResizablePane';
 import { workspaceReviewTaskRoute } from '../workspaces/model';
-import { KeptPage, useKeyboardIn, useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
+import { KeptPage, LayerCovered, useKeyboardIn, useLeavePage, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
 import { resizeCard } from '../resizeCard';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
 import { openInPlace } from '../workListOpening';
@@ -1490,7 +1490,8 @@ function PullActionSheet({ number, busy, onClose, children, footer }: {
   children: ReactNode;
   footer: ReactNode;
 }) {
-  const dialog = useModalDialog();
+  // A card that opens over the page meanwhile, as from a notification, is on top.
+  const dialog = useModalDialog(undefined, !useContext(LayerCovered));
   useKeptKeyboard(dialog);
   return <dialog ref={dialog} data-soft="sheet" className="pr-sheet-overlay" aria-modal="true" aria-labelledby="pr-review-title"
     onKeyDown={event => event.stopPropagation()}
