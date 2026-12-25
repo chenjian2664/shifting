@@ -14,12 +14,14 @@
 import { createRef, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from './reactFixture';
+import AddWork from '../agents/AddWork';
 import Composer, { ThinComposer } from '../Composer';
 import { Button } from '@shifting/ui/slate';
 import { assert, changeInput, element } from './harness';
 import { errorMessage } from '../errorMessage';
 import '../css/tailwind.css';
 import '../css/base.css';
+import '../css/agents.css';
 import '../css/assistant.css';
 
 export function run(): { name: string; error?: string }[] {
@@ -152,6 +154,16 @@ export function run(): { name: string; error?: string }[] {
         <Button size="sm">Reply</Button><button type="button" className="agt-compose__chip">Cancel</button></ThinComposer>));
       const sizes = [...host.querySelectorAll('button')].map(button => `${button.offsetHeight} ${getComputedStyle(button).fontSize}`);
       assert(sizes.length === 3 && sizes.every(size => size === '24 12px'), `Slate's own button sizes must not win: ${sizes.join(', ')}`);
+    });
+    test('What the + in the line opens has room for its words', () => {
+      host.style.width = '600px';
+      const input = mount({ value: '', add: <AddWork draft="" inputRef={field} onDraftChange={() => {}} onAttach={() => {}} /> });
+      const add = element<HTMLButtonElement>('[aria-label="Add files or work"]', host), { left, top, width, height } = add.getBoundingClientRect();
+      assert(document.elementFromPoint(left + width / 2, top + height / 2)?.closest('button') === add && input.offsetHeight === 38, `The + lies over a field of one line: ${input.offsetHeight}`);
+      flushSync(() => add.click());
+      const menu = element('.agt-add-card', host), rows = [...menu.querySelectorAll<HTMLElement>('.slate-menu__label')];
+      assert(rows.length > 3 && rows.every(row => row.scrollWidth <= row.clientWidth) && menu.getBoundingClientRect().left >= input.getBoundingClientRect().left,
+        `Every row can be read: ${menu.offsetWidth} px, ${rows.map(row => `${row.clientWidth} of ${row.scrollWidth}`).join(', ')}`);
     });
     return results;
   } finally { disposeRoot(); }

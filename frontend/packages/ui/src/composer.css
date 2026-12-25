@@ -47,8 +47,8 @@
 .is-fat .agt-compose__input { min-height: 56px; }
 :root .agt-compose__input:focus-visible { outline: none; }
 
-/* The + sits in the line, before the words. */
-.agt-compose__add { position: absolute; top: 7px; left: 7px; display: flex; }
+/* The + sits in the line, before the words, and over the field they are in. Placed by the grid, it leaves what it opens the width of the line. */
+.agt-compose__add { display: flex; grid-area: 1 / 1; order: 1; place-self: start; margin: 7px 0 0 7px; }
 .agt-compose__add ~ :is(.agt-compose__highlights, .agt-compose__input) { padding-left: 37px; }
 
 /* Keep native editing and selection while the mirror colors individual keywords. */
