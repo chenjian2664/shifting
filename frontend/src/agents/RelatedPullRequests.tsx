@@ -21,6 +21,7 @@ import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import PullSearchBar from '../pulls/PullSearchBar';
 import { parsePullSearch, pullRequestMatchesSearch } from '../pulls/model';
 import { errorMessage } from '../errorMessage';
+import { say } from '../said';
 import { DirectionChip } from './LinkedWorkspaceWork';
 import '../css/related-prs.css';
 
@@ -71,7 +72,8 @@ export function useRelatedPullRequests(workspaceId?: string, taskId?: string): {
     link: async (repo, number) => setItems(await window.bridge.linkTaskPullRequest(workspaceId, taskId, repo, number)),
     unlink: item => {
       if (item.pullRequest === null) return;
-      void window.bridge.unlinkTaskPullRequest(workspaceId, taskId, item.repo, item.pullRequest.number).then(setItems, () => {});
+      const { number } = item.pullRequest;
+      void window.bridge.unlinkTaskPullRequest(workspaceId, taskId, item.repo, number).then(setItems, (failure: unknown) => say(`Couldn’t unlink #${number}. ${errorMessage(failure)}`));
     },
   };
 }

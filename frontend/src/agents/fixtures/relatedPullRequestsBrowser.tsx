@@ -13,7 +13,7 @@
  */
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { parsePullRequestRef, RelatedPrList } from '../RelatedPullRequests';
+import { parsePullRequestRef, RelatedPrList, useRelatedPullRequests } from '../RelatedPullRequests';
 import type { RelatedPullRequestDto } from '../../types';
 import { assert, changeInput, settle } from '../../fixtures/harness';
 import { pr as storedPr } from '../../pulls/fixtures/pullRequest';
@@ -33,6 +33,11 @@ const items: RelatedPullRequestDto[] = [
   { relation: 'MENTIONED', direction: null, repo: 'acme/query-engine-internal', pullRequest: pr(897, 'Backport: Skip dynamic filter collection for broadcast joins', 'closed'), task: null },
   { relation: 'LINKED', direction: null, repo: 'acme/query-engine-internal', pullRequest: { number: 905, title: 'acme/query-engine-internal#905', state: 'unknown', draft: false, checks: null, body: null }, task: null },
 ];
+
+function LinkedToTask() {
+  const related = useRelatedPullRequests('workspace', 'task');
+  return <RelatedPrList items={related.items} current={null} ownRepo="acme/query-engine-internal" onPick={() => {}} onUnlink={related.unlink} />;
+}
 
 export async function run() {
   const host = document.createElement('main');
@@ -100,6 +105,14 @@ export async function run() {
     assert(document.activeElement === rows[1], 'Arrow keys move between rows');
     rows[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
     assert(picked.at(-1)?.pullRequest?.number === 48210, 'Enter picks the row');
+
+    // A link that could not be taken away stays, so the page has to say that it was asked for.
+    Object.assign(window, { bridge: { ...originalBridge, getRelatedPullRequests: async () => items, unlinkTaskPullRequest: async () => { throw new Error('The task has gone'); } } });
+    const said: string[] = [];
+    window.addEventListener('shifting:said', event => { said.push((event as CustomEvent<string>).detail); }, { once: true });
+    flushSync(() => root.render(<LinkedToTask />)); await settle();
+    host.querySelector<HTMLButtonElement>('.rel-unlink')?.click(); await settle();
+    assert(said.join() === 'Couldn’t unlink #905. The task has gone', `It says why it is still linked: ${said.join()}`);
     return [{ name: 'related pull requests list' }];
   }
   finally { flushSync(() => root.unmount()); host.remove(); Object.assign(window, { bridge: originalBridge }); }
