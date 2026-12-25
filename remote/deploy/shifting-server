@@ -13,5 +13,7 @@ if [ "$SHIFTING_SERVER_TLS" = self ]; then
 fi
 # What the image's own first start loaded, which Java leaves aside if it doesn't fit.
 [ -f /app/start.aot ] && start=-XX:AOTCache=/app/start.aot
+# With a pool of memory for each thread, as the C library likes it, a flood of requests took 200 MB more.
+export MALLOC_ARENA_MAX=2
 # Out of memory it ends, so it's started again: going on, it could stay up and answer nobody.
 exec java $start -XX:+ExitOnOutOfMemoryError --enable-native-access=ALL-UNNAMED -jar /app/shifting-server.jar "$@"
