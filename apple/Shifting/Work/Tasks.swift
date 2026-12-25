@@ -354,6 +354,7 @@ struct PromptField: View {
             .padding(.horizontal, 12).padding(.vertical, 8)
             .overlay { box.strokeBorder(Slate.input, lineWidth: 1) }
             .submitLabel(.send).accessibilityLabel("Prompt")
+            .quotesPastes(text.wrappedValue)
             .measuredOnce()
         }
       }

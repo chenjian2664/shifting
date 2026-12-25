@@ -298,6 +298,11 @@ struct InCardComposer: View {
 
   var body: some View {
     let field = "ask-\(key)"
+    let toAgent = if case .bot = to {
+      true
+    } else {
+      false
+    }
     VStack(alignment: .leading, spacing: 4) {
       HStack(spacing: 4) {
         Text("To").foregroundStyle(Slate.mutedForeground).fixedSize()
@@ -334,6 +339,7 @@ struct InCardComposer: View {
           .slateText(.muted).foregroundStyle(Slate.foreground)
           .focused($focused).submitLabel(.send)
           .onSubmit(submit)
+          .quotesPastes(text, on: toAgent)
           .measuredOnce()
           .padding(.vertical, 8)
           .frame(minHeight: 44)

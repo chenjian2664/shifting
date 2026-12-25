@@ -746,7 +746,7 @@ private struct ChatComposer: View {
         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.top, 8)
       }
       Composer(id: "chats:\(key)", prompt: prompt, draft: $draft, more: room == nil ? nil : ("Add pictures or files", { openAdding() }),
-               over: waiting.isEmpty ? nil : (AnyView(ChatWaitingFiles(key: key) { troubles = [] }), waiting.allSatisfy { $0.ready != nil }), tools: tools, focus: focus, sendLabel: own ? "Add to your memo" : "Send", send: send)
+               over: waiting.isEmpty ? nil : (AnyView(ChatWaitingFiles(key: key) { troubles = [] }), waiting.allSatisfy { $0.ready != nil }), tools: tools, focus: focus, sendLabel: own ? "Add to your memo" : "Send", toPeople: true, send: send)
     }
     .background(Slate.background)
     .overlay(alignment: .top) { SlateDivider() }

@@ -470,6 +470,7 @@ struct InlineField: View {
             .lineLimit(2 ... 6)
             .slateText(.muted).foregroundStyle(Slate.foreground)
             .focused($focused).submitLabel(.send)
+            .quotesPastes(text.wrappedValue)
             .padding(.horizontal, 12).padding(.vertical, 12).slateField()
             .measuredOnce()
         }

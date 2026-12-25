@@ -47,6 +47,8 @@ struct Composer: View {
   var endsWithField = true
   /// Sends dictated words alone and leaves typed ones as they are; nil puts them in the field, after any typed there.
   var sendDictated: ((String) -> Void)?
+  /// Whether the words go to people, who get a paste as it is. For an agent it stands in quotation marks.
+  var toPeople = false
   /// The most UTF-16 units its message can have for dictated words to join typed ones.
   var maximumUnits: () -> Int = { .max }
   let send: () -> Void
@@ -181,6 +183,7 @@ struct Composer: View {
             .padding(.vertical, 12)
             .focused($focused).submitLabel(.send)
             .accessibilityLabel("Message, or press and hold to talk")
+            .quotesPastes(draft, on: !toPeople)
             .measuredOnce()
         }
       } else {

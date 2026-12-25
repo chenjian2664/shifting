@@ -441,6 +441,7 @@ struct RunningCard: View {
         HStack(spacing: 8) {
           TextField("Message the agent…", text: message, prompt: Text("Message the agent…").foregroundStyle(Slate.mutedForeground))
             .slateText(.muted).foregroundStyle(Slate.foreground).submitLabel(.send).onSubmit { steer(turn) }
+            .quotesPastes(message.wrappedValue)
           if !message.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty {
             SlateSendButton(label: "Send to the agent") { steer(turn) }
           }

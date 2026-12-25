@@ -491,6 +491,7 @@ struct OwnWordsField: View {
               .padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 88, alignment: .topLeading)
               .overlay { RoundedRectangle(cornerRadius: Slate.controlRadius).strokeBorder(Slate.input, lineWidth: 1) }
               .focused($focused).submitLabel(.send)
+              .quotesPastes(text.wrappedValue)
               .measuredOnce()
           }
         }

@@ -157,6 +157,7 @@ struct NewWorkSheet: View {
         .slateText(.muted).padding(.horizontal, 12).frame(minHeight: 44)
         .overlay { RoundedRectangle(cornerRadius: Slate.controlRadius).strokeBorder(Slate.input, lineWidth: 1) }
         .submitLabel(.send).onSubmit(change)
+        .quotesPastes(changes)
       if !changes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         SlateIconButton(icon: "arrow-up", label: String(localized: "Ask for changes"), action: change)
       }
