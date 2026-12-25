@@ -13,7 +13,7 @@
  */
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { draftStorage, ReviewDraftStorage, useReviewDraft, wordsOf } from './ReviewDrafts';
+import { changeTo, draftStorage, findingKey, ReviewDraftStorage, settleChange, unsentWords, useReviewDraft, wordsOf } from './ReviewDrafts';
 
 function Words({ initial }: { initial: string | null }) {
   const [words] = useReviewDraft<string | null>('words', initial);
@@ -28,6 +28,17 @@ describe('drafts', () => {
     // The one with its number on another server, and the one that gets the id of its row once that is deleted.
     expect(wordsOf({ id: 4, number: 7 }).read('words')).toBeUndefined();
     expect(wordsOf({ id: 3, number: 8 }).read('words')).toBeUndefined();
+  });
+
+  it('lets go of a change that was settled elsewhere, but not of what was written since', () => {
+    const waits = { id: 'waits', findingId: 'finding', body: 'As it waits' }, words = unsentWords('card', 'finding');
+    words.write(findingKey('finding', 'edit'), { from: 'As it waits', version: 1 });
+    words.write(findingKey('finding', 'text'), 'In other words');
+
+    settleChange(waits, 'In better words');
+    expect(changeTo(waits)).toBe('In other words');
+    settleChange(waits, 'In other words');
+    expect(changeTo(waits)).toBeNull();
   });
 
   it('tells every part that shows them', () => {

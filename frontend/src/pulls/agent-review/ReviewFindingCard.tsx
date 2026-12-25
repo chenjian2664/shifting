@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Spinner } from '@shifting/ui/slate';
-import { useReviewDraft } from '../ReviewDrafts';
+import { findingKey, useCardWords, useReviewDraft, type FindingEdit } from '../ReviewDrafts';
 import { useProviderName } from '../PullRequestWorkspace';
 import { useRef, useState, type ReactNode } from 'react';
 import {
@@ -93,14 +93,16 @@ export default function ReviewFindingCard({
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [allLines, setAllLines] = useState(false);
-  const [composer, setComposer] = useReviewDraft<'ask' | 'resolve' | 'post' | 'draft' | 'fix' | null>(`finding:${finding.id}:composer`, null);
-  // Opened here, the box takes the keyboard. One that comes back from where its words were kept does not.
+  const words = useCardWords(finding.id);
+  const [kept, setComposer] = useReviewDraft<'ask' | 'resolve' | 'post' | 'draft' | 'fix' | null>(findingKey(finding.id, 'composer'), null, words);
+  // Opened here, the box takes the keyboard and may stand empty. One that comes back from where its words were kept does neither.
   const [opened, setOpened] = useState(false);
   const [fixSent, setFixSent] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [remember, setRemember] = useReviewDraft(`finding:${finding.id}:remember`, false);
-  const [text, setText] = useReviewDraft(`finding:${finding.id}:text`, '');
-  const [editVersion, setEditVersion] = useReviewDraft<number | null>(`finding:${finding.id}:version`, null);
+  const [remember, setRemember] = useReviewDraft(findingKey(finding.id, 'remember'), false, words);
+  const [text, setText] = useReviewDraft(findingKey(finding.id, 'text'), '', words);
+  const [edited, setEdited] = useReviewDraft<FindingEdit | null>(findingKey(finding.id, 'edit'), null, words);
+  const composer = opened || edited !== null || text.trim() !== '' ? kept : null;
   const [error, setError] = useState<string | null>(null);
   /** What was pressed, for the button that waits. */
   const [doing, setDoing] = useState<'add' | 'remove' | 'reopen' | null>(null);
@@ -145,24 +147,35 @@ export default function ReviewFindingCard({
     setComposer(null);
     setText('');
     setRemember(false);
-    setEditVersion(null);
+    setEdited(null);
   };
   const attempt = async (action: () => Promise<void>, failure: string) => {
     setError(null);
     try { await action(); return true; }
     catch (cause) { setError(cause instanceof Error ? cause.message : failure); return false; }
   };
+  /** Whether there are other words by now than the ones that were sent. Dropped meanwhile, there are none. */
+  const writtenSince = () => !['', text].includes(words.read(findingKey(finding.id, 'text')) as string | undefined ?? '');
+  /** The card folds as its own box resolves the finding. */
+  const resolving = useRef(false);
   const submit = async () => {
     const body = text.trim();
     if (actionsDisabled || (composer === 'post' && awaitingConfirmation)
       || (body === '' && !(composer === 'resolve' && !remember) && !(composer === 'draft' && reviewText !== null))) return;
+    resolving.current = composer === 'resolve';
     if (await attempt(async () => {
       if (composer === 'fix') { await actions.onRequestFix?.(finding, body); setFixSent(true); }
       if (composer === 'ask') await actions.onAsk(finding, body);
       if (composer === 'resolve') await actions.onResolve(finding, body, remember);
       if (composer === 'post') await actions.onPostNow(finding, body);
-      if (composer === 'draft') await actions.onEditDraft(finding, body, editVersion ?? review.draft?.version ?? 0);
-    }, 'Could not send your message.')) close();
+      // Another change to the review is none to this text.
+      if (composer === 'draft') await actions.onEditDraft(finding, body, edited !== null && edited.from !== outgoingBody ? edited.version : review.draft?.version ?? 0);
+    }, 'Could not send your message.')) {
+      // What was written since, on this card shown again, stays and goes on from what was sent.
+      if (!writtenSince()) close();
+      else if (edited !== null) setEdited({ ...edited, from: body });
+    }
+    resolving.current = false;
   };
   const press = async (what: NonNullable<typeof doing>, action: () => Promise<void>, failure: string) => {
     setDoing(what);
@@ -172,7 +185,15 @@ export default function ReviewFindingCard({
   };
   const add = (body?: string) => {
     if (actionsDisabled) return;
-    void press('add', () => actions.onAddToReview(finding, body), 'Could not add this finding to your review.').then(done => { if (done && body !== undefined) close(); });
+    void press('add', () => actions.onAddToReview(finding, body), 'Could not add this finding to your review.').then(done => {
+      if (!done || body === undefined) return;
+      if (!writtenSince()) close();
+      else if (words.read(findingKey(finding.id, 'composer')) === 'post') {
+        // What was written since goes on as an edit of the comment that waits in the review now.
+        setComposer('draft');
+        setEdited({ from: body, version: review.draft?.version ?? 0 });
+      }
+    });
   };
   const remove = () => {
     if (actionsDisabled || awaitingConfirmation) return;
@@ -221,13 +242,14 @@ export default function ReviewFindingCard({
   const navigable = actions.onNavigate !== undefined && lines !== null;
   const fromChanges = place !== 'summary';
   const edit = () => {
-    if (mine) { setEditVersion(review.draft?.version ?? 0); openComposer('draft', outgoingBody ?? ''); }
+    if (mine) { setEdited({ from: outgoingBody ?? '', version: review.draft?.version ?? 0 }); openComposer('draft', outgoingBody ?? ''); }
     else openComposer('post', findingReviewText(finding));
   };
 
   const editor = composer !== null && (
     <ReviewComposer
-      key={composer}
+      // The text to post stays the same box, with its caret, once it waits in the review.
+      key={composer === 'draft' ? 'post' : composer}
       repository={review.repo}
       workspaceId={review.workspaceId}
       value={text}
@@ -266,8 +288,7 @@ export default function ReviewFindingCard({
     .map(row => ({ lineNumber: lineOf(row), prefix: row.kind === 'add' ? '+' as const : row.kind === 'del' ? '-' as const : ' ' as const, text: row.content }));
   // The bar can point at a finding; the Assistant reads it from its review.
   const card = useRef<HTMLElement>(null);
-  // Once its own box has resolved it, it folds.
-  const unfolded = useUnfolded(defaultOpen ?? !(resolved || withdrawn), composer !== null && composer !== 'resolve');
+  const unfolded = useUnfolded(defaultOpen ?? !(resolved || withdrawn), composer !== null && !resolving.current);
   usePointTarget(card, { kind: 'finding', ref: `review:${review.id}`, label: `${finding.label} ${finding.title}` });
   const toggle = (label: string, pressed: boolean, flip: () => void, title: string, icon: ReactNode) => <button type="button" className="fc-act is-tog"
     aria-pressed={pressed} title={title} onClick={flip}>{icon}{label}</button>;

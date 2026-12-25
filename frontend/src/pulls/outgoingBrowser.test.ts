@@ -15,9 +15,11 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'shows how the words you send are doing, in Chromium',
-  expected: 30,
-  timeout: 40_000,
+  expected: 34,
+  timeout: 60_000,
   fixture: { prefix: 'shifting-outgoing-', entry: 'src/pulls/fixtures/outgoingBrowser.tsx', global: 'OutgoingTests', styles: true, width: 1300, height: 760,
+    // The scenarios take about 20 s on a developer Mac, the fixture's default.
+    timeoutMs: 50_000,
     setup: `
       window.webContents.on('console-message', details => {
         if (details.message.startsWith('input:')) window.webContents.sendInputEvent(JSON.parse(details.message.slice('input:'.length)));

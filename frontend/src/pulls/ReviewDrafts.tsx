@@ -19,8 +19,8 @@ import { createContext, useCallback, useContext, useRef, useState, useSyncExtern
 export type PendingReviewCommentChange = (change: PendingCommentChange) => void | Promise<void>;
 export const PendingReviewComments = createContext<{ target: { repo: string; number: number } | null; comments: InlineReviewCommentDto[]; onChange: PendingReviewCommentChange } | null>(null);
 
-/** Where words that are not sent are kept, so they outlast the part of the page they are written in. */
-export type DraftStorage = { read: (key: string) => unknown; write: (key: string, value: unknown) => void; keys: () => Iterable<string>; listen: (hear: () => void) => () => void };
+/** Where words that are not sent are kept, so they outlast the part of the page they are written in, or the window too where it `lasts`. */
+export type DraftStorage = { read: (key: string) => unknown; write: (key: string, value: unknown) => void; keys: () => Iterable<string>; listen: (hear: () => void) => () => void; lasts: boolean };
 export const ReviewDraftStorage = createContext<DraftStorage | null>(null);
 
 /** Keeps drafts in memory, the same for every part that shows them; `disk` holds them for the next window too. */
@@ -39,6 +39,7 @@ export function draftStorage(disk?: Pick<DraftStorage, 'read' | 'write'>): Draft
     },
     keys: () => drafts.keys(),
     listen: subscribe,
+    lasts: disk !== undefined,
   };
 }
 
@@ -75,11 +76,49 @@ export function useReviewDraft<T>(key: string, initial: T, kept?: DraftStorage):
 }
 
 /**
+ * Where what is written on the card of a comment or a finding is kept: with that comment or finding, so it is there on every page that draws the
+ * card, and the review's sheet finds it. A window whose drafts last keeps it with those.
+ */
+export function useCardWords(id: string): DraftStorage {
+  const page = useContext(ReviewDraftStorage);
+  return page?.lasts === true ? page : unsentWords('card', id);
+}
+
+const changeKey = (id: string | undefined) => `pending:${id}:edit`;
+/** `comment` is as it was when Edit was chosen. */
+type PendingEdit = { comment: InlineReviewCommentDto; body: string };
+const FINDING_PARTS = ['composer', 'remember', 'text', 'edit'] as const;
+export const findingKey = (id: string, part: typeof FINDING_PARTS[number]) => `finding:${id}:${part}`;
+/** What the text of a finding that waits in the review said when Edit was chosen, and in which version of its draft. */
+export type FindingEdit = { from: string; version: number };
+
+type WaitingComment = { id: string; findingId: string | null; body: string };
+
+/** What somebody is still changing a comment that waits for the review to, there or on the finding it came from. One that was only opened is no change. */
+export function changeTo({ id, findingId, body }: WaitingComment): string | null {
+  const changed = (from: string, to: string) => ![from.trim(), body.trim()].includes(to.trim());
+  const comment = unsentWords('card', id).read(changeKey(id)) as PendingEdit | null | undefined;
+  if (comment != null && changed(comment.comment.body, comment.body)) return comment.body;
+  if (findingId === null) return null;
+  const words = unsentWords('card', findingId), finding = words.read(findingKey(findingId, 'edit')) as FindingEdit | null | undefined;
+  const text = words.read(findingKey(findingId, 'text')) as string | undefined ?? '';
+  return finding != null && changed(finding.from, text) ? text : null;
+}
+
+/** Lets go of a change that was settled elsewhere. One that was written on since is another change, which stays. */
+export function settleChange(item: WaitingComment, change: string): void {
+  if (changeTo(item) !== change) return;
+  const comment = unsentWords('card', item.id), edit = comment.read(changeKey(item.id)) as PendingEdit | null | undefined;
+  if (edit?.body === change) comment.write(changeKey(item.id), undefined);
+  else if (item.findingId !== null) for (const part of FINDING_PARTS) unsentWords('card', item.findingId).write(findingKey(item.findingId, part), undefined);
+}
+
+/**
  * An edit of a comment that waits for the review, which goes with the comment wherever newer code puts it. It keeps the comment as it was
  * first shown, so a change made elsewhere meanwhile is refused instead of being written over. Only where it was `opened` it takes the keyboard.
  */
 export function usePendingCommentEdit(comment: InlineReviewCommentDto, change: PendingReviewCommentChange) {
-  const [edit, setEdit] = useReviewDraft<{ comment: InlineReviewCommentDto; body: string } | null>(`pending:${comment.draftItemId}:edit`, null);
+  const [edit, setEdit] = useReviewDraft<PendingEdit | null>(changeKey(comment.draftItemId), null, useCardWords(comment.draftItemId ?? ''));
   const [opened, setOpened] = useState(false);
   const write = (body: string | null) => setEdit(body === null ? null : { comment: edit?.comment ?? comment, body });
   return {

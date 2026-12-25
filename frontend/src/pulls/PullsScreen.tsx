@@ -63,6 +63,7 @@ import { useMerges } from './merges';
 import PullSearchBar from './PullSearchBar';
 import BetterWordsButton from './BetterWordsButton';
 import CodeExcerpt from './CodeExcerpt';
+import { fileName } from './code-tests/codeModel';
 import CodeTestsTab from './code-tests/CodeTestsTab';
 import DetailSkeleton, { DetailsSkeleton } from './DetailSkeleton';
 import { keepDetail, keepLast, keptDetail } from './keptDetails';
@@ -99,7 +100,7 @@ import { CopyDetails, inShort } from '../ErrorDetails';
 import PullRequestHeader, { LineDelta, type PrivateThreadsChoice } from './PullRequestHeader';
 import { usePullRequestTaskActions } from './PullRequestTaskActions';
 import PullRowItem from './PullRowItem';
-import { PendingReviewComments, type PendingReviewCommentChange } from './ReviewDrafts';
+import { changeTo, PendingReviewComments, settleChange, type PendingReviewCommentChange } from './ReviewDrafts';
 import { usePendingReviewComments, useReviewDraft } from './usePendingReviewComments';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
 import { useKeptKeyboard } from './useKeptKeyboard';
@@ -1602,7 +1603,8 @@ export function ReviewDialog({
   /** What is being saved, for the button that waits for it. */
   const [saving, setSaving] = useState<string | null>(null);
   const [unsavedClose, setUnsavedClose] = useState(false);
-  const [commentEdit, setCommentEdit] = useState<{ key: string; body: string; version: number } | null>(null);
+  /** `change` is what the comment's own card was changing it to when Edit was chosen. */
+  const [commentEdit, setCommentEdit] = useState<{ key: string; body: string; version: number; change: string | null } | null>(null);
   const busy = submitting || saving !== null || command.loading;
   const [actionError, setActionError] = useState<string | null>(null);
   /** The error is why the review was not sent. */
@@ -1789,11 +1791,17 @@ export function ReviewDialog({
       showDraft(updated);
     },
   }));
-  const cancelCommentEdit = () => { setCommentEdit(null); setError(null); };
+  /** The box began with the change on the comment's card, so that one is saved or canceled with it and no longer holds the review. */
+  const settleCard = () => {
+    const item = draftComments.find(each => each.id === commentEdit?.key);
+    if (item !== undefined && commentEdit?.change != null) settleChange(item, commentEdit.change);
+  };
+  const cancelCommentEdit = () => { settleCard(); setCommentEdit(null); setError(null); };
   const saveComment = async (save: (text: string, version: number) => void | Promise<void>) => {
     if (commentEdit === null || !commentEdit.body.trim()) return;
     await writeDraft('edit', async () => {
       await save(commentEdit.body.trim(), commentEdit.version);
+      settleCard();
       setCommentEdit(null);
     });
   };
@@ -1805,6 +1813,11 @@ export function ReviewDialog({
 
   const submit = async () => {
     if (inFlight.current || command.loading || unconfirmed || commentEdit !== null || detail.state?.toLowerCase() !== 'open' || (bodyRequired && !body.trim())) return;
+    const changing = draftComments.find(item => changeTo(item) !== null);
+    if (changing !== undefined) {
+      setError(`Your change to the comment on ${fileName(changing.path)}, line ${changing.line}, is not saved. Save or cancel it first.`);
+      return;
+    }
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
@@ -1956,7 +1969,10 @@ export function ReviewDialog({
                         onClick={() => { void confirmDelivery(key, false); }}>Confirmed not posted</DraftButton>
                     </>}
                     <button className="pr-review-sheet__edit" type="button" disabled={busy || locked || commentEdit !== null}
-                      onClick={() => { setError(null); setCommentPreview(false); setCommentEdit({ key, body: comment.body, version: draft?.version ?? 0 }); }}>Edit</button>
+                      onClick={() => {
+                        const change = changeTo(comment);
+                        setError(null); setCommentPreview(false); setCommentEdit({ key, body: change ?? comment.body, version: draft?.version ?? 0, change });
+                      }}>Edit</button>
                     <DraftButton className="pr-review-sheet__remove" action={`remove:${key}`} saving={saving} disabled={busy || locked || commentEdit !== null} onClick={remove}>Remove</DraftButton>
                   </>}>
                   {commentEdit?.key === key ? <MarkdownEditor
