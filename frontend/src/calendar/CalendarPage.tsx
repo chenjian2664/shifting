@@ -23,7 +23,7 @@ import { errorMessage } from '../errorMessage';
 import { useLoaded } from '../settings/saves';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
-import { giveBack, keepUnsentWords, useUnsentWords } from '../assistant/unsent';
+import { giveBack, keepUnsentWords, moveUnsentWords, useUnsentWords } from '../assistant/unsent';
 import { unsentWords } from '../pulls/ReviewDrafts';
 import { useAssistant } from '../assistant/useAssistant';
 import { useMedals } from '../assistant/useMedals';
@@ -199,13 +199,23 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const composer = useRef<HTMLTextAreaElement>(null);
   // The conversation the right column shows, and a message waiting for the column to switch to the conversation it begins.
   const [conversation, setConversation] = useState<string | null>(null);
+  // The one picked from the history last. Something was said in it, also while nobody has read it yet.
+  const [picked, setPicked] = useState<string | null>(null);
   const [outgoing, setOutgoing] = useState<Outgoing | null>(null);
   // The conversation shown in the column takes the composer's words; anything else starts a new one there.
   const talking = column === 'assistant' && conversation !== null;
   const box = talking ? conversation : CALENDAR;
   const draft = useUnsentWords(box);
   const here = useRef<string | null>(box);
-  useLayoutEffect(() => { here.current = box; return () => { here.current = null; }; }, [box]);
+  // One that holds nothing yet is nowhere to be opened again, so its words go where a new one is begun once it is left.
+  const bare = useRef(false);
+  useLayoutEffect(() => {
+    here.current = box;
+    return () => {
+      here.current = null;
+      if (bare.current) moveUnsentWords(box, CALENDAR);
+    };
+  }, [box]);
   // A conversation nobody wrote in yet, read in place of one while none is shown.
   const [blank] = useState(() => crypto.randomUUID());
   // The span's report, open over the grid.
@@ -346,12 +356,14 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   // What the Calendar shows goes with a message sent from it, so the Assistant knows the view and the day.
   const screen = `calendar:${view}:${cursor}`;
   const assistant = useAssistant(column === 'assistant' && conversation !== null, conversation ?? blank);
+  const empty = assistant.view === null ? conversation !== picked : assistant.view.items.length === 0;
+  useLayoutEffect(() => { bare.current = talking && empty; });
   const send = assistant.send;
   // The words stand in the conversation at once. Ones that could not go come back in front of whatever was written meanwhile.
   const deliver = useCallback((words: Outgoing) => void send(words.text, [], screen, undefined, undefined, undefined, [], words.about?.words).then(taken => {
     if (taken) return;
-    // One that never began is nowhere to be opened again, so its words wait where a new one is begun.
-    giveBack(words.begins && here.current !== words.conversation ? CALENDAR : words.conversation, words.text);
+    giveBack(words.conversation, words.text);
+    if (words.begins && here.current !== words.conversation) moveUnsentWords(words.conversation, CALENDAR);
     setAbout(chip => chip ?? words.about);
     window.setTimeout(() => {
       const field = composer.current;
@@ -361,7 +373,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     });
   }), [send, screen]);
   const askAssistant = (text: string) => {
-    const words = { conversation: talking ? conversation : crypto.randomUUID(), text, about, begins: !talking || (assistant.view?.items.length ?? 0) === 0 };
+    const words = { conversation: talking ? conversation : crypto.randomUUID(), text, about, begins: !talking || empty };
     keepUnsentWords(box, '');
     setAbout(null);
     setHistory(false);
@@ -396,7 +408,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
     return () => setEventEditor(null);
   }, []);
   const side = column === 'assistant' ? <AssistantColumn conversation={conversation} chat={assistant.view} unread={assistant.unread} history={history} onHistory={setHistory}
-    onOpen={setConversation} onBack={() => { setColumn('day'); setHistory(false); }} onRetry={assistant.retry} onRefresh={assistant.refresh} /> : summary ? (
+    onOpen={id => { setPicked(id); setConversation(id ?? crypto.randomUUID()); }} onBack={() => { setColumn('day'); setHistory(false); }} onRetry={assistant.retry} onRefresh={assistant.refresh} /> : summary ? (
     <SummaryPanel span={view} from={span.from} to={span.to} label={spanLabel(view, cursor)} today={today} now={now} report={reports.report} error={reports.error} onReadAgain={reports.readAgain} asking={reports.asking} known={data.known} days={spanDays}
       meetings={meetings.value?.meetings ?? []} reminders={shownReminders} subjects={subjects} making={making} onBack={() => { setColumn('day'); setSheet(false); }}
       spanTab={spanTab} onSpan={which => { focusSpan.current = which !== view; move({ view: which }); }}

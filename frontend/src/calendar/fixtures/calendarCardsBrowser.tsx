@@ -13,11 +13,12 @@
  */
 import type { GoogleEventDetail } from '@shifting/google/contracts';
 import { flushSync } from 'react-dom';
+import { item } from '../../assistant/fixtures/answering';
 import { composerReads } from '../../fixtures/composerReads';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { isoDay } from '../../recent/model';
-import type { AgendaDto, AgendaItemDto, Bridge, CalendarMeetingDto, ReminderDto } from '../../types';
+import type { AgendaDto, AgendaItemDto, AssistantItemDto, Bridge, CalendarMeetingDto, ReminderDto } from '../../types';
 import { LayerCovered } from '../../Zoom';
 import CalendarPage from '../CalendarPage';
 import { useEventEditor } from '../offers';
@@ -53,6 +54,7 @@ async function open({ assistantOn = false } = {}) {
   const calls: string[] = [];
   let answer: Promise<void> = Promise.resolve();
   const send = async (call: string) => { calls.push(call); await answer; };
+  const talks = new Map<string, AssistantItemDto[]>();
   const previous = window.bridge;
   window.bridge = { ...previous, ...composerReads, getWeeklyReportMarks: async () => [],
     getAgendaToday: async () => ({ day: TODAY, generatedAt: at('08:00'), items: [PICK], calendar: null, stepUp: null, lesson: null, lessons: {}, stories: {}, reads: {} }) as AgendaDto,
@@ -69,9 +71,13 @@ async function open({ assistantOn = false } = {}) {
     startAgentReview: async (_workspace, repo, number) => { await send(`review ${repo}#${number}`); throw new Error('No review here'); },
     saveReminder: async draft => { await send(`save ${draft.title}`); return { ...REMINDER, ...draft }; },
     createGoogleEvent: (_profile, draft) => send(`create ${draft.title}`),
-    getAssistantConversation: async id => ({ id, model: null, running: false, waiting: [], items: [], rows: {}, assessing: 0 }),
+    getAssistantConversation: async id => ({ id, model: null, running: false, waiting: [], items: talks.get(id) ?? [], rows: {}, assessing: 0 }),
     listAssistantConversations: async () => [], listCalendarConversations: async () => [],
-    sendAssistantMessage: async (conversation, text, _visible, _screen, key) => { await send([conversation, key, text].join('|')); return { itemId: 'u1' }; },
+    sendAssistantMessage: async (conversation, text, _visible, _screen, key) => {
+      await send([conversation, key, text].join('|'));
+      talks.set(conversation, [...talks.get(conversation) ?? [], item('USER', text, { key })]);
+      return { itemId: 'u1' };
+    },
   } as Partial<Bridge> as Bridge;
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'display: grid; height: 760px; grid-template-columns: 80px minmax(0, 1fr)';
@@ -664,6 +670,57 @@ async function keepsWordsWithTheirConversation(): Promise<void> {
     await settle();
     assert(box().value === '', `nor at the day: ${box().value}`);
     assert(unsent(page.calls[1].split('|')[0]) === 'and tell Dana', 'They wait with their own');
+
+    changeInput(box(), 'What is next?');
+    await page.key('Enter');
+    await until(() => page.calls.length === 3, 'A conversation');
+    button('New conversation', page.host).click();
+    await settle();
+    changeInput(box(), 'Clear my Friday');
+    await settle();
+    button('Back', page.host).click();
+    await settle();
+    assert(box().value === 'Clear my Friday', `Words of a conversation that never began have no other way back than the day’s box: ${box().value}`);
+    go = page.hold();
+    await page.press(box());
+    await page.key('Enter');
+    await until(() => page.calls.length === 4, 'They begin one');
+    changeInput(box(), 'and my Monday');
+    await settle();
+    button('Back', page.host).click();
+    go('Shifting is not connected.');
+    await until(() => box().value === 'Clear my Friday\n\nand my Monday', `Refused, it never began either, and what was written for it since comes along: ${box().value}`);
+
+    // On a page opened anew, the one that has words waiting is picked from the history while Shifting can't read it.
+    const begun = page.calls[1].split('|')[0];
+    window.bridge.listCalendarConversations = async () => [{ id: begun, title: 'Move my 2 pm', updatedAt: at('08:00'), running: false }];
+    window.bridge.getAssistantConversation = async () => { throw new Error('Shifting is not connected.'); };
+    const pick = async () => {
+      await page.goAndComeBack();
+      go = page.hold();
+      changeInput(box(), 'What is next?');
+      await page.press(box());
+      await page.key('Enter');
+      go();
+      button('History', page.host).click();
+      await until(() => page.host.querySelector('.cal-history__row') !== null, 'The history lists it');
+      element<HTMLButtonElement>('.cal-history__row', page.host).click();
+      await settle();
+      assert(box().value === 'and tell Dana', `Its words are in the box: ${box().value}`);
+    };
+    const theirs = () => `day '${box().value}', its own '${unsent(begun)}'`;
+    await pick();
+    button('Back', page.host).click();
+    await settle();
+    assert(theirs() === "day '', its own 'and tell Dana'", `Left before it was read, it keeps them: ${theirs()}`);
+    await pick();
+    go = page.hold();
+    await page.press(box());
+    await page.key('Enter');
+    button('Back', page.host).click();
+    go('Shifting is not connected.');
+    await settle();
+    await until(() => theirs() === "day '', its own 'and tell Dana'", `and so it does when they were refused after that: ${theirs()}`);
   }
   finally { window.localStorage.removeItem('shifting.assistant-drafts'); page.dispose(); }
 }

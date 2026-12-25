@@ -44,8 +44,8 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
   unread: string | null;
   history: boolean;
   onHistory: (open: boolean) => void;
-  /** Shows a conversation from the history, or a new one. */
-  onOpen: (conversation: string) => void;
+  /** Shows a conversation from the history, or a new one for null. */
+  onOpen: (conversation: string | null) => void;
   onBack: () => void;
   onRetry: () => void;
   onRefresh: () => unknown;
@@ -56,7 +56,7 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
   const [failure, setFailure] = useState<string | null>(null);
   const items = chat?.items ?? [];
   const news = useReading(scroller, conversation ?? '', chat);
-  const open = (id: string) => {
+  const open = (id: string | null) => {
     onOpen(id);
     onHistory(false);
   };
@@ -77,7 +77,7 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
           <button type="button" role="tab" id={`${panelId}-history`} aria-controls={panelId} aria-selected={history}
             tabIndex={history ? 0 : -1} onClick={() => onHistory(true)}>History</button>
         </div>
-        <button type="button" className="cal-step" title="New conversation" aria-label="New conversation" onClick={() => open(crypto.randomUUID())}>
+        <button type="button" className="cal-step" title="New conversation" aria-label="New conversation" onClick={() => open(null)}>
           <SquarePen size={16} aria-hidden="true" />
         </button>
       </div>

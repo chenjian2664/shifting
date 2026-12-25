@@ -69,6 +69,13 @@ export function giveBack(id: string, text: string, added: readonly MessageFile[]
   if (added.length > 0) keepUnsentFiles(id, now => [...added, ...now]);
 }
 
+/** What waits for one goes in front of what waits for another, as for a conversation that never began, which nothing leads back to. */
+export function moveUnsentWords(from: string, to: string): void {
+  const moved = words.get(from) ?? '';
+  keepUnsentWords(from, '');
+  if (moved !== '') giveBack(to, moved);
+}
+
 /** What the user may change in an offer, as they left it: its card goes with the bar or the page it stands on, and comes back with it until it is `answered`. */
 export function useOffered<T>(offer: string, answered: boolean, name: string, offered: T): [T, (value: T) => void] {
   useEffect(() => { if (answered) forgetKept(offer); }, [answered, offer]);
