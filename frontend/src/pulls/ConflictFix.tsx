@@ -72,11 +72,11 @@ export function useTaskFix({ target, repo, number, label, message, asks, keyPref
   };
 
   return {
-    button: <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={disabled !== null || sending || choosing}
+    button: <Button variant="outline" size="sm" type="button" className="sh-btn" pending={sending && !choosing} disabled={disabled !== null || choosing}
       title={disabled ?? (task === null ? 'Choose the agent that starts this pull request’s developer task' : 'Send the request to the developer task')}
       aria-expanded={task === null && disabled === null ? choosing : undefined}
       onClick={() => { if (task === null) setChoosing(true); else void fix(); }}>
-      {sending && !choosing ? 'Sending…' : label}
+      {label}
     </Button>,
     said: disabled ?? (sent && <>Sent to the developer{task !== null && <> · <button type="button" className="sh-quiet merge-box__link"
       onClick={() => zoomReference({ kind: 'task', workspaceId: task.workspaceId, taskId: task.taskId })}>Open task</button></>}</>),
@@ -122,13 +122,13 @@ function LaunchChoice({ workspaceId, sending, onStart, onCancel }: {
 }) {
   const choice = useLaunchChoice(workspaceId);
   return <div className="merge-box__launch" onKeyDown={event => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!sending) onCancel(); }
   }}>
     <LaunchFields {...choice} fieldClassName="merge-box__choice" />
     <div className="merge-box__launch-actions">
-      <Button variant="outline" size="sm" type="button" className="sh-btn" onClick={onCancel}>Cancel</Button>
-      <Button size="sm" type="button" className="sh-btn is-primary" disabled={sending || !launchReady(choice.providers, choice.laneId, choice.model)}
-        onClick={() => onStart(choice.launch)}>{sending ? 'Starting…' : 'Start and send'}</Button>
+      <Button variant="outline" size="sm" type="button" className="sh-btn" disabled={sending} onClick={onCancel}>Cancel</Button>
+      <Button size="sm" type="button" className="sh-btn is-primary" pending={sending} disabled={!launchReady(choice.providers, choice.laneId, choice.model)}
+        onClick={() => onStart(choice.launch)}>Start and send</Button>
     </div>
   </div>;
 }

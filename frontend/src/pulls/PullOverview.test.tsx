@@ -24,7 +24,7 @@ import { applyViewerReaction, nextViewerReaction, submitPullReaction } from './P
 import { displayedMetadataPickerOptions, MAX_UNSELECTED_PEOPLE_PICKER_OPTIONS, MetadataPicker, peoplePickerCandidates } from './PullMetadata';
 import MergeButton, { checkJobId, checkTotals, hasMergeConflicts, isAutoMergeEnabled, mergeAction, mergeReady, PullChecks, unresolvedReviewCount } from './MergeBox';
 import { CheckCounts } from './PrChips';
-import PullDetails from './PullDetails';
+import PullDetails, { TaskButtons } from './PullDetails';
 import { PullRequestChip } from './PullRequestChip';
 import { PullSummaryCard } from './PullSummary';
 import { mergePullRequestWriteDetail, updatePullReactionDetail } from './pullDetail';
@@ -1307,6 +1307,14 @@ describe('PullOverview', () => {
     expect(html).toContain('mentioned this in <a class="md-reference is-issue"');
     expect(html).toContain('href="https://github.com/owner/repo/issues/7"');
     expect(html).toContain('Related issue</a>');
+  });
+
+  it('lets the button of a task that is being opened wait in its place, and turns the other off', () => {
+    const start = (['development', 'review'] as const).map((id, index) => ({ id, label: `Start ${id}`, icon: null, hint: '', disabled: index === 1, pending: index === 0, run: () => {} }));
+    const [development, review] = renderToStaticMarkup(<TaskButtons tasks={[]} start={start} />).match(/<button[^>]*>/g) ?? [];
+    expect(development).toMatch(/aria-disabled="true" aria-busy="true"/);
+    expect(development).not.toContain('disabled=""');
+    expect(review).toContain('disabled=""');
   });
 
   it.each([0, 1, 5])('lists every reviewer and label beside the page, and says where there are none (%i)', count => {

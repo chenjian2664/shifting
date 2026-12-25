@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner, useWaiting } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner, useWaiting } from '@shifting/ui/slate';
 import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleSlash, CircleX, Clock3, ExternalLink, FileText, GitMerge,
   ListOrdered, RotateCw } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
@@ -378,11 +378,8 @@ export default function MergeButton({ pr, detail: current, onRefresh, onDetailUp
         <Button variant="outline" size="sm" type="button" className="sh-btn" disabled title="Resolve the review comments first">{mergeQueueLabel(mergeQueue)}</Button>
         <span className="merge-box__grow merge-box__note">{action.count} unresolved comment{action.count === 1 ? '' : 's'}</span>
       </>}
-      {action.kind === 'loading' && <><Spinner className="merge-box__mark" size={16} /><span className="merge-box__grow merge-box__quiet">Checking merge settings…</span></>}
-      {action.kind === 'unavailable' && <>
-        <span className="merge-box__grow merge-box__quiet" title="GitHub didn't return this repository's merge settings">Merge settings unavailable</span>
-        <button type="button" className="merge-box__icon" title="Try again" aria-label="Try again" onClick={() => setModeAttempt(value => value + 1)}><RotateCw aria-hidden="true" /></button>
-      </>}
+      {action.kind === 'loading' && <Loading className="p-0">Checking merge settings…</Loading>}
+      {action.kind === 'unavailable' && <Failure line className="flex-1 p-0" title="Couldn’t load merge settings" onRetry={() => setModeAttempt(value => value + 1)} />}
       {(action.kind === 'when-ready' || action.kind === 'merge') && (scheduling === 'queued' || scheduling === 'auto'
         ? <Button size="sm" type="button" className="merge-box__go" disabled><Check aria-hidden="true" />{scheduling === 'queued' ? 'Queued' : 'Auto-merge on'}</Button>
         : action.kind === 'when-ready' ? <Button size="sm" type="button" className="merge-box__go" aria-disabled={busy || undefined} aria-busy={busy || undefined}
@@ -499,27 +496,30 @@ function removalReason(activity: Activity): string {
 }
 
 /** Files that conflict with the base, read from the repository's local clone; null while they load or when they could not be read. */
-export function useConflictFiles(repo: string, number: number): { files: string[] | null; error: string | null; retry: () => void } {
+export function useConflictFiles(repo: string, number: number): { files: string[] | null; error: string | null; retry: () => Promise<void> } {
   const bridge = usePullRequestBridge();
   const [files, setFiles] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
+  const reads = useRef(0);
+  const read = useCallback(async () => {
+    const request = ++reads.current;
+    const [value, failure] = await bridge.fetchPrConflicts(repo, number).then(answer => [answer.files, null] as const, reason => [null, errorMessage(reason)] as const);
+    if (request !== reads.current) return;
+    setFiles(value);
+    setError(failure);
+  }, [bridge, repo, number]);
   useEffect(() => {
-    let cancelled = false;
     setFiles(null);
     setError(null);
-    void Promise.resolve().then(() => bridge.fetchPrConflicts(repo, number))
-      .then(value => { if (!cancelled) setFiles(value.files); })
-      .catch(failure => { if (!cancelled) setError(errorMessage(failure)); });
-    return () => { cancelled = true; };
-  }, [bridge, repo, number, attempt]);
-  return { files, error, retry: useCallback(() => setAttempt(value => value + 1), []) };
+    void read();
+  }, [read]);
+  return { files, error, retry: read };
 }
 
 /** The files by name, each with its folder; GitHub has no conflict location to jump to. */
 export function ConflictFileList({ files, error, retry }: ReturnType<typeof useConflictFiles>) {
   return <div className="merge-box__files">
-    {error !== null && <div className="merge-box__file-error"><span>{error}</span><button type="button" className="sh-quiet" onClick={retry}>Retry</button></div>}
+    {error !== null && <Failure line title="Couldn’t load the files" why={error} onRetry={retry} />}
     {files?.map(path => {
       const cut = path.lastIndexOf('/');
       return <div key={path} className="merge-box__file" title={path}>

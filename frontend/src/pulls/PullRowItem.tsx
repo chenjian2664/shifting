@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LabelChip, nearestLabelColor, Spinner } from '@shifting/ui/slate';
+import { LabelChip, nearestLabelColor, Spinner, useWaiting } from '@shifting/ui/slate';
 import Avatar from '../Avatar';
 import { Bell, BellRing, Check, CircleDashed, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, MessageCircle, X } from 'lucide-react';
 import type { PullRow } from './model';
@@ -24,9 +24,6 @@ export default function PullRowItem({ row, wide, selected, monitoring = false, o
   onPick: () => void;
   onMonitor: () => void;
 }) {
-  const monitorLabel = row.kind === 'merged' ? 'Merged PRs cannot be monitored'
-    : monitoring ? 'Saving PR monitoring…' : row.monitored ? 'Stop monitoring PR' : 'Monitor PR';
-  const MonitorIcon = row.monitored ? BellRing : Bell;
   return (
     <div className={`pull-card${wide ? ' pull-card--wide' : ''}`} data-row={row.id}>
       <button
@@ -37,20 +34,28 @@ export default function PullRowItem({ row, wide, selected, monitoring = false, o
       >
         {wide ? <WideRow row={row} /> : <NarrowRow row={row} />}
       </button>
-      <button
-        type="button"
-        className={`pull-card__monitor${row.monitored ? ' is-active' : ''}`}
-        title={monitorLabel}
-        aria-label={`${monitorLabel}: ${row.repo} #${row.num}`}
-        aria-pressed={row.monitored}
-        aria-busy={monitoring}
-        disabled={monitoring || row.kind === 'merged'}
-        onClick={onMonitor}
-      >
-        {monitoring ? <Spinner size={16} /> : <MonitorIcon size={16} aria-hidden="true" />}
-      </button>
+      <MonitorButton row={row} saving={monitoring} onClick={onMonitor} />
     </div>
   );
+}
+
+function MonitorButton({ row, saving, onClick }: { row: PullRow; saving: boolean; onClick: () => void }) {
+  const slow = useWaiting(saving);
+  const label = row.kind === 'merged' ? 'Merged PRs cannot be monitored' : row.monitored ? 'Stop monitoring PR' : 'Monitor PR';
+  const Icon = row.monitored ? BellRing : Bell;
+  return <button
+    type="button"
+    className={`pull-card__monitor${row.monitored ? ' is-active' : ''}`}
+    title={label}
+    aria-label={`${label}: ${row.repo} #${row.num}`}
+    aria-pressed={row.monitored}
+    aria-busy={saving || undefined}
+    aria-disabled={saving || undefined}
+    disabled={row.kind === 'merged'}
+    onClick={saving ? undefined : onClick}
+  >
+    {slow ? <Spinner size={16} /> : <Icon size={16} aria-hidden="true" />}
+  </button>;
 }
 
 function WideRow({ row }: { row: PullRow }) {

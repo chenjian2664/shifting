@@ -2271,7 +2271,7 @@ export async function runTitleEdit(): Promise<string> {
     input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
     assert(Number(writes.length) === 1 && writes[0].title === 'Updated title' && writes[0].repo === detail.repo
-      && writes[0].number === detail.number && input().disabled, 'Save must trim and send one write for this PR');
+      && writes[0].number === detail.number && input().readOnly && document.activeElement === input() && button('Save').ariaBusy === 'true', 'Save must trim and send one write for this PR, and leave the caret where it is');
     writes[0].answer.reject(new Error('Permission denied'));
     await settle();
     assert(input().value === '  Updated title  ' && host.querySelector('[role="alert"]')?.textContent?.includes('Permission denied') === true,

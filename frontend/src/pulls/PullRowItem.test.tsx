@@ -75,11 +75,9 @@ describe('pull request monitoring control', () => {
       );
 
       expect(markup).toContain(`class="pull-card__monitor${monitored ? ' is-active' : ''}"`);
-      expect(markup).toContain('title="Saving PR monitoring…"');
-      expect(markup).toContain('aria-label="Saving PR monitoring…: owner/repo #42"');
-      expect(markup).toContain(`aria-pressed="${monitored}" aria-busy="true" disabled=""`);
-      expect(markup).toContain('lucide-loader-circle');
-      expect(markup).not.toContain('lucide-bell');
+      // It keeps its words and its strength, and only a wait that lasts gets a spinner.
+      expect(markup).toContain(`title="${monitored ? 'Stop monitoring PR' : 'Monitor PR'}"`);
+      expect(markup).toMatch(new RegExp(`aria-pressed="${monitored}" aria-busy="true" aria-disabled="true"><svg[^>]*lucide-bell`));
     }
   });
 
@@ -89,6 +87,6 @@ describe('pull request monitoring control', () => {
     );
 
     expect(markup).toContain('title="Merged PRs cannot be monitored"');
-    expect(markup).toContain('aria-pressed="false" aria-busy="false" disabled=""');
+    expect(markup).toContain('aria-pressed="false" disabled=""');
   });
 });

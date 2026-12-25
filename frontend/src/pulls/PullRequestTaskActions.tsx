@@ -13,7 +13,7 @@
  */
 import { useAgentAvailability } from '../agents/availability';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Failure, Spinner } from '@shifting/ui/slate';
+import { Failure, Spinner, useWaiting } from '@shifting/ui/slate';
 import { CodeXml, Eye } from 'lucide-react';
 import type { PageTarget } from '../workListOpening';
 import { errorMessage } from '../errorMessage';
@@ -49,6 +49,7 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
   const app = useAgentAvailability(), own = useAgentAvailability(workspaceId);
   const availability = own.loading ? app : own;
   const [busy, setBusy] = useState<'development' | 'review' | null>(null);
+  const slow = useWaiting(busy !== null);
   const [starting, setStarting] = useState<'development' | 'review' | null>(null);
   const operation = useRef(false);
   const generation = useRef(0);
@@ -103,12 +104,12 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
   const blocked = loading || own.loading ? 'Loading workspace…' : contextError !== null ? `Workspace unavailable: ${contextError}`
     : workspaceId === undefined ? 'Add a workspace for this repository to use agent tasks' : null;
   const kinds = (['development', 'review'] as const).filter(kind => kind === 'development' ? availability.development && !existingTask : availability.review && review === null);
-  const icon = (kind: 'development' | 'review') => busy === kind
+  const icon = (kind: 'development' | 'review') => busy === kind && slow
     ? <Spinner size={16} />
     : kind === 'development' ? <CodeXml aria-hidden="true" /> : <Eye aria-hidden="true" />;
   return {
     choices: !accepting ? [] : kinds.map(kind => ({ id: kind, label: kind === 'development' ? 'Start development' : 'Start a review', icon: icon(kind),
-      hint: '', title: blocked ?? undefined, disabled: blocked !== null || busy !== null, run: () => { void open(kind); } })),
+      hint: '', title: blocked ?? undefined, disabled: blocked !== null || busy !== null && busy !== kind, pending: busy === kind, run: () => { void open(kind); } })),
     notes: contextError !== null && <Failure line title="Couldn’t load its tasks" why={contextError} onRetry={onRetryContext} />,
     dialog: <>
       {starting !== null && workspaceId !== undefined && repo !== undefined && number !== undefined && <StartPullTaskDialog key={starting} kind={starting} workspaceId={workspaceId} repo={repo} title={title ?? ''} number={number} authored={authored}

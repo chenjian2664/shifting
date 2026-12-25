@@ -176,7 +176,7 @@ export function TaskButtons({ tasks, start }: Pick<PullWork, 'tasks' | 'start'>)
     if (task === undefined && first === undefined) return null;
     const label = task === undefined ? first?.label : `Open the ${TASK_NAMES[kind]}`;
     return <Button key={kind} variant="ghost" size="icon-sm" type="button" className="task-buttons__button" aria-label={label} title={first?.title ?? label} aria-pressed={task?.open}
-      disabled={task === undefined && first?.disabled} onClick={() => { if (task === undefined) first?.run(); else task.onOpen(); }}>
+      pending={task === undefined ? first?.pending ?? false : undefined} disabled={task === undefined && first?.disabled} onClick={() => { if (task === undefined) first?.run(); else task.onOpen(); }}>
       <Icon aria-hidden="true" />{task !== undefined && <i className={`task-buttons__mark is-${task.status ?? 'idle'}`} aria-hidden="true" />}
     </Button>;
   })}</span>;
@@ -196,7 +196,7 @@ export function Tasks({ work }: { work: Pick<PullWork, 'tasks' | 'start' | 'note
         {task.end === undefined && task.says !== null && <small>{task.says}</small>}
       </button>;
     })}
-    {tasks.length === 0 && start.map(choice => <button key={choice.id} type="button" className="pull-details__row" disabled={choice.disabled} title={choice.hint} onClick={() => choice.run()}>
+    {tasks.length === 0 && start.map(choice => <button key={choice.id} type="button" className="pull-details__row" disabled={choice.disabled} aria-busy={choice.pending || undefined} title={choice.hint} onClick={() => choice.run()}>
       <span className="pull-details__state">{choice.icon}</span><span className="pull-details__name">{choice.label}</span></button>)}
     {tasks.length === 0 && start.length === 0 && <DetailNone />}
     {notes}
@@ -313,10 +313,10 @@ export function NumberForm({ label, placeholder, title, onLink, onClose }: { lab
     try { await onLink(number); }
     catch (failure) { setError(errorMessage(failure)); setBusy(false); }
   };
-  return <form className="pull-details__form" onSubmit={event => { event.preventDefault(); if (number > 0) void link(); }}>
-    <input autoFocus aria-label={label} placeholder={placeholder} value={text} disabled={busy} onChange={event => { setText(event.target.value); setError(null); }}
+  return <form className="pull-details__form" onSubmit={event => { event.preventDefault(); if (number > 0 && !busy) void link(); }}>
+    <input autoFocus aria-label={label} placeholder={placeholder} value={text} readOnly={busy} onChange={event => { setText(event.target.value); setError(null); }}
       onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }} />
-    <Button variant="outline" size="sm" type="submit" disabled={busy || number <= 0} title={title}>Link</Button>
+    <Button variant="outline" size="sm" type="submit" pending={busy} disabled={number <= 0} title={title}>Link</Button>
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
   </form>;
 }

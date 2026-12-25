@@ -118,21 +118,18 @@ export function TaskPullRequestView({
     );
   }
   return (
-    <>
-      {error !== null && <div className="agt-note">{error}</div>}
-      <PullOverview
-        localReview={localReview}
-        privateThreads={privateThreads}
-        onPrivateThreads={onPrivateThreads}
-        pr={pr}
-        detail={detail}
-        contributorsWorkspaceId={workspaceId}
-        onHeading={onHeading}
-        onRefresh={onRefresh}
-        onDetailUpdate={onDetailUpdate}
-        onDetailChange={onDetailChange}
-      />
-    </>
+    <PullOverview
+      localReview={localReview}
+      privateThreads={privateThreads}
+      onPrivateThreads={onPrivateThreads}
+      pr={pr}
+      detail={detail}
+      contributorsWorkspaceId={workspaceId}
+      onHeading={onHeading}
+      onRefresh={onRefresh}
+      onDetailUpdate={onDetailUpdate}
+      onDetailChange={onDetailChange}
+    />
   );
 }
 

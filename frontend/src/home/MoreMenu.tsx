@@ -17,7 +17,7 @@ import { Button } from '@shifting/ui/slate';
 import { ChoiceMenu } from './AttentionList';
 
 /** `run` gets where the menu's button is, for a choice that opens something beside it. */
-export type MoreChoice = { id: string; label: string; icon: ReactNode; hint: string; run: (anchor?: DOMRect) => void; disabled?: boolean };
+export type MoreChoice = { id: string; label: string; icon: ReactNode; hint: string; run: (anchor?: DOMRect) => void; disabled?: boolean; /** It is on its way, which its button waits for. */ pending?: boolean };
 
 /** What else a card can do, behind its "…", such as a queue card's Not interested, which keeps it out for a year. */
 export function MoreMenu({ options, sign }: {

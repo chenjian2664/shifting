@@ -67,17 +67,19 @@ export async function run(): Promise<string> {
     calls[1].response.reject(new Error('Watch repository to list conflicted files'));
     await settle();
     assert(host.textContent?.includes('Watch repository to list conflicted files') === true, 'Explains unavailable local code');
-    [...host.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Retry')?.click();
-    await settle();
-    assert(Number(calls.length) === 3 && calls[2].number === 8, 'Retry reads the files again');
+    click('Try again'); await settle(); click('Try again'); await settle();
+    assert(Number(calls.length) === 3 && calls[2].number === 8, 'Try again reads the files again, once');
+    assert(host.textContent?.includes('Watch repository to list conflicted files') === true, 'and the reason stays until there is an answer');
+    calls[2].response.resolve(reply(['src/A.java']));
+    await until(() => paths().join() === 'src/A.java' && host.querySelector('.slate-state') === null, 'Then the files are there');
 
     // Asking the developer agent: the PR's developer task gets the request at once, in the user's own words.
     const turns: StartAgentTurnRequest[] = [];
-    const assigned: unknown[][] = [];
+    const assigned: unknown[][] = [], started = Promise.withResolvers<void>();
     const model = (id: string) => ({ id, name: 'GPT-5.6-Sol', description: '', efforts: ['medium', 'high'], defaultEffort: 'medium' });
     Object.assign(window, { bridge: { ...bridge,
       getAgentTask: async () => ({ state: 'OPEN', checkoutRemovedAt: null, developmentContinuationUnfinished: false, mutationClaim: null, version: 3 }) as AgentTaskDto,
-      startAgentTurn: async (request: StartAgentTurnRequest) => { turns.push(request); return { state: 'RUNNING', knownUnsent: false } as AgentTurnDto; },
+      startAgentTurn: async (request: StartAgentTurnRequest) => { turns.push(request); await started.promise; return { state: 'RUNNING', knownUnsent: false } as AgentTurnDto; },
       queueAgentInput: async () => { throw new Error('A free task starts the turn instead of queueing it'); },
       assignPullRequestAgent: async (...args: unknown[]) => { assigned.push(args); return { workspaceId: 'ws', taskId: 'new-task' }; },
       getModelSettings: async () => ({
@@ -94,7 +96,10 @@ export async function run(): Promise<string> {
     await settle();
     assert(host.textContent?.includes('Rebases onto release/next and resolves 1 file') === true, 'The row says what the agent will do');
     click('Fix conflicts');
-    await until(() => host.textContent?.includes('Sent to the developer') === true, 'An existing developer task gets the request in one click');
+    await until(() => turns.length === 1, 'An existing developer task gets the request in one click');
+    assert([...host.querySelectorAll('button')].find(button => button.textContent === 'Fix conflicts')?.ariaBusy === 'true', 'Its button waits in its place and keeps its words');
+    started.resolve();
+    await until(() => host.textContent?.includes('Sent to the developer') === true, 'Then the row says so');
     assert(turns.length === 1 && turns[0].taskId === 'dev' && turns[0].typed === conflictFixInstructions && turns[0].idempotencyKey.startsWith('conflict-fix:')
       && turns[0].message.startsWith('# Merge conflict fix request\n\nPull request: owner/repo#9\nBase branch: release/next\nConflicting files:\n- src/A.java\n'),
     'The request names the PR, base and files, and counts as the user\'s own words');

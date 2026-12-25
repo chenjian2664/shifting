@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { Button } from '@shifting/ui/slate';
 import { ArrowLeft, Check, ExternalLink, GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft, Link, MessageSquareShare, MessagesSquare, Pencil, Pin, PinOff, Users } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { pullRef } from '../assistant/pointTargets';
@@ -259,17 +260,15 @@ export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto | 
       setError(null);
     } } : null,
     node: edit === null ? <PullHeading title={title} repo={repo} number={number} /> : <form className="pr-title-editor" onSubmit={event => { event.preventDefault(); void save(); }}>
-      <textarea aria-label="Pull request title" value={edit.draft} disabled={saving} autoFocus required rows={3}
+      <textarea aria-label="Pull request title" value={edit.draft} readOnly={saving} autoFocus required rows={3}
         onChange={event => setEdit({ ...edit, draft: event.target.value.replace(/[\r\n]+/g, ' ') })}
         onKeyDown={event => {
           if (event.key === 'Escape') { event.preventDefault(); cancel(); }
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); void save(); }
         }} />
-      <div className="pr-description-editor__actions">
-        <button type="button" disabled={saving} onClick={cancel}>Cancel</button>
-        <button className="is-primary" type="submit" disabled={saving || !canEdit || !nextTitle || nextTitle === title}>
-          {saving ? 'Saving…' : 'Save'}
-        </button>
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" type="button" disabled={saving} onClick={cancel}>Cancel</Button>
+        <Button type="submit" pending={saving} disabled={!canEdit || !nextTitle || nextTitle === title}>Save</Button>
       </div>
       {error && <div className="pr-title-editor__error" role="alert">{error}</div>}
     </form>,

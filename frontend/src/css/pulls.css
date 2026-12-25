@@ -182,8 +182,8 @@
 @media (hover: hover) {
   .pull-card:not(:hover, :focus-within) > .pull-card__monitor:not(.is-active, [aria-busy='true']) { opacity: 0; }
 }
-.pull-card__monitor[aria-busy='true'] { cursor: wait; }
-.pull-card__monitor:disabled:not([aria-busy='true']) { cursor: default; color: var(--muted-foreground); }
+.pull-card__monitor[aria-busy='true'] { cursor: progress; }
+.pull-card__monitor:disabled { cursor: default; color: var(--muted-foreground); }
 
 .pull-row {
   display: flex;
