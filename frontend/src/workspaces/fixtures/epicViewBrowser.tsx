@@ -527,8 +527,13 @@ export async function answers(): Promise<boolean> {
     changeInput(title, 'Name the ta'); await settle(); asked[2].answer.resolve(); await settle();
     assert(rows().some(value => value.textContent?.includes('Warm the cache at start')) && title.value === 'Name the ta', `What is being written is not taken for what was added: ${title.value}`);
 
-    // A dialog stays until its answer, with what was typed and why it did not work.
+    // A row's buttons are gone while the keyboard is in a dialog, and there again for it afterwards.
     row('Benchmark warm cache').focus(); press(button('Drop Benchmark warm cache')); await settle();
+    press(button('Cancel')); await settle();
+    assert(document.querySelector('dialog') === null && document.activeElement === button('Drop Benchmark warm cache'), 'The keyboard goes back to the button that asked');
+
+    // A dialog stays until its answer, with what was typed and why it did not work.
+    press(button('Drop Benchmark warm cache')); await settle();
     const dialog = element<HTMLDialogElement>('dialog.sh-confirm-dialog');
     changeInput(element<HTMLInputElement>('input', dialog), 'Measured elsewhere');
     press(button('Drop')); await settle();

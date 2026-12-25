@@ -91,6 +91,11 @@ const scenarios: Record<string, () => Promise<void>> = {
     await until(() => shown() !== null, 'and back when that is gone');
     await gone();
     assert(document.activeElement === button('Open'), 'It still knows what opened it');
+    await open(question('Stop it?'));
+    button('Open').disabled = true;
+    await gone();
+    button('Open').disabled = false; await settle();
+    assert(document.activeElement === button('Open'), 'What is off until the dialog’s own action ended gets the keyboard then');
   },
   async 'starts on Cancel when it asks for nothing'() {
     await open(question('Delete it?'));

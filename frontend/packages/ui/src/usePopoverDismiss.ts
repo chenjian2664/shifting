@@ -36,8 +36,8 @@ const repeats = (event: KeyboardEvent): void => {
 };
 export const spendKey = (): void => window.addEventListener('keydown', repeats, true);
 
-/** Gives `button` the keyboard `host` had. One that is off while the menu's choice is on its way gets it once it is on again, if nothing else has it by then. */
-function giveTo(button: HTMLElement, host: HTMLElement): void {
+/** Gives `button` the keyboard `host` had. One that is off while what was chosen in there is on its way gets it once it is on again, if nothing else has it by then. */
+export function giveTo(button: HTMLElement, host: HTMLElement): void {
   const focus = () => button.focus({ preventScroll: true });
   // A card may show its buttons only while the pointer or the keyboard is in it, so it has the keyboard first.
   if (!button.checkVisibility()) button.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true });

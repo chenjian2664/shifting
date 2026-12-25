@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { spendKey } from '@shifting/ui/usePopoverDismiss';
+import { giveTo, spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
 
 /** Whether a field takes words now, which a choice, a file and one that is off or only shows something don't. */
@@ -54,7 +54,7 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     return () => {
       dialog.removeEventListener('cancel', keep, true);
       dialog.close();
-      if (opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+      if (opener.current instanceof HTMLElement && opener.current.isConnected) giveTo(opener.current, dialog);
     };
   }, [start, open]);
   return dialogRef;
