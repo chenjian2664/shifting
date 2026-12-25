@@ -92,7 +92,7 @@ public class SignInController
     private final ImmutableMap<String, SignInProvider> providers;
     private final SignInPages pages;
     private final Limits limits;
-    /** Tells the browser someone registers in from every other. Its name keeps any other site, one under this one's name too, from writing it. */
+    /** Tells the browser someone signs in or registers in from every other. Its name keeps any other site, one under this one's name too, from writing it. */
     private final String cookie;
     private final SecureRandom random = new SecureRandom();
     /** Sign-ins while the person picks their account, by their state: each comes back once, within {@link #AT_MOST}. */
@@ -113,8 +113,8 @@ public class SignInController
         cookie = (isLoopback() ? "" : "__Host-") + "register";
     }
 
-    /** A sign-in under way: whom it's with, its PKCE verifier, and what for. */
-    private record Started(String with, String verifier, Purpose purpose) {}
+    /** A sign-in under way: whom it's with, its PKCE verifier, the only browser it may come back in, and what for. */
+    private record Started(String with, String verifier, String browser, Purpose purpose) {}
 
     private sealed interface Purpose
             permits SignIn, Register, Name, NameForMac
@@ -124,12 +124,6 @@ public class SignInController
 
         /** What came of it when the person cancels. */
         String cancelled();
-
-        /** The only browser it may come back in, where that matters. */
-        default Optional<String> browser()
-        {
-            return Optional.empty();
-        }
     }
 
     /** For the {@link #ASKER Shifting} that asked; empty on the website, which only leads whoever has an account on to the app. */
@@ -149,8 +143,8 @@ public class SignInController
         }
     }
 
-    /** To make an account in this browser, with this invite code; and then for the Shifting that led here, if one did. */
-    private record Register(Optional<String> browser, Optional<String> inviteCode, String asker)
+    /** To make an account with this invite code; and then for the Shifting that led here, if one did. */
+    private record Register(Optional<String> inviteCode, String asker)
             implements Purpose
     {
         @Override
@@ -167,7 +161,7 @@ public class SignInController
     }
 
     /** So that who just registered in this browser is somebody on GitHub. */
-    private record Name(Optional<String> browser)
+    private record Name()
             implements Purpose
     {
         @Override
@@ -233,40 +227,52 @@ public class SignInController
         if (refusal.isPresent()) {
             return registerPage(HttpStatus.OK, asker, typed, refusal, request);
         }
-        String browser = browser(request).orElseGet(this::randomText);
-        return toProvider(with, new Register(Optional.of(browser), code, asker), browser);
+        // Another cookie each time: of two people who register in one browser, neither goes on in the other's account.
+        return toProvider(with, new Register(code, asker), randomText());
     }
 
     /** Someone who just registered with Google may say who they are on GitHub, which people in chat know them by. */
     @GetMapping("/register/github")
     public ResponseEntity<String> askGitHub(HttpServletRequest request)
     {
-        return registering(request).isPresent() ? asked(Optional.empty()) : to("/register/done");
+        return asked(request, Optional.empty());
     }
 
     @PostMapping("/register/github")
-    public ResponseEntity<String> toGitHub(HttpServletRequest request)
+    public ResponseEntity<String> toGitHub(@RequestParam(name = "for", defaultValue = "") String registration, HttpServletRequest request)
     {
-        if (registering(request).isEmpty() || !isOurs(request)) {
+        // Somebody else may have registered in this browser while the page was open.
+        if (registering(request).isEmpty() || !registration(request).equals(registration) || !isOurs(request)) {
             return to("/register/done");
         }
         if (!limits.maySignIn(address(request))) {
             return page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
         }
-        String browser = browser(request).orElseThrow();
-        return toProvider("github", new Name(Optional.of(browser)), browser);
+        return toProvider("github", new Name(), browser(request).orElseThrow());
     }
 
-    private ResponseEntity<String> asked(Optional<String> taken)
+    private ResponseEntity<String> asked(HttpServletRequest request, Optional<String> taken)
     {
-        return page(HttpStatus.OK, pages.gitHub(taken), ImmutableList.of(github));
+        return registering(request).flatMap(who -> devices.goesBy(who.account().accountId()))
+                .map(who -> page(HttpStatus.OK, pages.gitHub(registration(request), who, taken), ImmutableList.of(github))).orElseGet(() -> to("/register/done"));
     }
 
-    /** On to Google or GitHub, with the cookie that has this browser come back as itself. */
+    /** What the page calls the registration that this browser is in, without its cookie. */
+    private String registration(HttpServletRequest request)
+    {
+        return browser(request).map(SignInController::sha256).orElse("");
+    }
+
+    /** On to Google or GitHub, where the person picks their account, to come back by the state that goes along, and with the cookie of this browser. */
     private ResponseEntity<String> toProvider(String with, Purpose purpose, String browser)
     {
+        String state = randomText();
+        String verifier = randomText();
+        started.put(state, new Started(with, verifier, browser, purpose));
+        URI there = purpose instanceof SignIn || purpose instanceof Register ? providers.get(with).page(state, sha256(verifier), returnAddress(with))
+                : github.userPage(state, sha256(verifier), returnAddress(with));
         ResponseCookie kept = ResponseCookie.from(cookie, browser).path("/").maxAge(AT_MOST).httpOnly(true).secure(!isLoopback()).sameSite("Lax").build();
-        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(away(with, purpose)).header(HttpHeaders.SET_COOKIE, kept.toString()).build();
+        return ResponseEntity.status(HttpStatus.SEE_OTHER).location(there).header(HttpHeaders.SET_COOKIE, kept.toString()).build();
     }
 
     /** Where registering ends: back in the Shifting that led here, or on the way to getting it. */
@@ -322,18 +328,8 @@ public class SignInController
         if (ELSEWHERE.contains(Optional.ofNullable(request.getHeader("Sec-Fetch-Site")).orElse(""))) {
             return page(HttpStatus.BAD_REQUEST, pages.ended());
         }
-        return limits.maySignIn(address(request)) ? ResponseEntity.status(HttpStatus.FOUND).location(away(with, purpose)).build()
+        return limits.maySignIn(address(request)) ? toProvider(with, purpose, browser(request).orElseGet(this::randomText))
                 : page(HttpStatus.TOO_MANY_REQUESTS, pages.tooMany());
-    }
-
-    /** Where the browser's person picks their account, to come back by the state it takes along. */
-    private URI away(String with, Purpose purpose)
-    {
-        String state = randomText();
-        String verifier = randomText();
-        started.put(state, new Started(with, verifier, purpose));
-        return purpose instanceof SignIn || purpose instanceof Register ? providers.get(with).page(state, sha256(verifier), returnAddress(with))
-                : github.userPage(state, sha256(verifier), returnAddress(with));
     }
 
     /** Where Google or GitHub sends the person back. */
@@ -345,11 +341,11 @@ public class SignInController
         if (!properties.peopleSignIn() || provider == null) {
             return ResponseEntity.notFound().build();
         }
-        // A state comes back once, and only from where it was sent, so one provider's answer never passes for the other's.
-        Optional<Started> signIn = state.map(started::getIfPresent).filter(found -> found.with().equals(with));
+        // A state comes back once, only from where it was sent, so one provider's answer never passes for the other's, and only in the browser it began
+        // in: a stranger's would put someone into the stranger's account, or use up what their network may have turned down.
+        Optional<Started> signIn = state.map(started::getIfPresent).filter(found -> found.with().equals(with) && browser(request).filter(found.browser()::equals).isPresent());
         state.ifPresent(started::invalidate);
-        // Whoever makes an account comes back in the browser they began in: a stranger's way back would put someone else into the stranger's account.
-        if (signIn.isEmpty() || signIn.get().purpose().browser().filter(begun -> browser(request).filter(begun::equals).isEmpty()).isPresent()) {
+        if (signIn.isEmpty()) {
             return page(HttpStatus.BAD_REQUEST, pages.ended());
         }
         Purpose purpose = signIn.get().purpose();
@@ -382,7 +378,7 @@ public class SignInController
                 if (account.made()) {
                     socket.registered(account.accountId());
                 }
-                registering.put(registers.browser().orElseThrow(), new Registering(person, account, !account.made() && registers.inviteCode().isPresent(), registers.asker()));
+                registering.put(browser(request).orElseThrow(), new Registering(person, account, !account.made() && registers.inviteCode().isPresent(), registers.asker()));
                 yield to(account.made() && account.connectsGitHub() ? "/register/github" : "/register/done");
             }
             case NoCode.SUSPENDED -> page(HttpStatus.OK, pages.blocked(person.email()));
@@ -400,7 +396,7 @@ public class SignInController
         }
         String accountId = who.get().account().accountId();
         if (!devices.connect(accountId, user)) {
-            return asked(Optional.of(user.login()));
+            return asked(request, Optional.of(user.login()));
         }
         socket.registered(accountId);
         return to("/register/done");
@@ -472,7 +468,7 @@ public class SignInController
         return Optional.ofNullable(request.getHeader(HttpHeaders.USER_AGENT)).orElse("").contains("Macintosh");
     }
 
-    /** What the browser a request comes from is known by, once someone registers in it. */
+    /** What the browser a request comes from is known by, once someone goes on to Google or GitHub in it. */
     private Optional<String> browser(HttpServletRequest request)
     {
         return Stream.of(Optional.ofNullable(request.getCookies()).orElse(new Cookie[0])).filter(kept -> kept.getName().equals(cookie)).map(Cookie::getValue)

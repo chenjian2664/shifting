@@ -230,20 +230,24 @@ final class SignInPages
                 .formatted(done ? " class=\"done\"" : now ? " class=\"now\" aria-current=\"step\"" : "", done ? CHECK : "" + number, title, text, more);
     }
 
-    /** Someone who came with Google and made an account says who they are on GitHub, as people chat by those names. {@code taken} is one somebody has here. */
-    Page gitHub(Optional<String> taken)
+    /**
+     * Someone who came with Google and made an account says who they are on GitHub, as people chat by those names. The form says which registration
+     * it belongs to, and the page whose that is, as somebody else may have registered in the same browser. {@code taken} is one somebody has here.
+     */
+    Page gitHub(String registration, String who, Optional<String> taken)
     {
         return page("Who are you on GitHub?", "", """
                 <main class="mid">
                 <h1>Who are you on GitHub?</h1>
                 <form class="form" method="post" action="/register/github">
-                %s<p>People in Chats go by their GitHub username, so friends know it’s you.</p>
+                <input type="hidden" name="for" value="%s">
+                %s<p>You’re %s. People in Chats go by their GitHub username, so friends know it’s you.</p>
                 <button class="btn primary full">%s%s</button>
                 </form>
                 <p class="fine"><a href="/register/done">Not now</a>. You can chat once it’s connected.</p>
                 </main>
-                """.formatted(taken.map(login -> "<p class=\"said bad\" role=\"alert\">" + escaped(login) + " has an account here already.</p>\n").orElse(""),
-                GITHUB, taken.isPresent() ? "Try another GitHub account" : "Connect GitHub"), Optional.empty());
+                """.formatted(registration, taken.map(login -> "<p class=\"said bad\" role=\"alert\">" + escaped(login) + " has an account here already.</p>\n").orElse(""),
+                escaped(who), GITHUB, taken.isPresent() ? "Try another GitHub account" : "Connect GitHub"), Optional.empty());
     }
 
     /**

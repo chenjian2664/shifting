@@ -142,6 +142,9 @@ class TestOpenSignUp
     @Autowired
     private JoinRequestRepository requests;
 
+    /** What the browser it all happens in keeps. */
+    private String cookie = "other=1";
+
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry)
     {
@@ -554,12 +557,12 @@ class TestOpenSignUp
 
         String page = page(mac) + "&with=google";
         for (int index = 0; index < Limits.SIGN_INS_AN_HOUR; index++) {
-            assertThat(get(page, "10.0.0.1, 203.0.113.7").statusCode()).isEqualTo(302);
+            assertThat(get(page, "10.0.0.1, 203.0.113.7").statusCode()).isEqualTo(303);
         }
         HttpResponse<String> refused = get(page, "10.0.0.2, 203.0.113.7");
         assertThat(refused.statusCode()).isEqualTo(429);
         assertThat(refused.body()).contains("Too many sign-ins from your network");
-        assertThat(get(page, "203.0.113.8").statusCode()).isEqualTo(302);
+        assertThat(get(page, "203.0.113.8").statusCode()).isEqualTo(303);
         // Looking at the page starts nothing, so it isn't counted.
         assertThat(get(page(mac), "10.0.0.2, 203.0.113.7").statusCode()).isEqualTo(200);
 
@@ -571,6 +574,14 @@ class TestOpenSignUp
         google.picked.set(JANE);
         assertThat(get("/sign-in/github?code=4/0Ab&state=" + states.removeFirst(), "203.0.113.9").statusCode()).isEqualTo(200);
         google.picked.set(null);
+        // Another site's page can have someone's browser send any number of them, each begun elsewhere: those aren't their network's.
+        String mine = cookie;
+        for (int index = 0; index <= Limits.TURNED_DOWN_AN_HOUR; index++) {
+            cookie = "other=1";
+            String begunElsewhere = start(mac, "github").get("state");
+            cookie = mine;
+            assertThat(get("/sign-in/github?code=made-up&state=" + begunElsewhere, "203.0.113.9").statusCode()).isEqualTo(400);
+        }
         for (int index = 0; index < Limits.TURNED_DOWN_AN_HOUR; index++) {
             assertThat(get("/sign-in/github?code=made-up&state=" + states.removeFirst(), "203.0.113.9").statusCode()).isEqualTo(502);
         }
@@ -950,7 +961,7 @@ class TestOpenSignUp
     {
         assertThat(get(page(device)).body()).contains("href=\"" + page(device) + "&amp;with=" + with + "\"");
         HttpResponse<String> started = get(page(device) + "&with=" + with);
-        assertThat(started.statusCode()).isEqualTo(302);
+        assertThat(started.statusCode()).isEqualTo(303);
         String there = started.headers().firstValue("Location").orElseThrow();
         assertThat(there).startsWith(with.equals("google") ? "https://accounts.google.com/o/oauth2/v2/auth?" : "https://github.com/login/oauth/authorize?");
         Map<String, String> query = Arrays.stream(URI.create(there).getRawQuery().split("&"))
@@ -983,12 +994,14 @@ class TestOpenSignUp
         return get(path, "198.51.100." + (1 + ThreadLocalRandom.current().nextInt(250)));
     }
 
-    /** As the proxy forwards it, from this address. */
+    /** As the proxy forwards it, from this address; all in one browser. */
     private HttpResponse<String> get(String path, String address)
             throws Exception
     {
-        return TestDevice.CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("X-Forwarded-For", address).build(),
-                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> answer = TestDevice.CLIENT.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("X-Forwarded-For", address)
+                .header("Cookie", cookie).build(), HttpResponse.BodyHandlers.ofString());
+        answer.headers().firstValue("Set-Cookie").ifPresent(kept -> cookie = kept.split(";")[0]);
+        return answer;
     }
 
     private static Path folder()
