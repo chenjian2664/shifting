@@ -169,6 +169,9 @@ a:hover {
   text-decoration: underline;
 }
 
+/* A reason is told in the host's own words, which can hold an address longer than its place. */
+[role="alert"] { overflow-wrap: break-word; }
+
 button {
   cursor: pointer;
 }

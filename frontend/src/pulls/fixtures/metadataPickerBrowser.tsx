@@ -182,7 +182,7 @@ export async function runPickerLoading(): Promise<string> {
 }
 
 export async function runLabels(): Promise<string> {
-  let unread: string | null = 'GitHub did not answer in time', refused: string | null = 'Labels are locked';
+  let unread: string | null = 'GitHub did not answer in time', refused: string | null = 'Could not reach https://github.example/api/v3/repos/owner/repo/pulls/34/labels?per_page=100';
   const writes: string[] = [];
   const f = mount(0, false, {
     fetchRepoLabels: async () => {
@@ -209,6 +209,8 @@ export async function runLabels(): Promise<string> {
     f.refresh(detail => ({ ...detail, labels: [...detail.labels, { name: 'backport', color: null }] })); await settle();
     await f.click('Save changes');
     assert(writes.join(' ') === 'backport,docs,tests' && f.host.querySelector('.pr-people-picker__error')?.textContent === refused, `One write, which keeps what somebody else added: ${writes.join(' ')}`);
+    const reason = f.host.querySelector('.pr-people-picker__error');
+    assert(reason !== null && reason.scrollWidth <= reason.clientWidth, `with an address broken where its place ends: ${reason?.scrollWidth} in ${reason?.clientWidth} px`);
     assert(f.option('docs').ariaSelected === 'true' && f.option('bug').ariaSelected === 'false' && names() === 'bug,backport', 'Refused, the choice is still there');
     refused = null; await f.click('Save changes');
     assert(Number(writes.length) === 2 && names() === 'backport,docs,tests' && f.host.querySelector('.pr-people-picker') === null, `Saved, the picker closes: ${names()}`);
