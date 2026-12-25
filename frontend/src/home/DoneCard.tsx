@@ -116,12 +116,13 @@ export function DoneCard({ item, finish, keyText, lesson, story, onLesson }: {
 export function LessonRow({ lesson, onChanged }: { lesson: LessonDraftDto; onChanged: () => void }) {
   const [shown, setShown] = useState(lesson);
   const [editing, setEditing] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState<'keep' | 'discard' | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => setShown(lesson), [lesson]);
   const key = shortKey(shown.subject);
   const send = (keep: boolean, text: string | null) => {
-    setBusy(true);
+    if (sending !== null) return;
+    setSending(keep ? 'keep' : 'discard');
     setError(null);
     void window.bridge.keepLesson(keep, text)
       .then(next => {
@@ -130,7 +131,7 @@ export function LessonRow({ lesson, onChanged }: { lesson: LessonDraftDto; onCha
         onChanged();
       })
       .catch((cause: unknown) => setError(errorMessage(cause)))
-      .finally(() => setBusy(false));
+      .finally(() => setSending(null));
   };
   if (shown.state === 'discarded') return null;
   if (shown.state === 'kept') {
@@ -167,24 +168,24 @@ export function LessonRow({ lesson, onChanged }: { lesson: LessonDraftDto; onCha
         <div className="done-lesson__actions">
           {editing === null
             ? <>
-              <Button size="sm" type="button" className="assistant-button is-primary" disabled={busy} title={`Keep this lesson for your agents in ${key}'s area`}
+              <Button size="sm" type="button" className="assistant-button is-primary" pending={sending === 'keep'} disabled={sending === 'discard'} title={`Keep this lesson for your agents in ${key}'s area`}
                 onClick={() => send(true, shown.text)}>
                 <Check size={14} aria-hidden="true" />Keep
               </Button>
-              <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} title="Change the words, then keep it" onClick={() => setEditing(shown.text)}>
+              <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={sending !== null} title="Change the words, then keep it" onClick={() => setEditing(shown.text)}>
                 <Pencil size={14} aria-hidden="true" />Edit
               </Button>
               <span className="assistant-spacer" />
-              <IconButton label="Discard" title="Discard this draft; nothing is kept" disabled={busy} onClick={() => send(false, null)}>
+              <IconButton label="Discard" title="Discard this draft; nothing is kept" disabled={sending !== null} onClick={() => send(false, null)}>
                 <X size={14} aria-hidden="true" />
               </IconButton>
             </>
             : <>
-              <Button size="sm" type="button" className="assistant-button is-primary" disabled={busy || editing.trim() === ''} title="Keep the lesson in these words"
+              <Button size="sm" type="button" className="assistant-button is-primary" pending={sending !== null} disabled={editing.trim() === ''} title="Keep the lesson in these words"
                 onClick={() => send(true, editing)}>
                 <Check size={14} aria-hidden="true" />Save
               </Button>
-              <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} title="Back to the draft (Esc)" onClick={() => setEditing(null)}>Cancel</Button>
+              <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={sending !== null} title="Back to the draft (Esc)" onClick={() => setEditing(null)}>Cancel</Button>
             </>}
         </div>
         {error !== null && <div className="pick-refusal" role="alert"><TriangleAlert size={12} aria-hidden="true" /><span>{error}</span></div>}

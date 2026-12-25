@@ -21,18 +21,19 @@ import { resetFolds } from '../../home/foldState';
 import { forgetDecideCard, showDecide } from '../../home/UpFront';
 import { REVIEWS, REVIEWS_DONE } from '../route';
 import { forgetReminder } from '../useReviews';
+import type { Bridge } from '../../types';
 import { reviewsBridge, VIEWER } from './reviews';
 import '../../index.css';
 
 /** The whole window on these reviews, at one of its pages. */
-export function open(hash: string, options?: Parameters<typeof reviewsBridge>[0]) {
+export function open(hash: string, options?: Parameters<typeof reviewsBridge>[0], calls: Partial<Bridge> = {}) {
   window.localStorage.clear();
   forgetCached('');
   forgetReminder();
   forgetDecideCard();
   resetFolds();
   const backend = reviewsBridge(options);
-  window.bridge = backend.bridge;
+  window.bridge = Object.assign(backend.bridge, calls);
   window.location.hash = hash;
   const { root, dispose } = createFixtureRoot();
   flushSync(() => root.render(<App />));
@@ -255,8 +256,25 @@ async function alertOpensRun() {
   finally { app.dispose(); }
 }
 
+async function unreadRun() {
+  const { getAgendaToday } = reviewsBridge().bridge;
+  let refuse = true;
+  const app = open(REVIEWS, undefined, { getAgendaToday: async (...args) => {
+    if (refuse) throw new Error('The helper on this Mac did not answer.');
+    return getAgendaToday(...args);
+  } });
+  try {
+    await until(() => text('.slate-state__title') === 'Couldn’t load your reviews' && text('.slate-state__why') === 'The helper on this Mac did not answer.', 'The run says why it could not be read');
+    assert(document.querySelector('.rv-list') !== null && text('.rv-list .slate-wnav-empty') === null, 'Its list does not say that there are none');
+    refuse = false;
+    button('Try again').click();
+    await until(() => at(503), 'Trying again starts it');
+  }
+  finally { app.dispose(); }
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
-  const scenarios = { homeLine, wholeRun, readsAhead, lateRequest, alertOpensRun };
+  const scenarios = { homeLine, wholeRun, readsAhead, lateRequest, alertOpensRun, unreadRun };
   const results: { name: string; error?: string }[] = [];
   for (const [name, scenario] of Object.entries(scenarios)) {
     try { await scenario(); results.push({ name }); }

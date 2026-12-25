@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
+import { ListFilter, Search, X } from 'lucide-react';
 import { useStillRows } from '@shifting/ui/lists';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Empty, Failure, Loading } from '@shifting/ui/slate';
 import { JiraConnect, JiraList, JiraListBar, JiraListTools, JiraSignedOut, JiraTicketPanel, jiraHasTickets, useJiraStore, useJiraTickets, type JiraRow } from '@shifting/jira/renderer';
 import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
@@ -98,7 +98,7 @@ function Work({ github }: { github: boolean }) {
   const [doneOpen, setDoneOpen] = useState(false);
   const tickets = useJiraTickets(onJira, doneOpen);
   const store = useJiraStore();
-  const { profile, loading, work, ticketWork, jira, attentionError, issueAttentionError } = useMyWork({ ended: true, tickets: tickets.issues });
+  const { profile, loading, work, ticketWork, jira, unread } = useMyWork({ ended: true, tickets: tickets.issues });
   const [note, setNote] = useState<{ id: number; text: string; undo: () => void; keep: () => void } | null>(null);
   const [found, setFound] = useState<{ busy: boolean; error: string | null }>(NOT_FOUND);
 
@@ -155,7 +155,7 @@ function Work({ github }: { github: boolean }) {
   useEffect(() => { if (ticketShown !== undefined) look(ticketShown); }, [ticketShown, look]);
   useKeptPlace(list);
   const looking = needle !== '' || within.repo !== '' || dated;
-  const unread = (github ? attentionError ?? issueAttentionError : null) ?? jira.error;
+  const failed = [...github ? unread : [], ...jira.error === null ? [] : [{ title: jira.error, why: null, read: jira.read }]];
 
   // Nothing to list or find until an account is connected.
   const unconnected = onJira && tickets.connections !== null && !jiraHasTickets(tickets.connections) ? tickets.connections : null;
@@ -196,6 +196,9 @@ function Work({ github }: { github: boolean }) {
   const panelTicket = (issue: JiraIssue): Parameters<typeof WorkPanel>[0]['ticket'] => own => (
     <JiraTicketPanel key={`${issue.cloudId}:${issue.id}`} issue={issue} disabled={signedOut} {...own} />
   );
+
+  const nothing = <Empty icon={ListFilter} title="Nothing matches">
+    <Button variant="outline" size="sm" type="button" onClick={() => { setFind(null); if (!onJira) { setOnly(null); setNarrow(EVERYTHING); } }}>Clear filters</Button></Empty>;
 
   // Opening the box puts the caret in it; `/` also returns to one left open.
   const startFinding = useCallback(() => { setFind(now => now ?? ''); search.current?.focus(); }, []);
@@ -268,15 +271,17 @@ function Work({ github }: { github: boolean }) {
       <div className="mw-cols">
         <div className="mw-list" ref={list}>
           {key !== null && !all.some(row => row.item.label === key) && (
-            <div className="mw-elsewhere"><Button variant="ghost" size="sm" type="button" disabled={found.busy} aria-busy={found.busy || undefined} onClick={() => { void openKey(); }}><Search aria-hidden="true" />Find {key} in Jira</Button>
+            <div className="mw-elsewhere"><Button variant="ghost" size="sm" type="button" pending={found.busy} onClick={() => { void openKey(); }}><Search aria-hidden="true" />Find {key} in Jira</Button>
               {found.error !== null && <span className="mw-row__note is-error" role="alert">{found.error}</span>}</div>
           )}
-          {onJira ? <JiraList tickets={tickets} rows={ticketRows} selected={selected} finding={needle !== ''} doneOpen={doneOpen} onDone={setDoneOpen} disabled={signedOut}
+          {onJira ? needle !== '' && rows.length === 0 && all.length > 0 ? nothing : <JiraList tickets={tickets} rows={ticketRows} selected={selected} finding={needle !== ''} doneOpen={doneOpen} onDone={setDoneOpen} disabled={signedOut}
             onSelect={row => select(row.key === selected ? null : row.key)} onNote={(text, undo, keep) => setNote(now => ({ id: (now?.id ?? 0) + 1, text, undo, keep }))} />
-            : all.length === 0 && (loading || unread !== null)
-            ? unread === null ? <Loading className="px-4 py-8 text-center">Loading your work…</Loading> : <p className="mw-none" role="status">Couldn’t load your work. {unread}</p>
-            : <WorkGroups list={list} view={view} rows={still} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={selected}
-              onSelect={row => select(row.key === selected ? null : row.key)} stepOf={stepOf} />}
+            : all.length === 0 && failed.length > 0 ? <Failure title="Couldn’t load your work" why={failed[0].why ?? failed[0].title} onRetry={() => Promise.all(failed.map(({ read }) => read()))} />
+              : all.length === 0 && loading ? <Loading className="px-4 py-8 text-center">Loading your work…</Loading> : <>
+                {failed.map(({ title, why, read }) => <Failure key={title} line title={title} why={why} onRetry={read} />)}
+                <WorkGroups list={list} view={view} rows={still} groups={GROUPS} only={only} onOnly={setOnly} finding={looking} selected={selected}
+                  onSelect={row => select(row.key === selected ? null : row.key)} stepOf={stepOf} none={all.length === 0 ? undefined : nothing} />
+              </>}
         </div>
         {open !== null && <DetailsLink.Provider value={`#/work?${new URLSearchParams({ tab, row: open.key })}`}><WorkPanel row={open} step={stepOf(open)} fix={fixOf(open)} today={today} viewer={profile?.login ?? null} answering={answering} ticket={open.item.ticket === null ? null : panelTicket(open.item.ticket)} onClose={close} /></DetailsLink.Provider>}
       </div></>}

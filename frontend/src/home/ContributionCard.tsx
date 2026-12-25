@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Failure } from '@shifting/ui/slate';
 import { useEffect, useState } from 'react';
 import type { HostingConnectionDto, UserProfileDto } from '../types';
 import Avatar from '../Avatar';
-import YearInCodeHeatmap from '../YearInCodeHeatmap';
+import YearInCodeHeatmap, { UNREAD } from '../YearInCodeHeatmap';
 import { getCached, setCached } from '../dataCache';
 import { countLevel, useStoredRead, yearWeeks } from './calendar';
 import HeatmapGrid from './HeatmapGrid';
@@ -89,13 +90,12 @@ function GitHubFace({ profile }: { profile: UserProfileDto }) {
 
 function GitLabFace({ connection }: { connection: HostingConnectionDto }) {
   const id = connection.account.id;
-  const { data, failed, retry: refetch } = useStoredRead(`home:gitlab-contributions:${id}`, GITLAB_CACHE_TTL_MS, () => window.bridge.getHostingContributions(id));
+  const { data, unread, again } = useStoredRead(`home:gitlab-contributions:${id}`, GITLAB_CACHE_TTL_MS, () => window.bridge.getHostingContributions(id));
 
   const total = data ? Object.values(data.days).reduce((sum, count) => sum + count, 0) : null;
 
   const login = connection.account.login;
   const host = new URL(connection.instance.webBaseUrl).host;
-  const retry = <button type="button" className="home-heatmap__retry" onClick={refetch}>Retry</button>;
   return (
     <div className="home-contrib__top">
       <div className="home-contrib__graph">
@@ -104,11 +104,9 @@ function GitLabFace({ connection }: { connection: HostingConnectionDto }) {
             weeks={yearWeeks(data.days, countLevel)}
             tone="gitlab"
             total={total}
-            status={failed && <div className="home-heatmap__status"><span>Contribution refresh failed. Showing the last successful graph.</span>{retry}</div>}
           />
-        ) : failed ? (
-          <div className="home-heatmap home-heatmap--empty home-heatmap--error"><span>Contributions temporarily unavailable.</span>{retry}</div>
-        ) : <div className="home-heatmap home-heatmap--loading" aria-hidden="true" />}
+        ) : unread !== null ? <Failure line title={UNREAD} why={unread} onRetry={again} />
+          : <div className="home-heatmap home-heatmap--loading" aria-hidden="true" />}
       </div>
       <div className="home-contrib__bio">
         <div className="home-contrib__bio-id">

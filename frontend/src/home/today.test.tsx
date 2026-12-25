@@ -20,6 +20,7 @@ import { lastSaid } from './PullFolds';
 import { ownNames, sortFiles } from './pullFiles';
 import { pullEvents } from './pullTimeline';
 import { pr, timelineActivity } from '../pulls/fixtures/pullRequest';
+import { DayUnread } from './TodayCard';
 import TodayList from './TodayList';
 import { areaFolder, areaNames, attentionKey, calendarFact, doneText, freeText, pickKey, showsToday, todayKeys, waitedText, whereText, withoutSnoozed } from './today';
 import type { Handled } from './attention';
@@ -40,10 +41,17 @@ function agenda(extra: Partial<AgendaDto> = {}): AgendaDto {
   return { day: '2026-10-16', generatedAt: '2026-10-16T09:02:00Z', items: [], calendar: null, stepUp: null, lesson: null, lessons: {}, stories: {}, reads: {}, ...extra };
 }
 
+const TODAY: TodayAgenda = { agenda: null, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
+
 function render(value: AgendaDto, scope: 'global' | 'workspace' = 'global'): string {
-  const today: TodayAgenda = { agenda: value, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
-  return renderToStaticMarkup(<TodayList today={today} scope={scope} />);
+  return renderToStaticMarkup(<TodayList today={{ ...TODAY, agenda: value }} scope={scope} />);
 }
+
+it('says that the day is being read, or why it could not be, with a way on', () => {
+  const says = (unread: string | null) => renderToStaticMarkup(<DayUnread today={{ ...TODAY, unread }} reading="Loading today’s picks…" failed="Couldn’t load today’s picks" />);
+  expect(says(null)).toMatch(/role="status">Loading today’s picks…/);
+  expect(says('no connection')).toMatch(/role="alert".*Couldn’t load today’s picks.*no connection.*Try again/);
+});
 
 describe('the Today model', () => {
   const items = [item('a', 'done', { doneText: 'Merged', doneAt: '2026-10-16T00:14:00Z' }), item('b', 'open'), item('c', 'tomorrow'), item('d', 'open')];
@@ -122,9 +130,9 @@ describe('the Today section', () => {
     expect(html).toMatch(/class="pick-number"[^>]*><span class="repo-avatar"[^>]*aria-label="owner\/repository"[^>]*>O<\/span>repository#31377<\/button>/);
     expect(html).toContain('aria-label="Fold"');
     expect(html).toContain('riley pushed 3 commits since your review');
-    expect(html).toContain('Re-review</button>');
+    expect(html).toContain('Re-review</span>');
     expect(html).toContain('Tomorrow</button>');
-    expect(html).toContain('Got it</button>');
+    expect(html).toContain('Got it</span>');
     expect(html).toContain('aria-label="Less like this"');
     // No side line marks the reason, and nothing inside a card is bold.
     expect(html).not.toContain('__strip');
@@ -145,13 +153,13 @@ describe('the Today section', () => {
   it('names its button after what it does, says what holds it, and spins while something works on it', () => {
     const one = (extra: Partial<AgendaItemDto>) => render(agenda({ items: [item('pr:owner/repository#612', 'open', { reason: 'unfinished', target: pull('owner/repository', 612), ...extra })] }));
     // Merge and Mark ready only open the pull request, so their button says Open; Rerun checks reruns them.
-    expect(one({ action: 'merge' })).toContain('>Open</button>');
+    expect(one({ action: 'merge' })).toContain('>Open</span>');
     const rerun = one({ action: 'rerun', note: 'CI Autofix is paused. Ask someone with write access to rerun the failed job.' });
-    expect(rerun).toContain('Rerun checks</button>');
+    expect(rerun).toContain('Rerun checks</span>');
     expect(rerun).toContain('CI Autofix is paused. Ask someone with write access to rerun the failed job.');
     // A running pick shows a spinning Running badge that says what runs.
     const running = one({ action: 'mark_ready', running: 'Its checks are running.' });
-    expect(running).toContain('>Open</button>');
+    expect(running).toContain('>Open</span>');
     expect(running).toContain('title="Its checks are running."');
     expect(running.match(/slate-spinner/g)).toHaveLength(1);
   });
@@ -271,13 +279,13 @@ describe('finishes', () => {
     const text = 'Read snapshot ids from committed metadata, not the staged copy.';
     const drafted = render(agenda({ items: [done], lesson: { subject: 'owner/repository#31377', text, state: 'drafted' } }));
     expect(drafted).toContain(`<span class="done-lesson__text">${text}</span>`);
-    expect(drafted).toContain('Keep</button>');
+    expect(drafted).toContain('Keep</span>');
     expect(drafted).toContain('Edit</button>');
     expect(drafted).toContain('aria-label="Discard"');
     const kept = render(agenda({ items: [done], lesson: { subject: 'owner/repository#31377', text, state: 'kept' } }));
     expect(kept).toContain(`<div class="done-gain" title="${text}">`);
     expect(kept).toContain('Lesson kept from #31377');
-    expect(kept).not.toContain('Keep</button>');
+    expect(kept).not.toContain('Keep</span>');
     // A draft for another change stays off this card.
     expect(render(agenda({ items: [done], lesson: { subject: 'owner/repository#9', text, state: 'drafted' } }))).not.toContain('done-lesson');
   });

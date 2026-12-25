@@ -369,6 +369,37 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { fixture.dispose(); }
     }],
+    ['says why the thread, a summary or a ticket\'s types could not be read, each with a way on', async () => {
+      const calls: Calls = { asked: [], sent: [] };
+      stub(calls);
+      const refuse = new Set(['getSlackThread', 'summarizeSlackCatchUp', 'slackJiraTypes']);
+      for (const name of refuse) {
+        const read = (window.bridge as unknown as Record<string, () => Promise<unknown>>)[name] ?? (async () => 'Two people talked about the release.');
+        Object.assign(window.bridge, { [name]: async () => { if (refuse.has(name)) throw new Error('Slack did not answer.'); return read(); } });
+      }
+      const says = (host: HTMLElement) => [...host.querySelectorAll('.slate-state')].map(text).join(' | ');
+      const again = async (host: HTMLElement, name: string) => { refuse.delete(name); button('Try again', host).click(); await until(() => says(host) === '', `Trying again reads it: ${name}`); };
+      let fixture = show({ ...CARD, key: 'slack:C0ESC:1796720007.000100', handoff: { ...HANDOFF, status: 'ANSWERED', answer: ANSWER, endedAt: '2026-12-09T10:24:00Z' } });
+      try {
+        await until(() => says(fixture.host) === 'Couldn’t load the whole threadSlack did not answer.Try again', `The card says that more was written: ${says(fixture.host)}`);
+        await again(fixture.host, 'getSlackThread');
+        await until(() => text(fixture.host).includes('3 messages'), 'Then the whole thread counts');
+        if (conversations(fixture.host)?.getAttribute('aria-expanded') !== 'true') conversations(fixture.host)?.click();
+        await settle();
+        button('Draft Jira ticket', fixture.host).click();
+        await until(() => says(fixture.host) === 'Couldn’t load the types of DEMOSlack did not answer.Try again', `The form says what it lacks: ${says(fixture.host)}`);
+        assert(text(element('form option', fixture.host)) === 'Not loaded', 'And reads no more');
+        await again(fixture.host, 'slackJiraTypes');
+        assert(element<HTMLSelectElement>('form select', fixture.host).value === '10004', 'Then it can be picked');
+        fixture.dispose();
+
+        fixture = show({ ...CARD, key: 'slack:C0ESC:catchup', kind: 'CATCHUP' });
+        await until(() => says(fixture.host) === 'Couldn’t summarize itSlack did not answer.Try again', `A catch-up without its summary: ${says(fixture.host)}`);
+        await again(fixture.host, 'summarizeSlackCatchUp');
+        await until(() => text(fixture.host).includes('Two people talked about the release.'), 'And with it');
+      }
+      finally { fixture.dispose(); }
+    }],
   ]);
 }
 

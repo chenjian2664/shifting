@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { shortDate } from '@shifting/ui/displayText';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import {
@@ -416,9 +416,8 @@ export function PickCard({ item, scope, now, after, label, lesson, read, focused
         </div>
         <ActionRow
           start={<>
-            <Button size="sm" type="button" className="assistant-button is-primary" disabled={starting || rerunning} onClick={step.run} title={step.title}>
-              {starting ? <Spinner /> : <Primary size={14} aria-hidden="true" />}
-              {step.label}
+            <Button size="sm" type="button" className="assistant-button is-primary" pending={starting} disabled={rerunning} onClick={step.run} title={step.title}>
+              <Primary size={14} aria-hidden="true" />{step.label}
             </Button>
             {(reviews || reruns) && (
               <Button variant="outline" size="sm" type="button" className="assistant-button" title={`Open ${key}`} onClick={open}>Open PR<ArrowUpRight size={14} aria-hidden="true" /></Button>
@@ -429,8 +428,8 @@ export function PickCard({ item, scope, now, after, label, lesson, read, focused
               <button type="button" className="assistant-text-button" title="Set aside until tomorrow; it keeps its place" onClick={() => onMark(item.ref, 'TOMORROW')}>Tomorrow</button>
             )}
             {onGotIt !== undefined && item.reason === 'asked' && (
-              <Button variant="outline" size="sm" type="button" className="assistant-button is-boxed" title="Got it: clear it with no reward and no penalty, until something newer happens"
-                onClick={() => onGotIt(item.ref)}>Got it</Button>
+              <WaitButton variant="outline" size="sm" className="assistant-button is-boxed" title="Got it: clear it with no reward and no penalty, until something newer happens"
+                onClick={() => onGotIt(item.ref)}>Got it</WaitButton>
             )}
             <button type="button" className="assistant-text-button is-icon" aria-label="Less like this" title="Less like this: fewer picks like it from now on"
               onClick={() => onMark(item.ref, 'LESS')}><ThumbsDown size={14} aria-hidden="true" /></button>

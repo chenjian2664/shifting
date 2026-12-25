@@ -108,7 +108,7 @@ describe('SlackDecideCard', () => {
     expect(words(html)).toContain('Replies in #release on Slack as you');
     expect(html).toMatch(/<button[^>]*title="Posts your reply in #release \(Enter\)"[^>]*disabled=""|<button[^>]*disabled=""[^>]*title="Posts your reply in #release \(Enter\)"/);
     // With nothing typed, the composer offers to draft a reply from the thread; nothing is marked Drafted yet.
-    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*title="Drafts a reply from the thread[^"]*"[^>]*>.*?Draft reply<\/button>/);
+    expect(html).toMatch(/<button(?![^>]*disabled="")[^>]*title="Drafts a reply from the thread[^"]*"[^>]*>.*?Draft reply<\/span>/);
     expect(html).not.toContain('slack-drafted');
   });
 

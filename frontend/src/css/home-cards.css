@@ -246,7 +246,6 @@
 .home-updates__body, .home-updates__talk { display: flex; min-height: 0; flex: 1 1 0; flex-direction: column; gap: var(--space-3); margin: calc(-1 * var(--space-2)); padding: var(--space-2); overflow-x: hidden; overflow-y: auto; }
 /* Nothing in the scrolling middle shrinks, so a list that clips its corners, such as Approved by me, keeps its height. */
 .home-updates__body > * { flex: none; }
-.home-updates__body > .upfront-note:only-child { margin: auto; }
 .home-updates__lead { display: flex; min-width: 0; flex: none; align-items: flex-start; gap: var(--space-2-5); }
 .home-updates__lead > :not(.home-updates__said) { flex: none; }
 .home-updates__said { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: flex-start; gap: var(--space-1); padding-top: var(--space-0-5); }

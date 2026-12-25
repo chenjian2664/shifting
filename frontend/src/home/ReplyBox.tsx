@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { Spinner } from '@shifting/ui/slate';
+import { Spinner, useWaiting } from '@shifting/ui/slate';
 import { ChevronLeft, ChevronRight, Sparkle } from 'lucide-react';
 import { IconButton } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
@@ -92,6 +92,7 @@ function useBetterWords({ text, locked, load, onPick }: {
   const now = locked || asked?.text !== text ? null : asked;
   const choosing = now !== null && now.choices !== null;
   const working = now !== null && now.choices === null && now.error === null;
+  const waits = useWaiting(working);
   useEffect(() => { if (choosing) list.current?.scrollIntoView({ block: 'nearest' }); }, [choosing]);
   const close = () => {
     request.current += 1;
@@ -105,10 +106,11 @@ function useBetterWords({ text, locked, load, onPick }: {
   };
   return {
     button: (
-      <button type="button" className="agt-compose__chip pr-better-words" aria-expanded={choosing} disabled={locked || working || text.trim() === ''}
-        title="Other ways to say it, one of them the way you write here. Nothing is posted." onClick={choosing ? close : ask}>
-        {working ? <Spinner /> : <Sparkle size={14} aria-hidden="true" />}
-        {choosing ? 'Keep mine' : working ? 'Finding words' : 'Better words'}
+      <button type="button" className="agt-compose__chip pr-better-words" aria-expanded={choosing} disabled={locked || text.trim() === ''}
+        aria-busy={working} aria-disabled={working || undefined}
+        title="Other ways to say it, one of them the way you write here. Nothing is posted." onClick={choosing ? close : working ? undefined : ask}>
+        {waits ? <Spinner /> : <Sparkle size={14} aria-hidden="true" />}
+        {choosing ? 'Keep mine' : 'Better words'}
       </button>
     ),
     choices: choosing ? (

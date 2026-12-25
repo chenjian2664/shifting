@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Failure } from '@shifting/ui/slate';
 import { jiraIssueLocation } from '../jira/contracts';
 import { useEffect, useMemo, useState } from 'react';
 import HomeComposer from '../assistant/HomeComposer';
@@ -39,7 +40,7 @@ function HomePage({
   assistantChat = false,
   notices = null,
 }: Props) {
-  const { profile, workspaceError, candidates, work, jira, prs, attentionError, issueAttentionError } = useMyWork();
+  const { profile, loading, unread, candidates, work, jira, prs } = useMyWork();
   const viewer = useMemo(() => profile === null ? null : { login: profile.login, avatarUrl: profile.avatarUrl }, [profile]);
   const today = useTodayAgenda();
   const { recap, rate } = useRecap(today.agenda);
@@ -77,20 +78,17 @@ function HomePage({
       <div className="home-top">
         <div className="home-top__tabs" ref={setTabsSlot} />
       </div>
-      {jira.error && <div className="ws-error" role="alert">{jira.error}</div>}
+      {jira.error !== null && <Failure line title={jira.error} onRetry={jira.read} />}
       <AskProvider enabled={assistantChat} viewer={viewer}>
       <div className="mw-home">
         {moment.node}
-        <UpFront notices={notices} today={today} recap={recap} rate={rate} work={work} attention={candidates} prs={prs} tabsHost={tabsSlot}
+        <UpFront notices={notices} today={today} recap={recap} rate={rate} work={work} attention={candidates} missing={loading ? 'reading' : unread.length > 0 ? 'unread' : undefined} prs={prs} tabsHost={tabsSlot}
           onOpenUpdate={openUpdate} />
         <HomeComposer />
       </div>
       </AskProvider>
 
-      {attentionError && <div className="ws-error" role="alert">Unable to load PR attention: {attentionError}</div>}
-      {issueAttentionError && <div className="ws-error" role="alert">{issueAttentionError}</div>}
-
-      {workspaceError && <div className="ws-error" role="alert">{workspaceError}</div>}
+      {unread.map(({ title, why, read }) => <Failure key={title} line title={title} why={why} onRetry={read} />)}
       </main>
     </div>
   );

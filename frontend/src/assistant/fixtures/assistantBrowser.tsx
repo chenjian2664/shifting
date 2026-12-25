@@ -41,7 +41,7 @@ import { usePointTarget, type PointTarget } from '../pointTargets';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { RunningTask } from '../../agents/runningTaskModel';
 import type { AppNotice } from '../../notices/contracts';
-import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, GrowthDto, LatelyDto, MedalsDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDto, WaitingDto, PullTimelinePayloadDto } from '../../types';
+import type { AgendaDto, AgendaItemDto, AgendaTargetDto, AgentHistoryPageDto, EventReadDto, AgentPendingApprovalDto, AssistantItemDto, AssistantListStyle, AssistantReceiptDto, AssistantReportDto, AssistantQuietDto, AssistantRowDto, AssistantSummaryDto, AssistantViewDto, AssistantWeekDto, Bridge, CardTalkDto, CommentWordChoice, GrowthDto, LatelyDto, MedalsDto, PullDecisionDto, PullRequestDto, PullTimelineCommentDto, RecapDto, WaitingDto, PullTimelinePayloadDto } from '../../types';
 import { useMedalMoment } from '../Medals';
 import { useMedals } from '../useMedals';
 import { forgetCached } from '../../dataCache';
@@ -2222,6 +2222,9 @@ async function opensOnDecideWhenTheQueueLoadsLate(): Promise<void> {
   try {
     await settle();
     await settle();
+    // Until then nothing is called empty.
+    const shows = () => view.host.querySelector('.upfront__body')?.textContent ?? '';
+    assert(shows().includes('Loading today’s picks…') && !shows().includes('No picks'), `Today is still being read: ${shows()}`);
     view.queue([QUEUE_REVIEW]);
     await settle();
     const tab = view.host.querySelector('.upfront__tab[aria-selected="true"]')?.textContent ?? '';
@@ -3680,6 +3683,18 @@ async function talksAThreadOver(): Promise<void> {
     await until(() => buttonIn(view.host, 'Talk it over') !== undefined, 'The reply’s thread can be talked over');
     changeInput(box(), 'Everyone gets the error.');
     await settle();
+    const better = buttonIn(card(), 'Better words'), width = better?.offsetWidth;
+    let offer: (words: CommentWordChoice[]) => void = () => {};
+    window.bridge.commentWords = () => new Promise(resolve => { offer = resolve; });
+    better?.focus();
+    better?.click();
+    await until(() => better?.querySelector('.slate-spinner') !== null, 'The button that looks for better words turns');
+    assert(document.activeElement === better && better?.disabled === false && better.ariaDisabled === 'true' && better.textContent === 'Better words', `It keeps the keyboard and its words: ${better?.outerHTML}`);
+    assert(better.offsetWidth === width, `and its size: ${better.offsetWidth} against ${width}`);
+    offer([{ style: 'SHORTER', text: 'everyone gets the error' }]);
+    await until(() => buttonIn(card(), 'Keep mine') === better && document.activeElement === better, 'With words to choose from it is the way back to the user’s own');
+    better.click();
+    await settle();
     buttonIn(card(), 'Talk it over')?.click();
     await until(() => desk() !== null && threadPosts(desk()).length === 3, 'It opens in the thread, under all it says');
     const actions = [...card().querySelectorAll('button')].map(button => button.textContent);
@@ -4799,6 +4814,30 @@ async function takesActionsBackNewestFirst(): Promise<void> {
 /** The window's own words of what waits, ran or failed while nothing on screen shows it. */
 const toasts = () => [...document.querySelectorAll<HTMLElement>('.hold-toast:not([data-leaving])')];
 
+/** A history that can't be read says why where it would stand, and is read again there. */
+async function saysWhichHistoryItCouldNotRead(): Promise<void> {
+  const view = upFrontFixture({ question: false });
+  const refuse = new Set(['list', 'one']);
+  const read = async <T,>(what: string, value: T): Promise<T> => { if (refuse.has(what)) throw new Error('The helper on this Mac did not answer.'); return value; };
+  const work = { work: 'pr:ws1:owner/repository#58', workspaceId: 'ws1', taskId: null, reviewId: null, id: 'earlier', at: '2026-10-14T09:30:00Z', title: 'Rename the retry setting', label: 'Review finished', text: 'Two examples still use the old name.' };
+  window.bridge = { ...window.bridge, decisionTimelines: () => read('list', [work]), decisionTimeline: () => read('one', [work]) } as unknown as Bridge;
+  const list = () => element<HTMLElement>('.decision-history__list', view.host, 'The history is open');
+  const says = () => [...view.host.querySelectorAll('.decision-history__list .slate-state')].map(each => each.textContent).join();
+  const again = async (what: string) => { refuse.delete(what); buttonIn(list(), 'Try again')?.click(); await until(() => says() === '', `Trying again reads the ${what}`); };
+  try {
+    element<HTMLButtonElement>('.upfront__tab.is-updates', view.host).click();
+    await settle();
+    element<HTMLButtonElement>('.decision-history', view.host).click();
+    await until(() => says() === 'Couldn’t load your decision historyThe helper on this Mac did not answer.Try again', 'The list says why');
+    await again('list');
+    element<HTMLButtonElement>('.home-fold__row', list(), 'The work is listed').click();
+    await until(() => says() === 'Couldn’t load all of its historyThe helper on this Mac did not answer.Try again', 'So does one of its histories');
+    await again('one');
+    assert(list().textContent?.includes('Two examples still use the old name.') === true, `And then it shows: ${list().textContent}`);
+  }
+  finally { view.dispose(); }
+}
+
 const CLOSE: WorkItemDto = {
   id: 'work-1', workspaceId: 'ws1', isEpic: false, title: 'Cache parsed manifests between builds', kind: 'DEVELOP', acceptanceCriteria: '', completionRule: 'MERGED_DELIVERY', state: 'DONE', revision: 3, contextLinks: [],
   history: [], createdAt: '2026-10-10T08:00:00Z', updatedAt: '2026-10-10T09:00:00Z', priority: 'NORMAL', blockedBy: [],
@@ -4948,6 +4987,32 @@ async function bringsUndoAlong(): Promise<void> {
     await until(() => toasts().length === 0, 'Closed, it goes');
   }
   finally { view.dispose(); timers.restore(); Date.now = clock; }
+}
+
+/** Two that waited on Home both fail, one right after the other. The first comes to the front with its reason and stays there, so a toast says the second. */
+async function saysBothOfTwoFailures(): Promise<void> {
+  const timers = controlTimers(HOLD_MS);
+  const view = upFrontFixture({ question: false, waiting: [QUEUE_MENTION, QUEUE_MERGE] });
+  const card = () => element<HTMLElement>('.upfront-pick', view.host, 'Decide has a card');
+  window.bridge = { ...window.bridge, gotItPick: async (ref: string) => {
+    if (ref === QUEUE_MENTION.item.ref) throw new Error('no connection');
+    await new Promise(resolve => setTimeout(resolve, 60));
+    throw new Error('not saved');
+  } } as unknown as Bridge;
+  try {
+    await until(() => view.host.querySelector('.upfront-pick') !== null, 'Decide has a card');
+    buttonIn(card(), 'Dismiss')?.click();
+    await settle();
+    element<HTMLButtonElement>('[aria-label="Next card"]', view.host).click();
+    await settle();
+    buttonIn(card(), 'Done')?.click();
+    await settle();
+    assert(timers.tick() === 2, 'Both run');
+    await until(() => toasts().length === 1, 'A toast says one');
+    assert(toasts()[0].textContent === 'Marking done failed · repository #4021not savedTry again' && card().querySelector('.home-fail p')?.textContent === 'Couldn’t finish “Dismissing”: no connection',
+      `Each is said once, and the first keeps its place: ${toasts()[0].textContent} | ${card().textContent}`);
+  }
+  finally { view.dispose(); timers.restore(); }
 }
 
 /**
@@ -5417,7 +5482,13 @@ async function landsNewMedals(): Promise<void> {
 
 /** Home's Week and Growth are one card with a switch: a number lists what it counts, and a medal's pop-up opens Growth on that medal. */
 async function switchesWeekToGrowth(): Promise<void> {
-  const view = mount(VIEW, 0, [], [], undefined, undefined, WEEK_READS);
+  let refuse = true;
+  const { getCalendarDays } = WEEK_READS;
+  forgetCached('seed:week:');
+  const view = mount(VIEW, 0, [], [], undefined, undefined, { ...WEEK_READS, getCalendarDays: async (...args) => {
+    if (refuse || getCalendarDays === undefined) throw new Error('The helper on this Mac did not answer.');
+    return getCalendarDays(...args);
+  } });
   const home = createFixtureRoot('main');
   home.host.className = 'home-main';
   const today: TodayAgenda = { agenda: { ...AGENDA, items: [], waiting: [] }, unread: null, mark: async () => {}, gotIt: async () => {}, start: async () => {}, hold: async () => {}, reload: async () => {} };
@@ -5431,7 +5502,11 @@ async function switchesWeekToGrowth(): Promise<void> {
     </div></AskProvider>));
     await settle();
     tab('Week')?.click();
-    await until(() => home.host.querySelectorAll('.home-week__cell').length === 4, 'Week counts one of each kind');
+    const unread = () => home.host.querySelector('.home-week .slate-state')?.textContent ?? null;
+    await until(() => unread() === 'Couldn’t load your weekThe helper on this Mac did not answer.Try again', `A week that could not be read says why: ${home.host.querySelector('.home-week')?.textContent}`);
+    refuse = false;
+    buttonIn(home.host.querySelector('.home-week'), 'Try again')?.click();
+    await until(() => unread() === null && home.host.querySelectorAll('.home-week__cell').length === 4, 'Week counts one of each kind');
     assert(side() === 'Your most talked-about work' && works() === 3, `Beside it, the user's own work: ${side()} ${works()}`);
     const cell = element<HTMLButtonElement>('.home-week__cell[aria-label^="1 reviewed"]', home.host, 'The review is counted');
     cell.click();
@@ -5723,7 +5798,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['keeps a private talk private', keepsAPrivateTalkPrivate], ['submits the review with its note', submitsTheReviewWithItsNote],
     ['answers an approval on Home', answersAnApprovalOnHome],
     ['talks a thread over', talksAThreadOver], ['asks either agent about a thread', asksEitherAgentAboutAThread], ['sends a reply only over what was seen', sendsAReplyOnlyOverWhatWasSeen], ['replies in a thread of the activity', repliesInAThreadOfTheActivity],
-    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['closes an issue from Decide', closesAnIssueFromDecide], ['hands one decision over to the next', handsOneDecisionOver], ['brings back a pick that was not saved', bringsBackAPickThatWasNotSaved], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
+    ['takes actions back newest first', takesActionsBackNewestFirst], ['brings Undo along to other pages', bringsUndoAlong], ['says both of two failures', saysBothOfTwoFailures], ['closes an issue from Decide', closesAnIssueFromDecide], ['says which history it could not read', saysWhichHistoryItCouldNotRead], ['hands one decision over to the next', handsOneDecisionOver], ['brings back a pick that was not saved', bringsBackAPickThatWasNotSaved], ['fills its cards from stored facts', fillsItsCardsFromStoredFacts], ['puts people first in Decide', putsPeopleFirstInDecide], ['opens Decide at an alert’s card', opensDecideAtAnAlertsCard],
     ['unifies requests and their timeline', unifiesDecisionRequests], ['settles a pull request with one click', settlesAPullRequestWithOneClick], ['turns a rule on from Home', turnsARuleOnFromHome], ['asks where the user just did it', asksWhereTheUserJustDidIt],
     ['checks an answer before it is sent', checksAnAnswerBeforeItIsSent], ['asks again from Finished', asksAgainFromFinished], ['holds agent cards in Decide', holdsAgentCardsInDecide],
     ['prepares the step of each queue item', preparesTheStepOfEachQueueItem], ['leads with what can help failing checks', leadsWithWhatCanHelpFailingChecks], ['opens on Decide when the queue loads late', opensOnDecideWhenTheQueueLoadsLate],

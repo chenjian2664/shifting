@@ -14,7 +14,7 @@
 import { flushSync } from 'react-dom';
 import YearInCodeHeatmap from '../../YearInCodeHeatmap';
 import { setCached } from '../../dataCache';
-import { assert, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, ContributionCalendarDto, UserCommitDto } from '../../types';
 
@@ -59,7 +59,11 @@ async function contributionRequests() {
     show('bob');
     await until(() => calls.length === 3, 'Commit caches are scoped to the user');
     pending[2].reject(new Error('Unavailable'));
-    await until(() => document.querySelector('[role="dialog"]')?.textContent?.includes("Couldn't load commits") === true, 'A failed request leaves loading');
+    await until(() => document.querySelector('[role="dialog"] [role="alert"]')?.textContent === 'Couldn’t load the commitsUnavailableTry again', 'A failed request leaves loading and says why');
+    button('Try again', element('[role="dialog"]')).click();
+    await until(() => calls.length === 4, 'It can be asked for again');
+    pending[3].resolve(message('Third result'));
+    await until(() => document.querySelector('[role="dialog"]')?.textContent?.includes('Third result') === true, 'And then shows');
   }
   finally { dispose(); }
 }

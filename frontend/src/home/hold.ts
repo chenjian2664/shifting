@@ -177,7 +177,7 @@ export type Hold = (key: string, words: HoldWords, subject: HoldSubject, run: He
 export const hold: Hold = (key, words, subject, run) => {
   if (list.some(held => held.key === key && isActing(held))) return;
   runs.set(key, { run, timer: setTimeout(() => { void start(key, run); }, HOLD_MS) });
-  set([...list.filter(held => held.key !== key), { ...words, ...subject, key, at: Date.now(), phase: 'held', doneAt: null, error: null, open: false, told: false, past: false }]);
+  set([...list.filter(held => held.key !== key), { ...words, ...subject, key, at: Date.now(), phase: 'held', doneAt: null, error: null, stopped: false, open: false, told: false, past: false }]);
   pressedAway();
 };
 

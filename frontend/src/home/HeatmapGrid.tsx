@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { MouseEvent, ReactNode } from 'react';
+import type { MouseEvent } from 'react';
 import type { HeatmapDay } from './calendar';
 
 const CELL = 12;
@@ -45,7 +45,6 @@ type Props = {
   weeks: HeatmapDay[][];
   tone: HeatmapTone;
   total: number;
-  status?: ReactNode;
   onCellClick?: (day: HeatmapDay, event: MouseEvent<SVGRectElement>) => void;
 };
 
@@ -53,7 +52,7 @@ type Props = {
  * A year of days as an inline SVG grid with month and weekday labels, a tip for each day, and a Less→More legend. The viewBox and
  * percentage width keep it crisp at any zoom.
  */
-export default function HeatmapGrid({ weeks, tone, total, status, onCellClick }: Props) {
+export default function HeatmapGrid({ weeks, tone, total, onCellClick }: Props) {
   const totalLabel = `${total.toLocaleString()} ${contributions(total)} in the last year`;
   const gridWidth = weeks.length * STRIDE - GAP;
   const totalWidth = COL_PAD + gridWidth;
@@ -76,7 +75,6 @@ export default function HeatmapGrid({ weeks, tone, total, status, onCellClick }:
 
   return (
     <div className="home-heatmap">
-      {status}
       <svg
         className="home-heatmap__svg"
         role="img"

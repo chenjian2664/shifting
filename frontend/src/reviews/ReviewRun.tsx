@@ -14,7 +14,7 @@
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronUp, CircleMinus, Eye, EyeOff, House } from 'lucide-react';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useRunningTasks } from '../agents/RunningTasks';
 import { waitingCards } from '../assistant/model';
 import { useDigests } from '../assistant/useDigests';
@@ -148,9 +148,10 @@ export default function ReviewRun({ notices, prepares, column, onOpen }: {
   };
   const pageView = useContext(PageView);
   return <>
-    {column !== null && createPortal(<ReviewList entries={entries} unasked={unasked} shown={key} result={result} viewer={viewer} now={now}
+    {column !== null && createPortal(<ReviewList read={loaded && prs !== null} entries={entries} unasked={unasked} shown={key} result={result} viewer={viewer} now={now}
       open={unaskedOpen ?? (review !== undefined && at < 0)} onFold={setUnaskedOpen} onOpen={each => go(reviewRoute(each))} onStop={() => go('#/home')} />, column)}
-    {!loaded || key === null && route !== REVIEWS_DONE ? <Loading>Loading reviews…</Loading>
+    {!loaded && today.unread !== null ? <Failure title="Couldn’t load your reviews" why={today.unread} onRetry={today.reload} />
+      : !loaded || key === null && route !== REVIEWS_DONE ? <Loading>Loading reviews…</Loading>
       : target !== null ? <PullRunContext.Provider value={run}><ZoomAsPage.Provider value>
         <Fragment key={key}>{pageView?.({ kind: 'pull', ...target, workspaceId: shown.current?.workspaceId, accountId: shown.current?.accountId }, stay)}</Fragment>
       </ZoomAsPage.Provider></PullRunContext.Provider>

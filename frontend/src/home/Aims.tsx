@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Plus, RefreshCw, Sparkle, X } from 'lucide-react';
-import { Button, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
@@ -71,8 +71,10 @@ export function AimDialog({ area: start, onClose, onSaved }: {
   const [parts, setParts] = useState<AimPartDto[]>([]);
   const [reading, setReading] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  // The aim is being saved, or taken away.
+  const [saving, setSaving] = useState<'aim' | 'gone' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   // The area the newest suggestion is for; an older one that answers later is dropped.
   const wanted = useRef('');
   const live = useRef(true);
@@ -102,21 +104,23 @@ export function AimDialog({ area: start, onClose, onSaved }: {
   };
   const open = useRef(choose);
   open.current = choose;
-  useEffect(() => {
-    let current = true;
-    window.bridge.getPicks().then(found => {
-      if (!current) return;
+  const read = useCallback(async () => {
+    try {
+      const found = await window.bridge.getPicks();
+      if (!live.current) return;
       setPicks(found);
+      setUnread(null);
       const key = start ?? found.areas.find(each => found.aims.every(aim => aim.area !== each.key))?.key;
       if (key !== undefined) open.current(found, key);
-    }).catch((failure: unknown) => { if (current) setError(errorMessage(failure)); });
-    return () => { current = false; };
+    }
+    catch (failure) { setUnread(errorMessage(failure)); }
   }, [start]);
+  useEffect(() => { void read(); }, [read]);
 
   const saved = picks?.aims.find(aim => aim.area === area);
-  const save = async (aims: PicksDto['aims']) => {
+  const save = async (aims: PicksDto['aims'], what: 'aim' | 'gone') => {
     if (picks === null) return;
-    setSaving(true);
+    setSaving(what);
     setError(null);
     try {
       const next = await window.bridge.savePicks(aims, picks.areas.filter(each => each.muted).map(each => each.key), picks.personalized);
@@ -124,7 +128,7 @@ export function AimDialog({ area: start, onClose, onSaved }: {
       onSaved?.(next);
       onClose();
     }
-    catch (failure) { setError(errorMessage(failure)); setSaving(false); }
+    catch (failure) { setError(errorMessage(failure)); setSaving(null); }
   };
   const others = picks?.aims.filter(aim => aim.area !== area) ?? [];
   const add = (event: FormEvent) => {
@@ -135,9 +139,10 @@ export function AimDialog({ area: start, onClose, onSaved }: {
   };
   const names = areaNames(picks?.areas.map(each => each.key) ?? []);
   return (
-    <Dialog title="Your aim" confirmLabel="Save" pending={saving} error={error} confirmDisabled={area === '' || sentence.trim() === ''} onCancel={onClose}
-      onConfirm={() => void save([...others, { area, sentence: sentence.trim(), parts }])}
-      destructive={saved === undefined ? undefined : <Button variant="ghost" type="button" disabled={saving} onClick={() => void save(others)}>Remove aim</Button>}>
+    <Dialog title="Your aim" confirmLabel="Save" pending={saving === 'aim'} error={error} confirmDisabled={area === '' || sentence.trim() === '' || saving === 'gone'} onCancel={onClose}
+      onConfirm={() => void save([...others, { area, sentence: sentence.trim(), parts }], 'aim')}
+      destructive={saved === undefined ? undefined : <Button variant="ghost" type="button" pending={saving === 'gone'} disabled={saving === 'aim'} onClick={() => void save(others, 'gone')}>Remove aim</Button>}>
+      {unread !== null && <Failure line className="px-0" title="Couldn’t load your areas" why={unread} onRetry={read} />}
       <label className="setw-field-label" htmlFor={`${id}-words`}>What do you want to be able to do?</label>
       <input id={`${id}-words`} value={sentence} maxLength={120} placeholder="Know everything about the query planner" onChange={event => setSentence(event.target.value)} />
       <label className="setw-field-label" htmlFor={`${id}-area`}>Where that lives</label>
@@ -147,7 +152,7 @@ export function AimDialog({ area: start, onClose, onSaved }: {
       </select>
       <div className="aim-parts__head">
         <span>Its parts</span><Sparkle size={14} className="home-today__ai" role="img" aria-label="Suggested by AI" />
-        <Button variant="ghost" size="sm" type="button" disabled={reading || area === ''} title="Reads the names of the area’s files and suggests parts again"
+        <Button variant="ghost" size="sm" type="button" pending={reading} disabled={area === ''} title="Reads the names of the area’s files and suggests parts again"
           onClick={() => void suggest(area, sentence)}><RefreshCw size={14} aria-hidden="true" />Suggest again</Button>
       </div>
       {reading ? <Loading className="mt-3 p-0">Reading the names of its files…</Loading> : (

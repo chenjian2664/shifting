@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { linkTasks, useTaskAttention } from '../agents/attention';
 import { getCached, sameJson, setCached } from '../dataCache';
 import { jiraAttentionItems, useJiraAttention } from '../jira/attention';
@@ -77,32 +77,36 @@ export function useMyWork({ ended = false, quiet = false, tickets = NO_TICKETS }
   const [workspaces, setWorkspaces] = useState<WorkspaceDto[]>(() => getCached<WorkspaceDto[]>(SEED.workspaces) ?? []);
   const [loading, setLoading] = useState(() => getCached(SEED.workspaces) === undefined);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
-  const { prs: attentionPrs, error: attentionError } = useAttentionPrs();
+  const { prs: attentionPrs, error: attentionError, read: readPrs } = useAttentionPrs();
   const [issueItems, setIssueItems] = useState<AttentionItem[]>(() => getCached<AttentionItem[]>(SEED.issues) ?? []);
-  const [issueAttentionError, setIssueAttentionError] = useState<string | null>(null);
+  const [issueError, setIssueError] = useState<string | null>(null);
+  const issueRead = useRef(async () => {});
   const [authoredIssues, setAuthoredIssues] = useState<AuthoredIssueDto[]>(() => getCached<AuthoredIssueDto[]>(SEED.authoredIssues) ?? []);
   const jira = useJiraAttention();
 
-  useEffect(() => {
-    let active = true;
+  const turn = useRef(0);
+  const readWorkspaces = useCallback(async () => {
+    const current = ++turn.current;
     // Workspaces are backend-owned; localStorage is never authoritative.
-    void Promise.allSettled([window.bridge.getUserProfile(), window.bridge.listWorkspaces()]).then(([profileResult, reposResult]) => {
-      if (!active) return;
-      if (profileResult.status === 'fulfilled' && profileResult.value) {
-        setCached(SEED.profile, profileResult.value);
-        const read = profileResult.value;
-        setProfile(shown => sameJson(shown, read) ? shown : read);
-      }
-      if (reposResult.status === 'fulfilled') {
-        setCached(SEED.workspaces, reposResult.value);
-        const read = reposResult.value;
-        setWorkspaces(shown => sameJson(shown, read) ? shown : read);
-      }
-      else setWorkspaceError(errorMessage(reposResult.reason));
-      setLoading(false);
-    });
-    return () => { active = false; };
+    const [profileResult, reposResult] = await Promise.allSettled([window.bridge.getUserProfile(), window.bridge.listWorkspaces()]);
+    if (current !== turn.current) return;
+    if (profileResult.status === 'fulfilled' && profileResult.value) {
+      setCached(SEED.profile, profileResult.value);
+      const read = profileResult.value;
+      setProfile(shown => sameJson(shown, read) ? shown : read);
+    }
+    if (reposResult.status === 'fulfilled') {
+      setCached(SEED.workspaces, reposResult.value);
+      const read = reposResult.value;
+      setWorkspaces(shown => sameJson(shown, read) ? shown : read);
+    }
+    setWorkspaceError(reposResult.status === 'fulfilled' || getCached(SEED.workspaces) !== undefined ? null : errorMessage(reposResult.reason));
+    setLoading(false);
   }, []);
+  useEffect(() => {
+    void readWorkspaces();
+    return () => { turn.current += 1; };
+  }, [readWorkspaces]);
 
   const updating = workspaces.some(workspaceIsUpdating);
   useEffect(() => {
@@ -123,43 +127,43 @@ export function useMyWork({ ended = false, quiet = false, tickets = NO_TICKETS }
 
   useEffect(() => {
     if (workspaceKey === '') {
-      setIssueAttentionError(null);
+      setIssueError(null);
       setIssueItems([]);
-      setCached(SEED.issues, []);
+      // Before the repositories are read, no issue was looked for yet.
+      if (getCached(SEED.workspaces) !== undefined) setCached(SEED.issues, []);
       return;
     }
     let cancelled = false;
     let request = 0;
     // Each workspace's last read: an unchanged one answers without its issues, which stay as they were.
     const reads = new Map<string, { etag: string | null; items: AttentionItem[] }>();
-    const reload = () => {
+    const ids = workspaceKey.split(',');
+    // The ones whose issues were read once: when a later read of them fails, what is shown stays.
+    const known = new Set(getCached(SEED.issues) === undefined ? [] : ids);
+    const reload = issueRead.current = async () => {
       const current = ++request;
-      const ids = workspaceKey.split(',');
-      void Promise.allSettled(ids.map(workspaceId =>
+      const results = await Promise.allSettled(ids.map(workspaceId =>
         Promise.all([window.bridge.fetchWorkspaceIssueAttention(workspaceId, reads.get(workspaceId)?.etag ?? null),
           window.bridge.getWorkspaceHostingViewer(workspaceId)])
           .then(([read, viewerLogin]) => {
             if (read.snapshot === null || current !== request) return false;
             reads.set(workspaceId, { etag: read.etag, items: issueAttentionItems(read.snapshot, workspaceId, viewerLogin ?? '') });
             return true;
-          }, (failure: unknown) => {
-            if (current === request) reads.delete(workspaceId);
-            throw failure;
-          })))
-        .then(results => {
-          if (cancelled || current !== request) return;
-          setIssueAttentionError(results.some(result => result.status === 'rejected')
-            ? 'Some work items could not be loaded. Open the workspace’s Issues tab to retry.' : null);
-          if (!results.some(result => result.status === 'rejected' || result.value)) return;
-          const items = ids.flatMap(workspaceId => reads.get(workspaceId)?.items ?? []);
-          setCached(SEED.issues, items);
-          setIssueItems(shown => sameJson(shown, items) ? shown : items);
-        });
+          })));
+      if (cancelled || current !== request) return;
+      ids.forEach((id, index) => { if (results[index].status === 'fulfilled') known.add(id); });
+      const unread = results.find((result, index): result is PromiseRejectedResult => result.status === 'rejected' && !known.has(ids[index]));
+      setIssueError(unread === undefined ? null : errorMessage(unread.reason));
+      if (!results.some(result => result.status === 'fulfilled' && result.value)) return;
+      const before = getCached<AttentionItem[]>(SEED.issues) ?? [];
+      const items = ids.flatMap(id => reads.get(id)?.items ?? before.filter(item => item.workspaceId === id));
+      setCached(SEED.issues, items);
+      setIssueItems(shown => sameJson(shown, items) ? shown : items);
     };
-    const changed = () => { reads.clear(); setIssueItems([]); reload(); };
-    reload();
+    const changed = () => { reads.clear(); void reload(); };
+    void reload();
     // Its own clock: pull request updates are sent only when a row changes, and say nothing about issues.
-    const timer = window.setInterval(() => { if (!document.hidden) reload(); }, ISSUE_ATTENTION_REFRESH_MS);
+    const timer = window.setInterval(() => { if (!document.hidden) void reload(); }, ISSUE_ATTENTION_REFRESH_MS);
     window.addEventListener(ISSUE_DEVELOPMENT_CHANGED, changed);
     return () => {
       cancelled = true;
@@ -223,7 +227,14 @@ export function useMyWork({ ended = false, quiet = false, tickets = NO_TICKETS }
     return next;
   }), []);
 
-  return { profile, workspaces, loading, workspaceError, addWorkspace, candidates, work, ticketWork, jira, prs: attentionPrs, attentionError, issueAttentionError };
+  /** What was never read, with why and a way to read it. */
+  const unread = [
+    { title: 'Couldn’t load your repositories', why: workspaceError, read: readWorkspaces },
+    { title: 'Couldn’t load your pull requests', why: attentionError, read: readPrs },
+    { title: 'Couldn’t load your issues', why: issueError, read: () => issueRead.current() },
+  ].filter(({ why }) => why !== null);
+
+  return { profile, workspaces, loading: loading || attentionPrs === null && attentionError === null, unread, addWorkspace, candidates, work, ticketWork, jira, prs: attentionPrs };
 }
 
 /** Keeps the rail's badge right while neither Home nor My work shows. */

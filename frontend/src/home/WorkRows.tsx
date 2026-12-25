@@ -75,7 +75,7 @@ type RowProps = {
 };
 
 /** The groups of one tab. A group picked as the status shows alone; ended work is folded until it is asked for. */
-export function WorkGroups({ list, view, rows, groups, only, onOnly, finding, ...row }: RowProps & {
+export function WorkGroups({ list, view, rows, groups, only, onOnly, finding, none, ...row }: RowProps & {
   /** What scrolls the groups. */
   list: RefObject<HTMLElement | null>;
   /** What the user looks at; another one is a new list, whose rows stand at once. */
@@ -86,6 +86,8 @@ export function WorkGroups({ list, view, rows, groups, only, onOnly, finding, ..
   onOnly: (group: WorkGroup | null) => void;
   /** Words are being looked for, so nothing found stays folded. */
   finding: boolean;
+  /** In place of the groups when what narrows the list leaves none; undefined while there is nothing to narrow. */
+  none?: ReactNode;
 }) {
   const [folded, setFolded] = useState<ReadonlySet<WorkGroup>>(new Set(['merged', 'closed']));
   const [whole, setWhole] = useState<ReadonlySet<WorkGroup>>(new Set());
@@ -103,7 +105,7 @@ export function WorkGroups({ list, view, rows, groups, only, onOnly, finding, ..
   }, [list, view, rows, folded]);
   const toggle = (set: ReadonlySet<WorkGroup>, id: WorkGroup) => new Set(set.has(id) ? [...set].filter(each => each !== id) : [...set, id]);
   const shown = groups.filter(group => (only === null || only === group.id) && rows.some(each => each.group === group.id));
-  if (shown.length === 0) return <p className="mw-none" role="status">{finding ? 'Nothing matches.' : 'Nothing here right now.'}</p>;
+  if (shown.length === 0) return none ?? <p className="mw-none" role="status">Nothing here right now.</p>;
   return shown.map(group => {
     const own = rows.filter(each => each.group === group.id);
     const open = only !== null || finding || !folded.has(group.id);

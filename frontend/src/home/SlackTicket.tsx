@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { Play } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
@@ -43,36 +43,43 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
   const [labels, setLabels] = useState(draft.labels.join(', '));
   const [title, setTitle] = useState(draft.title);
   const [description, setDescription] = useState(draft.description);
-  const { busy, error, setError, run } = useAsyncAction();
-  useEffect(() => {
-    let live = true;
-    window.bridge.listJiraConnections().then(found => {
-      if (!live) return;
-      const connected = found.filter(connection => connection.state === 'connected');
+  const { busy, error, run } = useAsyncAction();
+  // Why the sites, or the work types of the project, could not be read.
+  const [noSites, setNoSites] = useState<string | null>(null);
+  const [noTypes, setNoTypes] = useState<string | null>(null);
+  const readSites = useCallback(async () => {
+    try {
+      const connected = (await window.bridge.listJiraConnections()).filter(connection => connection.state === 'connected');
       setConnections(connected);
       setSite(current => current !== '' ? current : connected[0]?.sites[0] === undefined ? '' : `${connected[0].id}/${connected[0].sites[0].id}`);
-    }, cause => { if (live) setError(errorMessage(cause)); });
-    return () => { live = false; };
-  }, [setError]);
+      setNoSites(null);
+    }
+    catch (cause) { setNoSites(errorMessage(cause)); }
+  }, []);
+  useEffect(() => { void readSites(); }, [readSites]);
   const [connectionId, cloudId] = site.split('/');
   // A project's work types are read once the project key is whole, as the user leaves its field.
   const [typesFor, setTypesFor] = useState(draft.last === null ? '' : `${site} ${draft.last.project}`);
-  useEffect(() => {
+  const wanted = useRef(typesFor);
+  wanted.current = typesFor;
+  const readTypes = useCallback(async () => {
     const [where = '', key = ''] = typesFor.split(' ');
     const [connection, cloud] = where.split('/');
     if (!/^[A-Z][A-Z0-9_]*$/.test(key) || connection === undefined || cloud === undefined) return;
-    let live = true;
-    window.bridge.slackJiraTypes(connection, cloud, key).then(found => {
-      if (!live) return;
+    try {
+      const found = await window.bridge.slackJiraTypes(connection, cloud, key);
+      if (wanted.current !== typesFor) return;
       setTypes(found);
       setType(current => found.some(each => each.id === current) ? current : found[0]?.id ?? '');
-    }, cause => { if (live) setError(errorMessage(cause)); });
-    return () => { live = false; };
-  }, [typesFor, setError]);
+      setNoTypes(null);
+    }
+    catch (cause) { if (wanted.current === typesFor) setNoTypes(errorMessage(cause)); }
+  }, [typesFor]);
+  useEffect(() => { void readTypes(); }, [readTypes]);
   const me = connections?.find(connection => connection.id === connectionId)?.account?.displayName ?? null;
-  const ready = connectionId !== undefined && cloudId !== undefined && project !== '' && type !== '' && title.trim() !== '' && !busy;
+  const ready = connectionId !== undefined && cloudId !== undefined && project !== '' && type !== '' && title.trim() !== '';
   const create = async () => {
-    if (!ready) return;
+    if (!ready || busy) return;
     await run(async () => onCreated(await window.bridge.createSlackTicket(card, { destination: { connectionId, cloudId, project, typeId: type }, title: title.trim(),
       description, labels: ticketLabels(labels) })));
   };
@@ -86,18 +93,18 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
       <div className="slack-ticket__fields" role="group" aria-label="Ticket fields">
         {connections !== null && connections.flatMap(connection => connection.sites).length > 1 && (
           <label className="slack-ticket__field"><span className="slack-cap">Site</span>
-            <select value={site} disabled={busy} onChange={event => { setSite(event.target.value); setTypes([]); setType(''); setTypesFor(`${event.target.value} ${project}`); }}>
+            <select value={site} disabled={busy} onChange={event => { setSite(event.target.value); setTypes([]); setType(''); setNoTypes(null); setTypesFor(`${event.target.value} ${project}`); }}>
               {connections.flatMap(connection => connection.sites.map(each => <option key={`${connection.id}/${each.id}`} value={`${connection.id}/${each.id}`}>{each.name}</option>))}
             </select>
           </label>
         )}
         <label className="slack-ticket__field"><span className="slack-cap">Project</span>
-          <input value={project} disabled={busy} placeholder="ENG" size={8} onChange={event => { setProject(event.target.value.toUpperCase()); setTypes([]); setType(''); }}
+          <input value={project} disabled={busy} placeholder="ENG" size={8} onChange={event => { setProject(event.target.value.toUpperCase()); setTypes([]); setType(''); setNoTypes(null); }}
             onBlur={() => setTypesFor(`${site} ${project}`)} />
         </label>
         <label className="slack-ticket__field"><span className="slack-cap">Type</span>
           <select value={type} disabled={busy || types.length === 0} onChange={event => setType(event.target.value)}>
-            {types.length === 0 && <option value="">{project === '' ? 'Name the project' : 'Reading types…'}</option>}
+            {types.length === 0 && <option value="">{project === '' ? 'Name the project' : noTypes === null ? 'Reading types…' : 'Not loaded'}</option>}
             {types.map(each => <option key={each.id} value={each.id}>{each.name}</option>)}
           </select>
         </label>
@@ -113,12 +120,11 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
         <textarea rows={10} value={description} disabled={busy} onChange={event => setDescription(event.target.value)} />
       </label>
       <span className="slack-cap">Links the Slack thread and the investigation task at the end</span>
+      {noSites !== null && <Failure line className="px-0" title="Couldn’t load your Jira sites" why={noSites} onRetry={readSites} />}
+      {noTypes !== null && <Failure line className="px-0" title={`Couldn’t load the types of ${project}`} why={noTypes} onRetry={readTypes} />}
       {error !== null && <p className="slack-reply-note is-error" role="alert">{error}</p>}
       <div className="slack-task__actions">
-        <Button variant="outline" size="sm" type="submit" className="upfront-button" disabled={!ready}>
-          {busy ? <Spinner /> : <SourceIcon source="jira" size={14} />}
-          {busy ? 'Creating' : 'Create in Jira'}
-        </Button>
+        <Button variant="outline" size="sm" type="submit" className="upfront-button" pending={busy} disabled={!ready}><SourceIcon source="jira" size={14} />Create in Jira</Button>
         <Button variant="ghost" size="sm" type="button" className="upfront-button" disabled={busy} onClick={onDiscard}>Discard</Button>
         <span className="upfront__spacer" />
         <span className="slack-cap">Creates it as you</span>

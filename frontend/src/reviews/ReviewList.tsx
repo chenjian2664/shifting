@@ -53,7 +53,9 @@ function ResultMark({ result }: { result: RunResult }) {
 }
 
 /** The run's list, in the left column's place: the reviews people asked for, each as far as it got, then the ones nobody asked about, folded. */
-export default function ReviewList({ entries, unasked, shown, result, viewer, now, open, onFold, onOpen, onStop }: {
+export default function ReviewList({ read, entries, unasked, shown, result, viewer, now, open, onFold, onOpen, onStop }: {
+  /** The reads have answered, so none means that there is none. */
+  read: boolean;
   entries: readonly Review[];
   unasked: readonly Review[];
   /** The key of the one on screen. */
@@ -89,7 +91,7 @@ export default function ReviewList({ entries, unasked, shown, result, viewer, no
           </button>
           {open && <ul className="slate-wnav-list">{unasked.map(review => <Row key={review.key} review={review} shown={review.key === shown} onOpen={onOpen} meta={review.unasked} />)}</ul>}
         </section>}
-        {entries.length === 0 && unasked.length === 0 && <p className="slate-wnav-empty">No reviews to do.</p>}
+        {read && entries.length === 0 && unasked.length === 0 && <p className="slate-wnav-empty">No reviews to do.</p>}
       </div>
     </nav>
   );

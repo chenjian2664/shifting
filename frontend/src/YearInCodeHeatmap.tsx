@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Loading } from '@shifting/ui/slate';
+import { Failure, Loading } from '@shifting/ui/slate';
 import { X } from 'lucide-react';
-import { forwardRef, useEffect, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { errorMessage } from './errorMessage';
 import type { ContributionDayDto, UserCommitDto } from './types';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { shortSha } from '@shifting/ui/displayText';
@@ -22,6 +23,7 @@ import { countLevel, useStoredRead, type HeatmapDay } from './home/calendar';
 import HeatmapGrid, { contributions, formatHeatmapDate } from './home/HeatmapGrid';
 
 const CONTRIBUTION_CACHE_TTL_MS = 8 * 60 * 60 * 1000;
+export const UNREAD = 'Couldn’t load your contributions';
 
 /** GitHub's GraphQL palette hex → intensity level. GitHub buckets each
  *  day for us; we keep its bucketing but repaint with the warm ramp. */
@@ -44,7 +46,7 @@ function cacheKey(login: string) {
 
 /** GitHub's contribution calendar as a heatmap. Clicking a day unfolds the commits that produced it. */
 export default function YearInCodeHeatmap({ login }: { login: string }) {
-  const { data, failed: loadError, retry } = useStoredRead(cacheKey(login), CONTRIBUTION_CACHE_TTL_MS, () => window.bridge.getContributionCalendar(login)
+  const { data, unread, again } = useStoredRead(cacheKey(login), CONTRIBUTION_CACHE_TTL_MS, () => window.bridge.getContributionCalendar(login)
     .then(calendar => {
       // GitHub can answer with no weeks, which would collapse the SVG's viewBox; nothing empty is ever cached or drawn.
       if (calendar.weeks.length === 0) throw new Error('GitHub sent an empty contribution calendar.');
@@ -53,38 +55,28 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
 
   // The commit list is cached per date for the session so re-opening a day doesn't re-hit GitHub's search-commits rate limit.
   const [selected, setSelected] = useState<{ day: HeatmapDay; clientX: number; clientY: number } | null>(null);
-  const [commitsByDate, setCommitsByDate] = useState<Record<string, UserCommitDto[] | 'loading' | 'error'>>({});
+  const [commitsByDate, setCommitsByDate] = useState<Record<string, PopoverState>>({});
 
   const closePopover = () => setSelected(null);
 
+  const keep = useCallback((date: string, state: PopoverState) => setCommitsByDate(prev => ({ ...prev, [`${login}:${date}`]: state })), [login]);
+  // Finish filling the session cache even if the popover closes or another day is selected.
+  const readCommits = useCallback(async (date: string) => {
+    try { keep(date, await window.bridge.getUserCommitsOnDate(login, date)); }
+    catch (cause) { keep(date, { unread: errorMessage(cause) }); }
+  }, [login, keep]);
   useEffect(() => {
     if (selected === null) return;
-    const date = selected.day.date;
-    const key = `${login}:${date}`;
-    if (commitsByDate[key] !== undefined) return;
-    setCommitsByDate(prev => ({ ...prev, [key]: 'loading' }));
-    // Finish filling the session cache even if the popover closes or another day is selected.
-    void window.bridge.getUserCommitsOnDate(login, date)
-      .then((list) => {
-        setCommitsByDate(prev => ({ ...prev, [key]: list }));
-      })
-      .catch(() => {
-        setCommitsByDate(prev => ({ ...prev, [key]: 'error' }));
-      });
-  }, [selected, login, commitsByDate]);
+    const { date } = selected.day;
+    if (commitsByDate[`${login}:${date}`] !== undefined) return;
+    keep(date, 'loading');
+    void readCommits(date);
+  }, [selected, login, commitsByDate, keep, readCommits]);
 
   const dismiss = usePopoverDismiss(closePopover);
 
   if (!data) {
-    if (loadError) {
-      return (
-        <div className="home-heatmap home-heatmap--empty home-heatmap--error">
-          <span>Contributions temporarily unavailable.</span>
-          <button type="button" className="home-heatmap__retry" onClick={retry}>Retry</button>
-        </div>
-      );
-    }
-    return <div className="home-heatmap home-heatmap--loading" aria-hidden="true" />;
+    return unread !== null ? <Failure line title={UNREAD} why={unread} onRetry={again} /> : <div className="home-heatmap home-heatmap--loading" aria-hidden="true" />;
   }
 
   const weeks = data.weeks.map(week => week.days.map(day => ({ date: day.date, count: day.contributionCount, level: levelFor(day) })));
@@ -95,12 +87,6 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
         weeks={weeks}
         tone="github"
         total={data.totalContributions}
-        status={loadError && (
-          <div className="home-heatmap__status">
-            <span>Contribution refresh failed. Showing the last successful graph.</span>
-            <button type="button" className="home-heatmap__retry" onClick={retry}>Retry</button>
-          </div>
-        )}
         onCellClick={(day, e) => {
           // Empty days have nothing to unfold.
           if (day.count === 0) return;
@@ -114,6 +100,7 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
           clientX={selected.clientX}
           clientY={selected.clientY}
           state={commitsByDate[`${login}:${selected.day.date}`] ?? 'loading'}
+          onRetry={() => readCommits(selected.day.date)}
           onClose={closePopover}
         />,
         document.body,
@@ -122,7 +109,7 @@ export default function YearInCodeHeatmap({ login }: { login: string }) {
   );
 }
 
-type PopoverState = UserCommitDto[] | 'loading' | 'error';
+type PopoverState = UserCommitDto[] | 'loading' | { unread: string };
 
 /** Floating list of commits for one cube. Anchored by the click's
  *  viewport coords (position:fixed) and clamped to stay inside the
@@ -133,8 +120,9 @@ const CommitPopover = forwardRef<HTMLDivElement, {
   clientX: number;
   clientY: number;
   state: PopoverState;
+  onRetry: () => Promise<void>;
   onClose: () => void;
-}>(function CommitPopover({ day, clientX, clientY, state, onClose }, ref) {
+}>(function CommitPopover({ day, clientX, clientY, state, onRetry, onClose }, ref) {
   // Keep the list on the side of the cell with more room so its actions stay reachable.
   const above = clientY > window.innerHeight / 2;
   const offset = (above ? window.innerHeight - clientY : clientY) + 8;
@@ -167,11 +155,7 @@ const CommitPopover = forwardRef<HTMLDivElement, {
         </button>
       </div>
       {state === 'loading' && <Loading>Loading commits…</Loading>}
-      {state === 'error' && (
-        <div className="home-heatmap__popover-empty">
-          Couldn't load commits — search-commits may be rate-limited.
-        </div>
-      )}
+      {state !== 'loading' && 'unread' in state && <Failure line title="Couldn’t load the commits" why={state.unread} onRetry={onRetry} />}
       {Array.isArray(state) && state.length === 0 && (
         <div className="home-heatmap__popover-empty">
           No commits visible to your PAT on this day.

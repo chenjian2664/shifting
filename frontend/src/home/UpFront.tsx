@@ -87,7 +87,7 @@ import type { WorkItemDto } from '../workitems/contracts';
 import { openTarget, pullTask, usePickStep } from './TodayList';
 import { QueueHold } from './QueueHold';
 import { MoreMenu } from './MoreMenu';
-import { PICK_WORDS, Today, aboutItem, pickShort, todayProgress } from './TodayCard';
+import { DayUnread, PICK_WORDS, Today, aboutItem, pickShort, todayProgress } from './TodayCard';
 import type { TodayAgenda } from './useTodayAgenda';
 import WorkLine from './WorkLine';
 import '../css/upfront.css';
@@ -498,7 +498,7 @@ const HOST: CardHost = {
  * Finished. Every action waits five seconds before it runs: its card leaves Decide at once, and Undo beside the tabs takes
  * back the newest one still waiting. A card whose action failed comes back first and says why.
  */
-export default function UpFront({ notices, today, recap, rate, work, attention = NO_ATTENTION, prs = null, onOpenUpdate, tabsHost = null }: {
+export default function UpFront({ notices, today, recap, rate, work, attention = NO_ATTENTION, missing, prs = null, onOpenUpdate, tabsHost = null }: {
   /** Null until the app's first read, so the decisions already waiting are not taken for new ones. */
   notices: AppNotice[] | null;
   today: TodayAgenda;
@@ -507,6 +507,8 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   work: WorkItem[];
   /** What Needs attention already loaded, for what a person wrote and which checks fail. */
   attention?: readonly AttentionItem[];
+  /** That is still being read, or could not be, which the page says itself. */
+  missing?: 'reading' | 'unread';
   /** The stored pull requests that may ask for the user; null until the first read. */
   prs?: readonly PullRequestDto[] | null;
   /** Opens what an update is about; without it, Updates opens nothing. */
@@ -913,7 +915,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
         </>}
         {tab === 'updates' && failedUpdate && <FailTile why={failedOf(`${UPDATE_START}${failedUpdate.key}`) ?? 'Task could not start'}
           onRetry={() => setUpdate(failedUpdate)} />}
-        {tab === 'updates' && <UpdatesCard attention={attention} skip={skipUpdate} viewerLogin={login} marking={marking} finished={<><TimelineList /><FinishedFold today={today} cards={cards} day={day} /></>}
+        {tab === 'updates' && <UpdatesCard attention={attention} missing={missing} skip={skipUpdate} viewerLogin={login} marking={marking} finished={<><TimelineList /><FinishedFold today={today} cards={cards} day={day} /></>}
           onOpen={item => onOpenUpdate?.(item)}
           onStart={setUpdate} onMark={(items, words, run) => {
             const [one] = items.length === 1 ? items : [];
@@ -1034,8 +1036,9 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
   const [first] = queue;
   useShowsHold(first?.key ?? null);
   if (first === undefined) {
-    return settling ? <div className="upfront-note" role="status"><Check size={14} aria-hidden="true" />All decided. Today is next.</div>
-      : <CaughtUp openPicks={openPicks} onTab={onTab} />;
+    return today.agenda === null ? <DayUnread today={today} reading="Loading what waits on you…" failed="Couldn’t load what waits on you" />
+      : settling ? <div className="upfront-note" role="status"><Check size={14} aria-hidden="true" />All decided. Today is next.</div>
+        : <CaughtUp openPicks={openPicks} onTab={onTab} />;
   }
   if (isCloseCard(first)) return <CloseDecideCard key={first.key} work={first.close} hold={onHoldItem} failed={failedOf(first.key)} acting={acting(first.key)} />;
   if (isStepsCard(first)) {
@@ -1212,7 +1215,7 @@ function HeldDetail({ verdict, options, chosen, recommended, by, refs, children 
 function AskAnyway({ card }: { card: string }) {
   const { busy, error, run } = useAsyncAction();
   return <div>
-    <Button variant="outline" size="sm" type="button" className="upfront-button" disabled={busy} title="Put this question back in Decide" onClick={() => void run(async () => {
+    <Button variant="outline" size="sm" type="button" className="upfront-button" pending={busy} title="Put this question back in Decide" onClick={() => void run(async () => {
       if (!(await window.bridge.askAnyway(card)).shown) throw new Error('Its task has moved on, so there is nothing left to answer.');
       window.dispatchEvent(new Event(DECISIONS_EVENT));
     })}><RotateCcw size={14} aria-hidden="true" />Ask me anyway</Button>

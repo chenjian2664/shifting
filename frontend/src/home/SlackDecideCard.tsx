@@ -13,9 +13,9 @@
  */
 import { plural } from '@shifting/ui/displayText';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button, Composer, Message, MessageList, MessageMore, Spinner, SyncStatus } from '@shifting/ui/slate';
+import { Button, Composer, Failure, Message, MessageList, MessageMore, Spinner, SyncStatus } from '@shifting/ui/slate';
 import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen, Hash, Lock, MessageSquare, Reply, Send, Sparkle, Users } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedDto, SlackTicketDraftDto } from '../types';
 import { errorMessage } from '../errorMessage';
 import { SlackMessage, slackStructure } from '../slack/SlackMessage';
@@ -143,10 +143,11 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   acting?: Acting;
 }) {
   const [thread, setThread] = useState<SlackThreadDto | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const [later, setLater] = useState<DOMRect | null>(null);
   const [text, setText] = useState(() => replies.get(card.key) ?? '');
   // A polish of an empty box drafts a reply from the thread.
-  const [polishing, setPolishing] = useState<{ ask: string | null; blank: boolean } | null>(null);
+  const [polishing, setPolishing] = useState<{ ask: string | null } | null>(null);
   // A catch-up's summary: while it is made, then its words, or why there are none.
   const [summary, setSummary] = useState<{ text: string } | { failed: string } | null>(null);
   const [note, setNote] = useState<{ error: boolean; words: string } | null>(null);
@@ -178,13 +179,19 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const lastTs = card.posts.at(-1)?.ts;
   const handoff = card.handoff;
   const suggestion = handoff !== null && handoffLive(handoff) && !handoff.replied ? handoff.letThemKnow : null;
+  const summaries = useRef(0);
+  const summarize = useCallback(async () => {
+    const request = ++summaries.current;
+    const show = (next: { text: string } | { failed: string }) => { if (summaries.current === request) setSummary(next); };
+    try { show({ text: await window.bridge.summarizeSlackCatchUp(card.key) }); }
+    catch (failure) { show({ failed: errorMessage(failure) }); }
+  }, [card.key]);
   useEffect(() => {
     if (!catchUp) return;
-    let live = true;
     setSummary(null);
-    window.bridge.summarizeSlackCatchUp(card.key).then(text => { if (live) setSummary({ text }); }, failure => { if (live) setSummary({ failed: errorMessage(failure) }); });
-    return () => { live = false; };
-  }, [catchUp, card.key, lastTs]);
+    void summarize();
+    return () => { summaries.current += 1; };
+  }, [catchUp, summarize, lastTs]);
   // The Assistant's turn saves the hand-off as it ends, so the cards are read again then.
   const wasRunning = useRef(talk.running);
   useEffect(() => {
@@ -195,12 +202,11 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   useLayoutEffect(() => {
     if (box.current !== null) box.current.style.textIndent = assistant && token.current !== null ? `${token.current.offsetWidth + 6}px` : '';
   }, [assistant]);
-  useEffect(() => {
-    if (flat) return;
-    let live = true;
-    window.bridge.getSlackThread(card.channelId, card.threadTs, card.serverId).then(read => { if (live) setThread(read); }, () => {});
-    return () => { live = false; };
-  }, [card.channelId, card.threadTs, card.serverId, flat]);
+  const readThread = useCallback(async () => {
+    try { setThread(await window.bridge.getSlackThread(card.channelId, card.threadTs, card.serverId)); }
+    catch (failure) { setUnread(errorMessage(failure)); }
+  }, [card.channelId, card.threadTs, card.serverId]);
+  useEffect(() => { if (!flat) void readThread(); }, [flat, readThread]);
   // While an agent works on the question, the short reply it suggests waits in an empty composer, once; clearing it is how it is declined.
   useEffect(() => {
     if (suggestion === null || offered.has(card.key)) return;
@@ -366,7 +372,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   // Polish puts its words in the composer, marked Drafted; with nothing typed it drafts a reply from the thread.
   const polishNow = async () => {
     if (polishing !== null) return;
-    setPolishing({ ask: polishAsk(text), blank: words === '' });
+    setPolishing({ ask: polishAsk(text) });
     setNote(null);
     try { put(await window.bridge.polishSlackReply(reply(text)), true); }
     catch (failure) { setNote({ error: true, words: errorMessage(failure) }); }
@@ -463,29 +469,20 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
       {/* It sends what the box holds, and that is no reply while the box asks the Assistant. */}
       {failed !== undefined && <FailTile why={failed} onRetry={assistant ? undefined : send} />}
       <div className="upfront-pick__main">
-        {catchUp && (summary !== null && 'text' in summary ? <AiSummary>{summary.text}</AiSummary>
-          : <div className="home-summary" role="status">
-            <span className="home-summary__label">{summary === null ? <Spinner /> : <Sparkle size={14} aria-hidden="true" />}
-              {summary === null ? 'Summarizing' : 'No summary'}</span>
-            {summary !== null && <p className="slack-cap">{summary.failed}</p>}
-          </div>)}
+        {catchUp && (summary === null ? <div className="home-summary" role="status"><span className="home-summary__label"><Spinner />Summarizing</span></div>
+          : 'text' in summary ? <AiSummary>{summary.text}</AiSummary> : <Failure line className="px-0" title="Couldn’t summarize it" why={summary.failed} onRetry={summarize} />)}
+        {thread === null && unread !== null && <Failure line className="px-0" title="Couldn’t load the whole thread" why={unread} onRetry={readThread} />}
         <MessageList className="slack-card__messages" aria-label={flat ? 'Messages' : 'Thread messages'}>{conversation}</MessageList>
         {hasTalk && (
           <SlackHandoffTalk card={card.key} asker={card.posts[0]?.authorName.split(' ')[0] ?? where} handoff={talk.running ? null : handoff} messages={talk.messages}
             handingOff={talk.running} now={now} onChanged={() => window.dispatchEvent(new Event(SLACK_CARDS_CHANGED))}
-            onRetry={lastAsk === undefined ? null : () => void ask(lastAsk.text)} onContinue={() => void ask('Continue')}
+            onRetry={lastAsk === undefined ? null : () => ask(lastAsk.text)} onContinue={() => ask('Continue')}
             answerActions={<>
-              <Button variant="outline" size="sm" type="button" className="upfront-button" disabled={drafting} title="Drafts your reply from the answer; Send posts it"
-                onClick={() => void replyFromAnswer()}>
-                {drafting ? <Spinner /> : <Reply size={14} aria-hidden="true" />}
-                {drafting ? 'Drafting' : 'Use as reply'}
-              </Button>
+              <Button variant="outline" size="sm" type="button" className="upfront-button" pending={drafting} title="Drafts your reply from the answer; Send posts it"
+                onClick={() => void replyFromAnswer()}><Reply size={14} aria-hidden="true" />Use as reply</Button>
               {handoff?.ticket == null && ticketDraft === null && (
-                <Button variant="ghost" size="sm" type="button" className="upfront-button" disabled={draftingTicket} title="Drafts a ticket from the answer; Create makes it"
-                  onClick={() => void draftTicket()}>
-                  {draftingTicket ? <Spinner /> : <SourceIcon source="jira" size={14} />}
-                  {draftingTicket ? 'Drafting' : 'Draft Jira ticket'}
-                </Button>
+                <Button variant="ghost" size="sm" type="button" className="upfront-button" pending={draftingTicket} title="Drafts a ticket from the answer; Create makes it"
+                  onClick={() => void draftTicket()}><SourceIcon source="jira" size={14} />Draft Jira ticket</Button>
               )}
               <Button variant="ghost" size="sm" type="button" className="upfront-button" onClick={followUp}>Ask a follow-up</Button>
             </>}
@@ -552,11 +549,10 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
             title={assistant ? 'Stays in Shifting; nothing is posted (Enter)' : `Posts your reply in ${where} (Enter)`} onClick={sendWords}>
             {assistant ? <Sparkle size={14} aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}{assistant ? 'Ask Assistant' : 'Send'}
           </Button>
-          {!assistant && <Button variant="ghost" size="sm" type="button" className="upfront-button slack-polish-button" disabled={polishing !== null}
+          {!assistant && <Button variant="ghost" size="sm" type="button" className="upfront-button slack-polish-button" pending={polishing !== null}
             title={words === '' ? 'Drafts a reply from the thread for you to change; Send posts it'
               : 'Better words for your reply; the last line can say how, such as “more formal”'} onClick={() => void polishNow()}>
-            {polishing !== null ? <Spinner /> : <Sparkle size={14} aria-hidden="true" />}
-            {polishing !== null ? polishing.blank ? 'Drafting' : 'Polishing' : words === '' ? 'Draft reply' : 'Polish'}
+            <Sparkle size={14} aria-hidden="true" />{words === '' ? 'Draft reply' : 'Polish'}
           </Button>}
           {polishing?.ask != null && <span className="slack-cap">{polishing.ask}</span>}
           <Button variant="ghost" size="sm" type="button" className="upfront-button" title="Brings it back later" aria-haspopup="menu" aria-expanded={later !== null}

@@ -240,7 +240,7 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
             tip={`Only you and the ${talk.both ? 'agents you ask' : name} see this. Nothing here is posted.`}
             use={{ text, onUse: (next, by) => { onWords(pickedWording(words, { by, text: next }, null)); setUnfolded(false); onHow('reply'); } }}
             open={!replying || unfolded} onOpen={replying ? setUnfolded : undefined}>
-            {talk.retry !== undefined && <Button variant="outline" size="sm" type="button" disabled={busy} onClick={() => { void run(() => talk.retry?.()); }}>Ask again</Button>}
+            {talk.retry !== undefined && <Button variant="outline" size="sm" type="button" pending={busy} onClick={() => { void run(() => talk.retry?.()); }}>Ask again</Button>}
           </PrivateTalk>
         )}
         {replying ? (

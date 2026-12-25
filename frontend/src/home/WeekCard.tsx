@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { CalendarRange, Compass } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Medal, MEDALS } from '../assistant/Medal';
@@ -57,19 +57,20 @@ export default function WeekCard({ today, recap, viewer, growth: opened, onGrowt
   const cold = useLately();
   const week = recap?.week ?? null;
   const { from, to } = weekDays(week?.from ?? isoDay(new Date()));
-  const { days: read, issues, growth } = useWeekWork(from, to);
+  const { days: read, issues, growth: grown } = useWeekWork(from, to);
+  const growth = grown.value;
   // A pick, and how often its list was asked for more, last until the other view or another pick.
   const [chosen, setChosen] = useState<{ pick: WorkPick | null; pages: number }>({ pick: null, pages: 0 });
   const pickNow = (pick: WorkPick | null) => setChosen({ pick, pages: 0 });
   const show = (next: { medal: MedalKind | null } | null) => { pickNow(null); onGrowth(next); };
   const over = opened !== null;
-  const items = over ? growth === null ? [] : growthItems(growth) : weekItems(read ?? [], issues, viewer);
-  const commits = weekCommits(over ? [] : read ?? []);
+  const { value, unread, again } = over ? grown : read;
+  const items = over ? growth === null ? [] : growthItems(growth) : weekItems(read.value ?? [], issues, viewer);
+  const commits = weekCommits(over ? [] : read.value ?? []);
   const name = areaNames([...new Set([...repositories(items, commits), ...growth?.items.map(item => item.repository) ?? []])]);
   const next = today.agenda?.items.find(item => item.reason === 'explore' && item.status === 'open');
   const grid = { pick: chosen.pick, onPick: pickNow, name };
   const empty = items.length === 0 && commits.size === 0;
-  const loading = over ? growth === null : read === null;
   // A new user's first action trades the medals for its dated milestones, and there is no Learn next yet.
   const since = cold?.cold === true ? cold.since : null;
   return (
@@ -77,7 +78,8 @@ export default function WeekCard({ today, recap, viewer, growth: opened, onGrowt
       <CardHead kind={{ label: over ? 'Growth' : 'Week', icon: CalendarRange }}
         lead={over ? growth !== null && !empty && <span className="home-week__when">{sinceMonth(growth)}</span> : week !== null && <span className="home-week__when">{days(week.from, week.to)}</span>}
         meta={<>{ask.back}<Segmented label="Show" value={over ? 'growth' : 'week'} options={VIEWS} onChange={view => show(view === 'growth' ? { medal: null } : null)} /></>} />
-      {!loading && (
+      {unread !== null ? <Failure line title={over ? 'Couldn’t load your growth' : 'Couldn’t load your week'} why={unread} onRetry={again} />
+        : value === null ? <Loading className="p-0">{over ? 'Loading your growth…' : 'Loading your week…'}</Loading> : (
         <p className="home-week__line">{over ? empty || growth === null ? 'Growth starts with your first finished work: a review whose pull request merges, or your own change merging.' : growthSentence(growth)
           : weekSentence(items, commits, name)}</p>
       )}

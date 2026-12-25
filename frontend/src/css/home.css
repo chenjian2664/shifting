@@ -459,43 +459,6 @@
   aspect-ratio: 770 / 130;
 }
 
-.home-heatmap--empty {
-  /* Mirrors the loading placeholder's footprint so the card doesn't
-     collapse when GraphQL returns no weeks, but tells the reader why
-     the chart isn't there. Centered so the copy reads as a deliberate
-     empty state, not a clipped first paint. */
-  aspect-ratio: 770 / 130;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted-foreground);
-  font-size: var(--ui-font-size);
-}
-
-.home-heatmap--error {
-  gap: var(--space-2);
-}
-
-.home-heatmap__status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-1);
-  color: var(--muted-foreground);
-  font-size: var(--ui-font-size);
-}
-
-.home-heatmap__retry {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--foreground);
-  font: var(--action-font);
-  cursor: pointer;
-  padding: 0;
-}
-
 .home-heatmap__svg {
   display: block;
   width: 100%;

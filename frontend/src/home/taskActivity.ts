@@ -11,11 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ContextLogLine } from '@shifting/ui/slate';
 import { memberLabel, shellCommand } from '../agents/AgentConversation';
 import type { AgentEventEnvelope } from '../agents/events';
 import { activitySummary, memberFailed, projectTranscript, type ActivityMember } from '../agents/transcript';
+import { errorMessage } from '../errorMessage';
 import type { DecisionEventDto, TimelineEntry } from '../types';
 import { stepTime } from './today';
 
@@ -105,29 +106,29 @@ function activityOf(events: AgentEventEnvelope[]) {
 /** Only an expanded timeline reads the selected task's log. Join pages before grouping steps that straddle a page boundary. */
 export function useTaskActivity({ taskId, reviewId }: DecisionEventDto) {
   const [events, setEvents] = useState<AgentEventEnvelope[]>([]);
-  const [pageRequest, setPageRequest] = useState<{ before?: string }>({});
   const [cursor, setCursor] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+  // The page that could not be read, and why.
+  const [failed, setFailed] = useState<{ why: string; before?: string } | null>(null);
   const [loading, setLoading] = useState(false);
-  useEffect(() => {
+  const request = useRef(0);
+  const read = useCallback(async (before?: string) => {
     if (taskId === null) return;
-    const { before } = pageRequest;
-    let live = true;
-    const load = async () => {
-      setLoading(true);
-      try {
-        const page = reviewId === null ? await window.bridge.readAgentHistory(taskId, before) : await window.bridge.readAgentReviewHistory(reviewId, taskId, before);
-        if (!live) return;
-        setEvents(current => before === undefined ? page.events : [...page.events, ...current]);
-        setCursor(page.beforeCursor);
-        setError(false);
-      }
-      catch { if (live) setError(true); }
-      finally { if (live) setLoading(false); }
-    };
-    void load();
-    return () => { live = false; };
-  }, [taskId, reviewId, pageRequest]);
+    const current = ++request.current;
+    setLoading(true);
+    try {
+      const page = reviewId === null ? await window.bridge.readAgentHistory(taskId, before) : await window.bridge.readAgentReviewHistory(reviewId, taskId, before);
+      if (current !== request.current) return;
+      setEvents(shown => before === undefined ? page.events : [...page.events, ...shown]);
+      setCursor(page.beforeCursor);
+      setFailed(null);
+    }
+    catch (cause) { if (current === request.current) setFailed({ why: errorMessage(cause), before }); }
+    finally { if (current === request.current) setLoading(false); }
+  }, [taskId, reviewId]);
+  useEffect(() => {
+    void read();
+    return () => { request.current += 1; };
+  }, [read]);
   const { rows, lines } = useMemo(() => activityOf(events), [events]);
-  return { rows, lines, error, loading, earlier: cursor === null || loading ? null : () => setPageRequest({ before: cursor }) };
+  return { rows, lines, unread: failed?.why ?? null, again: () => read(failed?.before), loading, earlier: cursor === null || loading ? null : () => { void read(cursor); } };
 }

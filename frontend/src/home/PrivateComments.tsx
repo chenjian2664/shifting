@@ -11,12 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, FileSearch, Hourglass, Lightbulb, LoaderCircle, Lock, PenLine, SquareTerminal, type LucideIcon } from 'lucide-react';
 import { plural } from '@shifting/ui/displayText';
-import { Loading, MorePill, Spinner } from '@shifting/ui/slate';
+import { Failure, Loading, MorePill, Spinner } from '@shifting/ui/slate';
 import { followAgentReview } from '../agents/agentConversations';
 import { projectTranscript, type TranscriptTurn } from '../agents/transcript';
+import { errorMessage } from '../errorMessage';
 import { zoomReference } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
 import { useNow } from '../useNow';
@@ -31,18 +32,29 @@ import { PrivateTalk } from './PrivateTalk';
 import { openQuestion, replyStep, stepWords, type ReplyStep } from './replyStep';
 
 /** Follow the review's saved finding and discussion changes while the card shows them. */
-export function useFullReview(reviewId: string | null): [AgentReviewDto | null, (review: AgentReviewDto) => void] {
+export function useFullReview(reviewId: string | null): [AgentReviewDto | null, (review: AgentReviewDto) => void, /** Why it could not be read, and a way to read it. */ string | null, () => Promise<void>] {
   const [review, setReview] = useState<AgentReviewDto | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const request = useRef(0);
   const update = useCallback((value: AgentReviewDto) => setReview(current => mergeReviewFindings(current, value)), []);
+  const read = useCallback(async () => {
+    if (reviewId === null) return;
+    const current = ++request.current;
+    try {
+      const found = await window.bridge.getAgentReview(reviewId);
+      if (current === request.current) update(found);
+    }
+    catch (cause) { if (current === request.current) setUnread(errorMessage(cause)); }
+  }, [reviewId, update]);
   useEffect(() => {
     if (reviewId === null) return;
-    let live = true;
-    const bridge = window.bridge;
-    void Promise.resolve().then(() => bridge.getAgentReview(reviewId)).then(read => { if (live) update(read); }, () => {});
-    const stop = followAgentReview(bridge, reviewId, update);
-    return () => { live = false; stop(); };
-  }, [reviewId, update]);
-  return [review !== null && review.id === reviewId ? review : null, update];
+    setUnread(null);
+    void read();
+    const stop = followAgentReview(window.bridge, reviewId, update);
+    return () => { request.current += 1; stop(); };
+  }, [reviewId, read, update]);
+  const shown = review !== null && review.id === reviewId ? review : null;
+  return [shown, update, shown === null ? unread : null, read];
 }
 
 /** Opens the pull request over Home at its Changes, scrolled to the comment's lines. */
@@ -142,8 +154,8 @@ export function PrivateComments({ review, findings, onReview, limit, title, view
 
 /** A review's open private comments, read once its event in a card's activity opens them. */
 export function ReviewComments({ reviewId }: { reviewId: string }) {
-  const [review, setReview] = useFullReview(reviewId);
-  if (review === null) return <Loading className="p-0">Loading its comments…</Loading>;
+  const [review, setReview, unread, read] = useFullReview(reviewId);
+  if (review === null) return unread === null ? <Loading className="p-0">Loading its comments…</Loading> : <Failure line className="px-0" title="Couldn’t load its comments" why={unread} onRetry={read} />;
   const open = openFindings(review);
   return open.length === 0 ? <p className="home-fold__note">It has no open comments.</p> : <PrivateComments review={review} findings={open} onReview={setReview} />;
 }

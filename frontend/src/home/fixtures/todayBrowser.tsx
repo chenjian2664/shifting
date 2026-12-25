@@ -343,7 +343,8 @@ async function sheetChangesThePicks(): Promise<void> {
   ], less: [{ ref: 'pr:owner/repo#590', title: 'Bump client dependencies', area: 'owner/repo:build', at: '2026-10-15T00:00:00Z' }],
   resting: ['owner/repo:plugin/metastore'] };
   const calls: string[] = [];
-  const answer = async () => picks;
+  let refuse = true;
+  const answer = async () => { if (refuse) throw new Error('The helper on this Mac did not answer.'); return picks; };
   const bridge = window as unknown as { bridge: Record<string, unknown> };
   bridge.bridge = { ...bridge.bridge, getPicks: answer,
     savePicks: async (aims: AimDto[], muted: string[], personalized: boolean) => {
@@ -352,7 +353,7 @@ async function sheetChangesThePicks(): Promise<void> {
       return picks;
     },
     undoLess: async (ref: string) => { calls.push(`undo ${ref}`); picks = { ...picks, less: [] }; return picks; },
-    resetPicks: async () => { calls.push('reset'); return picks; } };
+    resetPicks: async () => { if (!refuse) calls.push('reset'); return answer(); } };
   const view = mount('global');
   try {
     const opener = button(view.host, 'Why these');
@@ -361,6 +362,11 @@ async function sheetChangesThePicks(): Promise<void> {
     await settle();
     const sheet = element<HTMLDialogElement>('dialog[aria-label="Aims and picks"]:modal', view.host, 'Why these opens the sheet over the window');
     assert(sheet.matches(':modal') && sheet.contains(document.activeElement), 'It holds the keyboard');
+    assert(sheet.querySelector('.slate-state')?.textContent === 'Couldn’t load your aimsThe helper on this Mac did not answer.Try again', `A read that failed says why: ${sheet.textContent}`);
+    refuse = false;
+    button(sheet, 'Try again').click();
+    await settle();
+    assert(sheet.querySelector('.slate-state') === null && sheet.textContent?.includes('Know storage well') === true, 'And is read again there');
     assert(sheet.textContent?.includes('Yours, close to done') === true && !sheet.textContent.includes('Someone waits on you'),
       'The sheet says the three reasons in plain words; what asks something of the user waits in Decide');
     const points = element<HTMLDetailsElement>('.picks-sheet__points', sheet, 'The sheet has the points behind the reasons');
@@ -382,6 +388,16 @@ async function sheetChangesThePicks(): Promise<void> {
     assert(sheet.querySelectorAll('.picks-sheet__off').length === 2, 'With personal picks off, Focus and Explore say Off');
     assert(JSON.stringify(calls) === JSON.stringify(['save Know storage well|owner/repo:core/planner+owner/repo:docs|true', 'undo pr:owner/repo#590',
       'save Know storage well|owner/repo:docs+owner/repo:core/planner|false']), `The sheet's changes reach the backend: ${JSON.stringify(calls)}`);
+    refuse = true;
+    button(sheet, 'Reset').click();
+    await settle();
+    button(sheet, 'Reset').click();
+    await settle();
+    assert(sheet.querySelector('[role="alert"]')?.textContent === 'The helper on this Mac did not answer.' && !sheet.textContent?.includes('picks start fresh'), 'A reset that was refused is not done');
+    refuse = false;
+    button(sheet, 'Reset').click();
+    await settle();
+    assert(sheet.querySelector('[role="alert"]') === null && sheet.textContent?.includes('Reset · picks start fresh') === true && calls.at(-1) === 'reset', 'And can be asked for again');
     sheet.requestClose();
     await settle();
     assert(document.querySelector('.picks-sheet') === null && document.activeElement === opener, 'Esc closes the sheet and gives the keyboard back');

@@ -12,9 +12,12 @@
  * limitations under the License.
  */
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { errorMessage } from '../errorMessage';
 import type { AttentionItem } from '../home/attention';
 import { JIRA_CHANGED, anyJiraConnected, type JiraIssue } from './contracts';
+
+const NO_ITEMS: AttentionItem[] = [];
 
 export function jiraAttentionItems(issues: JiraIssue[]): AttentionItem[] {
   return issues.map(jiraAttentionItem);
@@ -31,33 +34,39 @@ export function jiraAttentionItem(issue: JiraIssue): AttentionItem {
   };
 }
 /** The Jira tickets that need you, and whether Jira is connected at all, so a Home without it names no Jira. */
-export function useJiraAttention(): { items: AttentionItem[]; error: string | null; connected: boolean } {
-  const [items, setItems] = useState<AttentionItem[]>([]);
+export function useJiraAttention(): {
+  items: AttentionItem[];
+  /** What could not be read and why, said only until it was read once. */
+  error: string | null;
+  read: () => Promise<void>;
+  connected: boolean;
+} {
+  const [items, setItems] = useState<AttentionItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  const request = useRef(0);
+  const read = useCallback(async () => {
+    const current = ++request.current;
+    // Without an answer Jira stays unannounced; a bridge that cannot list connections has none.
+    void Promise.resolve().then(() => window.bridge.listJiraConnections())
+      .then(connections => { if (current === request.current) setConnected(anyJiraConnected(connections)); })
+      .catch(() => {});
+    try {
+      const next = jiraAttentionItems(await window.bridge.listJiraAttention());
+      if (current !== request.current) return;
+      // Most reads find what is shown; a new list would re-render every list that draws Jira items.
+      setItems(shown => JSON.stringify(shown) === JSON.stringify(next) ? shown : next);
+      setError(null);
+    }
+    catch (failure) { if (current === request.current) setError(`Couldn’t load your Jira tickets. ${errorMessage(failure)}`); }
+  }, []);
   useEffect(() => {
-    let active = true;
-    let request = 0;
-    const reload = () => {
-      const current = ++request;
-      // Without an answer Jira stays unannounced; a bridge that cannot list connections has none.
-      void Promise.resolve().then(() => window.bridge.listJiraConnections())
-        .then(connections => { if (active && current === request) setConnected(anyJiraConnected(connections)); })
-        .catch(() => {});
-      void window.bridge.listJiraAttention().then(issues => {
-        if (!active || current !== request) return;
-        // Most reads find what is shown; a new list would re-render every list that draws Jira items.
-        const next = jiraAttentionItems(issues);
-        setItems(shown => JSON.stringify(shown) === JSON.stringify(next) ? shown : next);
-        setError(null);
-      })
-        .catch(() => { if (active && current === request) setError('Jira work items could not be loaded. Open Jira to retry.'); });
-    };
+    const reload = () => { void read(); };
     reload();
     window.addEventListener(JIRA_CHANGED, reload);
     window.addEventListener('focus', reload);
     const timer = window.setInterval(() => { if (!document.hidden) reload(); }, 60_000);
-    return () => { active = false; window.removeEventListener(JIRA_CHANGED, reload); window.removeEventListener('focus', reload); window.clearInterval(timer); };
-  }, []);
-  return { items, error, connected };
+    return () => { request.current += 1; window.removeEventListener(JIRA_CHANGED, reload); window.removeEventListener('focus', reload); window.clearInterval(timer); };
+  }, [read]);
+  return { items: items ?? NO_ITEMS, error: items === null ? error : null, read, connected };
 }

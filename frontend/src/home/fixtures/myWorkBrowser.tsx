@@ -138,7 +138,7 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
   // With `beside`, the tasks those notices are about show in the window's corner too.
   flushSync(() => view.root.render(<SmallCards><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div><HoldToasts onPage={route => { window.location.hash = route; }} />
     {beside !== undefined && <div className="ask-dock"><TaskPills notices={beside} onActive={() => {}} /></div>}</SmallCards>));
-  await until(() => view.host.querySelector('.mw-row, .mw-none:not(:empty), .jira-news__row, .jira-news__none, .jira-start') !== null, 'The page draws');
+  await until(() => view.host.querySelector('.mw-row, .mw-none:not(:empty), .jira-news__row, .jira-news__none, .jira-start, .slate-state') !== null, 'The page draws');
   await settle();
   return {
     host: view.host,
@@ -228,11 +228,47 @@ async function groupsAndFiltersByStatus(): Promise<void> {
     await settle();
     assert(host.querySelector('.mw-find') === null && heads(host).length === 6, 'Escape puts it away with its words');
 
+    await finding(host, 'nothing has these words');
+    assert(host.querySelector('.mw-row, .mw-none') === null && host.querySelector('.mw-list .slate-state')?.textContent === 'Nothing matchesClear filters', `Words that nothing has say so, with a way back: ${host.querySelector('.mw-list')?.textContent}`);
+    button('Clear filters', host).click();
+    await settle();
+    assert(host.querySelector('.mw-find') === null && heads(host).length === 6, 'Which shows everything again');
+
     await choose(host, 'Repository', 'owner/other');
     assert(host.querySelectorAll('.mw-row').length === 1 && filter(host, 'Repository').textContent === 'other', 'One repository leaves its own work');
     button('All repositories', host).click();
     await settle();
     assert(host.querySelectorAll('.mw-row').length === 4, 'Clearing brings the rest back');
+  }
+  finally { dispose(); }
+}
+
+/** Nothing is called empty before it was read. What could not be read says why, until it was read once; a later read that fails says nothing. */
+async function saysWhatItCouldNotRead(): Promise<void> {
+  const rows = [row(1), row(2, READY)];
+  installBridge(rows);
+  const { fetchAttentionPrs, fetchWorkspaceIssueAttention } = window.bridge;
+  let refuse = true, reads = 0;
+  const refused = async () => { throw new Error('The helper on this Mac did not answer.'); };
+  window.bridge.fetchAttentionPrs = async (...args) => { reads++; return refuse ? refused() : fetchAttentionPrs(...args); };
+  window.bridge.fetchWorkspaceIssueAttention = refused;
+  const { host, dispose } = await mount();
+  const said = () => [...host.querySelectorAll('.mw-list .slate-state')].map(each => each.textContent).join(' | ');
+  try {
+    await until(() => said() === 'Couldn’t load your workThe helper on this Mac did not answer.Try again', `With nothing to show, the page says why: ${said()}`);
+    refuse = false;
+    button('Try again', host).click();
+    await until(() => host.querySelectorAll('.mw-row').length === 2, 'Trying again reads it');
+    assert(said() === 'Couldn’t load your issuesThe helper on this Mac did not answer.Try again', `What is still missing says so over the rest: ${said()}`);
+    window.bridge.fetchWorkspaceIssueAttention = fetchWorkspaceIssueAttention;
+    button('Try again', host).click();
+    await until(() => said() === '', 'Until that is read too');
+    refuse = true;
+    const before = reads;
+    window.dispatchEvent(new Event('shifting:pr-attention-updated'));
+    await until(() => reads > before, 'A later read');
+    await settle();
+    assert(said() === '' && host.querySelectorAll('.mw-row').length === 2, `One that fails by itself changes nothing: ${said()}`);
   }
   finally { dispose(); }
 }
@@ -453,6 +489,10 @@ async function goesDownTheTicketsWithTheKeys(): Promise<void> {
     key('Escape');
     await settle();
     assert(shown() === null && on() === 'ENG-2', `Escape closes them, and the keys stay on the ticket: ${on()}`);
+    await finding(host, 'nothing has these words');
+    assert(host.querySelector('.mw-list')?.textContent === 'Nothing matchesClear filters', `Words that no ticket has say so, with a way back: ${host.querySelector('.mw-list')?.textContent}`);
+    button('Clear filters', host).click();
+    await until(() => listed(host) === 'ENG-1,ENG-3,ENG-2', 'Which lists them again');
   }
   finally { view.dispose(); }
 }
@@ -1812,6 +1852,7 @@ export function run() {
     ['keeps the tickets loaded so far', keepsWhatWasLoaded],
     ['groups and filters by status', groupsAndFiltersByStatus],
     ['filters by when it last changed', filtersByWhenItLastChanged],
+    ['says what it could not read', saysWhatItCouldNotRead],
     ['merges once after its wait, with Undo', mergesOnceAfterItsWait],
     ['follows a merge to its group', followsAMergeToItsGroup],
     ['goes down the list with the keys', goesDownTheListWithTheKeys],

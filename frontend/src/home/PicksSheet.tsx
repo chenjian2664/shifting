@@ -11,11 +11,12 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button } from '@shifting/ui/slate';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Compass, EyeOff, Plus, RotateCcw, SlidersHorizontal, Sparkle, Target, ThumbsDown, TriangleAlert, Undo2, X } from 'lucide-react';
 import { IconButton } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
+import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import { areaFolder, shortKey } from './today';
 import type { PickReason, PicksDto } from '../types';
@@ -49,23 +50,22 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
   const covered = useContext(LayerCovered);
   const panel = useRef<HTMLDivElement>(null);
   const [picks, setPicks] = useState<PicksDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
+  const { busy, error, run } = useAsyncAction();
   const [reset, setReset] = useState<'idle' | 'asking' | 'done'>('idle');
   // The area whose aim is open; null for a new one.
   const [aiming, setAiming] = useState<{ area: string | null } | null>(null);
   // Under the aim's own dialog it stays open: closed and opened again, it would come up over that.
   const dialog = useModalDialog(panel, !covered || aiming !== null);
 
-  useEffect(() => {
-    let live = true;
-    window.bridge.getPicks().then(value => { if (live) setPicks(value); }).catch((failure: unknown) => { if (live) setError(errorMessage(failure)); });
-    return () => { live = false; };
+  const read = useCallback(async () => {
+    try { setPicks(await window.bridge.getPicks()); }
+    catch (failure) { setUnread(errorMessage(failure)); }
   }, []);
+  useEffect(() => { void read(); }, [read]);
 
-  const change = (action: () => Promise<PicksDto>) => {
-    setError(null);
-    action().then(value => { setPicks(value); onChanged(); }).catch((failure: unknown) => setError(errorMessage(failure)));
-  };
+  /** Every change answers with the picks as they are from then on, and one goes at a time. */
+  const change = async (action: () => Promise<PicksDto>) => { if (!busy) await run(async () => { setPicks(await action()); onChanged(); }); };
   const save = (next: Pick<PicksDto, 'personalized'> & { muted: string[] }) =>
     change(() => window.bridge.savePicks(aims, next.muted, next.personalized));
   const aims = picks?.aims ?? [];
@@ -88,7 +88,7 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
           <IconButton label="Close" title="Close (Esc)" onClick={onClose}><X size={14} aria-hidden="true" /></IconButton>
         </div>
         {error !== null && <div className="picks-sheet__error" role="alert"><TriangleAlert size={14} aria-hidden="true" />{error}</div>}
-        {picks !== null && (
+        {picks === null ? unread === null ? <Loading className="p-0">Loading your aims…</Loading> : <Failure line className="px-0" title="Couldn’t load your aims" why={unread} onRetry={read} /> : (
           <div className="picks-sheet__group">
             <span className="picks-sheet__name">What you aim at · up to {MAX_AIMS}</span>
             {aims.map(aim => (
@@ -134,9 +134,9 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
             {muteable.map(area => (
               <div key={area.key} className="picks-sheet__area">
                 <span className="picks-sheet__area-path" title={area.name === null ? area.key : `${area.name} · ${area.key}`}>{area.folder}</span>
-                <button type="button" className="picks-sheet__chip" aria-pressed={area.muted}
+                <button type="button" className="picks-sheet__chip" aria-pressed={area.muted} aria-disabled={busy || undefined}
                   title={area.muted ? `Muted: no Focus or Explore picks from ${area.folder}. Click to unmute.` : `Mute ${area.folder}: no Focus or Explore picks from it`}
-                  onClick={() => save({ muted: toggle(muted, area.key), personalized: picks.personalized })}>
+                  onClick={() => void save({ muted: toggle(muted, area.key), personalized: picks.personalized })}>
                   <EyeOff size={12} aria-hidden="true" />Mute
                 </button>
               </div>
@@ -151,7 +151,7 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
               <ThumbsDown size={14} aria-hidden="true" />
               <span className="picks-sheet__less-title">{less.title}</span>
               <span className="picks-sheet__less-key">{shortKey(less.ref)}</span>
-              <button type="button" className="assistant-text-button" onClick={() => change(() => window.bridge.undoLess(less.ref))}>
+              <button type="button" className="assistant-text-button" aria-disabled={busy || undefined} onClick={() => void change(() => window.bridge.undoLess(less.ref))}>
                 <Undo2 size={12} aria-hidden="true" />Undo
               </button>
             </div>
@@ -169,7 +169,7 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
             <Sparkle size={14} aria-hidden="true" />
             <span className="picks-sheet__setting-name">Personalized picks</span>
             <button type="button" role="switch" aria-checked={picks?.personalized ?? true} aria-label="Personalized picks" className="picks-sheet__switch"
-              disabled={picks === null} onClick={() => picks !== null && save({ muted, personalized: !picks.personalized })}>
+              disabled={picks === null} aria-disabled={busy || undefined} onClick={() => { if (picks !== null) void save({ muted, personalized: !picks.personalized }); }}>
               <span aria-hidden="true" />
             </button>
           </div>
@@ -185,8 +185,12 @@ export default function PicksSheet({ onClose, onChanged }: { onClose: () => void
             <div className="picks-sheet__setting is-asking" role="group" aria-label="Reset what was learned?">
               <TriangleAlert size={14} aria-hidden="true" />
               <span className="picks-sheet__setting-name">Forget mutes and marks?</span>
-              <Button size="sm" type="button" className="assistant-button is-primary" onClick={() => { setReset('done'); change(() => window.bridge.resetPicks()); }}>Reset</Button>
-              <Button variant="outline" size="sm" type="button" className="assistant-button" onClick={() => setReset('idle')}>Cancel</Button>
+              <Button size="sm" type="button" className="assistant-button is-primary" pending={busy} onClick={() => void change(async () => {
+                const fresh = await window.bridge.resetPicks();
+                setReset('done');
+                return fresh;
+              })}>Reset</Button>
+              <Button variant="outline" size="sm" type="button" className="assistant-button" disabled={busy} onClick={() => setReset('idle')}>Cancel</Button>
             </div>
           )}
           {reset === 'done' && (

@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useListMotion, useStillRows } from '@shifting/ui/lists';
-import { Button } from '@shifting/ui/slate';
+import { Button, Loading } from '@shifting/ui/slate';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlarmClock, ArrowUpRight, Bell, Check, CheckCheck, ChevronDown, ChevronUp, Ellipsis, Pin, Play } from 'lucide-react';
 import Avatar from '../Avatar';
@@ -115,8 +115,10 @@ type Choice = { id: string; label: string; icon: React.ReactNode; run: () => voi
  * from its menu. Mark as read clears one, Mark all read all of them, with the marks Needs attention used, five seconds after the click. What
  * is marked keeps its place until then, and while a hand is at work in the list, so the next update never comes up under it.
  */
-export default function UpdatesCard({ attention, skip, viewerLogin, marking, finished, onMark, onOpen, onStart }: {
+export default function UpdatesCard({ attention, missing, skip, viewerLogin, marking, finished, onMark, onOpen, onStart }: {
   attention: readonly AttentionItem[];
+  /** It is still being read, or could not be, which the page says itself. */
+  missing?: 'reading' | 'unread';
   /** What the window lists elsewhere, such as the user's own work. */
   skip: (item: AttentionItem) => boolean;
   viewerLogin: string | null;
@@ -222,7 +224,7 @@ export default function UpdatesCard({ attention, skip, viewerLogin, marking, fin
             <CheckCheck size={14} aria-hidden="true" />Mark all read</Button>)} />
       {ask.active ? <div className="home-updates__talk">{ask.thread}</div> : (
         <div className="home-updates__body" ref={list}>
-          {lead === undefined || leadSummary === null ? <div className="upfront-note" role="status">No updates right now.</div> : <>
+          {lead === undefined || leadSummary === null ? missing === 'reading' ? <Loading className="p-0">Loading updates…</Loading> : missing === undefined && <div className="upfront-note" role="status">No updates right now.</div> : <>
           <div key={lead.key} className={`home-updates__lead${markOf(lead) === undefined ? '' : ' is-marked'}`} data-row={lead.key}>
             {leadSummary.actor !== null ? <Avatar login={leadSummary.actor.name} avatarUrl={leadSummary.actor.avatarUrl} size={28} />
               : <span className="home-updates__icon"><SourceIcon source={attentionSource(lead)} size={16} /></span>}

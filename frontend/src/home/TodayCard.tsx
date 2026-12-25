@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronDown, CircleMinus, FlaskConical, LockOpen, Map as MapIcon, Minus, Sparkle, SlidersHorizontal, Sun, Users, type LucideIcon } from 'lucide-react';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { ActingButtons, StatePill } from '../assistant/Cards';
 import { RuleSource } from '../cards/RuleSource';
@@ -169,7 +169,7 @@ export function Today({ today, picks, tasks, now, hold, heldOf, actionOf, heldRo
       <div className={`home-today__split${side === false ? ' is-alone' : ''}`}>
         <div className="home-today__pick">
           {heldRow}
-          {picks.length === 0 ? (
+          {today.agenda === null ? <DayUnread today={today} reading="Loading today’s picks…" failed="Couldn’t load today’s picks" /> : picks.length === 0 ? (
             <div className="upfront-quiet">
               <span className="upfront-quiet__title">No picks for today</span>
               {quiet ? <Button variant="outline" size="sm" type="button" onClick={onWeek}>See this week</Button>
@@ -181,6 +181,11 @@ export function Today({ today, picks, tasks, now, hold, heldOf, actionOf, heldRo
       </div>
     </article>
   );
+}
+
+/** In place of what comes with the day's read, until it answered. */
+export function DayUnread({ today: { unread, reload }, reading, failed }: { today: TodayAgenda; reading: string; failed: string }) {
+  return unread === null ? <Loading className="m-auto">{reading}</Loading> : <Failure line title={failed} why={unread} onRetry={reload} />;
 }
 
 const GAINS: Record<PickGainDto['kind'], LucideIcon> = { PLAN: MapIcon, UNBLOCKS: LockOpen, FILES: BookOpen, PERSON: Users };

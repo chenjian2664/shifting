@@ -11,14 +11,15 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, GitPullRequest, History } from 'lucide-react';
-import { Loading, Timeline as Rail, TimelineGroup, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
+import { Failure, Loading, Timeline as Rail, TimelineGroup, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { renderMarkdown } from '../agents/markdown';
 import { useHostingPresentation } from '../pulls/PullRequestWorkspace';
 import { ActivitySection, DecisionNowItem, type DecisionNow, type DecisionSince } from './HomeCard';
 import { dayLabel, localDay } from '../assistant/model';
+import { errorMessage } from '../errorMessage';
 import { pollVisible } from '../ide/pollVisible';
 import { QUESTION_NOTICE } from '../notices/contracts';
 import type { DecisionEventDto, TimelineEntry } from '../types';
@@ -115,17 +116,19 @@ const NOTHING: StoredPull = { pull: null, activity: [] };
 
 function useHistory({ work, workspaceId }: DecisionEventDto) {
   const [saved, setSaved] = useState<TimelineEntry[] | null>(null);
-  const [stored, setStored] = useState<StoredPull>(NOTHING);
-  const [error, setError] = useState(false);
+  const [stored, setStored] = useState<StoredPull | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const read = useRef(async () => {});
   useEffect(() => {
     let live = true;
     const pull = pullTarget({ work, workspaceId });
-    let read = 0;
-    const load = async () => {
-      const version = ++read;
+    let request = 0;
+    const load = read.current = async () => {
+      const version = ++request;
       const [history, remote] = await Promise.allSettled([window.bridge.decisionTimeline(work), pull === null ? NOTHING : readStoredPull(pull)]);
-      if (!live || read !== version) return;
-      setError(history.status === 'rejected' || remote.status === 'rejected');
+      if (!live || request !== version) return;
+      const failed = [history, remote].find(each => each.status === 'rejected');
+      setError(failed === undefined ? null : errorMessage(failed.reason));
       if (history.status === 'fulfilled') setSaved(history.value);
       if (remote.status === 'fulfilled') setStored(remote.value);
     };
@@ -136,7 +139,7 @@ function useHistory({ work, workspaceId }: DecisionEventDto) {
     window.addEventListener(HISTORY_CHANGED, refresh);
     return () => { live = false; stop(); window.removeEventListener(HISTORY_CHANGED, refresh); };
   }, [work, workspaceId]);
-  return { saved, stored, error };
+  return { saved, stored: stored ?? NOTHING, unread: saved === null || stored === null ? error : null, read: () => read.current() };
 }
 
 /** An event of a card's history: one of Shifting's own, or one of the pull request's. */
@@ -174,7 +177,9 @@ export const startedBy = (question: string, rows: TimelineEntry[]): TimelineEntr
 const RETRY_MS = 60_000;
 
 type TimelineProps = {
-  event: DecisionEventDto; current: TimelineEntry[]; saved: TimelineEntry[] | null; stored: StoredPull; error: boolean; now?: DecisionNow; request?: PinnedRequest;
+  event: DecisionEventDto; current: TimelineEntry[]; saved: TimelineEntry[] | null; stored: StoredPull; now?: DecisionNow; request?: PinnedRequest;
+  /** Why a part of it was never read, and a way to read it. */
+  unread: string | null; read: () => Promise<void>;
   talking?: boolean;
 };
 
@@ -192,7 +197,7 @@ function Timeline(props: TimelineProps) {
  * that item carries the user's message it follows, the task's latest log and what others did on the pull request since it asked, read live
  * and never saved.
  */
-function Activity({ event, current, saved, stored, error, now, request, talking = false }: TimelineProps) {
+function Activity({ event, current, saved, stored, unread, read, now, request, talking = false }: TimelineProps) {
   const [limit, setLimit] = useState(ROWS_SHOWN);
   const viewer = useAsk().viewer?.login;
   const { server } = useHostingPresentation();
@@ -212,10 +217,9 @@ function Activity({ event, current, saved, stored, error, now, request, talking 
   const started = now === undefined || now.answered !== undefined ? undefined : startedBy(event.id, entries);
   const rows = withoutEchoes(joined(entries, events.filter(each => each !== own && !(Date.parse(each.at) > asked)))).filter(row => row.id !== started?.id);
   const active = new Set(now !== undefined ? [] : current.filter(row => !row.id.startsWith('talk:')).map(row => row.id));
-  const notes = <>
-    {((saved === null && !error) || activity.loading) && <Loading className="p-0">Loading history…</Loading>}
-    {(error || activity.error) && <p role="status" className="home-fold__note">Some history couldn’t be loaded.</p>}
-  </>;
+  const failed = unread ?? activity.unread;
+  const notes = failed !== null ? <Failure line className="px-0" title="Couldn’t load all of its history" why={failed} onRetry={() => Promise.all([unread !== null && read(), activity.unread !== null && activity.again()])} />
+    : (saved === null || activity.loading) && <Loading className="p-0">Loading history…</Loading>;
   const item = (row: TimelineRow, last: boolean) => row.kind === 'own'
     ? <EventRow key={row.id} row={row.entry} repo={repo} current={active.has(row.id) && last} mixed={pull !== null} />
     : drawing !== null && <PullEventItem key={row.id} event={row.event} {...drawing} />;
@@ -275,26 +279,19 @@ function SavedTimeline({ event }: { event: DecisionEventDto }) {
 export function TimelineList() {
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<DecisionEventDto[] | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    const stop = pollVisible(async () => {
-      try {
-        const latest = await window.bridge.decisionTimelines();
-        if (live) { setRows(latest); setError(false); }
-      }
-      catch { if (live) setError(true); }
-    }, 60_000);
-    return () => { live = false; stop(); };
-  }, [open]);
+  const [unread, setUnread] = useState<string | null>(null);
+  const read = useCallback(async () => {
+    try { setRows(await window.bridge.decisionTimelines()); }
+    catch (cause) { setUnread(errorMessage(cause)); }
+  }, []);
+  useEffect(() => open ? pollVisible(read, 60_000) : undefined, [open, read]);
   return <>
     <button type="button" className="decision-history" aria-expanded={open} onClick={() => setOpen(!open)}>
       <History size={14} aria-hidden="true" />Decision history<span className="upfront__spacer" />
       {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
     </button>
     {open && <div className="decision-history__list">
-      {error ? <p role="status">Couldn’t load decision history.</p> : rows === null ? <Loading className="p-0">Loading history…</Loading>
+      {rows === null ? unread === null ? <Loading className="p-0">Loading history…</Loading> : <Failure line className="px-0" title="Couldn’t load your decision history" why={unread} onRetry={read} />
         : rows.length === 0 ? <p>No open tasks or pull requests with decisions.</p> : rows.map(row => {
           const pull = pullTarget(row);
           return <Fold key={row.work} item={row.work} name="timeline" label={pull === null ? 'Task' : `${pull.repo}#${pull.number}`} hint={row.title}>

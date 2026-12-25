@@ -13,7 +13,7 @@
  */
 
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button, Spinner } from '@shifting/ui/slate';
+import { Button, Spinner, WaitButton } from '@shifting/ui/slate';
 import { Bot, Check, Circle, CircleAlert, CircleStop, ExternalLink, Lock, MessageCircleQuestion, Sparkle, type LucideIcon } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { PendingApprovalCard } from '../agents/AgentConversation';
@@ -187,9 +187,9 @@ export function SlackHandoffTalk({ card, asker, handoff, messages, handingOff, n
   /** The ticket drafted from the answer, or the one created. */
   ticket: ReactNode;
   /** Sends the user's last words again, after a hand-off that could not start. */
-  onRetry: (() => void) | null;
+  onRetry: (() => unknown) | null;
   /** Tells a stopped task to go on. */
-  onContinue: () => void;
+  onContinue: () => unknown;
   /** Reads the card again after an answer or Stop changed its task. */
   onChanged: () => void;
 }) {
@@ -240,7 +240,7 @@ export function SlackHandoffTalk({ card, asker, handoff, messages, handingOff, n
                   <OpenTask handoff={handoff} />
                   {live && (
                     <Button variant="ghost" size="icon-sm" type="button" className="upfront-button" aria-label="Stop the task" title="Stop the task"
-                      disabled={stopping || handoff.turnId === null} onClick={stop}>
+                      pending={stopping} disabled={handoff.turnId === null} onClick={stop}>
                       <CircleStop size={14} aria-hidden="true" />
                     </Button>
                   )}
@@ -248,10 +248,10 @@ export function SlackHandoffTalk({ card, asker, handoff, messages, handingOff, n
                 {handoff.status === 'FAILED' ? <p className="slack-reply-note is-error">{handoff.reason ?? 'The task could not start.'}</p> : <Steps handoff={handoff} />}
                 {handoff.status === 'NEEDS_YOU' && <Waiting handoff={handoff} onAnswered={onChanged} />}
                 {handoff.status === 'STOPPED' && (
-                  <div className="slack-task__actions"><Button variant="outline" size="sm" type="button" className="upfront-button" onClick={onContinue}>Continue</Button></div>
+                  <div className="slack-task__actions"><WaitButton variant="outline" size="sm" className="upfront-button" onClick={onContinue}>Continue</WaitButton></div>
                 )}
                 {handoff.status === 'FAILED' && onRetry !== null && (
-                  <div className="slack-task__actions"><Button variant="outline" size="sm" type="button" className="upfront-button" onClick={onRetry}>Try again</Button></div>
+                  <div className="slack-task__actions"><WaitButton variant="outline" size="sm" className="upfront-button" onClick={onRetry}>Try again</WaitButton></div>
                 )}
               </div>
             </>}
