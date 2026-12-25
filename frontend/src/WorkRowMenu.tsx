@@ -14,7 +14,7 @@
 import { useCallback, useRef, type ReactNode } from 'react';
 import { ExternalLink, Link } from 'lucide-react';
 import { useMenu } from '@shifting/ui/useMenu';
-import { copied } from './said';
+import { copied, say } from './said';
 import './css/top-bar.css';
 import './css/running-tasks.css';
 
@@ -88,10 +88,11 @@ export function RenameField({ title, label = 'Task name', anchor, onRename, onCl
  * pull request's. Nothing shows when there is no way to find one.
  */
 export function linkItems(host: 'GitHub' | 'GitLab' | 'Jira', url: () => Promise<string | null>): RowMenuItem[] {
+  const withLink = (use: (link: string) => unknown) => () => { void url().then(found => { if (found === null) say('No link found'); else void use(found); }); };
   return [
     { label: host === 'Jira' ? 'Open in Jira' : `Open on ${host}`, icon: <ExternalLink aria-hidden="true" />,
-      run: () => { void url().then(found => { if (found !== null) void window.bridge.openInAppBrowser(found, undefined, true); }); } },
-    { label: 'Copy link', icon: <Link aria-hidden="true" />, run: () => { void url().then(found => { if (found !== null) void copied(found); }); } },
+      run: withLink(link => window.bridge.openInAppBrowser(link, undefined, true)) },
+    { label: 'Copy link', icon: <Link aria-hidden="true" />, run: withLink(link => copied(link)) },
   ];
 }
 

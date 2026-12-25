@@ -18,6 +18,7 @@ import type { AgentTaskDto, Bridge, RecentFilterQuery, RecentRowDto } from '../.
 import type { RunningTask } from '../../agents/runningTaskModel';
 import { setPinned } from '../../home/pinned';
 import { refreshRunningTasks } from '../../agents/RunningTasks';
+import Said from '../../said';
 import { WorkList } from '../../WorkList';
 import { OPEN_AS_PAGE } from '../../workListOpening';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
@@ -192,7 +193,7 @@ async function rowMenus() {
     archiveAgentTask: async (id: string, _workspaceId: string, version: number) => { archived.push(`${id}@${version}`); return {} as AgentTaskDto; },
   });
   const fixture = createFixtureRoot();
-  flushSync(() => fixture.root.render(sidebar()));
+  flushSync(() => fixture.root.render(<>{sidebar()}<Said /></>));
   const more = (name: string) => button(`More actions for ${name}`);
   try {
     await until(() => titles('Focus').length === 3, 'Focus lists the rows');
@@ -214,6 +215,9 @@ async function rowMenus() {
     textButton('Pin', menu() ?? document).click();
     await until(() => titles('Pinned').includes('Cache Parquet footers'), 'Pin moves the row to Pinned');
     assert(!titles('Focus').includes('Cache Parquet footers'), 'A pinned row leaves Focus');
+    more('Reject invalid table properties').click(); await settle();
+    textButton('Copy link', menu() ?? document).click();
+    await until(() => document.querySelector('.sh-toast')?.textContent === 'No link found', 'A link that nobody knows is said to be missing');
     more('Reject invalid table properties').click(); await settle();
     textButton('Remove from list', menu() ?? document).click();
     await until(() => !titles('Focus').includes('Reject invalid table properties'), 'Remove from list takes the row off Focus');
