@@ -14,8 +14,8 @@
 import { useState } from 'react';
 import { Failure } from '@shifting/ui/slate';
 import { MetadataPicker } from '../pulls/PullMetadata';
+import { useLoaded } from '../settings/saves';
 import type { TeamCircle, TeamMemberInput } from './types';
-import { useContributors } from './useContributors';
 
 /** Add people: the assignee picker over contributors cached from every watched repository; a pick adds at once. */
 export default function TeamPeoplePicker({ accountId, circle, circles, busy, onAdd, onClose }: {
@@ -26,7 +26,7 @@ export default function TeamPeoplePicker({ accountId, circle, circles, busy, onA
   onAdd: (member: TeamMemberInput) => void;
   onClose: () => void;
 }) {
-  const { contributors: known, error, read } = useContributors(accountId);
+  const { value: known, error, read } = useLoaded(() => window.bridge.fetchTeamContributors(accountId), accountId);
   const contributors = known ?? [];
   const [query, setQuery] = useState('');
   const normalized = query.trim().replace(/^@/, '').toLowerCase();

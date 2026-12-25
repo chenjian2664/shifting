@@ -17,8 +17,8 @@ import { Play } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
+import { useLoaded } from '../settings/saves';
 import { zoomReference } from '../githubReference';
-import type { JiraConnection } from '../jira/contracts';
 import type { SlackTicketCreatedDto, SlackTicketDraftDto, SlackTicketDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 
@@ -35,7 +35,6 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
   onCreated: (created: SlackTicketCreatedDto) => void;
   onDiscard: () => void;
 }) {
-  const [connections, setConnections] = useState<JiraConnection[] | null>(null);
   const [site, setSite] = useState(draft.last === null ? '' : `${draft.last.connectionId}/${draft.last.cloudId}`);
   const [project, setProject] = useState(draft.last?.project ?? '');
   const [types, setTypes] = useState<{ id: string; name: string }[]>([]);
@@ -45,18 +44,12 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
   const [description, setDescription] = useState(draft.description);
   const { busy, error, run } = useAsyncAction();
   // Why the sites, or the work types of the project, could not be read.
-  const [noSites, setNoSites] = useState<string | null>(null);
+  const { value: connections, error: noSites, read: readSites } = useLoaded(async () => {
+    const connected = (await window.bridge.listJiraConnections()).filter(connection => connection.state === 'connected');
+    setSite(current => current !== '' ? current : connected[0]?.sites[0] === undefined ? '' : `${connected[0].id}/${connected[0].sites[0].id}`);
+    return connected;
+  });
   const [noTypes, setNoTypes] = useState<string | null>(null);
-  const readSites = useCallback(async () => {
-    try {
-      const connected = (await window.bridge.listJiraConnections()).filter(connection => connection.state === 'connected');
-      setConnections(connected);
-      setSite(current => current !== '' ? current : connected[0]?.sites[0] === undefined ? '' : `${connected[0].id}/${connected[0].sites[0].id}`);
-      setNoSites(null);
-    }
-    catch (cause) { setNoSites(errorMessage(cause)); }
-  }, []);
-  useEffect(() => { void readSites(); }, [readSites]);
   const [connectionId, cloudId] = site.split('/');
   // A project's work types are read once the project key is whole, as the user leaves its field.
   const [typesFor, setTypesFor] = useState(draft.last === null ? '' : `${site} ${draft.last.project}`);

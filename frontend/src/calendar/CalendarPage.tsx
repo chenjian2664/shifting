@@ -20,6 +20,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { AlarmClock, Calendar1, CalendarDays, CalendarRange, ChevronLeft, ChevronRight, PanelRightClose, PanelRightOpen, Plus, type LucideIcon } from 'lucide-react';
 import { openArtifact } from '../artifacts/ArtifactsPage';
 import { errorMessage } from '../errorMessage';
+import { useLoaded } from '../settings/saves';
 import { googleHost, type AskAboutGoogle } from '../integrations/google';
 import { useHandled } from '../home/useHandled';
 import { giveBack, keepUnsentWords, useUnsentWords } from '../assistant/unsent';
@@ -79,20 +80,16 @@ async function readMeetings(accounts: CalendarSourcesDto['accounts'], from: stri
 
 /** Which calendars show; a change shows at once and is kept when the backend saved it. `onCalendar` runs once a calendar is shown or hidden. */
 function useSources(onCalendar: () => void) {
-  const [sources, setSources] = useState<CalendarSourcesDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const read = useCallback(() => Promise.resolve().then(() => window.bridge.getCalendarSources())
-    .then(value => { setSources(value); setError(null); }, (failure: unknown) => setError(errorMessage(failure))), []);
-  useEffect(() => { void read(); }, [read]);
+  const { value: sources, error, read, receive } = useLoaded(() => window.bridge.getCalendarSources());
   const show = (key: string, shown: boolean) => {
-    setSources(current => current === null ? current : {
-      ...current,
-      work: key === 'work' ? shown : current.work,
-      reminders: key === 'reminders' ? shown : current.reminders,
-      accounts: current.accounts.map(account => ({ ...account, calendars: account.calendars.map(calendar => calendar.key === key ? { ...calendar, shown } : calendar) })),
+    if (sources !== null) receive({
+      ...sources,
+      work: key === 'work' ? shown : sources.work,
+      reminders: key === 'reminders' ? shown : sources.reminders,
+      accounts: sources.accounts.map(account => ({ ...account, calendars: account.calendars.map(calendar => calendar.key === key ? { ...calendar, shown } : calendar) })),
     });
     void Promise.resolve().then(() => window.bridge.showCalendarSource(key, shown)).then(value => {
-      setSources(value);
+      receive(value);
       if (key !== 'work' && key !== 'reminders') onCalendar();
     }, () => undefined);
   };

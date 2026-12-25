@@ -13,33 +13,20 @@
  */
 import { Button, Failure } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { DiffViewer } from '../pulls/PullChanges';
-import type { DiffFileDto, GitWorktreeStatusDto } from '../types';
-import { errorMessage } from '../errorMessage';
+import type { DiffFileDto } from '../types';
+import { useLoaded } from '../settings/saves';
 
 /** GitHub-Desktop-style working-tree view; workspace repo only. */
 export default function ChangesView({ workspaceId, onCommitted }: {
   workspaceId: string;
   onCommitted: () => void;
 }) {
-  const [status, setStatus] = useState<GitWorktreeStatusDto | null>(null);
+  const { value: status, error: unread, read: refresh } = useLoaded(() => window.bridge.gitStatus(workspaceId));
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState('');
   const { busy, error, run } = useAsyncAction();
-  const [unread, setUnread] = useState<string | null>(null);
-
-  const refresh = useCallback(async () => {
-    try {
-      const next = await window.bridge.gitStatus(workspaceId);
-      setStatus(next);
-      setUnread(null);
-    } catch (failure) {
-      setUnread(errorMessage(failure));
-    }
-  }, [workspaceId]);
-
-  useEffect(() => { void refresh(); }, [refresh]);
 
   const commit = async () => {
     if (!summary.trim()) return;

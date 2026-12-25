@@ -15,12 +15,10 @@ import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Plug } from 'lucide-react';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
-import { errorMessage } from '../errorMessage';
 import { settingsRoute } from '../settings/routes';
 import { AgentMark, LaneIcon, laneName, laneRow, useMcpLanes } from '../settings/mcpLanes';
-import type { McpServerDto } from '../types';
+import { useLoaded } from '../settings/saves';
 import { useAsyncAction } from '../useAsyncAction';
-import { useRestart } from './useBackgroundRead';
 
 export default function McpServerPicker({ workspaceId, laneId, selected, onChange, disabled, open: shown, onOpenChange }: {
   workspaceId: string; laneId: string; selected: string[]; onChange: (ids: string[]) => Promise<void> | void; disabled: boolean;
@@ -51,19 +49,9 @@ export default function McpServerPicker({ workspaceId, laneId, selected, onChang
 function PickerCard({ workspaceId, laneId, selected, onChange, disabled }: {
   workspaceId: string; laneId: string; selected: string[]; onChange: (ids: string[]) => Promise<void> | void; disabled: boolean;
 }) {
-  const [servers, setServers] = useState<McpServerDto[] | null>(null);
+  const { value: servers, error: unread, read } = useLoaded(() => window.bridge.getMcpServers(workspaceId), workspaceId);
   const { busy: saving, error, run } = useAsyncAction();
-  const [unread, setUnread] = useState<string | null>(null);
-  const [reading, readAgain] = useRestart();
   const card = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let active = true;
-    window.bridge.getMcpServers(workspaceId)
-      .then(rows => { if (active) setServers(rows); })
-      .catch(failure => { if (active) setUnread(errorMessage(failure)); })
-      .finally(reading.settled);
-    return () => { active = false; };
-  }, [workspaceId, reading]);
   const lanes = useMcpLanes(servers?.map(server => server.id) ?? null, laneId);
   const lane = lanes.lanes?.find(entry => entry.laneId === laneId) ?? null;
   const loaded = servers !== null;
@@ -80,7 +68,7 @@ function PickerCard({ workspaceId, laneId, selected, onChange, disabled }: {
     {shownError && <div role="alert" className="agt-mcp-note">{shownError}</div>}
     {lane?.unavailable && <div className="agt-mcp-note">{lane.unavailable}</div>}
     {servers === null && (unread === null ? <Loading className="px-2 py-1.5 text-xs">Loading servers…</Loading>
-      : <Failure line title="Couldn’t load the servers" why={unread} onRetry={readAgain} />)}
+      : <Failure line title="Couldn’t load the servers" why={unread} onRetry={read} />)}
     {servers?.length === 0 && <div className="agt-mcp-note">No servers available for this repository.</div>}
     {servers?.map(server => {
       const row = lane === null ? null : laneRow(server, lane, lanes.isChecking(server.id, laneId));

@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import Avatar from '../Avatar';
 import { ConfirmDialog } from '../ConfirmDialog';
-import { errorMessage } from '../errorMessage';
 import { SaveButton, SettingsCard, SettingsRow, StatusDot } from '../settings/primitives';
+import { useLoaded } from '../settings/saves';
 import { Unread } from '../settings/Unread';
 import type { HostingConnectionDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
@@ -24,16 +24,12 @@ import { clearGitLabPermissions, GitLabConnectionForm, GitLabPermissions } from 
 
 export default function GitLabSettings() {
   const [accounts, setAccounts] = useState<HostingConnectionDto[]>([]);
-  const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [disconnecting, setDisconnecting] = useState<HostingConnectionDto | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
-
-  const read = useCallback(() => window.bridge.listHostingAccounts().then(rows => {
-    setAccounts(rows.filter(row => row.instance.provider === 'GITLAB'));
-    setLoading(false);
-  }, failure => setUnread(errorMessage(failure))), []);
-  useEffect(() => { void read(); }, [read]);
+  const { value: loaded, error: unread, read } = useLoaded(async () => {
+    setAccounts((await window.bridge.listHostingAccounts()).filter(row => row.instance.provider === 'GITLAB'));
+    return true;
+  });
 
   const connected = (account: HostingConnectionDto) => {
     setAccounts(rows => rows.some(row => row.account.id === account.account.id)
@@ -51,7 +47,7 @@ export default function GitLabSettings() {
 
   return <div className="setw-page"><h1>GitLab</h1>
     <div className="setw-section"><span className="setw-section-title">Accounts</span></div>
-    {loading ? <SettingsCard><Unread what="your GitLab accounts" error={unread} read={read} line /></SettingsCard> : <>
+    {loaded === null ? <SettingsCard><Unread what="your GitLab accounts" error={unread} read={read} line /></SettingsCard> : <>
       {accounts.map(account => <SettingsCard key={account.account.id}>
         <SettingsRow title={<>
           <Avatar login={account.account.login} size={30} allowGitHubFallback={false} />

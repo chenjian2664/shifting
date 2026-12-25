@@ -27,6 +27,7 @@ import { useAgentAvailability } from '../agents/availability';
 import { issueAttentionKey } from '../home/attention';
 import { recordAttentionAction } from '../home/useAttentionVisit';
 import type { NavigationMode } from '../navigationHistory';
+import { useLoaded } from '../settings/saves';
 import type { IssueFilter, WorkspaceDto } from '../types';
 import { GOALS_CHANGED } from './changes';
 import { workItemRoute, type HostingProviderName, type IssueCard, type UnifiedWorkItem, type WorkItemDto } from './contracts';
@@ -113,8 +114,6 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   /** The workspaces this list covers, null until they are read. */
   const [covered, setCovered] = useState<WorkspaceDto[] | null>(workspace ? [workspace] : null);
   const workspaces = covered ?? NONE;
-  /** Why the work or its workspaces could not be read; it counts only until they are. */
-  const [unread, setUnread] = useState<string | null>(null);
   const [tab, setTabState] = useState<Tab>(() => workspace ? routeTab(workspace) : 'ALL');
   const [group, setGroup] = useState<Group>('open');
   const [query, setQuery] = useState('');
@@ -160,11 +159,8 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
   const reload = useCallback(async () => {
     setRows(workspace ? await window.bridge.listUnifiedWorkItems(workspace.id, true) : await window.bridge.listEveryWorkItem());
   }, [workspace]);
-  const load = useCallback(async () => {
-    try { await Promise.all([reload(), workspace ? setCovered([workspace]) : window.bridge.listWorkspaces().then(setCovered)]); }
-    catch (cause) { setUnread(errorMessage(cause)); }
-  }, [reload, workspace]);
-  useEffect(() => { void load(); }, [load]);
+  // Why the work or its workspaces could not be read counts only until they are.
+  const { error: unread, read: load } = useLoaded(() => Promise.all([reload(), workspace ? setCovered([workspace]) : window.bridge.listWorkspaces().then(setCovered)]), workspace);
   useEffect(() => {
     const changed = () => { void reload().catch(() => {}); };
     window.addEventListener(GOALS_CHANGED, changed);

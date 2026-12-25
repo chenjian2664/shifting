@@ -23,7 +23,7 @@ import { modelEffort } from '../settings/model';
 import StarterRows from '../rules/StarterRows';
 import { ruleJob } from '../rules/ruleWords';
 import { SaveState, SettingsCard, SettingsRow, Toggle, useSetting } from '../settings/primitives';
-import { useInOrder } from '../settings/saves';
+import { useInOrder, useLoaded } from '../settings/saves';
 import { Unread } from '../settings/Unread';
 import { PageOpeningCard } from '../settings/PersonalPages';
 import { AutomationLevelRow } from '../settings/WorkflowPage';
@@ -64,7 +64,6 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
   const [connecting, setConnecting] = useState(false);
-  const [unread, setUnread] = useState<string | null>(null);
   /** Why the agents could not be checked. */
   const [unchecked, setUnchecked] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,21 +75,16 @@ export default function SetupFlow({ initial, connected, revisit = false, onSaved
     setModels(value);
     window.dispatchEvent(new Event('shifting:models-changed'));
   }, []);
-  const load = useCallback(async () => {
-    try {
-      const [prefs, catalog, savedAutomation, actions, rules] = await Promise.all([
-        window.bridge.getAppPreferences(), window.bridge.getModelSettings(), window.bridge.getDevelopmentAutomation(), window.bridge.getAssistantPermissions(),
-        window.bridge.getAgentRules(),
-      ]);
-      setPreferences(prefs); setModels(current => current ?? catalog); setAutomation(savedAutomation); setPermissions(actions);
-      const offered = rules.filter(rule => rule.starter);
-      setStarters(offered);
-      if (revisit) setRulesOff(offered.filter(rule => !works(rule)).map(({ id }) => id));
-      setUnread(null);
-    }
-    catch (failure) { setUnread(errorMessage(failure)); }
-  }, [revisit]);
-  useEffect(() => { void load(); }, [load]);
+  const { error: unread, read: load } = useLoaded(async () => {
+    const [prefs, catalog, savedAutomation, actions, rules] = await Promise.all([
+      window.bridge.getAppPreferences(), window.bridge.getModelSettings(), window.bridge.getDevelopmentAutomation(), window.bridge.getAssistantPermissions(),
+      window.bridge.getAgentRules(),
+    ]);
+    setPreferences(prefs); setModels(current => current ?? catalog); setAutomation(savedAutomation); setPermissions(actions);
+    const offered = rules.filter(rule => rule.starter);
+    setStarters(offered);
+    if (revisit) setRulesOff(offered.filter(rule => !works(rule)).map(({ id }) => id));
+  });
   useEffect(() => { heading.current?.focus(); }, [step]);
 
   const check = useCallback(async (force = true) => {

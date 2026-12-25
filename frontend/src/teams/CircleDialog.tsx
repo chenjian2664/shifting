@@ -18,10 +18,12 @@ import Avatar from '../Avatar';
 import { useModalDialog } from '../useModalDialog';
 import { people } from './activity';
 import { providerName } from '../pulls/PullRequestWorkspace';
+import { useLoaded } from '../settings/saves';
+import type { RepositoryMetadataDto } from '../types';
 import { CIRCLE_COLORS, CIRCLE_SHAPES, type CircleAvatar, type TeamCircle, type TeamCreateInput, type TeamDirectory } from './types';
-import { useContributors, type Contributor } from './useContributors';
 import '../css/confirm-dialog.css';
 
+type Contributor = RepositoryMetadataDto['contributors'][number];
 type Selected = { remoteId: number; login: string; avatarUrl: string };
 const SHOWN = 50;
 
@@ -70,7 +72,7 @@ export default function CircleDialog({ circle, initialName = '', directory, busy
   const [draft, setDraft] = useState('');
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
   // A circle that exists has its people elsewhere.
-  const { contributors, error: unread, read } = useContributors(circle === null ? accountId : null);
+  const { value: contributors, error: unread, read } = useLoaded(() => window.bridge.fetchTeamContributors(accountId), circle === null && accountId);
   const [watched, setWatched] = useState<string[] | null>(null);
   const cancel = useRef(onCancel);
   cancel.current = onCancel;

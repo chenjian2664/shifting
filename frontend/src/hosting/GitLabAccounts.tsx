@@ -18,6 +18,7 @@ import { providerName } from '../pulls/PullRequestWorkspace';
 import { errorMessage } from '../errorMessage';
 import type { GitLabCliStatusDto, HostingConnectionDto, HostingPermissionsDto, HostingServerDto } from '../types';
 import { SaveState, useSetting } from '../settings/primitives';
+import { useLoaded } from '../settings/saves';
 import { useAsyncAction } from '../useAsyncAction';
 import '../css/settings-window.css';
 import './hosting.css';
@@ -175,14 +176,11 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
 }) {
   const [accounts, setAccounts] = useState<HostingConnectionDto[]>([]);
   const [adding, setAdding] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
   // Without a server this is GitLab onboarding, which picks the server in its form.
   const provider = server?.provider ?? 'GITLAB';
   const name = providerName({ provider });
-  const read = useCallback(() => window.bridge.listHostingAccounts().then(rows => { setAccounts(rows); setLoading(false); }, failure => setUnread(errorMessage(failure))), []);
-  useEffect(() => { void read(); }, [read]);
+  const { value: loaded, error: unread, read } = useLoaded(async () => { setAccounts(await window.bridge.listHostingAccounts()); return true; });
   useEffect(() => {
     if (!autoSelectFirst || selected !== undefined) return;
     const first = accounts.find(account => account.connected && account.instance.provider === provider && (server === undefined
@@ -201,7 +199,7 @@ export default function GitLabAccounts({ selected, server, onSelect, autoSelectF
     setAccounts(rows => [...rows.filter(row => row.account.id !== account.account.id), account]); setAdding(false); void choose(account);
   };
   return <div className="hosting-accounts">
-    {loading ? unread === null ? <Loading className="px-0">Loading {name} accounts…</Loading> : <Failure line className="px-0" title={`Couldn’t load ${name} accounts`} why={unread} onRetry={read} /> : <>
+    {loaded === null ? unread === null ? <Loading className="px-0">Loading {name} accounts…</Loading> : <Failure line className="px-0" title={`Couldn’t load ${name} accounts`} why={unread} onRetry={read} /> : <>
       {choices.length > 0 && <SaveState>{({ mark, failure }) => <>
         <label>{name} account<AccountSelect name={name} selected={selected} choices={choices} disabled={disabled} onSelect={onSelect} />{mark}</label>
         {failure}

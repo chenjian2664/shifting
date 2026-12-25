@@ -43,6 +43,7 @@ import SelectRangeDialog from './SelectRangeDialog';
 import TasksView from './TasksView';
 import { backportRoute, chosenRoute, lineRepos, remoteBranchCorrection, selectedSpan, shortSha, toggledGroup, type BackportHop, type LineRepo } from './model';
 import { errorMessage } from '../errorMessage';
+import { useLoaded } from '../settings/saves';
 
 type Screen = 'commits' | 'flow' | 'tasks';
 type CommitsView = 'history' | 'changes';
@@ -113,18 +114,7 @@ type CommitsTabProps = {
 };
 
 export default function CommitsTab(props: CommitsTabProps) {
-  const [settings, setSettings] = useState<WorkspaceSettingsDto | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [run, again] = useRestart();
-  useEffect(() => {
-    let cancelled = false;
-    window.bridge.getWorkspaceSettings(props.workspace.id)
-      .then(value => { if (!cancelled) { setSettings(value); setError(null); } })
-      .catch(failure => { if (!cancelled) setError(errorMessage(failure)); })
-      .finally(run.settled);
-    return () => { cancelled = true; };
-  }, [props.workspace.id, run]);
-
+  const { value: settings, error, read } = useLoaded(() => window.bridge.getWorkspaceSettings(props.workspace.id));
   const relationships = useRelationships(props.workspace.id);
 
   // Do not read history or prepare a cherry-pick against a guessed target
@@ -132,7 +122,7 @@ export default function CommitsTab(props: CommitsTabProps) {
   if (settings === null || (relationships.data === null && relationships.error === null)) {
     return <div className="cmt-root">
       {error === null ? <Loading className="p-6">Loading commits target…</Loading>
-        : <Failure title="Couldn’t load the commits target" why={error} onRetry={again}>
+        : <Failure title="Couldn’t load the commits target" why={error} onRetry={read}>
           <Button variant="ghost" size="sm" type="button" onClick={props.onOpenSettings}>Workspace settings</Button>
         </Failure>}
     </div>;

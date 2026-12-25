@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronUp, GitPullRequest, History } from 'lucide-react';
 import { Failure, Loading, Timeline as Rail, TimelineGroup, TimelineMore, TimelineQuote, type ContextWords } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
@@ -20,6 +20,7 @@ import { useHostingPresentation } from '../pulls/PullRequestWorkspace';
 import { ActivitySection, DecisionNowItem, type DecisionNow, type DecisionSince } from './HomeCard';
 import { dayLabel, localDay } from '../assistant/model';
 import { errorMessage } from '../errorMessage';
+import { useLoaded } from '../settings/saves';
 import { pollVisible } from '../ide/pollVisible';
 import { QUESTION_NOTICE } from '../notices/contracts';
 import type { DecisionEventDto, TimelineEntry } from '../types';
@@ -278,12 +279,7 @@ function SavedTimeline({ event }: { event: DecisionEventDto }) {
 /** Keep work accessible between asks without adding resolved actions to the Decide queue. */
 export function TimelineList() {
   const [open, setOpen] = useState(false);
-  const [rows, setRows] = useState<DecisionEventDto[] | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
-  const read = useCallback(async () => {
-    try { setRows(await window.bridge.decisionTimelines()); }
-    catch (cause) { setUnread(errorMessage(cause)); }
-  }, []);
+  const { value: rows, error: unread, read } = useLoaded(() => window.bridge.decisionTimelines(), false);
   useEffect(() => open ? pollVisible(read, 60_000) : undefined, [open, read]);
   return <>
     <button type="button" className="decision-history" aria-expanded={open} onClick={() => setOpen(!open)}>

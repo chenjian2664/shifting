@@ -55,8 +55,9 @@ import RuleQuestion from '../rules/RuleQuestion';
 import StarterRows from '../rules/StarterRows';
 import { lookFirst, ruleJob, rulePlace, ruleWords, starterQuestion, starterSays } from '../rules/ruleWords';
 import { settingsRoute } from '../settings/routes';
+import { useLoaded } from '../settings/saves';
 import type { AgentEventEnvelope } from '../agents/events';
-import type { AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto, HeldReviewReplyDto } from '../types';
+import type { AgendaTargetDto, AgentPendingApprovalDto, AssistantDecisionLevel, AssistantRuleActionDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { useNow, useTimeLeft } from '../useNow';
 import { firstSentence, type ResultDigest } from './results';
@@ -1144,13 +1145,9 @@ function RepliesCard({ notice, onOpen, onClear }: NoticeCardProps) {
   const home = scope !== null;
   const quote = scope?.ask?.quote;
   const who = useAgentName(notice);
-  const [replies, setReplies] = useState<HeldReviewReplyDto[] | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
   const left = useTimeLeft(notice.expiresAt);
   const { taskId, workspaceId } = notice;
-  const read = useCallback(() => window.bridge.readHeldReviewReplies(taskId, workspaceId)
-    .then(held => { setReplies(held); setUnread(null); }, (failure: unknown) => setUnread(errorMessage(failure))), [taskId, workspaceId]);
-  useEffect(() => { void read(); }, [read, notice.id]);
+  const { value: replies, error: unread, read } = useLoaded(() => window.bridge.readHeldReviewReplies(taskId, workspaceId), notice.id);
   // Posted, kept back or answered elsewhere: a stale card must not offer the post again.
   if (replies !== null && replies.length === 0) return <div className="assistant-receipt" data-card={notice.id}>
     <MessageSquareReply className="assistant-receipt__icon" size={14} aria-hidden="true" />

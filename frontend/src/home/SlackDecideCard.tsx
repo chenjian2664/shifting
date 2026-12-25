@@ -18,6 +18,7 @@ import { AlarmClock, ArrowUpRight, AtSign, CalendarClock, Check, Clock, FilePen,
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedDto, SlackTicketDraftDto } from '../types';
 import { errorMessage } from '../errorMessage';
+import { useLoaded } from '../settings/saves';
 import { SlackMessage, slackStructure } from '../slack/SlackMessage';
 import { slackPieces } from '../slack/slackText';
 import { showInSlack } from '../slack/showInSlack';
@@ -145,8 +146,6 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   /** Its own action while it waits or runs. */
   acting?: Acting;
 }) {
-  const [thread, setThread] = useState<SlackThreadDto | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
   const [later, setLater] = useState<DOMRect | null>(null);
   const [text, setText] = useState(() => replies.get(card.key) ?? '');
   // A polish of an empty box drafts a reply from the thread.
@@ -205,11 +204,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   useLayoutEffect(() => {
     if (box.current !== null) box.current.style.textIndent = assistant && token.current !== null ? `${token.current.offsetWidth + 6}px` : '';
   }, [assistant]);
-  const readThread = useCallback(async () => {
-    try { setThread(await window.bridge.getSlackThread(card.channelId, card.threadTs, card.serverId)); }
-    catch (failure) { setUnread(errorMessage(failure)); }
-  }, [card.channelId, card.threadTs, card.serverId]);
-  useEffect(() => { if (!flat) void readThread(); }, [flat, readThread]);
+  const { value: thread, error: unread, read: readThread } = useLoaded(() => window.bridge.getSlackThread(card.channelId, card.threadTs, card.serverId), !flat);
   // While an agent works on the question, the short reply it suggests waits in an empty composer, once; clearing it is how it is declined.
   useEffect(() => {
     if (suggestion === null || offered.has(card.key)) return;

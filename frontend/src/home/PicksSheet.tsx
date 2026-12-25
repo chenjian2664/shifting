@@ -12,13 +12,13 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading } from '@shifting/ui/slate';
-import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { Check, ChevronRight, Compass, EyeOff, Plus, RotateCcw, SlidersHorizontal, Sparkle, Target, ThumbsDown, TriangleAlert, Undo2, X } from 'lucide-react';
 import { IconButton } from '../cards/Card';
-import { errorMessage } from '../errorMessage';
 import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import { areaFolder, shortKey } from './today';
+import { useLoaded } from '../settings/saves';
 import type { PickReason, PicksDto } from '../types';
 import { LayerCovered } from '../Zoom';
 import { AimDialog, MAX_AIMS } from './Aims';
@@ -49,20 +49,13 @@ const POINTS: [fact: string, points: string][] = [
 export default function PicksSheet({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
   const covered = useContext(LayerCovered);
   const panel = useRef<HTMLDivElement>(null);
-  const [picks, setPicks] = useState<PicksDto | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
+  const { value: picks, error: unread, read, receive: setPicks } = useLoaded(() => window.bridge.getPicks());
   const { busy, error, run } = useAsyncAction();
   const [reset, setReset] = useState<'idle' | 'asking' | 'done'>('idle');
   // The area whose aim is open; null for a new one.
   const [aiming, setAiming] = useState<{ area: string | null } | null>(null);
   // Under the aim's own dialog it stays open: closed and opened again, it would come up over that.
   const dialog = useModalDialog(panel, !covered || aiming !== null);
-
-  const read = useCallback(async () => {
-    try { setPicks(await window.bridge.getPicks()); }
-    catch (failure) { setUnread(errorMessage(failure)); }
-  }, []);
-  useEffect(() => { void read(); }, [read]);
 
   /** Every change answers with the picks as they are from then on, and one goes at a time. */
   const change = async (action: () => Promise<PicksDto>) => { if (!busy) await run(async () => { setPicks(await action()); onChanged(); }); };

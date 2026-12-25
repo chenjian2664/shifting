@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { useEffect, useId, useRef, useState, type RefObject, useCallback } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
 import { Failure, Spinner } from '@shifting/ui/slate';
 import { ChevronLeft, MessageSquare, Sparkle, SquarePen } from 'lucide-react';
 import RoleModel from '../agents/RoleModel';
@@ -21,26 +21,16 @@ import { AboutChip, type About } from '../ContextChip';
 import { conversationWhen, takesSuggestion } from '../assistant/model';
 import { openReceipt } from '../assistant/openReceipt';
 import { Opening } from '../assistant/Replying';
-import { errorMessage } from '../errorMessage';
 import Transcript from '../assistant/Transcript';
 import { useReading } from '../assistant/useReading';
 import { openTarget } from '../home/TodayList';
 import { settingsRoute } from '../settings/routes';
+import { useLoaded } from '../settings/saves';
 import { moveTab } from '../tabNavigation';
-import type { AssistantSummaryDto, AssistantViewDto } from '../types';
+import type { AssistantViewDto } from '../types';
 import '../css/calendar.css';
 
 const REACH = 'Calendar, Gmail, your work';
-
-/** The Calendar's conversations of the last week, read each time the history opens; `error` says why there are none to show. */
-function useCalendarConversations(open: boolean) {
-  const [conversations, setConversations] = useState<AssistantSummaryDto[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const read = useCallback(() => Promise.resolve().then(() => window.bridge.listCalendarConversations())
-    .then(value => { setConversations(value); setError(null); }, (failure: unknown) => setError(errorMessage(failure))), []);
-  useEffect(() => { if (open) void read(); }, [open, read]);
-  return { conversations, error: conversations === null ? error : null, read };
-}
 
 /**
  * The Assistant in the Calendar's right column: the conversation begun here, drawn as everywhere else with its cards and receipts, or
@@ -60,7 +50,7 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
   onRetry: () => void;
   onRefresh: () => unknown;
 }) {
-  const { conversations, error: unlisted, read } = useCalendarConversations(history);
+  const { value: conversations, error: unlisted, read } = useLoaded(() => window.bridge.listCalendarConversations(), history);
   const panelId = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -107,8 +97,8 @@ export function AssistantColumn({ conversation, chat, unread, history, onHistory
       </div>
       {history && (
         <div className="cal-history" role="tabpanel" id={panelId} aria-labelledby={`${panelId}-history`}>
-          {unlisted !== null ? <Failure line title="Couldn’t load the history" why={unlisted} onRetry={read} />
-            : conversations === null ? null : conversations.length === 0 ? <p className="cal-side__empty">No conversations from the Calendar this last week.</p>
+          {conversations === null ? unlisted !== null && <Failure line title="Couldn’t load the history" why={unlisted} onRetry={read} />
+            : conversations.length === 0 ? <p className="cal-side__empty">No conversations from the Calendar this last week.</p>
             : conversations.map(each => (
               <button key={each.id} type="button" className="cal-history__row" aria-current={each.id === conversation ? 'true' : undefined}
                 onClick={() => open(each.id)}>

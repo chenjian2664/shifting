@@ -11,13 +11,14 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import { Plus, RefreshCw, Sparkle, X } from 'lucide-react';
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { errorMessage } from '../errorMessage';
 import RepoAvatar from '../RepoAvatar';
 import { Dialog } from '../settings/primitives';
+import { useLoaded } from '../settings/saves';
 import type { AgendaItemDto, AimPartDto, AreaOfferDto, PicksDto } from '../types';
 import { keptMap } from './keptMap';
 import { areaNames } from './today';
@@ -65,7 +66,6 @@ export function AimDialog({ area: start, onClose, onSaved }: {
   onSaved?: (picks: PicksDto) => void;
 }) {
   const id = useId();
-  const [picks, setPicks] = useState<PicksDto | null>(null);
   const [area, setArea] = useState(start ?? '');
   const [sentence, setSentence] = useState('');
   const [parts, setParts] = useState<AimPartDto[]>([]);
@@ -74,7 +74,6 @@ export function AimDialog({ area: start, onClose, onSaved }: {
   // The aim is being saved, or taken away.
   const [saving, setSaving] = useState<'aim' | 'gone' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [unread, setUnread] = useState<string | null>(null);
   // The area the newest suggestion is for; an older one that answers later is dropped.
   const wanted = useRef('');
   const live = useRef(true);
@@ -102,20 +101,12 @@ export function AimDialog({ area: start, onClose, onSaved }: {
     setReading(false);
     if (saved === undefined) void suggest(key, words);
   };
-  const open = useRef(choose);
-  open.current = choose;
-  const read = useCallback(async () => {
-    try {
-      const found = await window.bridge.getPicks();
-      if (!live.current) return;
-      setPicks(found);
-      setUnread(null);
-      const key = start ?? found.areas.find(each => found.aims.every(aim => aim.area !== each.key))?.key;
-      if (key !== undefined) open.current(found, key);
-    }
-    catch (failure) { setUnread(errorMessage(failure)); }
-  }, [start]);
-  useEffect(() => { void read(); }, [read]);
+  const { value: picks, error: unread, read } = useLoaded(async () => {
+    const found = await window.bridge.getPicks();
+    const key = start ?? found.areas.find(each => found.aims.every(aim => aim.area !== each.key))?.key;
+    if (live.current && key !== undefined) choose(found, key);
+    return found;
+  }, start);
 
   const saved = picks?.aims.find(aim => aim.area === area);
   const save = async (aims: PicksDto['aims'], what: 'aim' | 'gone') => {
