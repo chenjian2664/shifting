@@ -1237,8 +1237,7 @@ export async function runListSearch(): Promise<string> {
     await type('#2875');
     assert(Number(lookups.length) === 2 && titles().length === 0, 'A longer loaded number must not suppress an exact lookup');
     lookups[1].result.reject(new Error('Pull request not found'));
-    await until(() => host.querySelector('.pulls-sync-error') !== null, 'Lookup failures must be visible');
-    assert(host.querySelector('.pulls-sync-error')?.textContent?.includes('Pull request not found') === true, 'Lookup failures must be visible');
+    await until(() => host.querySelector('.pulls-list .slate-state__why')?.textContent === 'Pull request not found', 'Lookup failures must be visible');
 
     await type('#28756');
     assert(Number(lookups.length) === 3, 'A new exact number must start a new lookup');

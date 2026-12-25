@@ -14,6 +14,8 @@
 import { flushSync } from 'react-dom';
 import { assert, closeMenu, controlTimers, element, headerChoice, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import { forgetCached, setCached } from '../../dataCache';
+import { ATTENTION_SEED } from '../../home/attention';
 import Said from '../../said';
 import type { Bridge, PullRequestDetailDto } from '../../types';
 import { reviewDraftFixture } from '../agent-review/fixtures/review';
@@ -25,14 +27,16 @@ import '../../index.css';
 const AT = '2026-10-01T00:00:00Z';
 const detailOf = (number: number, title: string, over: Partial<PullRequestDetailDto> = {}): PullRequestDetailDto => prDetail({
   id: number, repo: 'owner/repo', number, title, htmlUrl: `https://github.com/owner/repo/pull/${number}`, author: 'jordan', body: `About ${title}.`, createdAt: AT,
-  updatedAt: `2026-10-0${9 - number}T00:00:00Z`, additions: 20, deletions: 4, changedFiles: 3, ciStatus: 'PASSING', viewerCanWrite: true,
+  updatedAt: `2026-10-0${9 - number}T00:00:00Z`, additions: 20, deletions: 4, changedFiles: 3, ciStatus: 'PASSING', viewerCanWrite: true, baseRef: 'main', headRef: `branch-${number}`,
+  checkRuns: [{ remoteId: number, name: 'build', status: 'completed', conclusion: 'success', detailsUrl: null, source: 'job', startedAt: null, completedAt: null, category: 'successful' }],
   recentActivity: Array.from({ length: 12 }, (_, index) => timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: `Comment ${index} on ${title}.\n\nIt has a second part.`, remoteId: number * 100 + index })),
   ...over,
 });
 
-type Call = 'list' | 'sync' | 'stored' | 'poll' | 'refresh';
+type Call = 'list' | 'more' | 'sync' | 'stored' | 'poll' | 'refresh' | 'workspaces';
 /** What GitHub knows, what was asked of it, and what it keeps waiting or refuses. */
-let world: { details: PullRequestDetailDto[]; calls: string[]; held: Partial<Record<Call, PromiseWithResolvers<void>>>; fails: Partial<Record<Call, string>> };
+let world: { details: PullRequestDetailDto[]; hasMore: boolean; synced: () => void; calls: string[]; held: Partial<Record<Call, PromiseWithResolvers<void>>>; fails: Partial<Record<Call, string>> };
+const NO_ANSWER = 'GitHub did not answer in time';
 let page: ReturnType<typeof createFixtureRoot>;
 
 const ask = async <T,>(call: Call, about: string | number, value: () => T): Promise<T> => {
@@ -46,14 +50,18 @@ const hold = (call: Call) => { const held = Promise.withResolvers<void>(); world
 const asked = (call: Call) => world.calls.filter(each => each.startsWith(`${call} `)).length;
 
 function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), detailOf(3, 'Third one')]): void {
-  world = { details, calls: [], held: {}, fails: {} };
+  world = { details, hasMore: false, synced: () => {}, calls: [], held: {}, fails: {} };
+  forgetCached('viewer:');
+  setCached(ATTENTION_SEED.prs, undefined);
   const found = (number: number) => world.details.find(detail => detail.number === number) ?? world.details[0];
   const bridge = {
     getUserProfile: async () => ({ login: 'jordan', name: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0, bio: null, location: null, company: null, email: null }),
-    fetchPrs: () => ask('list', 0, () => ({ pullRequests: world.details.map(detail => remotePullRequest(detail, 'jordan')), page: 0, pageSize: 50, totalPullRequests: 3, openPullRequests: 3, hasMore: false })),
+    fetchPrs: (_workspaceId, index) => ask(index === 0 ? 'list' : 'more', index, () => ({ pullRequests: index > 0 ? [] : world.details.map(detail => remotePullRequest(detail, 'jordan')),
+      page: index, pageSize: 50, totalPullRequests: 3, openPullRequests: 3, hasMore: index === 0 && world.hasMore })),
     syncPrs: () => ask('sync', '', () => {}),
-    onPullRequestsSynced: () => () => {},
-    listWorkspaces: async () => [],
+    onPullRequestsSynced: listener => { world.synced = listener; return () => {}; },
+    getAppVersion: async () => ({ version: '9.9.9' }),
+    listWorkspaces: () => ask('workspaces', '', () => []),
     listLocalReviewComments: async () => [],
     getReviewDraft: async (repo, number) => reviewDraftFixture({ repo, number, version: 0 }),
     fetchPullRequestDetailByRef: (_repo, number) => ask('stored', number, () => found(number)),
@@ -95,8 +103,18 @@ const headerParts = () => [...page.host.querySelectorAll<HTMLElement>('.work-hea
 const sign = () => page.host.querySelector<HTMLElement>('.work-head__sign');
 const dots = () => getComputedStyle(element('.work-head__tools .lucide-ellipsis', page.host)).opacity;
 const HEADER = ['.work-head__where', '.work-head [aria-label="More"]', '.star-button', '.pr-description'];
+/** The title and what stands under it, each with its place. */
+const heading = () => [...page.host.querySelectorAll<HTMLElement>('.pull-detail .work-heading :is(h1, .status-menu__button, .work-fact__copy, .work-sum svg)')].map(each => {
+  const { left, top } = each.getBoundingClientRect();
+  return `${each instanceof HTMLElement ? each.textContent : 'icon'} ${Math.round(left)},${Math.round(top)}`;
+});
+const lines = () => page.host.querySelector('.pull-detail .pull-wait');
+const failure = (within: string) => page.host.querySelector<HTMLElement>(`${within} .slate-state`);
+const says = (within: string) => ['title', 'why'].map(part => failure(within)?.querySelector(`.slate-state__${part}`)?.textContent).join(': ');
+/** What a script fades, unlike the styles' own changes. */
+const fades = () => page.host.getAnimations({ subtree: true }).filter(each => !(each instanceof CSSAnimation || each instanceof CSSTransition)).length;
 
-export const run = () => runScenarios([
+export const opening = () => runScenarios([
   ['The header stands from the first frame, and nothing in it moves when the detail lands', async () => {
     const theirs = detailOf(2, 'Second one', { author: 'dana-park', updatedAt: '2026-10-07T00:00:00Z' });
     start([detailOf(1, 'First one'), theirs, detailOf(3, 'Third one', { draft: true })]); await openList();
@@ -122,6 +140,138 @@ export const run = () => runScenarios([
     assert(same(headerParts()) === same(waiting), `Nothing has moved: ${headerParts().join(' | ')} against ${waiting.join(' | ')}`);
     assert([...page.host.querySelectorAll<HTMLButtonElement>('.merge-button > button')].every(button => !button.disabled), 'and the buttons are on');
     closeMenu();
+  }],
+  ['The title and what the list knows stand at once, then quiet lines where the words will be', async () => {
+    start(); await openList();
+    const answer = hold('stored');
+    pick('Second one');
+    const before = heading();
+    assert(before.length === 5 && before[0].startsWith('Second one #2 ') && before[1].startsWith('Open ') && before[2].startsWith('main ') && before[3].startsWith('branch-2 '), `They are there in the first frame: ${before.join(' | ')}`);
+    assert(lines() === null, 'A moment shows no sign of a wait');
+    await until(() => lines() !== null, 'A longer wait does');
+    const card = places('.pr-description'), { clientWidth } = shown('.review-comment-content');
+    answer();
+    await until(() => reads('Second one'), 'The words come');
+    assert(lines() === null && fades() > 0, 'in the place of the lines, with a short fade');
+    assert(heading().join() === before.join() && places('.pr-description') === card && shown('.review-comment-content').clientWidth === clientWidth, `and nothing moves: ${heading().join(' | ')} against ${before.join(' | ')}, ${places('.pr-description')} against ${card}, ${shown('.review-comment-content').clientWidth} against ${clientWidth}`);
+  }],
+  ['A wait of ten seconds says whom it waits for', async () => {
+    const long = controlTimers(10_000);
+    try {
+      start(); await openList();
+      const answer = hold('stored');
+      pick('Second one');
+      await until(() => lines() !== null, 'The lines stand there');
+      long.tick(); await settle();
+      assert(lines()?.querySelector('.pull-wait__long')?.textContent === 'Still waiting for GitHub Try again', `They say it: ${lines()?.querySelector('.pull-wait__long')?.textContent}`);
+      textButton('Try again', lines() ?? document).click();
+      await until(() => reads('Second one') && asked('refresh') === 1, 'Try again asks past the read that hangs');
+      answer(); await settle();
+    }
+    finally { long.restore(); }
+  }],
+  ['One of the last five is there in the next frame', async () => {
+    start(); await openList();
+    pick('Second one'); await until(() => reads('Second one'), 'Another one opens');
+    await until(() => fades() === 0, 'and has come in');
+    const answer = hold('stored'), news = hold('poll');
+    world.details[0] = { ...world.details[0], body: 'About First one. And one thing more.' };
+    pick('First one');
+    assert(reads('First one') && lines() === null && fades() === 0, 'Going back shows it at once and without a motion');
+    answer(); news();
+    await until(() => page.host.textContent?.includes('And one thing more.') === true, 'What is new comes in by itself');
+  }],
+  ['A page that cannot be read says so in its place, and asks again when it is opened again', async () => {
+    start(); await openList();
+    world.fails = { stored: NO_ANSWER, poll: NO_ANSWER };
+    pick('Second one');
+    const before = heading();
+    await until(() => failure('.pull-detail') !== null, 'It says so');
+    assert(says('.pull-detail') === `Couldn’t load this pull request: ${NO_ANSWER}` && heading().join() === before.join() && failure('.pulls-list') === null && page.host.querySelectorAll('.pull-row').length === 3,
+      `under its title, and the list stays: ${says('.pull-detail')}`);
+    pick('Third one'); await until(() => failure('.pull-detail') !== null, 'So does another');
+    world.fails = {};
+    pick('Second one'); await until(() => reads('Second one') && failure('.pull-detail') === null, 'Opened again it asks again');
+    world.fails = { stored: NO_ANSWER, poll: NO_ANSWER };
+    world.details[2] = { ...world.details[2], number: 4, id: 4, title: 'Fourth one', body: 'About Fourth one.' };
+    world.synced(); await until(() => page.host.querySelector('.pulls-list')?.textContent?.includes('Fourth one') === true, 'A new one is listed');
+    pick('Fourth one'); await until(() => failure('.pull-detail') !== null, 'It fails too');
+    const answer = hold('refresh'), again = textButton('Try again', failure('.pull-detail') ?? document);
+    again.click(); await settle(); again.click(); await settle();
+    assert(asked('refresh') === 1 && again.ariaBusy === 'true' && failure('.pull-detail') !== null, 'Try again waits in its place, and asks once');
+    answer(); await until(() => reads('Fourth one') && failure('.pull-detail') === null, 'and brings the page');
+  }],
+  ['The list says what it could not read, and only while it has no rows', async () => {
+    const copied: string[] = [], clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { copied.push(text); } } });
+    try {
+      start(); world.fails.list = NO_ANSWER;
+      flushSync(() => page.root.render(<><PullsScreen /><Said /></>));
+      await until(() => failure('.pulls-list') !== null, 'A list that cannot be read says so');
+      assert(says('.pulls-list') === `Couldn’t load pull requests: ${NO_ANSWER}` && page.host.querySelector('.hp-empty') === null, `and never that it is empty: ${says('.pulls-list')}`);
+      textButton('Copy details', failure('.pulls-list') ?? document).click();
+      await until(() => copied.join() === `Shifting 9.9.9\n\nCouldn’t load pull requests. ${NO_ANSWER}`, `Its reason can be passed on: ${copied.join()}`);
+      delete world.fails.list; world.hasMore = true; world.fails.more = NO_ANSWER;
+      textButton('Try again', failure('.pulls-list') ?? document).click();
+      await until(() => page.host.querySelectorAll('.pull-row').length === 3, 'Try again brings the rows');
+      await until(() => says('.pulls-list') === `Couldn’t load more: ${NO_ANSWER}`, 'The next page that fails says so after them');
+      delete world.fails.more;
+      textButton('Try again', failure('.pulls-list') ?? document).click();
+      await until(() => failure('.pulls-list') === null, 'and is read again');
+      world.fails.list = NO_ANSWER;
+      const read = asked('list');
+      world.synced(); await until(() => asked('list') > read, 'A read nobody asked for'); await settle();
+      assert(failure('.pulls-list') === null && failure('.pull-detail') === null && page.host.querySelectorAll('.pull-row').length === 3, 'fails without a word while there are rows');
+    }
+    finally { if (clipboard === undefined) Reflect.deleteProperty(navigator, 'clipboard'); else Object.defineProperty(navigator, 'clipboard', clipboard); }
+  }],
+  ['Its tasks and its review fail beside the page, not over it', async () => {
+    start(); world.fails.workspaces = NO_ANSWER; await openList();
+    element<HTMLButtonElement>('.work-head [aria-label="Show details"]', page.host).click();
+    await until(() => failure('.pull-details') !== null, 'The details say what is missing');
+    assert(says('.pull-details') === `Couldn’t load its tasks: ${NO_ANSWER}` && page.host.querySelectorAll('.pull-detail .slate-state').length === 1, says('.pull-details'));
+    shown('[role="tab"][aria-label="Summary"]').click();
+    await until(() => failure('.pull-detail__review') !== null, 'So does the view that needs it');
+    assert(says('.pull-detail__review') === `Couldn’t load the agent review: ${NO_ANSWER}`, says('.pull-detail__review'));
+    const answer = hold('workspaces'), again = textButton('Try again', failure('.pull-detail__review') ?? document), before = asked('workspaces');
+    delete world.fails.workspaces;
+    again.click(); await settle();
+    assert(again.ariaBusy === 'true' && asked('workspaces') === before + 1, `Try again waits until they are read: ${again.ariaBusy} ${asked('workspaces') - before}`);
+    answer(); await until(() => failure('.pull-detail') === null, 'and then they are there');
+    // It opens again on the view it was left on.
+    shown('[role="tab"][aria-label="Overview"]').click(); await settle();
+  }],
+  ['A page of its own starts with what My work knows, and one that nobody knows with its number', async () => {
+    const open = (number: number) => flushSync(() => page.root.render(<PullsScreen key={number} initialPr={{ repo: 'owner/repo', number }} onClose={() => {}} />));
+    start(); setCached(ATTENTION_SEED.prs, [remotePullRequest(world.details[1], 'jordan')]);
+    let answer = hold('stored');
+    open(2);
+    assert(heading()[0]?.startsWith('Second one #2 ') === true && asked('stored') === 1, `Its title is there in the first frame: ${heading().join(' | ')}`);
+    answer(); await until(() => reads('Second one'), 'One read brings the page');
+    assert(asked('stored') === 1, `and only one: ${world.calls.join()}`);
+
+    answer = hold('stored'); world.fails.stored = NO_ANSWER;
+    open(3);
+    const place = places('.work-head__at', '[role="tab"][aria-label="Changes"]');
+    assert(shown('.work-head__at').textContent === 'repo#3' && heading().length === 0, 'Without a row it says where it is');
+    answer(); await until(() => failure('.pull-detail') !== null, 'A link that cannot be read says so');
+    assert(says('.pull-detail') === `Couldn’t load this pull request: ${NO_ANSWER}`, says('.pull-detail'));
+    shown('.pull-detail').style.width = '640px';
+    assert(shown('.work-head__where').offsetHeight >= shown('.work-head__at').offsetHeight, 'A narrow header, with nothing else in it, does not cut where it is');
+    shown('.pull-detail').style.width = '';
+    world.fails = {};
+    textButton('Try again', failure('.pull-detail') ?? document).click();
+    await until(() => reads('Third one'), 'and is read again');
+    assert(places('.work-head__at') === place.split(' ')[0], `The header stays where it was: ${places('.work-head__at')} against ${place}`);
+    open(2);
+    assert(reads('Second one'), 'What was read a moment ago is there at once on its own page too');
+
+    page.dispose(); start(); answer = hold('stored');
+    open(2); shown('[role="tab"][aria-label="Changes"]').click(); await settle();
+    const view = () => shown('.work-head [role="tab"][aria-selected="true"]').ariaLabel;
+    assert(view() === 'Changes' && asked('stored') === 1 && shown('.work-head__at').textContent === 'repo#2', `A view can be chosen while it is read: ${view()}`);
+    answer(); await until(() => shown('.work-head').querySelector('.work-head__here')?.textContent?.includes('Second one') === true, 'Then it is there');
+    assert(view() === 'Changes', `and stays in that view, not the one it was left in: ${view()}`);
   }],
   ['The name joins the header once the title is out of sight', async () => {
     start(); await openList();
@@ -153,6 +303,9 @@ export const run = () => runScenarios([
     shown('.work-head__tools').style.minWidth = '340px'; await settle();
     assert(shown('.work-head__where').clientWidth >= 16, `One button more, such as Submit, does not cut the mark: ${shown('.work-head__where').clientWidth} px`);
   }],
+], () => page.dispose());
+
+export const refreshing = () => runScenarios([
   ['A refresh from the menu turns in the place of its dots and ends in a check', async () => {
     start(); await openList();
     const before = places(...HEADER), answer = hold('refresh');
@@ -171,12 +324,12 @@ export const run = () => runScenarios([
   ['One that fails says why and leaves the page alone', async () => {
     start(); await openList();
     const before = places(...HEADER);
-    world.fails.refresh = 'GitHub did not answer in time';
+    world.fails.refresh = NO_ANSWER;
     (await headerChoice('Refresh', page.host)).click();
     await until(() => toast() !== null, 'It says that it failed');
-    assert(toast()?.querySelector('.sh-toast__text')?.textContent === 'Couldn’t refresh. GitHub did not answer in time', `with the reason: ${toast()?.textContent}`);
+    assert(toast()?.querySelector('.sh-toast__text')?.textContent === `Couldn’t refresh. ${NO_ANSWER}`, `with the reason: ${toast()?.textContent}`);
     await until(() => sign()?.querySelector('.lucide-circle-alert') !== null, 'and marks the menu');
-    assert(sign()?.title === 'GitHub did not answer in time' && places(...HEADER) === before && page.host.querySelector('[role="alert"]') === null, 'Nothing on the page has moved for it');
+    assert(sign()?.title === NO_ANSWER && places(...HEADER) === before && page.host.querySelector('[role="alert"]') === null, 'Nothing on the page has moved for it');
     delete world.fails.refresh;
     textButton('Try again', toast() ?? document).click(); await settle();
     assert(toast() === null && sign()?.classList.contains('is-turns') === true && asked('refresh') === 2, 'Try again turns the same sign');
@@ -187,7 +340,7 @@ export const run = () => runScenarios([
     try {
       start(); await openList();
       await until(() => asked('poll') === 1, 'Opening asks for news');
-      world.fails.poll = 'GitHub did not answer in time';
+      world.fails.poll = NO_ANSWER;
       await until(() => { poll.tick(); return asked('poll') === 2; }, 'and again a minute later'); await settle();
       assert(sign() === null && toast() === null && page.host.querySelector('[role="alert"]') === null, 'A failure of that shows nowhere');
     }
@@ -202,10 +355,10 @@ export const run = () => runScenarios([
     assert(asked('sync') === 1 && button.ariaDisabled === 'true' && document.activeElement === button && getComputedStyle(button).opacity === '1', 'Pressed twice it asks once, and keeps its strength and the focus');
     answer();
     await until(() => mark().querySelector('.lucide-check') !== null, 'It ends in a check');
-    world.fails.sync = 'GitHub did not answer in time';
+    world.fails.sync = NO_ANSWER;
     button.click();
     await until(() => mark().querySelector('.lucide-circle-alert') !== null, 'One that failed is marked');
-    assert(toast()?.querySelector('.sh-toast__text')?.textContent === 'Couldn’t refresh the list. GitHub did not answer in time' && places('.pull-row', '.pull-row.is-selected') === before, 'says why, and moves no row');
+    assert(toast()?.querySelector('.sh-toast__text')?.textContent === `Couldn’t refresh the list. ${NO_ANSWER}` && places('.pull-row', '.pull-row.is-selected') === before, 'says why, and moves no row');
     delete world.fails.sync;
     textButton('Try again', toast() ?? document).click();
     await until(() => mark().querySelector('.lucide-check') !== null, 'Try again belongs to the same button');

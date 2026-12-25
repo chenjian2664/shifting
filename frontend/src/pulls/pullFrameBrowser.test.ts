@@ -13,14 +13,14 @@
  */
 import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
-testBrowserScenarios([{
-  name: 'opens, refreshes and merges a pull request without moving its page, in Chromium',
-  expected: 6,
-  timeout: 40_000,
-  fixture: { prefix: 'shifting-pull-frame-', entry: 'src/pulls/fixtures/pullFrameBrowser.tsx', global: 'PullFrameTests', styles: true, width: 1300, height: 760,
-    body: `
-      window.webContents.debugger.attach('1.3');
-      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
-      const results = await window.webContents.executeJavaScript('PullFrameTests.run()');
-    ` },
-}]);
+const frame = (name: string, scenarios: string, expected: number) => ({ name, expected, timeout: 60_000, fixture: { prefix: 'shifting-pull-frame-', entry: 'src/pulls/fixtures/pullFrameBrowser.tsx', global: 'PullFrameTests', styles: true,
+  width: 1300, height: 760, timeoutMs: 40_000, body: `
+    window.webContents.debugger.attach('1.3');
+    await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const results = await window.webContents.executeJavaScript('PullFrameTests.${scenarios}()');
+  ` } });
+
+testBrowserScenarios([
+  frame('opens a pull request without moving what the list knew of it, in Chromium', 'opening', 9),
+  frame('says how a refresh went without moving the page, in Chromium', 'refreshing', 4),
+]);

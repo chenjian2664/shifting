@@ -31,7 +31,6 @@ import {
   pullRequestSyncNotice,
   returnedFromInAppBrowser,
   shortcutTab,
-  showBlockingDetailLoading,
   tabSlots,
   visibleTabs,
 } from './PullsScreen';
@@ -277,12 +276,6 @@ describe('mergePullRequestDetailStatus', () => {
     expect(reopensAfterHidden(now - 60_000, now)).toBe(false);
     expect(reopensAfterHidden(now - 9 * 60_000, now)).toBe(false);
     expect(reopensAfterHidden(now - 10 * 60_000, now)).toBe(true);
-  });
-
-  it('keeps existing detail visible while it refreshes', () => {
-    expect(showBlockingDetailLoading(true, false)).toBe(true);
-    expect(showBlockingDetailLoading(true, true)).toBe(false);
-    expect(showBlockingDetailLoading(false, false)).toBe(false);
   });
 
   it('turns an overlapping list refresh into a transient notice', () => {

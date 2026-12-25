@@ -16,6 +16,7 @@ import { PanelRight, RefreshCw } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type UIEvent } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { usePointTarget, type PointTarget } from './assistant/pointTargets';
+import { inShort } from './ErrorDetails';
 import { errorMessage } from './errorMessage';
 import { MoreMenu, type MoreChoice } from './home/MoreMenu';
 import StarButton from './starred/StarButton';
@@ -97,7 +98,7 @@ export default function WorkHeader({ beside, compact, mark, lead, title, facts, 
     {beside && !small && named}
     {views}
     {!beside && heading != null && createPortal(named, heading)}
-    {asked.failed !== null && <Toast text={`Couldn’t refresh. ${asked.failed}`} actionLabel="Try again" onUndo={() => { void refresh(); }} onDismiss={() => setAsked({ reading: false, failed: null })} />}
+    {asked.failed !== null && <Toast text={`Couldn’t refresh. ${inShort(asked.failed)}`} actionLabel="Try again" onUndo={() => { void refresh(); }} onDismiss={() => setAsked({ reading: false, failed: null })} />}
   </header>;
 }
 

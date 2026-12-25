@@ -12,17 +12,28 @@
  * limitations under the License.
  */
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
+import { Button } from '@shifting/ui/slate';
+import { copied } from './said';
 import './css/error-details.css';
 
+async function report(message: string): Promise<string> {
+  let version: string | null = null;
+  try { version = (await window.bridge.getAppVersion()).version; }
+  catch { /* The original failure can still be copied when app details are unavailable. */ }
+  return version ? `Shifting ${version}\n\n${message}` : message;
+}
+
+/** What went wrong in a line; the request it happened to, which some servers' reasons go on with, is for Copy details. */
+export const inShort = (message: string): string => message.split('\n\n')[0];
+
+/** Beside Try again: what went wrong, with the app's version, for whoever looks into it. */
+export function CopyDetails({ message }: { message: string }) {
+  return <Button variant="ghost" size="sm" type="button" onClick={() => { void report(message).then(text => copied(text, 'Details copied')); }}>Copy details</Button>;
+}
+
 export default function ErrorDetails({ message, className = '' }: { message: string; className?: string }) {
-  const copy = async () => {
-    let version: string | null = null;
-    try { version = (await window.bridge.getAppVersion()).version; }
-    catch { /* The original failure can still be copied when app details are unavailable. */ }
-    return version ? `Shifting ${version}\n\n${message}` : message;
-  };
   return <div className={`error-details ${className}`}>
     <div className="error-details__message" role="alert">{message}</div>
-    <CopyLinkButton key={message} value={copy} label="error details" showLabel />
+    <CopyLinkButton key={message} value={() => report(message)} label="error details" showLabel />
   </div>;
 }

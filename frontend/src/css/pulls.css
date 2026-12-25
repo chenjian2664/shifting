@@ -158,16 +158,6 @@
 }
 .pulls-list__loading > .is-loading { visibility: visible; }
 
-.pulls-sync-error {
-  margin: var(--space-0-5) var(--space-1) var(--space-1);
-  padding: var(--space-2) var(--space-2-5);
-  border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent);
-  border-radius: var(--radius-md);
-  background: var(--destructive-subtle);
-  color: var(--destructive);
-  font-size: var(--ui-font-size);
-}
-
 .pull-card { position: relative; container: pull-card / inline-size; }
 .pull-card:not(.pull-card--wide) .pull-row__title { padding-right: var(--space-8); }
 .pull-card--wide > .pull-row { padding-right: var(--space-12); }
@@ -480,7 +470,7 @@
 
 .pull-detail__body { display: flex; width: 100%; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; }
 .pull-detail__body > * { flex-shrink: 0; }
-.pull-detail__loading { padding: var(--space-7) var(--space-9); color: var(--muted-foreground); font-size: var(--ui-font-size); }
+.pull-detail > .slate-state.is-line { flex: none; padding-inline: var(--space-4); }
 .pull-detail__error { margin: var(--space-3-5) var(--space-9) 0; padding: var(--space-2) var(--space-3); border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent); border-radius: var(--radius-md); background: var(--destructive-subtle); color: var(--destructive); font-size: var(--ui-font-size); }
 .pull-detail__changes { max-width: none; margin: 0; gap: 0; overflow: hidden; padding: 0; }
 
@@ -507,12 +497,8 @@
 .pr-overview__number button,
 :is(.pr-overview__branches, .pr-overview__actions) button:not(:where(dialog button, [data-slot])) { display: grid; width: 26px; height: 26px; flex: 0 0 auto; place-items: center; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); }
 :is(.pr-overview__branches, .pr-overview__actions) button:not(:where(dialog button, [data-slot])):disabled { opacity: .4; cursor: not-allowed; }
-.pr-task-message { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--font-size-sm); }
-.pr-task-message > button { display: grid; width: 28px; height: 28px; place-items: center; border: 0; border-radius: var(--control-radius); background: none; color: inherit; cursor: pointer; }
-.pr-task-message > button:hover { background-image: linear-gradient(var(--hover) 0 0); }
 /* As a button it opens its workspace; the negative margin keeps the avatar on the title's edge under the hover tint. */
 .pr-overview__branches .pr-overview__repo { display: inline-flex; width: auto; height: 32px; min-width: 0; align-items: center; gap: var(--space-2); margin: 0 calc(-1 * var(--space-1-5)); padding: 0 var(--space-1-5); color: inherit; }
-.pr-task-message[role="alert"] { color: var(--destructive); }
 .pr-copy-button { position: relative; overflow: visible; }
 .lrc__head .pr-copy-button { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--lrc-ink); cursor: pointer; }
 .lrc__head .pr-copy-button:hover { background: var(--hover); }
@@ -874,41 +860,25 @@
 .lrc__foot > .pr-thread-reply__error { flex: 1 1 0; min-width: 120px; font-size: var(--font-size-sm); line-height: 16px; text-align: right; }
 
 
-/* Loading: the detail pane wears the shape of the page it is about to show, in the
-   card palette above, so nothing moves when the real cards replace it. */
-.pr-skeleton { display: contents; }
-/* display: contents hands the cards to .pr-timeline's flex flow, so they must clear its rail themselves. */
-.pr-skeleton > .pr-card { position: relative; z-index: 1; }
-.pr-skeleton__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.pr-skeleton__bar,
-.pr-skeleton__avatar,
-.pr-skeleton__glyph,
-.pr-skeleton__button {
-  flex: none;
-  background: var(--muted);
-  animation: skeleton-pulse 2s cubic-bezier(.4, 0, .6, 1) infinite;
-}
-.pr-skeleton__bar { height: 12px; border-radius: var(--radius-full); }
-.pr-skeleton__avatar { width: 24px; height: 24px; border-radius: 50%; }
-.pr-skeleton__glyph { width: 16px; height: 16px; border-radius: var(--radius-sm); }
-.pr-skeleton__button { width: 96px; height: 28px; border-radius: var(--radius-md); }
-.pr-skeleton__bar.is-name { width: 132px; }
-.pr-skeleton__bar.is-time { width: 68px; }
-.pr-skeleton__bar.is-tag { width: 46px; height: 16px; }
-.pr-skeleton__bar.is-short { width: 32%; }
-.pr-skeleton__bar.is-full { width: 94%; }
-.pr-skeleton__bar.is-long { width: 76%; }
-.pr-skeleton__lines { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--card-pad-y) var(--space-4); }
-.pr-skeleton__footer { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--border); padding: var(--card-pad-y) var(--space-4); }
-/* The wave runs down the timeline, so the pane reads as one surface filling in. */
-.pr-timeline .pr-skeleton > :nth-child(3) :is(.pr-skeleton__bar, .pr-skeleton__avatar, .pr-skeleton__glyph, .pr-skeleton__button) { animation-delay: 0.12s; }
-.pr-timeline .pr-skeleton > :nth-child(4) :is(.pr-skeleton__bar, .pr-skeleton__avatar, .pr-skeleton__glyph, .pr-skeleton__button) { animation-delay: 0.24s; }
-@media (prefers-reduced-motion: reduce) {
-  .pr-skeleton__bar,
-  .pr-skeleton__avatar,
-  .pr-skeleton__glyph,
-  .pr-skeleton__button { animation: none; }
-}
+/* Before a pull request is read, its page has quiet lines where the words will be: as tall as small letters, one for each line of text. After a
+   second they breathe, so that a long wait is not a still one. */
+.pull-wait { animation: appear var(--fade-in); }
+.pull-wait__bar, .pull-wait__dot { display: block; height: 8px; border-radius: var(--radius-full); background: var(--muted); animation: skeleton-pulse 2s cubic-bezier(.4, 0, .6, 1) 1s infinite; }
+.pull-wait__dot { width: 8px; margin: 0 auto; }
+.pull-wait__lines { display: flex; flex-direction: column; gap: 14px; padding: calc(var(--card-pad-y) + 7px) var(--space-4); }
+.pull-wait__events .slate-tl-action:has(> .pull-wait__bar) { display: block; padding-block: 6px; }
+/* The title and the line under it, for a page that knows only its number. */
+.pull-wait__heading { display: grid; height: 64px; }
+.pull-wait__heading > :first-child { height: 16px; margin: var(--space-2) 0; }
+.pull-wait__heading > :last-child { height: 12px; margin: 14px 0 6px; }
+/* A view without events waits as one card. */
+.pull-wait.is-plain::before, .pull-wait.is-plain .slate-tl-item:not(.pull-wait__long) { display: none; }
+.pull-wait__long { animation: appear var(--fade-in); }
+.pull-wait__long [data-slot="button"] { margin-block: -6px; color: var(--foreground); }
+.pull-wait__details { display: grid; gap: var(--space-5); padding-block: 10px; }
+@media (prefers-reduced-motion: reduce) { .pull-wait__bar, .pull-wait__dot { animation: none; } }
+/* The page keeps its width when the words make it longer than its window. */
+.pull-request-overview > .review-comment-scroll { scrollbar-gutter: stable; }
 
 /* What is sent rises from behind it. */
 .pr-composer { position: relative; display: grid; gap: var(--space-2); margin-top: var(--space-3); background: var(--background); }

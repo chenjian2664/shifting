@@ -1459,9 +1459,10 @@ describe('PullOverview', () => {
     expect(html).not.toContain('aria-modal="true"');
     expect(html).toContain('aria-label="Pull request owner/repo #42"');
     expect(html).toContain('aria-label="Close pull request details"');
-    expect(html).toContain('role="status"><span class="pr-skeleton__label">Loading details…</span>');
-    // The wait wears the shape of the page it is about to show, not a line of text.
-    expect(html.match(/class="pr-card"/g)).toHaveLength(4);
+    // It says where it is and has its views and the page's own boxes at once; a sign of the wait comes only once that lasts.
+    expect(html).toContain('<span class="work-head__repo">repo</span><span class="work-head__number">#42</span>');
+    expect(html).toContain('aria-label="Pull request views"');
+    expect(html).toContain('<div class="review-comment-content"><div class="work-heading pull-wait__heading"></div></div>');
     expect(html).not.toContain('class="pulls-list"');
     expect(html).not.toContain('Search pull requests');
   });
@@ -1472,7 +1473,7 @@ describe('PullOverview', () => {
       reviewWorkspace={{}} />);
     expect(html).toContain('class="pulls-page pulls-page--review-workspace"');
     expect(html).toContain('aria-label="Review agent conversation"');
-    expect(html).toContain('owner/repo');
+    expect(html).toContain('<span class="work-head__repo">repo</span><span class="work-head__number">#42</span>');
     expect(html).toContain('Loading review conversation…');
     expect(html).not.toContain('class="pulls-list"');
     expect(html).not.toContain('aria-modal="true"');

@@ -13,8 +13,8 @@
  */
 import { useAgentAvailability } from '../agents/availability';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Spinner } from '@shifting/ui/slate';
-import { CodeXml, Eye, RefreshCw } from 'lucide-react';
+import { Failure, Spinner } from '@shifting/ui/slate';
+import { CodeXml, Eye } from 'lucide-react';
 import type { PageTarget } from '../workListOpening';
 import { errorMessage } from '../errorMessage';
 import { say } from '../said';
@@ -37,7 +37,7 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
   existingTask: boolean;
   review: AgentReviewDto | null;
   onOpen: (target: PageTarget) => void;
-  onRetryContext: () => void;
+  onRetryContext: () => unknown;
 }): {
   choices: MoreChoice[];
   /** Why nothing can start here, for the details. */
@@ -109,11 +109,7 @@ export function usePullRequestTaskActions({ repo, number, title, authored, open:
   return {
     choices: !accepting ? [] : kinds.map(kind => ({ id: kind, label: kind === 'development' ? 'Start development' : 'Start a review', icon: icon(kind),
       hint: '', title: blocked ?? undefined, disabled: blocked !== null || busy !== null, run: () => { void open(kind); } })),
-    notes: contextError !== null && <span className="pr-task-message" role="alert">{contextError}
-      <button type="button" aria-label="Retry workspace lookup" title="Retry workspace lookup" onClick={onRetryContext}>
-        <RefreshCw size={16} aria-hidden="true" />
-      </button>
-    </span>,
+    notes: contextError !== null && <Failure line title="Couldn’t load its tasks" why={contextError} onRetry={onRetryContext} />,
     dialog: <>
       {starting !== null && workspaceId !== undefined && repo !== undefined && number !== undefined && <StartPullTaskDialog key={starting} kind={starting} workspaceId={workspaceId} repo={repo} title={title ?? ''} number={number} authored={authored}
         onStart={launch => start(starting, launch)} onCancel={() => setStarting(null)} />}

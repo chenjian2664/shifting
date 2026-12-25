@@ -35,7 +35,7 @@ async function sharedRequests(workspace: WorkspaceDto) {
   const htmlUrl = workspace.hostingServer.provider === 'GITLAB' ? `${server.webBaseUrl}/${repository}/-/merge_requests/7` : `https://github.com/${repository}/pull/7`;
   let title = 'Shared request';
   let monitored = false;
-  let failSync = false;
+  let failSync = false, failList = true;
   let synced: (() => void) | undefined;
   let reads = 0;
   const routed: (PullRequestRoute | undefined)[] = [];
@@ -49,7 +49,7 @@ async function sharedRequests(workspace: WorkspaceDto) {
     routed.push(workspaceId);
   };
   const bridge: Partial<Bridge> = {
-    fetchPrs: async (id, page, size) => { route(id); reads++; return { pullRequests: [row()], page, pageSize: size, totalPullRequests: 1, openPullRequests: 1, hasMore: false }; },
+    fetchPrs: async (id, page, size) => { route(id); reads++; if (failList) throw new Error(failure); return { pullRequests: [row()], page, pageSize: size, totalPullRequests: 1, openPullRequests: 1, hasMore: false }; },
     getWorkspaceHostingViewer: async id => { route(id); return 'bob'; },
     fetchWorkspaceHostingAttention: async id => { route(id); return { login: 'bob', pullRequests: [row()] }; },
     onPullRequestsSynced: callback => { synced = callback; return () => { synced = undefined; }; },
@@ -73,7 +73,12 @@ async function sharedRequests(workspace: WorkspaceDto) {
   }
   try {
     flushSync(() => view.root.render(<Screen />));
-    await until(() => reads > 0, 'Shared request list did not load');
+    await until(() => view.host.querySelector('.pulls-list .slate-state__why')?.textContent === 'Server offline (HTTP 503).', 'A list that could not be read must say so in a line');
+    button('Copy details', element('.pulls-list .slate-state', view.host)).click();
+    await until(() => copied.length === 1, 'Request list error could not be copied');
+    assert(copied[0].startsWith('Shifting 0.5.3\n\n') && copied[0].endsWith(failure), 'Request list lost diagnostic context');
+    failList = false; button('Try again', element('.pulls-list .slate-state', view.host)).click();
+    await until(() => view.host.querySelector('.pull-row') !== null, 'Shared request list did not load');
     button('Open', view.host).click(); await settle();
     assert(view.host.textContent?.includes('Shared request') === true && view.host.querySelector('.pull-row') !== null, 'Both providers must use the existing rich row');
     assert(view.host.textContent?.includes('Passed') === true, 'Normalized checks must remain visible');
@@ -82,10 +87,7 @@ async function sharedRequests(workspace: WorkspaceDto) {
     assert(view.host.querySelector('.pull-row__title')?.textContent?.includes('Shared request') === true, 'Reviewed filter must remain available');
     const before = reads; synced?.(); await until(() => reads > before, 'Shared refresh did not reload the cache');
     failSync = true; button('Sync pull requests', view.host).click();
-    await until(() => view.host.textContent?.includes('Server offline') === true, 'Refresh failure was not shown');
-    button('Copy error details', element('.pulls-sync-error', view.host)).click();
-    await until(() => copied.length === 1, 'Request list error could not be copied');
-    assert(copied[0].startsWith('Shifting 0.5.3\n\n') && copied[0].endsWith(failure), 'Request list lost diagnostic context');
+    await until(() => document.querySelector('.sh-toast__text')?.textContent === 'Couldn’t refresh the list. Server offline (HTTP 503).', 'Refresh failure was not shown');
     assert(view.host.textContent?.includes('Shared request') === true, 'Failed refresh discarded saved rows');
     failSync = false; button('Sync pull requests', view.host).click();
     await until(() => view.host.textContent?.includes('Refreshed request') === true, 'Refresh did not reload the shared cache');

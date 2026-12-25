@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { Button, Failure, Loading, RefreshMark } from '@shifting/ui/slate';
-import { PullRequestWorkspaceProvider, readPullRequestViewer, useHostingPresentation, usePullRequestBridge } from './PullRequestWorkspace';
+import { PullRequestWorkspaceProvider, useHostingPresentation, usePullRequestBridge, usePullRequestRoute } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
 import type { LucideIcon } from 'lucide-react';
 import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, RefreshCw, UserRound, X } from 'lucide-react';
@@ -34,7 +34,7 @@ import type { NavigationMode } from '../navigationHistory';
 import { useRecentTouch } from '../recent/useRecentTouch';
 import { say } from '../said';
 import Toast from '../Toast';
-import type { AgentTaskDto, Bridge, HostingCapabilitiesDto, HostingServerDto, InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto, PullRequestTaskLink, PullRequestViewer } from '../types';
+import type { AgentTaskDto, Bridge, HostingCapabilitiesDto, HostingServerDto, InlineReviewCommentDto, PullRequestDetailDto, PullRequestDto, PullRequestPageDto, PullRequestRoute, PullRequestTaskLink, PullRequestViewer } from '../types';
 import { useMenu } from '@shifting/ui/useMenu';
 import UserAvatar from '../UserAvatar';
 import { useModalDialog } from '../useModalDialog';
@@ -62,7 +62,8 @@ import PullSearchBar from './PullSearchBar';
 import BetterWordsButton from './BetterWordsButton';
 import CodeExcerpt from './CodeExcerpt';
 import CodeTestsTab from './code-tests/CodeTestsTab';
-import DetailSkeleton from './DetailSkeleton';
+import DetailSkeleton, { DetailsSkeleton } from './DetailSkeleton';
+import { keepDetail, keepLast, keptDetail } from './keptDetails';
 import type { LocalReviewThreads } from './local-review/types';
 import { useLocalReviewThreads } from './local-review/useLocalReviewThreads';
 import MarkdownBody from './MarkdownBody';
@@ -87,17 +88,19 @@ import {
 import { usePrivateThreads, type PrivateThreadSource } from './PrivateThread';
 import PullChanges, { PendingReviewCards, pendingManualComments, pullReviewThreads, type DiffAgentComment } from './PullChanges';
 import PullOverview, { commentedCodeLines } from './PullOverview';
-import { useViewer } from './useViewer';
+import { reviewDraftKey } from './reviewDraftUpdates';
+import { useViewer, useViewerRead } from './useViewer';
 import { reviewCommentDiffLines, useReviewCommentDiff } from './reviewCommentDiff';
 import { mergePullRequestWriteDetail, type PullDetailUpdater } from './pullDetail';
 import { errorMessage } from '../errorMessage';
-import ErrorDetails from '../ErrorDetails';
+import { CopyDetails, inShort } from '../ErrorDetails';
 import PullRequestHeader, { LineDelta, type PrivateThreadsChoice } from './PullRequestHeader';
 import { usePullRequestTaskActions } from './PullRequestTaskActions';
 import PullRowItem from './PullRowItem';
 import { PendingReviewComments, type PendingReviewCommentChange } from './ReviewDrafts';
 import { usePendingReviewComments, useReviewDraft } from './usePendingReviewComments';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
+import { useLanding } from './useLanding';
 import { useNextTask } from './useNextTask';
 import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullCommentThreads } from './usePullCommentThreads';
@@ -168,6 +171,23 @@ export async function findCodeTask(bridge: Pick<Bridge, 'findPullRequestTask' | 
   return task.checkoutRemovedAt === null ? task : null;
 }
 
+/**
+ * What is known already of the pull request that a page is for, so that it starts with its title: its row in My work, or its detail where it
+ * was read a moment ago.
+ */
+function knownRows({ repo, number }: { repo: string; number: number }, route: PullRequestRoute | undefined, viewerLogin: string | undefined, webBaseUrl = 'https://github.com'): PullRequestDto[] {
+  const row = getCached<PullRequestDto[]>(ATTENTION_SEED.prs)?.find(pr => pr.number === number && pr.repo.toLowerCase() === repo.toLowerCase()
+    && pr.htmlUrl.startsWith(`${webBaseUrl.replace(/\/$/, '')}/`));
+  if (row !== undefined) return [row];
+  const kept = keptDetail(reviewDraftKey(route, repo, number));
+  return kept === null ? [] : [remotePullRequest(kept.detail, viewerLogin)];
+}
+
+/** Something this screen could not read. Its reason can be copied for whoever looks into it. */
+function Unread({ why, title, ...props }: Omit<ComponentProps<typeof Failure>, 'why' | 'children'> & { why: string }) {
+  return <Failure title={title} why={inShort(why)} {...props}><CopyDetails message={`${title}. ${why}`} /></Failure>;
+}
+
 /** About how much was said on a pull request, as far as the list knows. */
 const talk = (pr: PullRequestDto) => pr.commentCount + Number(pr.reviewDecision != null || pr.reviewedAt !== null);
 
@@ -178,10 +198,6 @@ const PAGE_SIZE = 50;
 
 export function returnedFromInAppBrowser(wasOpen: boolean, isOpen: boolean) {
   return wasOpen && !isOpen;
-}
-
-export function showBlockingDetailLoading(loading: boolean, hasDetail: boolean) {
-  return loading && !hasDetail;
 }
 
 export function pullRequestSyncNotice(failure: unknown): string | null {
@@ -376,23 +392,28 @@ function PullsContent({
   const bridge = usePullRequestBridge();
   const singlePullRequest = onClose !== undefined || reviewWorkspace !== undefined;
   const scopedWorkspaceId = repositoryScope?.workspaceId;
-  const { accountId } = useHostingPresentation();
+  const { accountId, server } = useHostingPresentation();
+  const route = usePullRequestRoute();
   const scopedRepository = repositoryScope?.repository;
   const overlay = onClose !== undefined;
   const reviewPane = useTaskPane();
   const overlayRef = useRef<HTMLDivElement | null>(null);
-  const [prs, setPrs] = useState<PullRequestDto[]>([]);
-  // Undefined until the first read answers.
-  const [viewerRead, setViewerRead] = useState<PullRequestViewer | null>();
+  const viewerRead = useViewerRead(true);
   const viewer = viewerRead ?? null;
   const viewerLogin = viewerRead === undefined ? undefined : viewerRead?.login ?? null;
+  const [prs, setPrs] = useState<PullRequestDto[]>(() => singlePullRequest && initialPr !== undefined ? knownRows(initialPr, route, viewer?.login, server?.webBaseUrl) : []);
   /** The open review of the selected pull request, loaded once per selection and kept live by its tab. */
   const [reviewContext, setReviewContext] = useState<(AgentReviewContext & { key: string; error: string | null }) | null>(null);
   const preloadedReview = useRef(initialReview);
   // Looked up apart from the review, so a slow or failed task lookup never holds up Summary.
   const [codeTaskLookup, setCodeTaskLookup] = useState<{ key: string; task: AgentTaskDto | null } | null>(null);
   const [reviewReload, setReviewReload] = useState(0);
-  const retryReviewContext = () => setReviewReload(value => value + 1);
+  const reviewReloaded = useRef<() => void>(undefined);
+  /** Reads the review and the tasks again, and resolves once they were. */
+  const retryReviewContext = () => new Promise<void>(resolve => {
+    reviewReloaded.current = resolve;
+    setReviewReload(value => value + 1);
+  });
   /** Where Changes should scroll, set when a finding asks to be shown at its diff location. */
   const [reviewNavigation, setReviewNavigation] = useState<ReviewNavigationTarget | null>(null);
   const [changesToolbar, setChangesToolbar] = useState<HTMLElement | null>(null);
@@ -407,7 +428,7 @@ function PullsContent({
   const [focusFindingId, setFocusFindingId] = useState<string | null>(null);
   const [reviewCardFocus, setReviewCardFocus] = useState<ReviewCardFocus | null>(null);
   const [tab, setTab] = useState<PullTab>(PULL_TABS[0].key);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(() => prs[0]?.id ?? null);
   const [detailTab, setDetailTab] = useState<HeaderTab | 'agents' | 'discussions'>('overview');
   const agentView = detailTab === 'agents' || detailTab === 'discussions';
   const coveredAgentTab = useRef<HeaderTab>('overview');
@@ -471,16 +492,19 @@ function PullsContent({
   const [loadingMore, setLoadingMore] = useState(false);
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  // The list, its next page and the pull request a link names fail apart, so each says so in its own place.
   const [error, setError] = useState<string | null>(null);
+  const [moreFailed, setMoreFailed] = useState<string | null>(null);
+  const [link, setLink] = useState<{ tries: number; error: string | null }>({ tries: 0, error: null });
   /** Undefined when another one ran already, so nobody can tell how this one went. */
   const [syncError, setSyncError] = useState<string | null | undefined>(null);
-  const [monitorError, setMonitorError] = useState<string | null>(null);
   const [monitoringIds, setMonitoringIds] = useState<number[]>([]);
   const [searchClears, setSearchClears] = useState(0);
   const [query, setQuery] = useState('');
   /** Ordinary searches filter loaded pages; a complete #number can look beyond them. */
   const exactNumber = exactPullNumber(query);
   const [numberLookup, setNumberLookup] = useState<{ repo: string; number: number; loading: boolean; error: string | null } | null>(null);
+  const [lookupTries, setLookupTries] = useState(0);
   const hasExactNumber = prs.some(pr => pr.number === exactNumber && pr.repo.toLowerCase() === scopedRepository?.toLowerCase());
   const currentNumberLookup = numberLookup?.repo === scopedRepository && numberLookup?.number === exactNumber && !hasExactNumber
     ? numberLookup : null;
@@ -498,21 +522,16 @@ function PullsContent({
   const detailMutationVersion = useRef(0);
   const selectedPullRequest = useRef<{ id: number; key: string; pr: PullRequestDto; paneOpen: boolean } | null>(null);
   const listRequest = useRef(0);
+  const listed = useRef(0);
   const manualDetailRefreshRequest = useRef(0);
   const listContext = useRef({ workspaceId: scopedWorkspaceId, page });
   const browserWasOpen = useRef(browserOpen);
   const monitorRequests = useRef(new Set<number>());
   viewerLoginRef.current = viewerLogin;
+  listed.current = prs.length;
   listContext.current = { workspaceId: scopedWorkspaceId, page };
 
   useKeyboardIn(overlayRef, overlay);
-
-  useEffect(() => {
-    let cancelled = false;
-    const read = readPullRequestViewer(bridge, { workspaceId: scopedWorkspaceId, accountId, repository: scopedRepository });
-    void read.then(profile => { if (!cancelled) setViewerRead(profile); }).catch(() => { if (!cancelled) setViewerRead(null); });
-    return () => { cancelled = true; };
-  }, [accountId, bridge, scopedRepository, scopedWorkspaceId]);
 
   const reconcileSelectedRow = useCallback((pr: PullRequestDto) => {
     const selected = selectedPullRequest.current;
@@ -562,7 +581,8 @@ function PullsContent({
       }
     }
     catch (failure) {
-      if (request === listRequest.current) setError(errorMessage(failure));
+      // Nobody asked for this read while there are rows to look at, and the next sync brings another.
+      if (request === listRequest.current && listed.current === 0) setError(errorMessage(failure));
     }
     finally {
       // Background updates can supersede the initial read and must finish its loading state too.
@@ -596,14 +616,16 @@ function PullsContent({
   const refreshList = async () => {
     let request: number | null = null;
     setSyncing(true);
-    setError(null);
-    setSyncError(null);
+    // Without rows the last reason stands in the list until there is an answer.
+    if (listed.current > 0) setSyncError(null);
     try {
       await bridge.syncPrs(scopedWorkspaceId);
       if (listContext.current.workspaceId !== scopedWorkspaceId) return;
       request = ++listRequest.current;
       const result = await readList();
       if (request === listRequest.current) applyPage(result);
+      setError(null);
+      setSyncError(null);
     }
     catch (e) {
       if (listContext.current.workspaceId === scopedWorkspaceId
@@ -622,6 +644,7 @@ function PullsContent({
     if (singlePullRequest) return;
     setLoading(true);
     setError(null);
+    setMoreFailed(null);
     setSyncError(null);
     setPrs([]);
     // Another workspace lists different pull requests; don't let applyPage keep the old one before the next render.
@@ -646,7 +669,7 @@ function PullsContent({
         if (!cancelled) setNumberLookup({ repo: scopedRepository, number: exactNumber, loading: false, error: errorMessage(failure) });
       });
     return () => { cancelled = true; };
-  }, [singlePullRequest, loading, error, scopedRepository, exactNumber, hasExactNumber, bridge]);
+  }, [singlePullRequest, loading, error, scopedRepository, exactNumber, hasExactNumber, lookupTries, bridge]);
 
   const selectTab = useCallback((next: PullTab) => {
     setTab(next);
@@ -695,9 +718,10 @@ function PullsContent({
       });
       setPage(result.page);
       setHasMore(result.hasMore);
+      setMoreFailed(null);
     }
     catch (e) {
-      if (request === listRequest.current) setError(errorMessage(e));
+      if (request === listRequest.current) setMoreFailed(errorMessage(e));
     }
     finally {
       loadingMoreRequest.current = false;
@@ -725,6 +749,7 @@ function PullsContent({
     if (openedInitialPr.current === initialPrKey) return;
     openedInitialPr.current = initialPrKey;
     routingInitialPr.current = initialPrKey;
+    setLink(current => current.error === null ? current : { ...current, error: null });
     const match = prs.find(pr => pr.repo.toLowerCase() === initialPr.repo.toLowerCase()
       && pr.number === initialPr.number);
     if (match) {
@@ -737,15 +762,21 @@ function PullsContent({
     const stillRouting = () => routingInitialPr.current === initialPrKey;
     bridge.fetchPullRequestDetailByRef(initialPr.repo, initialPr.number).then(value => {
       if (!stillRouting()) return;
+      // The page below finds it in memory.
+      keepDetail(reviewDraftKey(route, value.repo, value.number), value);
       // Rebuilding the whole attention list takes seconds; its next push replaces a row built from the detail.
       const remote = getCached<PullRequestDto[]>(ATTENTION_SEED.prs)?.find(pr => pr.id === value.id) ?? remotePullRequest(value, viewerLogin ?? undefined);
       setPrs(current => current.some(pr => pr.id === remote.id) ? current : [remote, ...current]);
       setTab(current => tabForInitialPullRequest(remote, current, viewerLogin));
       setSelected(remote.id);
     }).catch(e => {
-      if (stillRouting()) setError(errorMessage(e));
+      if (stillRouting()) setLink(current => ({ ...current, error: errorMessage(e) }));
     });
-  }, [bridge, initialPr, loading, prs, viewerLogin]);
+  }, [bridge, initialPr, link.tries, loading, prs, route, viewerLogin]);
+  const openLinkAgain = () => {
+    openedInitialPr.current = null;
+    setLink(current => ({ tries: current.tries + 1, error: null }));
+  };
 
   // Exact numbers cross tabs so a closed or unrelated PR is still reachable.
   // Text and author searches keep filtering the loaded rows within the selected tab.
@@ -827,12 +858,15 @@ function PullsContent({
     },
   });
   detailState.current = detail;
+  const pane = useRef<HTMLElement | null>(null);
+  const opened = selectedPr ?? initialPr;
+  const openedName = opened === undefined ? null : `${opened.repo.toLowerCase()}#${opened.number}`;
+  const lines = useLanding(pane, openedName, detail !== null, (selectedPr === null ? link.error : detailError) !== null);
   const diffRevision = pullRequestDiffRevision(detail, selectedPr?.headPushedAt);
   const changes = usePullRequestChanges(selectedPr, {
     active: paneOpen && detailTab === 'files' && detail !== null,
     revision: diffRevision,
   });
-  const displayedDetailError = detailError ?? pendingReview.error ?? error;
 
   const updateSelectedDetail = useCallback<PullDetailUpdater>((repo, number, update) => {
     updateDetail(repo, number, current => {
@@ -846,10 +880,7 @@ function PullsContent({
     });
   }, [updateDetail]);
 
-  useEffect(() => {
-    manualDetailRefreshRequest.current += 1;
-    setError(null);
-  }, [selectedPrNumber, selectedPrRepo]);
+  useEffect(() => { manualDetailRefreshRequest.current += 1; }, [selectedPrNumber, selectedPrRepo]);
   if (reviewSheet !== null && reviewSheet !== selectedPrId) setReviewSheet(null);
 
   const requestedReviewId = selectedPrRepo?.toLowerCase() === initialPr?.repo.toLowerCase() && selectedPrNumber === initialPr?.number
@@ -857,11 +888,13 @@ function PullsContent({
   const reviewKey = selectedPrRepo === undefined || selectedPrNumber === undefined
     ? null
     : `${scopedWorkspaceId ?? ''}:${selectedPrRepo.toLowerCase()}#${selectedPrNumber}:${requestedReviewId ?? ''}`;
-  const currentReviewContext = reviewContext?.key === reviewKey ? reviewContext : null;
+  // Kept as the details are, so going back to one finds its tasks and its review in place while they are read again.
+  const reviewContexts = useRef(new Map<string, NonNullable<typeof reviewContext>>());
+  useEffect(() => { if (reviewContext?.error === null) keepLast(reviewContexts.current, reviewContext.key, reviewContext); }, [reviewContext]);
+  const currentReviewContext = reviewContext?.key === reviewKey ? reviewContext : reviewContexts.current.get(reviewKey ?? '') ?? null;
   const [tabOf, setTabOf] = useState<string | null>(null);
   // An agent review's own page and each review of a run start where they always do.
-  const shownPull = reviewWorkspace !== undefined || run !== null || selectedPrRepo === undefined || selectedPrNumber === undefined ? null
-    : `${selectedPrRepo.toLowerCase()}#${selectedPrNumber}`;
+  const shownPull = reviewWorkspace !== undefined || run !== null ? null : openedName;
   if (shownPull !== null && tabOf !== shownPull) {
     setTabOf(shownPull);
     setDetailTab(leftOnTab.get(shownPull) ?? detailTab);
@@ -901,6 +934,7 @@ function PullsContent({
     setFocusFindingId(null);
     setReviewCardFocus(null);
     if (reviewKey === null || selectedPrRepo === undefined || selectedPrNumber === undefined) return;
+    setReviewContext(current => current?.key === reviewKey ? current : reviewContexts.current.get(reviewKey) ?? current);
     let cancelled = false;
     const preloaded = preloadedReview.current?.id === requestedReviewId ? preloadedReview.current : undefined;
     preloadedReview.current = undefined;
@@ -913,7 +947,8 @@ function PullsContent({
         if (!cancelled) setReviewContext(current => current?.key === reviewKey
           ? { ...current, error: errorMessage(failure) }
           : { key: reviewKey, workspaceId: undefined, review: null, developerTask: null, error: errorMessage(failure) });
-      });
+      })
+      .finally(() => { if (!cancelled) reviewReloaded.current?.(); });
     return () => { cancelled = true; };
   }, [scopedWorkspaceId, selectedPrRepo, selectedPrNumber, selectedPrUrl, reviewKey, reviewReload, requestedReviewId, authored, bridge]);
 
@@ -988,14 +1023,13 @@ function PullsContent({
     if (monitorRequests.current.has(row.id)) return;
     monitorRequests.current.add(row.id);
     setMonitoringIds(current => [...current, row.id]);
-    setMonitorError(null);
     try {
       const updated = await bridge.setPrMonitored(row.id, !row.monitored);
       setPrs(current => current.map(pr => pr.id === updated.id ? updated : pr));
       window.dispatchEvent(new CustomEvent('shifting:pr-monitor-changed'));
     }
     catch (failure) {
-      setMonitorError(`Could not ${row.monitored ? 'stop monitoring' : 'monitor'} ${row.repo} #${row.num}. ${errorMessage(failure)}`);
+      say(`Couldn’t ${row.monitored ? 'stop monitoring' : 'monitor'} ${row.repo} #${row.num}. ${errorMessage(failure)}`);
     }
     finally {
       monitorRequests.current.delete(row.id);
@@ -1150,15 +1184,10 @@ function PullsContent({
         <PullListSearch inputRef={searchInput} compact={compact} clears={searchClears} onQuery={setQuery} />
         <div className="pulls-list__rows" id={rowsId} role="tabpanel" aria-labelledby={`${rowsId}-${tab}`}>
           {loading && <Loading>Loading…</Loading>}
-          {!loading && syncError && rows.length === 0 && <Failure title="Couldn’t sync pull requests" why={syncError} onRetry={refreshList} />}
-          {monitorError && <div className="pulls-sync-error" role="alert">{monitorError}</div>}
           {!loading && currentNumberLookup?.loading && <Loading>Looking up #{exactNumber}…</Loading>}
-          {!loading && currentNumberLookup?.error && (
-            <ErrorDetails className="pulls-sync-error" message={`Could not load #${exactNumber} from ${scopedRepository}. ${currentNumberLookup.error}`} />
-          )}
-          {!loading && error && rows.length === 0 && (
-            <ErrorDetails className="hp-empty" message={`Could not load pull requests${repositoryScope ? ` for ${repositoryScope.repository}` : ''}. ${error}`} />
-          )}
+          {!loading && currentNumberLookup?.error && <Unread title={`Couldn’t load #${exactNumber} from ${scopedRepository}`} why={currentNumberLookup.error} onRetry={() => setLookupTries(count => count + 1)} />}
+          {!loading && rows.length === 0 && (error !== null ? <Unread title="Couldn’t load pull requests" why={error} onRetry={() => loadList()} />
+            : syncError && <Unread title="Couldn’t sync pull requests" why={syncError} onRetry={refreshList} />)}
           {!loading && !error && !syncError && !currentNumberLookup?.loading && !currentNumberLookup?.error && rows.length === 0 && (
             <div className="hp-empty">
               {query
@@ -1179,9 +1208,9 @@ function PullsContent({
             />
           ))}
           <div ref={loadMoreMarker} aria-hidden="true" />
-          <div className="hp-loading pulls-list__loading" role="status" aria-hidden={!loadingMore}>
+          {moreFailed !== null ? <Failure line title="Couldn’t load more" why={moreFailed} onRetry={loadMore} /> : <div className="hp-loading pulls-list__loading" role="status" aria-hidden={!loadingMore}>
             <span className={loadingMore ? 'is-loading' : undefined}>Loading more…</span>
-          </div>
+          </div>}
         </div>
       </section>}
 
@@ -1202,10 +1231,7 @@ function PullsContent({
             setPaneOpen(true);
           }}
           focusFindingId={null} onNavigateToChanges={navigateToChanges} />
-          : reviewError === null ? <Loading className="px-4">Loading review conversation…</Loading> : <div className="agr-workspace-status" role="alert">
-            <span>{reviewError}</span>
-            <Button variant="outline" size="sm" type="button" className="agt-action" onClick={retryReviewContext}>Retry</Button>
-          </div>}
+          : reviewError === null ? <Loading className="px-4">Loading review conversation…</Loading> : <Failure title="Couldn’t load the review" why={reviewError} onRetry={retryReviewContext} />}
       </section>}
 
       {reviewWorkspace !== undefined && talkShown && paneShown && <TaskPaneDivider pane={reviewPane} />}
@@ -1213,23 +1239,26 @@ function PullsContent({
       {reviewWorkspace === undefined && <ZoomScrim onClose={zoom.close} hidden={!zoomLayer} />}
 
       {selectedPr === null && (singlePullRequest || paneShown) && (
-        <section key="detail" className={`pull-detail${overlay ? zoomClass : ''}${reviewWorkspace === undefined ? '' : ' agt-panel'}`}
+        <section key="detail" ref={pane} className={`pull-detail${overlay ? zoomClass : ''}${reviewWorkspace === undefined ? '' : ' agt-panel'}`}
           style={singlePullRequest
             ? reviewWorkspace === undefined ? undefined : { width: reviewPane.width }
             : { width: detailPane.width ?? DETAIL_DEFAULT }}>
           {initialPr !== undefined && <header className="work-head is-page"><div className="work-head__row">
-            <div className="work-head__crumbs"><span>{initialPr.repo}</span><i aria-hidden="true">/</i><span className="work-head__here">#{initialPr.number}</span></div>
+            <span className="work-head__where"><i className="work-head__mark" aria-hidden="true" /><span className="work-head__at">
+              <span className="work-head__repo">{initialPr.repo.slice(initialPr.repo.lastIndexOf('/') + 1)}</span><span className="work-head__number">#{initialPr.number}</span></span></span>
             <div className="work-head__tools">{reviewWorkspace !== undefined ? reviewWorkspace.actions : singlePullRequest && !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />}</div>
-          </div></header>}
-          {error
-            ? <ErrorDetails className="pull-detail__error" message={error} />
-            : <div className="pull-detail__body"><DetailSkeleton label="Loading details…" /></div>}
+          </div><PullRequestViews tab={agentView ? null : detailTab} changes="files" onTab={setDetailTab} /></header>}
+          <PullColumns details={details} aside={<DetailsSkeleton lines={lines} over={details.over} />}>
+            <DetailSkeleton pr={null} lines={lines} overview={detailTab === 'overview'} onRetry={async () => openLinkAgain()}>
+              {link.error !== null && <Unread title="Couldn’t load this pull request" why={link.error} onRetry={openLinkAgain} />}
+            </DetailSkeleton>
+          </PullColumns>
         </section>
       )}
 
       {paneShown && selectedPr !== null && (
         <section key="detail" className={`pull-detail${zoomLayer ? zoomClass : reviewWorkspace === undefined ? '' : ` agt-panel${talkShown ? '' : ' is-alone'}`}`}
-          onScrollCapture={onScrollCapture}
+          ref={pane} onScrollCapture={onScrollCapture}
           style={zoomLayer || !talkShown ? undefined : { width: reviewWorkspace === undefined ? detailPane.width ?? DETAIL_DEFAULT : reviewPane.width }}>
           {reviewWorkspace === undefined && <div className="pull-detail__resize" role="separator" aria-orientation="vertical"
             aria-label="Resize pull request panes" onMouseDown={event => detailPane.startResize(event, event.currentTarget.parentElement?.getBoundingClientRect().width)} title="Drag to resize" />}
@@ -1245,22 +1274,17 @@ function PullsContent({
           {nextTask.toast}
           {detailTab === 'files' && <ChangesTools onToolbar={setChangesToolbar} />}
           {reviewWorkspace !== undefined && <div className="agt-panel__scroll" ref={setAgentBodyTarget} hidden={!agentView} />}
-          {displayedDetailError && <ErrorDetails className="pull-detail__error" message={displayedDetailError} />}
-          <PullColumns details={details} hidden={agentView} aside={detail !== null && <PullDetails key={detail.id} pr={selectedPr} detail={detail} work={work} over={details.over}
+          {detail !== null && pendingReview.error !== null && <Unread line title="Couldn’t load all of this pull request" why={pendingReview.error} onRetry={pendingReview.refresh} />}
+          <PullColumns details={details} hidden={agentView} aside={detail === null ? <DetailsSkeleton lines={lines} over={details.over} /> : <PullDetails key={detail.id} pr={selectedPr} detail={detail} work={work} over={details.over}
             contributorsWorkspaceId={scopedWorkspaceId} workspaceId={workspaceId} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} />}>
-          {showBlockingDetailLoading(detailLoading, detail !== null) ? (
-            <div className="pull-detail__body"><DetailSkeleton label="Loading details…" /></div>
-          ) : detail === null ? (
-            !displayedDetailError && <div className="pull-detail__loading">Select a pull request.</div>
+          {detail === null ? (
+            <DetailSkeleton pr={selectedPr} lines={lines} overview={detailTab === 'overview'} onHeading={beside || detailTab !== 'overview' ? undefined : setHeading} onRetry={refreshDetail}>
+              {detailError !== null && <Unread title="Couldn’t load this pull request" why={detailError} onRetry={refreshDetail} />}
+            </DetailSkeleton>
           ) : <>
           {(detailTab === 'review' || detailTab === 'code') && (reviewLoading || reviewError !== null) ? (
             <div className="pull-detail__body pull-detail__review">
-              {reviewLoading ? <Loading>Loading agent review…</Loading> : (
-                <div className="agr-empty">
-                  <div className="agr-error" role="alert">Could not load agent review. {reviewError}</div>
-                  <Button variant="outline" size="sm" type="button" className="agr-action" onClick={retryReviewContext}>Retry</Button>
-                </div>
-              )}
+              {reviewLoading ? <Loading>Loading agent review…</Loading> : <Failure title="Couldn’t load the agent review" why={reviewError} onRetry={retryReviewContext} />}
             </div>
           ) : detailTab === 'code' && codeTaskLoading ? (
             // Waiting keeps Tears of time from opening the review and then switching to the task's worktree.
@@ -1372,7 +1396,7 @@ function PullsContent({
       aria-label={overlay ? `Pull request ${initialPr?.repo} #${initialPr?.number}` : undefined}
       tabIndex={overlay ? -1 : undefined}>
       {sides}
-      {syncError && rows.length > 0 && <Toast text={`Couldn’t refresh the list. ${syncError}`} actionLabel="Try again" onUndo={() => { void refreshList(); }} onDismiss={() => setSyncError(null)} />}
+      {syncError && rows.length > 0 && <Toast text={`Couldn’t refresh the list. ${inShort(syncError)}`} actionLabel="Try again" onUndo={() => { void refreshList(); }} onDismiss={() => setSyncError(null)} />}
 
       {reviewable && reviewSheet === selectedPr.id && <ReviewDialog {...reviewProps} pr={selectedPr} detail={detail} onClose={() => setReviewSheet(null)} />}
       {discardDrafts !== null && (

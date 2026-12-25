@@ -18,18 +18,24 @@ import { readPullRequestViewer, useHostingPresentation, usePullRequestBridge } f
 
 /** The signed-in account, for review composers, local pending comments, and editing your own comments. */
 export function useViewer(enabled: boolean, at?: { workspaceId: string; repository: string }): PullRequestViewer | null {
+  return useViewerRead(enabled, at) ?? null;
+}
+
+/** The signed-in account as far as it was read: undefined until the first read answers, null where there is none. */
+export function useViewerRead(enabled: boolean, at?: { workspaceId: string; repository: string }): PullRequestViewer | null | undefined {
   const bridge = usePullRequestBridge();
   const presented = useHostingPresentation();
   const { workspaceId, accountId, repository } = { ...presented, ...at };
   // Every page asks, and the answer hardly ever changes, so the next page starts with the last one.
   const seed = `viewer:${JSON.stringify([workspaceId, accountId, repository])}`;
-  const [viewer, setViewer] = useState(() => getCached<PullRequestViewer | null>(seed) ?? null);
+  const [viewer, setViewer] = useState(() => getCached<PullRequestViewer | null>(seed));
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     readPullRequestViewer(bridge, { workspaceId, accountId, repository })
       .then(profile => { setCached(seed, profile); if (live) setViewer(profile); })
-      .catch(() => { /* the composer just falls back to an initial */ });
+      // The composer just falls back to an initial.
+      .catch(() => { if (live) setViewer(current => current ?? null); });
     return () => { live = false; };
   }, [accountId, bridge, enabled, repository, seed, workspaceId]);
   return viewer;

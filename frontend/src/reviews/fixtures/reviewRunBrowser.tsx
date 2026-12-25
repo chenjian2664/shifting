@@ -49,7 +49,8 @@ const row = (title: string) => {
   return found;
 };
 const notes = () => rows().map(each => [...each.querySelectorAll('.slate-witem-meta')].at(-1)?.textContent ?? '');
-const at = (number: number) => window.location.hash.endsWith(`/${number}`) && text('.work-heading .work-head__number') === `#${number}`;
+/** Its title stands there at once, its words once they are read. */
+const at = (number: number) => window.location.hash.endsWith(`/${number}`) && text('.work-heading .work-head__number') === `#${number}` && document.querySelector('.pull-detail .pr-composer') !== null;
 const steps = () => text('.rv-steps > span');
 const submit = () => element<HTMLButtonElement>('.pr-review-sheet button.is-primary, .pr-review-sheet__footer .is-primary');
 const menu = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('.atn-menu:not([data-leaving]) .slate-menu__item')].find(each => text('.slate-menu__label', each) === label);
