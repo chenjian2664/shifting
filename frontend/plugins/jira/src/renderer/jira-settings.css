@@ -29,7 +29,6 @@
 .jira-account__pending p, .jira-account__remove p { display: flex; align-items: center; gap: var(--space-1-5); margin: 0 0 var(--space-3); color: var(--foreground); font-size: var(--font-size-sm); line-height: 1.5; }
 .jira-account__pairing { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); font-size: var(--font-size-sm); color: var(--muted-foreground); margin-bottom: var(--space-3); }
 .jira-account__pairing strong { font: 600 var(--font-size-xl) var(--font-mono); letter-spacing: 2px; color: var(--foreground); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--fill); user-select: all; }
-.jira-account__pairing .pr-copy-button { border: 0; background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .jira-account__actions, .jira-account__remove > div { display: flex; gap: var(--space-2); }
 .jira-account__notice, .jira-account__error { font-size: var(--font-size-sm); line-height: 1.5; padding: 0 var(--space-4) var(--card-pad-y); }
 .jira-account__notice .setw-badge { margin-right: var(--space-1-5); }

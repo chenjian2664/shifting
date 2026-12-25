@@ -1068,7 +1068,7 @@ async function readsAndAnswersATicket(): Promise<void> {
 }
 
 async function connectsAndSignsInAgain(): Promise<void> {
-  const pending: JiraConnection = { ...jiraConnection, id: 'new', state: 'pending', sites: [], authorizationUrl: 'https://auth.example.com/start' };
+  const pending: JiraConnection = { ...jiraConnection, id: 'new', state: 'pending', sites: [], authorizationUrl: 'https://auth.example.com/start', pairingCode: 'ABCD1234' };
   const opened: string[] = [];
   const { held } = installJira({ tickets: [ticket(1, 'Read nested types', TO_DO)], connections: [], bridge: {
     getJiraConfig: async () => ({ configured: true }) as Awaited<ReturnType<Bridge['getJiraConfig']>>,
@@ -1084,6 +1084,8 @@ async function connectsAndSignsInAgain(): Promise<void> {
     assert(host.querySelector('.jira-start h2')?.textContent === 'See your Jira tickets here' && host.querySelector('.mw-strip') === null, 'Without Jira the tab says what connecting brings');
     button('Connect Jira', host).click();
     await until(() => host.querySelector('.jira-start h2')?.textContent === 'Finish signing in to Jira', 'It waits for the browser');
+    const copy = getComputedStyle(element('.jira-start__code button', host));
+    assert(copy.borderStyle === 'none' && copy.backgroundColor === 'rgba(0, 0, 0, 0)', `Its copy button is an icon alone: ${copy.border} ${copy.backgroundColor}`);
     assert(opened.join() === 'https://auth.example.com/start', 'The sign-in page opens once');
     button('Cancel', host).click();
     await until(() => host.querySelector('.jira-start h2')?.textContent === 'See your Jira tickets here', 'Cancel goes back');
