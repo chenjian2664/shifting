@@ -16,13 +16,13 @@ import { useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { JiraList, JiraListBar, JiraListTools, JiraTicketPanel, useJiraTickets } from '@shifting/jira/renderer';
 import { createPreviewBridge } from '../../agents/fixtures/previewBridge';
-import { arrived, assert, button, changeInput, closeMenu, element, headerChoice, press, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { arrived, assert, button, changeInput, closeMenu, controlTimers, element, headerChoice, press, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { controlClock, createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, ItemStartOptions, WorkspaceDto } from '../../types';
 import { KeptPage } from '../../Zoom';
 import { slowAnswers } from '../../workspaces/fixtures/slowAnswers';
 import type { JiraIssue, JiraIssueDetail } from '../contracts';
-import { JiraIntegration, JiraWorkspaceDialog } from '../JiraHost';
+import { JiraIntegration, JiraWorkspaceDialog, TicketNotes } from '../JiraHost';
 import JiraScreen, { JiraTicketLayer } from '../JiraScreen';
 import { jiraConnection, jiraDetail, jiraIssue, jiraPage } from './jira';
 import '../../index.css';
@@ -167,6 +167,25 @@ export async function run() {
         assert(field('priority').textContent?.includes('Medium') === true, `A read that began before the change does not take it back: ${field('priority').textContent}`);
       }
       finally { closeMenu(); view.dispose(); }
+    }],
+    ['Take a change back after its page was left', async () => {
+      const page = <JiraIntegration><JiraTicketPanel issue={assigned} action={null} answering={0}>{null}</JiraTicketPanel></JiraIntegration>, sent: unknown[] = [];
+      const clock = controlTimers(6000), view = show(<><TicketNotes />{page}</>, undefined, { updateJiraIssue: async (_at, fields) => {
+        sent.push(fields.priority);
+        return jiraDetail({ ...assigned, priority: fields.priority === '3' ? { id: '3', name: 'Medium' } : assigned.priority });
+      } });
+      const toast = () => document.querySelector('.sh-toast:not([data-leaving]) .sh-toast__text')?.textContent;
+      const go = async (to: ReactNode) => { flushSync(() => view.root.render(<><TicketNotes />{to}</>)); await settle(); };
+      try {
+        await until(() => document.querySelector('.jira-field-row[data-field="customfield_10"]') !== null, 'The ticket is there');
+        press(field('priority')); await settle(); press(button('Medium', pop())); await until(() => toast() === 'ENG-1007: priority is now Medium', 'It says what changed');
+        await go(null);
+        assert(toast() === 'ENG-1007: priority is now Medium', 'also once its page is left');
+        press(button('Undo')); await until(() => sent.join() === '3,2' && toast() === 'ENG-1007: priority is now High', `and takes it back from there: ${sent.join()} ${toast()}`);
+        clock.tick(); await settle(); await go(page);
+        assert(toast() === undefined, `When its time is over it does not come back with the page: ${toast()}`);
+      }
+      finally { clock.restore(); view.dispose(); }
     }],
     ['Save one comment at a time', async () => {
       const { asked, ask } = slowAnswers();

@@ -280,14 +280,18 @@ const jiraHost: JiraHost = {
   BetterWords: BetterWordsButton,
 };
 
-/** What the last change to a ticket did, with a way back. Only the page on top says it. */
+/** What the last change to a ticket did, with a way back. */
 function TicketNote() {
-  const covered = useContext(LayerCovered);
   const { note, dismiss } = useJiraNote();
   // A move learns whether it can be undone once Jira has made it, and then gets the usual time for it.
-  return covered || note === null ? null : <Toast key={note.key} text={note.text} onUndo={note.undo === null ? undefined : () => { dismiss(); note.undo?.(); }} onDismiss={dismiss} durationMs={note.undo === null ? 8000 : undefined} />;
+  return note === null ? null : <Toast key={note.key} text={note.text} onUndo={note.undo === null ? undefined : () => { dismiss(); note.undo?.(); }} onDismiss={dismiss} durationMs={note.undo === null ? 8000 : undefined} />;
+}
+
+/** Says it, once for the whole app: a page that is left takes neither the words nor the way back along. */
+export function TicketNotes() {
+  return <JiraHostProvider host={jiraHost}><TicketNote /></JiraHostProvider>;
 }
 
 export function JiraIntegration({ children, browserNotes }: { children: ReactNode; browserNotes?: BrowserNotes }) {
-  return <AskNotes value={browserNotes}><JiraHostProvider host={jiraHost}>{children}<TicketNote /></JiraHostProvider></AskNotes>;
+  return <AskNotes value={browserNotes}><JiraHostProvider host={jiraHost}>{children}</JiraHostProvider></AskNotes>;
 }

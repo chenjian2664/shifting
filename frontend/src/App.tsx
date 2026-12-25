@@ -36,6 +36,7 @@ import { CHAT_ROUTE } from './chat/model';
 import { placeLabel, RailPlaces, RailTools, railPlaces } from './RailPlaces';
 import FindBar from './FindBar';
 import { FocusBreakProvider } from './focus/FocusBreakProvider';
+import { TicketNotes } from './jira/JiraHost';
 import { JiraTicketLayer } from './jira/JiraScreen';
 import { aboutEmail, GmailScreen } from './integrations/google';
 import { useGoogle, type GoogleSubject } from '@shifting/google/renderer';
@@ -1426,6 +1427,7 @@ function AppContent() {
       <WindowBar fullScreen={windowState.fullScreen} settings={inSettings} folded={listHidden} onToggleWorkList={chatsOnly && !inSettings ? undefined : toggleList} canGoBack={canGoBack} canGoForward={canGoForward}
         onBack={() => step(-1, appCovered)} onForward={() => step(1, appCovered)} />
       <Said />
+      <TicketNotes />
       <HoldToasts onPage={route => { if (appCovered) backToApp(); openPage(route); }} />
       {groupNotice && <Toast key={groupNotice.id} text={groupNotice.text} actionLabel="Show"
         onUndo={() => { setGroupNotice(null); openGroup(groupNotice.id); }} onDismiss={() => setGroupNotice(null)} />}

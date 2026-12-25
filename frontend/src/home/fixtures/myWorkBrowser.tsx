@@ -19,6 +19,7 @@ import { PREVIEW_CATALOG, previewTask } from '../../agents/fixtures/previewBridg
 import { forgetCached } from '../../dataCache';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { jiraConnection, jiraDetail, jiraIssue, jiraPage } from '../../jira/fixtures/jira';
+import { TicketNotes } from '../../jira/JiraHost';
 import { JiraTicketLayer } from '../../jira/JiraScreen';
 import { jiraRoute, notifyJiraChanged, type JiraChange, type JiraChoice, type JiraConnection, type JiraIssue, type JiraIssueDetail, type JiraQuery, type JiraSprint } from '../../jira/contracts';
 import type { AgentEventEnvelope } from '../../agents/events';
@@ -137,7 +138,7 @@ async function mount(hash = '#/work', remembered = false, beside?: AppNotice[]) 
   const onOpen = () => { opens++; };
   window.addEventListener(ZOOM_REFERENCE, onOpen);
   // With `beside`, the tasks those notices are about show in the window's corner too.
-  flushSync(() => view.root.render(<SmallCards><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div><HoldToasts onPage={route => { window.location.hash = route; }} />
+  flushSync(() => view.root.render(<SmallCards><div className="app-content" style={{ height: '100%', minWidth: 0 }}><WorkPage github /></div><TicketNotes /><HoldToasts onPage={route => { window.location.hash = route; }} />
     {beside !== undefined && <div className="ask-dock"><TaskPills notices={beside} onActive={() => {}} /></div>}</SmallCards>));
   await until(() => view.host.querySelector('.mw-row, .mw-none:not(:empty), .jira-news__row, .jira-news__none, .jira-start, .slate-state') !== null, 'The page draws');
   await settle();
