@@ -102,6 +102,8 @@ export function send(subject: Subject, { there, ...words }: Pick<Outgoing, 'to' 
           change(list => list.filter(each => each.id !== id));
           throw failure;
         }
+        // Only its answer did not arrive: a page has found the words at the host meanwhile.
+        if (!on(page).some(each => each.id === id)) return true;
         const error = errorMessage(failure);
         set({ state: 'failed', error });
         // Behind another view, in a thread that is folded or on a page that was left they say it to nobody.

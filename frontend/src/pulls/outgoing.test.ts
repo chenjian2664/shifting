@@ -61,6 +61,17 @@ describe('sending words', () => {
     expect(unsentCount()).toBe(waiting - 1);
   });
 
+  it('says of words that stand there by then that they arrived, however late the host fails to answer', async () => {
+    const answer = Promise.withResolvers<void>(), post = vi.fn(() => answer.promise);
+    const sent = send(page(), words('Done'), { post });
+    await vi.waitFor(() => expect(post).toHaveBeenCalled());
+    list()[0].drop(41);
+    answer.reject(new Error('GitHub did not answer in time.'));
+
+    expect(await sent).toBe(true);
+    expect(told).toEqual([]);
+  });
+
   it('looks whether the host has them before it sends them again', async () => {
     const post = vi.fn(async () => { throw new Error('GitHub did not answer in time.'); });
     const look = vi.fn(async () => [said(1, 'Done'), said(2, 'Done\r\n'), said(3, 'Done', 'dana-park')]);
