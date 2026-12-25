@@ -78,7 +78,7 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
   accounts: GoogleAccount[]; calendars: Record<string, GoogleCalendar[]>; span: string; day: string; covered: boolean; onChanged: () => Promise<void> | void;
 }): {
   open: EventItem | null; pick: (item: EventItem, click: MouseEvent<HTMLElement>) => void; create: () => void;
-  createFrom: (fill: EventFill, saved: () => void) => void; popover: ReactNode; dialog: ReactNode;
+  createFrom: (fill: EventFill, saved: () => void) => boolean; popover: ReactNode; dialog: ReactNode;
 } {
   const { bridge } = useGoogleHost();
   const [open, setOpen] = useState<Open | null>(null);
@@ -131,11 +131,16 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
       setDialog(value => value && { ...value, saving: false, error: errorText(cause, 'Google Calendar did not save it.') });
     }
   };
-  const openForm = (form: Form, editing: GoogleEvent | null = null, saved?: () => void) => setDialog({ form, opened: form, editing, review: false, saving: false, error: null, saved });
+  /** False when one is half written or on its way to Google, which stays. */
+  const openForm = (form: Form, editing: GoogleEvent | null = null, saved?: () => void): boolean => {
+    if (writing !== null && (writing.saving || unsaved(writing))) return false;
+    setDialog({ form, opened: form, editing, review: false, saving: false, error: null, saved });
+    return true;
+  };
   const create = () => { close(); openForm(newForm()); };
   const createFrom = (fill: EventFill, saved: () => void) => {
     close();
-    openForm({ profile: fill.profile, calendarId: fill.calendarId, title: fill.title, day: isoDay(new Date(fill.start)), startTime: clockOf(fill.start),
+    return openForm({ profile: fill.profile, calendarId: fill.calendarId, title: fill.title, day: isoDay(new Date(fill.start)), startTime: clockOf(fill.start),
       endTime: clockOf(fill.end), allDay: false, guests: fill.guests, description: fill.description, meet: fill.meet }, null, saved);
   };
 

@@ -385,7 +385,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const latestLayer = useRef(layer);
   useLayoutEffect(() => { latestLayer.current = layer; });
   useEffect(() => {
-    setEventEditor((values, saved) => latestLayer.current.createFrom(values, saved));
+    setEventEditor((values, saved) => { if (!latestLayer.current.createFrom(values, saved)) say('Save or discard the event you’re writing first'); });
     return () => setEventEditor(null);
   }, []);
   const side = column === 'assistant' ? <AssistantColumn conversation={conversation} chat={assistant.view} unread={assistant.unread} history={history} onHistory={setHistory}

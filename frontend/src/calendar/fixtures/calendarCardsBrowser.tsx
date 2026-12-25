@@ -20,6 +20,7 @@ import { isoDay } from '../../recent/model';
 import type { AgendaDto, AgendaItemDto, Bridge, CalendarMeetingDto, ReminderDto } from '../../types';
 import { LayerCovered } from '../../Zoom';
 import CalendarPage from '../CalendarPage';
+import { useEventEditor } from '../offers';
 import '../../index.css';
 
 /** The user's own hands: a key, or a press on what is drawn at a point, as macOS sends them. */
@@ -40,6 +41,12 @@ const PICK: AgendaItemDto = { ref: 'pr:owner/repo#34', title: 'Handle empty expo
   doneAt: null, finish: null };
 const REMINDER: ReminderDto = { id: 'r1', title: 'Call the bank', note: '', link: null, at: at('12:00'), alarmMinutes: 0, repeat: 'NEVER', notifyMac: true, notifyPhone: true, snoozedUntil: null,
   doneAt: null };
+
+/** An event the Assistant offered in its bar over the page, whose Edit opens it in the Calendar's form. */
+function Offer() {
+  const edit = useEventEditor();
+  return edit !== null && <button type="button" onClick={() => edit({ profile: 'p1', calendarId: 'you', title: 'Offered', start: at('10:00'), end: at('11:00'), guests: [], description: '', meet: false }, () => {})}>Edit the offer</button>;
+}
 
 /** Today's Day with two events, a pick and a reminder on it. `hold` keeps Google's answers back until they are let go. */
 async function open({ assistantOn = false } = {}) {
@@ -69,7 +76,7 @@ async function open({ assistantOn = false } = {}) {
   const { host, root, dispose } = createFixtureRoot();
   host.style.cssText = 'display: grid; height: 760px; grid-template-columns: 80px minmax(0, 1fr)';
   /** The page beside something of the rest of the app, which may draw the Assistant above it. */
-  const draw = (covered: boolean) => flushSync(() => root.render(<><button type="button">Beside</button><LayerCovered.Provider value={covered}><CalendarPage assistantOn={assistantOn} /></LayerCovered.Provider></>));
+  const draw = (covered: boolean) => flushSync(() => root.render(<><div><button type="button">Beside</button><Offer /></div><LayerCovered.Provider value={covered}><CalendarPage assistantOn={assistantOn} /></LayerCovered.Provider></>));
   draw(false);
   /** Opens another page of the app, and comes back from it. */
   const goAndComeBack = async (there = async () => {}) => { flushSync(() => root.render(null)); await there(); draw(false); await settle(); };
@@ -396,6 +403,29 @@ async function keepsAnEventWhileAway(): Promise<void> {
   finally { page.dispose(); }
 }
 
+async function makesNoRoomForAnother(): Promise<void> {
+  const page = await open();
+  const said: string[] = [];
+  const hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+  window.addEventListener('shifting:said', hear);
+  try {
+    await page.press(button('Edit the offer', page.host));
+    assert(field(page.form(), 'Title').value === 'Offered' && said.length === 0, 'An offered event opens in the form');
+    changeInput(field(page.form(), 'Title'), 'Offered, with a room');
+    await settle();
+    await page.press(button('Edit the offer', page.host));
+    assert(field(page.form(), 'Title').value === 'Offered, with a room' && said.join() === 'Save or discard the event you’re writing first', `It takes the place of no event that is being written: ${field(page.form(), 'Title').value}, ${said.join()}`);
+    await page.press(button('Review', page.host));
+    const go = page.hold();
+    await page.press(button('Save', page.host));
+    await page.press(button('Edit the offer', page.host));
+    assert(page.form()?.textContent?.includes('Offered, with a room') === true && said.at(1) === said[0], 'nor of one on its way');
+    go();
+    await until(() => page.form() === null, 'which closes once Google took it');
+  }
+  finally { window.removeEventListener('shifting:said', hear); page.dispose(); }
+}
+
 async function catchesUpWithItsEvent(): Promise<void> {
   const page = await open();
   const updates: string[] = [];
@@ -547,6 +577,6 @@ const unsent = (conversation: string) => new Map(JSON.parse(window.localStorage.
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
     ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent],
-    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['keeps a half-written reminder the same way', keepsAReminderWhileAway], ['gives back words the Assistant did not take', givesTheWordsBack],
+    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['makes no room for another event', makesNoRoomForAnother], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['keeps a half-written reminder the same way', keepsAReminderWhileAway], ['gives back words the Assistant did not take', givesTheWordsBack],
     ['keeps words with the conversation they are for', keepsWordsWithTheirConversation]]);
 }
