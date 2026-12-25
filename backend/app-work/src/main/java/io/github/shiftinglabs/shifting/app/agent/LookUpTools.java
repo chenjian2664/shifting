@@ -116,6 +116,7 @@ public class LookUpTools
 
     private final AgentTaskStore tasks;
     private final AgentTurnStore turns;
+    private final TaskTurnWords words;
     private final WorkspaceStore workspaces;
     private final HostingIntegrations integrations;
     private final ObjectProvider<PrivateItems> privateItems;
@@ -125,12 +126,13 @@ public class LookUpTools
     private final ObjectMapper mapper;
     private final Clock clock;
 
-    public LookUpTools(AgentTaskStore tasks, AgentTurnStore turns, WorkspaceStore workspaces, HostingIntegrations integrations,
+    public LookUpTools(AgentTaskStore tasks, AgentTurnStore turns, TaskTurnWords words, WorkspaceStore workspaces, HostingIntegrations integrations,
             ObjectProvider<PrivateItems> privateItems, ObjectProvider<LookUp> items, ObjectProvider<AssistantRows> saved, ObjectProvider<HeldSources> held,
             ObjectMapper mapper, Clock clock)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.turns = requireNonNull(turns, "turns is null");
+        this.words = requireNonNull(words, "words is null");
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.integrations = requireNonNull(integrations, "integrations is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
@@ -225,8 +227,8 @@ public class LookUpTools
         Optional<AgentTurn> turn = turns.findActive(taskId);
         Optional<AgentTurnSettings> settings = turn.flatMap(AgentTurn::settings);
         // A rule, another task and a failed check start turns too, and nobody waits at those.
-        boolean attended = turn.filter(TaskTurnWords::attended).map(AgentTurn::idempotencyKey).filter(key -> !key.startsWith("rule:") && !key.startsWith("related-work:"))
-                .isPresent() && settings.filter(chosen -> chosen.permissionPolicy().unattended()).isEmpty();
+        boolean attended = turn.filter(active -> words.startedByUser(taskId, active.id())).isPresent()
+                && settings.filter(chosen -> chosen.permissionPolicy().unattended()).isEmpty();
         return new Viewer(task, workspaces.findById(scope.worktree().workspaceId()).orElseThrow(), scope.binding(),
                 settings.flatMap(AgentTurnSettings::laneId).orElse(task.laneId()), settings.map(AgentTurnSettings::model).orElseGet(() -> task.defaults().model()),
                 attended, privateItems.getObject());

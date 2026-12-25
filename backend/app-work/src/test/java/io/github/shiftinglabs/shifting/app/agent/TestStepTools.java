@@ -121,6 +121,7 @@ class TestStepTools
     private static final String PULL = WorkLink.pullRequest(8, 40);
     private static final String COMMENT = "When this is merged, comment on DEMO-7 that uploads say why they fail.";
     private static final Map<String, Object> ON_DEMO_7 = ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Uploads say why they fail now: {pull request}");
+    private static final Map<String, Object> TO_CLEO = to("cleo@demo.example");
     private static final Map<String, Object> BY_PLAN = ImmutableMap.of("do", "next_task", "title", "Limit by plan", "text", "Let each plan have its own limit.");
 
     private final TaskId id = TaskId.random();
@@ -212,7 +213,7 @@ class TestStepTools
 
         asked(first, typed(COMMENT));
         assertThat(why(COMMENT, ON_DEMO_7)).as("said in an earlier turn").contains("not the user's own words in this turn");
-        assertThat(why("as DEMO-7 says", ON_DEMO_7)).as("their words, for something else").contains("do not ask for this once the pull request merges");
+        assertThat(why("as DEMO-7 says", ON_DEMO_7)).as("their words, for something else").contains("this is for when the pull request merges");
         assertThat(planned()).as("the same idea again is no second one").hasSize(1);
 
         says(typed(COMMENT));
@@ -272,6 +273,166 @@ class TestStepTools
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {
+            "When this is merged, don't close, move or comment on DEMO-7.",
+            "When this is merged, a comment on DEMO-7 isn't needed.",
+            "Should we comment on DEMO-7 when this is merged? I am not sure yet.",
+            "Can you check whether we should comment on DEMO-7 when this is merged?",
+            "Once the merge conflicts are fixed, comment on DEMO-7.",
+            "When #38 is merged, comment on DEMO-7.",
+            "When Ben's change is merged, comment on DEMO-7.",
+            "Once you merged main into this, comment on DEMO-7.",
+            "Comment on DEMO-7, but do it before the merge.",
+            "Ben's change merged yesterday. When you are done, comment on DEMO-7.",
+            "When this is merged and the nightly run is green, comment on DEMO-7.",
+            "Comment on DEMO-7 when this is merged and deployed.",
+            "If Ben agrees, comment on DEMO-7 when this is merged.",
+            "Unless cleo objects, comment on DEMO-7 when this is merged.",
+            "I'll comment on DEMO-7 when this is merged.",
+            "When this is merged, comment on DEMO-9."})
+    void inDoubtItIsOnlyAnIdeaAndNeverSetsATicketToDone(String sentence)
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        says(typed(sentence));
+        why(sentence, ON_DEMO_7);
+        assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
+        assertThatThrownBy(() -> done("DEMO-7", sentence)).hasMessageContaining("Nothing is planned");
+        verify(rules, never()).set(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When this is merged, move on to DEMO-7.",
+            "When this is merged, put the numbers in DEMO-7.",
+            "When this is merged, set up the test data for DEMO-7.",
+            "When this is merged, change the title of DEMO-7.",
+            "When this is merged, close the checklist and go on with DEMO-7.",
+            "When this is merged, comment on DEMO-7 that we are done.",
+            "When this is merged, close the ticket and start on DEMO-7.",
+            "Ben will close DEMO-7 when this is merged.",
+            "Can you confirm that DEMO-7 is done when this is merged?"})
+    void onlyTheEndOfTheTicketItselfSetsItToDone(String sentence)
+    {
+        says(typed(sentence));
+        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(cameFrom("9")));
+        assertThatThrownBy(() -> done("DEMO-7", sentence)).hasMessageContaining("Nothing is planned");
+        verify(rules, never()).set(any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When this is merged, DEMO-7 can be closed.",
+            "Close DEMO-7 at merge.",
+            "Once it's merged, mark DEMO-7 as done.",
+            "When this is merged, set DEMO-9 and DEMO-7 to Done.",
+            "When this is merged, comment on DEMO-7 and close it.",
+            "When this is merged, set `DEMO-7` to \"Done\" without a comment.",
+            "When this is merged, set DEMO-7 to Done, but don't comment on it.",
+            "Could you please close DEMO-7 when this is merged?",
+            "When this is merged, comment on DEMO-7 that uploads don't fail any more, then close it."})
+    void aTicketCanBeSetToDoneInManyWords(String sentence)
+            throws Exception
+    {
+        says(typed(sentence));
+        assertThat(done("DEMO-7", sentence).path("note").asText()).startsWith("Planned. Shifting sets DEMO-7 to its done status");
+        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When this is merged, work on the limit by plan.",
+            "When this is merged, do the same for downloads",
+            "when merged do the same for downloads",
+            "When this is merged, fix the docs",
+            "Once this lands, pick up DEMO-9",
+            "When this is merged, implement DEMO-9.",
+            "When this is merged, move on to DEMO-9.",
+            "Can you start on DEMO-9 once this is merged?"})
+    void anyWorkCanBeTheNextTask(String sentence)
+            throws Exception
+    {
+        says(typed(sentence));
+        assertThat(plan("merges", sentence, BY_PLAN).path("note").asText()).startsWith("Planned.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When this is merged, comment on DEMO-7.",
+            "When this is merged, close DEMO-7.",
+            "When this is merged, email cleo@demo.example.",
+            "When this is merged, create a ticket for the docs.",
+            "When this is merged, the docs are wrong.",
+            "When this is merged!"})
+    void whatIsPlainlySomethingElseIsNoNextTask(String sentence)
+            throws Exception
+    {
+        says(typed(sentence));
+        assertThat(why(sentence, BY_PLAN)).contains("does not read in the user's sentence that they ask for this");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When the PR is created, comment on DEMO-7 with the link.",
+            "Once you create the PR, comment on DEMO-7.",
+            "When you open a PR, comment on DEMO-7.",
+            "Once there is a pull request, comment on DEMO-7.",
+            "When the merge request is up, comment on DEMO-7.",
+            // Shifting opens a draft by itself, long before anybody can look, so a draft does not count as open.
+            "When the PR is ready for review, comment on DEMO-7.",
+            "Open the PR and then comment on DEMO-7 with the link."})
+    void theOpeningHasManyNames(String sentence)
+            throws Exception
+    {
+        says(typed(sentence));
+        assertThat(plan("opens", sentence, ON_DEMO_7).path("note").asText()).startsWith("Planned. Shifting does it once when the pull request opens");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When this is ready, email cleo@demo.example that she can look.",
+            "When the release is out, email cleo@demo.example that she can look.",
+            "When Ben opens a PR, email cleo@demo.example that she can look."})
+    void whatIsNotTheOpeningOfThisPullRequestDoesNotCountAsIt(String sentence)
+            throws Exception
+    {
+        says(typed(sentence));
+        assertThat(plan("opens", sentence, TO_CLEO).path("note").asText()).startsWith("Saved as an idea only");
+        assertThat(feature.offer(attended(id.toString())).orElseThrow().instructions()).contains("draft");
+    }
+
+    @Test
+    void thePullRequestOfTheTaskCanBeCalledByItsNumber()
+            throws Exception
+    {
+        String sentence = "When #40 is merged, comment on DEMO-7.";
+        says(typed(sentence));
+        assertThat(why(sentence, ON_DEMO_7)).as("not its own yet").contains("this is for when the pull request merges");
+        opened("open");
+        assertThat(plan("merges", sentence, ON_DEMO_7).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void aSentenceIsReadByItselfAndTheItemsOfAListWithTheLineAboveThem()
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        String sentence = "When this is merged, comment on DEMO-7";
+        for (Map.Entry<String, String> said : ImmutableMap.<String, String>builder()
+                .put(sentence + "\nIs the limit in the docs right?", sentence)
+                .put("There is no comment on DEMO-7 yet. When this is merged, comment on the ticket.", "When this is merged, comment on the ticket.")
+                .put("When this is merged:\n\n- comment on DEMO-7\n- start on the docs", "comment on DEMO-7")
+                .put("When this is merged:\n1. start on the docs.\n2. comment on DEMO-7.", "When this is merged:\n1. start on the docs.\n2. comment on DEMO-7.")
+                .put("When this is merged,\ncomment on DEMO-7, e.g. with the link", "When this is merged, comment on DEMO-7, e.g. with the link")
+                .put("> Ben: is it fixed?\n\n" + sentence, sentence).buildOrThrow().entrySet()) {
+            events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
+            says(typed(said.getKey()));
+            assertThat(plan("merges", said.getValue(), ON_DEMO_7).path("note").asText()).as(said.getKey()).startsWith("Planned.");
+            leaveOut(planned().getLast(), said.getValue());
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"rule:good-pull-request:task", "related-work:task", "split-resume:task", TaskTurnWords.STEP_PREFIX + "s1"})
     void aTurnThatNobodySentPlansNothingWhateverItsMessageHolds(String key)
             throws Exception
@@ -282,6 +443,21 @@ class TestStepTools
         assertThat(why(COMMENT, ON_DEMO_7)).contains("the user did not start this turn");
         assertThatThrownBy(() -> done("DEMO-7", COMMENT)).hasMessageContaining("the user did not start this turn");
         assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
+    }
+
+    @Test
+    void whatTheAssistantPassesOnPlansNothing()
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        active(AgentTurn.accepted(turn.id(), id, TaskTurnWords.ASSISTANT_PREFIX + "a1", SETTINGS, NOW));
+        // They may have asked "should the task ..?", and only a part of that comes here.
+        says(typed(COMMENT + " Leave the comment on DEMO-7 out."));
+        assertThat(why(COMMENT, ON_DEMO_7)).contains("the Assistant passed these words on");
+        assertThatThrownBy(() -> done("DEMO-7", COMMENT)).hasMessageContaining("Nothing is planned");
+        opened("open");
+        PullRequestStep byHand = steps.add("workspace", 40, Moment.MERGED, new TicketComment("connection", "cloud", "7", "DEMO-7", "Merged."));
+        assertThatThrownBy(() -> leaveOut(byHand, "Leave the comment on DEMO-7 out.")).hasMessageContaining("Only the user takes this back");
     }
 
     @Test
@@ -317,7 +493,9 @@ class TestStepTools
                 .put("on merge: comment on the ticket", ON_DEMO_7)
                 .put("When this is merged:\n- comment on DEMO-7\n- start on the limit by plan", BY_PLAN)
                 .put("As soon as this is merged, go on with the limit by plan, without waiting for me", BY_PLAN)
-                .put("Merge it and then create a follow-up task for the limit by plan", BY_PLAN).buildOrThrow().entrySet()) {
+                .put("Merge it and then create a follow-up task for the limit by plan", BY_PLAN)
+                .put("When it's merged, don't forget to comment on DEMO-7 that uploads don't fail any more", ON_DEMO_7)
+                .put("When this is merged, drop cleo@demo.example a line", TO_CLEO).buildOrThrow().entrySet()) {
             events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
             says(typed(said.getKey()));
             assertThat(plan("merges", said.getKey(), said.getValue()).path("note").asText()).as(said.getKey()).startsWith("Planned.");
@@ -325,7 +503,8 @@ class TestStepTools
         String open = "When the PR is up, comment on DEMO-7 with the link.";
         says(typed(open));
         assertThat(plan("opens", open, ON_DEMO_7).path("note").asText()).startsWith("Planned. Shifting does it once when the pull request opens");
-        assertThat(why(open, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Merged."))).as("not at the merge").contains("once the pull request merges");
+        assertThat(why(open, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Merged."))).as("not at the merge")
+                .contains("this is for when the pull request merges");
     }
 
     @Test
@@ -336,8 +515,7 @@ class TestStepTools
         says(typed(sentence));
         Map<String, Object> other = ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-9", "text", "Merged.");
         assertThat(why(sentence, other)).contains("the user did not name DEMO-9");
-        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
-                WorkLink.jira("cloud", "7"), "workspace", NOW, "DEMO-7 Uploads fail over 10 MB", Optional.empty())));
+        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(cameFrom("7")));
         plan("merges", sentence, ON_DEMO_7);
         assertThat(planned()).extracting(PullRequestStep::state).containsExactly(State.IDEA, State.PLANNED);
         assertThat(why(sentence, other)).contains("the user did not name DEMO-9");
@@ -354,18 +532,49 @@ class TestStepTools
     {
         String sentence = "When this is merged, email cleo@demo.example that 20 MB work.";
         says(typed(sentence));
-        Map<String, Object> cleo = ImmutableMap.of("do", "email", "to", ImmutableList.of("cleo@demo.example"), "subject", "Limits", "text", "20 MB work now.");
-        Map<String, Object> copied = ImmutableMap.<String, Object>builder().putAll(cleo).put("cc", ImmutableList.of("ben@demo.example")).buildOrThrow();
+        Map<String, Object> copied = ImmutableMap.<String, Object>builder().putAll(TO_CLEO).put("cc", ImmutableList.of("ben@demo.example")).buildOrThrow();
         assertThat(why(sentence, copied)).contains("the user did not name ben@demo.example");
 
+        asked(first, typed("ben@demo.example wrote this once"));
+        assertThat(why(sentence, copied)).as("named before, and not for this").contains("the user did not name ben@demo.example");
+
         accounts("riley@demo.example", "riley@home.example");
-        assertThatThrownBy(() -> plan("merges", sentence, cleo)).hasMessageContaining("riley@demo.example, riley@home.example");
-        assertThat(why(sentence, ImmutableMap.<String, Object>builder().putAll(cleo).put("from", "riley@home.example").buildOrThrow())).contains("did not name riley@home.example");
+        assertThatThrownBy(() -> plan("merges", sentence, TO_CLEO)).hasMessageContaining("riley@demo.example, riley@home.example");
+        assertThat(why(sentence, ImmutableMap.<String, Object>builder().putAll(TO_CLEO).put("from", "riley@home.example").buildOrThrow()))
+                .contains("did not name riley@home.example");
         assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
         accounts();
-        assertThatThrownBy(() -> plan("merges", sentence, cleo)).hasMessageContaining("No Google account is connected");
+        assertThatThrownBy(() -> plan("merges", sentence, TO_CLEO)).hasMessageContaining("No Google account is connected");
         accounts("riley@demo.example");
-        assertThat(plan("merges", sentence, cleo).path("note").asText()).startsWith("Planned.");
+        assertThat(plan("merges", sentence, TO_CLEO).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void whoIsToGetAnEmailIsInTheSentence()
+            throws Exception
+    {
+        asked(first, typed("cleo@demo.example waits for this"));
+        for (String sentence : ImmutableList.of("When this is merged, make the email field optional.", "When this is merged, start on the docs.")) {
+            says(typed(sentence));
+            assertThat(why(sentence, TO_CLEO)).as(sentence).contains("does not read in the user's sentence that they ask for this");
+        }
+        String byName = "When this is merged, let Cleo know that 20 MB work.";
+        says(typed(byName));
+        assertThat(plan("merges", byName, TO_CLEO).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void anAddressIsNamedOnlyAsAWhole()
+            throws Exception
+    {
+        for (Map.Entry<String, String> typed : ImmutableMap.of("ana.smith@demo.example", "smith@demo.example", "cleo+uploads@demo.example", "uploads@demo.example",
+                "smith@demo.example.org", "smith@demo.example").entrySet()) {
+            events.clear();
+            String sentence = "When this is merged, email " + typed.getKey() + " that 20 MB work.";
+            says(typed(sentence));
+            assertThat(why(sentence, to(typed.getValue()))).contains("the user did not name " + typed.getValue());
+            assertThat(plan("merges", sentence, to(typed.getKey())).path("note").asText()).startsWith("Planned.");
+        }
     }
 
     @Test
@@ -412,7 +621,7 @@ class TestStepTools
     void aTicketIsSetToDoneByTheUsersOwnSentenceOrNotAtAll()
             throws Exception
     {
-        String sentence = "when this is merged, set DEMO-7 to Released";
+        String sentence = "when this is merged, set DEMO-7 to Released with a comment";
         says(typed("Fix the limit and, " + sentence + "."));
         assertThatThrownBy(() -> done("DEMO-7", "")).hasMessageContaining("Nothing is planned, because no words of the user's were given").hasMessageContaining("When it merges");
         assertThatThrownBy(() -> done("DEMO-9", sentence)).hasMessageContaining("the user did not name DEMO-9");
@@ -428,6 +637,44 @@ class TestStepTools
         assertThat(answer.path("steps").toString()).isEqualTo("[{\"step\":\"w1\",\"when\":\"merges\",\"do\":\"ticket_done\",\"ticket\":\"DEMO-7\",\"comment\":true,"
                 + "\"asksTheUserFirst\":false,\"state\":\"waiting\",\"why\":\"Waiting on owner/repo#40.\",\"status\":\"Released\"}]");
         assertThat(planned()).as("a rule is no saved step").isEmpty();
+    }
+
+    @Test
+    void theTicketGetsACommentOnlyWhenTheUserAsksForOne()
+            throws Exception
+    {
+        String silent = "When this is merged, set DEMO-7 to Done.";
+        says(typed(silent));
+        Map<String, Object> comment = ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "comment", true);
+        assertThatThrownBy(() -> plan("merges", silent, comment)).hasMessageContaining("Nothing is planned").hasMessageContaining("comment");
+        String without = "When this is merged, set DEMO-7 to Done without a comment.";
+        says(typed(without));
+        assertThatThrownBy(() -> plan("merges", without, comment)).hasMessageContaining("Nothing is planned");
+        verify(rules, never()).set(any(), any(), any(), any());
+
+        assertThat(plan("merges", silent, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7")).path("note").asText()).contains("without a comment");
+        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
+        String with = "When this is merged, comment on DEMO-7 and set it to Done.";
+        says(typed(with));
+        assertThat(plan("merges", with, comment).path("note").asText()).contains("with a comment");
+        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true));
+    }
+
+    @Test
+    void theAnswerSaysWhatMayKeepATicketFromItsStatus()
+            throws Exception
+    {
+        String sentence = "When this is merged, move DEMO-7 to In release.";
+        says(typed(sentence));
+        when(rules.notOffered(issue("cloud", 7), "In release")).thenReturn(Optional.of("Jira does not offer In release for DEMO-7 now."));
+        assertThat(plan("merges", sentence, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "status", "In release")).path("note").asText())
+                .startsWith("Planned. Shifting sets DEMO-7 to In release").contains("Jira does not offer In release for DEMO-7 now.");
+
+        String drop = "When this is merged, set DEMO-7 to Won't do.";
+        says(typed(drop));
+        assertThatThrownBy(() -> done("DEMO-7", drop)).as("no status was given").hasMessageContaining("Nothing is planned");
+        assertThat(plan("merges", drop, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "status", "Won't do")).path("note").asText())
+                .startsWith("Planned. Shifting sets DEMO-7 to Won't do");
     }
 
     @Test
@@ -464,8 +711,74 @@ class TestStepTools
         WorkItemView work = ruled("w1", new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
         when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
         assertThatThrownBy(() -> call(ImmutableMap.of("operation", "leave_out", "step", "w1"))).hasMessageContaining("Only the user takes this back");
-        call(ImmutableMap.of("operation", "leave_out", "step", "w1", "words", "leave that comment out"));
+        assertThatThrownBy(() -> dropRule("leave that comment out")).hasMessageContaining("Only the user takes this back");
+        says(typed("And leave DEMO-7 open."));
+        dropRule("leave DEMO-7 open");
         verify(rules).drop(work);
+    }
+
+    @Test
+    void onlyWordsThatSayWhichStepIsNotWantedTakeOneBack()
+            throws Exception
+    {
+        opened("open");
+        PullRequestStep email = steps.add("workspace", 40, Moment.MERGED,
+                new Email("riley@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Limits", "20 MB."));
+        PullRequestStep comment = steps.add("workspace", 40, Moment.MERGED, new TicketComment("connection", "cloud", "7", "DEMO-7", "Merged."));
+        WorkItemView work = ruled("w1", new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false));
+        when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
+        for (String sentence : ImmutableList.of("Read the limit from the settings.", "Should we leave out the email to cleo?", "Don't forget the email to cleo.",
+                "Email cleo@demo.example when this is merged.", "Leave the docs out.", "Don't close the dialog, keep it open.", "Undo that.")) {
+            says(typed(sentence));
+            assertThatThrownBy(() -> leaveOut(email, sentence)).as(sentence).hasMessageContaining("Only the user takes this back");
+            assertThatThrownBy(() -> dropRule(sentence)).as(sentence).hasMessageContaining("Only the user takes this back");
+        }
+        assertThat(steps.list("workspace", 40)).extracting(PullRequestStep::state).containsOnly(State.PLANNED);
+        verify(rules, never()).drop(any());
+
+        String write = "Don't write cleo after all.";
+        String alone = "Leave the ticket alone after all.";
+        says(typed(write + " " + alone));
+        assertThatThrownBy(() -> leaveOut(comment, write)).hasMessageContaining("Only the user takes this back");
+        leaveOut(email, write);
+        leaveOut(comment, alone);
+        dropRule(alone);
+        verify(rules).drop(work);
+        assertThat(steps.list("workspace", 40)).extracting(PullRequestStep::state).containsOnly(State.LEFT_OUT);
+    }
+
+    @Test
+    void wordsThatTheUserRewroteAreNotTheAgentsToPutRight()
+            throws Exception
+    {
+        opened("open");
+        says(typed(COMMENT));
+        plan("merges", COMMENT, ON_DEMO_7);
+        PullRequestStep rewritten = steps.change(planned().getFirst().id(), planned().getFirst().revision(), Moment.MERGED,
+                new TicketComment("connection", "cloud", "7", "DEMO-7", "The user's own words."));
+        assertThatThrownBy(() -> leaveOut(rewritten, COMMENT)).hasMessageContaining("Only the user takes this back");
+        assertThatThrownBy(() -> leaveOut(rewritten, "")).hasMessageContaining("Only the user takes this back");
+        assertThat(steps.list("workspace", 40)).singleElement().satisfies(step -> assertThat(step.state()).isEqualTo(State.PLANNED));
+
+        // So is an idea that they added.
+        plan("merges", "", BY_PLAN);
+        PullRequestStep added = steps.accept(planned().getLast().id(), planned().getLast().revision());
+        assertThatThrownBy(() -> leaveOut(added, "")).hasMessageContaining("Only the user takes this back");
+    }
+
+    @Test
+    void whatIsDoneOrUnderWayCannotBeTakenBack()
+            throws Exception
+    {
+        opened("open");
+        String sentence = "Leave out the comment on DEMO-7.";
+        says(typed(sentence));
+        PullRequestStep step = steps.add("workspace", 40, Moment.MERGED, new TicketComment("connection", "cloud", "7", "DEMO-7", "Merged."));
+        store.update(step, step.begin(NOW));
+        assertThatThrownBy(() -> leaveOut(step, sentence)).hasMessageContaining("cannot be taken back");
+        PullRequestStep begun = store.find(step.id()).orElseThrow();
+        store.update(begun, begun.in(State.DONE, Optional.empty(), NOW));
+        assertThatThrownBy(() -> leaveOut(step, sentence)).hasMessageContaining("cannot be taken back");
     }
 
     @Test
@@ -493,11 +806,15 @@ class TestStepTools
         when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
         assertThat(call(ImmutableMap.of("operation", "list")).toString()).contains("cleo@demo.example", "It ships.", "Waiting on owner/repo#40.");
 
+        PullRequestStep own = planned().getFirst();
+        store.update(own, own.in(State.DONE, Optional.of("Jira says that ana owns it"), NOW).toBuilder().result(Optional.of("https://demo.example/browse/DEMO-7?focusedId=1")).build());
+        assertThat(call(ImmutableMap.of("operation", "list")).toString()).contains("focusedId=1", "ana owns it");
+
         when(privateItems.closed(task)).thenReturn(false);
         String told = call(ImmutableMap.of("operation", "list")).toString();
         assertThat(told).contains("Uploads say why they fail now", "\"do\":\"email\",\"state\":\"planned\"", "\"do\":\"ticket_done\",\"state\":\"waiting\"")
                 .contains("only the user sees the rest")
-                .doesNotContain("cleo@demo.example", "Your order", "It ships.", "Waiting on owner/repo#40.");
+                .doesNotContain("cleo@demo.example", "Your order", "It ships.", "Waiting on owner/repo#40.", "focusedId=1", "ana owns it", "leftOut");
     }
 
     @Test
@@ -511,14 +828,6 @@ class TestStepTools
         when(access.refusal("workspace", "cloud")).thenReturn(Optional.empty());
         when(privateItems.refusal(eq(task), eq("DEMO-7"), any())).thenReturn(Optional.of("DEMO-7 is private"));
         assertThatThrownBy(() -> plan("merges", COMMENT, ON_DEMO_7)).hasMessage("DEMO-7 is private");
-        assertThat(planned()).isEmpty();
-    }
-
-    @Test
-    void aSlackMessageIsNotPossibleYet()
-    {
-        says(typed("When this is merged, tell ana in #uploads"));
-        assertThatThrownBy(() -> plan("merges", "When this is merged, tell ana in #uploads", ImmutableMap.of("do", "slack", "text", "Merged."))).hasMessageContaining("Slack");
         assertThat(planned()).isEmpty();
     }
 
@@ -578,7 +887,18 @@ class TestStepTools
     private JsonNode done(String ticket, String said)
             throws Exception
     {
-        return plan("merges", said, ImmutableMap.of("do", "ticket_done", "ticket", ticket, "comment", true));
+        return plan("merges", said, ImmutableMap.of("do", "ticket_done", "ticket", ticket, "comment", false));
+    }
+
+    private static Map<String, Object> to(String address)
+    {
+        return ImmutableMap.of("do", "email", "to", ImmutableList.of(address), "subject", "Limits", "text", "20 MB work now.");
+    }
+
+    private WorkLink cameFrom(String ticket)
+    {
+        return new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM, WorkLink.jira("cloud", ticket), "workspace", NOW, "DEMO-" + ticket + " Uploads fail over 10 MB",
+                Optional.empty());
     }
 
     private static Map<String, Object> with(String said, Map<String, Object> what)
@@ -590,6 +910,12 @@ class TestStepTools
             throws Exception
     {
         call(said.isEmpty() ? ImmutableMap.of("operation", "leave_out", "step", step.id()) : ImmutableMap.of("operation", "leave_out", "step", step.id(), "words", said));
+    }
+
+    private void dropRule(String said)
+            throws Exception
+    {
+        call(ImmutableMap.of("operation", "leave_out", "step", "w1", "words", said));
     }
 
     private JsonNode call(Map<String, Object> input)

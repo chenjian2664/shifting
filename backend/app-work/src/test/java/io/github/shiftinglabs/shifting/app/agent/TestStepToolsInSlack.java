@@ -43,10 +43,13 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
+import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -108,11 +111,15 @@ class TestStepToolsInSlack
         when(publications.eligible(id)).thenReturn(Optional.of(task));
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
         when(words.startedByUser(any(), any())).thenReturn(true);
-        when(words.asks(any(), any(), anyString())).thenReturn(true);
+        when(words.sentences(any(), any(), anyString())).thenAnswer(call -> {
+            String typed = SlackAddress.toThreads(call.getArgument(2));
+            return UserWords.sentences(typed, typed);
+        });
         when(words.said(any())).thenReturn(ImmutableList.of(SENTENCE));
         when(privateItems.closed(any())).thenReturn(true);
         when(origins.of(any(), any())).thenReturn(ImmutableList.of());
-        when(places.thread("workspace", SlackAddress.of(THREAD).orElseThrow())).thenReturn(new Place(DEMO, "C1", Optional.of("1766600000.000100"), "ana in #uploads", Optional.of("Uploads over 10 MB fail")));
+        when(places.thread("workspace", SlackAddress.of(THREAD).orElseThrow()))
+                .thenReturn(new Place(DEMO, "C1", Optional.of("1766600000.000100"), "ana in #uploads", Optional.of("Uploads over 10 MB fail")));
         when(places.channel("workspace", "#uploads")).thenReturn(new Place(DEMO, "C1", Optional.empty(), "#uploads", Optional.empty()));
         when(places.workspace("T1")).thenReturn("Demo");
         when(steps.ready(any(), any())).thenAnswer(call -> call.getArgument(1));
@@ -153,6 +160,40 @@ class TestStepToolsInSlack
         verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(linked));
 
         assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text()))).hasMessageContaining("did not come from a thread in Slack");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"When this is merged, tell #uploads that uploads over 10 MB don't fail any more", "Once it lands, drop a note in #uploads.",
+            "After the merge, let the uploads channel know: it works, no need to split files", "Post it in #uploads as soon as this is merged",
+            "When this is merged, comment on DEMO-7 and announce it in #uploads", "When it's merged, message #uploads"})
+    void theUserCanTellAChannelInManyWays(String sentence)
+            throws Exception
+    {
+        when(words.said(any())).thenReturn(ImmutableList.of(sentence));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads", "words", sentence)).path("note").asText()).startsWith("Planned.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"When this is merged, don't tell #uploads yet", "Should we tell #uploads when this is merged?", "When this is merged, tell #random, not #uploads",
+            "When this is merged, fix the slack integration for #uploads", "Tell #uploads that we look into it", "If ana agrees, tell #uploads when this is merged",
+            "When this is merged, comment on DEMO-7 as we do in #uploads"})
+    void inDoubtAChannelIsToldNothing(String sentence)
+            throws Exception
+    {
+        when(words.said(any())).thenReturn(ImmutableList.of(sentence));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads", "words", sentence)).path("note").asText()).startsWith("Saved as an idea only");
+    }
+
+    @Test
+    void aSentenceAboutAnotherPlaceOrTheTicketDoesNotMeanTheThread()
+            throws Exception
+    {
+        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
+                WorkLink.slack(CARD), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
+        for (String sentence : ImmutableList.of("When this is merged, post in the channel #random about the ticket", "When this is merged, say in the ticket that it works",
+                "When this is merged, answer the thread https://demo.slack.com/archives/C2/p1766600000000300")) {
+            assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", sentence)).path("note").asText()).as(sentence).startsWith("Saved as an idea only");
+        }
     }
 
     @Test

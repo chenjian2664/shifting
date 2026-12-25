@@ -256,7 +256,9 @@ class TestHeldAnswers
         answers.changeAndSend(task, ImmutableList.of(new HeldAnswers.Picked(11, "Drop the option?", "Drop it")), ImmutableMap.of(11L, "dropped"), true);
 
         assertThat(HeldAnswers.looked(row(11))).isTrue();
-        assertThat(lastRound().message().text()).contains("“Drop it” for comment 11 (Drop the option?)");
+        // The question is the agent's own, so none of it counts as what the user typed.
+        assertThat(lastRound().message().words()).isEqualTo("“Drop it” for comment 11");
+        assertThat(lastRound().message().beside()).contains("You had asked about comment 11: Drop the option?");
         assertThat(row(11).head()).isEmpty();
         assertThat(row(11).postAt()).isPresent();
         answers.ended(ended(TurnState.COMPLETED, true, new ReviewThreadReply(11, "I removed the option.", true)), Optional.of(LATER), Optional.of(ON));

@@ -58,9 +58,9 @@ public class MailTools
         implements TaskTools
 {
     static final String SEND = "send_email";
-    private static final int MAXIMUM_ADDRESS = 320;
-    private static final int MAXIMUM_RECIPIENTS = 100;
-    private static final int MAXIMUM_SUBJECT = 1000;
+    static final int MAXIMUM_ADDRESS = 320;
+    static final int MAXIMUM_RECIPIENTS = 100;
+    static final int MAXIMUM_SUBJECT = 1000;
     private static final int MAXIMUM_BODY = 32_000;
     private static final String INSTRUCTION = """
             When the user asks to send an email, including a draft from an earlier turn, use send_email with the complete
@@ -73,7 +73,7 @@ public class MailTools
             Only the root agent may use it. Never retry a denial or an unconfirmed send. Report the outcome with
             the address at which the user opens the email, and put that address nowhere else: it names their account.
             """;
-    private static final ImmutableMap<String, Object> ADDRESS = ImmutableMap.of("type", "string", "minLength", 3, "maxLength", MAXIMUM_ADDRESS);
+    static final ImmutableMap<String, Object> ADDRESS = ImmutableMap.of("type", "string", "minLength", 3, "maxLength", MAXIMUM_ADDRESS);
     private static final String SCHEMA = json(object(ImmutableMap.of(
             "from", ADDRESS,
             "to", ImmutableMap.of("type", "array", "minItems", 1, "maxItems", MAXIMUM_RECIPIENTS, "items", ADDRESS),

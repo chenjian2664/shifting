@@ -204,6 +204,14 @@ final class JiraMapping
                 .collect(toImmutableList());
     }
 
+    /** The statuses of one work type out of those that a project lists by type, or of all when it has none of this name. */
+    static List<JiraDtos.Status> statuses(JsonNode types, String type)
+    {
+        List<JsonNode> own = nodes(types).stream().filter(each -> each.path("name").asText().equals(type)).collect(toImmutableList());
+        return (own.isEmpty() ? nodes(types) : own).stream().flatMap(each -> nodes(each.path("statuses")).stream())
+                .map(status -> status(Optional.of(row(status, StatusRow.class)))).collect(toImmutableList());
+    }
+
     static List<JiraDtos.LinkType> linkTypes(JsonNode value)
     {
         return nodes(value.path("issueLinkTypes")).stream()

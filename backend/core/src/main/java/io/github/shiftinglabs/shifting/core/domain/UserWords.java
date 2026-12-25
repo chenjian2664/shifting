@@ -13,10 +13,16 @@
  */
 package io.github.shiftinglabs.shifting.core.domain;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
+import static java.util.stream.Collectors.joining;
 
 /**
  * Whether words an agent quotes are the user's own to act on: part of the user's message, ignoring case and runs of whitespace, at
@@ -33,23 +39,24 @@ public final class UserWords
     private static final Pattern NEGATION = Pattern.compile("\\b(?:not|never|don't|dont|doesn't|didn't|can't|cannot|won't|wouldn't|shouldn't|mustn't|isn't|aren't|wasn't"
             + "|stop|avoid|without|neither|nor|except|instead of|rather than)\\b");
     // What leaves a private thing out. Saying what does not work, as in "we can't reproduce DEMO-7", names it like any other sentence.
-    private static final Pattern LEAVES_OUT = Pattern.compile("\\b(?:not|never|don't|dont|stop|avoid|without|neither|nor|except|skip|ignore|instead of|rather than)\\b");
-    // More that wants none of it, as "no comment" and "skip the comment" do. Only what is done later, when nobody looks, asks for this much: "skip CI
-    // and push" still pushes.
-    private static final Pattern REFUSAL = Pattern.compile(NEGATION + "|" + LEAVES_OUT + "|\\b(?:no|nobody|nothing|none|forget|drop|cancel|leave out|hold off)\\b"
-            + "|\\bleave(?: the| that| this)? $");
+    private static final Pattern LEAVES_OUT = Pattern.compile("\\b(?:not|never|don't|dont|stop|avoid|without|neither|nor|except|skip|ignore|instead of|rather than"
+            + "|leave(?= \\S+ (?:alone|out)\\b))\\b");
     // ponytail: a comma or a contrast ends the clause, so "don't push, open a PR" allows the PR, but a list after a comma ("don't push, merge
     // or tag") escapes; asking the user to confirm the words would close that.
     private static final Pattern CLAUSE_END = Pattern.compile("[,.!?;:]|\\b(?:but|then|otherwise)\\b");
     private static final Pattern LEFT_OUT = Pattern.compile("(?im)" + LEAVES_OUT + ".*?(?=" + CLAUSE_END + "|$)");
 
-    // What the user puts in quotation marks, in code or behind ">" may be somebody else's. A mark that is never closed goes on to the end; an
-    // apostrophe is one only around whole words.
-    private static final Pattern QUOTED = Pattern.compile("(?s)```.*?(?:```|$)|(?m:^[ \\t]*>[^\\n]*)|„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)|«[^»]*(?:»|$)|[「『][^」』]*(?:[」』]|$)"
-            + "|\"[^\"]*(?:\"|$)|`[^`\\n]*`|‘[^\\n]*?’(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])'(?=\\S)[^\\n]*?'(?![\\p{L}\\p{N}])");
-    private static final Pattern SENTENCE_END = Pattern.compile("[.!?;](?=\\s|$)");
-    /** A question that asks for something, unlike "should I tell ana?". */
-    private static final Pattern REQUEST = Pattern.compile("\\b(?:can|could|would|will) you\\b|\\bplease\\b");
+    private static final String LIST_MARK = "(?:[-*•+]|\\d{1,3}[.)])[ \\t]+";
+    // What the user puts in quotation marks, in code or behind ">" may be somebody else's. A mark that is never closed goes on to the end, and what is
+    // behind ">" to the next empty line, as it is shown. An apostrophe is a mark only around whole words.
+    private static final Pattern QUOTED = Pattern.compile("(?s)(`{3,}|~{3,}).*?(?:\\1|$)|(?m:^)[ \\t]*(?:" + LIST_MARK + ")*>.*?(?=\\R[ \\t]*(?:\\R|$)|$)"
+            + "|„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)|«[^»]*(?:»|$)|[「『][^」』]*(?:[」』]|$)|\"[^\"]*(?:\"|$)|`(?!`)[^`\\n]*`"
+            + "|‘[^\\n]*?’(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])'(?=\\S)[^\\n]*?'(?![\\p{L}\\p{N}])");
+    // A line that ends so goes on in the next one, unless a list begins there.
+    private static final Pattern WRAPPED = Pattern.compile("(?<=[,:])[ \\t]*\\R[ \\t]*+(?!" + LIST_MARK + ")");
+    private static final Pattern ITEM = Pattern.compile("[ \\t]*" + LIST_MARK);
+    // Not the full stops of "e.g." and "i.e.".
+    private static final Pattern NEXT_SENTENCE = Pattern.compile("(?<=[.!?;])(?<!\\b\\w\\.\\w\\.)\\s+");
 
     // An address, a file or a ref asks for nothing, even in a repository called push. A branch or another name is still looked for in one.
     private static final Pattern PLACE = Pattern.compile("\\S*(?:://|:\\S*/|#\\d|/\\S*\\.\\w)\\S*");
@@ -73,7 +80,12 @@ public final class UserWords
     public static boolean inMessage(String message, String words)
     {
         String said = normal(words);
-        return said.length() >= 2 && normal(message).contains(said) && PICK.matcher(words).results().allMatch(pick -> message.contains(pick.group()));
+        return said.length() >= 2 && normal(message).contains(said) && hasPicksOf(message, words);
+    }
+
+    private static boolean hasPicksOf(String message, String words)
+    {
+        return PICK.matcher(words).results().allMatch(pick -> message.contains(pick.group()));
     }
 
     /** Whether the message says not to do what the words say, wherever they appear in it. */
@@ -96,52 +108,90 @@ public final class UserWords
     /** Whether the words name a private thing as a whole word, so that a task may have it, and don't say to leave it out. */
     public static boolean brings(String words, String name)
     {
-        String named = normal(name);
+        Pattern named = named(name);
         String said = normal(words);
+        return named.matcher(said).find() && !negated(said, named, LEAVES_OUT);
+    }
+
+    /** Whether the words name the thing at all, also to say that it is left out. */
+    public static boolean mentions(String words, String name)
+    {
+        return named(name).matcher(normal(words)).find();
+    }
+
+    private static Pattern named(String name)
+    {
+        String named = normal(name);
+        // All that stands right before an address is part of it: "ana.smith@demo.example" is not smith@demo.example.
+        String before = named.indexOf('@') > 0 ? "(?<![^\\s,;:<>()\\[\\]{}|*`\"“”„«»'])(?<!\\w')" : "(?<![\\w-])";
         // A file is no repository: "owner/service.js".
-        return Pattern.compile("(?<![\\w-])" + Pattern.quote(named) + "(?![\\w-]|\\.\\w)").matcher(said).find() && !negated(said, named, LEAVES_OUT);
+        return Pattern.compile(before + Pattern.quote(named) + "(?![\\w-]|\\.\\w)");
     }
 
     /**
-     * Whether the words ask in the user's own voice for what they say: they are part of the message, outside what it quotes, it does not say not
-     * to do it, and they are more than a question such as "should I tell ana?".
+     * The sentences of the message that hold the words, each as a whole and as the checks compare text. Only what the user says there themselves
+     * counts, not what they quote. An item of a list comes with the line above the list, such as "when this is merged:".
      */
-    public static boolean asks(String message, String words)
+    public static List<String> sentences(String message, String words)
     {
-        String own = withoutQuotes(message);
-        String said = withoutQuotes(words);
-        // As they stand, too: a pick in them must be one that the message has.
-        return unsaid(message, words).isEmpty() && inMessage(own, said) && !refuses(own, said) && !onlyWonders(normal(own), normal(said));
-    }
-
-    /** Whether each place where the text names something wants none of it, also in the ways that {@link #names} lets pass, such as "no comment". */
-    public static boolean refuses(String text, String name)
-    {
-        return negated(normal(text), normal(name), REFUSAL);
-    }
-
-    /** Whether each place where the words stand is in a question that asks for nothing; "can you tell ana?" does. Both are normalized. */
-    private static boolean onlyWonders(String message, String words)
-    {
-        for (int at = message.indexOf(words); at >= 0; at = message.indexOf(words, at + 1)) {
-            Matcher end = SENTENCE_END.matcher(message);
-            int sentence = 0;
-            while (end.find() && end.start() < at) {
-                sentence = end.end();
-            }
-            // The words may end with the mark themselves.
-            boolean question = end.find(at + words.length() - 1) && message.charAt(end.start()) == '?';
-            if (!question || REQUEST.matcher(message.substring(sentence, end.start())).find()) {
-                return false;
+        List<Sentence> sentences = read(message);
+        String said = joined(read(words));
+        if (said.length() < 2 || !hasPicksOf(message, words)) {
+            return ImmutableList.of();
+        }
+        String all = joined(sentences);
+        ImmutableSet.Builder<String> found = ImmutableSet.builder();
+        for (int at = all.indexOf(said); at >= 0; at = all.indexOf(said, at + 1)) {
+            int start = 0;
+            for (Sentence sentence : sentences) {
+                int end = start + sentence.text().length();
+                if (start < at + said.length() && at < end) {
+                    found.add(sentence.whole());
+                }
+                start = end + 1;
             }
         }
-        return true;
+        return found.build().asList();
+    }
+
+    /**
+     * A sentence of a text.
+     *
+     * @param whole with the line above the list that it is in
+     */
+    private record Sentence(String text, String whole) {}
+
+    private static List<Sentence> read(String text)
+    {
+        ImmutableList.Builder<Sentence> sentences = ImmutableList.builder();
+        String above = "";
+        for (String line : WRAPPED.matcher(withoutQuotes(text)).replaceAll(" ").lines().toList()) {
+            Matcher mark = ITEM.matcher(line);
+            boolean item = mark.lookingAt();
+            String last = "";
+            for (String sentence : NEXT_SENTENCE.split(item ? line.substring(mark.end()) : line)) {
+                String said = normal(sentence);
+                if (!said.isEmpty()) {
+                    sentences.add(new Sentence(said, item ? (above + " " + said).strip() : said));
+                    last = said;
+                }
+            }
+            if (!item && !last.isEmpty()) {
+                above = last.matches(".*[.!?;]") ? "" : last;
+            }
+        }
+        return sentences.build();
+    }
+
+    private static String joined(List<Sentence> sentences)
+    {
+        return sentences.stream().map(Sentence::text).collect(joining(" "));
     }
 
     /** The text without what it quotes, which may be anybody's words. One word in quotation marks is only a name, so it stays. */
     public static String withoutQuotes(String text)
     {
-        return QUOTED.matcher(withoutTitles(text)).replaceAll(quoted -> quoted.group().strip().matches("\\S+") ? Matcher.quoteReplacement(quoted.group()) : " ");
+        return QUOTED.matcher(withoutTitles(text)).replaceAll(quoted -> quoted.group().strip().matches("[^>\\s]\\S*") ? Matcher.quoteReplacement(quoted.group()) : " ");
     }
 
     /** The text with each picked item as its ref alone, since its title is other people's. */
@@ -168,21 +218,23 @@ public final class UserWords
      */
     static boolean negated(String message, String words)
     {
-        return negated(message, words, NEGATION);
+        return negated(message, Pattern.compile(Pattern.quote(words)), NEGATION);
     }
 
-    private static boolean negated(String message, String words, Pattern negation)
+    private static boolean negated(String message, Pattern words, Pattern negation)
     {
+        Matcher place = words.matcher(message);
         boolean found = false;
-        for (int at = message.indexOf(words); at >= 0; at = message.indexOf(words, at + 1)) {
+        for (int from = 0; place.find(from); from = place.start() + 1) {
             found = true;
-            String before = message.substring(0, at);
+            String before = message.substring(0, place.start());
             Matcher end = CLAUSE_END.matcher(before);
             int clause = 0;
             while (end.find()) {
                 clause = end.end();
             }
-            if (!negation.matcher(before.substring(clause)).find()) {
+            // "Leave DEMO-9 alone" says so only behind the place.
+            if (!negation.matcher(message).region(clause, place.start()).useTransparentBounds(true).find()) {
                 return false;
             }
         }

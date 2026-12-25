@@ -527,6 +527,12 @@ public class DefaultJiraClient
     }
 
     @Override
+    public List<JiraDtos.Status> statuses(String connectionId, String cloudId, String project, String type)
+    {
+        return JiraMapping.statuses(get(connectionId, cloudId, "/rest/api/3/project/" + segment(project) + "/statuses"), type);
+    }
+
+    @Override
     public JiraIssueSource publishWorkItem(String connectionId, String cloudId, String project, String type, String title, String body)
     {
         checkArgument(project.matches("[A-Z][A-Z0-9_]*") && type.matches("[0-9]+"), "Invalid Jira project or work type");

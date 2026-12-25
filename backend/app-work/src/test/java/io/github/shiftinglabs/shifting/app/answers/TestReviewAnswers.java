@@ -379,7 +379,7 @@ class TestReviewAnswers
         assertThat(answers.send(task, new ReviewAnswers.Click(HEAD, ImmutableMap.of(21L, "it is on purpose"), ImmutableMap.of(11L, 0))))
                 .isEqualTo(new ReviewAnswers.Sent(0, 0, 0, true));
         nothingSent();
-        assertThat(asked.getLast().message().text()).contains("“Drop it” for comment 11 (Drop the option?)");
+        assertThat(asked.getLast().message().text()).contains("“Drop it” for comment 11", "You had asked about comment 11: Drop the option?");
         assertThat(answers.working()).singleElement().extracting(ReviewAnswers.Working::sending).isEqualTo(true);
 
         local = NEXT;

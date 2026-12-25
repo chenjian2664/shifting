@@ -33,6 +33,7 @@ import type { PullMessage } from './messages';
 import { newStep, StepForm, stepPull } from './PullStepForm';
 import { StepLine } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
+import { READ_BEHIND_MS } from './useTicketNews';
 
 /** When the user last opened each conversation from here. */
 const looked = keptMap<string>('shifting.messagesOpened', 500, value => typeof value === 'string');
@@ -71,7 +72,7 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
   useSyncExternalStore(looked.subscribe, () => value?.map(({ conversation }) => looked.get(conversation)).join() ?? '');
   // The first answer is what was kept. What others wrote meanwhile is read behind it, which takes a moment.
   useEffect(() => {
-    const timer = window.setTimeout(() => { void reload(); }, 5_000);
+    const timer = window.setTimeout(() => { void reload(); }, READ_BEHIND_MS);
     return () => window.clearTimeout(timer);
   }, [reload]);
   const [menu, setMenu] = useState<{ anchor: DOMRect; choices: (SendChoice | typeof CONNECT)[] } | null>(null);

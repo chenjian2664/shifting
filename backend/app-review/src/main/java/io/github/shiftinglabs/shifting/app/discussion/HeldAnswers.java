@@ -269,9 +269,11 @@ public class HeldAnswers
         List<ReviewFixReply> rows = waiting(task.id());
         Set<Long> seen = rows.stream().filter(row -> row.head().isPresent()).map(ReviewFixReply::commentId).collect(toImmutableSet());
         Set<Long> changes = picked.stream().map(Picked::commentId).collect(toImmutableSet());
+        // An agent wrote the questions, so they stand beside what the user picked.
         askAgain(task, PREPARE + (look ? LOOKED : ""), rows, new SentWords("The user decided and approved the replies. They picked: ",
-                picked.stream().map(pick -> "“" + pick.label() + "” for comment " + pick.commentId() + " (" + pick.question() + ")").collect(joining("; ")),
-                ".\n\nMake that change and nothing else, run the tests that cover it, commit it, and " + report(rows)
+                picked.stream().map(pick -> "“" + pick.label() + "” for comment " + pick.commentId()).collect(joining("; ")),
+                ".\n\n" + picked.stream().map(pick -> "You had asked about comment " + pick.commentId() + ": " + pick.question()).collect(joining("\n"))
+                        + "\n\nMake that change and nothing else, run the tests that cover it, commit it, and " + report(rows)
                         + ". Shifting sends everything as soon as you report it ready." + (look ? "\n\n" + LOOK : "")));
         Instant now = clock.instant();
         waiting(task.id()).stream().filter(row -> seen.contains(row.commentId())).forEach(row -> store.update(

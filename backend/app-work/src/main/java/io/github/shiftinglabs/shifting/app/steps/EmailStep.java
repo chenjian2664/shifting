@@ -67,7 +67,7 @@ class EmailStep
             return Outcome.done(Optional.of(account.threadPage(mailbox.send(account.profile(), outgoing(email)).threadId())));
         }
         catch (UnconfirmedMailException lost) {
-            return Outcome.unsure("Google did not answer, so the email may have gone out already. Look at Sent in Gmail first.");
+            return Outcome.unsure(Outcome.reason(lost));
         }
         catch (RuntimeException refused) {
             return Outcome.failed(refused);

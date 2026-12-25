@@ -50,6 +50,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
@@ -70,18 +71,23 @@ public class WorkItemService
     /** What the id of the event begins with when an agent set the rule on the user's words, before the turn. */
     public static final String IN_TURN = "turn:";
     public static final String CLOSED = "closed:";
+    /** How the word of a close ends that found a ticket done, so that Shifting did nothing to it. */
+    public static final String ALREADY_DONE = " is already done";
     static final String CLOSE_FAILED = "close-failed:";
     static final String CLOSE_DISMISSED = "close-dismissed:";
     /** Names the event that began an attempt by its task, so the work knows its newest one. */
     private static final String ATTEMPT = "attempt:";
+    /** Work that was over goes on. */
+    private static final String REOPEN = WorkItemCommand.Action.REOPEN.name();
     /** What the events that a start saves besides are called, each with the task. */
     private static final String AGAIN = "again:";
     private static final String START = "start:";
     private static final String MERGED = "merged:";
     private static final String UNMERGED = "unmerged:";
-    /** What became of an {@link #update}. */
+    /** What became of a comment: it is there, it surely is not, or nobody knows. */
     public static final String POSTED = ":posted";
     public static final String NOT_POSTED = ":failed";
+    public static final String UNCONFIRMED = ":unconfirmed";
 
     private final WorkItemStore items;
     private final WorkspaceStore workspaces;
@@ -376,7 +382,7 @@ public class WorkItemService
         if (found.state() == WorkItem.State.DONE) {
             Instant now = clock.instant();
             // The merge that finished the work comes before this event, so it does not finish it again.
-            item = item.revised(now, new WorkItemEvent(AGAIN + task.id(), "", "REOPEN", "Started again", now));
+            item = item.revised(now, new WorkItemEvent(AGAIN + task.id(), "", REOPEN, "Started again", now));
             update(item, found.revision());
         }
         WorkItemLink taskLink = GoalReferenceReader.taskLink(task);
@@ -414,22 +420,54 @@ public class WorkItemService
     }
 
     /** The task of the work's newest attempt; empty for work that was only ever linked to one, or started before attempts were named. */
-    static Optional<String> newestAttempt(WorkItem item)
+    private static Optional<String> newestAttempt(WorkItem item)
     {
         return item.history().reversed().stream().map(WorkItemEvent::operationId).filter(operation -> operation.startsWith(ATTEMPT)).findFirst()
                 .map(operation -> operation.substring(ATTEMPT.length()));
     }
 
-    /** What happened since the newest attempt began, the newest first; everything when none did. */
-    private static List<WorkItemEvent> sinceAttempt(List<WorkItemEvent> history)
+    /** Whether a round of the work begins with this: a task's attempt, or that work which was over goes on, as for a pull request without a task. */
+    private static boolean begins(WorkItemEvent event)
     {
-        return history.reversed().stream().takeWhile(event -> !event.operationId().startsWith(ATTEMPT)).collect(toImmutableList());
+        return event.operationId().startsWith(ATTEMPT) || event.action().equals(REOPEN);
     }
 
-    /** The linked pull requests without those that were merged or closed before the newest attempt began. */
-    static List<GoalItemView> currentPulls(List<GoalItemView> links, List<WorkItemEvent> history)
+    /** What happened in the newest round, the newest first; everything when none began. */
+    private static List<WorkItemEvent> round(List<WorkItemEvent> history)
     {
-        Set<String> earlier = history.stream().limit(history.size() - sinceAttempt(history).size()).map(WorkItemEvent::operationId).collect(toImmutableSet());
+        return history.reversed().stream().takeWhile(event -> !begins(event)).collect(toImmutableList());
+    }
+
+    /** What tells the newest round from the ones before it: its task, or else the event that it began with. */
+    static Optional<String> newestRound(WorkItem item)
+    {
+        return item.history().reversed().stream().filter(WorkItemService::begins).findFirst().map(event -> event.operationId().replaceFirst("^" + ATTEMPT, ""));
+    }
+
+    /**
+     * The work with the known end of each of its pull requests in its history. Finished work does not follow them, so one that ended before the work
+     * is opened again would count for what comes after.
+     */
+    private WorkItem withEnds(WorkItem item)
+    {
+        for (GoalItemView pull : pulls(item.workspaceId(), item)) {
+            if (pull.state() == GoalItemState.MERGED || pull.state() == GoalItemState.ENDED) {
+                receipt(item.workspaceId(), item.id(), (pull.state() == GoalItemState.MERGED ? MERGED : UNMERGED) + pull.key(), endOf(pull));
+            }
+        }
+        return requireItem(item.workspaceId(), item.id());
+    }
+
+    /** What the history says of the end of a pull request. */
+    static String endOf(GoalItemView pull)
+    {
+        return "Pull request " + pull.label() + " " + ended(pull.state() == GoalItemState.MERGED) + ": " + pull.title();
+    }
+
+    /** The linked pull requests without those that were merged or closed before the newest round began. */
+    public static List<GoalItemView> currentPulls(List<GoalItemView> links, List<WorkItemEvent> history)
+    {
+        Set<String> earlier = history.stream().limit(history.size() - round(history).size()).map(WorkItemEvent::operationId).collect(toImmutableSet());
         return links.stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST)
                 .filter(link -> !earlier.contains((link.state() == GoalItemState.MERGED ? MERGED : UNMERGED) + link.key())).collect(toImmutableList());
     }
@@ -484,10 +522,19 @@ public class WorkItemService
         return "published:" + taskId + ":" + key;
     }
 
-    /** The operation that tells the source of a task how one of its pull requests ended, as the task's start chose. */
+    /**
+     * The operation that tells the source of a task about one of its pull requests, as the task's start chose. The history has every try of it under
+     * an id that begins with this one, and what became of that: {@link #POSTED}, {@link #NOT_POSTED} or {@link #UNCONFIRMED}.
+     */
     public static String update(String taskId, String state, String url)
     {
         return stableId(taskId + "\n" + state + "\n" + url).toString();
+    }
+
+    /** How an {@link #update} calls the end of a pull request. */
+    public static String ended(boolean merged)
+    {
+        return merged ? "merged" : "closed without merging";
     }
 
     /** The user changed their mind about that comment. */
@@ -529,6 +576,12 @@ public class WorkItemService
         record(workspaceId, id, operationId + ":settled", "PUBLISH_REJECTED", "The destination rejected this publication; the item remains local.");
     }
 
+    /** The user looked for what a {@link #pendingPublication} may have made, and it is not there. */
+    public void publicationMissing(String workspaceId, String id, String operationId)
+    {
+        record(workspaceId, id, operationId + ":settled", "PUBLISH_REJECTED", "Nothing was found at the destination; the item remains local.");
+    }
+
     /** Publication preserves local identity, scope and attempts, even for work that has already finished. */
     public WorkItemView published(String workspaceId, String id, WorkItemLink source, String operationId)
     {
@@ -559,7 +612,7 @@ public class WorkItemService
     {
         unitOfWork.execute(() -> {
             WorkItem item = requireItem(workspaceId, id);
-            List<String> merged = item.history().reversed().stream().takeWhile(event -> !event.action().equals("REOPEN"))
+            List<String> merged = item.history().reversed().stream().takeWhile(event -> !event.action().equals(REOPEN))
                     .filter(event -> event.action().equals("RECEIPT") && event.operationId().startsWith(MERGED))
                     .map(event -> event.operationId().substring(MERGED.length())).collect(toImmutableList());
             if (!item.state().open() || item.completionRule() != WorkItem.CompletionRule.MERGED_DELIVERY || merged.isEmpty() || goesOnWithout(item, merged)) {
@@ -598,13 +651,14 @@ public class WorkItemService
     public WorkItemView change(String workspaceId, String id, WorkItemCommand command)
     {
         return unitOfWork.execute(() -> {
-            WorkItem item = requireItem(workspaceId, id);
-            Optional<WorkItemEvent> replay = item.history().stream().filter(event -> event.operationId().equals(command.operationId())).findFirst();
+            WorkItem found = requireItem(workspaceId, id);
+            Optional<WorkItemEvent> replay = found.history().stream().filter(event -> event.operationId().equals(command.operationId())).findFirst();
             if (replay.isPresent()) {
                 checkArgument(replay.orElseThrow().fingerprint().equals(command.toString()), "Operation content changed");
-                return view(item);
+                return view(found);
             }
-            requireRevision(item, command.expectedRevision());
+            requireRevision(found, command.expectedRevision());
+            WorkItem item = command.action() == WorkItemCommand.Action.REOPEN ? withEnds(found) : found;
             WorkItem.State state = item.state();
             String title = item.title();
             String criteria = item.acceptanceCriteria();
@@ -922,8 +976,8 @@ public class WorkItemService
 
     /**
      * Where the close rule stands. The work must be done and none of its linked tasks running; a failure or a Not now counts until the rule is set
-     * again, and a ticket already in a done status needs nothing. Each attempt may close the source once: its issue or ticket was opened again
-     * before the next one could start.
+     * again, and a ticket already in a done status needs nothing. Each round may close the source once: its issue or ticket was opened again
+     * before the next one began.
      */
     private Optional<WorkItemClosing> closing(WorkItem item, List<GoalItemView> links)
     {
@@ -933,20 +987,19 @@ public class WorkItemService
         }
         CloseRule rule = item.closeRule().orElseThrow();
         String label = source.orElseThrow().reference().label();
-        List<WorkItemEvent> attempt = sinceAttempt(item.history());
-        Optional<WorkItemEvent> closed = attempt.stream().filter(event -> event.operationId().startsWith(CLOSED)).findFirst();
+        Optional<WorkItemEvent> closed = closed(item);
         if (closed.isPresent()) {
             return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.CLOSED, closed.orElseThrow().detail(), false));
         }
-        List<WorkItemEvent> sinceRule = attempt.stream().takeWhile(event -> !event.action().equals(CLOSE_RULE)).collect(toImmutableList());
+        List<WorkItemEvent> sinceRule = round(item.history()).stream().takeWhile(event -> !event.action().equals(CLOSE_RULE)).collect(toImmutableList());
         boolean dismissed = sinceRule.stream().anyMatch(event -> event.operationId().startsWith(CLOSE_DISMISSED));
+        GoalItem reference = source.orElseThrow().reference();
+        if (links.stream().anyMatch(link -> link.kind() == GoalItemKind.JIRA && link.key().equals(reference.key()) && link.state() == GoalItemState.ENDED)) {
+            return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.CLOSED, label + ALREADY_DONE, false));
+        }
         Optional<WorkItemEvent> failed = sinceRule.stream().filter(event -> event.operationId().startsWith(CLOSE_FAILED)).findFirst();
         if (failed.isPresent()) {
             return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.FAILED, failed.orElseThrow().detail(), dismissed));
-        }
-        GoalItem reference = source.orElseThrow().reference();
-        if (links.stream().anyMatch(link -> link.kind() == GoalItemKind.JIRA && link.key().equals(reference.key()) && link.state() == GoalItemState.ENDED)) {
-            return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.CLOSED, label + " is already done", false));
         }
         List<String> waiting = links.stream()
                 .filter(link -> link.state() == GoalItemState.WORKING && (link.kind() == GoalItemKind.PULL_REQUEST || link.kind() == GoalItemKind.TASK))
@@ -958,11 +1011,24 @@ public class WorkItemService
             List<GoalItemView> pulls = currentPulls(links, item.history());
             if (rule.includeUnmerged() && !pulls.isEmpty() && pulls.stream().allMatch(pull -> pull.state() == GoalItemState.ENDED)
                     && readyWithoutMerge(item, pulls) && !goesOnWithout(item, pulls.stream().map(GoalItemView::key).collect(toImmutableList()))) {
-                return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.READY, "All linked pull requests closed without merging.", dismissed));
+                return Optional.of(ready(rule, label, "All linked pull requests closed without merging.", dismissed));
             }
             return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.WAITING, "Waiting until the work is done.", dismissed));
         }
-        return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.READY, "All linked work is done.", dismissed));
+        return Optional.of(ready(rule, label, "All linked work is done.", dismissed));
+    }
+
+    /** Only a merge closes at once. Nothing tells that a linked task ended, so what waited for one goes with the next read of the lists. */
+    private static WorkItemClosing ready(CloseRule rule, String label, String why, boolean dismissed)
+    {
+        String when = rule.mode() == CloseRule.Mode.AUTO ? " Shifting closes " + label + " the next time it reads your pull requests." : "";
+        return new WorkItemClosing(rule, label, WorkItemClosing.Stage.READY, why + when, dismissed);
+    }
+
+    /** The close of the work's issue or ticket in its newest round. */
+    public static Optional<WorkItemEvent> closed(WorkItem item)
+    {
+        return round(item.history()).stream().filter(event -> event.operationId().startsWith(CLOSED)).findFirst();
     }
 
     // Starting a task must not close its source on the strength of an older attempt's abandoned PR.
@@ -983,30 +1049,22 @@ public class WorkItemService
     }
 
     /**
-     * The close of the work's issue or ticket that the end of a pull request, by its key, led to: the first one after that end, before the work
-     * was started again. Work that was finished by hand has no word of that end, and then it is the newest attempt's.
+     * The close of the work's issue or ticket that the end of a pull request, by its key, led to. A close belongs to the last end before it in its
+     * round, and to none when the work was finished by hand.
      */
     public static Optional<WorkItemEvent> closedAfter(WorkItem item, String pullRequest)
     {
-        Optional<WorkItemEvent> closed = Optional.empty();
-        boolean ended = false;
+        boolean last = false;
         for (WorkItemEvent event : item.history()) {
             String operation = event.operationId();
-            if (operation.equals(MERGED + pullRequest) || operation.equals(UNMERGED + pullRequest)) {
-                ended = true;
-                closed = Optional.empty();
+            if (begins(event) || operation.startsWith(MERGED) || operation.startsWith(UNMERGED)) {
+                last = operation.equals(MERGED + pullRequest) || operation.equals(UNMERGED + pullRequest);
             }
-            else if (operation.startsWith(ATTEMPT)) {
-                if (ended) {
-                    return closed;
-                }
-                closed = Optional.empty();
-            }
-            else if (closed.isEmpty() && operation.startsWith(CLOSED)) {
-                closed = Optional.of(event);
+            else if (last && operation.startsWith(CLOSED)) {
+                return Optional.of(event);
             }
         }
-        return closed;
+        return Optional.empty();
     }
 
     /** The issue or ticket the work comes from, if it has one. */
@@ -1017,7 +1075,7 @@ public class WorkItemService
 
     /**
      * Sets what happens to an issue or a ticket when a pull request delivers it. The work that has it takes the pull request, or the task that will
-     * open one; without any, new work takes both. Finished work opens again, because the merge is still to come.
+     * open one; without any, new work takes both. Work that is over goes on for a merge that is still to come, in a round of its own.
      *
      * @param by a pull request or a task
      * @param turnId the turn of a task in which an agent does it for the user
@@ -1030,14 +1088,37 @@ public class WorkItemService
             WorkItem found = items.findByIdentity(source.identity()).orElseGet(() -> newLinked(workspaceId, source));
             requireItemWorkspace(found, workspaceId);
             requireFree(found, delivers);
-            WorkItem item = openedAgain(found);
-            if (found.state() == WorkItem.State.DONE) {
+            WorkItem item = isOver(found) ? withEnds(found) : found;
+            if (goesOnFor(item, delivers.reference().key())) {
                 Instant now = clock.instant();
-                item = item.revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", "REOPEN", "Opened again for " + linkName(delivers), now));
-                update(item, found.revision());
+                long before = item.revision();
+                // The new round gets a rule of its own, also when it is the same as before.
+                item = openedAgain(item).withCloseRule(Optional.empty())
+                        .revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", REOPEN, "Opened again for " + linkName(delivers), now));
+                update(item, before);
             }
             return view(setCloseRule(saveLinks(item, item.epicId(), ImmutableList.of(delivers), "Linked " + linkName(delivers)), Optional.of(rule), turnId));
         });
+    }
+
+    /** Whether the work is over, so that another round begins for this pull request, or for the one of this task, whose merge is still to come. */
+    private static boolean goesOnFor(WorkItem item, String key)
+    {
+        return isOver(item) && round(item.history()).stream().noneMatch(event -> event.operationId().equals(MERGED + key));
+    }
+
+    private static boolean isOver(WorkItem item)
+    {
+        return item.state() == WorkItem.State.DONE || item.state().open() && closed(item).isPresent();
+    }
+
+    /** The pull requests that finish an issue or a ticket once this one, by its key, is one of them, whether or not its work has it yet. */
+    public List<GoalItemView> pullsWith(String workspaceId, String sourceIdentity, String pullRequest)
+    {
+        List<GoalItemView> before = items.findByIdentity(sourceIdentity).filter(item -> !goesOnFor(item, pullRequest)).map(this::view)
+                .map(item -> currentPulls(item.links(), item.history())).orElse(ImmutableList.of());
+        GoalItem pull = new GoalItem(GoalItemKind.PULL_REQUEST, pullRequest, pullRequest, pullRequest, clock.instant());
+        return Stream.concat(before.stream().filter(link -> !link.key().equals(pullRequest)), Stream.of(references.view(workspaceId, pull))).collect(toImmutableList());
     }
 
     /** Sets or removes what happens to the work's issue or ticket once the work is done. */

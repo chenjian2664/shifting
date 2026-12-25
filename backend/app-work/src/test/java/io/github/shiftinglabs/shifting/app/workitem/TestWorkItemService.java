@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.domain.CloseRule;
 import io.github.shiftinglabs.shifting.core.domain.Epic;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssuePreview;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
@@ -43,6 +44,9 @@ import io.github.shiftinglabs.shifting.core.domain.WorkItemContextLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
+import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
+import io.github.shiftinglabs.shifting.core.hosting.RepositoryVisibility;
+import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -70,6 +74,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -103,6 +108,7 @@ class TestWorkItemService
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
     private final JiraService jira = mock(JiraService.class);
     private final WorkspaceIssueService issues = mock(WorkspaceIssueService.class);
+    private final HostingIdentityStore identities = mock(HostingIdentityStore.class);
     private final WorkItemService service = new WorkItemService(store, workspaces, references, epics, epicRecords, tasks, transactions, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @BeforeEach
@@ -222,14 +228,16 @@ class TestWorkItemService
 
         JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
         when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
-        when(jira.closeWork(eq(ticket.jiraSource().orElseThrow()), eq(Optional.empty()), eq(Optional.of("The work is done:")), anyString()))
+        when(jira.closeWork(eq(ticket.jiraSource().orElseThrow()), eq(Optional.empty()), eq(Optional.of("The work is done.")), anyString()))
                 .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Jira needs a status choice or required fields. Move DEMO-412 to Done in Jira."))
-                .thenReturn(moved);
+                .thenReturn(Optional.of(moved));
         assertThatThrownBy(() -> closer.close("workspace", id)).hasMessageContaining("Move DEMO-412 to Done in Jira");
         assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.FAILED);
+        assertThat(find(id).closing()).map(WorkItemClosing::detail)
+                .contains("Could not close DEMO-412: Jira needs a status choice or required fields. Move DEMO-412 to Done in Jira.");
         assertThat(closer.waiting()).hasSize(1);
 
-        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done");
+        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done, with a comment");
         assertThat(closer.waiting()).isEmpty();
         closer.close("workspace", id);
         ArgumentCaptor<String> operations = ArgumentCaptor.forClass(String.class);
@@ -257,7 +265,7 @@ class TestWorkItemService
         closer.dismiss("workspace", id);
         assertThat(closer.waiting()).isEmpty();
 
-        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("Closed #7");
+        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("Closed #7, with a comment");
         verify(issues, times(2)).close("workspace", 7);
         verify(issues, times(1)).comment(eq("workspace"), eq(7), anyString());
     }
@@ -375,9 +383,7 @@ class TestWorkItemService
         assertThat(service.goesOnWithout("workspace", id, "org/repo#41")).isFalse();
 
         // What the next attempt merges finishes the work, and the ticket closes for it.
-        JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
-        when(jira.closeWork(any(), any(), any(), anyString())).thenReturn(moved);
+        jiraMoves();
         ended(id, 41, GoalItemState.MERGED);
         settle(closer, id);
         assertThat(find(id).state()).isEqualTo(WorkItem.State.DONE);
@@ -401,11 +407,15 @@ class TestWorkItemService
         assertThat(find(id).closing()).map(WorkItemClosing::stage).as("what ended before an attempt began says nothing about it").contains(WorkItemClosing.Stage.WAITING);
         ended(id, 41, GoalItemState.ENDED);
         assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.READY);
-        JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
-        when(jira.closeWork(any(), any(), eq(Optional.of("The pull requests closed without merging:\n- org/repo#41 ended: https://github.com/org/repo/pull/41")), anyString()))
-                .thenReturn(moved);
+        jiraMoves();
         assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+        verify(jira).closeWork(any(), any(), eq(Optional.of("The pull requests closed without merging:\n- org/repo#41 ended: https://github.com/org/repo/pull/41")), anyString());
+
+        // Nothing merged, so the work goes on. The next pull request may close the ticket once more.
+        pull("org/repo#42", GoalItemState.WORKING);
+        CloseRule rule = new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false);
+        assertThat(service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#42", rule, Optional.empty()).closing()).map(WorkItemClosing::detail)
+                .contains("Waiting on org/repo#42.");
     }
 
     @Test
@@ -419,13 +429,71 @@ class TestWorkItemService
         assertThat(closedAfter(id, 40)).contains("closed:first");
 
         attempted(ticket, task());
-        assertThat(closedAfter(id, 41)).as("the earlier close was not of this attempt").isEmpty();
         ended(id, 41, GoalItemState.ENDED);
-        assertThat(closedAfter(id, 41)).isEmpty();
+        assertThat(closedAfter(id, 41)).as("the earlier close was not of this attempt").isEmpty();
+        ended(id, 42, GoalItemState.MERGED);
         service.receipt("workspace", id, WorkItemService.CLOSED + "second", "Moved DEMO-412 to Done");
         assertThat(closedAfter(id, 40)).contains("closed:first");
-        assertThat(closedAfter(id, 41)).contains("closed:second");
-        assertThat(closedAfter(id, 42)).as("one that merged after the work was finished by hand").contains("closed:second");
+        assertThat(closedAfter(id, 41)).as("it had to wait for the next one").isEmpty();
+        assertThat(closedAfter(id, 42)).contains("closed:second");
+
+        attempted(ticket, task());
+        service.receipt("workspace", id, WorkItemService.CLOSED + "third", "Moved DEMO-412 to Done");
+        assertThat(closedAfter(id, 42)).contains("closed:second");
+        assertThat(closedAfter(id, 43)).as("one that merged after the work was finished by hand").isEmpty();
+    }
+
+    @Test
+    void whatEndedBeforeTheWorkWasOpenedAgainNeitherFinishesItNorClosesItsTicket()
+    {
+        WorkItemCloser closer = closer();
+        jiraMoves();
+        WorkItemLink ticket = ticket();
+        pull("org/repo#39", GoalItemState.ENDED);
+        pull("org/repo#40", GoalItemState.MERGED);
+        String id = with(sourced(ticket), "org/repo#39", "org/repo#40");
+        // Nobody follows the pull requests of work that the user finished by hand.
+        service.change("workspace", id, decision(find(id), WorkItemCommand.Action.FINISH, ""));
+
+        // The task has no pull request yet.
+        task("Limit by plan", GoalItemState.IDLE);
+        service.closeWith("workspace", ticket, GoalItemKind.TASK, TASK_KEY, new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true, true), Optional.empty());
+        for (int round = 0; round < 2; round++) {
+            service.receipt("workspace", id, "unmerged:org/repo#39", "Pull request #39 closed without merging");
+            service.receipt("workspace", id, "merged:org/repo#40", "Pull request #40 merged");
+            settle(closer, id);
+            assertThat(find(id).state()).isEqualTo(WorkItem.State.WORKING);
+            assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Waiting until the work is done.");
+            verify(jira, times(round)).closeWork(any(), any(), any(), anyString());
+
+            ended(id, 41 + round, GoalItemState.MERGED);
+            settle(closer, id);
+            assertThat(find(id).state()).isEqualTo(WorkItem.State.DONE);
+            // The user opens it again themselves.
+            service.change("workspace", id, decision(find(id), WorkItemCommand.Action.REOPEN, "Fails again"));
+        }
+        for (int number : ImmutableList.of(41, 42)) {
+            String comment = "The work is done:\n- org/repo#%1$s merged: https://github.com/org/repo/pull/%1$s".formatted(number);
+            verify(jira).closeWork(any(), any(), eq(Optional.of(comment)), anyString());
+        }
+    }
+
+    @Test
+    void anIssueThatItsPullRequestClosedIsNotCalledADoingOfShiftings()
+    {
+        WorkItemCloser closer = closer();
+        when(issues.preview(eq("workspace"), anyInt())).thenReturn(preview("closed"));
+        assertThat(closer.close("workspace", finished(issue(7), false)).closing()).map(WorkItemClosing::detail).contains("#7 is already done");
+        assertThat(closer.close("workspace", finished(issue(8), true)).closing()).map(WorkItemClosing::detail).contains("Commented on #8, which was closed already");
+        verify(issues, never()).close(anyString(), anyInt());
+    }
+
+    /** Finished work with a rule that closes its source. */
+    private String finished(WorkItemLink source, boolean comment)
+    {
+        WorkItemView item = sourced(source);
+        item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), comment)));
+        return service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
     }
 
     private Optional<String> closedAfter(String id, int number)
@@ -454,10 +522,11 @@ class TestWorkItemService
         closer.closeIfReady("workspace", id);
     }
 
-    /** Work whose issue or ticket is its source, as publishing local work makes it. */
     @Test
-    void aPullRequestGivesItsTicketARuleAndFinishedWorkOpensAgainForIt()
+    void aPullRequestGivesItsTicketARuleAndClosesItAlsoAfterAnEarlierOneDid()
     {
+        WorkItemCloser closer = closer();
+        jiraMoves();
         WorkItemLink ticket = ticket();
         pull("org/repo#40", GoalItemState.WORKING);
         CloseRule rule = new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true);
@@ -466,17 +535,147 @@ class TestWorkItemService
         assertThat(made.links()).extracting(GoalItemView::key).containsExactly(ticket.reference().key(), "org/repo#40");
         assertThat(made.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#40.");
         assertThat(service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule, Optional.empty())).as("The same again changes nothing").isEqualTo(made);
+        String id = made.id();
+        merged(id, "org/repo#40");
+        settle(closer, id);
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done, with a comment");
 
-        pull("org/repo#40", GoalItemState.MERGED);
-        service.receipt("workspace", made.id(), "merged:org/repo#40", "Pull request #40 merged");
-        service.deliver("workspace", made.id());
-        assertThat(find(made.id()).state()).isEqualTo(WorkItem.State.DONE);
-
+        // The ticket was opened again, and a task that did not start from it works on it.
         pull("org/repo#41", GoalItemState.WORKING);
-        WorkItemView again = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#41", rule, Optional.empty());
-        assertThat(again.id()).isEqualTo(made.id());
+        WorkItemView again = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#41", rule, Optional.of("t1"));
+        assertThat(again.id()).isEqualTo(id);
         assertThat(again.state()).isEqualTo(WorkItem.State.WORKING);
         assertThat(again.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#41.");
+        assertThat(again.history().getLast().operationId()).as("the same rule is a new one here, which its conversation shows").startsWith("turn:t1:");
+        settle(closer, id);
+        verify(jira, times(1)).closeWork(any(), any(), any(), anyString());
+
+        merged(id, "org/repo#41");
+        settle(closer, id);
+        settle(closer, id);
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+        ArgumentCaptor<Optional<String>> comments = ArgumentCaptor.captor();
+        verify(jira, times(2)).closeWork(any(), any(), comments.capture(), anyString());
+        assertThat(comments.getAllValues()).containsExactly(Optional.of("The work is done:\n- org/repo#40 merged: https://github.com/org/repo/pull/40"),
+                Optional.of("The work is done:\n- org/repo#41 merged: https://github.com/org/repo/pull/41"));
+        assertThat(closedAfter(id, 40)).isPresent().isNotEqualTo(closedAfter(id, 41));
+    }
+
+    @Test
+    void aRuleThatComesAfterTheMergeActsOnIt()
+    {
+        WorkItemCloser closer = closer();
+        jiraMoves();
+        WorkItemLink ticket = ticket();
+        String id = attempted(ticket, task());
+        ended(id, 40, GoalItemState.MERGED);
+        settle(closer, id);
+        verifyNoInteractions(jira);
+
+        CloseRule rule = new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false);
+        WorkItemView ruled = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule, Optional.empty());
+        assertThat(ruled.state()).isEqualTo(WorkItem.State.DONE);
+        assertThat(ruled.closing()).map(WorkItemClosing::detail).contains("All linked work is done. Shifting closes DEMO-412 the next time it reads your pull requests.");
+        closer.closeReady();
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done");
+    }
+
+    @Test
+    void aTicketThatSomebodyElseFinishedSaysSoAndClaimsNoComment()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemLink ticket = ticket();
+        WorkItemView item = sourced(ticket);
+        item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
+        String id = service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
+        when(jira.closeWork(any(), any(), any(), anyString())).thenThrow(new IllegalStateException("Jira did not answer")).thenReturn(Optional.empty());
+        closer.closeReady();
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.FAILED);
+
+        // Shifting reads it again after the user moved it by hand.
+        jiraSays(ticket, GoalItemState.ENDED);
+        assertThat(find(id).closing()).hasValueSatisfying(closing -> {
+            assertThat(closing.stage()).isEqualTo(WorkItemClosing.Stage.CLOSED);
+            assertThat(closing.detail()).isEqualTo("DEMO-412 is already done");
+        });
+        assertThat(closer.waiting()).isEmpty();
+
+        // Or only Jira knows it by now.
+        jiraSays(ticket, GoalItemState.WORKING);
+        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("DEMO-412 is already done");
+    }
+
+    @Test
+    void aTicketThatWasDoneAtTheMergeStaysOpenOnceSomebodyOpensItAgain()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemLink ticket = ticket();
+        String id = attempted(ticket, task());
+        service.setCloseRule("workspace", id, find(id).revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
+        jiraSays(ticket, GoalItemState.ENDED);
+        ended(id, 40, GoalItemState.MERGED);
+        settle(closer, id);
+
+        jiraSays(ticket, GoalItemState.WORKING);
+        closer.closeReady();
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("DEMO-412 is already done");
+        verifyNoInteractions(jira);
+    }
+
+    @Test
+    void aCommentThatEveryoneReadsNamesNoPrivatePullRequest()
+    {
+        WorkItemCloser closer = closer();
+        Workspace internal = mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(internal.id()).thenReturn("internal");
+        RepoRef repository = RepoRef.of("org", "internal");
+        when(internal.monitoredRepository()).thenReturn(repository);
+        Workspace open = workspaces.findById("workspace").orElseThrow();
+        when(workspaces.findAll()).thenReturn(ImmutableList.of(open, internal));
+        when(workspaces.findHostingRepositoryId("workspace")).thenReturn(Optional.of(1L));
+        when(workspaces.findHostingRepositoryId("internal")).thenReturn(Optional.of(2L));
+        when(identities.visibility(1)).thenReturn(RepositoryVisibility.PUBLIC);
+        when(identities.visibility(2)).thenReturn(RepositoryVisibility.PRIVATE);
+        pull("org/repo#40", GoalItemState.WORKING);
+        pull("org/internal#5", GoalItemState.MERGED);
+        pull("org/gone#6", GoalItemState.MERGED);
+        WorkItemLink issue = issue(7);
+        String here = "The work is done:\n- org/repo#40 merged: https://github.com/org/repo/pull/40";
+        String all = here + "\n- org/internal#5 merged: https://github.com/org/internal/pull/5\n- org/gone#6 merged: https://github.com/org/gone/pull/6";
+        String id = with(sourced(issue), "org/repo#40", "org/internal#5", "org/gone#6");
+
+        assertThat(says(closer, id)).as("an open one reads as it will, and nobody knows who can read the last one's repository").isEqualTo(here);
+        when(identities.visibility(2)).thenReturn(RepositoryVisibility.INTERNAL);
+        when(identities.visibility(1)).thenReturn(RepositoryVisibility.UNKNOWN);
+        assertThat(says(closer, id)).isEqualTo(here);
+        when(identities.visibility(1)).thenReturn(RepositoryVisibility.PRIVATE);
+        assertThat(says(closer, id)).as("only those who can read the issue read it").isEqualTo(all);
+        assertThat(says(closer, with(sourced(ticket()), "org/repo#40", "org/internal#5", "org/gone#6"))).as("a ticket is for the people of its site").isEqualTo(all);
+        when(identities.visibility(1)).thenReturn(RepositoryVisibility.PUBLIC);
+        when(identities.visibility(2)).thenReturn(RepositoryVisibility.PUBLIC);
+        assertThat(says(closer, id)).isEqualTo(here + "\n- org/internal#5 merged: https://github.com/org/internal/pull/5");
+
+        String only = with(sourced(issue(8)), "org/gone#6");
+        service.setCloseRule("workspace", only, find(only).revision(), Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), true)));
+        service.change("workspace", only, decision(find(only), WorkItemCommand.Action.FINISH, ""));
+        assertThat(closer.close("workspace", only).closing()).map(WorkItemClosing::detail).contains("Closed #8, with a comment");
+        verify(issues).comment("workspace", 8, "The work is done.");
+    }
+
+    @Test
+    void anIssueGetsNoSecondCommentAfterALostAnswer()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemView item = sourced(issue(7));
+        item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
+        String id = service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
+        when(issues.comment("workspace", 7, "The work is done.")).thenThrow(new HostingFailure(HostingFailure.Kind.RATE_LIMITED, "Too many requests"))
+                .thenThrow(new HostingFailure(HostingFailure.Kind.UNAVAILABLE, "GitHub did not answer"));
+
+        closer.closeReady();
+        assertThatThrownBy(() -> closer.close("workspace", id)).as("nothing was posted, so it goes out").hasMessage("GitHub did not answer");
+        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).as("it may be there").contains("Closed #7");
+        verify(issues, times(2)).comment("workspace", 7, "The work is done.");
     }
 
     @Test
@@ -509,13 +708,11 @@ class TestWorkItemService
         item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
         service.receipt("workspace", item.id(), WorkItemService.update(attempt.reference().key(), "merged", url) + WorkItemService.POSTED, "Posted an update.");
         String id = service.change("workspace", item.id(), decision(find(item.id()), WorkItemCommand.Action.FINISH, "")).id();
-        JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
-        when(jira.closeWork(any(), any(), any(), anyString())).thenReturn(moved);
+        jiraMoves();
 
         closer.closeReady();
         verify(jira).closeWork(eq(ticket.jiraSource().orElseThrow()), eq(Optional.empty()), eq(Optional.empty()), anyString());
-        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).as("the ticket has that comment").contains("Moved DEMO-412 to Done, with a comment");
     }
 
     @Test
@@ -539,6 +736,35 @@ class TestWorkItemService
                 state.name(), false, Optional.of("https://github.com/" + key.replace("#", "/pull/")), Optional.empty(), Optional.of(NOW), Optional.empty()));
     }
 
+    /** A pull request that merged, as a refresh records it. */
+    private void merged(String id, String key)
+    {
+        pull(key, GoalItemState.MERGED);
+        service.receipt("workspace", id, "merged:" + key, "Pull request merged");
+    }
+
+    private String with(WorkItemView item, String... pulls)
+    {
+        for (String pull : pulls) {
+            service.link("workspace", item.id(), find(item.id()).revision(), GoalItemKind.PULL_REQUEST, pull);
+        }
+        return item.id();
+    }
+
+    private String says(WorkItemCloser closer, String id)
+    {
+        WorkItemView item = find(id);
+        return closer.comment(item, WorkItemService.currentPulls(item.links(), item.history()));
+    }
+
+    /** What is saved of a ticket. */
+    private void jiraSays(WorkItemLink ticket, GoalItemState state)
+    {
+        when(references.view("workspace", ticket.reference())).thenReturn(new GoalItemView(GoalItemKind.JIRA, ticket.reference().key(), "DEMO-412", "Timestamp filter fails",
+                state, state.name(), false, Optional.empty(), Optional.empty(), Optional.of(NOW), Optional.empty()));
+    }
+
+    /** Work whose issue or ticket is its source, as publishing local work makes it. */
     private WorkItemView sourced(WorkItemLink source)
     {
         String id = UUID.randomUUID().toString();
@@ -550,8 +776,30 @@ class TestWorkItemService
     {
         Workspace workspace = workspaces.findById("workspace").orElseThrow();
         when(workspace.id()).thenReturn("workspace");
+        RepoRef repository = RepoRef.of("org", "repo");
+        when(workspace.monitoredRepository()).thenReturn(repository);
         when(workspaces.findAll()).thenReturn(ImmutableList.of(workspace));
-        return new WorkItemCloser(service, workspaces, jira, issues);
+        when(issues.preview(eq("workspace"), anyInt())).thenReturn(preview("open"));
+        return new WorkItemCloser(service, workspaces, jira, issues, identities);
+    }
+
+    private static HostedIssuePreview preview(String state)
+    {
+        return new HostedIssuePreview(43, "Flaky test", "", "ana", ImmutableList.of(), NOW, state, false, "https://github.com/org/repo/issues/7", "", false);
+    }
+
+    /** Has Jira move a ticket to Done, as {@link JiraService#closeWork} tells it. */
+    private void jiraMoves()
+    {
+        JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
+        when(jira.closeWork(any(), any(), any(), anyString())).thenReturn(Optional.of(moved));
+    }
+
+    private static WorkItemLink issue(int number)
+    {
+        return GoalReferenceReader.issueLink(new HostedIssueSource("github.com", 40 + number, "org/repo", number, "https://github.com/org/repo/issues/" + number, "Flaky test",
+                "", NOW), NOW);
     }
 
     private WorkItemLink ticket()

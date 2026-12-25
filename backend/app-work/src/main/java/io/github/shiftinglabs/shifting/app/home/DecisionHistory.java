@@ -343,13 +343,13 @@ public class DecisionHistory
         Optional<Write> write = Write.of(request);
         // The user's own yes or no to a write. A rule's yes and a card that nobody answered read like those of a command.
         Optional<String> decided = write.filter(_ -> decision.authorization().isEmpty()).flatMap(asked -> switch (approval.outcome().orElseThrow()) {
-            case ALLOWED -> Optional.of(LET + asked.asked());
-            case DENIED -> Optional.of(DID_NOT_LET + asked.asked());
+            case ALLOWED -> Optional.of(LET + asked.sentence());
+            case DENIED -> Optional.of(DID_NOT_LET + asked.sentence());
             case CANCELLED, EXPIRED -> Optional.empty();
         });
         List<WorkRef> links = write.flatMap(Write::thing).stream().collect(toImmutableList());
         entries.add(new Entry("approval:" + decision.approvalId(), approval.request().requestedAt(),
-                write.map(asked -> "Wants to " + asked.asked()).orElse(question ? "Question" : "Approval requested"), write.isPresent() ? "" : prompt, task).withLinks(links));
+                write.map(asked -> "Wants to " + asked.sentence()).orElse(question ? "Question" : "Approval requested"), write.isPresent() ? "" : prompt, task).withLinks(links));
         entries.add(new Entry("resolved:" + decision.approvalId(), decision.resolvedAt(), decided.orElse(label),
                 decided.flatMap(_ -> write).map(Write::words).orElse(answer), task).withLinks(links));
     }

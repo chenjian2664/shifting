@@ -213,7 +213,15 @@ class TestJiraService
                 """)).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001/transitions"), eq("GET"), any());
         assertThatThrownBy(() -> jira.closeWork(source, Optional.empty(), Optional.empty(), "close-operation-0001")).hasMessageContaining("Move ENG-7 to Done in Jira");
         assertThatThrownBy(() -> jira.closeWork(source, Optional.of("in progress"), Optional.of("The pull request merged"), "close-operation-0001"))
-                .hasMessageContaining("in progress is not a done status in Jira");
+                .hasMessageContaining("Jira does not offer in progress for ENG-7 now");
+        // One that Jira does not offer now, or that is misspelt, is never taken for the other.
+        assertThatThrownBy(() -> jira.closeWork(source, Optional.of("Released"), Optional.of("The pull request merged"), "close-operation-0001"))
+                .hasMessageContaining("Jira does not offer Released for ENG-7 now");
+        verify(remote, never()).request(anyString(), anyString(), anyString(), eq("POST"), any());
+        doReturn(json("""
+                {"transitions":[{"id":"31","name":"Finish","to":{"id":"5","name":"Done","statusCategory":{"key":"done"}},"fields":{}}]}
+                """)).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001/transitions"), eq("GET"), any());
+        assertThatThrownBy(() -> jira.closeWork(source, Optional.of("Released"), Optional.empty(), "close-operation-0001")).hasMessageContaining("does not offer Released");
         verify(remote, never()).request(anyString(), anyString(), anyString(), eq("POST"), any());
         doAnswer(ignored -> {
             JsonNode done = ticket();
@@ -223,11 +231,34 @@ class TestJiraService
             return json("{}");
         }).when(remote).request(eq("connection"), eq("cloud"), eq("/rest/api/3/issue/1001/transitions"), eq("POST"), any());
 
-        assertThat(jira.closeWork(source, Optional.of("done"), Optional.empty(), "close-operation-0001").status().name()).isEqualTo("Done");
+        assertThat(jira.closeWork(source, Optional.of("done"), Optional.empty(), "close-operation-0001")).map(moved -> moved.status().name()).contains("Done");
         verify(remote).request("connection", "cloud", "/rest/api/3/issue/1001/transitions", "POST",
                 Optional.of(ImmutableMap.of("transition", ImmutableMap.of("id", "31"), "fields", ImmutableMap.of())));
-        jira.closeWork(source, Optional.of("Done"), Optional.empty(), "close-operation-0001");
+        assertThat(jira.closeWork(source, Optional.of("Done"), Optional.of("The pull request merged"), "close-operation-0001")).as("done already").isEmpty();
         verify(remote, times(1)).request(anyString(), anyString(), anyString(), eq("POST"), any());
+    }
+
+    @Test
+    void aRuleNamesOnlyADoneStatusOfTheTicketsWorkflow()
+            throws Exception
+    {
+        JiraIssue ticket = ticketIssue("connection");
+        doReturn(json("""
+                [{"name":"%s","statuses":[{"id":"3","name":"In QA","statusCategory":{"key":"indeterminate"}},{"id":"5","name":"Done","statusCategory":{"key":"done"}},
+                 {"id":"6","name":"Released","statusCategory":{"key":"done"}}]},
+                 {"name":"Epic","statuses":[{"id":"7","name":"Shipped","statusCategory":{"key":"done"}}]}]
+                """.formatted(ticket.type()))).when(remote).request("connection", "cloud", "/rest/api/3/project/ENG/statuses", "GET", Optional.empty());
+        jira.requireDoneStatus(ticket, "released");
+        for (String status : ImmutableList.of("Releasd", "In QA", "Shipped")) {
+            assertThatThrownBy(() -> jira.requireDoneStatus(ticket, status)).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(status + " is not a done status of ENG-7, which has: Done, Released");
+        }
+
+        // Without a word on what they count as, only the names tell.
+        doReturn(json("[{\"name\":\"Renamed\",\"statuses\":[{\"id\":\"5\",\"name\":\"Done\"}]}]"))
+                .when(remote).request("connection", "cloud", "/rest/api/3/project/ENG/statuses", "GET", Optional.empty());
+        jira.requireDoneStatus(ticket, "Done");
+        assertThatThrownBy(() -> jira.requireDoneStatus(ticket, "Released")).hasMessageContaining("which has: Done");
     }
 
     @Test
@@ -250,7 +281,7 @@ class TestJiraService
             return json("{}");
         }).when(remote).request(eq("connection"), eq("cloud"), eq("/rest/api/3/issue/1001/transitions"), eq("POST"), any());
 
-        assertThat(jira.closeWork(source, Optional.empty(), Optional.of("The pull request merged"), "close-operation-0001").status().name()).isEqualTo("Done");
+        assertThat(jira.closeWork(source, Optional.empty(), Optional.of("The pull request merged"), "close-operation-0001")).map(moved -> moved.status().name()).contains("Done");
         verify(remote).request(eq("connection"), eq("cloud"), eq("/rest/api/3/issue/1001/comment"), eq("POST"), any());
     }
 

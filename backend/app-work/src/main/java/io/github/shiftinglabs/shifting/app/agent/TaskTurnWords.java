@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
+import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
@@ -51,7 +52,9 @@ public class TaskTurnWords
 {
     /** The key of the turn that a planned step starts begins with this. */
     public static final String STEP_PREFIX = "step:";
-    /** So do those of the turns that a rule, another task and a merge start. Some of their messages hold words that the user typed elsewhere. */
+    /** The key of the turn that an action of the Assistant sends begins with this. */
+    public static final String ASSISTANT_PREFIX = "assistant:";
+    /** The turns that a rule, another task, a merge and a step start. Some of their messages hold words that the user typed elsewhere. */
     private static final List<String> STARTED_FOR_THE_USER = ImmutableList.of("rule:", "related-work:", "split-resume:", STEP_PREFIX);
 
     private final AgentTurnStore turns;
@@ -121,12 +124,22 @@ public class TaskTurnWords
     }
 
     /**
-     * Whether the words are what the user typed in that turn, not what they quote there, and ask for what they say. That is stricter than
-     * {@link #authorize}, for something that is done later, when nobody looks.
+     * Whether an action of the Assistant sent the task's active turn. Its words are the user's, but only a part of what they said, which may have stood
+     * in a question or in quotation marks.
      */
-    public boolean asks(TaskId taskId, TurnId turnId, String words)
+    public boolean passedOn(TaskId taskId, TurnId turnId)
     {
-        return messages(taskId, turnId).filter(message -> message.typed().isPresent()).anyMatch(message -> UserWords.asks(message.words(), words));
+        return turns.findActive(taskId).filter(active -> active.id().equals(turnId)).map(this::key).filter(key -> key.startsWith(ASSISTANT_PREFIX)).isPresent();
+    }
+
+    /**
+     * The whole sentences that hold the words, in what the user typed in that turn and does not quote there, as {@link UserWords#sentences} makes them.
+     * A link to any message of a thread in Slack stands there as the one to the thread.
+     */
+    public List<String> sentences(TaskId taskId, TurnId turnId, String words)
+    {
+        return messages(taskId, turnId).filter(message -> message.typed().isPresent())
+                .flatMap(message -> UserWords.sentences(SlackAddress.toThreads(message.words()), SlackAddress.toThreads(words)).stream()).distinct().collect(toImmutableList());
     }
 
     /** What the user typed in the task so far, message by message, without what they quote there. */

@@ -79,6 +79,7 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
+import static io.github.shiftinglabs.shifting.app.agent.TaskTurnWords.ASSISTANT_PREFIX;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantApprovals.refused;
 import static io.github.shiftinglabs.shifting.app.assistant.AssistantToolCalls.read;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
@@ -833,7 +834,7 @@ class AssistantActions
 
         private String key(Call call)
         {
-            return "assistant:" + stableId(identity(call));
+            return ASSISTANT_PREFIX + stableId(identity(call));
         }
     }
 

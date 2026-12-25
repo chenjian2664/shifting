@@ -36,11 +36,13 @@ import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.Gain;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
+import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
@@ -73,6 +75,7 @@ import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.hosting.HostingProvider.GITLAB;
+import static java.util.Comparator.comparing;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -285,7 +288,7 @@ class PullRequestStory
     }
 
     /** What a step of the pull request did, or what an agent sent at once with the user's yes. */
-    private void addStep(PullRequestStep step, Optional<String> address, Map<String, Entry> rows)
+    private void addStep(PullRequestStep step, Optional<String> pullRequest, Map<String, Entry> rows)
     {
         if (step.action() instanceof NextTask next && step.result().isPresent()) {
             addStarted(step, next, AgendaRefs.id(step.result().orElseThrow()), rows);
@@ -293,11 +296,21 @@ class PullRequestStory
         }
         // An agent wanted it at once and the user said yes to its card, which has a row of its own while the task is there.
         boolean allowed = step.author() == Author.AGENT && step.moment() == Moment.NOW && step.said().isEmpty() && step.released().isEmpty();
-        Write write = Write.of(allowed ? step.action() : address.map(step.action()::withPullRequest).orElse(step.action()), step.result());
-        Optional<Entry> yes = rows.values().stream().filter(_ -> allowed)
-                .filter(row -> row.label().startsWith(DecisionHistory.LET) && row.taskId().equals(step.taskId()) && row.text().equals(write.words())).findFirst();
-        put(new Entry(yes.map(Entry::id).orElse(STEP + step.id()), yes.map(Entry::at).orElse(step.updatedAt()), allowed ? DecisionHistory.LET + write.asked() : write.done(),
+        StepAction action = allowed ? step.action() : pullRequest.map(step.action()::withPullRequest).orElse(step.action());
+        Write write = Write.of(action, address(step), !allowed);
+        // The card did not know yet what this would make. Of two that said the same, the last one before it began is its own.
+        String card = DecisionHistory.LET + Write.of(action, Optional.empty(), false).sentence();
+        Optional<Entry> yes = rows.values().stream().filter(row -> allowed && row.label().equals(card) && row.text().equals(write.words()) && row.taskId().equals(step.taskId()))
+                .filter(row -> !row.at().isAfter(step.createdAt())).max(comparing(Entry::at));
+        put(new Entry(yes.map(Entry::id).orElse(STEP + step.id()), yes.map(Entry::at).orElse(step.updatedAt()), (allowed ? DecisionHistory.LET : "") + write.sentence(),
                 write.words(), step.taskId()).withLinks(write.thing().stream().collect(toImmutableList())), rows);
+    }
+
+    /** Where it opens. A new ticket that the user found themselves goes by its work item, which has it once they linked it there. */
+    private Optional<String> address(PullRequestStep step)
+    {
+        return step.result().flatMap(result -> AgendaRefs.kind(result) != AgendaRefs.Kind.WORK ? Optional.of(result)
+                : workItems.find(AgendaRefs.id(result)).flatMap(WorkItemService::source).flatMap(WorkItemLink::jiraSource).map(JiraIssueSource::url));
     }
 
     /** The task goes on from the pull request, so it has a row already unless it was deleted. */
@@ -333,7 +346,8 @@ class PullRequestStory
                 .collect(toImmutableSet());
         item.history().stream().filter(event -> comments.contains(event.operationId())).forEach(event -> put(new Entry(STEP + event.operationId(), event.at(),
                 "Commented on " + source.orElseThrow().reference().label(), event.detail().replaceFirst("^Posted an update\\. ", ""), Optional.empty()).withLinks(thing), rows));
-        WorkItemService.closedAfter(item, key(pull)).ifPresent(event -> put(new Entry(STEP + item.id() + ":closed", event.at(),
-                event.detail().replaceFirst("^Moved ", "Set "), "", Optional.empty()).withLinks(thing), rows));
+        WorkItemService.closedAfter(item, key(pull)).filter(event -> !event.detail().endsWith(WorkItemService.ALREADY_DONE))
+                .ifPresent(event -> put(new Entry(STEP + item.id() + ":closed", event.at(), event.detail().replaceFirst("^Moved ", "Set "), "", Optional.empty())
+                        .withLinks(thing), rows));
     }
 }

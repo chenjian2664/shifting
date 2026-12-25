@@ -22,10 +22,19 @@ import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
+import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.core.domain.CloseRule;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
+import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
+import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -41,10 +50,12 @@ import org.springframework.http.ResponseEntity;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -191,6 +202,83 @@ class TestPullRequestStepsHttpApi
         ResponseEntity<JsonNode> refused = send(HttpMethod.POST, "/pull-requests/40/steps",
                 ImmutableMap.of("moment", "MERGED", "action", ImmutableMap.of("kind", "TASK", "title", " ", "text", "x")));
         assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void aTicketsRuleGoesWithTheCommentOfItsStartAndNeverOverANewerOne()
+            throws Exception
+    {
+        saveListed(REPOSITORY, ImmutableList.of(pull("open", null)));
+        String task = UUID.randomUUID().toString();
+        String work = work(task);
+        JsonNode shown = ticket();
+        assertThat(shown.at("/closing/detail").asText()).isEqualTo("Waiting on " + REPOSITORY + "#40.");
+        assertThat(shown.at("/comment/state").asText()).isEqualTo("PLANNED");
+        assertThat(shown.path("says").asText()).isEqualTo("Pull request merged: https://github.com/" + REPOSITORY + "/pull/40");
+
+        long revision = shown.path("revision").asLong();
+        Map<String, Object> asking = ImmutableMap.of("mode", "ASK", "comment", true, "includeUnmerged", false);
+        assertThat(rule(revision, asking).getStatusCode()).isEqualTo(HttpStatus.OK);
+        ResponseEntity<JsonNode> stale = rule(revision, ImmutableMap.of("mode", "AUTO", "comment", false, "includeUnmerged", false));
+        assertThat(stale.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(stale.getBody().toString()).contains("#31 changed meanwhile. Look at it again.");
+        assertThat(ticket().at("/closing/rule/mode").asText()).isEqualTo("ASK");
+
+        assertThat(rule(ticket().path("revision").asLong(), null).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ticket().path("closing").isNull()).isTrue();
+        assertThat(ticket().path("comment").isNull()).isTrue();
+        assertThat(ticket().path("workItemId").asText()).isEqualTo(work);
+        assertThat(ticket().path("says").asText()).as("the form still offers one").startsWith("The work is done:\n- " + REPOSITORY + "#40 merged: ");
+    }
+
+    @Test
+    void theUserSaysThatACommentNobodyConfirmedIsThere()
+            throws Exception
+    {
+        saveListed(REPOSITORY, ImmutableList.of(pull("merged", Instant.now())));
+        String task = UUID.randomUUID().toString();
+        String operation = WorkItemService.update(task, "merged", "https://github.com/" + REPOSITORY + "/pull/40");
+        String work = work(task, operation, operation + WorkItemService.UNCONFIRMED);
+        assertThat(ticket().at("/comment/state").asText()).isEqualTo("UNSURE");
+        String found = "/pull-requests/40/ticket-comment/found?workItemId=" + work + "&taskId=" + task;
+        assertThat(send(HttpMethod.POST, found, ImmutableMap.of()).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(ticket().at("/comment/state").asText()).isEqualTo("DONE");
+        assertThat(send(HttpMethod.POST, found, ImmutableMap.of()).getStatusCode()).as("nobody has to look any more").isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    /** Work on issue #31 whose task published #40 and chose a comment for its end, with what became of that. */
+    private String work(String task, String... since)
+    {
+        String id = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        long number = NEXT_REPOSITORY_ID.incrementAndGet();
+        WorkItemLink issue = GoalReferenceReader.issueLink(new HostedIssueSource("github.com", number, REPOSITORY, 31, "https://github.com/" + REPOSITORY + "/issues/31",
+                "Uploads fail over 10 MB", "", now), now);
+        WorkItemLink attempt = new WorkItemLink(WorkItemLink.taskIdentity(task), new GoalItem(GoalItemKind.TASK, task, "Task", "Read the limit", now), issue.issueSource(),
+                Optional.empty(), Optional.of(new WorkItemLink.PullRequestUpdates(false, true)));
+        String key = REPOSITORY + "#40";
+        WorkItemLink pull = new WorkItemLink("PULL_REQUEST:github.com:" + key, new GoalItem(GoalItemKind.PULL_REQUEST, key, "#40", "Read the limit", now));
+        List<WorkItemEvent> history = Streams.concat(Stream.of(WorkItemService.publication(task, key)), Stream.of(since))
+                .map(operation -> new WorkItemEvent(operation, "", "RECEIPT", "Said", now)).collect(toImmutableList());
+        workItems.insert(new WorkItem(id, workspaceId, "Uploads fail over 10 MB", WorkItem.Kind.DEVELOP, "", WorkItem.CompletionRule.MERGED_DELIVERY, WorkItem.State.WORKING, 0,
+                ImmutableList.of(issue, attempt, pull), history, now, now, WorkItem.Priority.NORMAL, ImmutableList.of(), Optional.empty(), 0, ImmutableList.of(),
+                Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false))));
+        return id;
+    }
+
+    private JsonNode ticket()
+    {
+        JsonNode tickets = read().getBody().path("tickets");
+        assertThat(tickets).hasSize(1);
+        return tickets.get(0);
+    }
+
+    private ResponseEntity<JsonNode> rule(long revision, Map<String, Object> rule)
+            throws Exception
+    {
+        Map<String, Object> request = new HashMap<>(ImmutableMap.of("kind", "ISSUE", "key", REPOSITORY + "#31", "revision", revision));
+        request.put("rule", rule);
+        return send(HttpMethod.PUT, "/pull-requests/40/ticket-rule", request);
     }
 
     private String waits(PullRequestStep.State state)

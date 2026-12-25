@@ -88,7 +88,8 @@ class TestSlackPlaces
         Workspace acme = new Workspace("T2", "Acme", "https://acme.slack.com/", "U9", true, ImmutableList.of());
         when(group.workspaces()).thenReturn(ImmutableList.of(DEMO, acme));
         when(window.channels("T2")).thenReturn(ImmutableList.of(new Channel("C7", "general", false)));
-        assertThatThrownBy(() -> places.channel("workspace", "#general")).hasMessageContaining("more than one Slack workspace has it: Demo, Acme. Name the one that the user means in channel, such as “#general in Demo”");
+        assertThatThrownBy(() -> places.channel("workspace", "#general"))
+                .hasMessageContaining("more than one Slack workspace has it: Demo, Acme. Name the one that the user means in channel, such as “#general in Demo”");
         assertThat(places.channel("workspace", "#general in acme")).isEqualTo(new Place(acme, "C7", Optional.empty(), "#general in Acme", Optional.empty()));
         assertThat(places.channel("workspace", "#uploads").name()).isEqualTo("#uploads in Demo");
         assertThatThrownBy(() -> places.channel("workspace", "#elsewhere")).hasMessageContaining("in no Slack channel with this name");

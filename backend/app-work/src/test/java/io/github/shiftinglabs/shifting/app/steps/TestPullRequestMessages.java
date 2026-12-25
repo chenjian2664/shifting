@@ -111,8 +111,8 @@ class TestPullRequestMessages
         kept(post(FIRST, "ana", "U2", "Uploads over 10 MB fail\nfor a customer"), post("1766210000.000200", "me", "U1", "I look at it"),
                 post("1766220000.000300", "ana", "U2", "Thanks"), post("1766230000.000400", "cleo", "U3", "Any news?"));
 
-        assertThat(only()).isEqualTo(new Message("SLACK:slack:C1:" + FIRST, "SLACK:slack:C1:" + FIRST, "slack", "Uploads over 10 MB fail for a customer", "ana in #uploads", How.ASKED,
-                at(FIRST), Optional.of(THREAD), Optional.of(new Place("T1", "C1", Optional.of(FIRST), "ana in #uploads")),
+        assertThat(only()).isEqualTo(new Message("SLACK:slack:C1:" + FIRST, "SLACK:slack:C1:" + FIRST, "slack", "Uploads over 10 MB fail for a customer", "ana in #uploads",
+                How.ASKED, at(FIRST), Optional.of(THREAD), Optional.of(new Place("T1", "C1", Optional.of(FIRST), "ana in #uploads")),
                 ImmutableList.of(at("1766220000.000300"), at("1766230000.000400"))));
     }
 
@@ -125,7 +125,8 @@ class TestPullRequestMessages
                 link(WorkLink.jira("cloud", "7"), WorkLink.Kind.READ, "DEMO-7 Uploads fail", "https://demo.example/browse/DEMO-7")));
 
         // Its old name is no place to answer at.
-        assertThat(only()).extracting(Message::title, Message::who, Message::how, Message::at, Message::place).containsExactly("ben in #platform", "Slack", How.READ, MET, Optional.empty());
+        assertThat(only()).extracting(Message::title, Message::who, Message::how, Message::at, Message::place)
+                .containsExactly("ben in #platform", "Slack", How.READ, MET, Optional.empty());
         verify(window).thread("T1", "C1", FIRST);
 
         // A page that asks every few seconds does not ask Slack every few seconds.
@@ -202,8 +203,8 @@ class TestPullRequestMessages
         when(mailbox.thread("p1", "t1", "Upload limits for the demo")).thenReturn(new GoogleMailThread(ImmutableList.of(mail("cleo@demo.example", MET.minusSeconds(60)),
                 mail("ana@demo.example", MET.plusSeconds(60)), mail("cleo@demo.example", MET.plusSeconds(120))), 0, false));
 
-        assertThat(only()).isEqualTo(new Message("MAIL:p1:t1", "MAIL:p1:t1", "mail", "Upload limits for the demo", "Cleo", How.ASKED, MET.minusSeconds(60), Optional.of(ACCOUNT.threadPage("t1")),
-                Optional.empty(), ImmutableList.of(MET.plusSeconds(120))));
+        assertThat(only()).isEqualTo(new Message("MAIL:p1:t1", "MAIL:p1:t1", "mail", "Upload limits for the demo", "Cleo", How.ASKED, MET.minusSeconds(60),
+                Optional.of(ACCOUNT.threadPage("t1")), Optional.empty(), ImmutableList.of(MET.plusSeconds(120))));
 
         // A sign-in that ended leaves what is known.
         signedIn(ImmutableList.of());

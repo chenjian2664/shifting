@@ -168,6 +168,22 @@ class TestPullRequestSteps
     }
 
     @Test
+    void theConversationThatPlannedAStepLeavesItOutWithItsPullRequest()
+    {
+        AgentTask task = task(Optional.of(pull));
+        steps.add(task, TurnId.random(), Moment.MERGED, TELL_ANA, Optional.of("When this is merged, tell ana."));
+        String id = task.id().toString();
+        assertThat(reader.ofTask(id).steps()).singleElement().satisfies(planned -> assertThat(planned.step().state()).isEqualTo(State.PLANNED));
+
+        when(pull.state()).thenReturn("closed");
+        when(pull.closedAt()).thenReturn(NOW.minusSeconds(60));
+        assertThat(reader.ofTask(id).steps()).singleElement().satisfies(planned -> {
+            assertThat(planned.step().state()).isEqualTo(State.LEFT_OUT);
+            assertThat(planned.since()).contains(NOW.minusSeconds(60));
+        });
+    }
+
+    @Test
     void wordsToPeopleAskFirstOnceTheyAreNoNewsAndTheRestGoesOn()
     {
         steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
@@ -546,7 +562,26 @@ class TestPullRequestSteps
         for (int i = 0; i < 5; i++) {
             steps.add(task, TurnId.random(), Moment.MERGED, comment("Idea " + i), Optional.empty());
         }
-        assertThatThrownBy(() -> steps.add(task, TurnId.random(), Moment.MERGED, comment("One more"), Optional.empty())).hasMessageContaining("5 ideas already wait");
+        assertThatThrownBy(() -> steps.add(task, TurnId.random(), Moment.MERGED, comment("One more"), Optional.empty())).hasMessageContaining("5 ideas of this task already wait");
+    }
+
+    @Test
+    void ideasThatTheUserLeftOutDoNotComeBackInOtherWords()
+    {
+        AgentTask task = task(Optional.of(pull));
+        for (int i = 0; i < 5; i++) {
+            PullRequestStep idea = steps.add(task, TurnId.random(), Moment.MERGED, comment("Idea " + i), Optional.empty());
+            steps.leaveOut(idea.id(), idea.revision());
+        }
+        assertThatThrownBy(() -> steps.add(task, TurnId.random(), Moment.MERGED, comment("Idea 1, again"), Optional.empty())).hasMessageContaining("were left out");
+
+        // What the user asks for is no idea, and one that they added is none any more.
+        assertThat(steps.add(task, TurnId.random(), Moment.MERGED, comment("Asked"), Optional.of("comment on DEMO-7 when this is merged")).state()).isEqualTo(State.PLANNED);
+        AgentTask another = task(Optional.of(pull));
+        for (int i = 0; i < 6; i++) {
+            PullRequestStep idea = steps.add(another, TurnId.random(), Moment.MERGED, comment("Good idea " + i), Optional.empty());
+            steps.accept(idea.id(), idea.revision());
+        }
     }
 
     @Test
@@ -578,6 +613,30 @@ class TestPullRequestSteps
         look();
         look();
         assertThat(ticket.ran).hasSize(1);
+    }
+
+    @Test
+    void whatTheUserSaidOncePlansOneMessageToAPlaceWhateverItsWordsAre()
+    {
+        AgentTask task = task(Optional.of(pull));
+        TurnId turn = TurnId.random();
+        Optional<String> said = Optional.of("when this is merged, comment on DEMO-7");
+        PullRequestStep planned = steps.add(task, turn, Moment.MERGED, COMMENT, said);
+        steps.add(task, turn, Moment.MERGED, comment("Other words"), Optional.empty());
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, comment("Other words"), said)).as("nor an idea").hasMessageContaining("to the same place already");
+        // Also when the user has written it anew meanwhile.
+        PullRequestStep theirs = steps.change(planned.id(), planned.revision(), Moment.MERGED, comment("The user's words"));
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).hasMessageContaining("to the same place already");
+
+        assertThat(steps.add(task, turn, Moment.MERGED, new TicketComment("connection", "cloud", "10049", "DEMO-9", "Merged."), said).state()).isEqualTo(State.PLANNED);
+        assertThat(steps.add(task, turn, Moment.MERGED, TELL_ANA, said).state()).isEqualTo(State.PLANNED);
+        assertThat(steps.add(task, TurnId.random(), Moment.MERGED, comment("Asked for later"), said).state()).isEqualTo(State.PLANNED);
+        steps.leaveOut(theirs.id(), theirs.revision());
+        PullRequestStep other = steps.add(task, turn, Moment.MERGED, comment("Other words"), said);
+        assertThat(other.state()).isEqualTo(State.PLANNED);
+        store.update(other, other.in(State.DONE, Optional.empty(), NOW));
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).as("nor after it is out").hasMessageContaining("to the same place already");
+        assertThat(steps.add(task, turn, Moment.MERGED, comment("Other words"), said).state()).as("the same is no other").isEqualTo(State.DONE);
     }
 
     @Test

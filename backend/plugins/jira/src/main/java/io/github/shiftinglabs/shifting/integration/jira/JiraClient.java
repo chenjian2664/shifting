@@ -65,6 +65,9 @@ public interface JiraClient
 
     List<JiraDtos.Choice> publicationTypes(String connectionId, String cloudId, String project);
 
+    /** What the workflow of a project lets its tickets of this type be, or all of its tickets when it has no such type any more. */
+    List<JiraDtos.Status> statuses(String connectionId, String cloudId, String project, String type);
+
     JiraIssueSource publishWorkItem(String connectionId, String cloudId, String project, String type, String title, String body);
 
     List<JiraDtos.LinkType> linkTypes(String connectionId, String cloudId);

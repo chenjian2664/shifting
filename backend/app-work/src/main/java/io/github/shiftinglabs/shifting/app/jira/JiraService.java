@@ -175,29 +175,29 @@ public class JiraService
     }
 
     /**
-     * Moves a ticket into its workflow's done status for its finished work, after the comment if there is one. The status named wins among done
-     * statuses; with none named there must be exactly one. A ticket already done is left as it is. A named status that is not a done one stops it.
+     * Moves a ticket into its workflow's done status for its finished work, after the comment if there is one. Only a named status is taken when there
+     * is one, and with none named there must be exactly one.
+     *
+     * @return the ticket as it is now; empty when it was done already and stays as it is, without the comment
      */
-    public JiraIssue closeWork(JiraIssueSource source, Optional<String> status, Optional<String> comment, String operationId)
+    public Optional<JiraIssue> closeWork(JiraIssueSource source, Optional<String> status, Optional<String> comment, String operationId)
     {
         return JiraIssueLocks.withLock(source.cloudId(), source.issueId(), () -> {
             JiraDtos.Detail detail = fresh(source, detail(source.connectionId(), source.cloudId(), source.issueId(), true));
             if ("done".equalsIgnoreCase(detail.issue().status().category())) {
-                return detail.issue();
+                return Optional.empty();
             }
-            if (status.isPresent()) {
-                requireDone(detail, status.orElseThrow());
+            if (status.isPresent() && !offers(detail, status.orElseThrow())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira does not offer " + status.orElseThrow() + " for " + source.key()
+                        + " now. Move it there yourself, or name another done status.");
             }
             if (comment.isPresent()) {
                 // A comment changes the ticket too, and only the ticket as it was read last can move.
                 detail = fresh(source, client.comment(source.connectionId(), source.cloudId(), source.issueId(), comment.orElseThrow(), ImmutableMap.of(), operationId,
                         Optional.empty()));
             }
-            List<JiraDtos.Transition> done = detail.transitions().stream()
-                    .filter(transition -> "done".equalsIgnoreCase(transition.to().category())).collect(ImmutableList.toImmutableList());
-            List<JiraDtos.Transition> named = done.stream()
-                    .filter(transition -> status.filter(name -> name.equalsIgnoreCase(transition.to().name())).isPresent()).collect(ImmutableList.toImmutableList());
-            List<JiraDtos.Transition> candidates = named.isEmpty() ? done : named;
+            List<JiraDtos.Transition> candidates = done(detail).filter(transition -> status.stream().allMatch(name -> name.equalsIgnoreCase(transition.to().name())))
+                    .collect(ImmutableList.toImmutableList());
             if (candidates.size() != 1 || candidates.getFirst().fields().stream().anyMatch(JiraDtos.Field::required)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira needs a status choice or required fields. Move " + source.key() + " to Done in Jira.");
             }
@@ -206,18 +206,33 @@ public class JiraService
             if (moved.error().isPresent() || !"done".equalsIgnoreCase(moved.issue().status().category())) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira's status change could not be confirmed. Refresh " + source.key() + " and check it.");
             }
-            return moved.issue();
+            return Optional.of(moved.issue());
         });
     }
 
-    /** Stops when the ticket's workflow has the status, but not as a done one. Closing takes only those, and would choose another without a word. */
-    public static void requireDone(JiraDtos.Detail detail, String status)
+    /**
+     * Stops here when the workflow of the ticket has no done status of this name, before anybody counts on it.
+     *
+     * @throws IllegalArgumentException with those that it has
+     */
+    public void requireDoneStatus(JiraIssue ticket, String status)
     {
-        JiraIssue issue = detail.issue();
-        if (Stream.concat(Stream.of(issue.status()), detail.transitions().stream().map(JiraDtos.Transition::to))
-                .anyMatch(known -> known.name().equalsIgnoreCase(status) && !"done".equalsIgnoreCase(known.category()))) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, status + " is not a done status in Jira. Name one that is, or move " + issue.key() + " there yourself.");
-        }
+        // Where Jira does not say what a status counts as, its name has to do.
+        List<String> done = client.statuses(ticket.connectionId(), ticket.cloudId(), project(ticket.key()), ticket.type()).stream()
+                .filter(each -> each.category().isEmpty() || "done".equalsIgnoreCase(each.category())).map(JiraDtos.Status::name).distinct().collect(toImmutableList());
+        checkArgument(done.isEmpty() || done.stream().anyMatch(status::equalsIgnoreCase), "%s is not a done status of %s, which has: %s", status, ticket.key(),
+                String.join(", ", done));
+    }
+
+    /** Whether the ticket can go to this done status from where it stands. */
+    public static boolean offers(JiraDtos.Detail detail, String status)
+    {
+        return done(detail).anyMatch(transition -> transition.to().name().equalsIgnoreCase(status));
+    }
+
+    private static Stream<JiraDtos.Transition> done(JiraDtos.Detail detail)
+    {
+        return detail.transitions().stream().filter(transition -> "done".equalsIgnoreCase(transition.to().category()));
     }
 
     private static JiraDtos.Detail fresh(JiraIssueSource source, JiraDtos.Detail detail)

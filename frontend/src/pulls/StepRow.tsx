@@ -272,9 +272,12 @@ export function TicketRow({ workspaceId, pull, ticket, spelled = false, ...row }
     // What really happened, which is less than the rule says when somebody had closed it already.
     case 'CLOSED': return <StepLine {...shared} icon={done} name={detail} says={ticket.closedAt === null ? null : eventTime(ticket.closedAt)} title={ticket.title} onOpen={opens} />;
     case 'FAILED': return <StepLine {...change} {...warning} name={kind === 'JIRA' ? `${label} not set to ${rule.status ?? 'Done'}` : `${label} not closed`} says={detail} act={closes('Try again')} />;
-    case 'READY': return rule.mode === 'AUTO' ? <StepLine {...change} icon={icon} name={name} says={detail} />
-      : <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${name}?`} says={detail} act={closes(kind === 'JIRA' ? 'Set' : 'Close')} />;
-    case 'WAITING': return <StepLine {...change} icon={icon} name={name}
-      says={ticket.waitsFor.length > 0 ? `Waits for ${ticket.waitsFor.join(', ')} too` : pull.stands === 'MERGED' || pull.stands === 'CLOSED' ? detail : rule.mode === 'ASK' ? 'Asks you first' : spelled && comments ? null : stands} />;
+    case 'READY': return rule.mode === 'AUTO' ? <StepLine {...change} icon={icon} name={name} says={detail} wraps />
+      : <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${name}?`} says={detail} wraps act={closes(kind === 'JIRA' ? 'Set' : 'Close')} />;
+    case 'WAITING': {
+      const ended = ticket.waitsFor.length === 0 && (pull.stands === 'MERGED' || pull.stands === 'CLOSED');
+      return <StepLine {...change} icon={icon} name={name} wraps={ended}
+        says={ended ? detail : ticket.waitsFor.length > 0 ? `Waits for ${ticket.waitsFor.join(', ')} too` : rule.mode === 'ASK' ? 'Asks you first' : spelled && comments ? null : stands} />;
+    }
   }
 }

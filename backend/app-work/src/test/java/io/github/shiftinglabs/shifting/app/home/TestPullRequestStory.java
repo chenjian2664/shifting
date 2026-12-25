@@ -405,6 +405,63 @@ class TestPullRequestStory
     }
 
     @Test
+    void theSameWordsToTwoPlacesHaveARowEach()
+    {
+        PullRequestStep toCleo = sent("cleo", TELL_CLEO, "https://mail.demo.example/1");
+        Email tellBen = new Email("ana@demo.example", ImmutableList.of("ben@demo.example"), ImmutableList.of(), TELL_CLEO.subject(), TELL_CLEO.body());
+        when(steps.listByPullRequest(PULL)).thenReturn(ImmutableList.of(toCleo, sent("ben", tellBen, "https://mail.demo.example/2"),
+                sent("seven", new TicketComment("connection", "cloud", "10042", "DEMO-7", "Fixed."), "https://demo.atlassian.net/browse/DEMO-7"),
+                sent("eight", new TicketComment("connection", "cloud", "10043", "DEMO-8", "Fixed."), "https://demo.atlassian.net/browse/DEMO-8")));
+        String mail = "Upload limits\n\n20 MB works now.";
+        yes("ben", 10, "email ben", mail);
+        yes("cleo", 20, "email cleo", mail);
+        yes("eight", 30, "comment on DEMO-8", "Fixed.");
+        yes("seven", 40, "comment on DEMO-7", "Fixed.");
+
+        tell();
+
+        assertThat(rows.keySet()).noneMatch(key -> key.startsWith("step:"));
+        assertThat(rows.values()).filteredOn(row -> row.id().startsWith("resolved:")).extracting(Entry::id, Entry::label, row -> row.links().getFirst().address().orElseThrow())
+                .containsExactly(
+                        tuple("resolved:ben", "You let the dev agent email ben", "https://mail.demo.example/2"),
+                        tuple("resolved:cleo", "You let the dev agent email cleo", "https://mail.demo.example/1"),
+                        tuple("resolved:eight", "You let the dev agent comment on DEMO-8", "https://demo.atlassian.net/browse/DEMO-8"),
+                        tuple("resolved:seven", "You let the dev agent comment on DEMO-7", "https://demo.atlassian.net/browse/DEMO-7"));
+    }
+
+    @Test
+    void eachOfTwoMessagesThatSayTheSameOpensItsOwn()
+    {
+        SlackMessage message = new SlackMessage("T1", "C1", Optional.empty(), "ana in #uploads", "Can you try it again?");
+        when(steps.listByPullRequest(PULL)).thenReturn(ImmutableList.of(
+                sent("first", message, "https://demo.slack.com/archives/C1/p1").toBuilder().createdAt(OPENED.plusSeconds(20)).build(),
+                sent("second", message, "https://demo.slack.com/archives/C1/p2").toBuilder().createdAt(OPENED.plusSeconds(40)).build()));
+        yes("first", 10, "tell ana in #uploads", message.text());
+        yes("second", 30, "tell ana in #uploads", message.text());
+
+        tell();
+
+        assertThat(ImmutableList.of(row("resolved:first"), row("resolved:second"))).flatExtracting(Entry::links).extracting(WorkRef::address)
+                .containsExactly(Optional.of("https://demo.slack.com/archives/C1/p1"), Optional.of("https://demo.slack.com/archives/C1/p2"));
+        assertThat(rows.keySet()).noneMatch(key -> key.startsWith("step:"));
+    }
+
+    @Test
+    void aNewTicketThatTheUserFoundThemselvesIsNamedOnceItsWorkItemHasIt()
+    {
+        NewTicket ticket = new NewTicket("connection", "cloud", "DEMO", "10001", "Name the limit in the API docs", "", NONE);
+        when(steps.listByPullRequest(PULL)).thenReturn(ImmutableList.of(done("ticket", ticket, "work:item")));
+        tell();
+        assertThat(row("step:ticket").label()).isEqualTo("Created a ticket");
+        assertThat(row("step:ticket").links()).extracting(WorkRef::address).containsExactly(Optional.empty());
+
+        when(workItems.find("item")).thenReturn(Optional.of(item()));
+        tell();
+        assertThat(row("step:ticket").label()).isEqualTo("Created DEMO-7");
+        assertThat(row("step:ticket").links()).extracting(WorkRef::address).containsExactly(Optional.of("https://demo.atlassian.net/browse/DEMO-7"));
+    }
+
+    @Test
     void aPlannedStepWithTheWordsOfAnAllowedOneHasItsOwnRow()
     {
         PullRequestStep planned = sent("planned", new TicketComment("connection", "cloud", "10042", "DEMO-7", "Merged."), "https://demo.example").toBuilder()
@@ -437,9 +494,27 @@ class TestPullRequestStory
                         .withLinks(ticket),
                 new Entry("step:item:closed", OPENED.plusSeconds(630), "Set DEMO-7 to Done", "", NONE).withLinks(ticket));
 
+        // Somebody else had set the ticket to Done before.
+        rows.clear();
+        WorkItem finished = item(event("merged:owner/repo#40", "Pull request #40 merged", 610), event("closed:JIRA:5:cloud:10042", "DEMO-7 is already done", 630));
+        when(workItems.forPullRequest("workspace", "owner/repo#40")).thenReturn(ImmutableList.of(finished));
+        tell();
+        assertThat(rows.keySet()).noneMatch(id -> id.startsWith("step:"));
+
         // The user finished the work while this one was still open.
+        when(workItems.forPullRequest("workspace", "owner/repo#40")).thenReturn(ImmutableList.of(item));
         rows.clear();
         stored("open", OPENED);
+        tell();
+        assertThat(rows.keySet()).noneMatch(id -> id.startsWith("step:"));
+    }
+
+    @Test
+    void whatSomebodyElseHadClosedIsNotToldAsShiftings()
+    {
+        stored("merged", OPENED.plusSeconds(600));
+        WorkItem item = item(event("merged:owner/repo#40", "Pull request #40 merged", 610), event("closed:JIRA:5:cloud:10042", "DEMO-7 is already done", 630));
+        when(workItems.forPullRequest("workspace", "owner/repo#40")).thenReturn(ImmutableList.of(item));
         tell();
         assertThat(rows.keySet()).noneMatch(id -> id.startsWith("step:"));
     }
@@ -453,7 +528,13 @@ class TestPullRequestStory
     /** One that an agent did at once after the user had said yes to its card. */
     private PullRequestStep sent(String stepId, StepAction action, String result)
     {
-        return done(stepId, action, result).toBuilder().taskId(Optional.of(id)).moment(Moment.NOW).author(Author.AGENT).build();
+        return done(stepId, action, result).toBuilder().taskId(Optional.of(id)).moment(Moment.NOW).author(Author.AGENT).createdAt(OPENED.plusSeconds(60)).build();
+    }
+
+    /** The row of that yes. */
+    private void yes(String card, int seconds, String asked, String words)
+    {
+        rows.put("resolved:" + card, new Entry("resolved:" + card, OPENED.plusSeconds(seconds), "You let the dev agent " + asked, words, Optional.of(id)));
     }
 
     private static NextTask nextTask(String title)

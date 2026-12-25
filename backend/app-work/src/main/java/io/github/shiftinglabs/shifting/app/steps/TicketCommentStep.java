@@ -15,7 +15,6 @@ package io.github.shiftinglabs.shifting.app.steps;
 
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
-import io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
@@ -23,7 +22,6 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
-import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -78,16 +76,12 @@ class TicketCommentStep
             return Outcome.done(address);
         }
         catch (RuntimeException failure) {
-            String lost = "Jira did not answer, so the comment may be there already. Look at " + comment.key() + " first.";
-            return nothingSent(failure, asked.get()) ? Outcome.failed(failure) : new Outcome(State.UNSURE, Optional.of(lost), address);
+            // Jira surely has no comment when it was never asked, or answered with a refusal.
+            if (!asked.get() || failure instanceof ResponseStatusException answer && answer.getStatusCode().is4xxClientError()) {
+                return Outcome.failed(failure);
+            }
+            return new Outcome(State.UNSURE, Optional.of("Jira did not answer, so the comment may be there already. Look at " + comment.key() + " first."), address);
         }
-    }
-
-    /** Whether Jira surely has no comment. A conflict says that this attempt was sent before, and nobody knows how that ended. */
-    private static boolean nothingSent(RuntimeException failure, boolean asked)
-    {
-        boolean conflict = failure instanceof ResponseStatusException answer && answer.getStatusCode().isSameCodeAs(HttpStatus.CONFLICT);
-        return WorkItemPublicationService.refused(failure) || !asked && !conflict;
     }
 
     /** The ticket as it is saved. One that Shifting has not seen is read once, since only a saved one can get a comment. */

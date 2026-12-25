@@ -50,7 +50,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -60,6 +59,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -82,7 +82,7 @@ class TestNewTicketStep
     private final WorkspaceStore workspaces = mock(WorkspaceStore.class);
     private final GoalReferenceReader references = mock(GoalReferenceReader.class);
     private final HeldSources held = mock(HeldSources.class);
-    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final Clock clock = mock(Clock.class);
     private final WorkItemService work = new WorkItemService(items, workspaces, references, mock(EpicSources.class), new InMemoryEpicStore(), mock(AgentTaskStore.class),
             new AgentUnitOfWork()
             {
@@ -98,6 +98,7 @@ class TestNewTicketStep
     @BeforeEach
     void setUp()
     {
+        when(clock.instant()).thenReturn(NOW);
         when(workspaces.findById("workspace")).thenReturn(Optional.of(mock(Workspace.class, withSettings().mockMaker(MockMakers.INLINE))));
         when(references.view(eq("workspace"), any())).thenAnswer(call -> {
             GoalItem link = call.getArgument(1);
@@ -151,10 +152,26 @@ class TestNewTicketStep
     void aLinkThatFailsDoesNotMakeTheTicketFail()
     {
         when(jira.link(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyString()))
-                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Jira request was rejected (HTTP 404)."));
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "Jira request was rejected (HTTP 404)."))
+                .thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Jira could not be reached."));
         assertThat(run(1, TICKET)).isEqualTo(new Outcome(State.DONE, Optional.of("It is not linked to DEMO-7: Jira request was rejected (HTTP 404)."), Optional.of(CREATED)));
+        assertThat(run(2, TICKET).detail()).as("nobody knows whether Jira made the link").contains("It may lack the link to DEMO-7: Jira could not be reached.");
+        when(jira.refreshIssue("connection", "cloud", "10012")).thenThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Jira could not be reached."));
+        assertThat(run(3, TICKET).detail()).as("it was not asked for one").contains("It is not linked to DEMO-7: Jira could not be reached.");
         when(jira.linkTypes("connection", "cloud")).thenReturn(ImmutableList.of());
-        assertThat(run(2, TICKET).detail()).contains("It is not linked to DEMO-7: This Jira site has no link “relates to”");
+        assertThat(run(4, TICKET).detail()).contains("It is not linked to DEMO-7: This Jira site has no link “relates to”");
+    }
+
+    @Test
+    void aSiteThatTheUserClosedSinceTheTicketWasMadeGetsNoLink()
+    {
+        // Shifting stopped before it saved that the step was done, so it runs again.
+        run(1, TICKET);
+        doThrow(new IllegalArgumentException("demo.atlassian.net is not allowed in this repository")).when(jira).requireAllowed("workspace", "cloud");
+        assertThat(run(2, TICKET)).isEqualTo(new Outcome(State.DONE, Optional.of("It is not linked to DEMO-7: demo.atlassian.net is not allowed in this repository"),
+                Optional.of(CREATED)));
+        verify(jira, times(1)).linkTypes("connection", "cloud");
+        verify(jira, times(1)).link(anyString(), anyString(), anyString(), anyString(), anyBoolean(), anyString());
     }
 
     @Test
@@ -164,7 +181,7 @@ class TestNewTicketStep
                 .publishWorkItem(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
         Outcome unsure = run(1, TICKET);
         WorkItem item = items.list("workspace").getFirst();
-        assertThat(unsure).isEqualTo(new Outcome(State.UNSURE, Optional.of("Jira did not answer, so the ticket may be there already. Look for it and link it on its work item, "
+        assertThat(unsure).isEqualTo(new Outcome(State.UNSURE, Optional.of("Jira did not answer, so the ticket may be there already. If it is, link it on its work item, "
                 + "under Push to remote."), Optional.of("work:" + item.id())));
         assertThat(WorkItemService.pendingPublication(item)).isPresent();
         assertThat(run(2, new NewTicket("connection", "cloud", "DEMO", "10001", "Other words", "", Optional.empty()))).isEqualTo(unsure);
@@ -185,6 +202,28 @@ class TestNewTicketStep
                 Optional.of("DEMO"), Optional.of("10001")), "DEMO-12");
         assertThat(run(3, TICKET)).isEqualTo(Outcome.done(Optional.of(CREATED)));
         created(1);
+    }
+
+    @Test
+    void onceTheUserLookedAndFoundNoTicketTheirClickAsksJiraOnceMore()
+    {
+        doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Jira could not be reached.")).when(jira)
+                .publishWorkItem(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        run(1, TICKET);
+        PullRequestStep clicked = step(2, TICKET).toBuilder().released(Optional.of(NOW.plusSeconds(60))).build();
+        when(clock.instant()).thenReturn(NOW.plusSeconds(61));
+        assertThat(tickets.run(clicked, Optional.empty()).state()).isEqualTo(State.UNSURE);
+        created(2);
+        // Their click was for that one try. Shifting stopped before it saved how it ended, and the step runs again by itself.
+        assertThat(tickets.run(clicked.toBuilder().attempt(3).build(), Optional.empty()).state()).isEqualTo(State.UNSURE);
+        created(2);
+
+        doReturn(new JiraIssueSource("connection", "cloud", "10012", "DEMO-12", CREATED, TICKET.title(), TICKET.body(), NOW)).when(jira)
+                .publishWorkItem(anyString(), anyString(), anyString(), anyString(), anyString(), anyString());
+        assertThat(tickets.run(clicked.toBuilder().attempt(4).released(Optional.of(NOW.plusSeconds(120))).build(), Optional.empty()))
+                .isEqualTo(Outcome.done(Optional.of(CREATED)));
+        created(3);
+        assertThat(items.list("workspace")).hasSize(1);
     }
 
     @Test
@@ -213,13 +252,15 @@ class TestNewTicketStep
     }
 
     @Test
-    void whatAnAgentWroteGoesNoFurtherThanWhatItsTaskHad()
+    void whatAnAgentPlannedGoesNoFurtherThanWhatItsTaskHadAlsoOnceTheUserChangedAWord()
     {
         PullRequestStep step = step(1, TICKET);
         tickets.run(step, Optional.empty());
         verifyNoInteractions(held);
-        tickets.run(step.toBuilder().id("another").author(Author.AGENT).taskId(Optional.of("task")).build(), Optional.empty());
-        verify(held).wrote(eq("task"), eq("workspace"), anyString());
+        for (Author author : Author.values()) {
+            tickets.run(step.toBuilder().id("by " + author).author(author).taskId(Optional.of("task")).build(), Optional.empty());
+        }
+        verify(held, times(2)).wrote(eq("task"), eq("workspace"), anyString());
     }
 
     private Outcome run(int attempt, NewTicket ticket)

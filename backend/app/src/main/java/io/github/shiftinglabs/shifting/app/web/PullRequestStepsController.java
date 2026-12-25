@@ -125,6 +125,7 @@ public class PullRequestStepsController
         return messages.list(workspaceId, number, automatic);
     }
 
+    /** Without a rule nothing happens to the ticket at the end, and the comment that the start of a task chose does not go out either. */
     @PutMapping("/pull-requests/{number}/ticket-rule")
     public void rule(@PathVariable String workspaceId, @PathVariable int number, @RequestBody TicketRule request)
     {
@@ -141,5 +142,12 @@ public class PullRequestStepsController
     public void commentAgain(@PathVariable String workspaceId, @PathVariable int number, @RequestParam String workItemId, @RequestParam String taskId)
     {
         tickets.commentAgain(workspaceId, number, workItemId, taskId);
+    }
+
+    /** The user looked, and the comment that nobody confirmed is there. */
+    @PostMapping("/pull-requests/{number}/ticket-comment/found")
+    public void commentFound(@PathVariable String workspaceId, @PathVariable int number, @RequestParam String workItemId, @RequestParam String taskId)
+    {
+        tickets.commentFound(workspaceId, number, workItemId, taskId);
     }
 }

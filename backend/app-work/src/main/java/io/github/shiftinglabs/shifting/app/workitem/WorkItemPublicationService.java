@@ -36,6 +36,7 @@ import java.util.function.UnaryOperator;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.requireWorkspace;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 import static java.util.Objects.requireNonNull;
 
 /** Publishes a local work item as an issue or a Jira ticket, on the user's click or, as an issue, on a task's authorized create_issue. */
@@ -116,6 +117,12 @@ public class WorkItemPublicationService
             return hosting.kind() != HostingFailure.Kind.UNAVAILABLE && hosting.kind() != HostingFailure.Kind.INVALID_RESPONSE;
         }
         return failure instanceof ResponseStatusException response && REFUSED.contains(response.getStatusCode().value());
+    }
+
+    /** Why a provider did not do it, as a person reads it: the message of such a refusal begins with its status code. */
+    public static String reason(RuntimeException failure)
+    {
+        return failure instanceof ResponseStatusException refusal && refusal.getReason() != null ? refusal.getReason() : message(failure);
     }
 
     /** A user reconciles an uncertain outcome by naming the actual remote request. Never retries a remote create. */

@@ -77,7 +77,7 @@ import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
 import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.NOT_POSTED;
 import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.POSTED;
-import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
+import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.UNCONFIRMED;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.function.Function.identity;
@@ -86,7 +86,6 @@ import static java.util.function.Function.identity;
 @Service
 public class IssueDevelopmentService
 {
-    private static final String MERGED = "merged";
     private static final Logger log = LoggerFactory.getLogger(IssueDevelopmentService.class);
     /** How long a start waits for what was said on its ticket. */
     private static final Duration DISCUSSION = Duration.ofSeconds(5);
@@ -253,33 +252,48 @@ public class IssueDevelopmentService
         WorkItem item = workItems.requireItem(workspaceId, id);
         item.links().stream().filter(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isPresent())
                 .filter(link -> item.history().stream().anyMatch(event -> event.operationId().equals(WorkItemService.publication(link.reference().key(), key))))
-                .forEach(link -> comment(item, link, merged ? MERGED : "closed without merging", url, false));
+                .forEach(link -> comment(item, link, WorkItemService.ended(merged), url, false));
     }
 
-    /** The user's click once the comment about a merge was not confirmed. A site that may have it already refuses another one itself. */
-    public void commentAgain(String workspaceId, String id, String taskId, String url)
+    /** The user's click on the comment about the end of a pull request: it was not posted, or they looked for one that nobody confirmed and it is not there. */
+    public void commentAgain(String workspaceId, String id, String taskId, String url, boolean merged)
     {
         withLock(sourceLocks.get("again:" + id), () -> {
             WorkItem item = workItems.requireItem(workspaceId, id);
-            item.links().stream().filter(link -> link.reference().key().equals(taskId)).forEach(link -> comment(item, link, MERGED, url, true));
+            item.links().stream().filter(link -> link.reference().key().equals(taskId)).forEach(link -> comment(item, link, WorkItemService.ended(merged), url, true));
             return null;
         });
+    }
+
+    /** The user looked, and the comment that nobody confirmed is there. */
+    public void commentFound(String workspaceId, String id, String taskId, String url, boolean merged)
+    {
+        String state = WorkItemService.ended(merged);
+        workItems.receipt(workspaceId, id, WorkItemService.update(taskId, state, url) + POSTED, "Posted an update. " + words(state, url));
+    }
+
+    /** What is said on the source of a task about one of its pull requests. */
+    public static String words(String state, String url)
+    {
+        return "Pull request " + state + ": " + url;
     }
 
     private void comment(WorkItem item, WorkItemLink attempt, String state, String url, boolean again)
     {
         String id = attempt.reference().key();
         String operation = WorkItemService.update(id, state, url);
-        String body = "Pull request " + state + ": " + url;
-        Set<String> done = item.history().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation)).collect(toImmutableSet());
-        if (again ? done.contains(operation + POSTED) : done.contains(operation)) {
+        String body = words(state, url);
+        List<String> before = item.history().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation)).collect(toImmutableList());
+        if (again ? before.contains(operation + POSTED) : !before.isEmpty()) {
             return;
         }
+        // Each try has an id of its own: Jira refuses that of one whose answer got lost.
+        String attemptId = before.isEmpty() ? operation : operation + "-" + before.size();
         attempt.jiraSource().ifPresent(ticket -> JiraIssueLocks.withLock(ticket.cloudId(), ticket.issueId(), () -> {
             if (jiraSources.findBySource(ticket.cloudId(), ticket.issueId()).filter(link -> link.taskId().equals(id)).isPresent()) {
-                send(item, operation, body, again, () -> {
+                send(item, operation, attemptId, body, () -> {
                     jira.requireAllowed(item.workspaceId(), ticket.cloudId());
-                    jira.comment(ticket.connectionId(), ticket.cloudId(), ticket.issueId(), body, ImmutableMap.of(), operation, Optional.empty());
+                    jira.comment(ticket.connectionId(), ticket.cloudId(), ticket.issueId(), body, ImmutableMap.of(), attemptId, Optional.empty());
                 });
             }
             return null;
@@ -288,15 +302,15 @@ public class IssueDevelopmentService
             Workspace workspace = workspace(item.workspaceId());
             if (workspace.issueHost().equals(issue.host()) && workspace.monitoredRepository().fullName().equalsIgnoreCase(issue.repo())
                     && sources.findTask(issue.host(), issue.issueId()).filter(link -> link.taskId().equals(id)).isPresent()) {
-                send(item, operation, body, again, () -> remote.comment(item.workspaceId(), issue.number(), body));
+                send(item, operation, attemptId, body, () -> remote.comment(item.workspaceId(), issue.number(), body));
             }
             return null;
         }));
     }
 
-    private void send(WorkItem item, String operation, String body, boolean again, Runnable write)
+    private void send(WorkItem item, String operation, String attemptId, String body, Runnable write)
     {
-        if (!again && !workItems.beginComment(item, operation, "Posting an update. " + body)) {
+        if (!workItems.beginComment(item, attemptId, "Posting an update. " + body)) {
             return;
         }
         try {
@@ -304,9 +318,10 @@ public class IssueDevelopmentService
             workItems.receipt(item.workspaceId(), item.id(), operation + POSTED, "Posted an update. " + body);
         }
         catch (RuntimeException failure) {
-            String why = failure instanceof IllegalArgumentException || WorkItemPublicationService.refused(failure) ? "The update was not posted: " + message(failure)
-                    : "Could not confirm the update. Check the source before posting again. " + body;
-            workItems.receipt(item.workspaceId(), item.id(), operation + NOT_POSTED, why);
+            boolean refused = failure instanceof IllegalArgumentException || WorkItemPublicationService.refused(failure);
+            workItems.receipt(item.workspaceId(), item.id(), attemptId + (refused ? NOT_POSTED : UNCONFIRMED),
+                    refused ? "The update was not posted: " + WorkItemPublicationService.reason(failure)
+                            : "Could not confirm the update. Check the source before posting again. " + body);
             throw failure;
         }
     }

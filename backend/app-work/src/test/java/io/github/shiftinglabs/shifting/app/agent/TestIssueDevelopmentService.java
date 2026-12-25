@@ -61,11 +61,16 @@ import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockMakers;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -112,6 +117,8 @@ class TestIssueDevelopmentService
     private final AgentTask task = mock(AgentTask.class, withSettings().mockMaker(MockMakers.INLINE));
     private final TaskId taskId = TaskId.random();
     private final WorkItemService workItems = mock(WorkItemService.class);
+    /** What the work remembers. */
+    private final List<WorkItemEvent> history = new ArrayList<>();
     private final JiraService jira = mock(JiraService.class);
     private final JiraIssueTaskStore tickets = mock(JiraIssueTaskStore.class);
     private final WriteVersion writes = new WriteVersion();
@@ -173,13 +180,9 @@ class TestIssueDevelopmentService
     @Test
     void optingOutOfJiraPublicationStillAllowsOneClosureComment()
     {
-        String id = taskId.toString();
-        JiraIssueSource ticket = new JiraIssueSource("site", "cloud", "1", "DEMO-1", "https://example.net/browse/DEMO-1", "Filters", "", NOW);
-        when(tickets.findBySource("cloud", "1")).thenReturn(Optional.of(new JiraIssueTask(id, "workspace", ticket, "Implement", NOW)));
-        PullRequestIdentity pull = publication(Optional.empty(), Optional.of(ticket), false);
-        service.pullRequestPublished(id, pull);
+        PullRequestIdentity pull = onATicket();
+        service.pullRequestPublished(taskId.toString(), pull);
         verifyNoInteractions(jira);
-        when(workItems.beginComment(any(), anyString(), anyString())).thenReturn(true, false);
         service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), false);
         service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), false);
         verify(jira).comment(eq("site"), eq("cloud"), eq("1"), eq("Pull request closed without merging: " + pull.url()), any(), anyString(), eq(Optional.empty()));
@@ -189,23 +192,64 @@ class TestIssueDevelopmentService
     void aMergeCommentThatWasNotPostedGoesOutAgainOnlyOnAClickAndNotToALimitedSite()
     {
         String id = taskId.toString();
-        JiraIssueSource ticket = new JiraIssueSource("site", "cloud", "1", "DEMO-1", "https://example.net/browse/DEMO-1", "Filters", "", NOW);
-        when(tickets.findBySource("cloud", "1")).thenReturn(Optional.of(new JiraIssueTask(id, "workspace", ticket, "Implement", NOW)));
-        PullRequestIdentity pull = publication(Optional.empty(), Optional.of(ticket), false);
+        PullRequestIdentity pull = onATicket();
         String operation = WorkItemService.update(id, "merged", pull.url());
         doThrow(new IllegalArgumentException("Your settings keep this site out of owner/repo")).doNothing().when(jira).requireAllowed("workspace", "cloud");
         assertThatThrownBy(() -> service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true)).hasMessageContaining("keep this site out");
-        verify(workItems).receipt("workspace", "work", operation + WorkItemService.NOT_POSTED, "The update was not posted: Your settings keep this site out of owner/repo");
-        verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any());
-
-        WorkItem failed = workItems.requireItem("workspace", "work");
-        when(failed.history()).thenReturn(ImmutableList.of(new WorkItemEvent(WorkItemService.publication(id, "upstream/repo#8"), "", "LINKED", "Published", NOW),
-                new WorkItemEvent(operation, "", "COMMENT_STARTED", "Posting", NOW), new WorkItemEvent(operation + WorkItemService.NOT_POSTED, "", "RECEIPT", "Not posted", NOW)));
+        assertThat(history).last().extracting(WorkItemEvent::operationId, WorkItemEvent::detail)
+                .containsExactly(operation + WorkItemService.NOT_POSTED, "The update was not posted: Your settings keep this site out of owner/repo");
         service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true);
         verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any());
-        service.commentAgain("workspace", "work", id, pull.url());
-        verify(jira).comment(eq("site"), eq("cloud"), eq("1"), eq("Pull request merged: " + pull.url()), any(), eq(operation), eq(Optional.empty()));
-        verify(workItems).receipt(eq("workspace"), eq("work"), eq(operation + WorkItemService.POSTED), anyString());
+
+        service.commentAgain("workspace", "work", id, pull.url(), true);
+        verify(jira).comment(eq("site"), eq("cloud"), eq("1"), eq("Pull request merged: " + pull.url()), any(), anyString(), eq(Optional.empty()));
+        assertThat(history).last().extracting(WorkItemEvent::operationId).isEqualTo(operation + WorkItemService.POSTED);
+        service.commentAgain("workspace", "work", id, pull.url(), true);
+        verify(jira).comment(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aLostAnswerIsNoRefusalAndEachTryHasAnIdThatJiraTakes()
+    {
+        String id = taskId.toString();
+        PullRequestIdentity pull = onATicket();
+        String operation = WorkItemService.update(id, "closed without merging", pull.url());
+        when(jira.comment(any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("Connection reset"))
+                .thenThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Your Jira account cannot comment here"));
+        assertThatThrownBy(() -> service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), false)).hasMessage("Connection reset");
+        assertThat(history).last().satisfies(lost -> {
+            assertThat(lost.operationId()).isEqualTo(operation + WorkItemService.UNCONFIRMED);
+            assertThat(lost.detail()).startsWith("Could not confirm the update.");
+        });
+
+        assertThatThrownBy(() -> service.commentAgain("workspace", "work", id, pull.url(), false)).hasMessageContaining("cannot comment here");
+        assertThat(history).last().satisfies(refused -> {
+            assertThat(refused.operationId()).startsWith(operation).endsWith(WorkItemService.NOT_POSTED);
+            assertThat(refused.detail()).isEqualTo("The update was not posted: Your Jira account cannot comment here");
+        });
+        ArgumentCaptor<String> tries = ArgumentCaptor.captor();
+        verify(jira, times(2)).comment(eq("site"), eq("cloud"), eq("1"), eq("Pull request closed without merging: " + pull.url()), any(), tries.capture(), any());
+        assertThat(tries.getAllValues()).doesNotHaveDuplicates().allMatch(operationId -> operationId.matches("[A-Za-z0-9_-]{16,128}"));
+    }
+
+    @Test
+    void aCommentThatTheUserFoundIsPosted()
+    {
+        String id = taskId.toString();
+        PullRequestIdentity pull = onATicket();
+        when(jira.comment(any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("Connection reset"));
+        assertThatThrownBy(() -> service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true)).hasMessage("Connection reset");
+        service.commentFound("workspace", "work", id, pull.url(), true);
+        assertThat(history).last().extracting(WorkItemEvent::operationId, WorkItemEvent::detail)
+                .containsExactly(WorkItemService.update(id, "merged", pull.url()) + WorkItemService.POSTED, "Posted an update. Pull request merged: " + pull.url());
+    }
+
+    /** A task whose start chose a comment for the end of its pull request on a Jira ticket. */
+    private PullRequestIdentity onATicket()
+    {
+        JiraIssueSource ticket = new JiraIssueSource("site", "cloud", "1", "DEMO-1", "https://example.net/browse/DEMO-1", "Filters", "", NOW);
+        when(tickets.findBySource("cloud", "1")).thenReturn(Optional.of(new JiraIssueTask(taskId.toString(), "workspace", ticket, "Implement", NOW)));
+        return publication(Optional.empty(), Optional.of(ticket), false);
     }
 
     private PullRequestIdentity publication(Optional<HostedIssueSource> issue, Optional<JiraIssueSource> ticket, boolean publish)
@@ -219,12 +263,23 @@ class TestIssueDevelopmentService
         when(work.id()).thenReturn("work");
         when(work.workspaceId()).thenReturn("workspace");
         when(work.links()).thenReturn(ImmutableList.of(attempt));
-        when(work.history()).thenReturn(ImmutableList.of(new WorkItemEvent(WorkItemService.publication(id, "upstream/repo#8"), "", "LINKED", "Published", NOW)));
+        history.add(new WorkItemEvent(WorkItemService.publication(id, "upstream/repo#8"), "", "LINKED", "Published", NOW));
+        when(work.history()).thenAnswer(_ -> ImmutableList.copyOf(history));
         when(workItems.requireItem("workspace", "work")).thenReturn(work);
         when(workItems.forTask(id)).thenReturn(Optional.of(work));
         when(workItems.publishedPullRequest(id, pull)).thenReturn(Optional.of(attempt));
-        when(workItems.beginComment(any(), anyString(), anyString())).thenReturn(true);
+        when(workItems.beginComment(any(), anyString(), anyString())).thenAnswer(call -> record(call.getArgument(1), "COMMENT_STARTED", call.getArgument(2)));
+        doAnswer(call -> {
+            record(call.getArgument(2), "RECEIPT", call.getArgument(3));
+            return null;
+        }).when(workItems).receipt(eq("workspace"), eq("work"), anyString(), anyString());
         return pull;
+    }
+
+    /** Whether the work has this for the first time, as the service that this stands for tells it. */
+    private boolean record(String operationId, String action, String detail)
+    {
+        return history.stream().noneMatch(event -> event.operationId().equals(operationId)) && history.add(new WorkItemEvent(operationId, "", action, detail, NOW));
     }
 
     @Test

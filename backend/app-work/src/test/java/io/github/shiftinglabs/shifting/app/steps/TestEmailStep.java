@@ -95,7 +95,7 @@ class TestEmailStep
     void aLostAnswerIsUnsure()
     {
         doThrow(new UnconfirmedMailException()).when(mailbox).send(anyString(), any());
-        assertThat(run()).isEqualTo(Outcome.unsure("Google did not answer, so the email may have gone out already. Look at Sent in Gmail first."));
+        assertThat(run()).isEqualTo(Outcome.unsure("Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again."));
     }
 
     private Outcome run()

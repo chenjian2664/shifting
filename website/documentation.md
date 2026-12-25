@@ -1231,12 +1231,14 @@ once it is merged. **+** adds a step:
 - **Tell someone in Slack**, **Send an email** or **Comment on DEMO-7**, with the
   exact words that go out in your name
 - **Set DEMO-7 to Done**, by itself or after it asked you, with a comment that links
-  the pull request if you like
+  its pull requests if you like. On an issue that everyone can read, the comment names
+  no pull request of a private repository
 - **Create a ticket**, linked to the one the work came from
 - **Start a task** that goes on from this pull request, with what you write there
 
 Click a step to change it, or its **×** to leave it out, until the merge. **Now**
-does it at once instead.
+does it at once instead. A Slack message waits while no Slack page here is signed in to
+that workspace.
 
 You can also say it in a task, as in “when this is merged, tell ana in the thread
 and set DEMO-7 to Done”. The steps then stand under the answer in their exact words,
@@ -1252,6 +1254,16 @@ more than a day late, messages to people wait for your click, here and on Home.
 A merge on GitHub or GitLab counts too and is noticed after some minutes. When the
 pull request is closed without a merge, nothing of it happens. Only you see these
 steps; none of them is on GitHub or GitLab.
+
+### See every message about it
+
+**Messages**, in the details beside a pull request, lists the Slack threads, emails and
+chats that its work came from, that its tasks read on the way, and that Shifting sent
+for it. Each says who wrote it and where, and counts the replies you have not seen.
+Click one to open it where it is. **+** sends a message now.
+
+Shifting reads new replies when you open the page and about every half hour while it
+stays open, through your Slack page and your Google account. It marks nothing as read.
 
 ### Go through your reviews
 
@@ -2075,15 +2087,23 @@ Recent names the link on each line.
 
 To have something done once a task's own pull request opens or merges, say so
 in the task, as in "when this is merged, set DEMO-7 to Done and start on the
-limit by plan". Shifting can comment on a Jira ticket, set one to Done, create
-one, send an email or start the next task. Your sentence is enough: the step is
-planned at once, with the exact words for you to read, and you can change it or
-leave it out until its moment comes. Name the ticket, the project or the
-address yourself; the ticket the task came from needs no name. Shifting reads
-such a sentence in English. What you did not ask for that way waits for your
-**Add**: an agent's own idea, a request that only stands in a page, a ticket or
-a quote, and a step whose moment has already passed. To take a step back, say
-that too, as in "leave the ticket alone after all".
+limit by plan". Shifting can write in Slack, comment on a Jira ticket, set one to
+Done, create one, send an email or start the next task. Your sentence is enough: the
+step is planned at once, with the exact words for you to read, and you can change it or
+leave it out until its moment comes. Name the ticket, the project, the channel or the
+address yourself; the ticket or the Slack thread the task came from needs no name. Say
+it in one plain
+English sentence: with a "not", an "if" or a question mark in it, the step waits for
+your **Add**. So does what you did not ask for that way: an agent's own idea, a
+request that only stands in a page, a ticket or a quote, words that the Assistant
+passed on, and a step whose moment has already passed. Setting a ticket to Done never
+waits: without a plain sentence the task does not plan it, and it comments there only
+when you ask for that, too. A step waits for nothing but the opening or the merge, so
+it cannot wait for a green nightly run as well, and a draft is not open yet. To take a
+step back, name it, as in "leave the ticket alone after all".
+
+A task can also write in Slack or create a ticket while it works. It shows you the place
+and the exact words first, and nothing goes out before you click **Allow once**.
 
 The work list's **Working** section keeps tasks visible while they run or need
 your attention. Finished work moves to **Focus** eight hours after an agent last
@@ -2661,11 +2681,13 @@ repository. They search every stored open issue, not only the ones on screen.
    tasks from any repository; the **×** on a row removes it.
 4. **When to close** decides what happens once the work is done and linked pull
    requests and tasks finish. **Ask me first** puts a card in Decide. **Close
-   automatically** moves the ticket to Done or closes the issue. Closing every
-   PR without a merge leaves the source open unless you explicitly include
-   unmerged PRs. That option closes only the source. The local work item still
-   needs a merge or your acceptance. When you start again on finished work, that
-   round may close its issue or ticket once more, for its own pull requests.
+   automatically** moves the ticket to Done, or to the done status you name, or
+   closes the issue. While Jira does not offer that status, the ticket stays and a
+   card in Decide says so. Closing every PR without a merge leaves the source open
+   unless you explicitly include unmerged PRs. That option closes only the source.
+   The local work item still needs a merge or your acceptance. When you start again
+   on finished work, or choose this for another pull request, that round may close its
+   issue or ticket once more, for its own pull requests.
 5. **Push to remote…** publishes a local item as an issue or a Jira ticket.
 
 **Link work item** in an item's **Context** references other work.

@@ -25,8 +25,11 @@ import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
+import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
@@ -52,6 +55,9 @@ import io.github.shiftinglabs.shifting.core.hosting.PullRequestContentReader;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestFetch;
 import io.github.shiftinglabs.shifting.core.hosting.PullRequestReader;
 import io.github.shiftinglabs.shifting.core.hosting.WorkspaceHostingBinding;
+import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
+import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -108,7 +114,9 @@ class TestLookUpTools
     private final LookUp items = mock(LookUp.class);
     private final AssistantRows saved = mock(AssistantRows.class);
     private final HeldSources held = mock(HeldSources.class);
-    private final LookUpTools feature = new LookUpTools(tasks, turns, workspaces, integrations, provider(privateItems), provider(items), provider(saved),
+    private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), mock(TaskLogStore.class), mock(IssueDevelopmentStore.class),
+            mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class));
+    private final LookUpTools feature = new LookUpTools(tasks, turns, words, workspaces, integrations, provider(privateItems), provider(items), provider(saved),
             provider(held), mapper, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
     private final WorkspaceHostingRead route = HostingTestFixture.route("owner/repo", "secret-credential");
     private final WorkspaceHostingBinding binding = new WorkspaceHostingBinding("workspace", route.session().accountId(), route.repository().id(), Optional.empty());
@@ -283,6 +291,8 @@ class TestLookUpTools
     private void turn(String key, AgentPermissionPolicy policy)
     {
         AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(turn.id()).thenReturn(TurnId.random());
+        when(turn.taskId()).thenReturn(id);
         when(turn.idempotencyKey()).thenReturn(key);
         when(turn.developmentOrigin()).thenReturn(Optional.empty());
         when(turn.cancellationRequestedAt()).thenReturn(Optional.empty());
@@ -292,7 +302,8 @@ class TestLookUpTools
     }
 
     @ParameterizedTest
-    @CsvSource({"typed,AUTO,true", "rule:a-rule:a-key,AUTO,false", "related-work:a-task,AUTO,false", "an-attempt,CI_AUTOFIX,false"})
+    @CsvSource({"typed,AUTO,true", "assistant:a-call,AUTO,true", "rule:a-rule:a-key,AUTO,false", "related-work:a-task,AUTO,false", "split-resume:a-task,AUTO,false",
+            "step:a-step,AUTO,false", "an-attempt,CI_AUTOFIX,false"})
     void aTurnThatNobodyWaitsAtIsNotTheUsers(String key, AgentPermissionPolicy policy, boolean attended)
             throws Exception
     {

@@ -169,12 +169,12 @@ public class GoalDeliveries
                     }
                 }
                 if (link.state() == GoalItemState.ENDED) {
-                    recordOnce(item, "unmerged:" + link.key(), "Pull request " + link.label() + " closed without merging: " + link.title());
+                    recordOnce(item, "unmerged:" + link.key(), WorkItemService.endOf(link));
                     settled = true;
                 }
                 else if (link.state() == GoalItemState.MERGED) {
                     // While the work goes on in another attempt, what waits on it still waits.
-                    if (recordOnce(item, "merged:" + link.key(), "Pull request " + link.label() + " merged: " + link.title()) && item.epicId().isPresent()
+                    if (recordOnce(item, "merged:" + link.key(), WorkItemService.endOf(link)) && item.epicId().isPresent()
                             && !work.getObject().goesOnWithout(item.workspaceId(), item.id(), link.key())) {
                         next.getObject().merged(item, link.label());
                     }

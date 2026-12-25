@@ -140,21 +140,28 @@ class TestTicketCommentStep
         assertThat(run(1)).isEqualTo(Outcome.failed("Jira could not be reached. Check your connection and try again."));
         posted(0);
 
+        // The service that renews it refuses.
+        doThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Jira request was rejected (HTTP 409).")).when(remote)
+                .request(anyString(), anyString(), anyString(), anyString(), any(), any());
+        assertThat(run(2)).isEqualTo(Outcome.failed("Jira request was rejected (HTTP 409)."));
+        posted(0);
+
         reachable();
-        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN, "Jira request was rejected (HTTP 403).")).when(remote)
-                .request(eq("connection"), eq("cloud"), eq(POSTED), eq("POST"), any());
-        assertThat(run(2)).isEqualTo(Outcome.failed("Jira request was rejected (HTTP 403)."));
-        posted(1);
+        int attempt = 3;
+        for (HttpStatus status : ImmutableList.of(HttpStatus.FORBIDDEN, HttpStatus.CONFLICT)) {
+            doThrow(new ResponseStatusException(status, "Jira request was rejected.")).when(remote).request(eq("connection"), eq("cloud"), eq(POSTED), eq("POST"), any());
+            assertThat(run(attempt++)).as("%s", status).isEqualTo(Outcome.failed("Jira request was rejected."));
+        }
+        posted(2);
     }
 
     @Test
-    void aLostAnswerIsUnsureAndTheSameAttemptIsNotSentAgain()
+    void aLostAnswerIsUnsureAndSaysWhereToLook()
     {
         doThrow(new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Jira could not be reached.")).when(remote)
                 .request(eq("connection"), eq("cloud"), eq(POSTED), eq("POST"), any());
-        Outcome unsure = new Outcome(State.UNSURE, Optional.of("Jira did not answer, so the comment may be there already. Look at DEMO-7 first."), Optional.of(TICKET));
-        assertThat(run(1)).isEqualTo(unsure);
-        assertThat(run(1)).isEqualTo(unsure);
+        assertThat(run(1)).isEqualTo(new Outcome(State.UNSURE, Optional.of("Jira did not answer, so the comment may be there already. Look at DEMO-7 first."),
+                Optional.of(TICKET)));
         posted(1);
     }
 

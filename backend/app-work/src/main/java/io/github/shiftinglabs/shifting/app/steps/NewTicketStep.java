@@ -52,7 +52,7 @@ class NewTicketStep
         implements StepWork
 {
     private static final String RELATES = "relates to";
-    private static final String LOST = "Jira did not answer, so the ticket may be there already. Look for it and link it on its work item, under Push to remote.";
+    private static final String LOST = "Jira did not answer, so the ticket may be there already. If it is, link it on its work item, under Push to remote.";
 
     private final JiraService jira;
     private final WorkItemService work;
@@ -110,6 +110,9 @@ class NewTicketStep
     {
         NewTicket ticket = (NewTicket) step.action();
         String id = stableId("step:" + step.id()).toString();
+        // The user's click came after Jira's answer had got lost: they looked, and there is no ticket.
+        items.find(id).flatMap(WorkItemService::pendingPublication).filter(lost -> step.released().filter(click -> click.isAfter(lost.at())).isPresent())
+                .ifPresent(lost -> work.publicationMissing(step.workspaceId(), id, lost.operationId()));
         if (!begun(id)) {
             try {
                 jira.requireAllowed(step.workspaceId(), ticket.cloudId());
@@ -122,7 +125,7 @@ class NewTicketStep
                 }
             }
         }
-        return made(id).map(created -> new Outcome(State.DONE, ticket.relates().flatMap(key -> relate(created, key)), Optional.of(created.url())))
+        return made(id).map(created -> new Outcome(State.DONE, ticket.relates().flatMap(key -> relate(step.workspaceId(), created, key)), Optional.of(created.url())))
                 .orElseGet(() -> new Outcome(State.UNSURE, Optional.of(LOST), Optional.of(AgendaRefs.work(id))));
     }
 
@@ -145,7 +148,7 @@ class NewTicketStep
         Optional<WorkItem> saved = items.find(id);
         if (saved.isEmpty()) {
             work.create(workspaceId, id, ticket.title(), WorkItem.Kind.DEVELOP, ticket.body(), WorkItem.CompletionRule.MERGED_DELIVERY);
-            // Also after the user put a word right in it.
+            // What an agent planned may retell what its task had read, also after the user changed a word of it.
             step.taskId().ifPresent(task -> held.wrote(task, workspaceId, id));
         }
         else if (saved.filter(item -> item.title().equals(ticket.title()) && item.acceptanceCriteria().equals(ticket.body())).isEmpty()) {
@@ -158,20 +161,24 @@ class NewTicketStep
     /**
      * Links the new ticket to another one. It is there with or without that link.
      *
-     * @return why it has no link
+     * @return why it has no link, or may have none
      */
-    private Optional<String> relate(JiraIssueSource created, String key)
+    private Optional<String> relate(String workspaceId, JiraIssueSource created, String key)
     {
+        boolean asked = false;
         try {
+            jira.requireAllowed(workspaceId, created.cloudId());
             JiraDtos.LinkType type = jira.linkTypes(created.connectionId(), created.cloudId()).stream().filter(link -> link.outward().equalsIgnoreCase(RELATES))
                     .findFirst().orElseThrow(() -> new IllegalArgumentException("This Jira site has no link “" + RELATES + "”"));
             // Only a ticket that was read can be linked, and Jira's answer to a creation is no such read.
             jira.refreshIssue(created.connectionId(), created.cloudId(), created.issueId());
+            asked = true;
             jira.link(created.connectionId(), created.cloudId(), created.issueId(), type.id(), true, key);
             return Optional.empty();
         }
         catch (RuntimeException failure) {
-            return Optional.of("It is not linked to " + key + ": " + Outcome.reason(failure));
+            boolean lost = asked && !WorkItemPublicationService.refused(failure);
+            return Optional.of((lost ? "It may lack the link to " : "It is not linked to ") + key + ": " + Outcome.reason(failure));
         }
     }
 }

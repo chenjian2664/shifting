@@ -187,6 +187,21 @@ class TestDefaultJiraClient
     }
 
     @Test
+    void aWorkTypeHasTheStatusesOfItsOwnWorkflow()
+            throws Exception
+    {
+        doReturn(json("""
+                [{"id":"10001","name":"Story","subtask":false,"statuses":[{"id":"1","name":"To do","statusCategory":{"id":2,"key":"new"}},
+                 {"id":"5","name":"Done","statusCategory":{"id":3,"key":"done"}}]},
+                 {"id":"10002","name":"Bug","subtask":false,"statuses":[{"id":"6","name":"Fixed"}]}]
+                """)).when(remote).request("connection", "cloud", "/rest/api/3/project/ENG/statuses", "GET", Optional.empty());
+        assertThat(jira.statuses("connection", "cloud", "ENG", "Story")).containsExactly(new JiraDtos.Status("1", "To do", "new"), new JiraDtos.Status("5", "Done", "done"));
+        assertThat(jira.statuses("connection", "cloud", "ENG", "Bug")).containsExactly(new JiraDtos.Status("6", "Fixed", ""));
+        assertThat(jira.statuses("connection", "cloud", "ENG", "Spike")).as("a type that was renamed since the ticket was read").extracting(JiraDtos.Status::name)
+                .containsExactly("To do", "Done", "Fixed");
+    }
+
+    @Test
     void cacheReadsNeverFetchCredentialsOrRemoteData()
             throws Exception
     {

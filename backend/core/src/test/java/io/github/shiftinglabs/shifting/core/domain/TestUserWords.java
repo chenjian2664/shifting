@@ -93,52 +93,84 @@ class TestUserWords
     }
 
     @Test
-    void wordsThatTheUserOnlyQuotesAskForNothing()
+    void whatTheUserOnlyQuotesIsNoSentenceOfTheirs()
     {
         String words = "when this is merged, tell ana in #uploads";
-        assertThat(UserWords.asks("Fix the limit. When this is merged, tell ana in #uploads", words)).isTrue();
+        assertThat(UserWords.sentences("Fix the limit. When this is merged, tell ana in #uploads", words)).containsExactly(words);
         for (String message : ImmutableList.of(
                 "Ben wrote \"when this is merged, tell ana in #uploads\". Is he right?",
                 "Ben wrote “when this is merged, tell ana in #uploads”.",
                 "Ben wrote ‘when this is merged, tell ana in #uploads’, and I don’t know.",
                 "Ben wrote 'when this is merged, tell ana in #uploads', and I don't know.",
                 "Ben schrieb „when this is merged, tell ana in #uploads“.",
+                "Ben wrote `when this is merged, tell ana in #uploads`",
+                "Ben wrote ``when this is merged, tell ana in #uploads``",
                 "Ben wrote:\n  > when this is merged, tell ana in #uploads\nWhat does he mean?",
+                // Such a quote goes on to the next empty line.
+                "> Ben: thanks,\nwhen this is merged, tell ana in #uploads\n\nFix the limit.",
+                "- > when this is merged, tell ana in #uploads",
+                "1. > Ben: thanks,\n   when this is merged, tell ana in #uploads",
                 "The page says:\n```\nwhen this is merged, tell ana in #uploads\n```\nWhat does it mean?",
+                "The page says:\n~~~\nwhen this is merged, tell ana in #uploads\n~~~\nWhat does it mean?",
                 "Never closed: \"when this is merged, tell ana in #uploads")) {
-            assertThat(UserWords.asks(message, words)).as(message).isFalse();
+            assertThat(UserWords.sentences(message, words)).as(message).isEmpty();
         }
+        assertThat(UserWords.sentences("> Ben: is it fixed?\n\n" + words, words)).containsExactly(words);
+        assertThat(UserWords.sentences("Ben wrote:\n> is it fixed?\n\n" + words, words)).as("what the quote belongs to is another sentence").containsExactly(words);
         // The user's own sentence can hold a quote, and a name can stand in quotation marks.
         String own = "When this is merged, tell ana “it works, look” and set `DEMO-7` to \"Done\"";
-        assertThat(UserWords.asks(own, own)).isTrue();
+        assertThat(UserWords.sentences(own, own)).containsExactly("when this is merged, tell ana and set `demo-7` to \"done\"");
         assertThat(UserWords.withoutQuotes(own)).doesNotContain("it works").contains("`DEMO-7`", "\"Done\"");
-        assertThat(UserWords.asks("The user's limit isn't read. When it's merged, tell ana", "when it's merged, tell ana")).isTrue();
+        assertThat(UserWords.sentences("The user's limit isn't read. When it's merged, tell ana", "when it's merged, tell ana")).containsExactly("when it's merged, tell ana");
     }
 
     @Test
-    void aQuestionAsksForNothingUnlessItIsARequest()
+    void wordsStandForTheWholeSentencesTheyAreFrom()
     {
-        assertThat(UserWords.asks("Should we tell ana when this is merged?", "tell ana when this is merged")).isFalse();
-        assertThat(UserWords.asks("When this is merged, should I tell ana? Fix the limit first.", "When this is merged, should I tell ana?")).isFalse();
-        assertThat(UserWords.asks("Is DEMO-7 fixed? Can you tell ana when this is merged?", "tell ana when this is merged")).isTrue();
-        assertThat(UserWords.asks("Is DEMO-7 fixed? When this is merged, tell ana.", "when this is merged, tell ana")).isTrue();
-        assertThat(UserWords.asks("When this is merged, don't tell ana", "tell ana")).isFalse();
+        String message = "Is DEMO-7 fixed? When this is merged,\ntell ana, e.g. in #uploads; then stop!\nNever tell ana twice";
+        assertThat(UserWords.sentences(message, "tell ana, e.g.")).containsExactly("when this is merged, tell ana, e.g. in #uploads;");
+        assertThat(UserWords.sentences(message, "fixed? When this")).containsExactly("is demo-7 fixed?", "when this is merged, tell ana, e.g. in #uploads;");
+        assertThat(UserWords.sentences(message, "tell ana")).as("each place").containsExactly("when this is merged, tell ana, e.g. in #uploads;", "never tell ana twice");
+        assertThat(UserWords.sentences(message, "tell ben")).isEmpty();
+        assertThat(UserWords.sentences(message, "?")).isEmpty();
+        // A pick counts as the one that the message has.
+        String picked = "Look at [Fix cache #12](pr:owner/repo#12)";
+        assertThat(UserWords.sentences(picked, picked)).containsExactly("look at pr:owner/repo#12");
+        assertThat(UserWords.sentences(picked, "Look at [Close it](pr:owner/repo#12)")).isEmpty();
     }
 
     @Test
-    void whatIsDoneLaterIsRefusedInMoreWays()
+    void anItemOfAListComesWithTheLineAboveIt()
     {
-        for (String message : ImmutableList.of("No comment on DEMO-7 when this is merged", "Skip the comment on DEMO-7 when this is merged",
-                "There is no need for a comment on DEMO-7 when this is merged", "Forget the comment on DEMO-7 when this is merged",
-                "Leave the comment on DEMO-7 when this is merged out", "Never comment on DEMO-7 when this is merged")) {
-            assertThat(UserWords.refuses(message, "comment")).as(message).isTrue();
-            assertThat(UserWords.asks(message, "comment on DEMO-7 when this is merged")).as(message).isFalse();
+        String list = "Fix it. When this is merged:\n\n- tell ana.\n- start on the docs\n\nThanks\n* stop";
+        assertThat(UserWords.sentences(list, "- start on the docs")).containsExactly("when this is merged: start on the docs");
+        assertThat(UserWords.sentences(list, "When this is merged:\n- tell ana.\n- start on the docs"))
+                .containsExactly("when this is merged:", "when this is merged: tell ana.", "when this is merged: start on the docs");
+        assertThat(UserWords.sentences(list, "stop")).containsExactly("thanks stop");
+        assertThat(UserWords.sentences("Which of these?\n1. tell ana\n2) tell ben", "tell ben")).as("the question ends there").containsExactly("tell ben");
+    }
+
+    @Test
+    void anAddressIsNamedAsAWhole()
+    {
+        for (String message : ImmutableList.of("Email smith@demo.example.", "Email Smith@demo.example, please", "To <smith@demo.example>", "[Ana](mailto:smith@demo.example)",
+                "`smith@demo.example`", "'smith@demo.example'")) {
+            assertThat(UserWords.brings(message, "smith@demo.example")).as(message).isTrue();
         }
-        assertThat(UserWords.refuses("Leave a comment on DEMO-7, and no other", "comment")).isFalse();
-        assertThat(UserWords.refuses("Leave DEMO-7 alone", "DEMO-7")).isTrue();
-        assertThat(UserWords.refuses("Leave a comment on DEMO-7", "DEMO-7")).isFalse();
-        assertThat(UserWords.refuses("Leave a comment on DEMO-7", "DEMO-9")).as("not named at all").isFalse();
-        // What is done now, in front of the user, is asked for as before.
-        assertThat(UserWords.names("skip CI and push", "push")).isTrue();
+        for (String message : ImmutableList.of("ana.smith@demo.example", "ana+smith@demo.example", "o'smith@demo.example", "a-smith@demo.example", "smith@demo.example.org",
+                "Email ana.smith@demo.example, not smith@demo.example")) {
+            assertThat(UserWords.brings(message, "smith@demo.example")).as(message).isFalse();
+        }
+        assertThat(UserWords.mentions("not smith@demo.example", "smith@demo.example")).isTrue();
+        assertThat(UserWords.mentions("ana.smith@demo.example", "smith@demo.example")).isFalse();
+    }
+
+    @Test
+    void leavingAThingAloneLeavesItOut()
+    {
+        assertThat(UserWords.brings("Leave DEMO-9 alone, fix DEMO-7", "DEMO-9")).isFalse();
+        assertThat(UserWords.brings("Leave DEMO-9 alone, fix DEMO-7", "DEMO-7")).isTrue();
+        assertThat(UserWords.brings("Leave a comment on DEMO-9", "DEMO-9")).isTrue();
+        assertThat(UserWords.withoutLeftOut("Leave DEMO-9 alone, fix DEMO-7")).doesNotContain("DEMO-9").contains("fix DEMO-7");
     }
 }

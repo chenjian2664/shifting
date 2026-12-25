@@ -30,14 +30,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Something that went out as the user, in the words that a history has for it.
+ * Something that is written as the user, in the words that a history has for it.
  *
- * @param asked what an agent asked to do, such as "comment on DEMO-7"
- * @param done what Shifting did, such as "Commented on DEMO-7"
- * @param thing what both name, and where it opens
- * @param words what was written there; empty when the sentence says it all
+ * @param sentence what it is, such as "comment on DEMO-7", or "Commented on DEMO-7" once Shifting did it
+ * @param thing what that names, and where it opens
+ * @param words what is written there; empty when the sentence says it all
  */
-record Write(String asked, String done, Optional<WorkRef> thing, String words)
+record Write(String sentence, Optional<WorkRef> thing, String words)
 {
     // How JiraTools, MailTools and StepTools write their cards, which the window reads in the same way.
     private static final Pattern COMMENT = Pattern.compile("(?s)(\\S+) · (\\S+) as [^\n]+\n\n(.+)");
@@ -46,16 +45,21 @@ record Write(String asked, String done, Optional<WorkRef> thing, String words)
     private static final Pattern MESSAGE = Pattern.compile("(?s)([^\n]+?) · [^\n]+\n\n(.+)");
     private static final Pattern NEW_TICKET = Pattern.compile("(?s)[^\n]+\n\n([^\n]+).*");
 
-    /** A step, with the address of what it made. */
-    static Write of(StepAction action, Optional<String> address)
+    /**
+     * What a step does.
+     *
+     * @param address of what it made
+     * @param done whether that is told as something that Shifting did
+     */
+    static Write of(StepAction action, Optional<String> address, boolean done)
     {
         return switch (action) {
-            case SlackMessage message -> of("tell ", "Told ", thing(WorkRef.SLACK, message.to(), "", address), message.text());
-            case TicketComment comment -> of("comment on ", "Commented on ", thing(WorkRef.TICKET, comment.key(), "", address), comment.text());
-            case NewTicket ticket -> of("create ", "Created ", thing(WorkRef.TICKET, address.map(url -> url.substring(url.lastIndexOf('/') + 1)).orElse("a ticket"),
+            case SlackMessage message -> of(done ? "Told " : "tell ", thing(WorkRef.SLACK, message.to(), "", address), message.text());
+            case TicketComment comment -> of(done ? "Commented on " : "comment on ", thing(WorkRef.TICKET, comment.key(), "", address), comment.text());
+            case NewTicket ticket -> of(done ? "Created " : "create ", thing(WorkRef.TICKET, address.map(url -> url.substring(url.lastIndexOf('/') + 1)).orElse("a ticket"),
                     ticket.title(), address), ticket.title());
-            case Email email -> mail(email.from(), email.to(), email.cc(), email.subject() + "\n\n" + email.body(), address);
-            case NextTask task -> new Write("start " + task.title(), "Started " + task.title(), Optional.empty(), "");
+            case Email email -> of(done ? "Emailed " : "email ", people(email.from(), email.to(), email.cc(), address), email.subject() + "\n\n" + email.body());
+            case NextTask task -> new Write((done ? "Started " : "start ") + task.title(), Optional.empty(), "");
         };
     }
 
@@ -68,18 +72,18 @@ record Write(String asked, String done, Optional<WorkRef> thing, String words)
         }
         Optional<Write> known = switch (card.title()) {
             case "Comment on Jira ticket" -> read(COMMENT, detail)
-                    .map(parts -> of("comment on ", "Commented on ", thing(WorkRef.TICKET, parts.group(1), "", Optional.of(parts.group(2))), parts.group(3)));
+                    .map(parts -> of("comment on ", thing(WorkRef.TICKET, parts.group(1), "", Optional.of(parts.group(2))), parts.group(3)));
             case "Change Jira status" -> read(STATUS, detail).map(parts -> new Write("set %s to %s".formatted(parts.group(1), parts.group(3)),
-                    "Set %s to %s".formatted(parts.group(1), parts.group(3)), Optional.of(thing(WorkRef.TICKET, parts.group(1), "", Optional.of(parts.group(2)))), ""));
-            case "Send email" -> read(MAIL, detail).map(parts -> mail(parts.group(1), addresses(parts.group(2)),
-                    Optional.ofNullable(parts.group(3)).map(Write::addresses).orElse(ImmutableList.of()), parts.group(4), Optional.empty()));
-            case "Write in Slack" -> read(MESSAGE, detail).map(parts -> of("tell ", "Told ", thing(WorkRef.SLACK, parts.group(1), "", Optional.empty()), parts.group(2)));
-            case "Create Jira ticket" -> read(NEW_TICKET, detail).map(parts -> new Write("create a ticket", "Created a ticket", Optional.empty(), parts.group(1)));
+                    Optional.of(thing(WorkRef.TICKET, parts.group(1), "", Optional.of(parts.group(2)))), ""));
+            case "Send email" -> read(MAIL, detail).map(parts -> of("email ", people(parts.group(1), addresses(parts.group(2)),
+                    Optional.ofNullable(parts.group(3)).map(Write::addresses).orElse(ImmutableList.of()), Optional.empty()), parts.group(4)));
+            case "Write in Slack" -> read(MESSAGE, detail).map(parts -> of("tell ", thing(WorkRef.SLACK, parts.group(1), "", Optional.empty()), parts.group(2)));
+            case "Create Jira ticket" -> read(NEW_TICKET, detail).map(parts -> new Write("create a ticket", Optional.empty(), parts.group(1)));
             default -> Optional.empty();
         };
         // The other cards are called by what they ask for, such as "Push task branch".
         String title = card.title().replace(" task ", " the task’s ").replace("Create issue", "Create an issue");
-        return known.or(() -> Optional.of(new Write(Character.toLowerCase(title.charAt(0)) + title.substring(1), title, Optional.empty(), "")));
+        return known.or(() -> Optional.of(new Write(Character.toLowerCase(title.charAt(0)) + title.substring(1), Optional.empty(), "")));
     }
 
     private static Optional<MatchResult> read(Pattern card, String detail)
@@ -87,9 +91,9 @@ record Write(String asked, String done, Optional<WorkRef> thing, String words)
         return Optional.of(card.matcher(detail)).filter(Matcher::matches).map(Matcher::toMatchResult);
     }
 
-    private static Write of(String asked, String done, WorkRef thing, String words)
+    private static Write of(String verb, WorkRef thing, String words)
     {
-        return new Write(asked + thing.name(), done + thing.name(), Optional.of(thing), words);
+        return new Write(verb + thing.name(), Optional.of(thing), words);
     }
 
     private static WorkRef thing(String kind, String name, String title, Optional<String> address)
@@ -103,12 +107,12 @@ record Write(String asked, String done, Optional<WorkRef> thing, String words)
     }
 
     /** A colleague goes by name and anybody else by the whole address, as beside the pull request. */
-    private static Write mail(String from, List<String> to, List<String> cc, String words, Optional<String> address)
+    private static WorkRef people(String from, List<String> to, List<String> cc, Optional<String> address)
     {
         String domain = from.substring(from.lastIndexOf('@'));
         String first = to.getFirst();
         int others = to.size() + cc.size() - 1;
-        String people = (first.endsWith(domain) ? first.substring(0, first.length() - domain.length()) : first) + (others == 0 ? "" : " and " + others + " more");
-        return of("email ", "Emailed ", thing(WorkRef.LINK, people, "", address), words);
+        String names = (first.endsWith(domain) ? first.substring(0, first.length() - domain.length()) : first) + (others == 0 ? "" : " and " + others + " more");
+        return thing(WorkRef.LINK, names, "", address);
     }
 }

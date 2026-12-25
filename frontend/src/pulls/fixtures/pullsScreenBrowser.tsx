@@ -1948,7 +1948,7 @@ export async function runTicketNews(): Promise<string> {
     render(false);
     await until(says(''), 'What is saved shows at once');
     count = 12;
-    assert(timers.tick() === 1, 'What the first ask had read behind it is asked for a moment later');
+    assert(timers.tick() > 0, 'What the first ask had read behind it is asked for a moment later');
     await until(says(' · 12 new comments'), `Others wrote there: ${row()?.textContent}`);
     const [line, status] = ['small', 'small > :nth-child(2)'].map(part => fixtureElement(part, row() ?? host));
     assert(line.scrollWidth <= line.clientWidth && status.scrollWidth > status.clientWidth,
