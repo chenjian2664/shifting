@@ -186,6 +186,11 @@ export function keepWriting(textareaRef: RefObject<HTMLTextAreaElement | null>, 
   textareaRef.current?.focus({ preventScroll: true });
 }
 
+/** Opens the thread or card that a box has come into. Folded, nobody could write there, and Chromium can end the whole window over it. */
+export function unfold(box: Element): void {
+  for (let at = box.closest('details'); at !== null; at = at.parentElement?.closest('details') ?? null) at.open = true;
+}
+
 /** Whether the user writes in a field other than `own` by now, where the caret then stays. */
 export function writesElsewhere(own: Element | null): boolean {
   const at = document.activeElement;
@@ -329,6 +334,7 @@ export default function MarkdownEditor({
   busy = false,
   disabled = false,
   autoFocus = false,
+  returns = false,
   onSubmit,
   onCancel,
   betterWords,
@@ -363,6 +369,8 @@ export default function MarkdownEditor({
   /** Nothing can be written for now, such as while an agent answers. */
   disabled?: boolean;
   autoFocus?: boolean;
+  /** Back in its place after its words were on their way: it leaves its thread as folded as it is, and the keyboard with whatever has it by now. */
+  returns?: boolean;
   /** Cmd/Ctrl+Enter. */
   onSubmit?: () => void;
   /** Escape. */
@@ -381,9 +389,15 @@ export default function MarkdownEditor({
   const suggestionLines = canSuggest ? suggestion?.lines ?? null : null;
   const statusId = useId();
   useStillBox(bodyRef);
-  // A box that opens on words is for writing on, from their end. A view that shows again has not taken the keyboard.
+  const coming = useRef<{ returns: boolean; autoFocus: boolean } | null>({ returns, autoFocus });
   useLayoutEffect(() => {
     const field = bodyRef.current;
+    // One that is folded away later, with its words, stays so when its page shows again.
+    if (field !== null && coming.current?.returns === false) unfold(field);
+    // Where nothing has the keyboard, it is on the page or on the thread around the box.
+    if (coming.current?.returns && coming.current.autoFocus && document.activeElement?.contains(field)) field?.focus();
+    coming.current = null;
+    // A box that opens on words is for writing on, from their end. A view that shows again has not taken the keyboard.
     if (field?.value && document.activeElement === field) field.setSelectionRange(field.value.length, field.value.length);
   }, [bodyRef]);
   // A private note never reaches the provider, so nobody there could be mentioned.
@@ -403,7 +417,7 @@ export default function MarkdownEditor({
         readOnly={busy}
         aria-busy={busy || undefined}
         disabled={disabled}
-        autoFocus={autoFocus}
+        autoFocus={autoFocus && !returns}
         aria-label={ariaLabel}
         aria-describedby={statusId}
         placeholder={placeholder}

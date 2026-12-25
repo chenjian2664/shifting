@@ -415,6 +415,24 @@ export const run = () => runScenarios([
     textButton('Resolve', need('.is-review-thread')).click(); await waits(20);
     assert(shown('.is-review-thread') === undefined, 'And leave when it is resolved');
   }],
+  ['A thread that somebody else resolves stays while you reply in it', async () => {
+    for (const view of ['Overview', 'Changes'] as const) {
+      await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
+      await show(view);
+      await until(() => shown('.lrc__ask') !== undefined, 'The thread must show');
+      need<HTMLButtonElement>('.lrc__ask').click(); await settle();
+      const field = need<HTMLTextAreaElement>('textarea[aria-label="Reply to review thread"]');
+      await type(field, 'It is, because');
+      github.activity = github.activity.map(each => ({ ...each, payload: { ...each.payload, resolved: true } }));
+      (await headerChoice('Refresh', page.host)).click();
+      await until(() => says(shown('.lrc')).includes('Resolved'), 'The news must come');
+      assert(field.checkVisibility() && field.isConnected && field.value === 'It is, because', `The words must stay in ${view}`);
+      changeInput(field, ''); await settle();
+      textButton('Cancel', need('.is-composing')).click(); await settle();
+      assert(need<HTMLDetailsElement>('.lrc').open, 'And the thread, once they are dropped');
+      if (view === 'Overview') page.dispose();
+    }
+  }],
   ['A thread resolved right after a reply does not come back with the reply’s answer', async () => {
     await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
     await show('Changes');

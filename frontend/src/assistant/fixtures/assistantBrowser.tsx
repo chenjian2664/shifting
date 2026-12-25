@@ -3731,7 +3731,9 @@ async function talksAThreadOver(): Promise<void> {
     assert(calls.sent.length === 0 && calls.forbidden.length === 0, `Nothing was sent, and no task was used: ${JSON.stringify(calls.forbidden)}`);
 
     // Wide, beside the panel and narrow: nothing runs past the frame, and each box is over its own buttons.
+    element<HTMLElement>('details.lrc > summary', card()).click();
     buttonIn(card(), 'Talk it over')?.click();
+    await until(() => desk()?.checkVisibility() === true, 'Its box opens in the thread, also in one that was folded');
     await until(() => desk() !== null && view.host.querySelector('.card-thread__words') !== null, 'The talk is still there');
     for (const width of ['1136px', '760px', '440px']) {
       view.host.style.maxWidth = width;
@@ -3898,8 +3900,9 @@ async function sendsAReplyOnlyOverWhatWasSeen(): Promise<void> {
     assert(plain.host.querySelector('.upfront-pick .comment-box') === null && buttonIn(plain.host, 'Send reply') === undefined
       && [...plain.host.querySelectorAll('.decision-answer .assistant-actions button')].filter(each => each.textContent === 'Reply').length === 1,
       'The small card has no reply to send, and one Reply');
+    element<HTMLElement>('.upfront-pick details.lrc > summary', plain.host).click();
     buttonIn(plain.host, 'Reply')?.click();
-    await until(() => plain.desk() !== null, 'Its box opens in the thread');
+    await until(() => plain.desk()?.checkVisibility() === true, 'Its box opens in the thread, also in one that was folded');
     await until(() => document.activeElement === plain.box(), 'The caret is in the reply');
     const own = () => buttonIn(plain.desk(), 'Reply');
     assert(plain.box().value === '' && plain.box().placeholder === 'Reply to sam…' && own()?.disabled === true && plain.host.querySelector('.comment-box__versions') === null

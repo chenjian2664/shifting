@@ -58,8 +58,8 @@ import { hiddenThreadCount, PrivateThreadControls, PrivateThreadForward, private
 import type { PrivateThreadsChoice } from './PullRequestHeader';
 import ReviewCommentIndex, { codePlace, commentIndexTarget } from './ReviewCommentIndex';
 import { changeSavedComment } from './pendingReviewComment';
-import { PendingReviewComments, ReviewDraftStorage, useReviewDraft, wordsOf } from './ReviewDrafts';
-import { ResolveButton, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage, threadLocation } from './ReviewThreadCard';
+import { type DraftStorage, PendingReviewComments, ReviewDraftStorage, useReviewDraft, wordsOf } from './ReviewDrafts';
+import { ResolveButton, ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage, threadLocation, useUnfolded } from './ReviewThreadCard';
 import { mentionCandidates, useMentions, type MentionCandidate } from './useMentions';
 import { usePrCommentCommand } from './usePrCommentCommand';
 import { usePullDescription } from './usePullDescription';
@@ -593,6 +593,15 @@ export function updateReviewThreadResolution(
   };
 }
 
+const replyKey = (thread: Activity) => `remote:${thread.remoteId}:body`;
+const editKey = (target: PullCommentTarget, comment: Pick<PullTimelineCommentDto, 'remoteId'>) => `${target}:${comment.remoteId}:edit`;
+
+/** Whether a reply to a thread, or an edit of one of its comments, is being written: then nobody else's resolving it takes the words away. */
+export function isWrittenIn(drafts: DraftStorage | null, thread: Activity): boolean {
+  const has = (key: string) => { const words = drafts?.read(key); return typeof words === 'string' && words.trim() !== ''; };
+  return has(replyKey(thread)) || thread.payload.comments.some(comment => has(editKey('review_comment', comment)));
+}
+
 /** Why threads were not resolved. On a diff a thread leaves the page as it is resolved, so the card that comes back is another one, which still has to say it. */
 const refusals = new Map<number | null, string>();
 
@@ -622,7 +631,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
   const hostPending = useContext(PendingReviewComments);
   const draft = pendingReview ?? hostPending;
   const pending = draft?.target?.repo.toLowerCase() === pr.repo.toLowerCase() && draft.target.number === pr.number ? draft : null;
-  const [body, setBody] = useReviewDraft(`remote:${activity.remoteId}:body`, '');
+  const [body, setBody] = useReviewDraft(replyKey(activity), '');
   // Opened here, the box takes the keyboard and may stand empty. One that comes back from where its words were kept does neither.
   const [opened, setReplying] = useState(reply);
   const replying = opened || body.trim() !== '';
@@ -653,6 +662,11 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
   const replies = useOutgoing(pr, to => to.kind === 'reply' && to.thread === rootCommentId, payload.comments);
   const pendingReplies = pending?.comments.filter(comment => comment.replyToCommentId === rootCommentId) ?? [];
   const resolved = optimisticResolved ?? payload.resolved;
+  const drafts = useContext(ReviewDraftStorage);
+  const asking = privateThreads?.forward ?? null;
+  const asked = asking !== null && (privateThreads?.drafts.get(asking) ?? '').trim() !== ''
+    && payload.comments.some(({ remoteId }) => remoteId !== null && privateThreadKey('review_comment', remoteId) === asking);
+  const unfolded = useUnfolded(!resolved, opened || asked || desk?.slot != null || isWrittenIn(drafts, activity));
   const startLine = payload.line === null ? payload.originalStartLine : payload.startLine;
   const sidePrefix = payload.side === 'LEFT' ? 'L' : payload.side === 'RIGHT' ? 'R' : '';
   const isRange = startLine !== null && startLine !== targetLine;
@@ -805,7 +819,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
   const commentLocation = threadLocation(payload.path, targetLine, payload.side, startLine);
   const answers = payload.comments.length - 1;
   return (
-    <ReviewThreadCard ref={thread} title={location} defaultOpen={open} attributes={opener === undefined ? undefined : commentIndexTarget({
+    <ReviewThreadCard ref={thread} title={location} defaultOpen={open ?? unfolded} attributes={opener === undefined ? undefined : commentIndexTarget({
       group: 'On GitHub', lead: { login: displayActor(opener.actor || 'github'), avatarUrl: opener.actorAvatarUrl, bot: opener.actorBot }, ...codePlace(payload.path, targetLine),
       notes: [payload.outdated ? 'Outdated' : '', answers > 0 ? plural(answers, 'reply', 'replies') : ''],
     }, opener.body ?? '')}
@@ -899,7 +913,7 @@ function ThreadComment({ comment, mark, fallbackUrl, suggestion, viewerLogin, pr
  * is `outgoing` until the host shows it.
  */
 function useCommentEdit(pr: PullRequestDto, target: PullCommentTarget, comment: Pick<PullTimelineCommentDto, 'remoteId' | 'actor' | 'body'>) {
-  const [draft, write] = useReviewDraft<string | null>(`${target}:${comment.remoteId}:edit`, null);
+  const [draft, write] = useReviewDraft<string | null>(editKey(target, comment), null);
   const [opened, setOpened] = useState(false);
   const outgoing: Outgoing | undefined = useOutgoing(pr, to => to.kind === 'edit' && to.target === target && to.commentId === comment.remoteId, [comment]).at(-1);
   return { draft, opened, outgoing, write, open: (words: string) => { setOpened(true); write(words); }, close: () => write(null) };

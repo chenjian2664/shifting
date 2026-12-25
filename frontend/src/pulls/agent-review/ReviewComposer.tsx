@@ -72,6 +72,7 @@ export default function ReviewComposer({
   const [rewriteError, setRewriteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const inFlight = useRef(false);
+  const sent = useRef(false);
   const ready = (allowEmpty || value.trim() !== '') && !busy && disabledReason === null && waitingReason === null;
   const submit = async () => {
     if (!ready || inFlight.current) return;
@@ -79,6 +80,7 @@ export default function ReviewComposer({
     try {
       const pending = onSubmit();
       if (pending !== undefined) {
+        sent.current = true;
         setSubmitting(true);
         await pending;
       }
@@ -110,6 +112,7 @@ export default function ReviewComposer({
       statusMessage={disabledReason}
       busy={busy}
       autoFocus={autoFocus}
+      returns={sent.current}
       onSubmit={() => { void submit(); }}
       onCancel={() => { if (!inFlight.current) onCancel(); }}
       betterWords={outgoing !== null && <BetterWordsButton text={value} textareaRef={textareaRef} repository={repository} workspaceId={workspaceId}

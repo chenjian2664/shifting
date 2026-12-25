@@ -61,7 +61,7 @@ testBrowserScenarios([
   },
   {
     name: 'keeps private threads local until the user posts a drafted reply, in Chromium',
-    expected: 12, timeout: 30_000,
+    expected: 14, timeout: 30_000,
     fixture: {
       prefix: 'shifting-private-thread-',
       entry: 'src/pulls/fixtures/privateThreadBrowser.tsx',
@@ -70,6 +70,11 @@ testBrowserScenarios([
       charset: true,
       width: 1000,
       height: 900,
+      body: `
+      window.webContents.debugger.attach('1.3');
+      await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      const results = await window.webContents.executeJavaScript('PrivateThreadTests.run()');
+    `,
     },
   },
 ]);

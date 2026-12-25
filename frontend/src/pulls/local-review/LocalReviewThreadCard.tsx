@@ -24,6 +24,7 @@ import CodeExcerpt from '../CodeExcerpt';
 import MarkdownBody from '../MarkdownBody';
 import MarkdownEditor from '../MarkdownEditor';
 import { agentAnswer, codePlace, commentIndexTarget } from '../ReviewCommentIndex';
+import { useUnfolded } from '../ReviewThreadCard';
 import LocalCard, { CodeCardTitle, LocalCardMessage, SummaryCardTitle } from './LocalCard';
 import { canSendAgain, localReviewConversation } from './conversation';
 import type { LocalReviewThreadActions, LocalReviewThreadDto, LocalReviewThreads } from './types';
@@ -48,7 +49,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
   const [body, setBody] = useReviewDraft(`local:${thread.id}:body`, '');
   // Opened here, the box takes the keyboard and may stand empty. One that comes back from where its words were kept does neither.
   const [opened, setReplying] = useState(false);
-  const replying = opened || body.trim() !== '';
+  const replying = opened || body.trim() !== '', unfolded = useUnfolded(open ?? !thread.resolved, replying);
   const [preview, setPreview] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export default function LocalReviewThreadCard({ thread, viewer, onReply, onResol
       {(thread.side === 'LEFT' ? thread.baseSha : thread.headSha)?.slice(0, 8) ?? 'at recorded PR revision'}</>}
     lines={codeLines.map((text, index) => ({ lineNumber: numbered ? start + index : null, prefix: thread.side === 'LEFT' ? '-' : ' ', text }))} /> : undefined;
   return <LocalCard tone={learning === null ? 'local' : learningSha === undefined ? 'purpose' : 'commit'} compact={learning === null}
-    resolved={thread.resolved} outdated={outdated} open={open} attributes={{ 'data-local-review-thread': thread.id, ...commentIndexTarget({
+    resolved={thread.resolved} outdated={outdated} open={unfolded} attributes={{ 'data-local-review-thread': thread.id, ...commentIndexTarget({
       group: 'mine', lead, ...learning === null ? codePlace(thread.path, start) : { place: learning.title, code: false }, notes: [outdated ? 'Outdated' : '', answer],
     }, thread.messages[0]?.body ?? '') }}
     badges={<>{badges}<CopyLinkButton label="conversation" value={localReviewConversation(thread, outdated)} /></>}

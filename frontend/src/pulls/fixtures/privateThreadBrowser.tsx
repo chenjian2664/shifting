@@ -53,7 +53,8 @@ const SUMMARY = JSON.stringify({ ask: 'Rename helper to resolveOwner.', valid: '
 let refresh: () => Promise<void> = async () => {};
 const fixes: FixableComment[] = [];
 
-function Harness({ bridge, both = false }: { bridge: DiscussionBridgePort; both?: boolean }) {
+/** `resolved`: somebody has resolved bob's thread meanwhile. */
+function Harness({ bridge, both = false, resolved = false }: { bridge: DiscussionBridgePort; both?: boolean; resolved?: boolean }) {
   const discussions = useTaskDiscussions({ taskId: 'task-1', workspaceId: 'workspace-1' }, { bridge });
   refresh = discussions.refresh;
   const [threads, setThreads] = useState<PrivateThreadsChoice | null>(null);
@@ -61,7 +62,8 @@ function Harness({ bridge, both = false }: { bridge: DiscussionBridgePort; both?
     <PullRequestHeader pr={pr} detail={detail} beside compact={false} threads={threads} refreshing={false}
       onRefresh={async () => null} onDetailUpdate={() => {}} />
     <div className="pull-detail__body" style={{ height: 880 }}>
-      <TaskPullRequestView pr={pr} workspaceId="workspace-1" detail={detail} loading={false} error={null}
+      <TaskPullRequestView pr={pr} workspaceId="workspace-1" loading={false} error={null}
+        detail={{ ...detail, recentActivity: detail.recentActivity.map(each => ({ ...each, payload: { ...each.payload, resolved: resolved && each.eventType === 'review_thread' } })) }}
         onRefresh={async () => {}} onDetailUpdate={() => {}} onDetailChange={() => {}} onPrivateThreads={setThreads}
         privateThreads={{ ...privateThreadSource(discussions, pr), ...both ? { agent: 'DEVELOPER' as const, taskId: 'task-1' } : {}, fix: async comment => { fixes.push(comment); return 'sent'; } }} />
     </div>
@@ -268,6 +270,43 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       button(host, 'Back to comment').click();
       await settle();
       button(host, 'Discard').click();
+      await settle();
+    });
+
+    await step('A draft that comes into a folded thread opens it', async () => {
+      await draftReply();
+      const thread = fixtureElement<HTMLDetailsElement>('.pr-inline-thread', host);
+      fixtureElement('summary', thread).click();
+      await settle();
+      assert(!thread.open, 'The thread folds while the agent drafts');
+      finishDraft('Renamed it to resolveOwner.');
+      await settle();
+      const editor = fixtureElement<HTMLTextAreaElement>('[aria-label="Reply to review thread"]', host);
+      assert(thread.open && editor.checkVisibility() && document.activeElement === editor, 'The draft must stand open, with the caret in it');
+      button(host, 'Discard').click();
+      await settle();
+    });
+
+    await step('A thread that somebody else resolves does not fold over a question being written', async () => {
+      chip()?.click();
+      await settle();
+      const field = fixtureElement<HTMLTextAreaElement>('[aria-label="Private question to the agent"]', host);
+      changeInput(field, 'And since when?');
+      flushSync(() => root.render(<Harness bridge={bridge} resolved />));
+      await settle();
+      assert(host.querySelector('.lrc__resolved') !== null && field.checkVisibility() && field.value === 'And since when?', 'The question must stay in sight');
+      // Put away behind its comment, it has no box to fold over.
+      flushSync(() => root.render(<Harness bridge={bridge} />));
+      button(host, 'Back to comment').click();
+      await settle();
+      flushSync(() => root.render(<Harness bridge={bridge} resolved />));
+      await settle();
+      assert(!fixtureElement<HTMLDetailsElement>('.pr-thread-row', host).open, 'Without a box in it the thread folds as always');
+      flushSync(() => root.render(<Harness bridge={bridge} />));
+      chip()?.click();
+      await settle();
+      changeInput(fixtureElement<HTMLTextAreaElement>('[aria-label="Private question to the agent"]', host), '');
+      button(host, 'Back to comment').click();
       await settle();
     });
 

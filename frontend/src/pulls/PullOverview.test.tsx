@@ -91,12 +91,19 @@ describe('PullOverview', () => {
       timelineActivity({ eventType: 'commented', timestamp: '2026-08-20T09:10:00Z', body: 'Earlier public discussion', remoteId: 71 }),
       timelineActivity({ eventType: 'commented', timestamp: '2026-08-20T09:20:00Z', body: 'Later public discussion', remoteId: 72 }),
     ] };
-    const html = renderToStaticMarkup(<PullOverview pr={pr} detail={value} onRefresh={async () => {}}
-      localReview={{ threads: [local], onReply: async () => {}, onResolve: async () => {}, onRetry: async () => {} }} />);
+    const draw = (thread: LocalReviewThreadDto) => renderToStaticMarkup(<PullOverview pr={pr} detail={value} onRefresh={async () => {}}
+      localReview={{ threads: [thread], onReply: async () => {}, onResolve: async () => {}, onRetry: async () => {} }} />);
+    const html = draw(local);
     expect(html.indexOf('Earlier public discussion')).toBeLessThan(html.indexOf('Private implementation question'));
     expect(html.indexOf('Private implementation question')).toBeLessThan(html.indexOf('Later public discussion'));
     expect(html).toContain('<details class="lrc is-local is-compact" open="" data-local-review-thread="local-comment" ');
     expect(value.recentActivity).toHaveLength(2);
+
+    // Resolved, it starts folded, but never over an answer that is half written.
+    expect(draw({ ...local, resolved: true })).toContain('<details class="lrc is-local is-compact" data-review-closed="true" data-local-review-thread="local-comment" ');
+    wordsOf(pr).write('local:local-comment:body', 'Because');
+    expect(draw({ ...local, resolved: true })).toContain('<details class="lrc is-local is-compact" open="" data-review-closed="true" ');
+    wordsOf(pr).write('local:local-comment:body', undefined);
   });
 
   it.each([
@@ -1036,6 +1043,14 @@ describe('PullOverview', () => {
     expect(card).not.toContain('Put the words back in the box');
     expect(card).toContain('It is, because');
     expect(card).toContain('>Try again<');
+  });
+
+  it('folds no resolved thread over the box that Home has at its end', () => {
+    const draw = (slot: ReactElement | null) => renderToStaticMarkup(<HomeCardActions value={{ desk: () => ({ slot, resolve: null }) }}>
+      <ReviewThread pr={pullRequest()} onDetailUpdate={() => {}} activity={timelineActivity({}, { path: 'src/Example.java', resolved: true })} /></HomeCardActions>);
+
+    expect(draw(null)).toContain('<details class="lrc is-github pr-thread-row" data-review-closed="true"');
+    expect(draw(<textarea />)).toContain('<details class="lrc is-github pr-thread-row" open="" data-review-closed="true"');
   });
 
   it('offers Edit only on the viewer\'s own review comments', () => {

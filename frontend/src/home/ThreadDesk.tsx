@@ -22,7 +22,7 @@ import { commentSummaryText, isSummaryRequest, type TalkAgent } from '../agents/
 import { retryTarget } from '../agents/discussions/DiscussionFooter';
 import { errorMessage } from '../errorMessage';
 import MarkdownBody from '../pulls/MarkdownBody';
-import { CommentHeading } from '../pulls/MarkdownEditor';
+import { CommentHeading, unfold } from '../pulls/MarkdownEditor';
 import { FixWithAgent, privateThreadKey } from '../pulls/PrivateThread';
 import { findCodeTask, loadAgentReviewContext } from '../pulls/PullsScreen';
 import { ResolveButton } from '../pulls/ReviewThreadCard';
@@ -217,6 +217,7 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
   useEffect(() => {
     if (!shown || started.current === how) return;
     started.current = how;
+    if (root.current !== null) unfold(root.current);
     root.current?.scrollIntoView({ block: 'nearest' });
     caretAtEnd(box);
   }, [shown, how]);

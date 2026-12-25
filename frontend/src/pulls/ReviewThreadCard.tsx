@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { ComponentProps, ReactNode, Ref } from 'react';
+import { useRef, type ComponentProps, type ReactNode, type Ref } from 'react';
 import { ChevronRight, CircleCheck } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button } from '@shifting/ui/slate';
@@ -35,6 +35,13 @@ export function ReviewThreadCodeTitle({ path, line, startLine }: { path: string 
 /** Resolves a thread, or takes that back. */
 export function ResolveButton({ resolved, ...props }: Omit<ComponentProps<typeof Button>, 'children'> & { resolved: boolean }) {
   return <Button variant="outline" size="sm" type="button" className="font-normal" {...props}><CircleCheck aria-hidden="true" />{resolved ? 'Unresolve' : 'Resolve'}</Button>;
+}
+
+/** Whether a thread or a finding stands open: as it `opens` by itself, but it never folds over a box that somebody writes in. */
+export function useUnfolded(opens: boolean, writing: boolean): boolean {
+  const fold = useRef({ opens, open: opens });
+  if (fold.current.opens !== opens || (writing && !fold.current.open)) fold.current = { opens, open: opens || writing };
+  return fold.current.open;
 }
 
 /** Shared frame; callers supply destination badges, code, messages and their own actions. */

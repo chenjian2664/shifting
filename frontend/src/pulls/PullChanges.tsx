@@ -58,7 +58,7 @@ import type { LocalReviewThreadDto, LocalReviewThreads } from './local-review/ty
 import MarkdownBody, { type SuggestionBase } from './MarkdownBody';
 import MarkdownEditor, { CommentHeading, keepWriting } from './MarkdownEditor';
 import { type Activity, send, useOutgoingThreads } from './outgoing';
-import { commentedCodeLines, ReviewThread, threadCommentedLines, writeBehind } from './PullOverview';
+import { commentedCodeLines, isWrittenIn, ReviewThread, threadCommentedLines, writeBehind } from './PullOverview';
 import { lineButton, useKeptKeyboard } from './useKeptKeyboard';
 import { useNearView } from './useNearView';
 import { useViewer } from './useViewer';
@@ -290,6 +290,7 @@ export function DiffViewer({
   onAskAgentDisabled,
   loadFileContent,
 }: DiffViewerProps) {
+  const drafts = useContext(ReviewDraftStorage);
   const reviewThreads = useOutgoingThreads(placedThreads(remoteThreads, commits, behind), path => files.find(file => file.filename === path)?.patch);
   const review = withoutSent(hostReview, reviewThreads);
   const viewer = useViewer(Boolean(review?.canReview || review?.pendingComments.length || reviewThreads));
@@ -614,7 +615,7 @@ export function DiffViewer({
             draw={activity => <DiffReviewThread reviewThreads={reviewThreads} activity={activity} viewer={viewer} review={review}
               agentReview={displayedAgentReview} finding={posted.get(threadRootId(activity) ?? -1)} open={activity.payload.resolved || undefined} />}
             activities={reviewThreads.activities.filter(activity => activity.eventType === 'review_thread'
-              && !files.some(file => file.filename === activity.payload.path) && (!activity.payload.resolved || focus === threadKey(activity)))}
+              && !files.some(file => file.filename === activity.payload.path) && (!activity.payload.resolved || focus === threadKey(activity) || isWrittenIn(drafts, activity)))}
             label="Review comments on files outside this diff"
           />}
           {localReview && !unread && <UnplacedLocalReviewThreads localReview={localReview} focusKey={focus}
@@ -1358,11 +1359,12 @@ function DiffFileCard({
   // A resolved comment takes no row: a check on its line number opens it, as do Show resolved, the list and Agent review's View in Changes.
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
   const [showResolved, setShowResolved] = useState(false);
+  const drafts = useContext(ReviewDraftStorage);
   const navigatedFinding = agentReview?.navigation?.findingId ?? null;
   const shown = (key: string, resolved: boolean, findingId?: string) => !resolved || showResolved || revealed.has(key) || key === focusKey
     || (findingId !== undefined && findingId === navigatedFinding);
   const threadShown = (activity: PullRequestDetailDto['recentActivity'][number]) =>
-    shown(threadKey(activity), activity.payload.resolved, findingOf(activity)?.id);
+    shown(threadKey(activity), activity.payload.resolved, findingOf(activity)?.id) || isWrittenIn(drafts, activity);
   const findingShown = (finding: ReviewFindingDto) => shown(findingKey(finding), finding.state === 'RESOLVED', finding.id);
   const localShown = (thread: LocalReviewThreadDto) => shown(localKey(thread), thread.resolved);
   const resolvedKeys = [...fileThreads.filter(activity => activity.payload.resolved).map(threadKey),

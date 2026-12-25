@@ -24,6 +24,7 @@ import CodeExcerpt from '../CodeExcerpt';
 import type { DiffRow } from '../../diffParse';
 import { codePlace, commentIndexTarget } from '../ReviewCommentIndex';
 import { findingConversation } from '../local-review/conversation';
+import { useUnfolded } from '../ReviewThreadCard';
 import ReviewComposer from './ReviewComposer';
 import ReviewThread from './ReviewThread';
 import { findingLines, findingSuggestion } from './contracts';
@@ -265,6 +266,8 @@ export default function ReviewFindingCard({
     .map(row => ({ lineNumber: lineOf(row), prefix: row.kind === 'add' ? '+' as const : row.kind === 'del' ? '-' as const : ' ' as const, text: row.content }));
   // The bar can point at a finding; the Assistant reads it from its review.
   const card = useRef<HTMLElement>(null);
+  // Once its own box has resolved it, it folds.
+  const unfolded = useUnfolded(defaultOpen ?? !(resolved || withdrawn), composer !== null && composer !== 'resolve');
   usePointTarget(card, { kind: 'finding', ref: `review:${review.id}`, label: `${finding.label} ${finding.title}` });
   const toggle = (label: string, pressed: boolean, flip: () => void, title: string, icon: ReactNode) => <button type="button" className="fc-act is-tog"
     aria-pressed={pressed} title={title} onClick={flip}>{icon}{label}</button>;
@@ -272,7 +275,7 @@ export default function ReviewFindingCard({
   return (
     <article ref={card} className={`fc${resolved || withdrawn || foldable ? ' can-fold' : ''}`}
       id={`agent-review-finding-${finding.id}`} data-finding-id={finding.id} data-review-closed={withdrawn || resolved || undefined}>
-      <details open={defaultOpen ?? !(resolved || withdrawn)} {...commentIndexTarget({
+      <details open={unfolded} {...commentIndexTarget({
         group: 'Findings', lead: { finding: finding.label }, ...codePlace(lines?.path ?? null, lines?.startLine ?? null),
         notes: [codeChanged ? 'Outdated' : '', messages.length > 0 ? plural(messages.length, 'reply', 'replies') : ''],
       }, comment)}>
