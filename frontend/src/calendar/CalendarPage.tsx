@@ -45,7 +45,7 @@ import { setCalendarScreen, setEventEditor } from './offers';
 import Sources from './Sources';
 import { SummarizeChips, SummaryPanel } from './Summary';
 import { medalDays } from './timeline';
-import { Part, useKept, type Reader } from './useKept';
+import { Part, useSpan, type Reader } from './useSpan';
 import { WeekView } from './WeekView';
 import '../css/calendar.css';
 import '../css/top-bar.css';
@@ -100,7 +100,7 @@ function useSources(onCalendar: () => void) {
 
 /** The span's report while the Summary is open: undefined until read, null when it has none; read again every 2 s while the Assistant writes it. */
 function useReport(span: ReportSpan, start: string, open: boolean) {
-  const { value: report, error, again, keep: keepRead } = useKept(readReport, open ? span : null, start);
+  const { value: report, error, again, keep: keepRead } = useSpan(readReport, open ? span : null, start);
   const drafting = report?.drafting ?? false;
   useEffect(() => {
     if (!drafting) return undefined;
@@ -217,9 +217,9 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const [closedHere, setClosedHere] = useState<ReadonlySet<string>>(new Set());
   const { from, to } = viewSpan(view, cursor);
   const month = viewSpan('month', cursor);
-  const work = useKept(readDays, month.from, month.to);
-  const meetings = useKept<CalendarMeetingsDto>((...args) => readMeetings(sources.sources?.accounts ?? [], ...args), from, to);
-  const reminders = useKept(readReminders, from, to);
+  const work = useSpan(readDays, month.from, month.to);
+  const meetings = useSpan<CalendarMeetingsDto>((...args) => readMeetings(sources.sources?.accounts ?? [], ...args), from, to);
+  const reminders = useSpan(readReminders, from, to);
   const reads = [work, meetings, reminders];
   // What the backend still remembers of a calendar just shown will do, so nothing is read from Google again.
   const sources = useSources(() => { void meetings.again('changed', false); });

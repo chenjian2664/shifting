@@ -34,7 +34,7 @@ type Found<T> = { value: T; at: number; turn: number };
  * quietly, as they are on the way back to the window. Nothing is read ahead. A read that fails says so only when the user asked for it, or
  * when there is nothing else to show.
  */
-export function useKept<T>(read: Reader<T>, from: string | null, to: string) {
+export function useSpan<T>(read: Reader<T>, from: string | null, to: string) {
   const key = `${from}:${to}`;
   const reader = useRef(read);
   reader.current = read;
