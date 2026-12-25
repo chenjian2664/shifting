@@ -73,7 +73,7 @@ function strip(dictation: Dictation): ReactNode {
 }
 
 /** The shared composer plus dictation; hosts still own the draft, and dictated words reach it as if typed. */
-export default function Composer({ inputRef, header, onKeyDown, onKeyUp, onChange, onPointerDown, onPaste, onCopy, onCut, onSubmit, submitEnabled, disabled, toPeople = false,
+export default function Composer({ inputRef, header, onKeyDown, onChange, onPointerDown, onPaste, onCopy, onCut, onSubmit, submitEnabled, disabled, toPeople = false,
   onDictating, ...props }: ComposerProps & {
   /** Whether the words go to people, who get a paste as it is. For an agent it stands in quotation marks. */
   toPeople?: boolean;
@@ -130,9 +130,5 @@ export default function Composer({ inputRef, header, onKeyDown, onKeyUp, onChang
     onKeyDown={event => {
       dictation.keyDown(event);
       if (!event.isPropagationStopped()) onKeyDown?.(event);
-    }}
-    onKeyUp={event => {
-      dictation.keyUp(event);
-      onKeyUp?.(event);
     }} />;
 }

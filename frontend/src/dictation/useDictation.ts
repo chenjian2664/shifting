@@ -221,7 +221,8 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
   const elsewhere = useSyncExternalStore(subscribeOwner, () => owner !== null && owner !== me, () => false);
   const [view, setView] = useState<DictationView>(idle);
   const [now, setNow] = useState(() => Date.now());
-  const hold = useRef<{ timer: number | undefined; held: boolean }>({ timer: undefined, held: false });
+  /** Right ⌥ while it is down, and the dictation that listens for as long. */
+  const hold = useRef<{ timer: number | undefined; held: boolean; id: string | null }>({ timer: undefined, held: false, id: null });
   const live = useRef<string | null>(null);
   const press = useRef(send);
   // Which press of the mic is wanted: one that Esc took back, or whose composer is gone, turns no microphone on.
@@ -281,6 +282,7 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
 
   useEffect(() => {
     live.current = view.kind === 'listening' || view.kind === 'finishing' ? view.id : null;
+    hold.current.id = view.kind === 'listening' && view.hold ? view.id : null;
     press.current = send;
   });
 
@@ -392,6 +394,14 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
     window.clearTimeout(hold.current.timer);
     hold.current.timer = undefined;
   };
+  /** Right ⌥ came up. The caret can have left the words meanwhile. */
+  const letGo = (event: globalThis.KeyboardEvent) => {
+    if (event.code !== 'AltRight') return;
+    window.removeEventListener('keyup', letGo, true);
+    hold.current.held = false;
+    if (hold.current.timer !== undefined) abandonHold();
+    else if (hold.current.id !== null) void window.bridge.stopDictation(hold.current.id);
+  };
 
   return {
     /** Every composer on a Mac has the mic, also while Voice is off. */
@@ -470,17 +480,12 @@ export function useDictation(field: RefObject<HTMLTextAreaElement | null>, disab
             hold.current.timer = undefined;
             void begin(true);
           }, HOLD_MS);
+          window.addEventListener('keyup', letGo, true);
         }
         return;
       }
       // Another key while ⌥ is down is an ordinary ⌥ shortcut or character.
       abandonHold();
-    },
-    keyUp: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-      if (event.code !== 'AltRight') return;
-      hold.current.held = false;
-      if (hold.current.timer !== undefined) abandonHold();
-      else if (view.kind === 'listening' && view.hold) stop();
     },
   };
 }

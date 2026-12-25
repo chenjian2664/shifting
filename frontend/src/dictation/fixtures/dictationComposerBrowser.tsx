@@ -326,6 +326,13 @@ export function run() {
       key(input, 'keyup', rightOption);
       await until(() => calls.includes('stop d2'), 'Releasing right ⌥ stops it');
       await send({ id: 'd2', type: 'cancelled' });
+      nextStart = { id: 'd45' };
+      key(input, 'keydown', rightOption);
+      await until(() => strip().includes('Listening…'), 'Held once more');
+      input.blur();
+      document.body.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, ...rightOption }));
+      await until(() => calls.includes('stop d45'), 'Releasing it stops it too when the caret has left the words meanwhile');
+      await send({ id: 'd45', type: 'cancelled' });
       calls = [];
       key(input, 'keydown', rightOption);
       key(input, 'keydown', { key: 'é', code: 'KeyE', altKey: true });
