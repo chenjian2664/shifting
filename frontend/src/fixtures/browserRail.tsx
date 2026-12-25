@@ -414,7 +414,11 @@ async function passwordImport() {
       return [{ id: 'chrome/Default', name: 'Chrome · Work', account: true }, { id: 'arc/Default', name: 'Arc', account: false }];
     },
     importBrowserPasswords: id => { calls.push(`read ${id}`); return new Promise((resolve, reject) => { pending.answer = { resolve, reject }; }); },
-    importPasswords: async () => { calls.push('file'); return { added: 87, skipped: 4, file: 'Passwords.csv' }; },
+    importPasswords: async () => {
+      calls.push('file');
+      if (calls.filter(call => call === 'file').length === 1) throw new Error('This file holds no passwords');
+      return { added: 87, skipped: 4, file: 'Passwords.csv' };
+    },
     trashImportedFile: async () => { calls.push('trash'); },
     openApplePasswords: async () => { calls.push('open passwords'); },
   } satisfies Partial<Bridge> as unknown as Bridge;
@@ -464,8 +468,12 @@ async function passwordImport() {
     button('Done').click();
     await until(() => document.querySelector('.setw-dialog') === null && calls.filter(call => call === 'list').length >= 2, 'Done closes, and the count reads again');
 
-    await start('Safari');
+    await start('A CSV file…');
+    await until(() => document.querySelector('.dialog-error')?.textContent === 'This file holds no passwords', 'A file without any says so');
+    radio('Safari')?.click(); await settle();
+    button('Continue').click();
     await until(() => title() === 'Import from Safari', 'Safari shows its three steps');
+    assert(document.querySelector('.dialog-error') === null, 'without what the file before had');
     button('Open Passwords').click();
     await until(() => calls.includes('open passwords'), 'Open Passwords opens the app');
     button('Choose file…').click();

@@ -58,6 +58,7 @@ export default function PasswordImport({ onClose, onImported }: { onClose: () =>
   const found = useKept(() => window.bridge.listPasswordSources()), sources = found.value;
   const [step, setStep] = useState<Step>({ kind: 'pick', chosen: null });
   const { busy, error, setError, run } = useAsyncAction(message);
+  const goOn = (next: Step) => { setError(null); setStep(next); };
 
   const chooseFile = () => run(async () => {
     const result = await window.bridge.importPasswords();
@@ -78,8 +79,8 @@ export default function PasswordImport({ onClose, onImported }: { onClose: () =>
     const choose = (chosen: string) => setStep({ kind: 'pick', chosen });
     const next = () => {
       const source = sources?.find(each => each.id === step.chosen);
-      if (source !== undefined) setStep({ kind: 'ask', source });
-      else if (step.chosen === SAFARI) setStep({ kind: 'safari' });
+      if (source !== undefined) goOn({ kind: 'ask', source });
+      else if (step.chosen === SAFARI) goOn({ kind: 'safari' });
       else if (step.chosen === FILE) void chooseFile();
     };
     return <Dialog title="Import passwords" confirmLabel="Continue" pending={busy} error={error} confirmDisabled={step.chosen === null} onConfirm={next} onCancel={onClose}>
@@ -131,7 +132,7 @@ export default function PasswordImport({ onClose, onImported }: { onClose: () =>
   }
 
   if (step.kind === 'denied') {
-    return <Dialog title={`${browserOf(step.source)}’s passwords weren’t read`} confirmLabel="Try again" pending={busy} error={error} onConfirm={() => setStep({ kind: 'ask', source: step.source })}
+    return <Dialog title={`${browserOf(step.source)}’s passwords weren’t read`} confirmLabel="Try again" pending={busy} error={error} onConfirm={() => goOn({ kind: 'ask', source: step.source })}
       onCancel={onClose} destructive={<WaitButton variant="outline" className="setw-btn" busy={busy} onClick={chooseFile}>Choose a CSV…</WaitButton>}>
       <p>{step.message}</p>
       <p className="pwimp-lede">Try again and click Allow, or export a CSV from {browserOf(step.source)} and choose it.</p>
