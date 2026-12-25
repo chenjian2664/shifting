@@ -841,6 +841,12 @@ top right (**⌘J**). Commands such as `/contribute` are offered there.
 In any message box, **→** in an empty box types the grey hint, so you can
 send it or go on from it.
 
+What you paste or drop into a message for an agent comes in “quotation marks”, so
+that a comment or an email somebody else wrote never counts as your own wish. The
+agent reads it all the same. When the words are yours, take the marks away. A name,
+an address or a link of up to three words comes as it is, and so does what you move
+within the box.
+
 With the Assistant off, you can still ask about comments and threads privately.
 
 <a id="share-a-talk"></a>
@@ -2098,12 +2104,11 @@ To decide later, say that too, as in "but ask me first". Such a step waits for y
 **Add**, and asks you on Home once the pull request merges if you have not answered by
 then. When the agent gives it other words, it asks you again. A step also asks first
 when it should wait for more than the merge, such as a green nightly run, when you
-only wonder about it, when its words stand in an email, a chat or a ticket that you
-pasted, when the Assistant passed them on, when you say it in another language, and
-when its moment has already passed. An agent's own idea only waits for **Add**. A
-place gets one message: other words that you ask for take the place of the first. A
-draft is not open yet. To take a step back, say so, as in "leave the ticket alone
-after all".
+only wonder about it, when its words stand in something that you pasted or quoted,
+when the Assistant passed them on, when you say it in another language, and when its
+moment has already passed. An agent's own idea only waits for **Add**. A place gets
+one message: other words that you ask for take the place of the first. A draft is not
+open yet. To take a step back, say so, as in "leave the ticket alone after all".
 
 A task can also write in Slack or create a ticket while it works. It shows you the
 place and the exact words first, and nothing goes out before you click **Post
@@ -2200,7 +2205,8 @@ Shifting can't tell a destination's visibility, it holds publication.
 In a public repository, an agent gets a ticket, a web page, a Slack message, a mail, a
 local work item or anything of a private repository only when you bring it in: you
 start from it, attach it, pick it or name it in your own words. A name that only
-someone else wrote, such as a ticket's key in a comment, opens nothing. From a private
+someone else wrote, such as a ticket's key in a comment, opens nothing, also when you
+paste that comment into your message. From a private
 thing you brought in, the agent may follow the links it holds, but not those in an
 email or in a Slack thread or channel that it opened, nor from a Slack question you
 handed over to another thread, since anyone can send you an email and strangers may
@@ -2244,9 +2250,9 @@ is needed.
 Ask the agent to push the task's branch or close its PR, and Shifting does it
 with your account, so you never run a command yourself. When your message in
 that turn says push or close, it runs at once. Only the words you typed count,
-or an answer you picked: a page you attached, a comment you quoted, an item's
-title, a Slack message or the Assistant's notes in the same message ask for
-nothing. When the task's automation
+or an answer you picked: a page you attached, a text you pasted, a comment you
+quoted, an item's title, a Slack message or the Assistant's notes in the same
+message ask for nothing. When the task's automation
 includes **Auto-Draft PR**, a push never asks: Shifting pushes after the turn,
 the same way it publishes any draft PR. Otherwise a **Push task branch**
 or **Close task pull request** card asks first. A push sends only committed work

@@ -15,6 +15,7 @@ import { Button } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
 import { useState } from 'react';
 import { ArrowUpRight, Lock, Play } from 'lucide-react';
+import { TO_AGENT } from '../agents/pasted';
 import { SourceIcon } from '../cards/Card';
 import { OfferForm } from './Cards';
 import { FileChips, sentFiles } from './MessageFiles';
@@ -109,7 +110,7 @@ export function TaskDraftCard({ item, started, onStarted }: { item: AssistantIte
       note={<span className="assistant-draft__note">Only your words can ask for a push; the notes are context</span>}>
       <label className="assistant-draft__field">
         <span className="assistant-draft__caption">Your words</span>
-        <textarea className="assistant-draft__body assistant-draft__words" aria-label="Your words" value={words} rows={1} disabled={busy}
+        <textarea {...TO_AGENT} className="assistant-draft__body assistant-draft__words" aria-label="Your words" value={words} rows={1} disabled={busy}
           onChange={event => setWords(event.target.value)} />
       </label>
       <FileChips files={sentFiles(item.files)} />

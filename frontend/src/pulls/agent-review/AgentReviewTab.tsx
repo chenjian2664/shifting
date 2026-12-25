@@ -35,6 +35,7 @@ import {
   type AgentTaskAction,
 } from '../../agents/model';
 import { alreadySent, CHECKING_ACCEPTANCE, unconfirmedRequest } from '../../agents/contracts';
+import { TO_AGENT } from '../../agents/pasted';
 import { usePreparedAgentInput } from '../../agents/preparedInput';
 import { useReviewCardFocus } from '../../agents/reviewCardNavigation';
 import { useNoticeSource } from '../../notices/useNoticeSource';
@@ -988,7 +989,7 @@ export default function AgentReviewTab({
               <div className="sm-panel__head"><span className="sm-label">Ask the reviewer</span><span className="sm-dim sm-small">whole review</span><span className="sm-gap" />{closePanel}</div>
               <div className="sm-panel__body">
                 <ReviewThread review={review} messages={askMessages} viewerLogin={viewer?.login ?? ''} viewerAvatarUrl={viewer?.avatarUrl ?? null} />
-                <ThinComposer field={<textarea className="agt-compose__input" rows={1} value={askText} disabled={!canAsk} placeholder="Ask about the whole review"
+                <ThinComposer field={<textarea {...TO_AGENT} className="agt-compose__input" rows={1} value={askText} disabled={!canAsk} placeholder="Ask about the whole review"
                   aria-label="Ask the reviewer about the whole review" onChange={event => setAskText(event.target.value)}
                   onKeyDown={event => {
                     if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;

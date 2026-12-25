@@ -166,7 +166,7 @@ function AskForChange({ busy, disabled, onAsk }: { /** The agent is at something
   const tell = () => { if (said.trim() !== '') onAsk(said.trim()); };
   return asking
     ? <form className="answer-row__ask" onSubmit={event => { event.preventDefault(); tell(); }}>
-      <AnswerField value={said} label="What should change?" placeholder="What should change?" maxLength={MAXIMUM_WORDS} disabled={disabled} onChange={setSaid} onEnter={tell} />
+      <AnswerField toAgent value={said} label="What should change?" placeholder="What should change?" maxLength={MAXIMUM_WORDS} disabled={disabled} onChange={setSaid} onEnter={tell} />
       <Button variant="ghost" size="icon-sm" type="button" aria-label="Cancel" title="Cancel" onClick={() => { setAsking(false); setSaid(''); }}><X aria-hidden="true" /></Button>
       <Button size="icon-sm" type="submit" aria-label="Tell the agent" title="Tell the agent" disabled={disabled || said.trim() === ''}><ArrowUp aria-hidden="true" /></Button>
     </form>

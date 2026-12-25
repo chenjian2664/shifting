@@ -351,7 +351,7 @@ export function Talk({ name, conversation, githubID, under, empty, instead, peop
       {error !== null && <p className="chat-error" role="alert">{error}</p>}
       {troubles.map(({ words, room: full }) => <p key={words} className="chat-error" role="alert">{words}{full === true && <> <button type="button" className="slate-msg-link" onClick={() => setSentOpen(true)}>See what you sent</button></>}</p>)}
       {own && adding > 0 && <p className="chat-muted chat-small" role="status">Getting {plural(adding, 'file')} ready…</p>}
-      {instead ?? <Composer variant="thin" inputRef={input} aria-label={placeholder} placeholder={placeholder}
+      {instead ?? <Composer variant="thin" toPeople inputRef={input} aria-label={placeholder} placeholder={placeholder}
         value={typed} onChange={event => { type(event.target.value); picker.follow(event.target); }} onBlur={picker.close} {...picker.inputProps} notice={picker.list}
         onKeyDown={event => { if (!picker.keyDown(event) && event.key === 'Escape' && (editing !== null || replyTo !== null)) { event.preventDefault(); setEditing(null); setReplyTo(null); } }}
         onPaste={event => { const pasted = room === undefined ? [] : pastedFiles(event.clipboardData); if (pasted.length > 0) { event.preventDefault(); add(pasted); } }}

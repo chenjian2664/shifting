@@ -32,6 +32,7 @@ import { latestStep, newestSteps, PendingApprovalCard, shellCommand, type Approv
 import { DECIDE_FOR_ME } from '../agents/contracts';
 import { useAssistantSuggestion } from '../agents/assistantSuggestion';
 import { approvalDecisions, approvalQuestions } from '../agents/model';
+import { TO_AGENT } from '../agents/pasted';
 import { TaskTypeIcon } from '../agents/TaskListCards';
 import { TASK_TYPES, type TaskType } from '../agents/taskList';
 import { currentPlan, projectTranscript, type PlanStep, type TranscriptTurn } from '../agents/transcript';
@@ -662,7 +663,7 @@ function OwnAnswer({ value, disabled, placeholder = 'Or type your own answer', o
   value: string; disabled: boolean; placeholder?: string; onChange: (text: string) => void; onSend: () => void;
 }) {
   const acting = useHoldScope()?.acting !== undefined;
-  return <AnswerField className={`own-answer${value.trim() === '' ? '' : ' is-picked'}`} label="Your own answer" placeholder={placeholder}
+  return <AnswerField toAgent className={`own-answer${value.trim() === '' ? '' : ' is-picked'}`} label="Your own answer" placeholder={placeholder}
     // The backend drops a question's answer over 8 KiB, which would send the question back unanswered.
     maxLength={4000} value={value} disabled={disabled || acting} onChange={onChange} onEnter={() => { if (value.trim() !== '') onSend(); }} />;
 }
@@ -871,7 +872,8 @@ export function ReplyBox({ onSend, onCancel }: { onSend: (text: string, key: str
       setKey(crypto.randomUUID());
     });
   };
-  return <ThinComposer className="assistant-reply-to" field={<textarea ref={input} className="agt-compose__input" aria-label="Continue this work" placeholder="Describe the next change" rows={1}
+  return <ThinComposer className="assistant-reply-to" field={<textarea {...TO_AGENT} ref={input} className="agt-compose__input" aria-label="Continue this work" placeholder="Describe the next change"
+    rows={1}
     maxLength={16 * 1024} value={text} disabled={busy} onChange={event => setText(event.target.value)}
     onKeyDown={event => {
       if (event.key === 'Escape') {

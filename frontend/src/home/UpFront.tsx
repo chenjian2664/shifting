@@ -1590,7 +1590,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed, acting, attenti
             <ReplyBox label="Your reply; it posts only when you send it" placeholder="Your reply…" target={item.target} words={words} onWords={next => keepWords(replyKey, next)}
               busy={busy} inputRef={ownReply} onSubmit={sendReply} />
           )}
-          {field !== null && <AnswerField value={typed} label={field} placeholder={field} maxLength={4000} disabled={busy} onChange={setTyped}
+          {field !== null && <AnswerField toAgent value={typed} label={field} placeholder={field} maxLength={4000} disabled={busy} onChange={setTyped}
             onEnter={fixFirst ? fix : primary} />}
           {buttons}
         </div>

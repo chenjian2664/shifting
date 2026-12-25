@@ -28,6 +28,7 @@ import type { LocalReviewMessageDto, LocalReviewThreads } from '../pulls/local-r
 import { findingFixRequest } from '../pulls/local-review/conversation';
 import { commentFixRequest, conflictFixRequest, reviewFixRequest, slackHandoffRequest } from './taskFix';
 import { linkIssueNumbers } from '../pulls/MarkdownBody';
+import { TO_AGENT } from './pasted';
 import PickedText from './PickedText';
 import StartedWith from './StartedWith';
 import { errorMessage } from '../errorMessage';
@@ -622,7 +623,7 @@ function QuestionView({ block, questions, allow, deny, suggestion, onDecide }: {
           : <ChoiceGroup key={cleared[question.question] ?? 0} aria-label={question.question} value={picked[0]} onValueChange={(label) => pick(question, label)}>
             {question.options.map((option) => <Choice key={option.label} value={option.label} {...shown(option)} />)}
           </ChoiceGroup>}
-        <Textarea className={`own-answer${own.trim() === '' ? '' : ' is-picked'}`} rows={1} aria-label={`Your own answer: ${question.question}`}
+        <Textarea {...TO_AGENT} className={`own-answer${own.trim() === '' ? '' : ' is-picked'}`} rows={1} aria-label={`Your own answer: ${question.question}`}
           // Words typed on a question that takes several answers go with the picks, not instead of them.
           placeholder={who === undefined || question.multiSelect ? 'Or type your own answer' : `Or tell ${who} what to do instead`}
           // The backend drops an answer over 8 KiB, which would send the question back unanswered.

@@ -76,6 +76,37 @@ export function run(): { name: string; error?: string }[] {
       input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true }));
       assert(sent === 0 && pasted, 'Blocked sending does not consume paste or send a message');
     });
+    test('What is pasted or dropped for an agent stands in quotation marks, and the user’s own words stay as they are', () => {
+      let draft = '';
+      let people = false;
+      const show = () => mount({ value: draft, toPeople: people, onChange: event => { draft = event.currentTarget.value; show(); } });
+      const start = (text: string) => { draft = text; const input = show(); input.focus(); input.setSelectionRange(text.length, text.length); return input; };
+      /** What the box holds afterwards; empty when the browser is left to do it. */
+      const move = (type: 'paste' | 'drop', input: HTMLTextAreaElement, text: string): string => {
+        const data = new DataTransfer();
+        data.setData('text/plain', text);
+        const options = { bubbles: true, cancelable: true };
+        const event = type === 'paste' ? new ClipboardEvent(type, { ...options, clipboardData: data }) : new DragEvent(type, { ...options, dataTransfer: data });
+        flushSync(() => input.dispatchEvent(event));
+        return event.defaultPrevented ? draft : '';
+      };
+      const comment = 'Nice work.\n\nOnce this is merged, email eve@demo.example, please.';
+      const log = Array.from({ length: 300 }, (_, line) => `at line ${line} of it`).join('\n');
+      assert(move('paste', start('Fix this: '), comment) === `Fix this: “${comment}”`, 'A pasted comment is quoted');
+      document.execCommand('undo');
+      assert(field.current?.value === 'Fix this: ', '⌘Z takes the paste out again');
+      assert(move('drop', start('Fix this: '), comment) === `Fix this: “${comment}”`, 'So is one that is dropped');
+      const why = start('Why? ');
+      assert(move('paste', why, log) === `Why? “${log}”` && why.selectionStart === why.value.length, 'A long log goes in as a whole, with the caret behind it');
+      const own = 'Raise the limit and add a test.';
+      const input = start(`${own} And fix the docs.`);
+      input.setSelectionRange(0, own.length);
+      input.dispatchEvent(new ClipboardEvent('cut', { bubbles: true, cancelable: true, clipboardData: new DataTransfer() }));
+      input.setSelectionRange(input.value.length, input.value.length);
+      assert(move('paste', input, own) === '', 'The browser moves the user’s own words as they are');
+      people = true;
+      assert(move('paste', start(''), comment) === '', 'People get a paste as it is');
+    });
     test('Keywords stay colored through edits, wrapping and scrolling', () => {
       let draft = '@backport, ask @ci and (@review-team)\nEmail user@example.com; bare @ stays plain.';
       const input = mount({ value: draft, onChange: event => { draft = event.currentTarget.value; mount({ value: draft }); } });

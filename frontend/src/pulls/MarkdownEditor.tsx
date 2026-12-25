@@ -14,6 +14,7 @@
 import { Fragment, type MouseEvent, type ReactNode, type RefObject, useId, useRef, useState } from 'react';
 import { AtSign, Bold, Code, Eye, FileDiff, Heading, Italic, Link, List, ListOrdered, ListTodo, Lock, TextQuote, Type, type LucideIcon } from 'lucide-react';
 import Avatar from '../Avatar';
+import { TO_AGENT } from '../agents/pasted';
 import { ThinComposer } from '../Composer';
 import { focusTab } from '../tabNavigation';
 import type { PullRequestViewer } from '../types';
@@ -350,6 +351,7 @@ export default function MarkdownEditor({
         aria-label={ariaLabel}
         aria-describedby={statusId}
         placeholder={placeholder}
+        {...(isPrivate ? TO_AGENT : {})}
         {...(mentions.open ? mentions.inputProps : {})}
         onBlur={mentions.dismiss}
         onChange={event => {

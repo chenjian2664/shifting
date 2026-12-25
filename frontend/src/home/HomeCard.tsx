@@ -16,6 +16,7 @@ import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleQuestionMar
   MessageSquareText, RotateCcw, Sparkle, TriangleAlert, UserRound, type LucideIcon } from 'lucide-react';
 import { ActivityTimeline, Button, Choice, ChoiceGroup, DecisionRequest, QuestionContext, TimelineDecision, TimelineItem, type ContextLogLine, type ContextWords } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
+import { TO_AGENT } from '../agents/pasted';
 import RepoAvatar from '../RepoAvatar';
 import UserAvatar, { ReadsAsYou } from '../UserAvatar';
 import { stepTime } from './today';
@@ -300,19 +301,21 @@ export function DecisionHead({ mark: Mark, kind, yours = false, title, tip, open
  * The one-line field of a card's answer, which grows with its words, such as optional words for an action that starts an agent. Enter does
  * what the card's main button does.
  */
-export function AnswerField({ value, label, placeholder, disabled = false, maxLength, className, onChange, onEnter }: {
+export function AnswerField({ value, label, placeholder, disabled = false, maxLength, className, toAgent = false, onChange, onEnter }: {
   value: string;
   label: string;
   placeholder?: string;
   disabled?: boolean;
   maxLength?: number;
   className?: string;
+  /** Whether an agent gets the words, with a paste in quotation marks, and not somebody on the host. */
+  toAgent?: boolean;
   onChange: (text: string) => void;
   onEnter?: () => void;
 }) {
   return (
     <div className="answer-field">
-      <textarea className={className} rows={1} aria-label={label} placeholder={placeholder} value={value} disabled={disabled} maxLength={maxLength}
+      <textarea {...(toAgent ? TO_AGENT : {})} className={className} rows={1} aria-label={label} placeholder={placeholder} value={value} disabled={disabled} maxLength={maxLength}
         onChange={event => onChange(event.target.value)}
         onKeyDown={event => {
           if (onEnter === undefined || event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;

@@ -745,7 +745,7 @@ function TaskResultCard({ notice, lane, digest, host, children }: CardProps) {
         {failing.map(check => <button key={check.name} type="button" className="assistant-check" title="Open this check"
           onClick={() => check.url === null ? target !== null && host.show(target) : host.openUrl(check.url)}><X size={12} aria-hidden="true" />{check.name}</button>)}
       </div>}
-      {small && !ended && <AnswerField value={next} label={`What should ${who} do next?`} placeholder="Ask for the next change" maxLength={4000} onChange={setNext}
+      {small && !ended && <AnswerField toAgent value={next} label={`What should ${who} do next?`} placeholder="Ask for the next change" maxLength={4000} onChange={setNext}
         onEnter={() => { if (more !== null) scope.hold(heldWords(more), more.run); }} />}
       {replying && <ReplyBox onCancel={() => setReplying(false)}
         onSend={async (text, key) => {

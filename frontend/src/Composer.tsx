@@ -16,6 +16,7 @@ import { Mic } from 'lucide-react';
 import SharedComposer, { type ComposerProps } from '@shifting/ui/Composer';
 import { IconButton } from '@shifting/ui/cards';
 import { stopwatch } from '@shifting/ui/displayText';
+import { putQuoted, takeOwn } from './agents/pasted';
 import { useDictation } from './dictation/useDictation';
 import './css/agents.css';
 
@@ -66,7 +67,10 @@ function strip(dictation: Dictation): ReactNode {
 }
 
 /** The shared composer plus dictation; hosts still own the draft, and dictated words reach it as if typed. */
-export default function Composer({ inputRef, header, onKeyDown, onKeyUp, onChange, onPointerDown, onSubmit, submitEnabled, disabled, onDictating, ...props }: ComposerProps & {
+export default function Composer({ inputRef, header, onKeyDown, onKeyUp, onChange, onPointerDown, onPaste, onCopy, onCut, onSubmit, submitEnabled, disabled, toPeople = false,
+  onDictating, ...props }: ComposerProps & {
+  /** Whether the words go to people, who get a paste as it is. For an agent it stands in quotation marks. */
+  toPeople?: boolean;
   /** Whether words are being spoken that this composer is still to show; they are lost if it leaves the screen. */
   onDictating?: (dictating: boolean) => void;
 }) {
@@ -103,6 +107,20 @@ export default function Composer({ inputRef, header, onKeyDown, onKeyUp, onChang
       dictation.stepIn();
       onPointerDown?.(event);
     }}
+    onPaste={event => {
+      onPaste?.(event);
+      if (!toPeople) putQuoted(event);
+    }}
+    onDrop={toPeople ? undefined : putQuoted}
+    onCopy={event => {
+      onCopy?.(event);
+      takeOwn(event);
+    }}
+    onCut={event => {
+      onCut?.(event);
+      takeOwn(event);
+    }}
+    onDragStart={takeOwn}
     onKeyDown={event => {
       dictation.keyDown(event);
       if (!event.isPropagationStopped()) onKeyDown?.(event);
