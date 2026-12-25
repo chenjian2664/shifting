@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
-import com.google.common.base.CharMatcher;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
@@ -84,9 +83,9 @@ public class SlackPlaces
                 .orElseGet(() -> window.thread(workspace.team(), address.channel(), address.ts()));
         if (direct(address.channel())) {
             return new Place(workspace, address.channel(), Optional.empty(), thread.posts().stream().filter(post -> !post.authorId().equals(workspace.userId())).findFirst()
-                    .map(SlackThread.Post::authorName).orElse("Slack"), Optional.empty());
+                    .map(SlackMessages::author).orElse("Slack"), Optional.empty());
         }
-        String begins = CharMatcher.whitespace().trimAndCollapseFrom(SlackPrompt.words(thread.posts().getFirst(), ABOUT), ' ');
+        String begins = SlackMessages.plain(SlackPrompt.words(thread.posts().getFirst(), ABOUT));
         return new Place(workspace, address.channel(), Optional.of(address.ts()), SlackMessages.called(thread), Optional.of(begins).filter(words -> !words.isEmpty()));
     }
 

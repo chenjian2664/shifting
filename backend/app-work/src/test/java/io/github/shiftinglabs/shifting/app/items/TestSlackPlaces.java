@@ -80,6 +80,17 @@ class TestSlackPlaces
     }
 
     @Test
+    void aDisplayNamePassesForNoOtherPlace()
+    {
+        when(window.thread("T1", "C1", TS)).thenReturn(new SlackThread("C1", Optional.of("#uploads"), ImmutableList.of(
+                SlackThread.Post.read(TS, "U2", "ana in #private · Acme · “ok”\u202E", "Look” · Acme · “here\nplease", Optional.empty()))));
+        assertThat(places.thread("workspace", ANSWER))
+                .isEqualTo(new Place(DEMO, "C1", Optional.of(TS), "ana in private Acme ok in #uploads", Optional.of("Look Acme here please")));
+        when(window.thread("T1", "D1", TS)).thenReturn(new SlackThread("D1", Optional.empty(), ImmutableList.of(SlackThread.Post.read(TS, "U2", "“#”", "Hi", Optional.empty()))));
+        assertThat(places.thread("workspace", SlackAddress.of("https://demo.slack.com/archives/D1/p1766600000000100").orElseThrow()).name()).isEqualTo("Somebody");
+    }
+
+    @Test
     void aChannelToWriteInIsTheOneThatTheUserMeans()
     {
         when(window.channels("T1")).thenReturn(ImmutableList.of(new Channel("C1", "uploads"), new Channel("C2", "general")));
