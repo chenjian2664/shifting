@@ -191,14 +191,14 @@ Each step that was done has a row with its words and the thing it wrote on or ma
 The comment that the start of a task chose for the pull request's end has one too, and
 so has the close of a ticket or an issue by its rule; both come from the history of
 the work item. A close stands with the pull request whose end led to it, and what
-somebody else had closed before has no row. What a task's agent did at once with the
-user's yes is a step as well, so it stays with the pull request when the task is
-deleted. While the task is there, that yes is its row, found by the task, the sentence
-and the words, and takes the address from the step. That answer says what was asked,
-such as "You let Codex comment on DEMO-7", on Home as well. `Write` has these
-sentences, for a step and for the cards of Shifting's own tools, whose first lines it
-reads. A card for a command keeps the command, and one that a rule answered or nobody
-did says that.
+somebody else had closed before has no row. What a task's agent sent at once with the
+user's yes, a Slack message, an email, a comment or a new ticket, is a step as well,
+so it stays with the pull request when the task is deleted. A status change is none.
+While the task is there, that yes is its row, found by the task, the sentence and the
+words, and takes the address from the step. That answer says what was asked, such as
+"You let Codex comment on DEMO-7", on Home as well. `Write` has these sentences, for a
+step and for the cards of Shifting's own tools, whose first lines it reads. A card for
+a command keeps the command, and one that a rule answered or nobody did says that.
 
 The pull request's page reads that story once when it shows, and again when a window
 event says that this history changed or when the pull request closes, merges or
@@ -930,7 +930,7 @@ ownership boundaries; they are not independently deployed services.
 | `app-git` | Git history, workspaces and task worktrees, and pull-request snapshots and refresh. |
 | `app-review` | Agent and local reviews, discussions, context and spec checks, memory, and artifacts. |
 | `app-delivery` | CI Autofix, cherry-picks, rebases, and their remote delivery. |
-| `app-work` | Agent task flows, work items, Jira links, agenda, assistant, teams, epics, backports, and schedules. |
+| `app-work` | Agent task flows, work items, pull request steps, Jira links, agenda, assistant, teams, epics, backports, and schedules. |
 | `app` | Spring composition, HTTP and event endpoints, and the tests that start the whole application. |
 
 ```text
@@ -1005,11 +1005,11 @@ coordination through concrete integration contracts. It composes the typed
 preload bridge and preserves the existing IPC authorization checks.
 
 These are bundled, first-party modules with one Shifting release version. Build
-independence does not change activation or consent: connected Jira scopes keep
-their background refresh, Google agenda access still requires its existing
-consent, and a task reaches Google through an account's MCP server that it picks.
-Without one it can only send an email that the user allows and read the one it came
-from.
+independence does not change activation or consent: connected Jira scopes keep their
+background refresh, Google agenda access still requires its existing consent, and a
+task reaches Google through an account's MCP server that it picks. Without one it can
+only send an email that the user allows, plan one on their words for when its pull
+request opens or merges, and read the one it came from.
 
 ## Git hosting boundary
 
@@ -1256,14 +1256,17 @@ A close rule saved with the item acts once the work is done and no linked task o
 is running. Users can also include PRs closed without merging. This closes the source
 without recording a successful delivery. Ask leaves a Decide card. Auto, chosen per
 item, comments if requested and then moves the Jira ticket into the done status that
-the rule names, or without a name into the only one, or closes the provider issue. A
-name that the ticket's workflow does not have is refused when a pull request's page or
-a task sets the rule, and one that Jira does not offer by then is a failure, never
-another status. The comment lists the pull requests of the round, and the page of
-each shows its words before it goes out. On an issue that everyone can read it leaves
-out those that not everyone can. A failure waits for the user's click instead of
-retrying. Linking a ticket that no workspace has assigns it to the workspace the user
-links it from.
+the rule names, or closes the provider issue. Without a name that is Done, or the only
+done status there is, and never one such as Won't do. A name that the ticket's
+workflow does not have is refused when a pull request's page or a task sets the rule,
+and one that Jira does not offer by then is a failure, never another status. The
+comment lists the pull requests of the round, and the page of each shows its words
+before it goes out. On an issue that everyone can read it leaves out those that not
+everyone can. A failure waits for the user's click instead of retrying. The comment is
+saved before it goes out, as those of an attempt are, so neither a stop nor a lost
+answer makes a second one. Work closes its first issue or ticket only, so another one
+on it gets no rule of its own. Linking a ticket that no workspace has assigns it to
+the workspace the user links it from.
 
 Work goes in rounds. One begins with each attempt, and when finished work goes on for
 a pull request that comes without one. Each close records a receipt for its round, so
@@ -1281,27 +1284,31 @@ its exact words, whose words they are, and the user's sentence that asked an age
 it. An agent's own idea has no such sentence and does nothing until the user adds it.
 What the merge does to a ticket's status is no step but the close rule of its work
 item, which the pull request's page shows and changes in the same place, for each
-ticket that `PullRequestTickets` finds behind it. Taking the rule away there, or its
-comment, takes along the comment that the start of a task chose, in one save. A change
-is refused when the work is not as it was shown any more.
+ticket that `PullRequestTickets` finds behind it. What the user sets or takes away
+there, or has a task set, covers all of it: the comment that the start of a task chose
+does not go out beside it. A change is refused when the work is not as it was shown
+any more.
 
 `StepRunner` looks for steps whose moment has come when a pull request is read again
 or ended here, after the lists, once a minute and at the start. It saves a step as
-begun before it runs it, and only one caller wins that write. So a step runs once, also
-with two workspaces on one repository. What was begun when Shifting stopped may have
-happened, and nobody knows; only a task and a new ticket are begun again, since each
-has an id that comes from the step. A refusal keeps its reason, and a lost answer is
-kept as not sure. Neither is tried again without a click. A message to people goes by
-itself for one day after its moment, and later it waits for a click; tickets and tasks
-go on at any time. While a pull request is closed without a merge, what waits for its
-merge is left out, and one that takes another's place takes its steps along. Steps
-outlive the task they were planned in, and go when their repository does.
+begun before it runs it, and only one caller wins that write. So a step runs once,
+also with two workspaces on one repository. What was begun when Shifting stopped may
+have happened, and nobody knows; only a task and a new ticket are begun again, since
+each has an id that comes from the step. A refusal keeps its reason, and a lost answer
+is kept as not sure. Neither is tried again without a click. A message to people goes
+by itself for one day after its moment, and later it waits for a click; tickets and
+tasks go on at any time. While a pull request is closed without a merge, what waits
+for it is left out, and one that takes another's place takes its steps and its work
+along. What waits for a pull request that never came is left out once its task has
+ended and the lists were read after that. Steps outlive the task they were planned in,
+and go when their repository does.
 
 A Slack message goes out through the window, in a Slack page that is signed in to the
 workspace. While there is none, nothing is begun: the step stays planned and says what
-it waits for. A draft is not open yet. What an agent planned for the opening stays five
-minutes before it goes, since the same turn may open the pull request, and nobody could
-look at the words. What was sent keeps its address, which opens it.
+it waits for. A draft is not open yet, and one that is closed as a draft never was.
+What an agent planned for the opening stays five minutes before it goes, since the
+same turn may open the pull request, and nobody could look at the words. What was sent
+keeps its address, which opens it.
 
 A planned step of a pull request (`PullRequestStep`) that did not go by itself waits
 for the user's click: words to people more than a day after their moment, a step that
@@ -1313,22 +1320,24 @@ answer names the step's revision, so it counts only for what the user saw. Send 
 the step at once and tells how that ended, so Home keeps the card until then and
 brings a step that failed again to the front with its reason. What something holds
 back, such as a closed Slack page, is refused with the reason and keeps its card, or
-the user would take it for sent. What may have happened already has to be looked for
-first. Then the user says that it is there, which ends the step, or sends it again.
-The phone gets a step as a `question`, a kind of card that every version of its app
-shows. It shows no place as it is now, only the Mac's saved copy of a ticket, so what
-may have happened already waits on the Mac.
+the user would take it for sent. For what may have happened already the main button is
+Look, which opens the place, and only after it the user can say that it is there,
+which ends the step. Home offers to send it again beside that; the pull request's row
+does only after the look. The phone gets a step as a `question`, a kind of card that
+every version of its app shows. It shows no place as it is now, only the Mac's saved
+copy of a ticket, so what may have happened already waits on the Mac.
 
 A step that was planned in a task goes with that task's own pull request: the assigned
 one, or the one that the user opened for its work, also when the branch was renamed.
 Somebody else's pull request with the same branch name does not get it, since anyone
 can copy a name. What a task plans for its next pull request does not show on the last
-one. When the user changes a step, its moment decides when it goes: at once when that
-is now or has passed, however long ago the step was planned, and otherwise only once
-it comes, also when they had sent the step before. What an agent planned reaches the
-next task as the agent's words, also after the user changed some of them, and that
-task counts as told of everything that the first one read. Only what the user planned
-by hand counts as theirs.
+one, and the answer that planned a step names the pull request it was for. When the
+user changes a step, its moment decides when it goes: at once when that is now or has
+passed, however long ago the step was planned, and otherwise only once it comes, also
+when they had sent the step before. What an agent planned reaches the next task as the
+agent's words, also after the user changed some of them, and that task counts as told
+of everything that the first one read. Only what the user planned by hand counts as
+theirs.
 
 `PullRequestMessages` lists the conversations of a pull request's work for its page:
 where it was asked, what its tasks read on the way, and what went out from here. It
@@ -1689,28 +1698,28 @@ Codex's automatic reviewer.
 Google Workspace and Slack are experimental: both work with known limits, and
 either may change or be replaced by a different approach.
 
-Google Workspace uses the installed Workspace extension's local MCP server.
-The backend keeps one connector process per signed-in account while it is in
-use and checks, each time it starts one, that the sign-in still belongs to that
-account. Mail and calendars are read on request. Of an email that a task came from,
-the subject and where it opens are stored; the app keeps everything else it shows in
-memory until quit. Writes run only on the user's click after the app shows what will
-happen: sending, archiving, starring, marking unread, answering invites, and
-creating, changing or deleting events. A change from the
-event editor sends the guest list only when the guests changed, and then keeps
-the rooms and the user on it, since the connector replaces the whole list. A refusal keeps
-Google's own words, and an ended or blocked sign-in marks its account in
-Settings. The connector gives those words without their code. So after a send, only
-words that prove a refusal, such as a limit, a wrong address or an ended sign-in,
-count as one. After any others, and after no answer, the mail may be out, and the
-user is told to look in Gmail before trying again. HTML mail is parsed from the raw
-message and rendered in a frame that runs no script and loads no remote image until
-the user asks. A sender's mark
-is the logo of its site, which the backend fetches from Google's favicon service
-by the sender's registrable domain and caches with the avatars, so only Google
-sees which sites mail comes from. Attachments land
-in a private temporary folder; the desktop opens only document and image types
-and saves anything else with the quarantine mark macOS checks.
+Google Workspace uses the installed Workspace extension's local MCP server. The
+backend keeps one connector process per signed-in account while it is in use and
+checks, each time it starts one, that the sign-in still belongs to that account. Mail
+and calendars are read on request. Of an email that a task came from, the subject and
+where it opens are stored, and one that a step or a task sends is kept whole with its
+pull request; the app keeps everything else it shows in memory until quit. Writes run
+on the user's click after the app shows what will happen: sending, archiving,
+starring, marking unread, answering invites, and creating, changing or deleting
+events. Only an email that their own sentence planned for a pull request goes out by
+itself. A change from the event editor sends the guest list only when the guests
+changed, and then keeps the rooms and the user on it, since the connector replaces the
+whole list. A refusal keeps Google's own words, and an ended or blocked sign-in marks
+its account in Settings. The connector gives those words without their code. So after
+a send, only words that prove a refusal, such as a limit, a wrong address or an ended
+sign-in, count as one. After any others, and after no answer, the mail may be out, and
+the user is told to look in Gmail before trying again. HTML mail is parsed from the
+raw message and rendered in a frame that runs no script and loads no remote image
+until the user asks. A sender's mark is the logo of its site, which the backend
+fetches from Google's favicon service by the sender's registrable domain and caches
+with the avatars, so only Google sees which sites mail comes from. Attachments land in
+a private temporary folder; the desktop opens only document and image types and saves
+anything else with the quarantine mark macOS checks.
 
 Each signed-in account is also an MCP server, **Google Workspace · email**, kept
 in step with the accounts, that runs the connector as that account and never
@@ -1751,28 +1760,34 @@ task, turn and account again and sends exactly what was shown. Its answer has th
 page on which the user opens the sent email.
 
 The agent of an attended development task can also plan what follows its pull request,
-through one tool: a Slack message, a ticket comment, a new ticket, an email or the next
-task for the moment the pull request opens or merges, and the close rule of a ticket
-for its merge. That only saves it. Only the user's own sentence in the running turn
-makes a plan. They have to have started the turn themselves, not a rule, another task, a
-merge or an earlier step, and to have typed the sentence there without quoting it. What
-the Assistant passed on is not enough, since it may be cut out of a question.
+through one tool: a Slack message, a ticket comment, a new ticket, an email or the
+next task for the moment the pull request opens or merges, and the close rule of a
+ticket for its merge. That only saves it. Only the user's own sentence in the running
+turn makes a plan. They have to have started the turn themselves, not a rule, another
+task, a merge or an earlier step, and to have typed the sentence there without quoting
+it. What the Assistant passed on is not enough, since it may be cut out of a question.
 `StepSentence` reads the sentence as a whole, in English: it names the moment of this
-pull request and asks for the deed, and no refusal, question, doubt or second condition
-stands anywhere in it. A step waits for its moment alone, and a draft is not open yet.
-Each ticket, project, address, channel and thread is one that the user typed in the
-task, or the ticket or thread the work came from, and the sentence names no other in
-its place. Anything else is saved as an idea, which does nothing until the user adds
-it. So is a plan whose moment has passed, because nobody could look at it before it
-goes out. A task leaves at most five ideas that the user did not add, and what they say
-in one turn plans one message to a place, whatever its words are. A close rule acts by
-itself, so without a sentence that asks for the end of that very ticket it is refused,
-and it comments there only when the user wants that, too.
+pull request and asks for the deed, and no refusal, question, doubt or second
+condition stands anywhere in it. What they say around it counts, too, before and after
+it and in a later message of the turn: a delay, a wish to see the words first or a
+refusal holds it back. Lines pasted from a chat, an email or a ticket are nobody's
+sentence. A step waits for its moment alone, and a draft is not open yet. Each ticket,
+project, address, channel and thread is one that the user typed in the task, or the
+ticket or thread the work came from, and the sentence names no other in its place.
+Anything else is saved as an idea, which does nothing until the user adds it. So is a
+plan whose moment has passed, because nobody could look at it before it goes out. A
+task leaves at most five ideas that the user did not add. A place gets one message for
+one moment, whichever task of the pull request plans it: new words take the place of
+those that an agent planned, the user's own stay, and what they left out does not come
+back in that turn. A correction such as “make it shorter” goes with the sentence
+before it. A close rule acts by itself, so without a sentence that asks for the end of
+that very ticket it is refused, and it comments there only when the user wants that,
+too.
 
 The same tool writes in Slack and creates a ticket at once, each on a card of its own
-that has the place and the exact words. No sentence and no Assistant stands in for that
-click. What cannot go out is refused before the user is asked, and what failed waits
-nowhere, so the agent has to ask for it anew. In a public repository a private channel
+that has the place and the exact words. No sentence and no Assistant stands in for
+that click. What cannot go out is refused before the user is asked, and what failed
+waits nowhere, so the agent has to ask for it anew. In a public repository a channel
 or thread is refused unless the user named it.
 
 A task that a step started has no sentence of the user's until they write to it, so

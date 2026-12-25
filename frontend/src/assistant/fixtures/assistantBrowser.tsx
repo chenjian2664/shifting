@@ -3408,6 +3408,15 @@ async function answersAnApprovalOnHome(): Promise<void> {
     assert(timers.tick() > 0, 'Allow runs after its Undo window');
     await until(() => resolved.length === 1, 'Allow answers the approval');
     assert(JSON.stringify(resolved[0]?.slice(0, 2)) === JSON.stringify(['a1', 'ALLOW']), `Allow allows it once: ${JSON.stringify(resolved)}`);
+    window.bridge = { ...window.bridge, readAgentPendingApprovals: async () => [{ ...APPROVAL, title: 'Write in Slack', detail: 'ana in #uploads · Demo\n\nIt works with 20 MB now.', approvalKind: 'TOOL',
+      availableDecisions: ['ALLOW_ONCE', 'DENY'] }] } as unknown as Bridge;
+    const message = upFrontFixture({ question: false, notices: [NOTICES[0]] });
+    try {
+      await until(() => message.host.querySelector('.decision-card__question')?.textContent === 'Tell ana in #uploads?', 'A message is asked for as in the conversation');
+      assert(message.host.querySelector('.write-card__words')?.textContent === 'It works with 20 MB now.' && message.host.textContent?.includes('As you, in Slack · Demo') === true, 'Its words stand alone');
+      assert(['Post message', 'Not now'].every(name => buttonIn(message.host, name) !== undefined) && buttonIn(message.host, 'Allow once') === undefined, 'The button says what it does');
+    }
+    finally { message.dispose(); }
   }
   finally {
     view.dispose();

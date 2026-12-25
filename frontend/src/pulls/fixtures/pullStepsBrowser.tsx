@@ -18,11 +18,13 @@ import { assert, button, changeInput, element, runScenarios, settle, until } fro
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { HISTORY_CHANGED } from '../../home/timelineEvent';
-import type { AgentTaskDto, Bridge, PullRequestDetailDto, PullRequestDto } from '../../types';
+import { settingsRoute } from '../../settings/routes';
+import type { AgentTaskDto, Bridge, PullRequestDetailDto } from '../../types';
+import { GOALS_CHANGED } from '../../workitems/changes';
 import type { CloseRule } from '../../workitems/contracts';
 import type { PullMessage } from '../messages';
 import PullDetails from '../PullDetails';
-import { STEPS_CHANGED, type PullStep, type PullSteps, type StepAction, type StepMoment, type StepTicket } from '../steps';
+import { STEPS_CHANGED, type PullStep, type PullSteps, type StepAction, type StepMoment, type StepPull, type StepTicket } from '../steps';
 import { pr, prDetail } from './pullRequest';
 import '../../index.css';
 
@@ -36,7 +38,7 @@ export const TICKET: Of<'NEW_TICKET'> = { kind: 'NEW_TICKET', connectionId: 'jir
 let ids = 0;
 export const step = (action: StepAction, extra: Partial<PullStep> = {}): PullStep => ({
   id: `step-${++ids}`, workspaceId: 'workspace', turnId: null, moment: 'MERGED', action, state: 'PLANNED', detail: null, result: null, revision: 0, updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
-  waitsFor: null, since: null, agent: null, ...extra,
+  waitsFor: null, since: null, agent: null, pull: null, ...extra,
 });
 /** Three days before now. */
 const DAYS_AGO = new Date(Date.now() - 3 * 86_400_000).toISOString();
@@ -70,7 +72,7 @@ function fakeSteps(kept: PullSteps, stubs: Partial<Bridge>) {
     openSlackInGroup: async (...place: unknown[]) => { calls.push(['slack', ...place]); return 'tab'; },
     getPullSteps: async () => structuredClone(current),
     getPullMessages: async () => [],
-    getTaskSteps: async () => structuredClone({ steps: current.steps, tickets: current.tickets.map(each => ({ turnId: 'turn-1', ticket: each })) }),
+    getTaskSteps: async () => structuredClone({ steps: current.steps, tickets: current.tickets.map(each => ({ turnId: 'turn-1', ticket: each, first: true, pull: null })) }),
     setWorkItemCloseRule: async (...told: unknown[]) => {
       calls.push(['work-rule', ...told]);
       current = { ...current, tickets: [] };
@@ -130,19 +132,23 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
   return { calls, put, draw, section, host: fixture.host, rows: () => rowsOf(section()), dispose: () => { fixture.dispose(); restore(); } };
 }
 
-function Turn({ pull }: { pull: PullRequestDto | null }) {
+function Turn() {
   const [task] = useState(() => ({ id: 'task-1', workspaceId: 'workspace', title: 'Read the upload limit' }) as AgentTaskDto);
   const { planned, changed } = usePlannedSteps(task, false);
-  return <PlannedSteps task={task} pull={pull} planned={planned} turnId="turn-1" onChanged={changed} />;
+  return <PlannedSteps task={task} planned={planned} turnId="turn-1" onChanged={changed} />;
 }
 
+/** The pull request that a turn's steps are for. */
+export const pull = (stands: StepPull['stands']): StepPull => ({ number: 40, title: 'Read the upload limit from the settings', address: ADDRESS, stands });
+
 /** What a turn of a task shows under its answer. */
-export function showTurn(kept: PullStep[], pull: PullRequestDto | null, tickets: StepTicket[] = []) {
-  const { calls, restore } = fakeSteps({ tickets, steps: kept.map(each => ({ ...each, turnId: 'turn-1' })), waiting: [] }, {});
+export function showTurn(kept: PullStep[], tickets: StepTicket[] = [], stubs: Partial<Bridge> = {}) {
+  const inTurn = (steps: PullStep[]): PullSteps => ({ tickets, steps: steps.map(each => ({ ...each, turnId: 'turn-1' })), waiting: [] });
+  const { calls, put, restore } = fakeSteps(inTurn(kept), stubs);
   const fixture = createFixtureRoot();
   fixture.host.style.width = '760px';
-  flushSync(() => fixture.root.render(<Turn pull={pull} />));
-  return { calls, host: fixture.host, rows: () => rowsOf(fixture.host), dispose: () => { fixture.dispose(); restore(); } };
+  flushSync(() => fixture.root.render(<Turn />));
+  return { calls, put: (steps: PullStep[]) => put(inTurn(steps)), host: fixture.host, rows: () => rowsOf(fixture.host), dispose: () => { fixture.dispose(); restore(); } };
 }
 
 const none: PullSteps = { tickets: [], steps: [], waiting: [] };
@@ -189,7 +195,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       assert(JSON.stringify(rows()) === JSON.stringify([
         'Set DEMO-7 to Done, with a comment | In progress now', 'Close #31 | Asks you first', 'Set DEMO-9 to Done, with a comment | Waits for #41, owner/docs#5 too',
         `Tell ana in #uploads | “An upload over the limit says why now: ${ADDRESS}”`, 'Email cleo and 1 more | “The demo works with 20 MB now.”', 'Start “Limit by plan” | Codex · goes on from here',
-        'Tell ana in #uploads | Waits for Shifting’s window', 'Create a ticket? | “Name the limit in the API docs” · from Codex', 'Limit by plan | Goes on when it merges']), `The rows: ${rows().join('\n')}`);
+        'Tell ana in #uploads | Waits for Shifting’s window', 'Create a ticket in DEMO? | “Name the limit in the API docs” · from Codex', 'Limit by plan | Goes on when it merges']), `The rows: ${rows().join('\n')}`);
       assert(section()?.querySelector('[title="Only you see this. Nothing of it is on GitHub."]') !== null, 'A lock says who sees it');
       assert(section()?.querySelector('.work-count') === null, 'Nothing is counted before the merge');
     })],
@@ -273,7 +279,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     })],
     ['an agent’s idea waits for Add or Leave out', () => each({ ...none, steps: [step(TICKET, { state: 'IDEA', agent: 'codex' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls, rows }) => {
       button('Add', host).click();
-      await until(() => rows().includes('Create a ticket | “Name the limit in the API docs”'), 'The first is planned');
+      await until(() => rows().includes('Create a ticket in DEMO | “Name the limit in the API docs”'), 'The first is planned');
       button('Leave out', host).click();
       await until(() => rows().length === 1, 'The second is gone');
       assert(JSON.stringify(calls) === JSON.stringify([['send'], ['leave-out']]), `What was said: ${JSON.stringify(calls)}`);
@@ -403,6 +409,19 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { shown.dispose(); }
     }],
+    ['a message in the channel itself opens with its answers', async () => {
+      const posted: PullMessage = { ...MESSAGES[0], key: 'step-2', conversation: 'SLACK:slack:C1:1766310000.000200', address: 'https://demo.slack.com/archives/C1/p1766310000000200', how: 'SENT', who: 'you in #uploads',
+        place: { team: 'T1', channel: 'C1', thread: null, to: '#uploads' } };
+      const shown = showSteps(none, {}, { getPullMessages: async () => [posted] });
+      const row = () => shown.host.querySelector<HTMLButtonElement>('section[aria-label="Messages"] .pull-details__row');
+      try {
+        await until(() => row() !== null, 'It shows');
+        row()?.click();
+        await until(() => shown.calls.length === 1, 'It opens');
+        assert(JSON.stringify(shown.calls) === JSON.stringify([['slack', 'T1', 'C1', '1766310000.000200']]), `Its thread: ${JSON.stringify(shown.calls)}`);
+      }
+      finally { shown.dispose(); }
+    }],
     ['the messages open where they are, and what is new in them is new once', async () => {
       window.localStorage.removeItem('shifting.messagesOpened');
       const shown = showSteps(none, {}, { getPullMessages: async () => MESSAGES });
@@ -434,7 +453,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       finally { shown.dispose(); }
     }],
     ['a turn shows what it planned, to change or undo it, also before there is a pull request', async () => {
-      const turn = showTurn([step(SLACK), step(NEXT), step(MAIL, { moment: 'OPENED' })], null, [ticket()]);
+      const turn = showTurn([step(SLACK), step(NEXT), step(MAIL, { moment: 'OPENED' })], [ticket()]);
       try {
         await until(() => turn.rows().length === 4, 'The steps show');
         const words = () => [...turn.host.querySelectorAll('.pull-step__words .slate-tl-quote-text')].map(each => each.textContent);
@@ -460,9 +479,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { turn.dispose(); }
       const lines = Array.from({ length: 30 }, (_, line) => `Line ${line}`).join('\n');
-      const after = showTurn([step(SLACK, { state: 'DONE' }), step(NEXT, { state: 'FAILED', detail: 'The agent is not signed in' }), step({ ...SLACK, text: lines }, { state: 'IDEA', moment: 'NOW' })],
-        pr({ number: 40, state: 'merged', htmlUrl: ADDRESS }));
+      const planned = (stands: StepPull['stands']) => [step(SLACK, { state: 'DONE' }), step(NEXT, { state: 'FAILED', detail: 'The agent is not signed in' }),
+        step({ ...SLACK, text: lines }, { state: 'IDEA', moment: 'NOW' }), step(MAIL, { state: 'IDEA' })].map(each => ({ ...each, pull: pull(stands) }));
+      const after = showTurn(planned('OPEN'));
       try {
+        await until(() => after.host.querySelector('header')?.textContent?.startsWith('When #40 merges') === true, 'It waits for the merge');
+        after.put(planned('MERGED').slice(0, 3));
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await until(() => after.host.querySelectorAll('.planned-steps').length === 1, 'The merge shows by itself');
         await until(() => after.rows().length === 3, 'What became of them shows, with an idea of after the merge');
         assert(after.host.querySelectorAll('.planned-steps').length === 1 && after.host.querySelector('header')?.textContent?.startsWith('After #40 merged') === true, 'It tells of the merge');
         assert([...after.host.querySelectorAll('footer')].length === 0, 'What went out cannot be undone');
@@ -473,6 +497,109 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { after.dispose(); }
     }],
+    ['under an answer, Undo takes back only what the turn chose first, and each turn keeps its own pull request', async () => {
+      const chosen = { turnId: 'turn-1', ticket: ticket(), pull: null };
+      const again = showTurn([], [], { getTaskSteps: async () => ({ steps: [], tickets: [{ ...chosen, first: false }] }) });
+      try {
+        await until(() => again.rows().length === 1, 'The ticket shows');
+        assert([...again.host.querySelectorAll('.planned-steps > footer button')].map(each => each.textContent).join() === 'Change', 'What the user chose before would not come back');
+      }
+      finally { again.dispose(); }
+      const over = showTurn([], [ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'Set DEMO-7 to Done', dismissed: false }, closedAt: DAYS_AGO })]);
+      try {
+        await until(() => over.host.querySelector('header')?.textContent?.startsWith('After the merge') === true, 'What the merge did is not waited for again');
+      }
+      finally { over.dispose(); }
+    }],
+    ['the second click of a double click answers nothing', () => each({ ...none, steps: [step(SLACK, { state: 'IDEA' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls }) => {
+      const click = (label: string, detail: number) => button(label, host).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+      click('Send', 1);
+      await until(() => calls.length === 1 && host.querySelectorAll('.pull-step__answers').length === 1, 'The first goes out');
+      click('Send', 2);
+      click('Leave out', 2);
+      element('[aria-label^="Leave out: Tell"]', host).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+      await settle();
+      assert(JSON.stringify(calls) === JSON.stringify([['send']]), `What was said: ${JSON.stringify(calls)}`);
+    }, { state: 'merged' })],
+    ['where Slack cannot be opened, the user signs in where Shifting reads it, and can still say what they found', async () => {
+      const waits = 'Waits for a Slack page that is signed in to Demo';
+      await each({ ...none, steps: [step(SLACK, { waitsFor: waits })] }, async ({ host, calls, section }) => {
+        assert(section()?.querySelector('.pull-step.is-told small')?.textContent === waits, 'Why it waits is read to its end');
+        button('Open Slack', host).click();
+        await until(() => calls.length === 1, 'It opens');
+        assert(JSON.stringify(calls) === JSON.stringify([['slack', 'T1', 'C1', '1766600000.000100']]), `The page in its group: ${JSON.stringify(calls)}`);
+      });
+      const noPage = { openSlackInGroup: async () => { throw new Error('Add a Slack page to a group first.'); } };
+      await each({ ...none, steps: [step(SLACK, { waitsFor: waits }), step(SLACK, { state: 'UNSURE', detail: 'No answer from Slack' })] }, async ({ host }) => {
+        button('Look', host).click();
+        await until(() => [...host.querySelectorAll('button')].some(each => each.textContent === 'It is there'), 'The user may have looked on their phone');
+        assert(host.querySelector('[role="alert"]')?.textContent === 'Add a Slack page to a group first.', 'Why nothing opened shows');
+        button('Open Slack', host).click();
+        await until(() => window.location.hash === settingsRoute('slack'), 'Without a page it leads to where one is added');
+      }, {}, noPage);
+    }],
+    ['a comment that did not go out is said beside the rule, which promises none any more', () => each({ ...none, tickets: [
+      ticket({ closing: { rule: rule({ mode: 'ASK', comment: false }), source: 'DEMO-7', stage: 'READY', detail: 'All linked work is done.', dismissed: false },
+        comment: { taskId: 'task-1', state: 'FAILED', detail: 'The sign-in to this Jira site ended.' } })] }, async ({ rows, host, calls, section }) => {
+      assert(JSON.stringify(rows()) === JSON.stringify(['Set DEMO-7 to Done? | All linked work is done.', 'No comment on DEMO-7 | The sign-in to this Jira site ended.']), `The rows: ${rows().join('\n')}`);
+      assert(section()?.querySelector('.work-count')?.textContent === '0/1', 'It is not done');
+      let told = 0;
+      const heard = () => { told += 1; };
+      window.addEventListener(GOALS_CHANGED, heard);
+      try {
+        button('Try again', host).click();
+        await until(() => calls.length === 1, 'The comment goes again');
+        button('Set', host).click();
+        await until(() => calls.length === 2 && told === 1, 'Home hears of the ticket');
+      }
+      finally { window.removeEventListener(GOALS_CHANGED, heard); }
+      assert(JSON.stringify(calls) === JSON.stringify([['comment', 'task-1', 'again'], ['close', 'workspace', 'work-1']]), `What was said: ${JSON.stringify(calls)}`);
+    }, { state: 'merged' })],
+    ['words for a merge that never came can still go out, and nothing calls it merged', () => each(none, async shown => {
+      const { host, calls } = shown;
+      const form = await choose(shown, 'Tell someone in Slack');
+      await until(() => form.querySelectorAll('option').length === 3, 'The channels are read');
+      const to = element<HTMLSelectElement>('select', form);
+      to.value = 'T1 C2';
+      to.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+      shown.draw({ state: 'closed' });
+      await until(() => host.querySelector('.pull-step__form footer button')?.textContent === 'Send', 'It would go out at once');
+      const text = () => element<HTMLTextAreaElement>('.pull-step__form textarea', host);
+      assert(text().value === `Read the upload limit from the settings ${ADDRESS}`, `The words nobody touched: ${text().value}`);
+      changeInput(text(), 'We leave the limit as it is.');
+      await settle();
+      text().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await until(() => host.querySelector('.pull-step__form') === null, 'The form folds');
+      assert(shown.section() !== null, 'The words can be reached');
+      await choose(shown, 'Tell someone in Slack');
+      assert(text().value === 'We leave the limit as it is.', 'They are still there');
+      button('Send', host).click();
+      await until(() => calls.length === 1, 'They go out');
+      assert(JSON.stringify(calls[0]) === JSON.stringify(['add', 'NOW', { kind: 'SLACK', team: 'T1', channel: 'C2', thread: null, to: '#platform', text: 'We leave the limit as it is.' }]), `What: ${JSON.stringify(calls[0])}`);
+    })],
+    ['a form says why it cannot be saved, and gives the keyboard back to the plus', () => each(none, async shown => {
+      const { host } = shown;
+      const mail = await choose(shown, 'Send an email');
+      const to = element<HTMLInputElement>('input', mail);
+      const add = button('Add', mail);
+      const type = async (words: string) => { changeInput(to, words); await settle(); };
+      await type('Cleo Smith <cleo@demo.example>, "Lee, Ben" <ben@demo.example>; dan@demo.example');
+      assert(!add.disabled, 'Addresses are taken out of what a mail program copies');
+      await type('Cleo Smith, ben@demo.example');
+      assert(add.disabled && mail.querySelector('[role="alert"]') === null, 'Nothing is said while they type');
+      // A window without the focus tells no field that it lost it.
+      to.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+      await until(() => mail.querySelector('[role="alert"]')?.textContent === 'No email address: Cleo, Smith', `What is none is named: ${mail.querySelector('[role="alert"]')?.textContent}`);
+      button('Cancel', mail).click();
+      await until(() => document.activeElement === button('Add a step', host), 'The keyboard goes on at the plus');
+      const ticketForm = await choose(shown, 'Create a ticket');
+      const [project, types] = [element<HTMLInputElement>('input', ticketForm), () => element<HTMLSelectElement>('.pull-step__pair select', ticketForm)];
+      changeInput(project, 'OPS');
+      await until(() => types().textContent === 'Reading…', 'They are read');
+      await until(() => types().textContent === 'No types to choose from', `There are none: ${types().textContent}`);
+      button('Cancel', ticketForm).click();
+    }, {}, { workItemJiraTypes: async () => [] })],
     ['a closed pull request with nothing planned shows nothing, and long words never widen the panel', async () => {
       const shown = showSteps(none, { state: 'closed' });
       try {

@@ -121,7 +121,8 @@ function Step({ step, led, held, acting, onAnswer }: StepAnswering & { step: Wai
   // A screen has one filled button, which is the first step's.
   const main = { variant: led ? 'default' : 'outline', className: 'upfront-button is-primary' } as const;
   const other = { variant: 'ghost', className: 'upfront-button' } as const;
-  const failed = error ?? held.failed ?? null;
+  // What came of an older answer says nothing of the step once it has moved on, such as by a later one on the pull request's page.
+  const failed = error ?? (Date.parse(step.updatedAt) > (held.failedAt ?? Infinity) ? null : held.failed) ?? null;
   const why = whyItAsks(step);
   return <section className="steps-decide__step" aria-label={step.question}>
     {!led && <div className="decision-card__ask">
@@ -135,7 +136,7 @@ function Step({ step, led, held, acting, onAnswer }: StepAnswering & { step: Wai
       <div ref={answer.ref} className="decision-answer">
         <AnswerButtons acting={acting} error={failed}>
           {place !== undefined && looked !== step.revision
-            ? <Button size="sm" type="button" {...main} disabled={busy} onClick={() => void run(async () => { await place(); setLooked(step.revision); })}>Look</Button>
+            ? <Button size="sm" type="button" {...main} disabled={busy} onClick={() => void run(async () => { try { await place(); } finally { setLooked(step.revision); } })}>Look</Button>
             : unsure && <Button size="sm" type="button" {...main} title="It is done then, and nothing is sent" onClick={say('found', FOUND)}>It is there</Button>}
           <Button size="sm" type="button" {...unsure ? other : main} onClick={say('send', { pending: step.doing, done: step.done, icon: Send, tone: 'link' })}>{step.button}</Button>
           <Button size="sm" type="button" {...other} onClick={say('leave-out', LEFT_OUT)}>Leave out</Button>

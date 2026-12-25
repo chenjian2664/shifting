@@ -709,7 +709,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       hold: (words, subject, run) => { if (held?.phase !== 'held' && held?.phase !== 'running') holdAction(key, words, { ...about, ...subject }, run); },
       undo: () => undo(key),
       phase: held === undefined || held.phase === 'done' ? null : held.phase,
-      failed: held?.phase === 'failed' ? held.error ?? undefined : undefined,
+      ...held?.phase === 'failed' ? { failed: held.error ?? undefined, failedAt: held.doneAt ?? undefined } : {},
     };
   };
   const holdItem = useCallback<typeof holdAction>((key, words, subject, run) => {

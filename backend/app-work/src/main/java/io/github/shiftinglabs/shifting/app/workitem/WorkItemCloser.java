@@ -147,7 +147,8 @@ public class WorkItemCloser
                     }
                     boolean commented = comment.isPresent() && work.sayOnce(workspaceId, id, operation, comment.orElseThrow(), WorkItemCloser::refused, attempt ->
                             jira.comment(ticket.connectionId(), ticket.cloudId(), ticket.issueId(), comment.orElseThrow(), ImmutableMap.of(), attempt, Optional.empty()));
-                    yield jira.closeWork(ticket, closing.rule().status()).map(moved -> "Set " + ticket.key() + " to " + moved.status().name() + (sure || commented ? WITH_COMMENT : ""))
+                    yield jira.closeWork(ticket, closing.rule().status())
+                            .map(moved -> "Set " + ticket.key() + " to " + moved.status().name() + (sure || commented ? WITH_COMMENT : ""))
                             .orElse(ticket.key() + WorkItemService.ALREADY_DONE);
                 }
                 case ISSUE -> {

@@ -359,6 +359,13 @@ public class TaskPullRequestOwnership
                 .or(() -> newestLive(branchPullRequests(task).stream().filter(pr -> pr.origin() == PullRequest.Origin.AUTHORED && madeBy(task, pr)).collect(toImmutableList())));
     }
 
+    /** The same with those that the task worked on before, as far as they are stored: it may go on with another one after its first has merged. */
+    public List<PullRequest> ownPullRequests(AgentTask task)
+    {
+        return Stream.concat(ownPullRequest(task).stream(), workLinks(task).stream().flatMap(link -> stored(link.to()).stream()))
+                .collect(toImmutableMap(PullRequest::id, identity(), (first, _) -> first)).values().asList();
+    }
+
     /** Assignments take priority; a missing cached PR falls back to the task's generated branch. */
     public Map<String, PullRequest> linkedPullRequests(String workspaceId, List<AgentTask> tasks)
     {

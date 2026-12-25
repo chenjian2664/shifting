@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'answers the planned steps that wait in Decide, each by its own buttons, in Chromium',
-  expected: 13,
+  expected: 15,
   timeout: 30_000,
   fixture: { prefix: 'shifting-steps-decide-', entry: 'src/home/fixtures/stepsDecideBrowser.tsx', global: 'StepsDecideTests', styles: true },
 }]);

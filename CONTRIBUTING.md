@@ -279,20 +279,21 @@ directory is `~/.gemini/extensions/google-workspace`.
 `shifting.google.npm` select non-default development installations.
 
 Each account signs in under its own credential namespace and fallback folder in
-`google-accounts` in Shifting's application data directory. A small Node
-bootstrap loads the installed bundle with that namespace without editing the
-installation, and fails closed when the bundle's layout is unsupported.
-**Remove** deletes the account's Keychain items and fallback folder; Google
-keeps the grant. SQLite stores the accounts' ids and addresses and, of an email that
-a task came from, the subject and where it opens.
+`google-accounts` in Shifting's application data directory. A small Node bootstrap
+loads the installed bundle with that namespace without editing the installation, and
+fails closed when the bundle's layout is unsupported. **Remove** deletes the account's
+Keychain items and fallback folder; Google keeps the grant. SQLite stores the
+accounts' ids and addresses, of an email that a task came from the subject and where
+it opens, and one that a step or a task sends whole, with its pull request.
 
-The backend keeps one connector process per account while it is used, checks
-which account it is signed in as, and reads mail and calendars on request.
-Nothing else it reads is stored, except what an agent read of such an email, which
-stays in its task's conversation. Sending, archiving, starring, answering invites and
-changing events run only after the user confirms them in the app. HTML mail is
-parsed from the raw message with Angus Mail and shown in a sandbox with remote
-images off; attachments wait in a private temporary folder.
+The backend keeps one connector process per account while it is used, checks which
+account it is signed in as, and reads mail and calendars on request. Nothing else it
+reads is stored, except what an agent read of such an email, which stays in its task's
+conversation. Sending, archiving, starring, answering invites and changing events run
+after the user confirms them in the app. Only an email that their own sentence planned
+for a pull request goes out by itself. HTML mail is parsed from the raw message with
+Angus Mail and shown in a sandbox with remote images off; attachments wait in a
+private temporary folder.
 
 Each signed-in account is also listed in **Settings → MCP servers** as
 **Google Workspace · email**, running the same connector as that account, so a

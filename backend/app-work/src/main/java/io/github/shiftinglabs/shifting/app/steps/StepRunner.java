@@ -131,7 +131,8 @@ public class StepRunner
     public void listsRefreshed(PullRequestsRefreshed event)
     {
         worker.run(FAILURE, () -> {
-            Set<PullRequest> open = steps.listIn(PLANNED).stream().flatMap(step -> planned.pullRequest(step).stream()).filter(TaskPullRequestOwnership::isOpen).collect(toImmutableSet());
+            Set<PullRequest> open = steps.listIn(PLANNED).stream().flatMap(step -> planned.pullRequest(step).stream()).filter(TaskPullRequestOwnership::isOpen)
+                    .collect(toImmutableSet());
             open.forEach(pull -> worker.attempt("Could not read a pull request that steps wait for", () -> refresh.getObject().refreshDetail(pull.repo(), pull.number())));
             check();
             // The user may have opened its pull request elsewhere, so only the lists tell that there is none.

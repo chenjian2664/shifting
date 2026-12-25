@@ -560,7 +560,8 @@ public class WorkItemService
             Set<String> done = item.history().stream().map(WorkItemEvent::operationId).collect(toImmutableSet());
             List<String> pulls = pulls(workspaceId, item).stream().flatMap(pull -> pull.url().stream()).collect(toImmutableList());
             List<WorkItemLink> links = item.links().stream().map(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isEmpty()
-                    || pulls.stream().flatMap(url -> Stream.of(true, false).map(merged -> update(link.reference().key(), ended(merged), url) + POSTED)).anyMatch(done::contains) ? link
+                    || pulls.stream().flatMap(url -> Stream.of(true, false).map(merged -> update(link.reference().key(), ended(merged), url) + POSTED))
+                            .anyMatch(done::contains) ? link
                     : new WorkItemLink(link.identity(), link.reference(), link.issueSource(), link.jiraSource(),
                             link.updates().map(updates -> new PullRequestUpdates(updates.commentOnPublish(), false)))).collect(toImmutableList());
             if (!links.equals(item.links())) {
@@ -667,7 +668,8 @@ public class WorkItemService
      */
     public boolean sayOnce(String workspaceId, String id, String operation, String words, Predicate<String> retry, Consumer<String> write)
     {
-        List<String> before = requireItem(workspaceId, id).history().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation)).collect(toImmutableList());
+        List<String> before = requireItem(workspaceId, id).history().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation))
+                .collect(toImmutableList());
         boolean posted = before.contains(operation + POSTED);
         if (posted || !before.isEmpty() && !retry.test(before.getLast())) {
             return posted;
@@ -1143,7 +1145,8 @@ public class WorkItemService
             requireItemWorkspace(found, workspaceId);
             requireFree(found, delivers);
             WorkItemLink closes = source(found).orElseThrow();
-            checkArgument(closes.identity().equals(source.identity()), "The work on %s closes %s, so it cannot close this too", source.reference().label(), closes.reference().label());
+            checkArgument(closes.identity().equals(source.identity()), "The work on %s closes %s, so it cannot close this too", source.reference().label(),
+                    closes.reference().label());
             checkArgument(found.state() != WorkItem.State.DROPPED, "The work on %s was dropped. Reopen it under Work items first", source.reference().label());
             WorkItem item = isOver(found) ? withEnds(found) : found;
             if (goesOnFor(item, delivers.reference().key())) {

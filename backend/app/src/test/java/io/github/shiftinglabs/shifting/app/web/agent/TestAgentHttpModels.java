@@ -52,7 +52,8 @@ class TestAgentHttpModels
         // The window draws what Shifting's own tools write as such, and Codex's requests as commands.
         ProviderApprovalRequest request = new ProviderApprovalRequest(kind, "Write in Slack", "ana in #uploads · Demo\n\nIt works now.", ImmutableList.of(),
                 ImmutableList.of(ALLOW_ONCE, DENY), false, ProviderAgentEventSource.root(), Instant.EPOCH);
-        assertThat(AgentHttpModels.pendingApproval(new ApprovalRequest(ApprovalId.random(), TASK, TURN, request, Instant.EPOCH.plusSeconds(60))).approvalKind()).isEqualTo(kind.name());
+        ApprovalRequest pending = new ApprovalRequest(ApprovalId.random(), TASK, TURN, request, Instant.EPOCH.plusSeconds(60));
+        assertThat(AgentHttpModels.pendingApproval(pending).approvalKind()).isEqualTo(kind.name());
         assertThat(AgentApprovalEvents.requested("approval", request).approvalKind().name()).isEqualTo(kind.name());
     }
 

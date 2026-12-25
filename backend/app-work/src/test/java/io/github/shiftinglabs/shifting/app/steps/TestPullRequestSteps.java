@@ -173,12 +173,16 @@ class TestPullRequestSteps
         AgentTask task = task(Optional.of(pull));
         steps.add(task, TurnId.random(), Moment.MERGED, TELL_ANA, Optional.of("When this is merged, tell ana."));
         String id = task.id().toString();
-        assertThat(reader.ofTask(id).steps()).singleElement().satisfies(planned -> assertThat(planned.step().state()).isEqualTo(State.PLANNED));
+        assertThat(reader.ofTask(id).steps()).singleElement().satisfies(planned -> {
+            assertThat(planned.step().state()).isEqualTo(State.PLANNED);
+            assertThat(planned.pull()).map(StepPull::stands).contains(StepPull.Stands.OPEN);
+        });
 
         when(pull.state()).thenReturn("closed");
         when(pull.closedAt()).thenReturn(NOW.minusSeconds(60));
         assertThat(reader.ofTask(id).steps()).singleElement().satisfies(planned -> {
             assertThat(planned.step().state()).isEqualTo(State.LEFT_OUT);
+            assertThat(planned.pull()).map(StepPull::stands).contains(StepPull.Stands.CLOSED);
             assertThat(planned.since()).contains(NOW.minusSeconds(60));
         });
     }
@@ -661,13 +665,15 @@ class TestPullRequestSteps
         assertThat(changed).extracting(PullRequestStep::id, PullRequestStep::state, PullRequestStep::turnId, PullRequestStep::action)
                 .containsExactly(planned.id(), State.PLANNED, Optional.of(later.toString()), comment("20 MB work"));
         AgentTask other = task(Optional.of(pull));
-        assertThat(steps.add(other, turn, Moment.MERGED, comment("20 MB work"), Optional.of("then comment on DEMO-7")).id()).as("the same is no second one").isEqualTo(planned.id());
+        assertThat(steps.add(other, turn, Moment.MERGED, comment("20 MB work"), Optional.of("then comment on DEMO-7")).id()).as("the same is no second one")
+                .isEqualTo(planned.id());
         assertThat(steps.add(other, turn, Moment.MERGED, comment("It works"), Optional.of("then comment on DEMO-7")).taskId()).contains(other.id().toString());
         assertThat(steps.add(task, later, Moment.MERGED, new TicketComment("connection", "cloud", "10049", "DEMO-9", "Merged."), Optional.of("and on DEMO-9")).id())
                 .as("another place").isNotEqualTo(planned.id());
         merge(clock.now);
         look();
-        assertThat(ticket.ran).extracting(PullRequestStep::action).containsExactlyInAnyOrder(comment("It works"), new TicketComment("connection", "cloud", "10049", "DEMO-9", "Merged."));
+        assertThat(ticket.ran).extracting(PullRequestStep::action)
+                .containsExactlyInAnyOrder(comment("It works"), new TicketComment("connection", "cloud", "10049", "DEMO-9", "Merged."));
     }
 
     @Test

@@ -249,7 +249,8 @@ public class PullRequestSteps
         if (other.isPresent()) {
             PullRequestStep step = other.orElseThrow();
             checkArgument(isWordedByAgent(step), "The user has their own words for this place, or it went out already, so nothing is planned. list shows it. Tell them so");
-            return save(step, step.toBuilder().workspaceId(workspaceId).taskId(Optional.of(taskId)).turnId(inTurn).action(checked).said(said).createdAt(now).updatedAt(now).build());
+            return save(step, step.toBuilder().workspaceId(workspaceId).taskId(Optional.of(taskId)).turnId(inTurn).action(checked).said(said).createdAt(now).updatedAt(now)
+                    .build());
         }
         List<PullRequestStep> before = steps.listByTask(taskId);
         long left = same.stream().filter(step -> step.state() == State.LEFT_OUT).count();

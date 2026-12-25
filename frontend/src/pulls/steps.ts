@@ -29,6 +29,9 @@ export type StepAction =
   | { kind: 'EMAIL'; from: string; to: string[]; cc: string[]; subject: string; body: string }
   | { kind: 'TASK'; title: string; text: string; agent: string | null; model: string | null; effort: string | null };
 
+/** The pull request that a step is for and how it stands, which is null while there is none. */
+export type StepPull = { title: string; address: string; stands: 'DRAFT' | 'OPEN' | 'MERGED' | 'CLOSED' | null; number?: number };
+
 /** Something that is done once for a pull request. */
 export type PullStep = {
   id: string;
@@ -50,6 +53,8 @@ export type PullStep = {
   since: string | null;
   /** The account of the agent that planned it. */
   agent: string | null;
+  /** Its pull request, as it stood when the step was read. */
+  pull: StepPull | null;
 };
 
 /** A ticket or an issue that the pull request is for, and where the rule that closes it stands. */
@@ -75,8 +80,11 @@ export type StepTicket = {
 /** All that a pull request's merge sets off: its tickets, its steps, and the tasks that wait for it. */
 export type PullSteps = { tickets: StepTicket[]; steps: PullStep[]; waiting: { workspaceId: string; taskId: string; title: string }[] };
 
+/** A ticket whose rule an agent set in a turn. It is `first` when nothing was chosen for the ticket before, so taking the rule away undoes the turn. */
+export type RuledTicket = { turnId: string; ticket: StepTicket; first: boolean; pull: StepPull | null };
+
 /** What a task planned for its pull request, also before there is one, each at the turn that did. */
-export type TaskSteps = { steps: PullStep[]; tickets: { turnId: string; ticket: StepTicket }[] };
+export type TaskSteps = { steps: PullStep[]; tickets: RuledTicket[] };
 
 /** Fired after the user answered or changed a step, so whatever shows steps reads them again. */
 export const STEPS_CHANGED = 'shifting:steps-changed';
@@ -140,6 +148,13 @@ function parseAction(value: unknown): StepAction {
   }
 }
 
+function parsePull(value: unknown): StepPull | null {
+  if (value == null) return null;
+  const pull = object(value, 'step pull request');
+  return { number: count(pull.number, 'pull request'), title: text(pull.title, 'pull request title'), address: text(pull.address, 'pull request address'),
+    stands: oneOf(pull.stands, ['DRAFT', 'OPEN', 'MERGED', 'CLOSED'] as const, 'pull request state') };
+}
+
 export function parsePullStep(value: unknown): PullStep {
   const planned = object(value, 'planned step');
   const step = object(planned.step, 'step');
@@ -147,7 +162,7 @@ export function parsePullStep(value: unknown): PullStep {
     id: text(step.id, 'step'), workspaceId: text(step.workspaceId, 'step workspace'), turnId: optionalText(step.turnId, 'step turn'), moment: oneOf(step.moment, MOMENTS, 'step moment'), action: parseAction(step.action),
     state: oneOf(step.state, STATES, 'step state'), detail: optionalText(step.detail, 'step detail'), result: optionalText(step.result, 'step result'),
     revision: count(step.revision, 'step revision'), updatedAt: text(step.updatedAt, 'step time'), waitsFor: optionalText(planned.waitsFor, 'step wait'),
-    since: optionalText(planned.since, 'step moment'), agent: optionalText(planned.agent, 'step agent'),
+    since: optionalText(planned.since, 'step moment'), agent: optionalText(planned.agent, 'step agent'), pull: parsePull(planned.pull),
   };
 }
 
@@ -197,7 +212,7 @@ export function parseTaskSteps(value: unknown): TaskSteps {
     steps: list(planned.steps, 'planned steps', parsePullStep),
     tickets: list(planned.tickets, 'planned tickets', entry => {
       const ruled = object(entry, 'planned ticket');
-      return { turnId: text(ruled.turnId, 'turn'), ticket: parseTicket(ruled.ticket) };
+      return { turnId: text(ruled.turnId, 'turn'), ticket: parseTicket(ruled.ticket), first: ruled.first === true, pull: parsePull(ruled.pull) };
     }),
   };
 }
@@ -221,7 +236,8 @@ export function stepWords(action: StepAction, result: string | null = null): { w
     case 'TICKET_COMMENT': return { will: `Comment on ${action.key}`, done: `Commented on ${action.key}`, not: `No comment on ${action.key}`, maybe: `Maybe commented on ${action.key}` };
     case 'NEW_TICKET': {
       const key = /\/browse\/([^/?#]+)/.exec(result ?? '')?.[1];
-      return { will: 'Create a ticket', done: `Created ${key ?? 'a ticket'}`, not: 'No ticket created', maybe: 'Maybe created a ticket' };
+      return { will: `Create a ticket in ${action.project}`, done: `Created ${key ?? `a ticket in ${action.project}`}`, not: `No ticket created in ${action.project}`,
+        maybe: `Maybe created a ticket in ${action.project}` };
     }
     case 'EMAIL': {
       const names = mailNames(action);

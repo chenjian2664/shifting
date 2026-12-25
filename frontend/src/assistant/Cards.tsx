@@ -35,6 +35,7 @@ import { approvalDecisions, approvalQuestions } from '../agents/model';
 import { TaskTypeIcon } from '../agents/TaskListCards';
 import { TASK_TYPES, type TaskType } from '../agents/taskList';
 import { currentPlan, projectTranscript, type PlanStep, type TranscriptTurn } from '../agents/transcript';
+import { writeAsked } from '../agents/WriteCard';
 import { SourceIcon } from '../cards/Card';
 import { RuleSource, type RuleHistory } from '../cards/RuleSource';
 import { ThinComposer } from '../Composer';
@@ -1066,6 +1067,9 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     );
   }
   const lines = approval === undefined ? null : approvalLines(approval);
+  // What an agent would write as the user is asked, and answered, as in the conversation.
+  const asked = approval?.approvalKind === 'TOOL' ? writeAsked(approval) : null;
+  const nameOf = ({ decision, label }: (typeof decisions)[number]) => asked === null ? label : decision === 'ALLOW' ? asked.does : decision === 'DENY' ? 'Not now' : label;
   const outside = approval !== undefined && !approval.sandboxed;
   // The command and what it needs as chips, the reason in the card's tooltip; its decisions in the footer, Allow last as the primary.
   const why = lines?.why ?? null;
@@ -1075,17 +1079,19 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
   const ordered = scope === null ? [...others, ...allows]
     : [...allows, ...others.filter(choice => choice.decision !== 'DENY'), ...others.filter(choice => choice.decision === 'DENY')];
   // Codex's own lines that name nothing a card reads are shown as they are.
-  const raw = approval !== undefined && lines !== null && lines.runs === null && why === null && lines.needs.length === 0 && approval.detail !== ''
-    && <pre className="assistant-command is-block">{approval.detail}</pre>;
+  const raw = asked !== null ? <div className="write-card__words">{asked.words}</div>
+    : approval !== undefined && lines !== null && lines.runs === null && why === null && lines.needs.length === 0 && approval.detail !== ''
+      && <pre className="assistant-command is-block">{approval.detail}</pre>;
   const wants = approval === undefined || lines === null ? null : approvalWants(approval, lines);
   // A small card's question already says that it leaves the sandbox.
   const needed = (lines?.needs ?? []).filter(need => !small || wants === null || need.text !== OUTSIDE);
   const request: AgentRequest = { mark: (notice.reviewId === null ? TASK : REVIEW).icon, kind: (notice.reviewId === null ? TASK : REVIEW).label, title: notice.title,
     open: { label: notice.reviewId === null ? 'Open task' : 'Open review', run: onOpen },
     facts: <TaskFacts notice={notice} who={who} when={`asked ${ago(notice.occurredAt)}`} />,
-    ask: { icon: ShieldAlert, tone: 'needs', text: approval === undefined || lines === null ? heading(notice) : small && wants !== null ? `Let ${who} ${wants}?` : approvalVerdict(who, approval, lines, 'wants') },
+    ask: { icon: ShieldAlert, tone: 'needs', text: approval === undefined || lines === null ? heading(notice)
+      : asked?.question ?? (small && wants !== null ? `Let ${who} ${wants}?` : approvalVerdict(who, approval, lines, 'wants')) },
     // Only what no rule allows comes to the user.
-    needs: approval === undefined ? undefined : small ? why ?? undefined : 'No allow rule covers it.',
+    needs: approval === undefined ? undefined : asked !== null ? [asked.as, asked.facts].filter(Boolean).join(' · ') : small ? why ?? undefined : 'No allow rule covers it.',
     event: { icon: ShieldAlert, actor: who, action: small ? 'needs your approval' : wants === null ? 'asked for your approval' : `asked to ${wants}`, at: notice.occurredAt, body: lines === null ? undefined : <>
       {(lines.runs !== null || why !== null && !small || needed.length > 0) && <div className="home-approval__what">
         {lines.runs !== null && <code title="The exact command it asks to run">{lines.runs}</code>}
@@ -1096,7 +1102,7 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
     </> } };
   return (
     <CardRow strip="decide" id={notice.id} urgent={urgent} tip={outside ? approval?.title : why ?? undefined} request={request}
-      verdict={approval === undefined || lines === null ? heading(notice) : approvalVerdict(agent, approval, lines)} source={source} agent={notice.laneId} subject={<NoticeSubject notice={notice} />}
+      verdict={approval === undefined || lines === null ? heading(notice) : asked?.question ?? approvalVerdict(agent, approval, lines)} source={source} agent={notice.laneId} subject={<NoticeSubject notice={notice} />}
       state={<StatePill text={outside ? 'Outside sandbox' : 'Approval'} />} expiresAt={expiresAt}
       evidence={lines !== null && (lines.runs !== null || lines.needs.length > 0) ? <>
         {lines.runs !== null && <Chip mono icon={<Terminal size={12} aria-hidden="true" />} title={why === null ? 'The exact command it asks to run' : `“${why}”`}>{lines.runs}</Chip>}
@@ -1105,8 +1111,8 @@ export function ApprovalCard({ notice, conversation, onAnswered, onOpen }: {
       actions={approval !== undefined && decisions.length > 0
         ? <ActionRow start={!small && <ViewConversation onOpen={onOpen} />}
           end={ordered.map(choice => <Button variant={choice.decision === 'ALLOW' ? 'default' : scope === null ? 'outline' : 'ghost'} size="sm" key={choice.offered} type="button" className={`assistant-button${choice.decision === 'ALLOW' ? ' is-primary' : ''}`} disabled={answering}
-            aria-label={`${choice.label}: ${approval.title}`} onClick={() => answer(decisionWords(choice.decision, choice.label), approval.approvalId, choice.decision)}>
-            {choice.decision === 'ALLOW' && <Check size={14} aria-hidden="true" />}{choice.label}
+            aria-label={`${nameOf(choice)}: ${approval.title}`} onClick={() => answer(decisionWords(choice.decision, choice.label), approval.approvalId, choice.decision)}>
+            {choice.decision === 'ALLOW' && <Check size={14} aria-hidden="true" />}{nameOf(choice)}
           </Button>)} /> : undefined}>
       {approval === undefined && <div className="assistant-dim">Loading…</div>}
       {scope === null && raw}

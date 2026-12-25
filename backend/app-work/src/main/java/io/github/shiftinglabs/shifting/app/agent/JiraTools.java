@@ -110,7 +110,7 @@ public class JiraTools
             """;
     private static final String COMMENT_INSTRUCTION = """
             When the user asks to post a Jira comment, use comment_task_jira with the complete text in body, even for
-            a draft from an earlier turn. Shifting shows the destination and text for Allow once. Keep private information
+            a draft from an earlier turn. Shifting shows the destination and text with Post comment. Keep private information
             out. Only the root agent may use these tools. Never bypass them or retry a denial or uncertain write.
             Report the verified outcome.
             """;
@@ -221,7 +221,7 @@ public class JiraTools
 
     private static Tool comment(Session session, String what, Map<String, Object> schema, Set<String> fields, Function<JsonNode, Ticket> ticket)
     {
-        return Tool.withSchema(COMMENT, what + " after Allow once", json(schema), arguments -> {
+        return Tool.withSchema(COMMENT, what + " once the user allows it on a card", json(schema), arguments -> {
             JsonNode input = require(arguments);
             checkFields(input, fields);
             String body = text(input, "body", MAXIMUM_COMMENT);

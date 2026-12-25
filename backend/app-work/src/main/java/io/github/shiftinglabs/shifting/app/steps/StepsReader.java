@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import org.springframework.stereotype.Service;
@@ -46,8 +47,9 @@ public class StepsReader
      * @param waitsFor what holds it back although its moment has come
      * @param since when its moment was, while it asks the user because that is too long ago, or when the pull request closed without it
      * @param agent the agent account whose task planned it
+     * @param pull its pull request; empty while there is none
      */
-    public record Planned(PullRequestStep step, Optional<String> waitsFor, Optional<Instant> since, Optional<String> agent) {}
+    public record Planned(PullRequestStep step, Optional<String> waitsFor, Optional<Instant> since, Optional<String> agent, Optional<StepPull> pull) {}
 
     public record Waiting(String workspaceId, String taskId, String title) {}
 
@@ -88,11 +90,12 @@ public class StepsReader
     public Planned read(PullRequestStep step)
     {
         Optional<Instant> closed = steps.closed(step);
+        Optional<PullRequest> pull = steps.pullRequest(step);
         if (closed.isPresent()) {
-            return new Planned(step.in(State.LEFT_OUT, Optional.empty(), step.updatedAt()), Optional.empty(), closed, Optional.empty());
+            return new Planned(step.in(State.LEFT_OUT, Optional.empty(), step.updatedAt()), Optional.empty(), closed, Optional.empty(), pull.map(StepPull::of));
         }
-        return new Planned(step, steps.waitsFor(step), step.state() == State.ASKS ? PullRequestSteps.moment(step, steps.pullRequest(step)) : Optional.empty(),
-                step.taskId().flatMap(task -> tasks.find(TaskId.valueOf(task))).map(task -> task.laneId().value()));
+        return new Planned(step, steps.waitsFor(step), step.state() == State.ASKS ? PullRequestSteps.moment(step, pull) : Optional.empty(),
+                step.taskId().flatMap(task -> tasks.find(TaskId.valueOf(task))).map(task -> task.laneId().value()), pull.map(StepPull::of));
     }
 
     private List<Waiting> waiting(String workspaceId, int number)

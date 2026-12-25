@@ -46,6 +46,8 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
+import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
+import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -63,6 +65,7 @@ import java.util.concurrent.CompletableFuture;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
+import static io.github.shiftinglabs.shifting.app.agent.TestStepTools.connection;
 import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -75,7 +78,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** The part of the tool that writes in Slack, and what it does at once. */
+/** The part of the tool that writes in Slack, and what it does at once on a card. */
 class TestStepToolsInSlack
 {
     private static final Instant NOW = Instant.parse("2026-12-20T12:00:00Z");
@@ -98,8 +101,9 @@ class TestStepToolsInSlack
     private final SlackPlaces places = mock(SlackPlaces.class);
     private final WorkOrigins origins = mock(WorkOrigins.class);
     private final PrivateItems privateItems = mock(PrivateItems.class);
+    private final JiraConnections connections = mock(JiraConnections.class);
     private final ObjectMapper mapper = new ObjectMapper();
-    private final StepTools feature = new StepTools(provider(publications), turns, words, mock(JiraTools.class), mock(), mock(GoogleWorkspace.class), provider(steps),
+    private final StepTools feature = new StepTools(provider(publications), turns, words, mock(JiraTools.class), connections, mock(GoogleWorkspace.class), provider(steps),
             provider(mock(TicketSteps.class)), provider(origins), provider(privateItems), provider(places), provider(runner), mapper);
     private final List<String> asked = new ArrayList<>();
     private ProviderApprovalDecision decision = ProviderApprovalDecision.allow();
@@ -243,6 +247,23 @@ class TestStepToolsInSlack
         clearInvocations(runner);
         assertThat(text("now", message)).isEqualTo("Not approved. Nothing was posted. Do not retry without a new user request.");
         verify(runner, never()).now(any(), any(), any());
+    }
+
+    @Test
+    void aTicketOfNowIsShownWithItsTypeAndItsPlace()
+            throws Exception
+    {
+        JiraDtos.Site site = new JiraDtos.Site("cloud", "Demo", "https://demo.example");
+        when(connections.list()).thenReturn(ImmutableList.of(connection("connection", site)));
+        when(runner.now(eq(task), eq(turn.id()), any())).thenReturn(Outcome.done(Optional.of("https://demo.example/browse/DOCS-1")));
+        Map<String, Object> bug = ImmutableMap.of("operation", "plan", "when", "now", "do", "new_ticket", "type", "Bug", "project", "DOCS", "title", "Name the limit",
+                "text", "It is in the settings now.");
+        tool(bug);
+        assertThat(asked).containsExactly("Create Jira ticket|Bug in DOCS\n\nName the limit\n\nIt is in the settings now.");
+
+        when(connections.list()).thenReturn(ImmutableList.of(connection("connection", site), connection("second", new JiraDtos.Site("other", "Acme", "https://acme.example"))));
+        tool(ImmutableMap.<String, Object>builder().putAll(bug).put("project", "https://acme.example/browse/DOCS").buildKeepingLast());
+        assertThat(asked.getLast()).as("another site may have a project with the same key").startsWith("Create Jira ticket|Bug in DOCS · Acme\n\n");
     }
 
     @Test

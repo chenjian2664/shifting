@@ -105,8 +105,8 @@ public class StepTools
             to Done and start on the limit by plan". It only saves that: Shifting does each step once when the moment comes, also long after this conversation. What
             should happen now goes through its own tool, but for a Slack message and a new ticket: with when now, plan does those two once the user allows it on a card.
             plan takes one step a call, with when, do, and words: the user's whole sentence in this turn that asks for it, as they typed it. One sentence can ask for
-            several steps. When it says plainly what to do and when, the step is planned at once. Without one, or with a "not", an "if" or a question in it, the step is
-            only an idea, which does nothing until the user adds it.
+            several steps. When it says plainly what to do and when, also as a request, the step is planned at once. Without one, or with a "not", a delay, a further
+            condition or a real question in it or right after it, the step is only an idea, which does nothing until the user adds it.
             A step waits for its moment alone. When the user wants more first, such as a green nightly run or somebody's yes, plan nothing and tell them so. A draft
             is not open yet: opens is the moment at which the pull request is there and ready for review.
             ticket_comment needs ticket and text. ticket_done needs ticket, takes the status that the user named, and comment=true only when they want a comment there,
@@ -124,7 +124,7 @@ public class StepTools
             Then tell the user in one line what is planned, or which idea waits for their Add or Leave out. Only the root agent may use this tool.
             """;
     private static final String DESCRIPTION = "Plan what Shifting does once when this task's pull request opens or merges, on the user's words: a Slack message, a ticket "
-            + "comment, a ticket set to done, a new ticket, an email or the next task; write in Slack or create a ticket now, after Allow once; list what is planned; or "
+            + "comment, a ticket set to done, a new ticket, an email or the next task; write in Slack or create a ticket now, on a card; list what is planned; or "
             + "leave a step out; root agent only";
     private static final UserWrite MESSAGE = new UserWrite(TOOL_NAME, "Write in Slack", "Nothing was posted.", "Slack message", LONG_PREVIEW);
     private static final UserWrite TICKET = new UserWrite(TOOL_NAME, "Create Jira ticket", "No ticket was created.", "ticket", LONG_PREVIEW);
@@ -310,7 +310,7 @@ public class StepTools
     /**
      * A step that is not saved yet.
      *
-     * @param about how the thread begins that a message goes to, for the card
+     * @param about how the thread begins that a message goes to, or what type a ticket has, for the card
      */
     private record Plan(StepAction action, List<Target> targets, Optional<String> about)
     {
@@ -455,9 +455,17 @@ public class StepTools
         return switch (action) {
             case SlackMessage message -> message.to() + " · " + places.getObject().workspace(message.team()) + about.map(words -> " · “" + words + "”").orElse("") + "\n\n"
                     + message.text();
-            case NewTicket ticket -> ticket.project() + ticket.relates().map(key -> " · relates to " + key).orElse("") + "\n\n" + ticket.title() + "\n\n" + ticket.body();
+            case NewTicket ticket -> about.map(type -> type + " in ").orElse("") + ticket.project() + ticket.relates().map(key -> " · relates to " + key).orElse("") + site(ticket)
+                    + "\n\n" + ticket.title() + "\n\n" + ticket.body();
             default -> throw new IllegalStateException("This is not done now");
         };
+    }
+
+    /** The site of a ticket, while another one is connected that may have a project with the same key. */
+    private String site(NewTicket ticket)
+    {
+        return JiraTicketReference.keyIsEnough(connections) ? "" : connections.list().stream().flatMap(connection -> connection.sites().stream())
+                .filter(site -> site.id().equals(ticket.cloudId())).findFirst().map(site -> " · " + site.name()).orElse("");
     }
 
     private Plan newTicket(AgentTask task, JsonNode input)
@@ -475,8 +483,9 @@ public class StepTools
         if (relates.filter(ticket -> JiraTicketReference.project(ticket.key()).equals(project)).isEmpty()) {
             targets.add(new Target(project, ImmutableList.of(project), true));
         }
-        return new Plan(new NewTicket(place.connectionId(), place.cloudId(), project, text(input, "type", MAXIMUM_WORD), text(input, "title", StepAction.TITLE),
-                text(input, "text", StepAction.BODY), relates.map(JiraIssue::key)), targets.build());
+        String type = text(input, "type", MAXIMUM_WORD);
+        return new Plan(new NewTicket(place.connectionId(), place.cloudId(), project, type, text(input, "title", StepAction.TITLE), text(input, "text", StepAction.BODY),
+                relates.map(JiraIssue::key)), targets.build(), Optional.of(type));
     }
 
     private Plan email(JsonNode input)

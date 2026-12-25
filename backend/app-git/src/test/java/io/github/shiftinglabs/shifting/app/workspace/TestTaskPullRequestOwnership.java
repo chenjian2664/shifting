@@ -208,6 +208,12 @@ class TestTaskPullRequestOwnership
         assertThat(ownership.pullRequests(task)).isEmpty();
         assertThat(ownership.linkedPullRequest(task)).isEmpty();
         assertThat(ownership.workLinks(task)).containsExactlyElementsOf(saved);
+
+        // The one it goes on with stands before what it worked on.
+        PullRequest next = pullRequest(9, "open", PullRequest.Origin.AUTHORED);
+        when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(next));
+        when(pullRequests.findByHostingRepository(42L, 9)).thenReturn(Optional.of(next));
+        assertThat(ownership.ownPullRequests(task)).extracting(PullRequest::number).containsExactly(9, 7);
     }
 
     @Test

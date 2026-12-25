@@ -23,14 +23,12 @@ import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
 import type { PullMessage, SlackPlace } from './messages';
 import { displayState } from './PullRequestHeader';
-import { stepText, withAddress, type PullStep, type StepAction, type StepMoment, type StepTicket } from './steps';
+import { stepText, withAddress, type PullStep, type StepAction, type StepMoment, type StepPull, type StepTicket } from './steps';
 
 export type StepKind = StepAction['kind'];
 type Of<K extends StepKind> = Extract<StepAction, { kind: K }>;
-/** The pull request that a step is for and how it stands, which is null while there is none. */
-export type StepPull = { title: string; address: string; stands: 'DRAFT' | 'OPEN' | 'MERGED' | 'CLOSED' | null; number?: number };
 
-/** The same for the page of a pull request. */
+/** A pull request as its own page has it. */
 export function stepPull(pr: PullRequestDto, detail: PullRequestDetailDto): StepPull {
   const state = displayState(pr, detail);
   return {
@@ -64,13 +62,14 @@ export function newStep(kind: StepKind, tickets: StepTicket[]): StepAction {
 }
 
 const blank = (value: string): boolean => value.trim() === '';
+const ADDRESS = /^[^\s@]+@[^\s@]+$/;
 
 function ready(action: StepAction): boolean {
   switch (action.kind) {
     case 'SLACK': return action.channel !== '' && !blank(action.text);
     case 'TICKET_COMMENT': return action.issueId !== '' && !blank(action.text);
     case 'NEW_TICKET': return action.cloudId !== '' && action.project !== '' && action.type !== '' && !blank(action.title);
-    case 'EMAIL': return action.from !== '' && action.to.length > 0 && action.to.every(address => /^[^\s@]+@[^\s@]+$/.test(address)) && !blank(action.subject) && !blank(action.body);
+    case 'EMAIL': return action.from !== '' && action.to.length > 0 && action.to.every(address => ADDRESS.test(address)) && !blank(action.subject) && !blank(action.body);
     case 'TASK': return !blank(action.text);
   }
 }
@@ -87,6 +86,9 @@ const MOMENTS: Record<StepMoment, string> = { OPENED: 'When it opens', MERGED: '
 
 /** What the user typed in a form and has not saved. A page that closes, or a form that folds away, loses none of it; Cancel does. */
 const typed = new Map<string, { moment: StepMoment; action: StepAction; revision: number }>();
+
+/** Whether words that the user typed for the merge of a pull request wait in a form that they folded away. */
+export const keepsWords = (workspaceId: string, number: number): boolean => [...typed.keys()].some(key => key.startsWith(`${workspaceId} ${number} MERGED `));
 
 /** The focus goes into a form as it opens. Escape then folds the form away, and not the page around it. */
 function useFormFocus(): RefObject<HTMLFormElement | null> {
@@ -147,6 +149,8 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
       : (now.kind === 'SLACK' || now.kind === 'TICKET_COMMENT') && now.text === before ? { ...now, text: after } : now);
     setMoment(next);
   }, [pull, moment]);
+  // There is no merge to come any more, also for words that were typed while there was.
+  useEffect(() => { if (pull.stands === 'CLOSED' && moment !== 'NOW') chooseMoment('NOW'); }, [pull.stands, moment, chooseMoment]);
   // The next task goes on from the pull request, so it needs one.
   const moments: StepMoment[] = ended ? [] : [...step?.moment === 'OPENED' && pull.stands !== 'OPEN' ? ['OPENED' as const] : [], 'MERGED', ...action.kind === 'TASK' && pull.stands === null ? [] : ['NOW' as const]];
   const does = !isDue(moment, pull) ? step === null || step.state === 'IDEA' ? 'Add' : 'Save' : waits && step.state !== 'ASKS' ? 'Try again' : DOES[action.kind];
@@ -275,7 +279,8 @@ function CommentFields({ action, busy, tickets, onChange }: FieldsProps<'TICKET_
 
 function TicketFields({ action, busy, workspaceId, tickets, onChange, onRefused }: FieldsProps<'NEW_TICKET'> & { workspaceId: string; tickets: StepTicket[] }) {
   const [connections, setConnections] = useState<JiraConnection[]>([]);
-  const [types, setTypes] = useState<{ id: string; name: string }[]>([]);
+  // Null while they are read.
+  const [types, setTypes] = useState<{ id: string; name: string }[] | null>(null);
   useEffect(() => {
     let live = true;
     void window.bridge.listJiraConnections().then(found => { if (live) setConnections(found.filter(connection => connection.state === 'connected')); }, failure => { if (live) onRefused(errorMessage(failure)); });
@@ -285,20 +290,21 @@ function TicketFields({ action, busy, workspaceId, tickets, onChange, onRefused 
   const { connectionId, cloudId, project } = action.cloudId === '' && sites.length > 0 ? { ...action, ...sites[0] } : action;
   // Asked for as the project is typed, so the wait is for the last letter.
   useEffect(() => {
-    setTypes([]);
+    setTypes(null);
     onRefused(null);
     if (cloudId === '' || project === '') return;
     let live = true;
     const timer = setTimeout(() => {
-      void window.bridge.workItemJiraTypes(workspaceId, connectionId, cloudId, project).then(found => { if (live) setTypes(found); }, failure => { if (live) onRefused(errorMessage(failure)); });
+      void window.bridge.workItemJiraTypes(workspaceId, connectionId, cloudId, project).then(found => { if (live) setTypes(found); }, failure => { if (live) { setTypes([]); onRefused(errorMessage(failure)); } });
     }, 400);
     return () => { live = false; clearTimeout(timer); };
   }, [workspaceId, connectionId, cloudId, project, onRefused]);
   // The first type stands until the user takes another, and saving needs one that the project has.
-  const type = types.some(({ id }) => id === action.type) ? action.type : types[0]?.id ?? '';
+  const found = types ?? [];
+  const type = found.some(({ id }) => id === action.type) ? action.type : found[0]?.id ?? '';
   useEffect(() => {
-    if (types.length > 0 && (type !== action.type || cloudId !== action.cloudId)) onChange({ ...action, connectionId, cloudId, type });
-  }, [types, type, action, connectionId, cloudId, onChange]);
+    if (type !== '' && (type !== action.type || cloudId !== action.cloudId)) onChange({ ...action, connectionId, cloudId, type });
+  }, [type, action, connectionId, cloudId, onChange]);
   const related = action.relates ?? tickets[0]?.label;
   return <>
     {sites.length > 1 && <Field label="Site"><select value={`${connectionId} ${cloudId}`} disabled={busy} onChange={event => {
@@ -307,9 +313,9 @@ function TicketFields({ action, busy, workspaceId, tickets, onChange, onRefused 
     }}>{sites.map(site => <option key={`${site.connectionId} ${site.cloudId}`} value={`${site.connectionId} ${site.cloudId}`}>{site.name}</option>)}</select></Field>}
     <div className="pull-step__pair">
       <Field label="Project"><input value={project} maxLength={32} disabled={busy} onChange={event => onChange({ ...action, connectionId, cloudId, project: event.target.value.toUpperCase().trim(), type: '' })} /></Field>
-      <Field label="Type"><select value={type} disabled={busy || types.length === 0} onChange={event => onChange({ ...action, type: event.target.value })}>
-        {types.length === 0 && <option value="">{project === '' ? '' : 'Reading…'}</option>}
-        {types.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      <Field label="Type"><select value={type} disabled={busy || found.length === 0} onChange={event => onChange({ ...action, type: event.target.value })}>
+        {found.length === 0 && <option value="">{cloudId === '' || project === '' ? '' : types === null ? 'Reading…' : 'No types to choose from'}</option>}
+        {found.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select></Field>
     </div>
     <Field label="Title"><input value={action.title} maxLength={250} disabled={busy} onChange={event => onChange({ ...action, title: event.target.value })} /></Field>
@@ -319,11 +325,15 @@ function TicketFields({ action, busy, workspaceId, tickets, onChange, onRefused 
   </>;
 }
 
-const addresses = (typed: string): string[] => typed.split(/[\s,;]+/).filter(address => address !== '');
+/** People as they are typed or, from a mail program, pasted: "Name <address>". */
+const addresses = (typed: string): string[] => typed.replace(/(?:"[^"]*"\s*|[^"<>,;]*)<([^<>]*)>/g, ' $1 ').split(/[\s,;]+/).filter(address => address !== '');
 
 function MailFields({ action, busy, onChange, onRefused }: FieldsProps<'EMAIL'>) {
   const [accounts, setAccounts] = useState<string[]>([]);
   const [to, setTo] = useState(action.to.join(', '));
+  // Said once the user goes on to something else, and not at every letter.
+  const [left, setLeft] = useState(false);
+  const wrong = left ? action.to.filter(address => !ADDRESS.test(address)) : [];
   useEffect(() => {
     let live = true;
     void window.bridge.getGoogleStatus().then(status => { if (live) setAccounts(status.accounts.map(account => account.email)); }, failure => { if (live) onRefused(errorMessage(failure)); });
@@ -334,7 +344,9 @@ function MailFields({ action, busy, onChange, onRefused }: FieldsProps<'EMAIL'>)
   return <>
     {senders.length > 1 && <Field label="From"><select value={action.from} disabled={busy} onChange={event => onChange({ ...action, from: event.target.value })}>
       {senders.map(account => <option key={account} value={account}>{account}</option>)}</select></Field>}
-    <Field label="To"><input type="text" inputMode="email" value={to} disabled={busy} onChange={event => { setTo(event.target.value); onChange({ ...action, to: addresses(event.target.value) }); }} /></Field>
+    <Field label="To"><input type="text" inputMode="email" value={to} disabled={busy} aria-invalid={wrong.length > 0} onBlur={() => setLeft(true)}
+      onChange={event => { setLeft(false); setTo(event.target.value); onChange({ ...action, to: addresses(event.target.value) }); }} />
+      {wrong.length > 0 && <small className="pull-details__error" role="alert">No email address: {wrong.join(', ')}</small>}</Field>
     {action.cc.length > 0 && <Field label="Cc"><input type="text" value={action.cc.join(', ')} disabled={busy} readOnly /></Field>}
     <Field label="Subject"><input value={action.subject} maxLength={1000} disabled={busy} onChange={event => onChange({ ...action, subject: event.target.value })} /></Field>
     <Field label="Message"><Textarea value={action.body} maxLength={32_000} disabled={busy} onChange={event => onChange({ ...action, body: event.target.value })} /></Field>

@@ -127,7 +127,8 @@ public final class AgentHttpModels
                 new AgentEventSource(source.providerThreadId(), source.parentProviderThreadId(), source.logicalAgentPath(),
                         source.providerTurnId(), source.providerItemId(), Optional.empty()),
                 request.requestedAt(), request.expiresAt(), provider.title(), provider.detail(),
-                provider.kind().name(), provider.requestedPermissions(), provider.sandboxed(), provider.availableDecisions().stream().map(Enum::name).collect(toImmutableList()), true);
+                provider.kind().name(), provider.requestedPermissions(), provider.sandboxed(),
+                provider.availableDecisions().stream().map(Enum::name).collect(toImmutableList()), true);
     }
 
     public static ProviderStatusResponse providerStatus(AgentProviderStatus status)

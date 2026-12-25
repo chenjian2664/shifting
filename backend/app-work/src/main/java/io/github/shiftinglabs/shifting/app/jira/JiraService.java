@@ -195,7 +195,8 @@ public class JiraService
         return JiraIssueLocks.withLock(source.cloudId(), source.issueId(), () -> {
             JiraDtos.Detail detail = fresh(source, detail(source.connectionId(), source.cloudId(), source.issueId(), true));
             return toDone(source, detail, status).map(transition -> {
-                JiraDtos.Detail moved = client.transition(source.connectionId(), source.cloudId(), source.issueId(), detail.issue().updatedAt(), transition.id(), ImmutableMap.of());
+                JiraDtos.Detail moved = client.transition(source.connectionId(), source.cloudId(), source.issueId(), detail.issue().updatedAt(), transition.id(),
+                        ImmutableMap.of());
                 if (moved.error().isPresent() || !"done".equalsIgnoreCase(moved.issue().status().category())) {
                     throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira's status change could not be confirmed. Refresh " + source.key() + " and check it.");
                 }
@@ -216,10 +217,12 @@ public class JiraService
         });
         List<JiraDtos.Transition> there = done(detail).filter(transition -> transition.to().name().equalsIgnoreCase(name)).collect(toImmutableList());
         if (there.isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira does not offer " + name + " for " + source.key() + " now. Move it there yourself, or name another done status.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira does not offer " + name + " for " + source.key() + " now. Move it there yourself, "
+                    + "or name another done status.");
         }
         return Optional.of(there.stream().filter(transition -> transition.fields().stream().noneMatch(JiraDtos.Field::required)).findFirst()
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Jira asks for more fields to move " + source.key() + " to " + name + ". Move it there yourself.")));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Jira asks for more fields to move " + source.key() + " to " + name
+                        + ". Move it there yourself.")));
     }
 
     /**

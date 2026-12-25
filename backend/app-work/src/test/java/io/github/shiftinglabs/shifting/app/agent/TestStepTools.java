@@ -585,7 +585,8 @@ class TestStepTools
         asked(first, typed("Look at DEMO-9 too"));
         assertThat(plan("merges", sentence, other).path("note").asText()).as("named earlier in the task").startsWith("Planned.");
         says(typed("And leave DEMO-9 alone."));
-        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-9", "text", "It is out."))).as("taken back").contains("the user went on with “and leave demo-9 alone.”");
+        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-9", "text", "It is out."))).as("taken back")
+                .contains("the user went on with “and leave demo-9 alone.”");
     }
 
     @Test
@@ -1032,7 +1033,7 @@ class TestStepTools
         return view;
     }
 
-    private static JiraDtos.Connection connection(String id, JiraDtos.Site site)
+    static JiraDtos.Connection connection(String id, JiraDtos.Site site)
     {
         return new JiraDtos.Connection(id, "connected", ImmutableList.of(site), Optional.empty(), Optional.empty(), Optional.empty(),
                 Optional.of(new JiraDtos.Account(id, "Riley", Optional.empty())), Optional.empty(), "api_token", Optional.empty());

@@ -178,8 +178,9 @@ export type PartHold = {
   undo: () => void;
   /** Where the action is; null once it is done or undone. */
   phase: 'held' | 'running' | 'failed' | null;
-  /** Why it failed. */
+  /** Why it failed, and when it did. */
   failed?: string;
+  failedAt?: number;
 };
 
 /** A held pick as Today's card shows it, in place of the card's footer: what it is about to do, the seconds left, and Undo. */

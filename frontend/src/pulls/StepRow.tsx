@@ -15,7 +15,7 @@ import { JiraIcon } from '@shifting/jira/renderer';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, RowLink, TimelineQuote } from '@shifting/ui/slate';
 import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, LoaderCircle, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import BotFace from '../BotFace';
 import { openWebLink, zoomReference } from '../githubReference';
 import { eventTime } from '../home/HomeCard';
@@ -24,10 +24,11 @@ import { settingsRoute } from '../settings/routes';
 import { openInSlack, showInSlack } from '../slack/showInSlack';
 import { SlackMark } from '../slack/SlackMark';
 import { useAsyncAction } from '../useAsyncAction';
+import { GOALS_CHANGED } from '../workitems/changes';
 import type { CloseRule } from '../workitems/contracts';
 import { Verdict } from './DetailSection';
-import { DOES, isDue, StepForm, TicketRuleForm, type StepKind, type StepPull } from './PullStepForm';
-import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepAnswer, type StepMoment, type StepTicket } from './steps';
+import { DOES, isDue, StepForm, TicketRuleForm, type StepKind } from './PullStepForm';
+import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepAnswer, type StepMoment, type StepPull, type StepTicket } from './steps';
 import '../css/pull-details.css';
 import '../css/pull-steps.css';
 
@@ -47,7 +48,8 @@ export function placeOf(step: PullStep): (() => Promise<unknown> | void) | undef
 function signInOf(action: StepAction, why: string | null): (() => Promise<unknown> | void) | undefined {
   if (why === null || !/sign[- ]in|signed in|not connected/i.test(why)) return undefined;
   switch (action.kind) {
-    case 'SLACK': return () => window.bridge.openInAppBrowser(`https://app.slack.com/client/${encodeURIComponent(action.team)}`);
+    // Only a Slack page in a group is read, so without one the user is led to where it is added.
+    case 'SLACK': return () => showInSlack(action.team, action.channel, action.thread).catch(() => { window.location.hash = settingsRoute('slack'); });
     case 'EMAIL': return () => { window.location.hash = settingsRoute('google'); };
     case 'TASK': return undefined;
     default: return () => { window.location.hash = settingsRoute('jira'); };
@@ -60,10 +62,7 @@ function openResult({ action, result, workspaceId }: PullStep): Promise<unknown>
   const [, kind, id] = /^(task|work):(.+)$/.exec(made) ?? [];
   if (kind === 'task') return zoomReference({ kind, workspaceId, taskId: id });
   if (kind === 'work') return zoomReference({ kind, workspaceId, itemId: id });
-  if (action.kind !== 'SLACK') return openWebLink(made);
-  // A message in the channel itself opens by its own time.
-  const [, seconds, rest] = /\/p(\d+)(\d{6})(?:\?|$)/.exec(made) ?? [];
-  return openInSlack({ ...action, thread: action.thread ?? (seconds === undefined ? null : `${seconds}.${rest}`) }, made);
+  return action.kind === 'SLACK' ? openInSlack(action, made) : openWebLink(made);
 }
 
 export const STEP_ICONS: Record<StepKind, ReactNode> = {
@@ -97,8 +96,11 @@ type LineProps = {
 /** Longer words fold here, behind a line that shows them all. */
 const WORDS = 8;
 
+/** The row under a button moves up once it is answered, so the second click of a double click must not answer the next one. */
+export const once = (run: () => void) => ({ detail }: MouseEvent): void => { if (detail < 2) run(); };
+
 export function StepLine({ icon, name, says, words, title, tone, wraps = tone !== undefined, onOpen, act, other, onLeaveOut, busy = false, error = null, line }: LineProps) {
-  const button = act !== undefined && <Button variant="outline" size="xs" type="button" className="pull-step__act" disabled={busy} onClick={act.run}>{act.label}</Button>;
+  const button = act !== undefined && <Button variant="outline" size="xs" type="button" className="pull-step__act" disabled={busy} onClick={once(act.run)}>{act.label}</Button>;
   const all = words !== undefined && <TimelineQuote boxed={false} lines={WORDS} more="Show all that it writes" className="pull-step__words">{words}</TimelineQuote>;
   return <>
     <div ref={line} className={`pull-details__linked pull-step${other === undefined ? '' : ' is-asking'}${wraps ? ' is-told' : ''}`}>
@@ -106,8 +108,8 @@ export function StepLine({ icon, name, says, words, title, tone, wraps = tone !=
         <span className={`pull-details__state${tone === undefined ? '' : ` is-${tone}`}`}>{icon}</span>
         <span className="pull-details__name">{name}{says !== null && <small>{says}</small>}</span>
       </RowLink>
-      {other === undefined ? button : <>{all}<div className="pull-step__answers">{button}<Button variant="ghost" size="xs" type="button" disabled={busy} onClick={other.run}>{other.label}</Button></div></>}
-      {onLeaveOut !== undefined && <button type="button" className="pull-details__again" title="Leave this out" aria-label={`Leave out: ${name}`} disabled={busy} onClick={onLeaveOut}>
+      {other === undefined ? button : <>{all}<div className="pull-step__answers">{button}<Button variant="ghost" size="xs" type="button" disabled={busy} onClick={once(other.run)}>{other.label}</Button></div></>}
+      {onLeaveOut !== undefined && <button type="button" className="pull-details__again" title="Leave this out" aria-label={`Leave out: ${name}`} disabled={busy} onClick={once(onLeaveOut)}>
         <X aria-hidden="true" /></button>}
     </div>
     {other === undefined && all}
@@ -146,16 +148,20 @@ export function useOpenRows(): { any: boolean; row: (id: string) => Pick<Changea
   return { any: open.size > 0, row };
 }
 
+/** Once a form has closed and nothing else has the focus, the keyboard goes on where it left the list: at `button`. */
+export function useFocusBack(open: boolean, button: () => HTMLElement | null | undefined): void {
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current && !open && document.activeElement === document.body) button()?.focus();
+    was.current = open;
+  });
+}
+
 /** One answer at a time, after which how things stand is read again, also when it was refused because they had moved on. */
 function useAnswers({ editing, onEdit, onChanged }: Changeable) {
   const { busy, error, setError, run } = useAsyncAction();
   const line = useRef<HTMLDivElement>(null);
-  const was = useRef(editing);
-  // The keyboard goes on where it left the list.
-  useEffect(() => {
-    if (was.current && !editing && document.activeElement === document.body) line.current?.querySelector('button')?.focus();
-    was.current = editing;
-  }, [editing]);
+  useFocusBack(editing, () => line.current?.querySelector('button'));
   const changing = useCallback(async (work: () => Promise<unknown>) => {
     try { await work(); }
     finally { await onChanged(); }
@@ -173,7 +179,8 @@ function useAnswers({ editing, onEdit, onChanged }: Changeable) {
 /** What nobody knows is looked at first. Then the user says that it is there, or has it done again. */
 function useLook(about: string, place: (() => Promise<unknown> | void) | undefined, { open, found, again }: { open: (work: () => Promise<unknown> | void) => () => void; found: () => void; again: () => void }): Pick<LineProps, 'act' | 'other'> {
   const [looked, setLooked] = useState('');
-  if (place !== undefined && looked !== about) return { act: { label: 'Look', run: open(async () => { await place(); setLooked(about); }) } };
+  // Where Shifting cannot open the place, the user may still have looked there.
+  if (place !== undefined && looked !== about) return { act: { label: 'Look', run: open(async () => { try { await place(); } finally { setLooked(about); } }) } };
   return { act: { label: 'It is there', run: found }, other: { label: 'Try again', run: again } };
 }
 
@@ -209,7 +216,7 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
     }
     case 'PLANNED': {
       const signIn = signInOf(action, step.waitsFor);
-      return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={name.will} says={step.waitsFor ?? (said !== null && moment === 'OPENED' ? `When it opens · ${said}` : said)}
+      return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={name.will} says={step.waitsFor ?? (said !== null && moment === 'OPENED' ? `When it opens · ${said}` : said)} wraps={step.waitsFor !== null}
         act={signIn && { label: action.kind === 'SLACK' ? 'Open Slack' : 'Sign in', run: open(signIn) }} />;
     }
     case 'STARTED': return <StepLine {...shared} icon={working} name={name.will} says="Doing it now" />;
@@ -222,7 +229,7 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
       return <StepLine {...change} {...warning} name={name.not} says={detail} {...signIn === undefined ? { act: again } : { act: { label: 'Sign in', run: open(signIn) }, other: again }} />;
     }
     case 'UNSURE': return <StepLine {...change} {...unknown} name={name.maybe} says={detail} {...look} />;
-    case 'LEFT_OUT': return <StepLine {...shared} icon={<CircleSlash aria-hidden="true" />} name={`Left out: ${name.will}`} says={step.since === null ? detail : `Closed ${eventTime(step.since)}`} />;
+    case 'LEFT_OUT': return <StepLine {...shared} icon={<CircleSlash aria-hidden="true" />} name={`Left out: ${name.will}`} says={step.since === null ? detail : `Closed ${eventTime(step.since)}`} wraps />;
   }
 }
 
@@ -231,40 +238,61 @@ const sentence = (status: string): string => status.charAt(0).toUpperCase() + st
 
 /** Whether something happens to a ticket when the pull request merges, or did. */
 export const hasTicketStep = ({ closing, comment }: StepTicket): boolean => closing !== null || comment !== null;
-export const ticketDone = ({ closing, comment }: StepTicket): boolean => closing === null ? comment?.state === 'DONE' : closing.stage === 'CLOSED';
+export const ticketDone = ({ closing, comment }: StepTicket): boolean => (closing === null || closing.stage === 'CLOSED') && (comment === null || comment.state === 'DONE');
 
-/** Sets what happens to a ticket at the end, or that nothing does, as `revision` showed it. */
-export async function setTicketRule(workspaceId: string, number: number | undefined, { kind, key, workItemId }: StepTicket, rule: CloseRule | null, revision: number): Promise<void> {
-  if (number !== undefined) await window.bridge.setPullTicketRule(workspaceId, number, { kind, key, revision }, rule);
-  else await window.bridge.setWorkItemCloseRule(workspaceId, workItemId ?? '', revision, rule);
+/** Home and the work's own page have the same tickets, so they read them again, also when one stands otherwise after an attempt that failed. */
+async function onTicket(workspaceId: string, work: () => Promise<unknown>): Promise<void> {
+  try { await work(); }
+  finally { window.dispatchEvent(new CustomEvent(GOALS_CHANGED, { detail: workspaceId })); }
 }
 
-/** What happens to a ticket or an issue: its close rule, or only the comment that the start of a task chose for the pull request's end. */
-export function TicketRow({ workspaceId, pull, ticket, spelled = false, ...row }: Changeable & { workspaceId: string; pull: StepPull; ticket: StepTicket }) {
-  const { shared, changing, edit, close, open, answer } = useAnswers(row);
-  const { closing, comment, workItemId, label, kind, url, status } = ticket;
-  const tell = (what: 'drop' | 'again' | 'found') => answer(() => window.bridge.answerPullComment(workspaceId, pull.number ?? 0, workItemId ?? '', comment?.taskId ?? '', what));
+/** Sets what happens to a ticket at the end, or that nothing does, as `revision` showed it. */
+export const setTicketRule = (workspaceId: string, number: number | undefined, { kind, key, workItemId }: StepTicket, rule: CloseRule | null, revision: number): Promise<void> =>
+  onTicket(workspaceId, () => number !== undefined ? window.bridge.setPullTicketRule(workspaceId, number, { kind, key, revision }, rule)
+    : window.bridge.setWorkItemCloseRule(workspaceId, workItemId ?? '', revision, rule));
+
+type TicketProps = Changeable & { workspaceId: string; pull: StepPull; ticket: StepTicket };
+
+const ticketIcon = ({ kind }: StepTicket): ReactNode => kind === 'JIRA' ? <JiraIcon size={16} aria-hidden="true" /> : <CircleDot aria-hidden="true" />;
+/** How its site has it now. */
+const standsAt = ({ status }: StepTicket): string | null => status === '' ? null : `${sentence(status)} now`;
+
+/** What happens to a ticket or an issue: its close rule, and the comment that the start of a task chose for the pull request's end. */
+export function TicketRow(props: TicketProps) {
+  const { closing, comment } = props.ticket;
+  // The rule's own row tells of a comment that is still to come. One that went wrong is said, and can be put right, beside it.
+  const apart = comment !== null && (closing === null || comment.state === 'FAILED' || comment.state === 'UNSURE');
+  return <>{closing !== null && <RuleRow {...props} closing={closing} />}{apart && <CommentRow {...props} comment={comment} />}</>;
+}
+
+function CommentRow({ workspaceId, pull, ticket, comment, ...row }: TicketProps & { comment: NonNullable<StepTicket['comment']> }) {
+  const { shared, open, answer } = useAnswers({ ...row, editing: false });
+  const { label, url } = ticket;
+  const { detail } = comment;
+  const tell = (what: 'drop' | 'again' | 'found') => answer(() => window.bridge.answerPullComment(workspaceId, pull.number ?? 0, ticket.workItemId ?? '', comment.taskId, what));
   const show = url === null ? undefined : () => openWebLink(url);
   const look = useLook(`${ticket.revision}`, show, { open, found: tell('found'), again: tell('again') });
+  const opens = show === undefined ? undefined : open(show);
+  switch (comment.state) {
+    case 'DONE': return <StepLine {...shared} icon={done} name={`Commented on ${label}`} says={standsAt(ticket)} onOpen={opens} />;
+    case 'FAILED': return <StepLine {...shared} {...warning} name={`No comment on ${label}`} says={detail} onOpen={opens} act={{ label: 'Try again', run: tell('again') }} />;
+    case 'UNSURE': return <StepLine {...shared} {...unknown} name={`Maybe commented on ${label}`} says={detail} onOpen={opens} {...look} />;
+    default: return <StepLine {...shared} icon={ticketIcon(ticket)} name={`Comment on ${label}`} says="What became of the pull request" onOpen={opens} onLeaveOut={tell('drop')} />;
+  }
+}
+
+function RuleRow({ workspaceId, pull, ticket, closing, spelled = false, ...row }: TicketProps & { closing: NonNullable<StepTicket['closing']> }) {
+  const { shared, changing, edit, close, open, answer } = useAnswers(row);
+  const { comment, workItemId, label, kind, url } = ticket;
   const set = (rule: CloseRule | null, revision: number) => setTicketRule(workspaceId, pull.number, ticket, rule, revision);
   if (row.editing) return <TicketRuleForm ticket={ticket} onSave={(rule, revision) => changing(() => set(rule, revision))} onClose={close} />;
-  const icon = kind === 'JIRA' ? <JiraIcon size={16} aria-hidden="true" /> : <CircleDot aria-hidden="true" />;
-  const opens = show === undefined ? undefined : open(show);
-  const stands = status === '' ? null : `${sentence(status)} now`;
-  if (closing === null) {
-    switch (comment?.state) {
-      case undefined: return null;
-      case 'DONE': return <StepLine {...shared} icon={done} name={`Commented on ${label}`} says={stands} onOpen={opens} />;
-      case 'FAILED': return <StepLine {...shared} {...warning} name={`No comment on ${label}`} says={comment?.detail ?? null} onOpen={opens} act={{ label: 'Try again', run: tell('again') }} />;
-      case 'UNSURE': return <StepLine {...shared} {...unknown} name={`Maybe commented on ${label}`} says={comment?.detail ?? null} onOpen={opens} {...look} />;
-      default: return <StepLine {...shared} icon={icon} name={`Comment on ${label}`} says="What became of the pull request" onOpen={opens} onLeaveOut={tell('drop')} />;
-    }
-  }
+  const icon = ticketIcon(ticket);
+  const opens = url === null ? undefined : open(() => openWebLink(url));
   const { rule, stage, detail } = closing;
-  const comments = rule.comment || comment !== null;
+  const comments = rule.comment || comment?.state === 'PLANNED' || comment?.state === 'STARTED';
   const name = ticketWords(ticket, { ...rule, comment: comments });
   const change = { ...shared, title: comments ? ticket.says : ticket.title, words: spelled && comments ? `“${ticket.says}”` : undefined, onOpen: edit, onLeaveOut: answer(() => set(null, ticket.revision)) };
-  const closes = (does: string) => ({ label: does, run: answer(() => window.bridge.closeWorkItemSource(workspaceId, workItemId ?? '')) });
+  const closes = (does: string) => ({ label: does, run: answer(() => onTicket(workspaceId, () => window.bridge.closeWorkItemSource(workspaceId, workItemId ?? ''))) });
   switch (stage) {
     // What really happened, which is less than the rule says when somebody had closed it already.
     case 'CLOSED': return <StepLine {...shared} icon={done} name={detail} says={ticket.closedAt === null ? null : eventTime(ticket.closedAt)} title={ticket.title} onOpen={opens} />;
@@ -274,7 +302,7 @@ export function TicketRow({ workspaceId, pull, ticket, spelled = false, ...row }
     case 'WAITING': {
       const ended = ticket.waitsFor.length === 0 && (pull.stands === 'MERGED' || pull.stands === 'CLOSED');
       return <StepLine {...change} icon={icon} name={name} wraps={ended}
-        says={ended ? detail : ticket.waitsFor.length > 0 ? `Waits for ${ticket.waitsFor.join(', ')} too` : rule.mode === 'ASK' ? 'Asks you first' : spelled && comments ? null : stands} />;
+        says={ended ? detail : ticket.waitsFor.length > 0 ? `Waits for ${ticket.waitsFor.join(', ')} too` : rule.mode === 'ASK' ? 'Asks you first' : spelled && comments ? null : standsAt(ticket)} />;
     }
   }
 }

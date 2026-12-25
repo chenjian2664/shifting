@@ -13,7 +13,7 @@
  */
 import { plural } from '@shifting/ui/displayText';
 import { Mail, MessageSquare, Plug, Plus } from 'lucide-react';
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import BotFace from '../BotFace';
 import { useChat } from '../chat/chatStore';
 import { itemKey, topicAbout } from '../chat/links';
@@ -31,7 +31,7 @@ import { usePolled } from '../usePolled';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
 import type { PullMessage } from './messages';
 import { newStep, StepForm, stepPull } from './PullStepForm';
-import { StepLine } from './StepRow';
+import { StepLine, useFocusBack } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
 
 /** When the user last opened each conversation from here. */
@@ -71,10 +71,12 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
   useSyncExternalStore(looked.subscribe, () => value?.map(({ conversation }) => looked.get(conversation)).join() ?? '');
   const [menu, setMenu] = useState<{ anchor: DOMRect; choices: (SendChoice | typeof CONNECT)[] } | null>(null);
   const [writing, setWriting] = useState<SendChoice['kind'] | null>(null);
+  const plus = useRef<HTMLButtonElement>(null);
+  useFocusBack(writing !== null, () => plus.current);
   const { error, run } = useAsyncAction();
   if (value === null) return null;
   const count = value.length + topics.length;
-  return <DetailSection title="Messages" onlyYou tools={<DetailTool label="Send a message" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null} onClick={event => {
+  return <DetailSection title="Messages" onlyYou tools={<DetailTool ref={plus} label="Send a message" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null} onClick={event => {
     const anchor = event.currentTarget.getBoundingClientRect();
     void sendChoices().then(choices => setMenu({ anchor, choices: choices.length > 0 ? choices : [CONNECT] }));
   }} />}>

@@ -116,10 +116,12 @@ final class StepSentence
             + "|shorten|shorter|longer|make (?:it|that|this|the))\\b|" + NOT
             + "(?:\\S+ )??(?:comment|write|say|tell|post|answer|reply|email|e-mail|mail|send|create|open|file|start|begin|do|close|resolve|set|move|mark)\\b");
     /** What the user says behind a wish can take hold of it again, as in "show me the text before you send it", "only if ben agrees" or "no, wait". */
-    private static final Pattern HOLDS_BACK = Pattern.compile("^\\W*(?:only (?:if|when|after|once|with)|unless|wait|hold (?:on|off)|never ?mind|not (?:yet|now|before)|no(?=,|[.!]?$| wait\\b))\\b"
+    private static final Pattern HOLDS_BACK = Pattern.compile("^\\W*(?:only (?:if|when|after|once|with)|unless|wait|hold (?:on|off)|never ?mind|not (?:yet|now|before)"
+            + "|no(?=,|[.!]?$| wait\\b))\\b"
             + "|\\b(?:ask|check with|run it by) me\\b|\\bshow (?:it|them) to me\\b|\\bshow me\\b.*\\b(?:first|before|text|words|message|comment|e-?mail|draft)\\b"
             + "|\\blet me (?:see|check|read|look|review|approve|confirm)\\b|\\bmy (?:ok|okay|yes|approval)\\b"
-            + "|\\bbefore you (?:send|post|comment|close|tell|e-?mail|write|create|set)\\b|(?:\\bnot|\\bnever|n't|\\bdont)(?: (?:comment|post|send|tell|e-?mail|mail|reply|answer|close|resolve)\\b"
+            + "|\\bbefore you (?:send|post|comment|close|tell|e-?mail|write|create|set)\\b"
+            + "|(?:\\bnot|\\bnever|n't|\\bdont)(?: (?:comment|post|send|tell|e-?mail|mail|reply|answer|close|resolve)\\b"
             + "| (?:do|start|create|open|set|move|mark|write|say) (?:it|that|this|them|so|the (?:ticket|issue|comment|message|e-?mail|task))\\b|\\W*$)");
     private static final Pattern KEEPS = Pattern.compile(NOT + "(?:leave|stop|skip|forget|drop|cancel|remove|delete|undo|scrap|withdraw|change)\\b");
 

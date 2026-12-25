@@ -19,8 +19,8 @@ import { HISTORY_CHANGED, pullWork } from '../home/timelineEvent';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import { usePolled } from '../usePolled';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
-import { newStep, StepForm, stepPull, TicketRuleForm, type StepKind } from './PullStepForm';
-import { hasTicketStep, setTicketRule, STEP_ICONS, StepLine, StepRow, ticketDone, TicketRow, useOpenRows } from './StepRow';
+import { keepsWords, newStep, StepForm, stepPull, TicketRuleForm, type StepKind } from './PullStepForm';
+import { hasTicketStep, setTicketRule, STEP_ICONS, StepLine, StepRow, ticketDone, TicketRow, useFocusBack, useOpenRows } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
 import { ticketWords, type StepAction, type StepTicket } from './steps';
 
@@ -47,6 +47,8 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   }, [ended, workspaceId, detail.repo, number]);
   const [menu, setMenu] = useState<{ anchor: DOMRect; choices: Choice[] } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
+  const plus = useRef<HTMLButtonElement>(null);
+  useFocusBack(open !== null, () => plus.current);
   const rows = useOpenRows();
   if (value === null) return null;
   // What went out before the merge had nothing to do with it; the history and the messages have it.
@@ -55,13 +57,14 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const row = (id: string) => ({ ...rows.row(id), onChanged: changed });
   const tickets = value.tickets.filter(hasTicketStep);
   const count = tickets.length + steps.length + waiting.length;
-  if (pull.stands === 'CLOSED' && count === 0) return null;
+  // Words that the user typed for a merge that never came can still go out.
+  if (pull.stands === 'CLOSED' && count === 0 && open === null && !keepsWords(workspaceId, number)) return null;
   const ruled = open !== null && 'ticket' in open ? value.tickets.find(ticket => ticket.key === open.ticket && ticket.closing === null) : undefined;
   const real = steps.filter(step => step.state !== 'IDEA' && step.state !== 'LEFT_OUT');
   const all = tickets.length + real.length;
   const finished = tickets.filter(ticketDone).length + real.filter(step => step.state === 'DONE').length;
   return <DetailSection title={merged ? 'After the merge' : 'When it merges'} onlyYou count={merged && all > 0 ? `${finished}/${all}` : undefined}
-    tools={<DetailTool label="Add a step" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null} onClick={event => {
+    tools={<DetailTool ref={plus} label="Add a step" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null} onClick={event => {
       const anchor = event.currentTarget.getBoundingClientRect();
       void choicesFor(value.tickets).then(choices => setMenu({ anchor, choices }));
     }} />}>

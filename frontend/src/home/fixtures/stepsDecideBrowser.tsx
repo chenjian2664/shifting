@@ -116,6 +116,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     const two = { waiting: [waitingSteps(LATE), OTHER] };
     const again = { waiting: [waitingSteps(LATE), OTHER] };
     const alone = { waiting: [waitingSteps(LATE)] };
+    const moved = { waiting: [waitingSteps(LATE)] };
     const refused = { waiting: [waitingSteps(LATE)] };
     const found = { waiting: [waitingSteps(unsure())] };
     const back = { waiting: [waitingSteps(LATE), OTHER] };
@@ -171,6 +172,20 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         const said = step(LATE.question, home.host).textContent ?? '';
         assert(said.split('Slack refused it').length === 2 && !button('Try again', home.host).disabled, `It says so once: ${said}`);
       }, async () => (again.waiting = [OTHER, waitingSteps({ ...LATE, revision: 5, state: 'FAILED', detail: 'Slack refused it: the channel is archived', button: 'Try again' })]))],
+      ['drops the reason of an older answer once the step has moved on', onHome(moved, async home => {
+        await home.say('Send');
+        await home.pass();
+        await until(() => alert(home) === 'Slack says the channel is archived', 'It says why');
+        moved.waiting = [waitingSteps({ ...LATE, revision: 8, state: 'UNSURE', detail: 'Slack did not confirm the message, so it may be there', button: 'Send again', updatedAt: new Date(Date.now() + 1000).toISOString() })];
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await until(() => step(LATE.question, home.host).textContent?.includes('it may be there') === true, 'How it stands now shows');
+        assert(alert(home) === undefined && step(LATE.question, home.host).textContent?.includes('archived') === false, `Nothing of the older try: ${alert(home)}`);
+      }, async () => (moved.waiting = [waitingSteps({ ...LATE, revision: 5, state: 'FAILED', detail: 'Slack says the channel is archived', button: 'Try again' })]))],
+      ['can be answered after a look that found no page', onHome({ waiting: [waitingSteps(unsure({ id: 'no-page' }))] }, async home => {
+        button('Look', home.host).click();
+        await until(() => home.host.textContent?.includes('It is there') === true, 'The user may have looked on their phone');
+        assert(alert(home) === 'Add a Slack page to a group first.', `Why nothing opened: ${alert(home)}`);
+      }, undefined, { openSlackInGroup: async () => { throw new Error('Add a Slack page to a group first.'); } })],
       ['stays on the only card until its step has ended, also while the list is read again', onHome(alone, async home => {
         await home.say('Send');
         await home.pass();

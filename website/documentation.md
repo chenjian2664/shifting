@@ -1251,9 +1251,10 @@ again**. When no answer came back, the message may be there all the same: **Look
 opens the place, and nothing is sent twice by itself. When Shifting hears of the merge
 more than a day late, messages to people wait for your click, here and on Home.
 
-A merge on GitHub or GitLab counts too and is noticed after some minutes. When the
-pull request is closed without a merge, nothing of it happens. Only you see these
-steps; none of them is on GitHub or GitLab.
+A merge on GitHub or GitLab counts too. Shifting sees it when it next reads that pull
+request: within about half an hour, not in quiet hours, or at once when you open it.
+When the pull request is closed without a merge, nothing of it happens. Only you see
+these steps; none of them is on GitHub or GitLab.
 
 ### See every message about it
 
@@ -2085,25 +2086,28 @@ waits is not archived while it is idle. The two pull requests say **Waits on**
 and **Unblocks**, My work lists the fix under the pull request it unblocks, and
 Recent names the link on each line.
 
-To have something done once a task's own pull request opens or merges, say so
-in the task, as in "when this is merged, set DEMO-7 to Done and start on the
-limit by plan". Shifting can write in Slack, comment on a Jira ticket, set one to
-Done, create one, send an email or start the next task. Your sentence is enough: the
-step is planned at once, with the exact words for you to read, and you can change it or
-leave it out until its moment comes. Name the ticket, the project, the channel or the
-address yourself; the ticket or the Slack thread the task came from needs no name. Say
-it in one plain
-English sentence: with a "not", an "if" or a question mark in it, the step waits for
-your **Add**. So does what you did not ask for that way: an agent's own idea, a
-request that only stands in a page, a ticket or a quote, words that the Assistant
-passed on, and a step whose moment has already passed. Setting a ticket to Done never
-waits: without a plain sentence the task does not plan it, and it comments there only
-when you ask for that, too. A step waits for nothing but the opening or the merge, so
-it cannot wait for a green nightly run as well, and a draft is not open yet. To take a
-step back, name it, as in "leave the ticket alone after all".
+To have something done once a task's own pull request opens or merges, say so in the
+task, as in "when this is merged, set DEMO-7 to Done and start on the limit by plan".
+Shifting can write in Slack, comment on a Jira ticket, set one to Done, create one,
+send an email or start the next task. Your sentence is enough: the step is planned at
+once, with the exact words for you to read, and you can change it or leave it out
+until its moment comes. Name the ticket, the project, the channel or the address
+yourself; the ticket the task came from needs no name, and its Slack thread is "the
+thread". Say it in one plain English sentence, also as a request, as in "can you
+comment on DEMO-7 when this is merged?". A real question, a "not", a delay or a
+further condition makes the step wait for your **Add**, and so does a wish to read the
+words first. So does what you did not ask for that way: an agent's own idea, a request
+that only stands in a page, a ticket or a quote, words that the Assistant passed on,
+and a step whose moment has already passed. A place gets one message: other words that
+you ask for take the place of the first. Setting a ticket to Done never waits: without
+a plain sentence the task does not plan it, and it comments there only when you ask
+for that, too. A step waits for nothing but the opening or the merge, so it cannot
+wait for a green nightly run as well, and a draft is not open yet. To take a step
+back, name it, as in "leave the ticket alone after all".
 
-A task can also write in Slack or create a ticket while it works. It shows you the place
-and the exact words first, and nothing goes out before you click **Allow once**.
+A task can also write in Slack or create a ticket while it works. It shows you the
+place and the exact words first, and nothing goes out before you click **Post
+message** or **Create ticket**.
 
 The work list's **Working** section keeps tasks visible while they run or need
 your attention. Finished work moves to **Focus** eight hours after an agent last
@@ -2303,14 +2307,15 @@ comment, or says review and names each reviewer, it acts at once; otherwise a
 card such as **Mark task PR ready for review** shows the change and asks first.
 Only a comment can go on a PR someone else opened.
 
-Ask it to create a GitHub or GitLab issue, such as “Create an issue for this
-bug” or “Post the drafted bug report to owner/project”. It can use this
-workspace's repository or another one on the same server; give another
-repository's full path. “Publish this work item” turns a **Local** item into an
-issue here and keeps its history. One request creates one issue. For a second
-issue, or when your message is unclear, long, or quotes someone, a **Create
-issue** card shows the full text and asks for **Allow once**. To keep work private, ask for a local
-work item instead; that needs no approval. Agents don't create Jira tickets.
+Ask it to create a GitHub or GitLab issue, such as “Create an issue for this bug” or
+“Post the drafted bug report to owner/project”. It can use this workspace's repository
+or another one on the same server; give another repository's full path. “Publish this
+work item” turns a **Local** item into an issue here and keeps its history. One
+request creates one issue. For a second issue, or when your message is unclear, long,
+or quotes someone, a **Create issue** card shows the full text and asks for **Allow
+once**. To keep work private, ask for a local work item instead; that needs no
+approval. For a Jira ticket the task shows a **Create ticket** card, or plans it for
+the merge.
 
 Every step writes to GitHub or GitLab, and repairs use your model allowance. A
 task on someone else's PR stays local until you push it. The stop square above the composer halts automation and keeps
@@ -2909,21 +2914,19 @@ image-capable model and have a 10 MiB limit. Parquet previews show the schema,
 available first row group statistics and up to five sample rows for small, flat
 files.
 
-In the linked development task, ask which status changes are available.
-“Mark this Jira ticket Done” can run immediately when there’s one way to reach
-**Done** and Jira needs no other fields. Otherwise, **Change Jira status**
-shows the proposed move and any required choices, such as a resolution, for
-**Allow once**. Complete other required fields in Jira. To add a comment, ask
-the agent to post it and review the full text on **Comment on Jira ticket**.
-Changing the ticket leaves the Shifting task open.
+In the linked development task, ask which status changes are available. “Mark this
+Jira ticket Done” can run immediately when there’s one way to reach **Done** and Jira
+needs no other fields. Otherwise, **Change Jira status** shows the proposed move and
+any required choices, such as a resolution, for **Allow once**. Complete other
+required fields in Jira. To add a comment, ask the agent to post it, read the full
+text and choose **Post comment**. Changing the ticket leaves the Shifting task open.
 
-In a development task you started without a Jira ticket, you can also ask
-“Shorten that update and post it on DEMO-7.” If you already discussed the
-ticket, you can refer back to it. Check the ticket, account and comment,
-then choose **Allow once** to post. You can change a ticket’s status there too.
-“Move DEMO-7 to Done” can run immediately, as in a linked task, because it
-names the ticket. If you don’t name it, or have several Jira sites connected,
-**Change Jira status** shows the move for **Allow once** first.
+In a development task you started without a Jira ticket, you can also ask “Shorten
+that update and post it on DEMO-7.” If you already discussed the ticket, you can refer
+back to it. Check the ticket, account and comment, then choose **Post comment**. You
+can change a ticket’s status there too. “Move DEMO-7 to Done” can run immediately, as
+in a linked task, because it names the ticket. If you don’t name it, or have several
+Jira sites connected, **Change Jira status** shows the move for **Allow once** first.
 
 With several Jira sites connected, give the ticket’s full link. If you have
 several accounts on the same site, use the ticket’s linked task. That task
@@ -2950,9 +2953,10 @@ or be replaced by a different approach.
 1. In **Settings → Integrations → Google Workspace**, choose **Install**, then
    **Add account** and finish signing in to Google in your browser.
 2. Open **Gmail** or **Calendar** in the left column.
-3. Sending mail, answering an invite, and creating, changing or deleting an
-   event each show what will happen first; nothing reaches Google before you
-   confirm.
+3. Sending mail, answering an invite, and creating, changing or deleting an event each
+   show what will happen first; nothing reaches Google before you confirm. Only an
+   email that you asked a task to send when its pull request opens or merges goes out
+   by itself.
 4. **Ask about this** on an email starts a task about it, with that account's
    **Google Workspace** MCP server picked. The task comes from that email: its
    agent reads it with the answers to it, also those that arrive later and also
@@ -2963,21 +2967,21 @@ or be replaced by a different approach.
    it in Gmail. On an event, **Ask about this** names the event in the
    Calendar's Assistant composer.
 5. In any development task, ask the agent to send an email, such as “Draft that
-   question for the mailing list and send it.” **Send email** shows the sender,
-   recipients, subject and full text; choose **Allow once** to send it. With
-   several accounts, say which one sends. It sends plain text without
-   attachments and can't reply in an existing thread. The agent then tells you
-   where the sent email opens in Gmail.
+   question for the mailing list and send it.” A card shows the sender, recipients,
+   subject and full text; choose **Send email** to send it. With several accounts, say
+   which one sends. It sends plain text without attachments and can't reply in an
+   existing thread. The agent then tells you where the sent email opens in Gmail.
 
 When Google doesn't answer after you send an email, it may be sent all the same.
 Shifting says so. Check Sent mail in Gmail before you choose **Try again**.
 
 Mail and events stay in memory until you quit. Of an email that a task came from,
-Shifting keeps the subject and where it opens, and its agent's conversation keeps
-what it read. Google's connector gives no
-profile photos or calendar colours, and doesn't email guests when you change or
-delete an event, so the Assistant offers an email with a new time. In place of a photo, mail from a company shows that company's
-site logo; mail from a personal address shows a plain person mark.
+Shifting keeps the subject and where it opens, and its agent's conversation keeps what
+it read. An email that a task sends, now or at the merge, is kept whole on this Mac.
+Google's connector gives no profile photos or calendar colours, and doesn't email
+guests when you change or delete an event, so the Assistant offers an email with a new
+time. In place of a photo, mail from a company shows that company's site logo; mail
+from a personal address shows a plain person mark.
 
 <a id="slack"></a>
 

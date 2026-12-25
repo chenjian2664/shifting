@@ -21,9 +21,18 @@ export async function showInSlack(team: string, channel: string, threadTs: strin
   return tabId;
 }
 
-/** Shows a conversation in the signed-in Slack page or, where there is none, at its address, which leads there only once Slack is signed in. */
+/** The time of a message from its address, by which its thread opens. */
+function timeIn(address: string | null): string | null {
+  const [, seconds, rest] = /\/p(\d+)(\d{6})(?:\?|$)/.exec(address ?? '') ?? [];
+  return seconds === undefined ? null : `${seconds}.${rest}`;
+}
+
+/**
+ * Shows a message in the signed-in Slack page or, where there is none, at its address, which leads there only once Slack is signed in. One that
+ * stands in the channel itself opens by its own time, so its answers are to be seen.
+ */
 export async function openInSlack({ team, channel, thread }: { team: string; channel: string; thread: string | null }, address: string | null): Promise<void> {
-  if (await showInSlack(team, channel, thread).then(() => true, () => false)) return;
+  if (await showInSlack(team, channel, thread ?? timeIn(address)).then(() => true, () => false)) return;
   if (address === null) throw new Error('No Slack page is signed in there. Add one to a group first.');
   await openWebLink(address);
 }

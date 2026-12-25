@@ -94,8 +94,9 @@ public class TicketSteps
      * A ticket whose rule an agent set in this turn of its task.
      *
      * @param first whether nothing was chosen for it before, so that taking the rule away undoes the turn
+     * @param pull the pull request that it is for; empty while the task has none
      */
-    public record Ruled(String turnId, Ticket ticket, boolean first) {}
+    public record Ruled(String turnId, Ticket ticket, boolean first, Optional<StepPull> pull) {}
 
     /** What became of a comment, in the words that steps have for it: failed when it surely is not there, unsure when nobody knows. */
     public record EndComment(String taskId, State state, Optional<String> detail) {}
@@ -136,11 +137,14 @@ public class TicketSteps
             item.links().stream().map(WorkItemLink::identity).forEach(taken::add);
             WorkItemService.source(item).ifPresent(source -> ticket(view, item, source, Optional.of(pull)).ifPresent(ticket -> tickets.put(source.identity(), ticket)));
         }
-        behind.newComments(workspaceId, number).stream().filter(ticket -> !taken.contains(WorkLink.jira(ticket.cloudId(), ticket.issueId())))
-                .forEach(ticket -> tickets.computeIfAbsent(WorkLink.jira(ticket.cloudId(), ticket.issueId()), identity ->
-                new Ticket(GoalItemKind.JIRA, GoalItem.jiraKey(ticket.connectionId(), ticket.cloudId(), ticket.issueId()), ticket.key(), ticket.title(),
-                        jira.cachedIssue(ticket.cloudId(), ticket.issueId()).map(JiraIssue::url), ticket.status(), Optional.empty(), 0, Optional.empty(), ImmutableList.of(),
-                        Optional.empty(), Optional.empty(), WorkItemCloser.comment(work.pullsWith(workspaceId, identity, pull)))));
+        for (PullRequestTickets.News ticket : behind.newComments(workspaceId, number)) {
+            String identity = WorkLink.jira(ticket.cloudId(), ticket.issueId());
+            if (!taken.contains(identity)) {
+                tickets.computeIfAbsent(identity, _ -> new Ticket(GoalItemKind.JIRA, GoalItem.jiraKey(ticket.connectionId(), ticket.cloudId(), ticket.issueId()), ticket.key(),
+                        ticket.title(), jira.cachedIssue(ticket.cloudId(), ticket.issueId()).map(JiraIssue::url), ticket.status(), Optional.empty(), 0, Optional.empty(),
+                        ImmutableList.of(), Optional.empty(), Optional.empty(), WorkItemCloser.comment(work.pullsWith(workspaceId, identity, pull))));
+            }
+        }
         return ImmutableList.copyOf(tickets.values());
     }
 
@@ -222,8 +226,8 @@ public class TicketSteps
         String workspaceId = task.workspaceId().orElseThrow();
         rule.status().ifPresent(status -> jira.requireDoneStatus(ticket, status));
         Optional<PullRequest> pull = ownership.ownPullRequest(task);
-        checkArgument(pull.filter(PullRequestSteps::merged).isEmpty(), "This task's pull request has merged already, so that is no moment to wait for. Change the ticket's status now, "
-                + "or start a new task for what is still to do");
+        checkArgument(pull.filter(PullRequestSteps::merged).isEmpty(), "This task's pull request has merged already, so that is no moment to wait for. "
+                + "Change the ticket's status now, or start a new task for what is still to do");
         return unitOfWork.execute(() -> {
             // One that closed without a merge may be followed by another one of the task.
             WorkItemView ruled = pull.filter(TaskPullRequestOwnership::isOpen)
@@ -252,19 +256,30 @@ public class TicketSteps
                 .collect(toImmutableMap(WorkItemView::id, item -> item, (first, _) -> first)).values().asList();
     }
 
-    /** The same for the conversation of the task, which shows a rule at the turn that set it. */
+    /**
+     * The same for the conversation of the task, which shows a rule at the turn that set it. What came of it stays there when the task goes on
+     * with another pull request, whose merge begins a round of its own.
+     */
     public List<Ruled> ruledInTurns(AgentTask task)
     {
         String workspaceId = task.workspaceId().orElseThrow();
-        Optional<String> pull = ownership.ownPullRequest(task).map(found -> key(workspaceId, found.number()));
-        ImmutableList.Builder<Ruled> ruled = ImmutableList.builder();
-        for (WorkItemView view : ruled(task)) {
-            WorkItem item = work.requireItem(workspaceId, view.id());
-            Optional<String> turn = item.history().reversed().stream().map(WorkItemEvent::operationId).filter(id -> id.startsWith(WorkItemService.IN_TURN)).findFirst()
-                    .map(id -> id.split(":")[1]);
-            turn.flatMap(id -> WorkItemService.source(item).flatMap(source -> ticket(view, item, source, pull)).filter(ticket -> ticket.closing().isPresent())
-                    .map(ticket -> new Ruled(id, ticket, WorkItemService.ruledOnce(item)))).ifPresent(ruled::add);
+        Map<String, Optional<PullRequest>> pulls = new LinkedHashMap<>();
+        for (PullRequest pull : ownership.ownPullRequests(task)) {
+            String key = key(workspaceId, pull.number());
+            work(workspaceId, pull.number(), key).keySet().stream()
+                    .filter(id -> !TaskPullRequestOwnership.isOpen(pull) || !WorkItemService.goesOnFor(work.requireItem(workspaceId, id), key))
+                    .forEach(id -> pulls.putIfAbsent(id, Optional.of(pull)));
         }
+        work.forTask(task.id().toString()).filter(item -> item.workspaceId().equals(workspaceId)).ifPresent(item -> pulls.putIfAbsent(item.id(), Optional.empty()));
+        ImmutableList.Builder<Ruled> ruled = ImmutableList.builder();
+        pulls.forEach((id, pull) -> {
+            WorkItem item = work.requireItem(workspaceId, id);
+            Optional<String> turn = item.history().reversed().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(WorkItemService.IN_TURN)).findFirst()
+                    .map(event -> event.split(":")[1]);
+            Optional<Ticket> ticket = WorkItemService.source(item).flatMap(source -> ticket(work.view(item), item, source, pull.map(found -> key(workspaceId, found.number()))));
+            ticket.filter(shown -> shown.closing().isPresent()).flatMap(shown -> turn.map(set -> new Ruled(set, shown, WorkItemService.ruledOnce(item), pull.map(StepPull::of))))
+                    .ifPresent(ruled::add);
+        });
         return ruled.build();
     }
 
@@ -344,7 +359,8 @@ public class TicketSteps
     {
         String own = pull.orElse("#");
         String repository = own.substring(0, own.lastIndexOf('#') + 1);
-        Stream<String> pulls = view.links().stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.WORKING && !link.key().equalsIgnoreCase(own))
+        Stream<String> pulls = view.links().stream()
+                .filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.WORKING && !link.key().equalsIgnoreCase(own))
                 .map(link -> link.key().startsWith(repository) ? link.label() : link.key());
         return Stream.concat(pulls, Stream.of("your yes to the result").filter(_ -> view.completionRule() == WorkItem.CompletionRule.ACCEPTED_RESULT)).collect(toImmutableList());
     }

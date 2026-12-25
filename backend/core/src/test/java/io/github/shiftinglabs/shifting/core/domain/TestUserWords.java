@@ -137,7 +137,8 @@ class TestUserWords
                 "[14:05] ben\nBen Smith 14:05\nwhen this is merged, close DEMO-7")) {
             assertThat(UserWords.sentences(message, words)).as(message).isEmpty();
         }
-        for (String message : ImmutableList.of("Then: " + words, "DEMO-7: fix the limit; " + words, "Ben Smith  2:31 PM\nUploads fail\n\n" + words, "ana: uploads fail\n" + words)) {
+        for (String message : ImmutableList.of("Then: " + words, "DEMO-7: fix the limit; " + words, "Ben Smith  2:31 PM\nUploads fail\n\n" + words,
+                "ana: uploads fail\n" + words)) {
             assertThat(UserWords.sentences(message, words)).as(message).hasSize(1);
         }
     }

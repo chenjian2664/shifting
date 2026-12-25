@@ -279,7 +279,7 @@ class TestTicketSteps
         PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
         when(pull.number()).thenReturn(40);
         when(pull.state()).thenReturn("open");
-        when(ownership.ownPullRequest(task)).thenReturn(Optional.of(pull));
+        own(pull);
         tickets.set(task, TURN, issue, WITHOUT_COMMENT);
         assertThat(only().comment()).isEmpty();
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.first()).as("the start had chosen something").isFalse());
@@ -434,6 +434,30 @@ class TestTicketSteps
     }
 
     @Test
+    void theAnswerThatSetARuleKeepsWhatCameOfItWhenTheTaskGoesOnWithAnotherPullRequest()
+    {
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.number()).thenReturn(40);
+        when(pull.state()).thenReturn("open");
+        own(pull);
+        String id = tickets.set(task, TURN, issue("In Progress"), DONE).id();
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.pull()).map(StepPull::stands).contains(StepPull.Stands.OPEN));
+        when(pull.state()).thenReturn("merged");
+        merges(id, 40);
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.pull()).map(StepPull::stands).contains(StepPull.Stands.MERGED));
+
+        PullRequest next = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(next.number()).thenReturn(41);
+        when(next.state()).thenReturn("open");
+        own(next, pull);
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> {
+            assertThat(ruled.pull()).as("the next one has nothing to do with it").map(StepPull::number).contains(40);
+            assertThat(ruled.ticket().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+            assertThat(ruled.ticket().closedAt()).isPresent();
+        });
+    }
+
+    @Test
     void theAgentOfATaskSetsTheRuleByItsPullRequestOrByTheTaskBeforeThereIsOne()
     {
         JiraIssue issue = issue("In Progress");
@@ -447,7 +471,7 @@ class TestTicketSteps
         PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
         when(pull.number()).thenReturn(40);
         when(pull.state()).thenReturn("open");
-        when(ownership.ownPullRequest(task)).thenReturn(Optional.of(pull));
+        own(pull);
         assertThat(only().says()).as("its pull request joins the work").isEqualTo("The work is done:\n- owner/repo#40 merged: " + URL);
         assertThat(tickets.set(task, TURN, issue, DONE).links()).extracting(GoalItemView::key).containsExactly(KEY, TASK, "owner/repo#40");
 
@@ -503,6 +527,13 @@ class TestTicketSteps
     }
 
     /** What follows once Shifting reads the merge. */
+    /** The pull requests of the task, the one that it works on first. */
+    private void own(PullRequest... pulls)
+    {
+        when(ownership.ownPullRequest(task)).thenReturn(Optional.of(pulls[0]));
+        when(ownership.ownPullRequests(task)).thenReturn(ImmutableList.copyOf(pulls));
+    }
+
     private void merges(String id, int number)
     {
         pulls.put("owner/repo#" + number, GoalItemState.MERGED);

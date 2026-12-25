@@ -229,8 +229,8 @@ class TestWorkItemService
 
         JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
         when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
-        when(jira.canCloseWork(ticket.jiraSource().orElseThrow(), Optional.empty())).thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Jira does not offer Done for DEMO-412 now."))
-                .thenReturn(true);
+        when(jira.canCloseWork(ticket.jiraSource().orElseThrow(), Optional.empty()))
+                .thenThrow(new ResponseStatusException(HttpStatus.CONFLICT, "Jira does not offer Done for DEMO-412 now.")).thenReturn(true);
         when(jira.closeWork(ticket.jiraSource().orElseThrow(), Optional.empty())).thenThrow(new IllegalStateException("Jira did not answer")).thenReturn(Optional.of(moved));
         assertThatThrownBy(() -> closer.close("workspace", id)).hasMessageContaining("Jira does not offer Done");
         assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.FAILED);

@@ -61,8 +61,8 @@ public final class UserWords
     private static final Pattern WRAPPED = Pattern.compile("(?<=[,:])[ \\t]*\\R[ \\t]*+(?!" + LIST_MARK + ")");
     private static final Pattern ITEM = Pattern.compile("[ \\t]*" + LIST_MARK);
     // In a pasted chat, what stands behind a name is that person's. The moment or a label of the user's own, such as "Then:", is no name.
-    private static final Pattern SPEAKER = Pattern.compile("(?iu)[ \\t]*(?!(?:when|whenever|once|after|as soon as|if|on|at|upon|then|also|and|but|please|next|finally|first|last|later"
-            + "|afterwards|to ?do|note|reminder|fyi|btw|ps|plan|steps?|tasks?|goal|merge|pr|pull request|follow-ups?|ticket|issue|slack|jira|docs?|yes|no|ok|okay)\\b)"
+    private static final Pattern SPEAKER = Pattern.compile("(?iu)[ \\t]*(?!(?:when|whenever|once|after|as soon as|if|on|at|upon|then|also|and|but|please|next|finally|first|last"
+            + "|later|afterwards|to ?do|note|reminder|fyi|btw|ps|plan|steps?|tasks?|goal|merge|pr|pull request|follow-ups?|ticket|issue|slack|jira|docs?|yes|no|ok|okay)\\b)"
             + "\\p{L}[\\p{L}\\p{M}.'’_-]*(?: \\p{L}[\\p{L}\\p{M}.'’_-]*){0,2}:(?=[ \\t]|$)");
     // Slack and mail programs copy a message under a line with its writer and time. It ends at the next empty line.
     private static final Pattern STAMPED = Pattern.compile(".*\\b\\d{1,2}:\\d{2}(?:[ \\u202f]?[AaPp]\\.?[Mm]\\.?)?\\]?:?[ \\t]*");
