@@ -34,7 +34,7 @@ afterAll(() => {
   else Reflect.deleteProperty(process, 'resourcesPath');
 });
 
-let child: EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
+let child: EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
 let fetchMock: ReturnType<typeof vi.fn>;
 /** What the login shell prints, or how it fails. */
 function shellSays(answer: string | Error): void {
@@ -57,7 +57,7 @@ beforeEach(() => {
   mocks.existsSync.mockReturnValue(true);
   mocks.needsPart.mockReturnValue(false);
   child = Object.assign(new EventEmitter(), {
-    stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(),
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(),
   });
   mocks.spawn.mockReturnValue(child);
   shellSays(new Error('no login shell here'));
@@ -81,6 +81,17 @@ describe('backend port discovery', () => {
     expect(mocks.needsPart).toHaveBeenCalledWith('engine');
     expect(mocks.spawn).toHaveBeenCalledWith('/test/resources/jre/bin/java',
       expect.arrayContaining([`-Dshifting.launcher-pid=${process.pid}`, '-jar', '/test/resources/shifting-backend.jar']), expect.any(Object));
+  });
+
+  it('hands the session token over where no other program can read it', async () => {
+    vi.stubEnv('SHIFTING_DESKTOP_SESSION_TOKEN', 'session-token');
+    const backend = await import('./backendProcess');
+    await backend.spawnBackend();
+    const [, args, { env, stdio }] = mocks.spawn.mock.calls[0] as [string, string[], { env: NodeJS.ProcessEnv; stdio: string[] }];
+    expect(stdio).toEqual(['pipe', 'pipe', 'pipe']);
+    expect(args).toContain('-Dshifting.session-token-from-input=true');
+    expect(JSON.stringify([args, env])).not.toContain('session-token"');
+    expect(String(child.stdin.read())).toBe('session-token\n');
   });
 
   it('starts to clean memory only above what stays in use, as the dev launcher does', async () => {

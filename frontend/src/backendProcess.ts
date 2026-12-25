@@ -168,12 +168,13 @@ export async function spawnBackend(): Promise<void> {
 
   const engine = backendEngine();
   const { args, cached } = launchArguments(engine);
-  child = spawn(engine.java, [`-Dshifting.launcher-pid=${process.pid}`, ...args], {
-    stdio: ['ignore', 'pipe', 'pipe'],
+  child = spawn(engine.java, [`-Dshifting.launcher-pid=${process.pid}`, '-Dshifting.session-token-from-input=true', ...args], {
+    stdio: ['pipe', 'pipe', 'pipe'],
     detached: false,
     env: {
       ...process.env,
-      SHIFTING_DESKTOP_SESSION_TOKEN: sessionToken(),
+      // On its input instead: every program that runs as the user can read these, such as a build that an agent started.
+      SHIFTING_DESKTOP_SESSION_TOKEN: undefined,
       SHIFTING_JIRA_AUTH_URL: process.env.SHIFTING_JIRA_AUTH_URL ?? (typeof __SHIFTING_JIRA_AUTH_URL__ === 'string' ? __SHIFTING_JIRA_AUTH_URL__ : ''),
       // The editor and Codex can arrive after the backend starts: it finds each where its part goes once it's there.
       SHIFTING_IDE_HOME: path.join(partHome('editor'), 'ide'),
@@ -181,6 +182,9 @@ export async function spawnBackend(): Promise<void> {
       SHIFTING_CODEX_EXECUTABLE: path.join(partHome('codex'), 'codex', 'bin', 'codex'),
     },
   });
+  // A backend that ends at once takes nothing, and its exit says why.
+  child.stdin?.on('error', () => {});
+  child.stdin?.end(`${sessionToken()}\n`);
   if (child.stdout) {
     child.stdout.on('data', (chunk: Buffer) => process.stdout.write(chunk));
     // A dedicated startup line survives log-format changes and split stdout chunks.

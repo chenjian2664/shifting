@@ -35,17 +35,20 @@ const emptyPath = join(temporary, 'empty-path');
 await mkdir(emptyPath);
 const token = randomUUID();
 // No codex on the PATH: the Codex lane must find the part's, as the app's launcher names it.
-const env = { ...process.env, PATH: emptyPath, SHIFTING_DESKTOP_SESSION_TOKEN: token, SHIFTING_CODEX_EXECUTABLE: codex };
-for (const key of ['JAVA_HOME', 'JDK_JAVA_OPTIONS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS']) delete env[key];
+const env = { ...process.env, PATH: emptyPath, SHIFTING_CODEX_EXECUTABLE: codex };
+for (const key of ['JAVA_HOME', 'JDK_JAVA_OPTIONS', 'JAVA_TOOL_OPTIONS', '_JAVA_OPTIONS', 'SHIFTING_DESKTOP_SESSION_TOKEN']) delete env[key];
 
 const started = Date.now();
 const child = spawn(join(resources, 'jre', 'bin', 'java'), [
-  '--enable-native-access=ALL-UNNAMED', `-Duser.home=${temporary}`,
+  '--enable-native-access=ALL-UNNAMED', `-Duser.home=${temporary}`, '-Dshifting.session-token-from-input=true',
   '-jar', join(resources, 'shifting-backend.jar'), '--server.port=0',
   `--shifting.backend.port-file=${portFile}`,
   '--shifting.agent.codex-enabled=true', '--shifting.agent.claude-enabled=false',
   '--shifting.scheduling.enabled=false',
-], { cwd: temporary, env, stdio: ['ignore', 'pipe', 'pipe'] });
+], { cwd: temporary, env, stdio: ['pipe', 'pipe', 'pipe'] });
+// As the app does, since other programs can read a variable.
+child.stdin.on('error', () => {});
+child.stdin.end(`${token}\n`);
 let failure;
 let output = '';
 child.on('error', error => { failure = error; });

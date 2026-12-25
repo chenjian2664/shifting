@@ -2758,6 +2758,12 @@ proxy. Auto mode still reviews each command, but the build, its plugins, and its
 tests run with the user's file and network access. Reviews and restricted
 sessions keep Maven sandboxed.
 
+So such a build can do what the user can. It can read the variables of every other
+program, and that is why the app hands its session token to the backend on its input
+and in no variable. It can still write a task's log and the database, and so put words
+into the user's mouth: only a sandbox around the build itself would stop that. A backend
+that was started by hand or by `dev.sh` has its token in a variable.
+
 Normal cleanup preserves uncommitted, active, mismatched, or unverifiable work;
 ignored files such as build output go with the worktree. Removing a clean worktree
 does not imply permission to delete its generated branch. Destructive deletion is a

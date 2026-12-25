@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app;
 
+import com.google.common.base.Strings;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRootMove;
 import io.github.shiftinglabs.shifting.persistence.sqlite.config.SqlitePersistenceConfiguration;
 import org.slf4j.Logger;
@@ -21,14 +22,19 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Import;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Stream;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.StandardCopyOption.COPY_ATTRIBUTES;
 
 @SpringBootApplication
@@ -59,7 +65,18 @@ public final class ShiftingApplication
         SpringApplication application = new SpringApplication(ShiftingApplication.class);
         // Runs once the properties resolve and before any bean exists, so nothing has a workspace open while it moves.
         application.addListeners(new WorkspaceRootMove());
-        application.run(args);
+        application.run(Boolean.getBoolean("shifting.session-token-from-input") ? withSessionToken(args, System.in) : args);
+    }
+
+    /**
+     * The app hands its session token over on the input, when it says so. Every program that runs as the user can read the variables of another one,
+     * such as a build that an agent started, and the token lets its holder send as the user.
+     */
+    static String[] withSessionToken(String[] args, InputStream input)
+            throws IOException
+    {
+        String token = Strings.nullToEmpty(new BufferedReader(new InputStreamReader(input, UTF_8)).readLine());
+        return Stream.concat(Stream.of(args), Stream.of("--shifting.agent.desktop-session-token=" + token)).toArray(String[]::new);
     }
 
     static void backUpDatabases(Path directory)
