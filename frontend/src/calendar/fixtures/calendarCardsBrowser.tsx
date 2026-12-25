@@ -399,6 +399,23 @@ async function keepsAnEventWhileAway(): Promise<void> {
     await page.press(button('Save', page.host));
     await page.goAndComeBack(async () => { go(); await settle(); });
     assert(page.form() === null && page.calls.length === 2, `Taken meanwhile, it is gone for good: ${page.calls.join()}`);
+
+    const { getCalendarMeetings, createGoogleEvent } = window.bridge;
+    let taken = false;
+    window.bridge.getCalendarMeetings = async (...span) => {
+      const { meetings, problems } = await getCalendarMeetings(...span);
+      return { problems, meetings: [...meetings, ...taken ? [meeting('demo', 'Demo day', '17:00', '18:00')] : []] };
+    };
+    window.bridge.createGoogleEvent = async (...event) => { await createGoogleEvent(...event); taken = true; };
+    await page.press(button('Event', page.host));
+    changeInput(title(), 'Demo day');
+    await page.press(button('Review', page.host));
+    go = page.hold();
+    await page.press(button('Save', page.host));
+    await page.goAndComeBack();
+    assert(button('Save', page.host).ariaBusy === 'true', 'Back before Google took it, it is still on its way');
+    go();
+    await until(() => page.form() === null && page.on('Demo day') !== undefined, 'Then it stands on the day, also on the page that was opened anew');
   }
   finally { page.dispose(); }
 }
@@ -534,6 +551,20 @@ async function keepsAReminderWhileAway(): Promise<void> {
     await page.press(button('Save reminder', page.host));
     await page.goAndComeBack(async () => { go(); await settle(); });
     assert(page.form() === null && page.calls.length === 2, `Saved meanwhile, it is gone for good: ${page.calls.join()}`);
+
+    const { getReminders, saveReminder } = window.bridge;
+    let kept = false;
+    window.bridge.getReminders = async (...span) => [...await getReminders(...span), ...kept ? [{ ...REMINDER, id: 'r2', title: 'Water the plants', at: at('19:00') }] : []];
+    window.bridge.saveReminder = async (...reminder) => { const saved = await saveReminder(...reminder); kept = true; return saved; };
+    await page.press(button('Reminder', page.host));
+    changeInput(title(), 'Water the plants');
+    await settle();
+    go = page.hold();
+    await page.press(button('Save reminder', page.host));
+    await page.goAndComeBack();
+    assert(button('Save reminder', page.host).ariaBusy === 'true', 'Back before it was saved, it is still on its way');
+    go();
+    await until(() => page.form() === null && page.on('Water the plants') !== undefined, 'Then it stands on the day, also on the page that was opened anew');
   }
   finally { page.dispose(); }
 }

@@ -58,6 +58,9 @@ const VIEWS: { view: CalendarView; label: string; icon: LucideIcon }[] = [
   { view: 'month', label: 'Month', icon: CalendarDays },
 ];
 
+/** Reads again what was changed. A change can end on another Calendar than it was sent from, when the page was left and opened anew meanwhile. */
+const changed = { meetings: () => {}, reminders: () => {} };
+
 /** A message on its way from the composer, with what it is about; `begins` when its conversation has nothing in it yet. */
 type Outgoing = { conversation: string; text: string; about: About | null; begins: boolean };
 /** What the composer holds for a conversation that has no id yet. */
@@ -219,6 +222,10 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const meetings = useSpan<CalendarMeetingsDto>((...args) => readMeetings(sources.sources?.accounts ?? [], ...args), from, to);
   const reminders = useSpan(readReminders, from, to);
   const reads = [work, meetings, reminders];
+  useLayoutEffect(() => {
+    changed.meetings = () => { void meetings.again('changed'); };
+    changed.reminders = () => { void reminders.again('changed'); };
+  });
   // What the backend still remembers of a calendar just shown will do, so nothing is read from Google again.
   const sources = useSources(() => { void meetings.again('changed', false); });
   const { status } = useGoogle(window.bridge);
@@ -277,7 +284,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
   const names = useMemo(() => new Map((sources.sources?.accounts ?? []).flatMap(account => account.calendars.map(calendar => [calendar.key, `${calendar.name} · ${account.email}`]))),
     [sources.sources]);
   const shownSpan = `${view}:${from}`;
-  const layer = useEventLayer({ accounts, calendars, span: shownSpan, day: cursor, covered: useContext(LayerCovered), onChanged: () => { void meetings.again('changed'); } });
+  const layer = useEventLayer({ accounts, calendars, span: shownSpan, day: cursor, covered: useContext(LayerCovered), onChanged: () => changed.meetings() });
   const pickMeeting = (meeting: CalendarMeetingDto, click: MouseEvent<HTMLElement>) => layer.pick({
     profile: meeting.profile, color: `var(--label-${meeting.color})`, calendar: names.get(meeting.calendarKey) ?? '',
     event: { id: meeting.id, calendarId: meeting.calendarId, title: meeting.title, start: meeting.start, end: meeting.end, allDay: meeting.allDay,
@@ -403,7 +410,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
       {layer.popover}
       {openReminder !== null && reminderCard.card !== null && (
         <ReminderPopover key={reminderKey(openReminder)} reminder={openReminder} from={reminderCard.card.from} now={now} onClose={reminderCard.close}
-          onEdit={() => { openReminderForm(openReminder, cursor, now); reminderCard.close(); }} onChanged={() => { void reminders.again('changed'); }} />
+          onEdit={() => { openReminderForm(openReminder, cursor, now); reminderCard.close(); }} onChanged={() => changed.reminders()} />
       )}
     </>,
     sheet: sheetView, side, folded, foot: (column === 'day' || assistantOn) && <div className="cal-foot">
@@ -466,7 +473,7 @@ function CalendarScreen({ assistantOn, askRef }: { assistantOn: boolean; askRef:
         )}
       </div>
       {layer.dialog}
-      {form !== null && <ReminderForm form={form} onSaved={() => { void reminders.again('changed'); }} />}
+      {form !== null && <ReminderForm form={form} onSaved={() => changed.reminders()} />}
     </div>
   );
 }
