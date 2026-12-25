@@ -281,6 +281,9 @@ export const run = () => runScenarios([
     assert(field().value === 'Newer words', `They must stay: ${field().value}`);
     textButton('Save', shown('.pr-description')).click(); await settle();
     assert(page.host.querySelector('.pr-description-editor') === null, `And must still be saved: ${shown('.pr-description').textContent}`);
+    box().focus(); changeInput(box(), 'Half a thought');
+    refuse(new Error('No.')); await settle();
+    assert(field().value === 'Newer words' && document.activeElement === box(), 'Not saved either, they must come back and leave the caret where you write by now');
   }],
   ['A failure on another tab takes nothing away', async () => {
     await openPage();

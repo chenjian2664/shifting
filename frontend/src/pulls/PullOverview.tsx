@@ -46,7 +46,7 @@ import LocalReviewThreadCard from './local-review/LocalReviewThreadCard';
 import type { LocalReviewThreadDto, LocalReviewThreads } from './local-review/types';
 import MergeQueueRemoval from './MergeQueueRemoval';
 import MarkdownBody, { GitHubReferenceLink, type SuggestionBase } from './MarkdownBody';
-import MarkdownEditor, { CommentHeading, keepWriting, MarkdownComposer, useStillBox } from './MarkdownEditor';
+import MarkdownEditor, { CommentHeading, keepWriting, MarkdownComposer, useStillBox, writesElsewhere } from './MarkdownEditor';
 import { displayActor } from './model';
 import { LabelBadge } from './PullMetadata';
 import { ReactionPicker, Reactions, useReactionAction, type ReactionAction } from './PullReactions';
@@ -728,15 +728,13 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
     setError('');
     try {
       const text = thread.replyDraft ?? await privateThreads.draftReply(thread);
-      // The draft can take many seconds; if the user started typing elsewhere meanwhile, the caret stays there.
-      const active = document.activeElement;
-      const typingElsewhere = active !== textareaRef.current && active instanceof HTMLElement
-        && (active.isContentEditable || active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement);
+      // The draft can take many seconds.
+      const elsewhere = writesElsewhere(textareaRef.current);
       setBody(current => withMention(current, text, author));
       setReplying(true);
       setPreview(false);
       setDrafted(true);
-      if (!typingElsewhere) focusComposer(textareaRef);
+      if (!elsewhere) focusComposer(textareaRef);
     }
     catch (failure) {
       setError(errorMessage(failure));

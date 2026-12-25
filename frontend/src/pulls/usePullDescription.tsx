@@ -19,7 +19,7 @@ import { recordAttentionAction } from '../home/useAttentionVisit';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import BetterWordsButton from './BetterWordsButton';
 import MarkdownBody, { toggleMarkdownTask } from './MarkdownBody';
-import MarkdownEditor from './MarkdownEditor';
+import MarkdownEditor, { writesElsewhere } from './MarkdownEditor';
 import type { PullDetailUpdater } from './pullDetail';
 import { usePullRequestBridge } from './PullRequestWorkspace';
 import { useReviewDraft } from './ReviewDrafts';
@@ -86,8 +86,10 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
       return;
     }
     setDraft(null);
+    if (await persistBody(draft.body)) return;
+    if (writesElsewhere(null)) setOpened(false);
     // Not saved, they come back, unless others are being written by now.
-    if (!await persistBody(draft.body)) setDraft(current => current ?? draft);
+    setDraft(current => current ?? draft);
   };
 
   return {

@@ -186,6 +186,12 @@ export function keepWriting(textareaRef: RefObject<HTMLTextAreaElement | null>, 
   textareaRef.current?.focus({ preventScroll: true });
 }
 
+/** Whether the user writes in a field other than `own` by now, where the caret then stays. */
+export function writesElsewhere(own: Element | null): boolean {
+  const at = document.activeElement;
+  return at !== own && at instanceof HTMLElement && (at.isContentEditable || at instanceof HTMLTextAreaElement || at instanceof HTMLInputElement);
+}
+
 /** Applies toolbar edits at the textarea's caret and puts the selection back. */
 export function markdownEdit(textareaRef: RefObject<HTMLTextAreaElement | null>, onChange: (value: string) => void,
   change: (value: string, start: number, end: number) => { value: string; start: number; end: number }): void {
