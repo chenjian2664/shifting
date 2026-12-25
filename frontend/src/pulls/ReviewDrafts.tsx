@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { createListeners } from '../listeners';
 import { changeSavedComment, type PendingCommentChange } from './pendingReviewComment';
 import type { InlineReviewCommentDto } from '../types';
 import { createContext, useCallback, useContext, useRef, useState, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react';
@@ -25,7 +26,7 @@ export const ReviewDraftStorage = createContext<DraftStorage | null>(null);
 /** Keeps drafts in memory, the same for every part that shows them; `disk` holds them for the next window too. */
 export function draftStorage(disk?: Pick<DraftStorage, 'read' | 'write'>): DraftStorage {
   const drafts = new Map<string, unknown>();
-  const hearers = new Set<() => void>();
+  const { subscribe, notify } = createListeners();
   return {
     read: key => {
       if (disk !== undefined && !drafts.has(key)) drafts.set(key, disk.read(key));
@@ -34,13 +35,10 @@ export function draftStorage(disk?: Pick<DraftStorage, 'read' | 'write'>): Draft
     write: (key, value) => {
       drafts.set(key, value);
       disk?.write(key, value);
-      hearers.forEach(hear => hear());
+      notify();
     },
     keys: () => drafts.keys(),
-    listen: hear => {
-      hearers.add(hear);
-      return () => { hearers.delete(hear); };
-    },
+    listen: subscribe,
   };
 }
 

@@ -13,17 +13,18 @@
  */
 import { useState } from 'react';
 
-function readFolds(key: string): string[] {
+/** A list of words this Mac keeps, empty before there is one. */
+export function keptWords(key: string): string[] {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? '[]');
-    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+    return Array.isArray(value) ? value.filter((word): word is string => typeof word === 'string') : [];
   }
   catch { return []; }
 }
 
 /** The groups of a list the user folded, by id, kept across restarts; `fold` folds one or opens it again. */
 export function useFolds(key: string): [folded: readonly string[], fold: (id: string) => void] {
-  const [folded, setFolded] = useState(() => readFolds(key));
+  const [folded, setFolded] = useState(() => keptWords(key));
   const fold = (id: string) => {
     const next = folded.includes(id) ? folded.filter(each => each !== id) : [...folded, id];
     setFolded(next);

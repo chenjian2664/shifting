@@ -21,6 +21,7 @@ import { findPages, foundKey, foundRows, isStored, useAnswer, useWork, type Foun
 import { moveTab } from '../tabNavigation';
 import type { Bookmark, InAppBrowserTab, RecentChangeDto, RecentRowDto, RecentWebPage, RecentWordHitDto } from '../types';
 import { copied } from '../said';
+import { keptWords } from '../useFolds';
 import { useModalDialog } from '../useModalDialog';
 import { host } from '../webAddress';
 import { groupForPalette, highlightParts, isoDay, rememberSearch, rowMarkdown } from './model';
@@ -44,15 +45,6 @@ const SCOPES: Array<[Scope, string]> = [
 ];
 
 const findWords = (text: string) => window.bridge.searchRecentWords(text, WORD_LIMIT);
-
-function readSearches(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(SEARCHES_KEY) ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
-}
 
 /**
  * Scrolls the pull-request view to the comment the user last wrote in. The
@@ -90,7 +82,7 @@ export default function RecentPalette({ tabs, onClose, onOpenRow, onOpenPage, on
   const [history, setHistory] = useState<RecentWebPage[]>([]);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [changes, setChanges] = useState<Record<string, RecentChangeDto>>({});
-  const [searches] = useState(readSearches);
+  const [searches] = useState(() => keptWords(SEARCHES_KEY));
   const [searchCounts, setSearchCounts] = useState<Record<string, number>>({});
   // The row's own key, since results arrive one after another and move the rows below them; null is the first row.
   const [activeKey, setActiveKey] = useState<string | null>(null);
