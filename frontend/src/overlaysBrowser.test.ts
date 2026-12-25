@@ -18,7 +18,8 @@ const PRELOAD = `
   contextBridge.exposeInMainWorld('pressKey', (...key) => ipcRenderer.invoke('test:key', ...key));
   contextBridge.exposeInMainWorld('reduceMotion', on => ipcRenderer.invoke('test:motion', on));
   contextBridge.exposeInMainWorld('movePointer', (x, y) => ipcRenderer.invoke('test:pointer', x, y));
-  contextBridge.exposeInMainWorld('pressPointer', () => ipcRenderer.invoke('test:press'));
+  contextBridge.exposeInMainWorld('pressPointer', () => ipcRenderer.invoke('test:press', 1));
+  contextBridge.exposeInMainWorld('pressTwice', () => ipcRenderer.invoke('test:press', 2));
   contextBridge.exposeInMainWorld('resizePage', width => ipcRenderer.invoke('test:size', width));
 `;
 const SETUP = `
@@ -28,7 +29,10 @@ const SETUP = `
   window.webContents.once('dom-ready', () => window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }));
   let at = { x: 0, y: 0 };
   ipcMain.handle('test:pointer', async (event, x, y) => { at = { x: Math.round(x), y: Math.round(y) }; event.sender.sendInputEvent({ type: 'mouseMove', ...at }); await drawn(); });
-  ipcMain.handle('test:press', async event => { for (const type of ['mouseDown', 'mouseUp']) event.sender.sendInputEvent({ type, ...at, button: 'left', clickCount: 1 }); await drawn(); });
+  ipcMain.handle('test:press', async (event, presses) => {
+    for (let clickCount = 1; clickCount <= presses; clickCount++) for (const type of ['mouseDown', 'mouseUp']) event.sender.sendInputEvent({ type, ...at, button: 'left', clickCount });
+    await drawn();
+  });
   ipcMain.handle('test:size', async (_event, width) => { window.setContentSize(width, 700); await untilWidth(width); });
   ipcMain.handle('test:motion', (_event, on) => window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] }));
   ipcMain.handle('test:key', async (event, keyCode, modifiers = []) => {
@@ -41,7 +45,7 @@ const SETUP = `
 
 testBrowserScenarios([{
   name: 'opens, waits and leaves the same way in every dialog',
-  expected: 13,
+  expected: 14,
   timeout: 90_000,
   fixture: { prefix: 'shifting-dialogs-', entry: 'src/fixtures/dialogsBrowser.tsx', global: 'Dialogs', styles: true, width: 900, height: 700, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
 }, {

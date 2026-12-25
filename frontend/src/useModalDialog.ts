@@ -13,6 +13,7 @@
  */
 import { giveTo, spendKey } from '@shifting/ui/usePopoverDismiss';
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { pressedAway } from './pressedAway';
 import { toastsIn } from './Toast';
 
 /** Whether a field takes words now, which a choice, a file and one that is off or only shows something don't. */
@@ -62,6 +63,8 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
       toastsOut.current();
       left.current = document.activeElement instanceof HTMLElement && dialog.contains(document.activeElement) ? document.activeElement : null;
       dialog.close();
+      // A press on one of its buttons may have closed it, right over a button of the page.
+      pressedAway();
       if (opener.current instanceof HTMLElement && opener.current.isConnected) giveTo(opener.current, dialog);
     };
   }, [start, open]);

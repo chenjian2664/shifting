@@ -27,6 +27,9 @@ declare global {
   interface Window {
     /** A key as the keyboard sends it, once the page has taken it. */
     pressKey: (keyCode: string, modifiers?: string[]) => Promise<void>;
+    movePointer: (x: number, y: number) => Promise<void>;
+    /** A double click where the pointer is. */
+    pressTwice: () => Promise<void>;
     reduceMotion: (on: boolean) => Promise<void>;
   }
 }
@@ -213,6 +216,17 @@ const scenarios: Record<string, () => Promise<void>> = {
       assert(heard.join() === 'Escape', 'and hears the next one');
     }
     finally { window.removeEventListener('keydown', hear); }
+  },
+  async 'takes both presses of a double click'() {
+    const before = presses, under = <button type="button" style={{ position: 'fixed', inset: 0 }} onClick={() => { presses += 1; }}>Close pull request</button>;
+    await open(<>{under}{question('Delete it?', () => show(<>{under}</>))}</>);
+    const { x, y } = button('Cancel').getBoundingClientRect();
+    await window.movePointer(x + 5, y + 5);
+    await window.pressTwice();
+    await until(() => shown() === null, 'The first one closes it');
+    assert(presses === before, 'and the second is not for what stood under it');
+    button('Close pull request').click();
+    assert(presses === before + 1, 'which hears a press of its own');
   },
   async 'leaves a picture of itself, in its own shape'() {
     for (const dialog of [question('Delete it?'), <Dialog key="wide" wide title="Add a rule" confirmLabel="Save" onConfirm={close} onCancel={close}><p style={{ height: 200 }}>Words</p></Dialog>, <Sheet key="sheet" />]) {
