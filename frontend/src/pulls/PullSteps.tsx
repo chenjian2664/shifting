@@ -17,6 +17,7 @@ import { zoomReference } from '../githubReference';
 import { ChoiceMenu } from '../home/AttentionList';
 import { HISTORY_CHANGED, pullWork } from '../home/timelineEvent';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
 import { keepsWords, newStep, StepForm, stepPull, TicketRuleForm, type StepKind } from './PullStepForm';
@@ -50,6 +51,7 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const plus = useRef<HTMLButtonElement>(null);
   useFocusBack(open !== null, () => plus.current);
   const rows = useOpenRows();
+  const { busy: looking, run: look } = useAsyncAction();
   if (value === null) return null;
   // What went out before the merge had nothing to do with it; the history and the messages have it.
   const steps = value.steps.filter(step => step.moment === 'MERGED' || step.state !== 'DONE' || (detail.mergedAt !== null && Date.parse(step.updatedAt) >= Date.parse(detail.mergedAt)));
@@ -64,9 +66,9 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const all = tickets.length + real.length;
   const finished = tickets.filter(ticketDone).length + real.filter(step => step.state === 'DONE').length;
   return <DetailSection title={merged ? 'After the merge' : 'When it merges'} onlyYou count={merged && all > 0 ? `${finished}/${all}` : undefined}
-    tools={<DetailTool ref={plus} label="Add a step" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null} onClick={event => {
-      const anchor = event.currentTarget.getBoundingClientRect();
-      void choicesFor(value.tickets).then(choices => setMenu({ anchor, choices }));
+    tools={<DetailTool ref={plus} label="Add a step" icon={Plus} pending={looking} aria-haspopup="menu" aria-expanded={menu !== null} onClick={({ currentTarget: tool }) => {
+      if (menu !== null) setMenu(null);
+      else void look(async () => { const choices = await choicesFor(value.tickets); if (tool.checkVisibility()) setMenu({ anchor: tool.getBoundingClientRect(), choices }); });
     }} />}>
     {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} workspaceId={workspaceId} pull={pull} ticket={ticket} />)}
     {steps.map(step => <StepRow key={step.id} {...row(step.id)} pull={pull} tickets={value.tickets} step={step} />)}

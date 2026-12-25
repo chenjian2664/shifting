@@ -74,11 +74,12 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
   const plus = useRef<HTMLButtonElement>(null);
   useFocusBack(writing !== null, () => plus.current);
   const { error, run } = useAsyncAction();
+  const { busy: looking, run: look } = useAsyncAction();
   if (value === null) return null;
   const count = value.length + topics.length;
-  return <DetailSection title="Messages" onlyYou tools={<DetailTool ref={plus} label="Send a message" icon={Plus} aria-haspopup="menu" aria-expanded={menu !== null} onClick={event => {
-    const anchor = event.currentTarget.getBoundingClientRect();
-    void sendChoices().then(choices => setMenu({ anchor, choices: choices.length > 0 ? choices : [CONNECT] }));
+  return <DetailSection title="Messages" onlyYou tools={<DetailTool ref={plus} label="Send a message" icon={Plus} pending={looking} aria-haspopup="menu" aria-expanded={menu !== null} onClick={({ currentTarget: tool }) => {
+    if (menu !== null) setMenu(null);
+    else void look(async () => { const choices = await sendChoices(); if (tool.checkVisibility()) setMenu({ anchor: tool.getBoundingClientRect(), choices: choices.length > 0 ? choices : [CONNECT] }); });
   }} />}>
     {value.map(message => <StepLine key={message.key} icon={ICONS[message.kind]} name={message.title} title={message.title} says={says(message, looked.get(message.conversation))} wraps={message.kind === 'mail' && message.how === 'SENT'} onOpen={() => { void run(() => open(message)); }} />)}
     {topics.map(topic => <StepLine key={topic.id} icon={<MessageSquare aria-hidden="true" />} name={placeOf(chat, topic)}

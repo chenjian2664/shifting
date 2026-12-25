@@ -13,7 +13,7 @@
  */
 import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
-import { useState } from 'react';
+import { Activity, useState } from 'react';
 import { PlannedSteps, usePlannedSteps } from '../../agents/PlannedSteps';
 import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
@@ -126,9 +126,11 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
   fixture.host.style.width = '320px';
   const value = prDetail({ repo: 'owner/repo', number: 40, title: 'Read the upload limit from the settings', htmlUrl: ADDRESS, ...detail });
   const row = pr({ repo: 'owner/repo', number: 40, title: value.title ?? undefined, htmlUrl: ADDRESS, state: value.state });
-  /** Draws it again, as a newer read of the pull request does. */
-  const draw = (newer: Partial<PullRequestDetailDto> = {}) => flushSync(() => fixture.root.render(<PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
-    workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />));
+  /** Draws it again, as a newer read of the pull request does, or as its page is put away and back. */
+  const draw = (newer: Partial<PullRequestDetailDto> = {}, shown = true) => flushSync(() => fixture.root.render(<Activity mode={shown ? 'visible' : 'hidden'}>
+    <PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
+      workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />
+  </Activity>));
   draw();
   const section = () => fixture.host.querySelector<HTMLElement>('section:is([aria-label="When it merges"], [aria-label="After the merge"])');
   return { calls, put, draw, section, host: fixture.host, rows: () => rowsOf(section()), dispose: () => { fixture.dispose(); restore(); } };
@@ -734,6 +736,52 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         finally { turn.dispose(); }
       }
       finally { twice.restore(); }
+    }],
+    ['a late answer leaves the keyboard where the user went on meanwhile', async () => {
+      let end = () => {};
+      await each({ ...none, steps: [step(MAIL, { state: 'IDEA' })] }, async ({ host }) => {
+        const add = button('Add', host);
+        // The second press of a double click goes nowhere else.
+        for (const [pressed, next] of [[add, element('.pull-step .pull-details__row', host)], [document.body, document.body]]) {
+          press(add);
+          await until(() => add.getAttribute('aria-busy') === 'true', 'It waits');
+          pressed.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          add.blur();
+          end();
+          await until(() => add.getAttribute('aria-busy') === null, 'The answer is there');
+          await settle();
+          assert(document.activeElement === next, `The next key is for ${document.activeElement?.className}`);
+        }
+      }, {}, { answerPullStep: () => new Promise<never>(resolve => { end = () => resolve(undefined as never); }) });
+    }],
+    ['the plus waits while it looks for what can be added, and puts its menu away again', async () => {
+      let found = (_accounts: string[]) => {};
+      const status = () => new Promise<never>(resolve => { found = accounts => resolve({ accounts: accounts.map(email => ({ email })) } as never); });
+      await each(none, async shown => {
+        const { host } = shown;
+        for (const [name, choice] of [['Add a step', 'Send an email'], ['Send a message', 'Send an email']]) {
+          const plus = button(name, host);
+          press(plus);
+          await until(() => plus.getAttribute('aria-busy') === 'true', `${name} waits`);
+          plus.click();
+          assert(menu() === null, 'There is nothing to choose from yet');
+          found(['dan@demo.example']);
+          await until(() => menu() !== null, 'The menu opens');
+          inMenu(choice);
+          plus.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+          plus.click();
+          await settle();
+          assert(menu() === null && plus.ariaExpanded === 'false', 'The same button closes it');
+          press(plus);
+          await until(() => plus.getAttribute('aria-busy') === 'true', `${name} waits again`);
+          shown.draw({}, false);
+          found(['dan@demo.example']);
+          await settle();
+          shown.draw();
+          await until(() => plus.getAttribute('aria-busy') === null, 'The page is back');
+          assert(menu() === null, 'A menu that found no button to hang from stays closed');
+        }
+      }, {}, { getGoogleStatus: status });
     }],
     ['a closed pull request with nothing planned shows nothing, and long words never widen the panel', async () => {
       const shown = showSteps(none, { state: 'closed' });
