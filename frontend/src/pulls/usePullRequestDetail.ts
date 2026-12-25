@@ -117,7 +117,7 @@ export function usePullRequestDetail(
   const number = target?.number ?? null;
   const key = pullRequestKey(target);
   // The same number can be another pull request on another server.
-  const place = reviewDraftKey(usePullRequestRoute(), repo, number);
+  const route = usePullRequestRoute(), place = reviewDraftKey(route, repo, number);
   const currentPlace = useRef(place);
   currentPlace.current = place;
   const [loading, setLoading] = useState(false);
@@ -143,8 +143,10 @@ export function usePullRequestDetail(
 
   const show = useCallback((value: PullRequestDetailDto, edited = false) => {
     keepDetail(place, value, edited);
+    // The list can still have the name of its repository from before that moved. Once it has the new one, the page finds itself under it and stays.
+    if (value.repo.toLowerCase() !== repo?.toLowerCase()) keepDetail(reviewDraftKey(route, value.repo, value.number), value, edited);
     redraw();
-  }, [place]);
+  }, [place, repo, route]);
   // A response that left before a local edit is dropped rather than allowed to revert it. One that comes after the reader has moved on is there
   // when they return. The number alone says that it is the one asked for: a repository that moved answers under its new name, and its numbers stay.
   const edits = useCallback(() => keptDetail(place)?.edits ?? 0, [place]);

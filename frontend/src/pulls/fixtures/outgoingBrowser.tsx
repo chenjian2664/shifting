@@ -39,6 +39,8 @@ const commit = (sha: string, parentSha: string): DiffCommitDto => ({ sha, parent
 /** GitHub, which takes words once it is let, or refuses them. It makes `reviewed` of a review, and GitLab, which has none, a comment. */
 let github: { activity: Entry[]; calls: string[]; refuses: string | null; files: DiffFileDto[]; commits: DiffCommitDto[]; additions: number; reviewed: (body: string, state: string) => Entry };
 let login = 'jordan';
+/** What the list calls the repository, and what tells it that a sync ended. */
+let listed = 'owner/repo', synced = () => {};
 /** What the rows of the server that is asked begin after: two servers can have a repository of the same name. */
 let rows = 0;
 /** The review that is being written, as it is saved. */
@@ -63,10 +65,11 @@ const write = async (call: string, take: () => void): Promise<PullRequestDetailD
 const reply = (root: number, body: string) => { github.activity = github.activity.map(each => each.payload.comments[0]?.remoteId !== root ? each
   : { ...each, payload: { ...each.payload, comments: [...each.payload.comments, timelineComment({ remoteId: ids++, actor: 'jordan', body, inReplyToId: root })] } }); };
 
-async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): Promise<void> {
+async function open(activity: Entry[] = [], over: Partial<typeof github> = {}, name = 'owner/repo'): Promise<void> {
   number++;
   said = [];
   gate = null;
+  listed = name;
   rows = 0;
   review = { version: 0, body: '', event: 'COMMENT', items: [] };
   github = { activity, calls: [], refuses: null, files: [fileOf(...lines(1))], commits: [commit('one', 'base')], additions: 30,
@@ -76,8 +79,8 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): 
     getWorkspaceHostingViewer: async () => 'jordan',
     fetchWorkspaceHostingAttention: async () => ({ login: 'jordan', pullRequests: [] }),
     fetchAttentionPrs: async () => ({ etag: null, prs: [] }),
-    fetchPrs: async () => ({ pullRequests: [{ ...remotePullRequest(detail(), 'jordan'), origin: 'REVIEW_REQUESTED' as const }], page: 0, pageSize: 50, totalPullRequests: 1, openPullRequests: 1, hasMore: false }),
-    onPullRequestsSynced: () => () => {},
+    fetchPrs: async () => ({ pullRequests: [{ ...remotePullRequest(detail(), 'jordan'), repo: listed, origin: 'REVIEW_REQUESTED' as const }], page: 0, pageSize: 50, totalPullRequests: 1, openPullRequests: 1, hasMore: false }),
+    onPullRequestsSynced: hear => { synced = hear; return () => {}; },
     listWorkspaces: async () => [],
     findAgentReview: async () => null,
     findPullRequestTask: async () => null,
@@ -116,7 +119,7 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): 
   await look();
 }
 async function look(): Promise<void> {
-  flushSync(() => page.root.render(<PullsScreen initialPr={{ repo: 'owner/repo', number }} />));
+  flushSync(() => page.root.render(<PullsScreen initialPr={{ repo: listed, number }} />));
   await until(() => shown('.pr-composer') !== undefined, 'The page must show');
   await settle(); await settle();
 }
@@ -278,6 +281,14 @@ export const run = () => runScenarios([
     assert(cards().length === 1 && !says(cards()[0]).includes('Not sent') && wrote().filter(each => each.startsWith('comment')).length === 2, `Once GitHub has it, it stands there once: ${cards().map(says).join(' | ')}`);
     const remembered = github.calls.filter(each => each.startsWith('remember'));
     assert(remembered.join() === 'remember Off it goes,remember ', `And Recent, which kept it as never posted, must let it go: ${remembered.join()}`);
+  }],
+  ['Words stay when their repository moves while you write', async () => {
+    await open([], {}, 'old-owner/repo');
+    await type(box(), 'Half a thought');
+    const field = box();
+    listed = 'owner/repo'; synced(); await waits(50);
+    assert(shown('.pr-composer') !== undefined && box().value === 'Half a thought', `They must still be there: ${shown('.pr-composer') === undefined ? 'no box' : box().value}`);
+    assert(field === box() && editing(field), 'With the caret in them');
   }],
   ['A pull request of the same name on another server has none of the words', async () => {
     await open();
