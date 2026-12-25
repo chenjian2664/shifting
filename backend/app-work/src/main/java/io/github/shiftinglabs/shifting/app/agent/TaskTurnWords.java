@@ -212,6 +212,12 @@ public class TaskTurnWords
         return each.stream().anyMatch(List::isEmpty) ? ImmutableList.of() : each.stream().flatMap(List::stream).distinct().collect(toImmutableList());
     }
 
+    /** Every sentence that the user typed in that turn and does not quote there. */
+    public List<String> sentences(TaskId taskId, TurnId turnId)
+    {
+        return typed(taskId, turnId).stream().flatMap(message -> UserWords.split(UserWords.own(message)).stream()).collect(toImmutableList());
+    }
+
     private static List<String> sentences(List<String> messages, String words)
     {
         return messages.stream().flatMap(message -> UserWords.sentences(message, words).stream()).distinct().collect(toImmutableList());

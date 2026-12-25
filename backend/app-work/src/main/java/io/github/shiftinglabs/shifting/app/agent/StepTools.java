@@ -441,9 +441,11 @@ public class StepTools
         Optional<StepAction> goes = before.filter(old -> old.state() == State.PLANNED).map(PullRequestStep::action);
         // Work can be called anything, so at the merge the moment has to do for the next task.
         Predicate<String> deed = sentence -> kind == Kind.NEXT_TASK && when == When.MERGES || kind.saidIn(sentence, plan.called());
+        Optional<String> lacks = how == How.ASK_FIRST ? Optional.empty() : said.flatMap(words -> unmeant(task, turn, when, words, deed, plan.targets()));
         Optional<String> doubt = how == How.ASK_FIRST ? Optional.empty() : notTheirs(task, turn, said).or(() -> offered(task, turn, said.orElseThrow()))
-                .or(() -> goes.map(old -> newcomer(task, turn, said.orElseThrow(), plan.targets().stream().filter(target -> !goesTo(old, target)).collect(toImmutableList())))
-                        .orElseGet(() -> unmeant(task, turn, when, said.orElseThrow(), deed, plan.targets()).or(() -> many(task, turn, said.orElseThrow(), action))));
+                .or(() -> goes.map(old -> newcomer(task, turn, said.orElseThrow(), plan.targets().stream().filter(target -> !goesTo(old, target)).collect(toImmutableList()))
+                                .or(() -> refusal(task, turn, said.orElseThrow(), plan.called(), sentence -> lacks.isEmpty() && when.named.matcher(sentence).find())))
+                        .orElseGet(() -> lacks.or(() -> many(task, turn, said.orElseThrow(), action))));
         boolean byItself = how == How.BY_ITSELF && doubt.isEmpty();
         Optional<String> typed = said.filter(words -> wrote(task, turn, words));
         // Nobody has to prove that they want to be asked, once there is something to ask them about.
@@ -672,6 +674,21 @@ public class StepTools
     private Optional<String> offered(AgentTask task, TurnId turn, String said)
     {
         return words.offered(task.id(), words.sentences(task.id(), turn, said)) ? Optional.of("the user only clicked on an answer that was written for them") : Optional.empty();
+    }
+
+    /**
+     * Why other words do not take the place of a planned step's by themselves: the user may have refused it or want to wait. An agent quotes the
+     * sentence that suits it, so what else they typed in the turn counts, too.
+     *
+     * @param called what the user may call whom it goes to
+     * @param asks whether a sentence asks for the step all over, which the agent has read as it did the first one
+     */
+    private Optional<String> refusal(AgentTask task, TurnId turn, String said, List<String> called, Predicate<String> asks)
+    {
+        Predicate<String> leavesOut = sentence -> called.stream().anyMatch(name -> UserWords.mentions(sentence, name) && !UserWords.brings(sentence, name));
+        return Stream.concat(words.sentences(task.id(), turn, said).stream().filter(StepRefusal::isIn),
+                        words.sentences(task.id(), turn).stream().filter(sentence -> StepRefusal.isBeside(sentence) || leavesOut.test(sentence)))
+                .anyMatch(asks.negate()) ? Optional.of("the user may say in this turn not to do it or to wait") : Optional.empty();
     }
 
     /** Why there are enough new tickets and tasks that go by themselves on the same sentence. */

@@ -1796,10 +1796,15 @@ one message for one moment, whichever task of the pull request plans it: new wor
 and an idea that the user adds or asks for, take the place of those that an agent
 planned, and the user's own stay. A new ticket and the next task go by their title.
 Words that only put a planned message right need not name its moment or its place
-again, only whom it did not go to before. Once the moment has passed, corrected words
-go out only with a click. A close rule has the same two ways, by itself or with a card
-that asks. Nobody has to add it, so without words of the user's that end that very
-ticket it is refused.
+again, only whom it did not go to before. They may not refuse it either, and here
+Shifting does look at the sentences, at all that the user typed in the turn: a word
+that denies, waits or takes away makes the new words ask first, unless it is about the
+wording, as in "don't name the limit", and so does a sentence in another language
+(`StepRefusal`). Such a list never holds all the ways to say no, so the agent's own
+reading stays the first check and this is the second. Once the moment has passed,
+corrected words go out only with a click. A close rule has the same two ways, by
+itself or with a card that asks. Nobody has to add it, so without words of the user's
+that end that very ticket it is refused.
 
 An agent goes by what the user wrote at some point, so what they did to a step after
 that counts more. Their click stands for the words that they saw: the same again

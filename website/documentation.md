@@ -2109,10 +2109,11 @@ only wonder about it, when its words stand in something that you pasted or quote
 when you only clicked on an answer that the agent offered, when the Assistant passed
 them on, when you say it in another language, and when its moment has already passed.
 An agent's own idea only waits for **Add**. A place gets one message: other words that
-you ask for take the place of the first. One sentence starts three new tickets and
-tasks at most, and the rest ask. What an agent wrote stays at least five minutes
-before it goes, so that you can look at it. A draft is not open yet. To take a step
-back, say so, as in "leave the ticket alone after all".
+you ask for take the place of the first, and they ask first when you may also have
+said no or wait. One sentence starts three new tickets and tasks at most, and the rest
+ask. What an agent wrote stays at least five minutes before it goes, so that you can
+look at it. A draft is not open yet. To take a step back, say so, as in "leave the
+ticket alone after all".
 
 A task can also write in Slack or create a ticket while it works. It shows you the
 place and the exact words first, and nothing goes out before you click **Post

@@ -619,6 +619,41 @@ class TestStepTools
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "No, don't mail her at all.", "Actually, I changed my mind about the mail.", "Sorry, no mail please.", "Actually nobody should get this.", "Drop the mail.",
+            "Remove the mail.", "Actually, use the mail for the demo next week.", "Actually, wait with the mail until I have read it.",
+            "Actually, don't send the mail before I say so.", "No, don't send it.", "Sorry, that was wrong, no mail to her.", "Actually, only mail her if ben agrees.",
+            "Cancel it, and drop the mail.", "Actually, leave it.", "Not cleo, please.", "When this is merged, don't email cleo@demo.example."})
+    void wordsThatTakeAStepBackLetNoOthersOfAnAgentGoByThemselves(String refusal)
+            throws Exception
+    {
+        String sentence = "When this is merged, email cleo@demo.example.";
+        says(typed(sentence));
+        plan("merges", sentence, TO_CLEO);
+        AgentTurn next = begun("third");
+        active(next);
+        asked(next, typed("Fix the typo in the README. " + refusal));
+        for (String quoted : ImmutableList.of("Fix the typo in the README.", refusal)) {
+            steps.send(planned().getFirst().id(), planned().getFirst().revision());
+            assertThat(why(quoted, mail("Not for " + quoted))).as(quoted).contains("the user may say in this turn not to do it or to wait", "Shifting asks them once");
+            assertThat(planned()).singleElement().satisfies(step -> assertThat(step.state()).isEqualTo(State.IDEA));
+        }
+    }
+
+    @Test
+    void whatTheySayOfTheCodeHoldsNoCorrectionBack()
+            throws Exception
+    {
+        String sentence = "When this is merged, email cleo@demo.example.";
+        says(typed(sentence));
+        plan("merges", sentence, TO_CLEO);
+        AgentTurn next = begun("third");
+        active(next);
+        asked(next, typed("Make the mail shorter. Don't push yet, and never mind the lint warnings."));
+        assertThat(plan("merges", "Make the mail shorter.", mail("20 MB work.")).path("note").asText()).startsWith("Planned.");
+    }
+
     @Test
     void anAnswerThatTheAgentOfferedShowsTheUserWhatTheAgentMakesOfIt()
             throws Exception
@@ -1151,6 +1186,11 @@ class TestStepTools
     private static Map<String, Object> to(String address)
     {
         return ImmutableMap.of("do", "email", "to", ImmutableList.of(address), "subject", "Limits", "text", "20 MB work now.");
+    }
+
+    private static Map<String, Object> mail(String text)
+    {
+        return ImmutableMap.<String, Object>builder().putAll(TO_CLEO).put("text", text).buildKeepingLast();
     }
 
     private WorkLink cameFrom(String ticket)
