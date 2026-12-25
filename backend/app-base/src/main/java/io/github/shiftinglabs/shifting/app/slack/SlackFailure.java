@@ -21,9 +21,9 @@ public final class SlackFailure
 {
     public enum Kind
     {
-        /** Slack was not asked: the window is closed, or no page in it is signed in to that workspace. Nothing happened. */
+        /** Slack cannot be asked now: no window has a Slack page, none is signed in to that workspace, or Slack asks to wait. Nothing happened. */
         UNREACHABLE,
-        /** Slack said no. Nothing happened. */
+        /** Slack said no to this. Nothing happened. */
         REFUSED,
         /** Slack may have been asked, and nobody heard what it said. A message may be there. */
         NO_ANSWER

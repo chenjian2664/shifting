@@ -16,6 +16,8 @@ import { list, object, oneOf, optionalText, text } from './wireParse';
 /** A thread in Slack, an email or a talk with the Assistant that belongs to a pull request's work. */
 export type PullMessage = {
   key: string;
+  /** What it is a part of: a question and an answer that went out from here are both one thread. */
+  conversation: string;
   kind: 'slack' | 'mail' | 'talk';
   /** Its first words, or the email's subject. */
   title: string;
@@ -35,8 +37,8 @@ export type PullMessage = {
 export type SlackPlace = { team: string; channel: string; thread: string | null; to: string };
 
 export type MessageBridge = {
-  /** Answers with what is kept; what others wrote meanwhile is read behind the answer. */
-  getPullMessages: (workspaceId: string, number: number) => Promise<PullMessage[]>;
+  /** Answers with what is kept; what others wrote meanwhile is read behind the answer, seldom while a page only stays open and asks `automatic`ally. */
+  getPullMessages: (workspaceId: string, number: number, automatic: boolean) => Promise<PullMessage[]>;
 };
 
 export function parsePullMessages(value: unknown): PullMessage[] {
@@ -44,7 +46,7 @@ export function parsePullMessages(value: unknown): PullMessage[] {
     const message = object(entry, 'message');
     const place = message.place == null ? null : object(message.place, 'message place');
     return {
-      key: text(message.key, 'message'), kind: oneOf(message.kind, ['slack', 'mail', 'talk'] as const, 'message kind'), title: text(message.title, 'message title'), who: text(message.who, 'message author'),
+      key: text(message.key, 'message'), conversation: text(message.conversation, 'conversation'), kind: oneOf(message.kind, ['slack', 'mail', 'talk'] as const, 'message kind'), title: text(message.title, 'message title'), who: text(message.who, 'message author'),
       how: oneOf(message.how, ['ASKED', 'READ', 'SENT'] as const, 'message origin'), at: text(message.at, 'message time'), address: optionalText(message.address, 'message address'),
       place: place === null ? null : { team: text(place.team, 'Slack workspace'), channel: text(place.channel, 'channel'), thread: optionalText(place.thread, 'thread'), to: text(place.to, 'message place') },
       answers: list(message.answers, 'answers', at => text(at, 'answer time')),

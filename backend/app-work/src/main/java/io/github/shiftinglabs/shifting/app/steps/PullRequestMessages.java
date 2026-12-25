@@ -14,8 +14,12 @@
 package io.github.shiftinglabs.shifting.app.steps;
 
 import com.google.common.base.CharMatcher;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.app.items.SlackPlaces;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
@@ -25,7 +29,6 @@ import io.github.shiftinglabs.shifting.app.slack.SlackThreads;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
-import io.github.shiftinglabs.shifting.core.domain.AssistantConversation;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
@@ -49,14 +52,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static java.util.Comparator.comparing;
@@ -71,9 +76,16 @@ import static java.util.Objects.requireNonNull;
 public class PullRequestMessages
 {
     private static final Logger log = LoggerFactory.getLogger(PullRequestMessages.class);
+    /** A copy older than this is read again when the user opens the page. */
     private static final Duration FRESH = Duration.ofMinutes(5);
+    /** The same while the page only stays open. */
+    private static final Duration IDLE = Duration.ofMinutes(30);
+    /** Threads and emails of more pull requests than anybody looks at in a day. */
+    private static final int KEPT = 500;
     private static final Pattern MAIL = Pattern.compile("MAIL:([\\w-]+):([\\w-]+)");
     private static final Pattern THREAD = Pattern.compile("#all/([\\w-]+)$");
+    /** A message's own time in its link. */
+    private static final Pattern POSTED = Pattern.compile("/p(\\d{10})(\\d{6})");
     private static final String TALK = "talk";
     private static final int WORDS = 200;
 
@@ -91,18 +103,23 @@ public class PullRequestMessages
     public record Place(String team, String channel, Optional<String> thread, String to) {}
 
     /**
+     * @param conversation what it is a part of. The question and an answer that went out from here are both one thread
      * @param title its first words, or an email's subject
      * @param who who wrote it and where, such as "ana in #uploads"
      * @param at when it was written or, while that is not known, when the work met it
      * @param answers when others wrote after the user's own last word there or, without one, after the work met it
      */
-    public record Message(String key, String kind, String title, String who, How how, Instant at, Optional<String> address, Optional<Place> place, List<Instant> answers) {}
+    public record Message(String key, String conversation, String kind, String title, String who, How how, Instant at, Optional<String> address, Optional<Place> place,
+            List<Instant> answers) {}
 
     /** An email with its answers as it was last read, without a word of what is in it. */
     private record Mail(String from, Optional<Instant> at, List<Said> said) {}
 
     /** When something was said in a conversation, and whether the user said it. */
     private record Said(boolean own, Instant at) {}
+
+    /** The talk that started a task. */
+    private record Talk(String id, String title, Instant at) {}
 
     private final TaskPullRequestOwnership ownership;
     private final WorkOrigins origins;
@@ -114,22 +131,23 @@ public class PullRequestMessages
     private final GoogleWorkspace google;
     private final GoogleMailbox mailbox;
     private final AssistantStore talks;
+    private final AppSettingsService settings;
     private final Clock clock;
     private final BackgroundWorker worker;
-    private final Map<String, Mail> mails = new ConcurrentHashMap<>();
-    private final Map<String, Instant> asked = new ConcurrentHashMap<>();
-    /** The talk that started a task, which never changes once the task is there. */
-    private final Map<String, Optional<AssistantConversation>> started = new ConcurrentHashMap<>();
+    private final Cache<String, Mail> mails = CacheBuilder.newBuilder().maximumSize(KEPT).build();
+    private final Cache<String, Instant> asked = CacheBuilder.newBuilder().maximumSize(KEPT).build();
+    /** It never changes once the task is there. */
+    private final Cache<String, Optional<Talk>> started = CacheBuilder.newBuilder().maximumSize(KEPT).build();
 
     @Autowired
     public PullRequestMessages(TaskPullRequestOwnership ownership, WorkOrigins origins, WorkLinkStore links, PullRequestSteps steps, SlackGroup group, SlackThreads threads,
-            SlackWindow window, GoogleWorkspace google, GoogleMailbox mailbox, AssistantStore talks, Clock clock)
+            SlackWindow window, GoogleWorkspace google, GoogleMailbox mailbox, AssistantStore talks, AppSettingsService settings, Clock clock)
     {
-        this(ownership, origins, links, steps, group, threads, window, google, mailbox, talks, clock, new BackgroundWorker("pull-request-messages", log));
+        this(ownership, origins, links, steps, group, threads, window, google, mailbox, talks, settings, clock, new BackgroundWorker("pull-request-messages", log));
     }
 
     PullRequestMessages(TaskPullRequestOwnership ownership, WorkOrigins origins, WorkLinkStore links, PullRequestSteps steps, SlackGroup group, SlackThreads threads,
-            SlackWindow window, GoogleWorkspace google, GoogleMailbox mailbox, AssistantStore talks, Clock clock, BackgroundWorker worker)
+            SlackWindow window, GoogleWorkspace google, GoogleMailbox mailbox, AssistantStore talks, AppSettingsService settings, Clock clock, BackgroundWorker worker)
     {
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.origins = requireNonNull(origins, "origins is null");
@@ -141,69 +159,111 @@ public class PullRequestMessages
         this.google = requireNonNull(google, "google is null");
         this.mailbox = requireNonNull(mailbox, "mailbox is null");
         this.talks = requireNonNull(talks, "talks is null");
+        this.settings = requireNonNull(settings, "settings is null");
         this.clock = requireNonNull(clock, "clock is null");
         this.worker = requireNonNull(worker, "worker is null");
     }
 
-    /** What was sent first, the newest first, then what the work came from and what its tasks read. */
-    public List<Message> list(String workspaceId, int number)
+    /**
+     * What was sent first, the newest first, then what the work came from and what its tasks read.
+     *
+     * @param automatic whether an open page asks by itself, for which nothing is read in quiet hours
+     */
+    public List<Message> list(String workspaceId, int number, boolean automatic)
     {
+        Optional<Duration> fresh = automatic ? Optional.of(IDLE).filter(_ -> !settings.inQuietHours()) : Optional.of(FRESH);
         Optional<String> pull = ownership.key(workspaceId, number);
+        List<PullRequestStep> done = steps.list(workspaceId, number).stream().filter(step -> step.state() == State.DONE).collect(toImmutableList());
+        // Nobody read the thread when these went out by themselves, so they answer nothing that was said there before.
+        Set<Instant> unread = done.stream().filter(step -> step.action() instanceof SlackMessage).flatMap(step -> step.result().stream()).flatMap(link -> posted(link).stream())
+                .collect(toImmutableSet());
+        Read read = new Read(fresh, unread);
         Map<String, Message> met = new LinkedHashMap<>();
         for (How how : ImmutableList.of(How.ASKED, How.READ)) {
             for (String taskId : ownership.makers(workspaceId, number)) {
                 String task = WorkLink.task(taskId);
                 List<WorkLink> found = how == How.ASKED ? origins.of(task, pull) : links.from(task).stream().filter(link -> link.kind() == READ).collect(toImmutableList());
-                found.stream().filter(link -> !met.containsKey(link.to())).flatMap(link -> met(link, how).stream()).forEach(message -> met.put(message.key(), message));
+                found.stream().filter(link -> !met.containsKey(link.to())).flatMap(link -> met(link, how, read).stream()).forEach(message -> met.put(message.key(), message));
             }
         }
-        ownership.makers(workspaceId, number).forEach(taskId -> started.computeIfAbsent(taskId, talks::findStart).ifPresent(talk ->
-                met.put(talk.id(), new Message(talk.id(), TALK, talk.title(), "you and the Assistant", How.ASKED, talk.createdAt(), Optional.of("#/assistant/" + talk.id()),
-                        Optional.empty(), ImmutableList.of()))));
-        Stream<Message> sent = steps.list(workspaceId, number).stream().filter(step -> step.state() == State.DONE).flatMap(step -> sent(step).stream())
-                .sorted(comparing(Message::at).reversed());
+        ownership.makers(workspaceId, number).forEach(taskId -> startedBy(taskId).ifPresent(talk -> met.put(talk.id(), new Message(talk.id(), talk.id(), TALK, talk.title(),
+                "you and the Assistant", How.ASKED, talk.at(), Optional.of("#/assistant/" + talk.id()), Optional.empty(), ImmutableList.of()))));
+        Stream<Message> sent = done.stream().flatMap(step -> sent(step, read).stream()).sorted(comparing(Message::at).reversed());
         return Stream.concat(sent, met.values().stream()).collect(toImmutableList());
     }
 
-    private Optional<Message> met(WorkLink link, How how)
+    /**
+     * How this list is read.
+     *
+     * @param fresh how old a copy may be before a newer one is read behind it; empty when none is read
+     * @param unread when messages went out from here that the user did not write in answer to what was there
+     */
+    private record Read(Optional<Duration> fresh, Set<Instant> unread) {}
+
+    private Optional<Talk> startedBy(String taskId)
+    {
+        Optional<Talk> known = started.getIfPresent(taskId);
+        if (known == null) {
+            known = talks.findStart(taskId).map(talk -> new Talk(talk.id(), talk.title(), talk.createdAt()));
+            started.put(taskId, known);
+        }
+        return known;
+    }
+
+    private static Optional<Instant> posted(String link)
+    {
+        return Optional.of(POSTED.matcher(link)).filter(Matcher::find)
+                .map(time -> Instant.ofEpochSecond(Long.parseLong(time.group(1)), Long.parseLong(time.group(2)) * 1000));
+    }
+
+    private Optional<Message> met(WorkLink link, How how, Read reading)
     {
         Matcher mail = MAIL.matcher(link.to());
         if (mail.matches()) {
-            Optional<Mail> read = mail(mail.group(1), mail.group(2), link.title());
-            return Optional.of(new Message(link.to(), WorkRef.MAIL, link.title(), read.map(Mail::from).orElse("Email"), how, read.flatMap(Mail::at).orElse(link.at()),
+            Optional<Mail> read = mail(mail.group(1), mail.group(2), link.title(), reading);
+            return Optional.of(new Message(link.to(), link.to(), WorkRef.MAIL, link.title(), read.map(Mail::from).orElse("Email"), how, read.flatMap(Mail::at).orElse(link.at()),
                     link.address(), Optional.empty(), read.map(found -> news(found.said(), link.at())).orElse(ImmutableList.of())));
         }
         // A whole channel is no message.
         return link.address().filter(_ -> WorkLink.isSlack(link.to())).flatMap(SlackAddress::of).map(address -> {
-            Optional<SlackThread> thread = thread(address);
+            if (!link.to().equals(WorkLink.slack(address.card()))) {
+                // A channel's day came as one card, and no thread belongs to it.
+                return new Message(link.to(), link.to(), WorkRef.SLACK, link.title(), "Slack", how, link.at(), Optional.of(address.link()), Optional.empty(), ImmutableList.of());
+            }
+            Optional<SlackThread> thread = thread(address, reading);
             // A copy is kept for an hour. Until it is read again, what the thread was called when it was saved has to do.
             String called = link.title().startsWith(address.link()) ? link.title().substring(address.link().length()).strip() : link.title();
             String who = thread.map(found -> where(found.posts().getFirst().authorName(), found.channelName())).orElse("Slack");
-            return new Message(link.to(), WorkRef.SLACK, thread.map(PullRequestMessages::firstWords).orElse(called.isEmpty() ? "Slack" : called), who, how,
-                    thread.map(found -> found.posts().getFirst().sentAt()).orElse(link.at()), Optional.of(address.link()),
-                    group.at(address.host()).map(workspace -> new Place(workspace.team(), address.channel(), Optional.of(address.ts()), thread.isPresent() ? who : called)),
-                    thread.map(found -> answers(address, found, link.at())).orElse(ImmutableList.of()));
+            // An old name is not kept as the place of a new message.
+            Optional<Place> place = thread.flatMap(_ -> group.at(address.host())).map(workspace -> new Place(workspace.team(), address.channel(),
+                    Optional.of(address.ts()).filter(_ -> !SlackPlaces.direct(address.channel())), who));
+            return new Message(link.to(), link.to(), WorkRef.SLACK, thread.map(PullRequestMessages::firstWords).orElse(called.isEmpty() ? "Slack" : called), who, how,
+                    thread.map(found -> found.posts().getFirst().sentAt()).orElse(link.at()), Optional.of(address.link()), place,
+                    thread.map(found -> answers(address, found, link.at(), reading)).orElse(ImmutableList.of()));
         });
     }
 
-    private Optional<Message> sent(PullRequestStep step)
+    private Optional<Message> sent(PullRequestStep step, Read reading)
     {
         return switch (step.action()) {
             case SlackMessage message -> {
                 Optional<SlackAddress> address = step.result().flatMap(SlackAddress::of);
-                Optional<SlackThread> thread = address.flatMap(this::thread);
+                Optional<SlackThread> thread = address.flatMap(found -> thread(found, reading));
                 int channel = message.to().lastIndexOf('#');
                 String who = channel < 0 ? "you to " + message.to() : "you in " + message.to().substring(channel);
-                Place place = new Place(message.team(), message.channel(), address.map(SlackAddress::ts).or(message::thread), message.to());
-                yield Optional.of(new Message(step.id(), WorkRef.SLACK, line(message.text()), who, How.SENT, step.updatedAt(), step.result(), Optional.of(place),
-                        thread.map(found -> answers(address.orElseThrow(), found, step.updatedAt())).orElse(ImmutableList.of())));
+                Place place = new Place(message.team(), message.channel(), message.thread(), message.to());
+                String conversation = address.map(found -> WorkLink.slack(found.card())).orElse(step.id());
+                Instant at = step.result().flatMap(PullRequestMessages::posted).orElse(step.updatedAt());
+                yield Optional.of(new Message(step.id(), conversation, WorkRef.SLACK, line(message.text()), who, How.SENT, at, step.result(), Optional.of(place),
+                        thread.map(found -> answers(address.orElseThrow(), found, at, reading)).orElse(ImmutableList.of())));
             }
             case Email mail -> {
-                Optional<Mail> read = step.result().map(THREAD::matcher).filter(Matcher::find).flatMap(thread -> google.status().accounts().stream()
-                        .filter(account -> account.email().equalsIgnoreCase(mail.from())).findFirst()
-                        .flatMap(account -> mail(account.profile(), thread.group(1), mail.subject())));
+                Optional<GoogleAccount> account = google.status().accounts().stream().filter(found -> found.email().equalsIgnoreCase(mail.from())).findFirst();
+                Optional<String> thread = step.result().map(THREAD::matcher).filter(Matcher::find).map(found -> found.group(1));
+                Optional<Mail> read = account.flatMap(from -> thread.flatMap(id -> mail(from.profile(), id, mail.subject(), reading)));
                 String who = "you to " + mail.to().getFirst() + (mail.to().size() == 1 ? "" : " and " + (mail.to().size() - 1) + " more");
-                yield Optional.of(new Message(step.id(), WorkRef.MAIL, mail.subject(), who, How.SENT, step.updatedAt(), step.result(), Optional.empty(),
+                String conversation = account.flatMap(from -> thread.map(id -> WorkLink.mail(from.profile(), id))).orElse(step.id());
+                yield Optional.of(new Message(step.id(), conversation, WorkRef.MAIL, mail.subject(), who, How.SENT, step.updatedAt(), step.result(), Optional.empty(),
                         read.map(found -> news(found.said(), step.updatedAt())).orElse(ImmutableList.of())));
             }
             default -> Optional.empty();
@@ -225,10 +285,11 @@ public class PullRequestMessages
         return clip(CharMatcher.whitespace().trimAndCollapseFrom(words, ' '), WORDS);
     }
 
-    private List<Instant> answers(SlackAddress address, SlackThread thread, Instant met)
+    private List<Instant> answers(SlackAddress address, SlackThread thread, Instant met, Read reading)
     {
         Optional<String> user = group.at(address.host()).map(Workspace::userId);
-        return news(thread.posts().stream().map(post -> new Said(user.equals(Optional.of(post.authorId())), post.sentAt())).collect(toImmutableList()), met);
+        return news(thread.posts().stream().filter(post -> !reading.unread().contains(post.sentAt()))
+                .map(post -> new Said(user.equals(Optional.of(post.authorId())), post.sentAt())).collect(toImmutableList()), met);
     }
 
     private static List<Instant> news(List<Said> said, Instant met)
@@ -237,29 +298,29 @@ public class PullRequestMessages
         return said.stream().filter(each -> !each.own() && each.at().isAfter(since)).map(Said::at).collect(toImmutableList());
     }
 
-    /** The copy that is kept, with a newer one on its way when it is older than a few minutes. */
-    private Optional<SlackThread> thread(SlackAddress address)
+    /** The copy that is kept, with a newer one on its way when it is too old. */
+    private Optional<SlackThread> thread(SlackAddress address, Read reading)
     {
         Optional<Workspace> workspace = group.at(address.host());
         if (workspace.isEmpty()) {
             return Optional.empty();
         }
         String team = workspace.orElseThrow().team();
-        if (window.workspaces().windowOpen() && due(address.link())) {
+        if (window.workspaces().windowOpen() && due(address.link(), reading)) {
             worker.run("A Slack thread of a pull request could not be read again", () -> window.thread(team, address.channel(), address.ts()));
         }
         return threads.kept(team, address.channel(), address.ts()).map(SlackThreads.Read::thread).filter(thread -> !thread.posts().isEmpty());
     }
 
-    private Optional<Mail> mail(String profile, String threadId, String subject)
+    private Optional<Mail> mail(String profile, String threadId, String subject, Read reading)
     {
         String key = profile + ":" + threadId;
         Optional<GoogleAccount> account = google.status().accounts().stream()
                 .filter(found -> found.profile().equals(profile) && found.state() == GoogleAccount.State.READY).findFirst();
-        if (account.isPresent() && due(key)) {
+        if (account.isPresent() && due(key, reading)) {
             worker.run("An email of a pull request could not be read again", () -> read(account.orElseThrow(), threadId, subject).ifPresent(mail -> mails.put(key, mail)));
         }
-        return Optional.ofNullable(mails.get(key));
+        return Optional.ofNullable(mails.getIfPresent(key));
     }
 
     private Optional<Mail> read(GoogleAccount account, String threadId, String subject)
@@ -269,18 +330,20 @@ public class PullRequestMessages
             return Optional.empty();
         }
         GoogleMessage first = messages.getFirst();
+        // The user may answer from another account of theirs.
+        Set<String> own = google.status().accounts().stream().map(each -> each.email().toLowerCase(Locale.ROOT)).collect(toImmutableSet());
         return Optional.of(new Mail(clip(first.from().name().isBlank() ? first.from().email() : first.from().name(), WORDS), first.date(),
-                messages.stream().flatMap(message -> message.date().stream().map(at -> new Said(message.from().email().equalsIgnoreCase(account.email()), at)))
+                messages.stream().flatMap(message -> message.date().stream().map(at -> new Said(own.contains(message.from().email().toLowerCase(Locale.ROOT)), at)))
                         .collect(toImmutableList())));
     }
 
     /** Whether it is time to read this again, which also counts as having done it: one that fails waits as long as one that works. */
-    private boolean due(String key)
+    private boolean due(String key, Read reading)
     {
         Instant now = clock.instant();
-        Instant before = asked.get(key);
+        Instant before = asked.getIfPresent(key);
         // ponytail: two pages that ask in the same moment read it twice, which does no harm
-        if (before != null && before.isAfter(now.minus(FRESH))) {
+        if (reading.fresh().isEmpty() || before != null && before.isAfter(now.minus(reading.fresh().orElseThrow()))) {
             return false;
         }
         asked.put(key, now);

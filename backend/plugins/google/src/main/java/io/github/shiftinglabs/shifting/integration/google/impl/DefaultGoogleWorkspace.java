@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccountsListener;
 import io.github.shiftinglabs.shifting.integration.google.GoogleBusyTime;
+import io.github.shiftinglabs.shifting.integration.google.GoogleFailure;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus.Connector;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus.ConnectorState;
@@ -369,34 +370,41 @@ public class DefaultGoogleWorkspace
                 }
                 return result;
             }
-            catch (GoogleCallException failure) {
-                live.session.ifPresent(WorkspaceConnector.Session::close);
-                live.session = Optional.empty();
-                throw marked(account, failure);
-            }
             catch (RuntimeException failure) {
                 live.session.ifPresent(WorkspaceConnector.Session::close);
                 live.session = Optional.empty();
-                throw failure;
+                throw switch (failure) {
+                    case GoogleCallException refused -> marked(account, refused);
+                    case GoogleFailure told -> told;
+                    // The connector, and whoever reads its answer, says in a sentence what was wrong.
+                    case IllegalStateException wrong -> new GoogleFailure(wrong.getMessage(), wrong);
+                    default -> failure;
+                };
             }
         }
     }
 
-    private RuntimeException marked(Stored account, GoogleCallException failure)
+    /** Whether Google's words say that the account's sign-in ended or that a policy keeps the account out. */
+    static boolean closed(String words)
+    {
+        return EXPIRED.matcher(words).find() || REFUSED.matcher(words).find();
+    }
+
+    private GoogleFailure marked(Stored account, GoogleCallException failure)
     {
         String words = failure.google();
         if (EXPIRED.matcher(words).find()) {
             synchronized (this) {
                 troubles.put(account.profile(), new Trouble(GoogleAccount.State.EXPIRED, words));
             }
-            return new IllegalStateException("The Google sign-in for " + account.email() + " ended. Reconnect it in Settings.");
+            return new GoogleFailure("The Google sign-in for " + account.email() + " ended. Reconnect it in Settings.", failure);
         }
         if (REFUSED.matcher(words).find()) {
             synchronized (this) {
                 troubles.put(account.profile(), new Trouble(GoogleAccount.State.BLOCKED, words));
             }
         }
-        return new IllegalStateException("Google: " + words);
+        return new GoogleFailure("Google: " + words, failure);
     }
 
     synchronized Stored require(String profile)

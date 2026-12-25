@@ -27,7 +27,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.Optional;
 
-import static io.github.shiftinglabs.shifting.app.slack.SlackFailure.Kind.NO_ANSWER;
 import static java.util.Objects.requireNonNull;
 
 /** Writes in Slack as the user, through the Slack page in Shifting's window. While that is closed, the message waits. */
@@ -72,11 +71,11 @@ class SlackStep
     public Optional<String> waitsFor(StepAction action)
     {
         SignedIn signedIn = window.workspaces();
-        if (!signedIn.windowOpen()) {
-            return Optional.of("Waits until Shifting’s window is open");
-        }
         String team = ((SlackMessage) action).team();
-        return signedIn.workspaces().stream().anyMatch(workspace -> workspace.team().equals(team)) ? Optional.empty() : Optional.of("Waits until you are signed in to Slack here");
+        Optional<Workspace> workspace = signedIn.workspaces().stream().filter(found -> found.team().equals(team)).findFirst();
+        // A window without a Slack page is as good as a closed one, and the page is what helps in both.
+        return signedIn.windowOpen() && workspace.isPresent() ? Optional.empty()
+                : Optional.of("Waits for a Slack page that is signed in to " + workspace.map(Workspace::name).orElse("its workspace"));
     }
 
     @Override
@@ -91,13 +90,17 @@ class SlackStep
             return Outcome.failed(refused.getMessage());
         }
         catch (SlackFailure failure) {
-            return failure.kind() == NO_ANSWER ? Outcome.unsure(failure.getMessage()) : Outcome.failed(failure.getMessage());
+            return switch (failure.kind()) {
+                case UNREACHABLE -> Outcome.later(failure.getMessage());
+                case REFUSED -> Outcome.failed(failure.getMessage());
+                case NO_ANSWER -> Outcome.unsure(failure.getMessage());
+            };
         }
     }
 
-    /** Slack reads {@code <!channel>} as a call to everybody. Nobody writes that by hand, so it stands there from a title or from somebody else's text. */
+    /** The words to the letter. Between these signs Slack looks for a link, a person or a call to everybody, which a title can hold by chance or by will. */
     static String quiet(String text)
     {
-        return text.replace("<!", "&lt;!");
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 }

@@ -103,8 +103,8 @@ class TestWorkRefs
         assertThat(unread("mail:p1:t1 Google sign-in ended").kind()).isEqualTo(WorkRef.MAIL);
         assertThat(unread("#uploads private").kind()).isEqualTo(WorkRef.SLACK);
         String thread = "https://demo.slack.com/archives/C1/p1797079000000001";
-        assertThat(unread(thread + " Slack could not be reached: open Shifting's window"))
-                .isEqualTo(new WorkRef(WorkRef.SLACK, thread, "", "Slack could not be reached: open Shifting's window", "", Optional.of(thread), NONE));
+        assertThat(unread(thread + " Slack could not be reached: open a Slack page in Shifting's window"))
+                .isEqualTo(new WorkRef(WorkRef.SLACK, thread, "", "Slack could not be reached: open a Slack page in Shifting's window", "", Optional.of(thread), NONE));
         assertThat(unread("https://wiki.demo.example/limits-2026#4 not a page Shifting can open"))
                 .isEqualTo(new WorkRef(WorkRef.PAGE, "https://wiki.demo.example/limits-2026#4", "", "not a page Shifting can open", "",
                         Optional.of("https://wiki.demo.example/limits-2026#4"), NONE));

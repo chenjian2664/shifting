@@ -13,9 +13,14 @@
  */
 package io.github.shiftinglabs.shifting.app.web;
 
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.companion.CompanionReadUnavailable;
+import io.github.shiftinglabs.shifting.app.google.GoogleMailController;
 import io.github.shiftinglabs.shifting.app.review.LocalRunRefusedException;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
+import io.github.shiftinglabs.shifting.integration.google.GoogleFailure;
+import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
+import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -23,6 +28,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,6 +38,10 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -84,6 +94,23 @@ class TestGlobalExceptionHandler
                 .perform(post("/checked").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("text is blank"));
+    }
+
+    @Test
+    void tellsThePageWhatGoogleSaidOrThatAMailMayBeSent()
+            throws Exception
+    {
+        GoogleMailbox mailbox = mock(GoogleMailbox.class);
+        when(mailbox.send(anyString(), any())).thenThrow(new GoogleFailure("Google: Daily user sending limit exceeded."), new UnconfirmedMailException());
+        MockMvc pages = standaloneSetup(new GoogleMailController(mailbox)).setControllerAdvice(new GlobalExceptionHandler()).build();
+
+        for (String words : ImmutableList.of("Google: Daily user sending limit exceeded.",
+                "Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.")) {
+            pages.perform(post("/api/google/accounts/p1/mail").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"to\":[\"ben@demo.example\"],\"cc\":[],\"subject\":\"Hello\",\"body\":\"Hi.\",\"inReplyTo\":null,\"forwarding\":null}"))
+                    .andExpect(status().isBadGateway())
+                    .andExpect(jsonPath("$.message").value(words));
+        }
     }
 
     @ParameterizedTest

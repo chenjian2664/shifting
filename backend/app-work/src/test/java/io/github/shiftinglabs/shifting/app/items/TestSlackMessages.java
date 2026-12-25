@@ -157,11 +157,11 @@ class TestSlackMessages
     @Test
     void whatSlackCannotTellNowIsSavedAsNotReadAndOpensLater()
     {
-        doThrow(new SlackFailure(UNREACHABLE, "Slack could not be reached: open Shifting's window")).when(items.slack).thread("T1", "C1", FIRST);
+        doThrow(new SlackFailure(UNREACHABLE, "Slack could not be reached: open a Slack page in Shifting's window")).when(items.slack).thread("T1", "C1", FIRST);
 
-        assertThat(items.open(ANSWER)).isEqualTo(ANSWER + " could not be read: Slack could not be reached: open Shifting's window");
+        assertThat(items.open(ANSWER)).isEqualTo(ANSWER + " could not be read: Slack could not be reached: open a Slack page in Shifting's window");
         assertThat(items.kept).containsExactly(new WorkLink(WorkLink.task(items.task.id().toString()), NOT_READ, WorkLink.unopened(LINK), "workspace", NOW,
-                LINK + " Slack could not be reached: open Shifting's window", Optional.empty()));
+                LINK + " Slack could not be reached: open a Slack page in Shifting's window", Optional.empty()));
         assertThat(WorkRefs.stillUnread(items.kept)).hasSize(1);
 
         slackHas(THREAD);
@@ -233,10 +233,10 @@ class TestSlackMessages
                 + "The link to one of its messages tells which one is meant");
         assertThat(items.open("#elsewhere")).isEqualTo("#elsewhere could not be read: the user is in no Slack channel with this name");
 
-        // One that does not answer might have it.
+        // One that does not answer might have it, too.
         doThrow(new SlackFailure(NO_ANSWER, "Slack gave no answer. Try again in a moment")).when(items.slack).channels("T1");
         assertThat(items.open("#elsewhere")).isEqualTo("#elsewhere could not be read: Slack gave no answer. Try again in a moment");
-        assertThat(items.open("#uploads")).startsWith("#uploads “#uploads in Acme”");
+        assertThat(items.open("#uploads")).isEqualTo("#uploads could not be read: Slack gave no answer. Try again in a moment");
 
         items.slackWorkspaces();
         assertThat(items.open("#uploads")).isEqualTo("#uploads could not be read: Slack could not be reached: add a Slack page in Shifting and sign in there");
@@ -283,6 +283,38 @@ class TestSlackMessages
         assertThat(items.open("owner/repo#12")).contains("Its text names: " + LINK + " · private, opens with the user's next message\n");
         when(items.gate.closed(items.task)).thenReturn(true);
         assertThat(items.open(ANSWER)).contains("Same here");
+    }
+
+    @Test
+    void theThreadsOfAChannelThatTheUserBroughtInOpenWithIt()
+    {
+        items.publicWith("#uploads", WorkLink.slack("slack:C1"));
+        when(items.gate.named(items.task, "#uploads")).thenReturn(true);
+        doReturn(ImmutableList.of(new Channel("C1", "uploads", false))).when(items.slack).channels("T1");
+        doReturn(said(THREAD.posts().getFirst())).when(items.slack).history("T1", "C1");
+        slackHas(THREAD);
+
+        assertThat(items.open("#uploads")).contains("The thread of one opens at https://demo.slack.com/archives/C1/ and the number behind its time\n", " · p1797079000000001\n");
+        assertThat(items.open(LINK)).contains("Same here");
+        assertThat(items.open("https://demo.slack.com/archives/C2/p1797079600000003")).endsWith(" is private");
+    }
+
+    @Test
+    void aCardThatWasHandedOverLeadsToNoOtherThread()
+    {
+        String other = "https://demo.slack.com/archives/C2/p1797079600000003";
+        items.publicWith(CARD, WorkLink.slack(CARD));
+        items.ticket("10009", "DEMO-9", "The proxy closes connections", "");
+        items.kept.add(link(WorkLink.task(items.task.id().toString()), CAME_FROM, WorkLink.slack(CARD), "Slack, #platform", LINK));
+        when(items.requests.read(items.task.id())).thenReturn(ImmutableList.of(new Request("1", NOW,
+                SentWords.typed("Find out").followedBy("\n\n<slack-messages>\nben: As in DEMO-9, and see " + other + "\n</slack-messages>\n"), Optional.empty())));
+        doReturn(new SlackThread("C2", Optional.of("#board"), ImmutableList.of(post("1797079600.000003", "ana", "We buy them in May")))).when(items.slack)
+                .thread("T1", "C2", "1797079600.000003");
+
+        assertThat(items.open(CARD)).contains("Its text names: " + other + " · private, ask the user to name it; DEMO-9");
+        // Strangers write in an open workspace, too.
+        assertThat(items.open(other)).endsWith(" is private");
+        assertThat(items.open("DEMO-9")).contains("The proxy closes connections");
     }
 
     @Test

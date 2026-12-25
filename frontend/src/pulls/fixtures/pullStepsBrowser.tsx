@@ -22,8 +22,7 @@ import type { AgentTaskDto, Bridge, PullRequestDetailDto, PullRequestDto } from 
 import type { CloseRule } from '../../workitems/contracts';
 import type { PullMessage } from '../messages';
 import PullDetails from '../PullDetails';
-import { STEPS_CHANGED } from '../stepContracts';
-import type { PullStep, PullSteps, StepAction, StepMoment, StepTicket } from '../steps';
+import { STEPS_CHANGED, type PullStep, type PullSteps, type StepAction, type StepMoment, type StepTicket } from '../steps';
 import { pr, prDetail } from './pullRequest';
 import '../../index.css';
 
@@ -149,12 +148,12 @@ export function showTurn(kept: PullStep[], pull: PullRequestDto | null, tickets:
 const none: PullSteps = { tickets: [], steps: [], waiting: [] };
 const ago = (hours: number): string => new Date(Date.now() - hours * 3_600_000).toISOString();
 export const MESSAGES: PullMessage[] = [
-  { key: 'asked', kind: 'slack', title: 'Uploads over 10 MB fail for a customer', who: 'ana in #uploads', how: 'ASKED', at: ago(50), address: 'https://demo.slack.com/archives/C1/p1766600000000100',
+  { key: 'asked', conversation: 'SLACK:slack:C1:1766600000.000100', kind: 'slack', title: 'Uploads over 10 MB fail for a customer', who: 'ana in #uploads', how: 'ASKED', at: ago(50), address: 'https://demo.slack.com/archives/C1/p1766600000000100',
     place: { team: 'T1', channel: 'C1', thread: '1766600000.000100', to: 'ana in #uploads' }, answers: [ago(3)] },
-  { key: 'read', kind: 'slack', title: 'What does the proxy allow?', who: 'ben in #platform', how: 'READ', at: ago(49), address: 'https://demo.slack.com/archives/C2/p1766500000000100',
+  { key: 'read', conversation: 'SLACK:slack:C2:1766500000.000100', kind: 'slack', title: 'What does the proxy allow?', who: 'ben in #platform', how: 'READ', at: ago(49), address: 'https://demo.slack.com/archives/C2/p1766500000000100',
     place: { team: 'T1', channel: 'C2', thread: '1766500000.000100', to: 'ben in #platform' }, answers: [] },
-  { key: 'talk', kind: 'talk', title: 'Uploads fail', who: 'you and the Assistant', how: 'ASKED', at: ago(31), address: '#/assistant/talk-1', place: null, answers: [] },
-  { key: 'mail', kind: 'mail', title: 'Upload limits for the demo', who: 'cleo', how: 'ASKED', at: ago(30), address: 'https://mail.google.com/mail/?authuser=dan%40demo.example#all/t1', place: null, answers: [] },
+  { key: 'talk', conversation: 'talk-1', kind: 'talk', title: 'Uploads fail', who: 'you and the Assistant', how: 'ASKED', at: ago(31), address: '#/assistant/talk-1', place: null, answers: [] },
+  { key: 'mail', conversation: 'MAIL:p1:t1', kind: 'mail', title: 'Upload limits for the demo', who: 'cleo', how: 'ASKED', at: ago(30), address: 'https://mail.google.com/mail/?authuser=dan%40demo.example#all/t1', place: null, answers: [] },
 ];
 const inMenu = (label: string): HTMLButtonElement => {
   const found = [...document.querySelectorAll<HTMLButtonElement>('.atn-menu__item')].find(item => item.textContent?.trim() === label);
@@ -387,6 +386,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { window.removeEventListener(HISTORY_CHANGED, heard); }
     }, { state: 'merged' })],
+    ['a reply to a message from here is read together with its thread, and only opening the page asks for a newer copy at once', async () => {
+      const asked: boolean[] = [];
+      // What was read in another scenario is read in this one, too.
+      const question: PullMessage = { ...MESSAGES[0], conversation: 'SLACK:slack:C7:1766600000.000100' };
+      const answer: PullMessage = { ...question, key: 'step-1', title: 'It works now', who: 'you in #uploads', how: 'SENT', at: ago(5) };
+      const shown = showSteps(none, {}, { getPullMessages: async (_workspace, _number, automatic) => { asked.push(automatic); return [answer, question]; } });
+      const rows = () => rowsOf(shown.host.querySelector('section[aria-label="Messages"]'));
+      try {
+        await until(() => rows().length === 2 && rows().every(row => row.endsWith('1 new reply')), 'Both rows tell of the reply');
+        shown.host.querySelectorAll<HTMLButtonElement>('section[aria-label="Messages"] .pull-details__row')[0].click();
+        await until(() => rows().every(row => !row.includes('new reply')), 'Opening one reads both');
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await until(() => asked.length === 2, 'It is read again');
+        assert(JSON.stringify(asked) === JSON.stringify([false, true]), `How it was asked: ${asked.join()}`);
+      }
+      finally { shown.dispose(); }
+    }],
     ['the messages open where they are, and what is new in them is new once', async () => {
       window.localStorage.removeItem('shifting.messagesOpened');
       const shown = showSteps(none, {}, { getPullMessages: async () => MESSAGES });

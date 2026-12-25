@@ -36,8 +36,9 @@ export function writeAsked({ title, detail }: Pick<ApprovalBlock, 'title' | 'det
         : { icon: <Mail size={16} aria-hidden="true" />, question: `Email ${to}?`, facts: cc === undefined ? undefined : `Copy to ${cc}`, words, does: 'Send email', as: `From ${from}` };
     }
     case 'Write in Slack': {
-      const [, to, workspace, words] = /^([^\n]+) · ([^\n·]+)\n\n([^]+)$/.exec(detail) ?? [];
-      return words === undefined ? null : { icon: <SlackMark size={16} aria-hidden="true" />, question: `Tell ${to}?`, facts: workspace, words, does: 'Post message', as: 'As you, in Slack' };
+      // The workspace, and how a thread begins.
+      const [, to, place, words] = /^([^\n]+?) · ([^\n]+)\n\n([^]+)$/.exec(detail) ?? [];
+      return words === undefined ? null : { icon: <SlackMark size={16} aria-hidden="true" />, question: `Tell ${to}?`, facts: place, words, does: 'Post message', as: 'As you, in Slack' };
     }
     case 'Create Jira ticket': {
       const [, place, words] = /^([^\n]+)\n\n([^]+)$/.exec(detail) ?? [];

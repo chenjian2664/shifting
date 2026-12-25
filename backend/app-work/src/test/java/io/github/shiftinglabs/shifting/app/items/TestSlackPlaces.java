@@ -18,11 +18,13 @@ import io.github.shiftinglabs.shifting.app.items.SlackPlaces.Place;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.slack.SlackCards;
+import io.github.shiftinglabs.shifting.app.slack.SlackFailure;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
 import io.github.shiftinglabs.shifting.app.slack.SlackThread;
 import io.github.shiftinglabs.shifting.app.slack.SlackThreads;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
+import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Channel;
 import io.github.shiftinglabs.shifting.core.store.SlackMessageStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,7 +43,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-/** Channels are covered where agents open them, in {@link TestSlackMessages}. */
+/** Reading a channel is covered in {@link TestSlackMessages}. */
 class TestSlackPlaces
 {
     private static final Workspace DEMO = new Workspace("T1", "Demo", "https://demo.slack.com/", "U1", true, ImmutableList.of());
@@ -69,12 +71,40 @@ class TestSlackPlaces
     @Test
     void aThreadIsCalledAfterWhoBeganItAndIsReadOnlyWhenNoCopyIsThere()
     {
-        Place thread = new Place(DEMO, "C1", Optional.of(TS), "ana in #uploads");
+        Place thread = new Place(DEMO, "C1", Optional.of(TS), "ana in #uploads", Optional.of("Uploads fail"));
         assertThat(places.thread("workspace", ANSWER)).isEqualTo(thread);
         threads.given("T1", THREAD, TS);
         assertThat(places.thread("workspace", ANSWER)).isEqualTo(thread);
         verify(window, times(1)).thread("T1", "C1", TS);
         assertThat(places.workspace("T1")).isEqualTo("Demo");
+    }
+
+    @Test
+    void aChannelToWriteInIsTheOneThatTheUserMeans()
+    {
+        when(window.channels("T1")).thenReturn(ImmutableList.of(new Channel("C1", "uploads", false), new Channel("C2", "general", false)));
+        assertThat(places.channel("workspace", "#general")).isEqualTo(new Place(DEMO, "C2", Optional.empty(), "#general", Optional.empty()));
+
+        Workspace acme = new Workspace("T2", "Acme", "https://acme.slack.com/", "U9", true, ImmutableList.of());
+        when(group.workspaces()).thenReturn(ImmutableList.of(DEMO, acme));
+        when(window.channels("T2")).thenReturn(ImmutableList.of(new Channel("C7", "general", false)));
+        assertThatThrownBy(() -> places.channel("workspace", "#general")).hasMessageContaining("more than one Slack workspace has it: Demo, Acme. Name the one that the user means in channel, such as “#general in Demo”");
+        assertThat(places.channel("workspace", "#general in acme")).isEqualTo(new Place(acme, "C7", Optional.empty(), "#general in Acme", Optional.empty()));
+        assertThat(places.channel("workspace", "#uploads").name()).isEqualTo("#uploads in Demo");
+        assertThatThrownBy(() -> places.channel("workspace", "#elsewhere")).hasMessageContaining("in no Slack channel with this name");
+
+        // The one that does not answer may have it, too.
+        when(window.channels("T1")).thenThrow(new SlackFailure(SlackFailure.Kind.NO_ANSWER, "Slack gave no answer. Try again in a moment"));
+        assertThatThrownBy(() -> places.channel("workspace", "#general")).hasMessage("Slack gave no answer. Try again in a moment");
+    }
+
+    @Test
+    void aDirectMessageIsAnsweredInTheConversationAndGoesByTheOtherPerson()
+    {
+        when(window.thread("T1", "D1", TS)).thenReturn(new SlackThread("D1", Optional.empty(), ImmutableList.of(SlackThread.Post.read(TS, "U1", "dan", "Hi", Optional.empty()),
+                SlackThread.Post.read("1766600001.000100", "U2", "ana", "Uploads fail", Optional.empty()))));
+        assertThat(places.thread("workspace", SlackAddress.of("https://demo.slack.com/archives/D1/p1766600000000100").orElseThrow()))
+                .isEqualTo(new Place(DEMO, "D1", Optional.empty(), "ana", Optional.empty()));
     }
 
     @Test

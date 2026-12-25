@@ -32,6 +32,12 @@
             <artifactId>jackson-databind</artifactId>
         </dependency>
 
+        <!-- Reads the characters that HTML mail and Gmail's snippets write as "&eacute;" or "&#39;". -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-web</artifactId>
+        </dependency>
+
         <!-- Reads raw Gmail messages: the connector hands back only the plain-text part of mail that also has HTML. -->
         <dependency>
             <groupId>org.eclipse.angus</groupId>

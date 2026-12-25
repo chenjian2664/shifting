@@ -443,6 +443,7 @@ class TestAssistantDecisions
 
     @ParameterizedTest
     @CsvSource({"Open DEMO-9, false", "Open #41, false", "Open owner/service, false", "Open owner/service#4, false", "Open work:3f2a9c1e, false",
+            "Open #uploads, false", "Open https://demo.slack.com/archives/C0123ABCDEF/p1797079000000001, false", "Open slack:C1:1797079000.000001, false",
             "Open PR, true", "Open it, true", "Open a pull request, true"})
     void leavesItToTheUserToBringSomethingPrivateIntoAPublicRepository(String answer, boolean read)
     {

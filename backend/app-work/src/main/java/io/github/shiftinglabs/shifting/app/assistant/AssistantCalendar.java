@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleEventDetail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleEventDraft;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
+import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
@@ -445,7 +446,7 @@ public class AssistantCalendar
 
     /**
      * Sends an offer as the user chose: creates the event, moves it and then emails its guests, or sends the email. A move whose email then
-     * fails says the event moved and the email did not go; any other failure throws, so the user can try again.
+     * fails says the event moved and the email did not go, or may not have; any other failure throws, so the user can try again.
      */
     Sent send(AssistantCalendarOffer offer, Answer answer)
     {
@@ -475,8 +476,8 @@ public class AssistantCalendar
                     yield new Sent(moved + " · emailed " + guests(offer.mail().orElseThrow().to().size()), AssistantReceipt.Operation.MOVE_EVENT, AssistantReceipt.Outcome.DONE);
                 }
                 catch (RuntimeException failure) {
-                    yield new Sent(moved + ", but the email didn't go: " + Optional.ofNullable(failure.getMessage()).orElse("Gmail refused it"),
-                            AssistantReceipt.Operation.MOVE_EVENT, AssistantReceipt.Outcome.FAILED);
+                    yield new Sent(moved + (failure instanceof UnconfirmedMailException ? ", but the email may not have gone: " : ", but the email didn't go: ")
+                            + Optional.ofNullable(failure.getMessage()).orElse("Gmail refused it"), AssistantReceipt.Operation.MOVE_EVENT, AssistantReceipt.Outcome.FAILED);
                 }
             }
             case MAIL -> {

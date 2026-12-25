@@ -43,7 +43,7 @@ record Write(String asked, String done, Optional<WorkRef> thing, String words)
     private static final Pattern COMMENT = Pattern.compile("(?s)(\\S+) · (\\S+) as [^\n]+\n\n(.+)");
     private static final Pattern STATUS = Pattern.compile("(?s)(\\S+) · (\\S+) as [^\n]+\n[^\n]+ → ([^\n]+?) \\([^\n]*\\).*");
     private static final Pattern MAIL = Pattern.compile("(?s)From: (\\S+)\nTo: ([^\n]+)\n(?:Cc: ([^\n]+)\n)?Subject: (.*)");
-    private static final Pattern MESSAGE = Pattern.compile("(?s)([^\n]+) · [^\n·]+\n\n(.+)");
+    private static final Pattern MESSAGE = Pattern.compile("(?s)([^\n]+?) · [^\n]+\n\n(.+)");
     private static final Pattern NEW_TICKET = Pattern.compile("(?s)[^\n]+\n\n([^\n]+).*");
 
     /** A step, with the address of what it made. */

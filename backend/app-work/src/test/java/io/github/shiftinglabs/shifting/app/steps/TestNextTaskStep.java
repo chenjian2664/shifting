@@ -123,7 +123,7 @@ class TestNextTaskStep
     private static PullRequestStep step(Moment moment, Optional<String> planner)
     {
         NextTask action = new NextTask("Limit by plan", TEXT, Optional.of("codex"), Optional.of("test-model"), Optional.of("high"));
-        return new PullRequestStep("s1", "workspace", Optional.of(WorkLink.pullRequest(8, 40)), planner, Optional.empty(), moment, action, Author.USER, Optional.empty(), State.STARTED,
-                Optional.empty(), 1, Optional.empty(), Optional.empty(), 0, NOW, NOW);
+        return new PullRequestStep("s1", "workspace", Optional.of(WorkLink.pullRequest(8, 40)), planner, Optional.empty(), moment, action, Author.USER, Optional.empty(),
+                State.STARTED, Optional.empty(), 1, Optional.empty(), Optional.empty(), 0, NOW, NOW);
     }
 }

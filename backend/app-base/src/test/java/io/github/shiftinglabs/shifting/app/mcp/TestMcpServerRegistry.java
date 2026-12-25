@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.mcp;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.codej.McpServer;
+import io.github.shiftinglabs.shifting.app.slack.SlackTurns;
 import io.github.shiftinglabs.shifting.core.domain.McpServerConfig;
 import io.github.shiftinglabs.shifting.core.domain.McpServerConfig.Auth;
 import io.github.shiftinglabs.shifting.core.domain.McpServerConfig.Transport;
@@ -125,7 +126,9 @@ class TestMcpServerRegistry
         registry.save(Optional.empty(), granted("Everywhere", true, ImmutableList.of()), Optional.empty(), Optional.empty());
 
         assertThat(registry.sessionServers("repo", ImmutableList.of(slack, id("Everywhere")))).extracting(server -> ((McpServer.Remote) server).deniedTools())
-                .containsExactlyInAnyOrder(ImmutableList.of("slack_send_message", "slack_schedule_message"), ImmutableList.of());
+                .satisfiesExactlyInAnyOrder(
+                        denied -> assertThat(denied).contains("slack_send_message", "slack_schedule_message", "slack_complete_file_upload").noneMatch(SlackTurns::reads),
+                        denied -> assertThat(denied).isEmpty());
         assertThat(((McpServer.Remote) registry.definition(slack)).deniedTools()).isEmpty();
     }
 

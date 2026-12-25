@@ -37,6 +37,7 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleMailSummary;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleReply;
+import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -278,11 +279,14 @@ class TestAssistantCalendar
         sent = calendar.send(move, new AssistantCalendar.Answer(true, 0, false, Optional.empty(), Optional.empty(), false));
         assertThat(sent.outcome()).isEqualTo(AssistantReceipt.Outcome.FAILED);
         assertThat(sent.text()).contains("Moved Design review").endsWith("but the email didn't go: Gmail refused it");
+        doThrow(new UnconfirmedMailException()).when(mailbox).send(anyString(), any());
+        assertThat(calendar.send(move, new AssistantCalendar.Answer(true, 0, false, Optional.empty(), Optional.empty(), false)).text())
+                .contains("but the email may not have gone: Sending could not be confirmed.");
 
         // A move Google refuses sends no email.
         doThrow(new IllegalStateException("Forbidden")).when(calendars).move(anyString(), anyString(), anyString(), any(), any());
         assertThatThrownBy(() -> calendar.send(move, new AssistantCalendar.Answer(true, 0, false, Optional.empty(), Optional.empty(), false))).hasMessage("Forbidden");
-        verify(mailbox, times(2)).send(anyString(), any());
+        verify(mailbox, times(3)).send(anyString(), any());
         verify(reminders, never()).delete(anyString());
     }
 

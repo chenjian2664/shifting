@@ -77,8 +77,8 @@ class TestSlackStep
     {
         when(window.post(any(), any(), any(), any())).thenReturn(POSTED);
 
-        run(new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "Merged: <!channel> read this, <!here> and <@U7>"));
-        verify(window).post("T1", "C1", Optional.empty(), "Merged: &lt;!channel> read this, &lt;!here> and <@U7>");
+        run(new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "Merged: <!channel> read Map<String, Integer> & <@U7>"));
+        verify(window).post("T1", "C1", Optional.empty(), "Merged: &lt;!channel&gt; read Map&lt;String, Integer&gt; &amp; &lt;@U7&gt;");
     }
 
     @Test
@@ -86,13 +86,13 @@ class TestSlackStep
     {
         assertThat(step.waitsFor(MESSAGE)).isEmpty();
         when(window.workspaces()).thenReturn(new SignedIn(true, ImmutableList.of()));
-        assertThat(step.waitsFor(MESSAGE)).contains("Waits until you are signed in to Slack here");
+        assertThat(step.waitsFor(MESSAGE)).contains("Waits for a Slack page that is signed in to its workspace");
         when(window.workspaces()).thenReturn(new SignedIn(false, ImmutableList.of(DEMO)));
-        assertThat(step.waitsFor(MESSAGE)).contains("Waits until Shifting’s window is open");
+        assertThat(step.waitsFor(MESSAGE)).contains("Waits for a Slack page that is signed in to Demo");
     }
 
     @ParameterizedTest
-    @CsvSource({"UNREACHABLE, FAILED", "REFUSED, FAILED", "NO_ANSWER, UNSURE"})
+    @CsvSource({"UNREACHABLE, PLANNED", "REFUSED, FAILED", "NO_ANSWER, UNSURE"})
     void onlyALostAnswerLeavesItOpenWhetherTheMessageIsThere(SlackFailure.Kind kind, State state)
     {
         when(window.post(any(), any(), any(), any())).thenThrow(new SlackFailure(kind, "Slack says why"));

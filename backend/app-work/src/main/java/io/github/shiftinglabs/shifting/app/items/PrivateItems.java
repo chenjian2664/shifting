@@ -108,6 +108,7 @@ public class PrivateItems
     private static final int ADDRESS = 2000;
     /** More pull requests than any real chain of rounds has; it only bounds the reads. */
     private static final int ROUNDS = 20;
+    // No task starts from an event any more, but one that did is still told by it.
     private static final Pattern GOOGLE = Pattern.compile("\\((?:Gmail message|Google Calendar event) \\S+\\)");
     /** What was still open on the pull request that the user went on from: its findings, and its threads. */
     private static final Pattern OPEN_POINTS = Pattern.compile("Added here: “\\d+ open (?:finding|thread)s?”");

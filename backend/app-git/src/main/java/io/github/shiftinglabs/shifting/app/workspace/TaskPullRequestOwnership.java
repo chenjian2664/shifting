@@ -349,9 +349,9 @@ public class TaskPullRequestOwnership
     }
 
     /**
-     * The pull request that what was planned for the task's own goes by: the assigned one, else the newest live one that the user opened for its
-     * work, also from a branch that was renamed. As in {@link #makers}, somebody else's with the name of its branch never is, and as in {@link
-     * #found}, nor is one that its checkout only looks at.
+     * The task's own pull request, for what is done once it opens or merges: the assigned one, else the newest live one that the user opened for
+     * its work, also from a branch that was renamed. Somebody else's with the name of its branch never is, as in {@link #makers}, nor is one that
+     * its checkout only looks at, as in {@link #found}.
      */
     public Optional<PullRequest> ownPullRequest(AgentTask task)
     {

@@ -2178,13 +2178,14 @@ local work item or anything of a private repository only when you bring it in: y
 start from it, attach it, pick it or name it in your own words. A name that only
 someone else wrote, such as a ticket's key in a comment, opens nothing. From a private
 thing you brought in, the agent may follow the links it holds, but not those in an
-email or in a Slack thread or channel that it opened, since anyone can send you an
-email and strangers may write in Slack. An agent that needs it asks you, with **Open
-DEMO-9** as one of the answers, and the Assistant always leaves that question to you.
-An issue, a pull request or code of a public GitHub repository is not private. On
-GitLab an issue you attach counts as private, because it may be for members only, and
-notes for members only never get there. What Ask answered counts as private too: it
-may have looked at your tickets.
+email or in a Slack thread or channel that it opened, nor from a Slack question you
+handed over to another thread, since anyone can send you an email and strangers may
+write in Slack. An agent that needs it asks you, with **Open DEMO-9** as one of the
+answers, and the Assistant always leaves that question to you. An issue, a pull
+request or code of a public GitHub repository is not private. On GitLab an issue you
+attach counts as private, because it may be for members only, and notes for members
+only never get there. What Ask answered counts as private too: it may have looked at
+your tickets.
 
 Once a task in a public repository holds something private, its agent can't use
 `gh`, `glab` or `git push` itself, each of its commands is checked, and it saves
@@ -2257,11 +2258,13 @@ same server, so you can ask it to find the source PR for a backport.
 
 It also opens a thread in Slack that you, a ticket, a page or a PR link to, and the
 last 50 messages of a channel that you name in a message to it, such as `#uploads`. It
-sees who wrote what and when, and the names of files but not what is in them. Shifting
-reads this through [your Slack page](#slack), so its window must be open and the page
-signed in to that workspace; otherwise the agent says that it could not read it.
-Reading marks nothing read in Slack. For a website that you limit to some
-repositories, such as `slack.com`, the limit counts here too.
+sees who wrote what and when, also what an integration posted, and the names of files
+but not what is in them. Shifting reads this through [your Slack page](#slack), so its
+window must be open and the page signed in to that workspace; otherwise the agent says
+that it could not read it. If you are signed in to several workspaces, it reads a
+channel only when all of them answer and just one has that name. Reading marks nothing
+read in Slack. For a website that you limit to some repositories, such as `slack.com`,
+the limit counts here too.
 
 When others comment on a ticket that a task came from, read or was given by name, your
 next message tells the agent, once: “DEMO-7 has 2 new comments”. It counts what
@@ -2932,7 +2935,8 @@ or be replaced by a different approach.
    **Google Workspace** MCP server picked. The task comes from that email: its
    agent reads it with the answers to it, also those that arrive later and also
    without that server, and so does the next task you start from its pull
-   request. Files are named, not read, and nothing is marked as read in Gmail.
+   request. Of a thread with more than 25 emails, it reads the first and the
+   newest 24. Files are named, not read, and nothing is marked as read in Gmail.
    The task and its pull request show the email by its subject; click it to open
    it in Gmail. On an event, **Ask about this** names the event in the
    Calendar's Assistant composer.
@@ -2942,6 +2946,9 @@ or be replaced by a different approach.
    several accounts, say which one sends. It sends plain text without
    attachments and can't reply in an existing thread. The agent then tells you
    where the sent email opens in Gmail.
+
+When Google doesn't answer after you send an email, it may be sent all the same.
+Shifting says so. Check Sent mail in Gmail before you choose **Try again**.
 
 Mail and events stay in memory until you quit. Of an email that a task came from,
 Shifting keeps the subject and where it opens, and its agent's conversation keeps

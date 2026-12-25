@@ -78,7 +78,7 @@ import { handoffBack, handoffChip, handoffLive } from './SlackHandoffTalk';
 import { useSlackCards } from './useSlackCards';
 import { CloseDecideCard, closeVerb, useReadyToClose } from './CloseDecideCard';
 import { StepsDecideCard, stepAsk, useWaitingSteps, type OnStepAnswer } from './StepsDecideCard';
-import type { WaitingSteps } from '../pulls/stepContracts';
+import type { WaitingSteps } from '../pulls/steps';
 import type { WorkItemDto } from '../workitems/contracts';
 import { openTarget, pullTask, usePickStep } from './TodayList';
 import { QueueHold } from './QueueHold';

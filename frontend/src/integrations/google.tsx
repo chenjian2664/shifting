@@ -26,18 +26,13 @@ function isVideoCall(url: string): boolean {
   catch { return false; }
 }
 
-/** Opens the task composer about an email or event; absent while no repository workspace exists to run a task in. */
+/** Asks about an email in the composer of a new task, or about an event in the Calendar's; absent where nobody can be asked. */
 export type AskAboutGoogle = ((subject: GoogleSubject) => void) | undefined;
 
-/** What a new task is about. The backend knows by the words in brackets that something private stands beside the user's. */
-export function aboutGoogle(subject: GoogleSubject): About {
-  const { profile, id, title, detail } = subject;
-  if (subject.kind === 'event') {
-    const name = title || '(no title)';
-    return { kind: 'event', name, detail, words: `About the event "${name}", ${detail} (Google Calendar event ${id}): ` };
-  }
+/** What a new task about an email is about. The backend knows by the words in brackets that something private stands beside the user's. */
+export function aboutEmail({ profile, id, threadId, title, detail }: Extract<GoogleSubject, { kind: 'mail' }>): About {
   const name = title || '(no subject)';
-  return { kind: 'mail', name, detail, words: `About the email "${name}" ${detail} (Gmail message ${id}): `, mail: { profile, threadId: subject.threadId, subject: title } };
+  return { kind: 'mail', name, detail, words: `About the email "${name}" ${detail} (Gmail message ${id}): `, mail: { profile, threadId, subject: title } };
 }
 
 /** What the Google pages and the Calendar's event popover reach the app through. */

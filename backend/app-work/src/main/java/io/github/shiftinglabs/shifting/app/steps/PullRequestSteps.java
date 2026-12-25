@@ -89,9 +89,15 @@ public class PullRequestSteps
     {
         return switch (step.moment()) {
             case NOW -> Optional.of(step.createdAt());
-            case OPENED -> pullRequest.map(PullRequest::createdAt);
+            // A draft is not out yet.
+            case OPENED -> pullRequest.filter(PullRequestSteps::opened).map(PullRequest::createdAt);
             case MERGED -> pullRequest.filter(PullRequestSteps::merged).map(pull -> Optional.ofNullable(pull.mergedAt()).orElse(pull.updatedAt()));
         };
+    }
+
+    private static boolean opened(PullRequest pullRequest)
+    {
+        return !pullRequest.draft() || TaskPullRequestOwnership.isEnded(pullRequest);
     }
 
     static boolean merged(PullRequest pullRequest)
@@ -121,18 +127,29 @@ public class PullRequestSteps
     /** The steps of a pull request, with those that its tasks planned before it was there, in the order they were planned. What the user left out is gone. */
     public List<PullRequestStep> list(String workspaceId, int number)
     {
+        Optional<String> key = ownership.key(workspaceId, number);
+        Optional<Instant> opened = key.flatMap(this::find).map(PullRequest::createdAt);
         return Stream.concat(
-                        ownership.key(workspaceId, number).stream().flatMap(key -> steps.listByPullRequest(key).stream()),
-                        ownership.makers(workspaceId, number).stream().flatMap(task -> steps.listByTask(task).stream()).filter(step -> step.pullRequest().isEmpty()))
+                        key.stream().flatMap(pull -> steps.listByPullRequest(pull).stream()),
+                        ownership.makers(workspaceId, number).stream().flatMap(task -> steps.listByTask(task).stream()).filter(step -> step.pullRequest().isEmpty())
+                                // What a task plans later, and not for this one, waits for its next one.
+                                .filter(step -> !OPEN.contains(step.state()) || opened.filter(step.createdAt()::isBefore).isPresent()))
                 .filter(step -> step.state() != State.LEFT_OUT || step.detail().isPresent())
                 .sorted(comparing(PullRequestStep::createdAt).thenComparing(PullRequestStep::id)).collect(toImmutableList());
     }
 
-    /** When the pull request closed without a merge, as long as nobody opens it again. What waits for its merge does nothing then. */
-    Optional<Instant> closed(String workspaceId, int number)
+    /** When the pull request of a step that waits for its merge closed without one, as long as nobody opens it again. The step does nothing then. */
+    Optional<Instant> closed(PullRequestStep step)
     {
-        return ownership.key(workspaceId, number).flatMap(this::find).filter(pull -> !merged(pull))
-                .flatMap(pull -> TaskPullRequestOwnership.allEnded(ImmutableList.of(pull)));
+        return step.moment() != Moment.MERGED || step.state() != State.PLANNED && step.state() != State.IDEA ? Optional.empty()
+                : pullRequest(step).filter(pull -> !merged(pull)).flatMap(pull -> TaskPullRequestOwnership.allEnded(ImmutableList.of(pull)));
+    }
+
+    /** What holds a step back although its moment has come. */
+    Optional<String> waitsFor(PullRequestStep step)
+    {
+        return step.state() != State.PLANNED || step.released().or(() -> moment(step, pullRequest(step))).isEmpty() ? Optional.empty()
+                : work(step.action()).waitsFor(step.action()).or(step::detail);
     }
 
     /** The steps of a task's pull request, or those planned in the task while it has none. */
@@ -215,13 +232,14 @@ public class PullRequestSteps
         return ready;
     }
 
-    /** Begins what the user allowed. The same is not begun twice in one turn, whatever became of the first. */
+    /** Begins what the user allowed. The same is not begun again in one turn unless the first surely did not happen. */
     PullRequestStep begin(AgentTask task, TurnId turn, StepAction action)
     {
         String workspaceId = task.workspaceId().orElseThrow();
         String taskId = task.id().toString();
-        String id = stableId(taskId + "\n" + turn + "\n" + Moment.NOW + "\n" + action).toString();
-        checkState(steps.find(id).isEmpty(), "This was done in this turn already, or it may have been. The user sees it on the pull request's page");
+        long tried = steps.listByTask(taskId).stream().filter(step -> step.moment() == Moment.NOW && step.state() == State.LEFT_OUT && step.action().equals(action)).count();
+        String id = stableId(taskId + "\n" + turn + "\n" + Moment.NOW + "\n" + action + "\n" + tried).toString();
+        checkState(steps.find(id).isEmpty(), "This was done in this turn already, or it may have been. Tell the user so");
         Instant now = clock.instant();
         steps.insertIfAbsent(new PullRequestStep(id, workspaceId, key(task, workspaceId), Optional.of(taskId), Optional.of(turn.toString()), Moment.NOW, action, Author.AGENT,
                 Optional.empty(), State.STARTED, Optional.empty(), 1, Optional.empty(), Optional.empty(), 0, now, now));
@@ -261,7 +279,7 @@ public class PullRequestSteps
     private Moment stillToCome(Moment moment, String key)
     {
         Optional<PullRequest> pull = find(key);
-        return moment == Moment.OPENED && pull.isPresent() || moment == Moment.MERGED && pull.filter(PullRequestSteps::merged).isPresent() ? Moment.NOW : moment;
+        return moment == Moment.OPENED && pull.filter(PullRequestSteps::opened).isPresent() || moment == Moment.MERGED && pull.filter(PullRequestSteps::merged).isPresent() ? Moment.NOW : moment;
     }
 
     /** The pull request of a step as it was last read; empty while its task has none. */
@@ -281,7 +299,7 @@ public class PullRequestSteps
         PullRequestStep step = require(id, revision);
         StepAction checked = work(action).check(step.workspaceId(), action);
         PullRequestStep planned = agreed(step.toBuilder().moment(due(step, moment)).action(checked).author(checked.equals(step.action()) ? step.author() : Author.USER).build());
-        // An idea still waits for their yes. What waited for their click still does, unless its moment is to come now.
+        // An idea still waits for their yes. So does what waited for their click, unless it has a moment now that is still to come.
         boolean waits = step.state() == State.IDEA || step.state().waitsForUser() && planned.moment() == Moment.NOW;
         return save(step, waits ? planned.toBuilder().state(step.state()).detail(step.detail()).build() : planned);
     }

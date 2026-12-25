@@ -165,7 +165,8 @@ class TestWaitingSteps
     void theClickDoesItAtOnceAndAnswersHowItEnded()
     {
         store.insertIfAbsent(step("late", TELL_ANA, State.ASKS));
-        when(slack.run(any(), any())).thenReturn(Outcome.failed("Slack refused it: the channel is archived"), Outcome.unsure("Slack did not answer"), Outcome.done(Optional.empty()));
+        when(slack.run(any(), any()))
+                .thenReturn(Outcome.failed("Slack refused it: the channel is archived"), Outcome.unsure("Slack did not answer"), Outcome.done(Optional.empty()));
         assertThat(waiting.send("late", 0)).extracting(PullRequestStep::state, PullRequestStep::detail)
                 .containsExactly(State.FAILED, Optional.of("Slack refused it: the channel is archived"));
         PullRequestStep failed = waiting.list().getFirst().steps().getFirst().step();
@@ -242,8 +243,9 @@ class TestWaitingSteps
         TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         PullRequestSteps steps = new PullRequestSteps(rows, ownership, pullRequests, ImmutableList.of(work), _ -> {}, clock);
-        return new WaitingSteps(steps, new StepRunner(rows, steps, ownership, pullRequests, tasks, new DefaultListableBeanFactory().getBeanProvider(PullRequestRefreshService.class),
-                clock, new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestWaitingSteps.class))), tasks);
+        StepRunner runner = new StepRunner(rows, steps, ownership, pullRequests, tasks, new DefaultListableBeanFactory().getBeanProvider(PullRequestRefreshService.class), clock,
+                new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestWaitingSteps.class)));
+        return new WaitingSteps(steps, runner, tasks);
     }
 
     private static PullRequestStep step(String id, StepAction action, State state)

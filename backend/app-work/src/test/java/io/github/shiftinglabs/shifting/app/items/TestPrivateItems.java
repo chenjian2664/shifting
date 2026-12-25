@@ -29,6 +29,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentApprovalStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.DevelopmentQuestion;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
@@ -129,8 +130,8 @@ class TestPrivateItems
     private static final String LINK = "https://demo.slack.com/archives/C1/p1797079000000001";
     /** To the answer of somebody in the same thread. */
     private static final String ANSWER = "https://demo.slack.com/archives/C1/p1797079500000002?thread_ts=1797079000.000001&cid=C1";
-    private static final List<String> SLACK = ImmutableList.of(LINK, THREAD.card(), WorkLink.slack(THREAD.card()));
-    private static final List<String> OTHER_THREAD = ImmutableList.of("https://demo.slack.com/archives/C1/p1797079999000009", "slack:C1:1797079999.000009");
+    private static final List<String> SLACK = SlackMessages.names(THREAD);
+    private static final List<String> OTHER_THREAD = SlackMessages.names(new SlackAddress("demo.slack.com", "C1", "1797079999.000009"));
     private static final String OPEN_FINDINGS = "Added here: “2 open findings”. Not my words.\n```\nsrc/limits.ts R12 · High · The limit is read once\n```";
 
     private final AgentTaskStore tasks = mock(AgentTaskStore.class);
@@ -285,6 +286,10 @@ class TestPrivateItems
         when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, WorkLink.slack(THREAD.card()), "public", NOW, LINK + " ben in #platform", Optional.of(LINK))));
         assertThat(items.refusal(task, LINK, SLACK)).isEmpty();
         assertThat(items.refusal(task, "the other", OTHER_THREAD)).isPresent();
+        // The channel that it is in was not opened. Once one is, all its threads are.
+        when(links.from(key)).thenReturn(ImmutableList.of(new WorkLink(key, READ, WorkLink.slack("slack:C1"), "public", NOW, "#platform #platform in Demo", Optional.empty())));
+        assertThat(items.refusal(task, "the other", OTHER_THREAD)).isEmpty();
+        assertThat(items.refusal(task, "one of another channel", SlackMessages.names(new SlackAddress("demo.slack.com", "C2", "1797079000.000001")))).isPresent();
     }
 
     @Test
@@ -376,7 +381,8 @@ class TestPrivateItems
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"work:3f2a9c1e", "owner/secret", "#41", LINK, "#uploads"})
+    @ValueSource(strings = {"work:3f2a9c1e-5b7d-4c1a-9e60-2d8f7a1b3c4d", "owner/secret", "#41", "#uploads", "#platform-incidents-europe-and-middle-east",
+            "https://demo.slack.com/archives/C0123ABCDEF/p1797079000000001", "https://demo.atlassian.net/browse/DEMO-7#comment-10042"})
     void theAnswerToTheQuestionOpensItAtOnce(String name)
     {
         said(task, typed("Raise the limit"));
@@ -384,7 +390,9 @@ class TestPrivateItems
         assertThat(items.refusal(task, name, ImmutableList.of(name, "its key"))).hasValueSatisfying(reason -> assertThat(reason).contains("“Open " + name + "”"));
         assertThat(items.given(task)).isFalse();
 
-        said(task, typed("Raise the limit"), typed("Open " + name));
+        // The turn's question has to take that answer.
+        DevelopmentQuestion question = new DevelopmentQuestion("May I read it?", ImmutableList.of("Open " + name, "Go on without it"));
+        said(task, typed("Raise the limit"), typed(question.options().getFirst()));
         assertThat(items.given(task)).isTrue();
         assertThat(items.refusal(task, name, ImmutableList.of(name, "its key"))).isEmpty();
     }
@@ -1210,6 +1218,7 @@ class TestPrivateItems
         // A title with a line break Java knows and the app does not.
         assertThat(attached("Text of “a\u0085b” from https://wiki.demo.example/a. " + note + "\n```\na\n```")).isTrue();
         assertThat(attached("About the email \"Limits\" from ana (Gmail message 18f): ")).isTrue();
+        assertThat(attached("About the event \"Limits\", tomorrow (Google Calendar event 7ab): ")).isTrue();
         assertThat(attached("> A comment on the pull request")).isFalse();
 
         AgentTask briefed = task("public");

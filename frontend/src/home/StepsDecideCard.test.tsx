@@ -14,7 +14,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { waitingStep, waitingSteps } from '../pulls/fixtures/waitingSteps';
-import { parseWaitingSteps, type WaitingSteps } from '../pulls/stepContracts';
+import { parseWaitingSteps, type WaitingSteps } from '../pulls/steps';
 import type { PartHold } from './hold';
 import { StepsDecideCard } from './StepsDecideCard';
 
@@ -36,7 +36,7 @@ describe('StepsDecideCard', () => {
   });
 
   it('says why a step failed, and offers to try again', () => {
-    const failed = waitingStep({ state: 'FAILED', place: { kind: 'EMAIL', from: 'ana@demo.example' }, detail: 'Google sign-in ended', button: 'Try again',
+    const failed = waitingStep({ state: 'FAILED', detail: 'Google sign-in ended', button: 'Try again',
       question: 'Email cleo@demo.example that it merged?' });
     const html = card(waitingSteps(failed));
     expect(words(body(html))).toContain('Google sign-in ended Try again Leave out');
@@ -61,7 +61,7 @@ describe('StepsDecideCard', () => {
 
   it('puts several steps one under the other, each with its question and its own buttons, and fills only the first', () => {
     const next = waitingStep({ id: 'comment', state: 'FAILED', detail: 'Jira sign-in ended', question: 'Comment on DEMO-7?', words: 'Merged.', button: 'Try again',
-      place: { kind: 'TICKET_COMMENT', connectionId: 'c', cloudId: 'cloud', issueId: '10042' } });
+      action: { kind: 'TICKET_COMMENT', connectionId: 'c', cloudId: 'cloud', issueId: '10042', key: 'DEMO-7', text: 'Merged.' } });
     const html = body(card(waitingSteps(waitingStep(), next)));
     expect(words(html)).toMatch(/Merged 3 days ago Send Leave out Comment on DEMO-7\? Merged\. Jira sign-in ended Try again Leave out$/);
     expect(html.match(/data-variant="default"/g)).toHaveLength(1);
@@ -94,15 +94,15 @@ describe('parseWaitingSteps', () => {
       step({ kind: 'TICKET_COMMENT', ...jira, issueId: '10042', key: 'DEMO-7', text: 'Done.' }),
       step({ kind: 'NEW_TICKET', ...jira, project: 'DEMO', type: '1', title: 'Docs', body: '', relates: null }),
       step({ kind: 'TASK', title: 'Limit by plan', text: 'Go on', agent: null, model: null, effort: null })));
-    expect(read.steps[0]).toEqual({ id: 's1', revision: 4, state: 'FAILED', moment: 'MERGED', place: { kind: 'EMAIL', from: 'ana@demo.example' },
+    expect(read.steps[0]).toEqual({ id: 's1', workspaceId: 'ws1', turnId: null, revision: 4, state: 'FAILED', moment: 'MERGED', waitsFor: null, agent: null,
+      action: { kind: 'EMAIL', from: 'ana@demo.example', to: ['cleo@demo.example'], cc: [], subject: 'Upload limits', body: 'Done.' },
       detail: 'Google sign-in ended', result: null, updatedAt: '2026-12-10T09:00:00Z', since: '2026-12-10T08:30:00Z', question: 'Email cleo@demo.example that it merged?',
       words: 'Subject: Upload limits', button: 'Try again', doing: 'Sending email', done: 'Email sent' });
-    expect(read.steps.slice(1).map(each => each.place)).toEqual([{ kind: 'SLACK', team: 'T1', channel: 'C1', thread: null }, { kind: 'TICKET_COMMENT', ...jira, issueId: '10042' },
-      { kind: 'NEW_TICKET' }, { kind: 'TASK' }]);
+    expect(read.steps.slice(1).map(each => each.action.kind)).toEqual(['SLACK', 'TICKET_COMMENT', 'NEW_TICKET', 'TASK']);
   });
 
   it('refuses a step that does not wait or that it does not know', () => {
-    expect(() => parseWaitingSteps(waiting(step({ kind: 'TASK' }, 'PLANNED')))).toThrow('Malformed step state');
+    expect(() => parseWaitingSteps(waiting(step({ kind: 'TASK', title: 'Limit by plan', text: 'Go on' }, 'PLANNED')))).toThrow('Malformed step state');
     expect(() => parseWaitingSteps(waiting(step({ kind: 'CALL' })))).toThrow('Malformed step kind');
   });
 });

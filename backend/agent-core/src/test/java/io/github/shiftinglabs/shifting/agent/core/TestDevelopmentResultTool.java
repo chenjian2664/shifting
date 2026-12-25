@@ -73,6 +73,23 @@ class TestDevelopmentResultTool
     }
 
     @Test
+    void anAnswerIsShortUnlessItNamesWhatToOpen()
+            throws Exception
+    {
+        String open = "Open https://demo.slack.com/archives/C0123ABCDEF/p1797079000000001";
+        assertThat(DevelopmentResultTool.parse(json.readTree(asking(open))).question().orElseThrow().options()).containsExactly(open);
+        assertThat(json.valueToTree(DevelopmentResultTool.schema(ReviewReplies.NONE)).at("/properties/question/properties/options/items/maxLength").asInt()).isEqualTo(200);
+
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree(asking("x".repeat(41))))).hasMessage("option exceeds 40 characters");
+        assertThatThrownBy(() -> DevelopmentResultTool.parse(json.readTree(asking("Open " + "x".repeat(196))))).hasMessage("option exceeds 200 characters");
+    }
+
+    private static String asking(String answer)
+    {
+        return "{\"readyForDelivery\":false,\"question\":{\"text\":\"May I read it?\",\"options\":[\"" + answer + "\"]}}";
+    }
+
+    @Test
     void reviewRepliesAreAcceptedOnlyWhileReviewFixIsOn()
             throws Exception
     {

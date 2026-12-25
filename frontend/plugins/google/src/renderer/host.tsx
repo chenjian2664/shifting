@@ -14,7 +14,7 @@
 import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
 import type { GoogleBridge } from '../contracts';
 
-/** What "Ask about this" names when it opens the task composer. An email's answers have its `threadId`. */
+/** What "Ask about this" names in the composer that it opens. An email's answers have its `threadId`. */
 export type GoogleSubject = { profile: string; id: string; title: string; detail: string } & ({ kind: 'mail'; threadId: string } | { kind: 'event' });
 
 export type GoogleHost = {
@@ -24,7 +24,7 @@ export type GoogleHost = {
   /** Settings → Agents → MCP servers, where each account's server is listed. */
   mcpSettingsUrl: string;
   openExternal: (url: string) => Promise<void>;
-  /** Opens the task composer with the email or event named and Google Workspace picked; absent where no task can start. */
+  /** Opens the composer of a new task with the email named, or the Calendar's with the event; absent where nobody can be asked. */
   askAbout?: (subject: GoogleSubject) => void;
   /** Why "Ask about this" cannot start a task now, such as no workspace to run it in; the button stays, disabled, with this on hover. */
   askBlocked?: string;

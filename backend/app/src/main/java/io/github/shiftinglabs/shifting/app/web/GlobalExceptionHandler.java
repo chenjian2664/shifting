@@ -36,6 +36,7 @@ import io.github.shiftinglabs.shifting.core.ci.CiAutofixNotFoundException;
 import io.github.shiftinglabs.shifting.core.hosting.HostingFailure;
 import io.github.shiftinglabs.shifting.core.review.ReviewConflictException;
 import io.github.shiftinglabs.shifting.core.review.ReviewNotFoundException;
+import io.github.shiftinglabs.shifting.integration.google.GoogleFailure;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -93,6 +94,14 @@ public class GlobalExceptionHandler
     public ResponseEntity<ErrorResponse> handleHostingFailure(HostingFailure failure, HttpServletRequest request)
     {
         return errorResponse(HostingExceptionHandler.status(failure).value(), failure.getMessage(), request.getRequestURI());
+    }
+
+    /** The user has to know why, and above all when a mail may be sent already. */
+    @ExceptionHandler(GoogleFailure.class)
+    public ResponseEntity<ErrorResponse> handleGoogleFailure(GoogleFailure failure, HttpServletRequest request)
+    {
+        log.warn("Google request failed: {}", request.getRequestURI(), failure);
+        return errorResponse(HttpStatus.BAD_GATEWAY.value(), failure.getMessage(), request.getRequestURI());
     }
 
     @ExceptionHandler(ResourceAccessException.class)

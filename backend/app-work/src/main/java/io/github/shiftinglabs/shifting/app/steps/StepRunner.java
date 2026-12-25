@@ -27,6 +27,8 @@ import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
@@ -64,6 +66,8 @@ public class StepRunner
     private static final String FAILURE = "Planned steps could not be looked at";
     /** Words to people go out by themselves only while they are news. */
     private static final Duration NEWS = Duration.ofDays(1);
+    /** So long the user has at least to look at what an agent planned for the opening, since Shifting may open the pull request right after the answer. */
+    private static final Duration LOOK = Duration.ofMinutes(5);
     private static final Set<State> PLANNED = ImmutableSet.of(State.PLANNED);
     private static final Set<State> STARTED = ImmutableSet.of(State.STARTED);
 
@@ -148,8 +152,14 @@ public class StepRunner
             throw new IllegalArgumentException(reason);
         });
         PullRequestStep begun = planned.begin(id, revision);
-        end(begun, run(work, begun, pullRequest(begun)));
+        end(begun, atOnce(run(work, begun, pullRequest(begun))));
         return planned.require(id);
+    }
+
+    /** What the user waits for does not go out later, when they no longer think of it. */
+    private static Outcome atOnce(Outcome outcome)
+    {
+        return outcome.state() == State.PLANNED ? Outcome.failed(outcome.detail().orElse("It could not be done now")) : outcome;
     }
 
     void check()
@@ -171,7 +181,12 @@ public class StepRunner
             }
             return;
         }
-        if (step.action().speaks() && due.orElseThrow().isBefore(clock.instant().minus(NEWS))) {
+        if (step.moment() == Moment.OPENED && step.author() == Author.AGENT && step.released().isEmpty() && step.createdAt().isAfter(clock.instant().minus(LOOK))) {
+            return;
+        }
+        // When a pull request stopped being a draft is not kept, but it changed then.
+        Instant since = pull.filter(_ -> step.moment() == Moment.OPENED).map(PullRequest::updatedAt).filter(due.orElseThrow()::isBefore).orElse(due.orElseThrow());
+        if (step.action().speaks() && since.isBefore(clock.instant().minus(NEWS))) {
             steps.update(step, step.in(State.ASKS, Optional.empty(), clock.instant()));
             return;
         }
@@ -186,12 +201,21 @@ public class StepRunner
         }
     }
 
-    /** Does at once what the user allowed a task's agent on a card, and tells how it went. */
-    public PullRequestStep now(AgentTask task, TurnId turn, StepAction action)
+    /**
+     * Does at once what the user allowed a task's agent on a card, and tells how it went. What failed is told to the agent alone and waits nowhere, so
+     * a second try of it is not one of two.
+     */
+    public Outcome now(AgentTask task, TurnId turn, StepAction action)
     {
         PullRequestStep begun = planned.begin(task, turn, action);
-        end(begun, run(planned.work(action), begun, pullRequest(begun)));
-        return planned.require(begun.id());
+        Outcome outcome = atOnce(run(planned.work(action), begun, pullRequest(begun)));
+        if (outcome.state() == State.FAILED) {
+            steps.update(begun, begun.in(State.LEFT_OUT, Optional.empty(), clock.instant()));
+        }
+        else {
+            end(begun, outcome);
+        }
+        return outcome;
     }
 
     /** The first pull request of its task takes the step. */

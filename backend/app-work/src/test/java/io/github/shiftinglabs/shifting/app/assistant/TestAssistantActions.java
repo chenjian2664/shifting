@@ -128,6 +128,8 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.MockMakers;
@@ -465,19 +467,36 @@ class TestAssistantActions
         verify(approvalService, times(2)).resolve(any());
     }
 
-    @Test
-    void opensSomethingPrivateOnlyWhenTheUserNamedIt()
+    @ParameterizedTest
+    @ValueSource(strings = {"DEMO-9", "#uploads", "https://demo.slack.com/archives/C1/p1797079000000001", "slack:C1:1797079000.000001", "epic:JIRA:cloud:10001"})
+    void opensSomethingPrivateOnlyWhenTheUserNamedIt(String name)
     {
         String input = "{\"questions\":[{\"question\":\"May I read it?\",\"header\":\"Ticket\",\"multiSelect\":false,"
-                + "\"options\":[{\"label\":\"Open DEMO-9\"},{\"label\":\"Go on without it\"}]}]}";
-        String open = "{\"op\":\"answer_question\",\"approval\":\"" + CARD + "\",\"answers\":{\"May I read it?\":\"Open DEMO-9\"},\"words\":\"%s\"}";
+                + "\"options\":[{\"label\":\"Open " + name + "\"},{\"label\":\"Go on without it\"}]}]}";
+        String open = "{\"op\":\"answer_question\",\"approval\":\"" + CARD + "\",\"answers\":{\"May I read it?\":\"Open " + name + "\"},\"words\":\"%s\"}";
         card(ProviderApprovalRequest.Kind.TOOL, ImmutableList.of("AskUserQuestion"), input, false);
         act(message("answer it for me, whatever gets it done", ImmutableList.of(CARD)), open.formatted("whatever gets it done"));
         assertRefused("This opens something private; answer it on the card yourself", Optional.of(BUTTONS));
         verify(approvalService, never()).resolve(any());
 
-        act(message("yes, let it read DEMO-9", ImmutableList.of(CARD)), open.formatted("let it read DEMO-9"));
-        verify(approvalService).resolve(new ResolveApprovalCommand(APPROVAL, ApprovalDecision.Decision.ALLOW, false, ImmutableMap.of("May I read it?", "Open DEMO-9")));
+        act(message("yes, let it read " + name, ImmutableList.of(CARD)), open.formatted("let it read " + name));
+        verify(approvalService).resolve(new ResolveApprovalCommand(APPROVAL, ApprovalDecision.Decision.ALLOW, false, ImmutableMap.of("May I read it?", "Open " + name)));
+    }
+
+    @Test
+    void opensSeveralPrivateThingsAtOnceOnlyWhenTheUserNamedEach()
+    {
+        String input = "{\"questions\":[{\"question\":\"What may I read?\",\"header\":\"Sources\",\"multiSelect\":true,"
+                + "\"options\":[{\"label\":\"Open DEMO-9\"},{\"label\":\"Open #uploads\"},{\"label\":\"Go on without it\"}]}]}";
+        String open = "{\"op\":\"answer_question\",\"approval\":\"" + CARD + "\",\"answers\":{\"What may I read?\":\"Open DEMO-9, Open #uploads\"},\"words\":\"%s\"}";
+        card(ProviderApprovalRequest.Kind.TOOL, ImmutableList.of("AskUserQuestion"), input, false);
+        act(message("let it read DEMO-9 and whatever else it wants", ImmutableList.of(CARD)), open.formatted("whatever else it wants"));
+        assertRefused("This opens something private; answer it on the card yourself", Optional.of(BUTTONS));
+        verify(approvalService, never()).resolve(any());
+
+        act(message("let it read DEMO-9 and #uploads", ImmutableList.of(CARD)), open.formatted("let it read DEMO-9 and #uploads"));
+        verify(approvalService).resolve(new ResolveApprovalCommand(APPROVAL, ApprovalDecision.Decision.ALLOW, false,
+                ImmutableMap.of("What may I read?", "Open DEMO-9, Open #uploads")));
     }
 
     @Test

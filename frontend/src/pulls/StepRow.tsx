@@ -31,8 +31,10 @@ import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, t
 import '../css/pull-details.css';
 import '../css/pull-steps.css';
 
-/** Where a step went, for a look whether it arrived. */
-function placeOf(action: StepAction): (() => Promise<unknown> | void) | undefined {
+/** Opens where a step may have happened already: what its answer named, or else where it goes. Nothing when there is no such place. */
+export function placeOf(step: PullStep): (() => Promise<unknown> | void) | undefined {
+  const { action, result } = step;
+  if (result !== null) return () => openResult(step);
   switch (action.kind) {
     case 'SLACK': return () => showInSlack(action.team, action.channel, action.thread);
     case 'TICKET_COMMENT': return async () => zoomReference({ kind: 'jira', connectionId: action.connectionId, cloudId: action.cloudId, issueId: action.issueId });
@@ -184,7 +186,7 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   const { workspaceId, action, state, moment, detail, result } = step;
   const say = (what: Parameters<typeof window.bridge.answerPullStep>[3], { id, revision }: Pick<PullStep, 'id' | 'revision'> = step) => window.bridge.answerPullStep(workspaceId, id, revision, what);
   const send = answer(() => say('send'));
-  const look = useLook(`${step.revision}`, result === null ? placeOf(action) : () => openResult(step), { open, found: answer(() => say('found')), again: send });
+  const look = useLook(`${step.revision}`, placeOf(step), { open, found: answer(() => say('found')), again: send });
   if (row.editing && CHANGEABLE.has(state)) {
     const save = (when: StepMoment, next: StepAction, revision: number) => changing(async () => {
       const changed = await window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next });

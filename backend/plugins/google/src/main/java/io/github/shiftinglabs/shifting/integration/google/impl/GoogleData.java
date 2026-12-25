@@ -42,7 +42,7 @@ final class GoogleData
         return text(node, field, FIELD_LIMIT);
     }
 
-    private static String text(JsonNode node, String field, int limit)
+    static String text(JsonNode node, String field, int limit)
     {
         JsonNode value = node.path(field);
         checkState(value.isMissingNode() || value.isNull() || value.isTextual(), "Google returned an invalid %s value.", field);

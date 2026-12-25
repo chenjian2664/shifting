@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
+import com.google.common.collect.Streams;
 import com.google.common.io.MoreFiles;
 import com.google.common.io.RecursiveDeleteOption;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAttachment;
@@ -31,6 +32,7 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleMessage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
+import org.springframework.web.util.HtmlUtils;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -66,12 +68,13 @@ public class DefaultGoogleMailbox
     /** So many messages of a thread are read: the first one and the newest. */
     private static final int THREAD = 25;
     private static final int SUBJECT = 100;
-    // What a mail program puts before the subject of an answer or a forward, in whatever language.
-    private static final Pattern ANSWERED = Pattern.compile("^(?:\\s*\\p{L}{1,5}(?:\\[\\d+])?\\s*[:\uff1a])+");
+    // What mail programs and gateways put before the subject of an answer or a forward, in whatever language: "Antwort:", "Re[2]:" or "[EXTERNAL]".
+    private static final Pattern ANSWERED = Pattern.compile("^\\s*+(?:(?:\\p{L}++(?:\\[\\d+])?\\s*+[:\uff1a]|\\[[^\\[\\]]*+])\\s*+)*+");
     private static final Set<String> AWAY = ImmutableSet.of("DRAFT", "SPAM", "TRASH");
-    // The connector tells a broken connection and an error of Google's own in the same way as a refusal.
-    private static final Pattern LOST = Pattern.compile("(?i)socket hang up|ECONNRESET|EPIPE|ETIMEDOUT|timed? ?out|aborted|fetch failed|premature close"
-            + "|status code 5\\d\\d|internal error|backend error|unavailable");
+    // What is said when a mail surely did not go out: too many were sent, an address or the sign-in is wrong, or there is no way to Google. The connector
+    // gives the words alone, without their code, so any others may stand for an answer that got lost.
+    private static final Pattern NOT_SENT = Pattern.compile("(?i:(?:sending|rate|daily) limit exceeded|quota exceeded|recipient address required"
+            + "|invalid (?:email|to|cc|(?:authentication )?credentials)\\b|insufficient (?:permission|authentication))|getaddrinfo E|connect E");
     private final DefaultGoogleWorkspace accounts;
     private final Path files;
 
@@ -117,7 +120,7 @@ public class DefaultGoogleMailbox
                 checkState(id.equals(GoogleData.required(detail, "id")), "Gmail returned a different message.");
                 Set<String> labels = labels(detail);
                 mail.add(new GoogleMailSummary(id, GoogleData.text(detail, "threadId"), GoogleMime.address(GoogleData.text(detail, "from")),
-                        GoogleData.text(detail, "subject"), GoogleMime.unescape(GoogleData.text(detail, "snippet")), GoogleMime.date(GoogleData.text(detail, "date")),
+                        GoogleData.text(detail, "subject"), HtmlUtils.htmlUnescape(GoogleData.text(detail, "snippet")), GoogleMime.date(GoogleData.text(detail, "date")),
                         labels.contains("UNREAD"), labels.contains("STARRED"), withFiles.contains(id)));
             }
             return new GoogleMailPage(mail.build(), nextPage);
@@ -143,30 +146,62 @@ public class DefaultGoogleMailbox
     {
         checkId(threadId);
         return accounts.withAccount(profile, session -> {
-            // The connector cannot be asked for a thread, but all of one has the same subject. If Gmail finds none by that, it may still be among the newest mail.
-            String query = sameSubject(subject);
-            List<String> bySubject = found(session, threadId, query);
-            List<String> found = bySubject.isEmpty() && !query.isEmpty() ? found(session, threadId, "") : bySubject;
-            int leftOut = Math.max(0, found.size() - THREAD);
-            List<String> ids = leftOut == 0 ? found : ImmutableList.<String>builder().addAll(found.subList(0, THREAD - 1)).add(found.getLast()).build();
-            List<JsonNode> full = (found.isEmpty() ? first(session, threadId) : read(session, ids, "full")).stream()
-                    .filter(message -> Sets.intersection(labels(message), AWAY).isEmpty()).collect(toImmutableList());
+            Found found = found(session, threadId, subject);
+            List<String> all = found.ids();
+            int leftOut = Math.max(0, all.size() - THREAD);
+            List<String> ids = leftOut == 0 ? all : ImmutableList.<String>builder().addAll(all.subList(0, THREAD - 1)).add(all.getLast()).build();
+            List<JsonNode> full = read(session, ids, "full").stream().filter(DefaultGoogleMailbox::here).collect(toImmutableList());
             Map<String, JsonNode> raw = raw(session, full);
             return new GoogleMailThread(full.reversed().stream()
-                    .map(message -> message(message, inWords(message, Optional.ofNullable(raw.get(GoogleData.required(message, "id")))))).collect(toImmutableList()), leftOut);
+                    .map(message -> message(message, inWords(message, Optional.ofNullable(raw.get(GoogleData.required(message, "id")))))).collect(toImmutableList()),
+                    leftOut, found.more());
         });
     }
 
-    /** The messages of the thread among those that a search finds, newest first. */
-    private static List<String> found(WorkspaceConnector.Session session, String threadId, String query)
+    /**
+     * The messages of a thread, by their ids.
+     *
+     * @param ids newest first
+     * @param more whether older ones may be missing
+     */
+    private record Found(List<String> ids, boolean more) {}
+
+    /**
+     * Finds what the connector cannot be asked for. A thread has the id of its first message, whose subject stands in that of every answer, so a search that
+     * lists the first one lists all of them.
+     */
+    private static Found found(WorkspaceConnector.Session session, String threadId, String subject)
     {
-        ImmutableList.Builder<String> found = ImmutableList.builder();
-        for (JsonNode message : session.call("gmail_search", ImmutableMap.of("query", query, "maxResults", FOUND)).path("messages")) {
-            if (GoogleData.text(message, "threadId").equals(threadId)) {
-                found.add(GoogleData.required(message, "id"));
-            }
+        String asked = sameSubject(subject);
+        Found found = listed(session, threadId, asked);
+        if (found.ids().contains(threadId)) {
+            return found;
         }
-        return found.build();
+        Optional<JsonNode> first = first(session, threadId);
+        String original = first.map(message -> sameSubject(GoogleData.text(message, "subject"))).orElse(asked);
+        if (!original.equals(asked)) {
+            found = listed(session, threadId, original);
+        }
+        if (found.ids().isEmpty() && !original.isEmpty()) {
+            // Gmail does not search for every character, but the thread may be among the newest mail.
+            found = listed(session, threadId, "");
+        }
+        return found.ids().contains(threadId) || first.filter(DefaultGoogleMailbox::here).isEmpty() ? found
+                : new Found(ImmutableList.<String>builder().addAll(found.ids()).add(threadId).build(), found.more());
+    }
+
+    /** The messages of the thread among those that a search lists. Gmail lists the newest first, and no more than the limit. */
+    private static Found listed(WorkspaceConnector.Session session, String threadId, String query)
+    {
+        JsonNode listed = session.call("gmail_search", ImmutableMap.of("query", query, "maxResults", FOUND));
+        List<String> ids = Streams.stream(listed.path("messages")).filter(message -> GoogleData.text(message, "threadId").equals(threadId))
+                .map(message -> GoogleData.required(message, "id")).collect(toImmutableList());
+        return new Found(ids, !GoogleData.text(listed, "nextPageToken").isEmpty() && !ids.contains(threadId));
+    }
+
+    private static boolean here(JsonNode message)
+    {
+        return Sets.intersection(labels(message), AWAY).isEmpty();
     }
 
     /** Finds every message with this subject, or the newest ones when it has no words. A long one is cut between two words. */
@@ -178,15 +213,15 @@ public class DefaultGoogleMailbox
         return start.isEmpty() ? "" : "subject:\"" + start + "\"";
     }
 
-    /** The message that the thread has its id from, for one that no search finds. None when that is gone. */
-    private static List<JsonNode> first(WorkspaceConnector.Session session, String threadId)
+    /** The headers of the message that the thread has its id from. None when that is gone, or had another id while it was a draft. */
+    private static Optional<JsonNode> first(WorkspaceConnector.Session session, String threadId)
     {
         try {
-            return ImmutableList.of(read(session, threadId, "full"));
+            return Optional.of(read(session, threadId, "metadata"));
         }
         catch (GoogleCallException failure) {
             if (failure.google().contains("not found")) {
-                return ImmutableList.of();
+                return Optional.empty();
             }
             throw failure;
         }
@@ -210,10 +245,14 @@ public class DefaultGoogleMailbox
     /** What a message holds: as its raw form tells it, or else as the connector does. */
     private static GoogleMime.Parsed parsed(JsonNode full, Optional<JsonNode> raw)
     {
-        return raw.map(message -> GoogleMime.parse(GoogleData.required(message, "raw", WorkspaceConnector.LINE_LIMIT)))
-                .orElseGet(() -> new GoogleMime.Parsed(GoogleMime.address(GoogleData.text(full, "from")), addressList(GoogleData.text(full, "to")), ImmutableList.of(),
-                        ImmutableList.of(), GoogleData.text(full, "subject"), GoogleMime.date(GoogleData.text(full, "date")), Optional.empty(),
-                        GoogleData.text(full, "body")));
+        if (raw.isPresent()) {
+            return GoogleMime.parse(GoogleData.required(raw.orElseThrow(), "raw", WorkspaceConnector.LINE_LIMIT));
+        }
+        // The connector gives the plain text or, when there is none, the HTML, and does not say which.
+        String body = GoogleData.text(full, "body", WorkspaceConnector.LINE_LIMIT);
+        Optional<String> html = Optional.of(body).filter(GoogleMime::isHtml);
+        return new GoogleMime.Parsed(GoogleMime.address(GoogleData.text(full, "from")), addressList(GoogleData.text(full, "to")), ImmutableList.of(), ImmutableList.of(),
+                GoogleData.text(full, "subject"), GoogleMime.date(GoogleData.text(full, "date")), html, html.isPresent() ? "" : body);
     }
 
     /** The same in plain text. A message that nobody can parse does not take the others of its thread along. */
@@ -223,7 +262,7 @@ public class DefaultGoogleMailbox
             return parsed(full, raw).inWords();
         }
         catch (IllegalStateException broken) {
-            return parsed(full, Optional.empty());
+            return parsed(full, Optional.empty()).inWords();
         }
     }
 
@@ -251,38 +290,26 @@ public class DefaultGoogleMailbox
         mail.inReplyTo().ifPresent(DefaultGoogleMailbox::checkId);
         mail.forwarding().ifPresent(DefaultGoogleMailbox::checkId);
         return accounts.withAccount(profile, session -> {
-            try {
-                ImmutableMap.Builder<String, Object> args = ImmutableMap.<String, Object>builder()
-                        .put("to", mail.to()).put("subject", mail.subject()).put("body", mail.body()).put("isHtml", false);
-                if (!mail.cc().isEmpty()) {
-                    args.put("cc", mail.cc());
-                }
-                if (mail.inReplyTo().isPresent()) {
-                    // A draft with the thread id is how the connector adds the reply headers that keep the answer in its thread.
-                    args.put("threadId", GoogleData.required(read(session, mail.inReplyTo().get(), "metadata"), "threadId"));
-                    return sendDraft(session, args.buildOrThrow());
-                }
-                if (mail.forwarding().isPresent()) {
-                    String original = mail.forwarding().get();
-                    ImmutableList.Builder<Map<String, String>> attached = ImmutableList.builder();
-                    for (GoogleAttachment file : attachments(read(session, original, "full"))) {
-                        attached.add(ImmutableMap.of("filePath", download(session, original, file).toString(), "filename", file.name(), "mimeType", file.type()));
-                    }
-                    args.put("attachments", attached.build());
-                    return sendDraft(session, args.buildOrThrow());
-                }
-                return sent(session.call("gmail_send", args.buildOrThrow()));
+            ImmutableMap.Builder<String, Object> args = ImmutableMap.<String, Object>builder()
+                    .put("to", mail.to()).put("subject", mail.subject()).put("body", mail.body()).put("isHtml", false);
+            if (!mail.cc().isEmpty()) {
+                args.put("cc", mail.cc());
             }
-            catch (GoogleCallException failure) {
-                if (LOST.matcher(failure.google()).find()) {
-                    throw new UnconfirmedMailException();
+            if (mail.inReplyTo().isPresent()) {
+                // A draft with the thread id is how the connector adds the reply headers that keep the answer in its thread.
+                args.put("threadId", GoogleData.required(read(session, mail.inReplyTo().get(), "metadata"), "threadId"));
+                return sendDraft(session, args.buildOrThrow());
+            }
+            if (mail.forwarding().isPresent()) {
+                String original = mail.forwarding().get();
+                ImmutableList.Builder<Map<String, String>> attached = ImmutableList.builder();
+                for (GoogleAttachment file : attachments(read(session, original, "full"))) {
+                    attached.add(ImmutableMap.of("filePath", download(session, original, file).toString(), "filename", file.name(), "mimeType", file.type()));
                 }
-                // Google answered with a refusal, so nothing was sent; its words say why.
-                throw failure;
+                args.put("attachments", attached.build());
+                return sendDraft(session, args.buildOrThrow());
             }
-            catch (RuntimeException failure) {
-                throw new UnconfirmedMailException();
-            }
+            return sent(session, "gmail_send", args.buildOrThrow());
         });
     }
 
@@ -312,16 +339,27 @@ public class DefaultGoogleMailbox
 
     private static GoogleSentMail sendDraft(WorkspaceConnector.Session session, Map<String, Object> args)
     {
-        JsonNode draft = session.call("gmail_createDraft", args);
-        return sent(session.call("gmail_sendDraft", ImmutableMap.of("draftId", GoogleData.required(draft, "id"))));
+        return sent(session, "gmail_sendDraft", ImmutableMap.of("draftId", GoogleData.required(session.call("gmail_createDraft", args), "id")));
     }
 
-    /** With its id a message is sent, whatever else the answer lacks. Gmail opens a thread by the id of any message in it, too. */
-    private static GoogleSentMail sent(JsonNode answer)
+    /** The one call that sends. With its id a message is sent, whatever else the answer lacks. Gmail opens a thread by the id of any message in it, too. */
+    private static GoogleSentMail sent(WorkspaceConnector.Session session, String tool, Map<String, Object> args)
     {
-        String id = GoogleData.required(answer, "id");
-        String thread = answer.path("threadId").asText("");
-        return new GoogleSentMail(id, thread.isBlank() ? id : thread);
+        try {
+            JsonNode answer = session.call(tool, args);
+            String id = GoogleData.required(answer, "id");
+            String thread = answer.path("threadId").asText("");
+            return new GoogleSentMail(id, thread.isBlank() ? id : thread);
+        }
+        catch (GoogleCallException failure) {
+            if (DefaultGoogleWorkspace.closed(failure.google()) || NOT_SENT.matcher(failure.google()).find()) {
+                throw failure;
+            }
+            throw new UnconfirmedMailException(failure.google());
+        }
+        catch (RuntimeException failure) {
+            throw new UnconfirmedMailException();
+        }
     }
 
     private static JsonNode read(WorkspaceConnector.Session session, String messageId, String format)

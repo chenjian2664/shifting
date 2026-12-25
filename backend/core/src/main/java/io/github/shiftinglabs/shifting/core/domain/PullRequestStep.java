@@ -102,6 +102,12 @@ public record PullRequestStep(String id, String workspaceId, Optional<String> pu
         requireNonNull(updatedAt, "updatedAt is null");
     }
 
+    /** Whether an agent did it at once, with the user's yes on a card that showed it. */
+    public boolean allowedOnCard()
+    {
+        return author == Author.AGENT && moment == Moment.NOW && state != State.IDEA && said.isEmpty() && released.isEmpty();
+    }
+
     public PullRequestStep in(State state, Optional<String> detail, Instant now)
     {
         return toBuilder().state(state).detail(detail).updatedAt(now).build();

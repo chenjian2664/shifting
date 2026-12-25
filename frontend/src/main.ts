@@ -25,7 +25,7 @@ import type { TeamDirectory } from './teams/types';
 import { parseUnifiedWorkItem, parseWorkItemContextLink, type Publication, parseConcludedEpics, parseEpicDraftReply, parseEpicJoin, parseEpicRecord, type EpicDraftMessage, parseWorkItem, type CreateWorkItem, type WorkItemDecision, parseGoalItem, parseList, type GoalItemKind, type CloseRule,
   parseWorkDraftReply, type WorkDraftRequest } from './workitems/contracts';
 import { parsePullMessages } from './pulls/messages';
-import { parsePullStep, parsePullSteps, parseTaskSteps, type StepBridge } from './pulls/steps';
+import { parsePullStep, parsePullSteps, parseTaskSteps, parseWaitingSteps, type StepAnswer, type StepBridge } from './pulls/steps';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import fs from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
@@ -39,7 +39,6 @@ import { ArtifactView } from './artifactView';
 import { Diagrams } from './diagrams';
 import { parseArtifactPage, parseArtifactRows, parseArtifactView, parseBrief, parseBriefRules, type BriefRulesDto, type BriefSubject } from './artifacts/contracts';
 import { guideRecall, guideRequest, parseGuideView, type GuideRecall, type GuideRequest, type GuideSubject } from './pulls/guide/contracts';
-import { parseWaitingSteps, type StepAnswer } from './pulls/stepContracts';
 import { repositoryAvatar, siteLogo } from './repositoryAvatars';
 import { ARTIFACT_NOTICE, REMINDER_NOTICE, reminderNotice } from './notices/contracts';
 import { NoticeHost } from './notices/host';
@@ -2910,7 +2909,8 @@ function registerIpc(): void {
     backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/ticket-rule`), jsonInit('PUT', { ...ticket, rule })));
   ipcMain.handle('pull-steps:ticket-comment', (_event, workspaceId: string, number: number, workItemId: string, taskId: string, answer: Parameters<StepBridge['answerPullComment']>[4]) =>
     backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/ticket-comment${answer === 'found' ? '/found' : ''}?${new URLSearchParams({ workItemId, taskId })}`), { method: answer === 'drop' ? 'DELETE' : 'POST' }));
-  ipcMain.handle('pull-messages:get', (_event, workspaceId: string, number: number) => backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/messages`)).then(parsePullMessages));
+  ipcMain.handle('pull-messages:get', (_event, workspaceId: string, number: number, automatic: boolean) =>
+    backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/messages?${new URLSearchParams({ automatic: String(automatic) })}`)).then(parsePullMessages));
   const waitingStepsUrl = (path = '') => `${backendBase()}/api/pull-request-steps/waiting${path}`;
   ipcMain.handle('steps:waiting', () => backendJson(waitingStepsUrl()).then(waiting => parseList(waiting, parseWaitingSteps, 'waiting steps')));
   // It answers once the step has ended, and a task's makes its worktree first.

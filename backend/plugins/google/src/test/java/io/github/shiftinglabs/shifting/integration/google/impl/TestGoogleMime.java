@@ -111,9 +111,29 @@ class TestGoogleMime
     }
 
     @Test
+    void readsTheCharactersAndTagsThatAnHtmlMailWritesInItsOwnWay()
+    {
+        assertThat(GoogleMime.words("M&uuml;ller &ndash; it&rsquo;s &euro;5, isn&apos;t it&#63; &#128512;&#x1F600;")).isEqualTo("Müller – it’s €5, isn't it? 😀😀");
+        // A tag does not end inside a value, unless nothing ends the value.
+        assertThat(GoogleMime.words("See <a title=\"Home > Limits\" href='https://demo.example/x'>the limits</a>")).isEqualTo("See (https://demo.example/x) the limits");
+        assertThat(GoogleMime.words("<p title=\"left open>Uploads</p><P title=Ana's>3 < 4</P>")).isEqualTo("Uploads\n\n3 < 4");
+        // The end tag of a head may be missing.
+        assertThat(GoogleMime.words("<html><head><title>Mail</title><meta charset=utf-8><body>Hi")).isEqualTo("Hi");
+        // Half a character could not be sent on.
+        assertThat(GoogleMime.words("Up&#55357;loads&#0;&#27; fail")).isEqualTo("Uploads fail");
+    }
+
+    @Test
+    void knowsAnHtmlMailByTheTagItBeginsWith()
+    {
+        assertThat(ImmutableList.of("<!DOCTYPE html><html>", " \n<html>", "<div dir=\"ltr\">Hi", "<br/>Hi", "<!-- Outlook --><p>")).allMatch(GoogleMime::isHtml);
+        assertThat(ImmutableList.of("Hi <b>Ana</b>", "<https://demo.example/limits> is down", "<ben@demo.example> wrote", "< 10 MB", "")).noneMatch(GoogleMime::isHtml);
+    }
+
+    @Test
     void aMailMadeToTakeLongReadsAsFastAsAnyOther()
     {
-        for (String part : ImmutableList.of("<a href=\"https://demo.example/", "<a ", "<style>", "</style ", "<!--", "&#", "<div ")) {
+        for (String part : ImmutableList.of("<a href=\"https://demo.example/", "<a ", "<style>", "</style ", "<!--", "&#", "<div ", "</i>", "<a \"", "<a b='", "<a b=\"c\" ", "\"'", "&")) {
             assertTimeoutPreemptively(Duration.ofSeconds(20), () -> GoogleMime.words(part.repeat(2_000_000 / part.length())));
         }
     }
@@ -135,6 +155,9 @@ class TestGoogleMime
         assertThat(trailing.text()).isEqualTo("> earlier point\nMy answer.");
         assertThat(trailing.quoted()).isEqualTo("> older\n> history");
 
+        String below = "On Fri, Dec 5, 2026 at 17:20, Sam Ortiz wrote:\n> Pin the tag?\n\nSounds good.";
+        assertThat(GoogleMime.split("\n" + below)).isEqualTo(new GoogleMime.Split(below, ""));
+
         assertThat(GoogleMime.split("No history here.").quoted()).isEmpty();
         assertThat(GoogleMime.split("> all quoted\n> only").quoted()).isEmpty();
     }
@@ -146,7 +169,6 @@ class TestGoogleMime
         assertThat(GoogleMime.address("CI for owner/repo")).isEqualTo(new GoogleMailAddress("CI for owner/repo", ""));
         assertThat(GoogleMime.date("Fri, 9 Oct 2026 09:15:00 +0800")).contains(Instant.parse("2026-10-09T01:15:00Z"));
         assertThat(GoogleMime.date("someday")).isEmpty();
-        assertThat(GoogleMime.unescape("It&#39;s &lt;ready&gt; &amp; done")).isEqualTo("It's <ready> & done");
     }
 
     @Test

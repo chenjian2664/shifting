@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.steps;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
 import io.github.shiftinglabs.shifting.app.slack.SlackThread;
@@ -69,7 +70,7 @@ import static org.mockito.Mockito.when;
 
 class TestPullRequestMessages
 {
-    private static final Instant MET = Instant.parse("2026-12-20T12:00:00Z");
+    private static final Instant MET = Instant.parse("2025-12-20T12:00:00Z");
     private static final String FIRST = "1766200000.000100";
     private static final String THREAD = "https://demo.slack.com/archives/C1/p1766200000000100";
     private static final Workspace DEMO = new Workspace("T1", "Demo", "https://demo.slack.com/", "U1", true, ImmutableList.of());
@@ -85,9 +86,10 @@ class TestPullRequestMessages
     private final GoogleWorkspace google = mock(GoogleWorkspace.class);
     private final GoogleMailbox mailbox = mock(GoogleMailbox.class);
     private final AssistantStore talks = mock(AssistantStore.class);
+    private final AppSettingsService settings = mock(AppSettingsService.class);
     private final Clock clock = mock(Clock.class);
-    private final PullRequestMessages messages = new PullRequestMessages(ownership, origins, links, steps, group, threads, window, google, mailbox, talks, clock,
-            new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestPullRequestMessages.class)));
+    private final PullRequestMessages messages = new PullRequestMessages(ownership, origins, links, steps, group, threads, window, google, mailbox, talks,
+            settings, clock, new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestPullRequestMessages.class)));
 
     @BeforeEach
     void setUp()
@@ -109,8 +111,8 @@ class TestPullRequestMessages
         kept(post(FIRST, "ana", "U2", "Uploads over 10 MB fail\nfor a customer"), post("1766210000.000200", "me", "U1", "I look at it"),
                 post("1766220000.000300", "ana", "U2", "Thanks"), post("1766230000.000400", "cleo", "U3", "Any news?"));
 
-        assertThat(only()).isEqualTo(new Message("SLACK:slack:C1:" + FIRST, "slack", "Uploads over 10 MB fail for a customer", "ana in #uploads", How.ASKED, at(FIRST),
-                Optional.of(THREAD), Optional.of(new Place("T1", "C1", Optional.of(FIRST), "ana in #uploads")),
+        assertThat(only()).isEqualTo(new Message("SLACK:slack:C1:" + FIRST, "SLACK:slack:C1:" + FIRST, "slack", "Uploads over 10 MB fail for a customer", "ana in #uploads", How.ASKED,
+                at(FIRST), Optional.of(THREAD), Optional.of(new Place("T1", "C1", Optional.of(FIRST), "ana in #uploads")),
                 ImmutableList.of(at("1766220000.000300"), at("1766230000.000400"))));
     }
 
@@ -122,15 +124,42 @@ class TestPullRequestMessages
                 link(WorkLink.slack("slack:C9"), WorkLink.Kind.READ, "#uploads #uploads in Demo", "https://demo.slack.com/archives/C9"),
                 link(WorkLink.jira("cloud", "7"), WorkLink.Kind.READ, "DEMO-7 Uploads fail", "https://demo.example/browse/DEMO-7")));
 
-        assertThat(only()).extracting(Message::title, Message::who, Message::how, Message::at).containsExactly("ben in #platform", "Slack", How.READ, MET);
+        // Its old name is no place to answer at.
+        assertThat(only()).extracting(Message::title, Message::who, Message::how, Message::at, Message::place).containsExactly("ben in #platform", "Slack", How.READ, MET, Optional.empty());
         verify(window).thread("T1", "C1", FIRST);
 
         // A page that asks every few seconds does not ask Slack every few seconds.
-        messages.list("workspace", 40);
+        messages.list("workspace", 40, true);
         verify(window, times(1)).thread(any(), any(), any());
         when(clock.instant()).thenReturn(MET.plus(Duration.ofDays(1)).plus(Duration.ofMinutes(6)));
-        messages.list("workspace", 40);
+        messages.list("workspace", 40, true);
+        verify(window, times(1)).thread(any(), any(), any());
+        messages.list("workspace", 40, false);
         verify(window, times(2)).thread(any(), any(), any());
+        when(clock.instant()).thenReturn(MET.plus(Duration.ofDays(1)).plus(Duration.ofMinutes(40)));
+        messages.list("workspace", 40, true);
+        verify(window, times(3)).thread(any(), any(), any());
+
+        // A page that stays open over night reads nothing, but one that is opened does.
+        when(settings.inQuietHours()).thenReturn(true);
+        when(clock.instant()).thenReturn(MET.plus(Duration.ofDays(2)));
+        messages.list("workspace", 40, true);
+        verify(window, times(3)).thread(any(), any(), any());
+        messages.list("workspace", 40, false);
+        verify(window, times(4)).thread(any(), any(), any());
+    }
+
+    @Test
+    void aChannelsDayIsNoThreadAndADirectMessageIsAnsweredWithoutOne()
+    {
+        came(link(WorkLink.slack("slack:C1:catchup"), WorkLink.Kind.CAME_FROM, "Slack, #uploads", THREAD));
+        kept(post(FIRST, "ben", "U3", "Lunch?"));
+        assertThat(only()).extracting(Message::title, Message::who, Message::place).containsExactly("Slack, #uploads", "Slack", Optional.empty());
+
+        came(link(WorkLink.slack("slack:D1:" + FIRST), WorkLink.Kind.CAME_FROM, "Slack, ana", "https://demo.slack.com/archives/D1/p1766200000000100"));
+        when(threads.kept("T1", "D1", FIRST)).thenReturn(Optional.of(new SlackThreads.Read(MET, new SlackThread("D1", Optional.empty(),
+                ImmutableList.of(post(FIRST, "ana", "U2", "Uploads fail"))))));
+        assertThat(only().place()).contains(new Place("T1", "D1", Optional.empty(), "ana"));
     }
 
     @Test
@@ -147,9 +176,10 @@ class TestPullRequestMessages
     void whatWentOutStandsFirstWithTheAnswersToIt()
     {
         came(link(WorkLink.slack("slack:C1:" + FIRST), WorkLink.Kind.CAME_FROM, "Slack, #uploads", THREAD));
-        kept(post(FIRST, "ana", "U2", "Uploads fail"), post("1766310000.000200", "me", "U1", "It works now"), post("1766320000.000300", "ana", "U2", "Great"));
+        kept(post(FIRST, "ana", "U2", "Uploads fail"), post("1766300000.000100", "ana", "U2", "For PNG, too?"), post("1766310000.000200", "me", "U1", "It works now"),
+                post("1766320000.000300", "ana", "U2", "Great"));
         when(mailbox.thread("p1", "t1", "Upload limits")).thenReturn(new GoogleMailThread(ImmutableList.of(mail("ana@demo.example", MET),
-                mail("cleo@demo.example", MET.plusSeconds(60))), 0));
+                mail("cleo@demo.example", MET.plusSeconds(60))), 0, false));
         when(steps.list("workspace", 40)).thenReturn(ImmutableList.of(
                 step(new SlackMessage("T1", "C1", Optional.of(FIRST), "ana in #uploads", "It works now"), State.DONE,
                         "https://demo.slack.com/archives/C1/p1766310000000200?thread_ts=" + FIRST, 10),
@@ -158,10 +188,11 @@ class TestPullRequestMessages
                 step(new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "Not yet"), State.PLANNED, "", 30),
                 step(new TicketComment("connection", "cloud", "7", "DEMO-7", "Merged"), State.DONE, "https://demo.example/browse/DEMO-7", 40)));
 
-        assertThat(messages.list("workspace", 40)).extracting(Message::title, Message::who, message -> message.answers().size()).containsExactly(
-                tuple("Upload limits", "you to cleo@demo.example and 1 more", 1),
-                tuple("It works now", "you in #uploads", 1),
-                tuple("Uploads fail", "ana in #uploads", 1));
+        assertThat(messages.list("workspace", 40, true)).extracting(Message::title, Message::who, message -> message.answers().size(), Message::conversation).containsExactly(
+                tuple("It works now", "you in #uploads", 1, "SLACK:slack:C1:" + FIRST),
+                tuple("Upload limits", "you to cleo@demo.example and 1 more", 1, "MAIL:p1:t1"),
+                // What she asked before the message went out by itself is still open.
+                tuple("Uploads fail", "ana in #uploads", 2, "SLACK:slack:C1:" + FIRST));
     }
 
     @Test
@@ -169,9 +200,9 @@ class TestPullRequestMessages
     {
         came(link(WorkLink.mail("p1", "t1"), WorkLink.Kind.CAME_FROM, "Upload limits for the demo", ACCOUNT.threadPage("t1")));
         when(mailbox.thread("p1", "t1", "Upload limits for the demo")).thenReturn(new GoogleMailThread(ImmutableList.of(mail("cleo@demo.example", MET.minusSeconds(60)),
-                mail("ana@demo.example", MET.plusSeconds(60)), mail("cleo@demo.example", MET.plusSeconds(120))), 0));
+                mail("ana@demo.example", MET.plusSeconds(60)), mail("cleo@demo.example", MET.plusSeconds(120))), 0, false));
 
-        assertThat(only()).isEqualTo(new Message("MAIL:p1:t1", "mail", "Upload limits for the demo", "Cleo", How.ASKED, MET.minusSeconds(60), Optional.of(ACCOUNT.threadPage("t1")),
+        assertThat(only()).isEqualTo(new Message("MAIL:p1:t1", "MAIL:p1:t1", "mail", "Upload limits for the demo", "Cleo", How.ASKED, MET.minusSeconds(60), Optional.of(ACCOUNT.threadPage("t1")),
                 Optional.empty(), ImmutableList.of(MET.plusSeconds(120))));
 
         // A sign-in that ended leaves what is known.
@@ -186,7 +217,7 @@ class TestPullRequestMessages
         when(talks.findStart("task-1")).thenReturn(Optional.of(AssistantConversation.start(id, "Uploads fail", MET)));
 
         assertThat(only()).extracting(Message::kind, Message::title, Message::address).containsExactly("talk", "Uploads fail", Optional.of("#/assistant/" + id));
-        messages.list("workspace", 40);
+        messages.list("workspace", 40, true);
         verify(talks, times(1)).findStart("task-1");
     }
 
@@ -197,8 +228,8 @@ class TestPullRequestMessages
 
     private Message only()
     {
-        assertThat(messages.list("workspace", 40)).hasSize(1);
-        return messages.list("workspace", 40).getFirst();
+        assertThat(messages.list("workspace", 40, true)).hasSize(1);
+        return messages.list("workspace", 40, true).getFirst();
     }
 
     private void came(WorkLink link)

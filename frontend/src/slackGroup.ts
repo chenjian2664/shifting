@@ -175,6 +175,8 @@ export async function fillSlackBox(contents: WebContents, text: string, thread: 
 
 /** Kinds of message that are words someone wrote; joins, topic changes and the like are left out. */
 const WRITTEN = new Set([undefined, 'thread_broadcast', 'file_share', 'me_message']);
+/** What a thread or a channel shows: an integration's message brings no card to Home, but a thread can begin with one. */
+const SHOWN = new Set([...WRITTEN, 'bot_message']);
 
 /** Slack's own structure of a message, as the backend keeps it, with the names of the people it mentions. */
 function structure(message: Record<string, unknown>): string | undefined {
@@ -333,7 +335,8 @@ export class SlackGroupReader {
     const page = { contents, groupId };
     this.pages.set(contents.id, page);
     contents.once('destroyed', () => this.pages.delete(contents.id));
-    contents.on('did-finish-load', () => void this.follow());
+    // At did-finish-load Electron still holds back what is to run in the page.
+    contents.on('did-stop-loading', () => void this.follow());
     if (setIcon) this.watchIcon(page, setIcon);
     const listen = () => {
       if (contents.isDestroyed() || contents.debugger.isAttached()) return;
@@ -361,7 +364,10 @@ export class SlackGroupReader {
     contents.on('did-navigate', listen);
   }
 
-  /** One pass: tell the backend which workspaces are signed in, then check each one without a live page that is due. */
+  /**
+   * One pass: tell the backend which workspaces are signed in, then check each one that is due. A page brings its own workspace's messages as
+   * they come, so that one is due only after Slack asked to wait: what came as the page connected again meanwhile was not read.
+   */
   async tick(): Promise<void> {
     // Without a Slack page there is nothing to read and nothing to ask the backend.
     if (this.pages.size === 0) return;
@@ -371,11 +377,12 @@ export class SlackGroupReader {
     const plan = await this.backend.plan();
     if (plan.quiet) return;
     for (const { workspace } of signedIn) {
-      if (live.has(workspace.team)) continue;
       const every = plan.workspaces.find(entry => entry.team === workspace.team)?.everyMinutes ?? 15;
       const last = this.checkedAt.get(workspace.team) ?? 0;
-      // A little spread, so checks don't land on the minute every time.
-      if (every > 0 && this.now() - last >= every * 60_000 * (0.9 + 0.2 * this.jitter())) await this.check(workspace.team, plan);
+      const due = live.has(workspace.team) ? (this.pausedUntil.get(workspace.team) ?? 0) > last
+        // A little spread, so checks don't land on the minute every time.
+        : every > 0 && this.now() - last >= every * 60_000 * (0.9 + 0.2 * this.jitter());
+      if (due) await this.check(workspace.team, plan);
     }
   }
 
@@ -401,9 +408,9 @@ export class SlackGroupReader {
     return { page, answer };
   }
 
-  /** Messages that someone wrote, with the people and the conversation named. */
+  /** Messages that someone wrote or an integration posted, with the people and the conversation named. */
   private async told(page: Page, team: string, channel: string, messages: Record<string, unknown>[]): Promise<GroupThread> {
-    const written = messages.filter(message => typeof message.ts === 'string' && WRITTEN.has(message.subtype as string | undefined));
+    const written = messages.filter(message => typeof message.ts === 'string' && SHOWN.has(message.subtype as string | undefined));
     const people = [...new Set(written.flatMap(message => [...(typeof message.user === 'string' ? [message.user] : []), ...mentionedUsers(message)]))];
     for (let from = 0; from < people.length; from += NAMES_AT_ONCE) {
       await Promise.all(people.slice(from, from + NAMES_AT_ONCE).map(user => this.userName(page, team, user)));

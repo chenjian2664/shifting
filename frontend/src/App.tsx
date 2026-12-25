@@ -30,7 +30,7 @@ import { placeLabel, RailPlaces, RailTools, railPlaces } from './RailPlaces';
 import FindBar from './FindBar';
 import { FocusBreakProvider } from './focus/FocusBreakProvider';
 import { JiraTicketLayer } from './jira/JiraScreen';
-import { aboutGoogle, GmailScreen } from './integrations/google';
+import { aboutEmail, GmailScreen } from './integrations/google';
 import { useGoogle, type GoogleSubject } from '@shifting/google/renderer';
 import { waitsForBrowser } from '@shifting/remote/renderer';
 import { JIRA_CHANGED, anyJiraConnected, type JiraConnection } from './jira/contracts';
@@ -834,13 +834,15 @@ function AppContent() {
     return () => { current = false; };
   }, [page]);
   const askAboutGoogle = useCallback(async (subject: GoogleSubject) => {
+    // The Calendar asks its own Assistant about an event.
+    if (subject.kind !== 'mail') return;
     const ids = await window.bridge.listWorkspaces().then(list => list.map(item => item.id)).catch((): string[] => []);
     const workspaceId = ids.find(id => id === lastWorkspace()) ?? ids[0];
     if (workspaceId === undefined) return;
     // Without its server the composer still opens with the question; Settings → MCP servers says why the server is missing.
     const server = await window.bridge.getGoogleAgentServer(subject.profile).catch(() => null);
     const route = workspaceRoute(workspaceId, 'tasks');
-    setMcpLaunch({ workspaceId, serverId: server?.id ?? null, about: aboutGoogle(subject) });
+    setMcpLaunch({ workspaceId, serverId: server?.id ?? null, about: aboutEmail(subject) });
     navigateTo(route, 'push');
     setComposerFocus({ route, workspaceId });
   }, [navigateTo]);

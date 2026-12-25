@@ -1005,8 +1005,9 @@ preload bridge and preserves the existing IPC authorization checks.
 These are bundled, first-party modules with one Shifting release version. Build
 independence does not change activation or consent: connected Jira scopes keep
 their background refresh, Google agenda access still requires its existing
-consent, and a task reaches Google only through an account's MCP server it picks, to
-send an email the user allows, and to read the one it came from.
+consent, and a task reaches Google through an account's MCP server that it picks.
+Without one it can only send an email that the user allows and read the one it came
+from.
 
 ## Git hosting boundary
 
@@ -1293,14 +1294,16 @@ The phone gets a step as a `question`, a kind of card that every version of its 
 shows. It shows no place as it is now, only the Mac's saved copy of a ticket, so what
 may have happened already waits on the Mac.
 
-A step that was planned in a task goes to the task's own pull request: the assigned
-one, or the one that the user opened for its work, also from a branch that was
-renamed. Another author's with the name of that branch never gets it. A change by the
-user is their yes of that time: the step goes at once when its moment is now or has
-passed, however long ago it was planned, and not before one that is still to come,
-also when they had sent it already. The next task gets what an agent planned as the
-agent's words, with all that the planning task may retell, also after the user changed
-some of them. Only what the user planned by hand is theirs as a whole.
+A step that was planned in a task goes with that task's own pull request: the assigned
+one, or the one that the user opened for its work, also when the branch was renamed.
+Somebody else's pull request with the same branch name does not get it, since anyone
+can copy a name. What a task plans for its next pull request does not show on the last
+one. When the user changes a step, its moment decides when it goes: at once when that
+is now or has passed, however long ago the step was planned, and otherwise only once
+it comes, also when they had sent the step before. What an agent planned reaches the
+next task as the agent's words, also after the user changed some of them, and that
+task counts as told of everything that the first one read. Only what the user planned
+by hand counts as theirs.
 
 Context links are separate, non-owning references stored with a local work item.
 They preserve the target identity and title, resolve source identities to retained
@@ -1653,15 +1656,20 @@ either may change or be replaced by a different approach.
 Google Workspace uses the installed Workspace extension's local MCP server.
 The backend keeps one connector process per signed-in account while it is in
 use and checks, each time it starts one, that the sign-in still belongs to that
-account. Mail and calendars are read on request and never stored; the app keeps
-what it shows in memory until quit. Writes run only on the user's click after
-the app shows what will happen: sending, archiving, starring, marking unread,
-answering invites, and creating, changing or deleting events. A change from the
+account. Mail and calendars are read on request. Of an email that a task came from,
+the subject and where it opens are stored; the app keeps everything else it shows in
+memory until quit. Writes run only on the user's click after the app shows what will
+happen: sending, archiving, starring, marking unread, answering invites, and
+creating, changing or deleting events. A change from the
 event editor sends the guest list only when the guests changed, and then keeps
 the rooms and the user on it, since the connector replaces the whole list. A refusal keeps
 Google's own words, and an ended or blocked sign-in marks its account in
-Settings. HTML mail is parsed from the raw message and rendered in a frame that
-runs no script and loads no remote image until the user asks. A sender's mark
+Settings. The connector gives those words without their code. So after a send, only
+words that prove a refusal, such as a limit, a wrong address or an ended sign-in,
+count as one. After any others, and after no answer, the mail may be out, and the
+user is told to look in Gmail before trying again. HTML mail is parsed from the raw
+message and rendered in a frame that runs no script and loads no remote image until
+the user asks. A sender's mark
 is the logo of its site, which the backend fetches from Google's favicon service
 by the sender's registrable domain and caches with the avatars, so only Google
 sees which sites mail comes from. Attachments land
@@ -1679,16 +1687,24 @@ that server picked.
 A task that starts there *came from* the email. The saved link keeps its subject and
 the page on which Gmail opens it in the right account; nothing else of an email is
 kept, and what an agent reads of it stays in its task's conversation. The link's key
-is the thread and Shifting's own id of the sign-in, and in the messages an agent reads
-"the user's address" for the account's own. `Mails` opens the email in `look_up` and
-in the start list for that task and for the tasks of the same repository that go on
-from its work, also in a turn that Shifting starts by itself, since there is no copy.
-No other email opens, and none can be searched for. The connector has no call for a
-whole thread, so the backend searches Gmail for the subject and reads the first
-message of the thread and up to 24 of the newest, as plain text: no draft, no file,
-and nothing is marked as read. A list that waits for nobody has the subject alone.
-When Google refuses, its words may hold the address, so the agent gets Shifting's own
-reason.
+holds the thread and Shifting's own id of the sign-in. In an email an agent reads "the
+user's address" for the address of any Google account of the user, also inside a link;
+only the subject stays as it is. `Mails` opens the email in `look_up` and in the start
+list for that task and for the tasks of the same repository that go on from its work,
+also in a turn that Shifting starts by itself, since there is no copy. No other email
+opens, and none can be searched for. A list that waits for nobody has the subject
+alone. When Google refuses, its words may hold the address, so the agent gets
+Shifting's own reason.
+
+The connector has no call for a whole thread, so the backend searches Gmail for the
+subject. A thread has the id of its first message. When the search did not list that
+one, the backend reads it by that id and searches for its subject, which stands in the
+subject of every answer. Of the thread it reads the first message and up to 24 of the
+newest answers, as plain text: no draft, no file, and nothing is marked as read. Where
+Gmail finds too many emails to list them all, the agent reads that there may be more
+answers. A quote below an answer is left out only where an earlier email of the thread
+says the same. Each email has Gmail's own id, by which the user's message names the
+one they asked about.
 
 An attended development task can also send an email without that server picked,
 from any signed-in account. Only the root agent gets this one tool, which reads
@@ -1733,9 +1749,10 @@ Every Slack call runs inside a Slack page, to
 its cookies, and only Slack's JSON answer comes back, so Shifting's own processes
 never read or hold the token. Calls go only to that origin, since the browser
 refuses the answer from a workspace's own host after Slack has run the call.
-Reads come from a fixed list of methods, and a scheduled check waits after
-Slack's `ratelimited`. Pictures load from `files.slack.com` with the page's
-session cookies, without the token. Signing out happens in Slack's page.
+Reads come from a fixed list of methods. After Slack's `ratelimited` a workspace is
+not checked for ten minutes; then it is, also when a page shows it, since that page
+may have connected again meanwhile. Pictures load from `files.slack.com` with the
+page's session cookies, without the token. Signing out happens in Slack's page.
 
 The backend cannot reach Slack, so it asks the window. `SlackWindow` holds what it
 asks for in memory: a thread, the last 50 messages of a channel, the channels the user
@@ -1745,17 +1762,19 @@ new, or after 25 seconds. Main does each request once, in a page that is signed 
 that workspace, and says what became of it. A window that did not poll for 40 seconds
 counts as closed. A read waits at most ten seconds and a post thirty, at most 32
 requests wait at once, and closing the app ends them all. The window of a remote
-host's client does not poll, since the host has its own.
+host's client does not poll, since the host has its own. A channel is looked for by
+its name in every workspace that a page is signed in to, and opens only when all of
+them answered and one has it.
 
 What goes wrong is one of three things, each a `SlackFailure` with a sentence for the
-user. Slack could not be reached, because the window is closed or no page is signed in
-there: nothing happened. Slack refused, and the sentence has its reason in everyday
-words: nothing happened. Or nobody heard an answer, and then a post may be there. A
-post goes to the window once: the newest poll gets it, and no later one does. When
-that answer to the poll is lost, nobody posts it, and it ends as one without an
-answer. The page posts nothing after the backend stopped waiting, so a message that
-the user sends again cannot meet a late first one. After Slack's `ratelimited`, reads
-that the backend asks for are refused for ten minutes, too.
+user. Slack could not be reached, because no window has a Slack page, none is signed
+in there, or Slack asked to wait: nothing happened. Slack refused, and the sentence
+has its reason in everyday words: nothing happened. Or nobody heard an answer, and
+then a post may be there. A post goes to the window once: the newest poll gets it, and
+no later one does. When that answer to the poll is lost, nobody posts it, and it ends
+as one without an answer. The page posts nothing after the backend stopped waiting, so
+a message that the user sends again cannot meet a late first one. In the ten minutes
+after Slack's `ratelimited` main reads nothing for the backend either, but it posts.
 
 The backend keeps what needs the user by each workspace's rules: a mention of the user
 or of their user groups, which come from Slack; DMs and multi-person DMs by their
@@ -1769,7 +1788,8 @@ Shifting or in Slack takes the card away, and Done and Later are attention marks
 card's thread, up to the 1,000 messages Slack gives at once, is read in its
 workspace's Slack page when the card comes up. The backend keeps a copy for an hour
 for the features that need its words, with the names of its files and what its links
-and forwarded messages show; messages that reach the card later join it.
+and forwarded messages show; messages that reach the card later join it. What an
+integration posted there is part of the thread, though it makes no card.
 
 Polish is a text-only turn with the thread fenced as data and no tool, so it can
 only suggest words; with an empty box it drafts a reply from the thread. A
@@ -1910,20 +1930,21 @@ stay with public repositories there. In `look_up` a private thing leads on: what
 links to opens too, and a ticket or a thread in Slack that was opened once stays open
 to the task. A link to any message of a thread names the thread, as its card does. A
 Slack channel needs more, in a private repository too: the user has to name it in a
-message of the task itself. What Shifting's own texts name waits for the user, since
-an agent's answer or a stranger's issue title may stand in a task, a work item or an
-Epic. So does what an email names, for anyone can send one, what an issue names that
-only members see, for anyone can file one, what a thread or a channel in Slack names,
-for strangers write in an open workspace, and what the user tied to work that everyone
-may read. A repository counts as public when the one it pushes to or the one its pull
-requests go to is public. The host's answer is kept on the repository's row with every
-read of it; without one, a task's own repository counts as public and any other as
-private. What was saved before a rename still has the old name. A name that no
-repository has any more means those that had it, so a pick, an issue that was opened
-and the one that work began with are as public as they are. The address of a page
-means them only when its text was sent before Shifting read the new name, and when it
-watches them, so that this was soon after the rename. Later the page may be a new
-repository's that nobody told Shifting about.
+message of the task itself. Its threads open with it. What Shifting's own texts name
+waits for the user, since an agent's answer or a stranger's issue title may stand in a
+task, a work item or an Epic. So does what an email names, for anyone can send one,
+what an issue names that only members see, for anyone can file one, what a thread or a
+channel in Slack names, and which thread a handed-over card links to, for strangers
+write in an open workspace, and what the user tied to work that everyone may read. A
+repository counts as public when the one it pushes to or the one its pull requests go
+to is public. The host's answer is kept on the repository's row with every read of it;
+without one, a task's own repository counts as public and any other as private. What
+was saved before a rename still has the old name. A name that no repository has any
+more means those that had it, so a pick, an issue that was opened and the one that
+work began with are as public as they are. The address of a page means them only when
+its text was sent before Shifting read the new name, and when it watches them, so that
+this was soon after the rename. Later the page may be a new repository's that nobody
+told Shifting about.
 
 A session in a checkout cannot read Shifting's database or its credential key with
 Claude or Antigravity; Codex has no setting for that, and a Maven build runs outside

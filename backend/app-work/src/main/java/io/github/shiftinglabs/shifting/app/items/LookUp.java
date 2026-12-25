@@ -482,7 +482,9 @@ public class LookUp
         if (item.restricted() && !own) {
             // An agent's answer names what anybody told that agent, and work and tasks take an issue's title. What such a text names leads nowhere.
             boolean kept = OWN.contains(AgendaRefs.kind(item.name()));
-            all.stream().filter(link -> !kept || !link.how().equals(TEXT_NAMES) && !link.how().equals(COMMENTS_NAME))
+            // Nor does what a card names in Slack itself, as with any thread there: strangers write in an open workspace, too.
+            boolean slack = WorkLink.isSlack(item.key());
+            all.stream().filter(link -> !kept || !link.how().equals(TEXT_NAMES) && !link.how().equals(COMMENTS_NAME)).filter(link -> !slack || !SlackMessages.isName(link.name()))
                     .forEach(link -> reached.getUnchecked(viewer.task().id()).add(lower(link.name())));
         }
         Set<String> read = Stream.concat(text.stream(), comments.stream()).map(LookUp::same).collect(toImmutableSet());

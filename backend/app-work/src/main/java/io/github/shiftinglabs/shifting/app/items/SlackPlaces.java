@@ -13,18 +13,20 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.base.CharMatcher;
+import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
-import io.github.shiftinglabs.shifting.app.slack.SlackFailure;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
+import io.github.shiftinglabs.shifting.app.slack.SlackPrompt;
 import io.github.shiftinglabs.shifting.app.slack.SlackThread;
 import io.github.shiftinglabs.shifting.app.slack.SlackThreads;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -36,6 +38,10 @@ import static java.util.stream.Collectors.joining;
 @Component
 public class SlackPlaces
 {
+    private static final String IN = " in ";
+    /** How much of a thread's beginning tells it from another. */
+    private static final int ABOUT = 60;
+
     private final SlackWindow window;
     private final SlackThreads threads;
     private final SlackGroup group;
@@ -52,8 +58,21 @@ public class SlackPlaces
     /**
      * @param thread the first message of the thread; empty for the channel itself
      * @param name what people call it, such as "ana in #uploads"
+     * @param about how a thread begins, which tells it from another one of the same person
      */
-    public record Place(Workspace workspace, String channel, Optional<String> thread, String name) {}
+    public record Place(Workspace workspace, String channel, Optional<String> thread, String name, Optional<String> about) {}
+
+    /** All that a thread goes by when it is brought in. */
+    public static List<String> names(SlackAddress address)
+    {
+        return SlackMessages.names(address);
+    }
+
+    /** Whether it is a conversation of a few people, in which one answers without a thread. */
+    public static boolean direct(String channel)
+    {
+        return channel.startsWith("D");
+    }
 
     public Place thread(String workspaceId, SlackAddress address)
     {
@@ -63,12 +82,28 @@ public class SlackPlaces
         }
         SlackThread thread = threads.kept(workspace.team(), address.channel(), address.ts()).map(SlackThreads.Read::thread).filter(kept -> !kept.posts().isEmpty())
                 .orElseGet(() -> window.thread(workspace.team(), address.channel(), address.ts()));
-        return new Place(workspace, address.channel(), Optional.of(address.ts()), SlackMessages.called(thread));
+        if (direct(address.channel())) {
+            return new Place(workspace, address.channel(), Optional.empty(), thread.posts().stream().filter(post -> !post.authorId().equals(workspace.userId())).findFirst()
+                    .map(SlackThread.Post::authorName).orElse("Slack"), Optional.empty());
+        }
+        String begins = CharMatcher.whitespace().trimAndCollapseFrom(SlackPrompt.words(thread.posts().getFirst(), ABOUT), ' ');
+        return new Place(workspace, address.channel(), Optional.of(address.ts()), SlackMessages.called(thread), Optional.of(begins).filter(words -> !words.isEmpty()));
     }
 
+    /**
+     * The channel to write in.
+     *
+     * @param name its name and, when several workspaces have one with this name, " in " and the workspace's
+     */
     public Place channel(String workspaceId, String name)
     {
-        return channel(name, open(workspaceId));
+        List<Workspace> open = open(workspaceId);
+        Optional<Workspace> meant = open.stream().filter(workspace -> name.toLowerCase(Locale.ROOT).endsWith(IN + workspace.name().toLowerCase(Locale.ROOT))).findFirst();
+        String channel = meant.map(workspace -> name.substring(0, name.length() - IN.length() - workspace.name().length())).orElse(name);
+        Place place = channel(channel, meant.map(ImmutableList::of).orElseGet(() -> ImmutableList.copyOf(open)), "Name the one that the user means in channel, such as “" + channel
+                + IN + open.getFirst().name() + "”");
+        // One name alone does not say where it goes.
+        return open.size() == 1 ? place : new Place(place.workspace(), place.channel(), place.thread(), place.name() + IN + place.workspace().name(), place.about());
     }
 
     /** What a workspace calls itself, by its id. */
@@ -91,28 +126,20 @@ public class SlackPlaces
         return open;
     }
 
-    /** The one channel with this name that the user is in. */
-    Place channel(String name, List<Workspace> workspaces)
+    /**
+     * The one channel with this name that the user is in. Every workspace has to tell its channels, since any of them may have one of that name.
+     *
+     * @param several what helps when more than one has it
+     */
+    Place channel(String name, List<Workspace> workspaces, String several)
     {
-        List<Place> found = new ArrayList<>();
-        Optional<SlackFailure> silent = Optional.empty();
-        for (Workspace workspace : workspaces) {
-            try {
-                window.channels(workspace.team()).stream().filter(channel -> name.equals("#" + channel.name())).findFirst()
-                        .ifPresent(channel -> found.add(new Place(workspace, channel.id(), Optional.empty(), name)));
-            }
-            catch (SlackFailure failure) {
-                silent = Optional.of(failure);
-            }
-        }
+        List<Place> found = workspaces.stream().flatMap(workspace -> window.channels(workspace.team()).stream().filter(channel -> name.equals("#" + channel.name()))
+                .map(channel -> new Place(workspace, channel.id(), Optional.empty(), name, Optional.empty()))).collect(toImmutableList());
         if (found.size() > 1) {
             ItemUnavailableException.refuse("more than one Slack workspace has it: " + found.stream().map(place -> place.workspace().name()).collect(joining(", "))
-                    + ". The link to one of its messages tells which one is meant");
+                    + ". " + several);
         }
         if (found.isEmpty()) {
-            silent.ifPresent(failure -> {
-                throw failure;
-            });
             ItemUnavailableException.refuse("the user is in no Slack channel with this name");
         }
         return found.getFirst();

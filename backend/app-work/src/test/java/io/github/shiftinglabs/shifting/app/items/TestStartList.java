@@ -245,7 +245,8 @@ class TestStartList
     {
         items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "");
         items.mails.cameFrom(task.id(), "workspace", "p1", "t1", "Uploads fail");
-        when(items.mailbox.thread("p1", "t1", "Uploads fail")).thenReturn(new GoogleMailThread(ImmutableList.of(TestMails.said("See DEMO-7"), TestMails.said("Any news?")), 0));
+        when(items.mailbox.thread("p1", "t1", "Uploads fail"))
+                .thenReturn(new GoogleMailThread(ImmutableList.of(TestMails.said("See DEMO-7"), TestMails.said("Any news?")), 0, false));
 
         Reference start = sent(new SentWords("About the email \"Uploads fail\" from Ben (Gmail message m1): ", "Fix this", ""));
 

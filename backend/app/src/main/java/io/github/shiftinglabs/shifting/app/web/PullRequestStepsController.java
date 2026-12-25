@@ -114,11 +114,15 @@ public class PullRequestStepsController
         steps.leaveOut(id, revision);
     }
 
-    /** The conversations that belong to the pull request's work. */
+    /**
+     * The conversations that belong to the pull request's work.
+     *
+     * @param automatic whether its open page asks by itself
+     */
     @GetMapping("/pull-requests/{number}/messages")
-    public List<PullRequestMessages.Message> messages(@PathVariable String workspaceId, @PathVariable int number)
+    public List<PullRequestMessages.Message> messages(@PathVariable String workspaceId, @PathVariable int number, @RequestParam(defaultValue = "false") boolean automatic)
     {
-        return messages.list(workspaceId, number);
+        return messages.list(workspaceId, number, automatic);
     }
 
     @PutMapping("/pull-requests/{number}/ticket-rule")

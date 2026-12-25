@@ -25,6 +25,8 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleMailThread;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMessage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -67,11 +69,12 @@ class TestMails
     {
         cameFrom(items.task.id(), "Uploads fail over 10 MB");
         when(items.mailbox.thread("p1", "t1", "Uploads fail over 10 MB")).thenReturn(new GoogleMailThread(ImmutableList.of(
-                message(BEN, ImmutableList.of(ANA, CLEO), ImmutableList.of(), SENT, "Since Monday. See DEMO-7. ana@demo.example and joana@demo.example had it, too.",
+                message("t1", BEN, ImmutableList.of(ANA, CLEO), ImmutableList.of(), SENT, "Since Monday. See DEMO-7. ana@demo.example and joana@demo.example had it, too.",
                         "On Mon, a customer wrote:\n> It fails", "log.txt", "a.png"),
-                message(ANA, ImmutableList.of(BEN), ImmutableList.of(CLEO), SENT.plusSeconds(60), "Which plan?", "On Mon, Ben wrote:\n> Since Monday"),
-                message(CLEO, ImmutableList.of(), ImmutableList.of(), SENT.plusSeconds(120), "See below",
-                        "On Mon,\nAna wrote:\n> Which plan?\nThe free one\n> And how large?\n12 MB")), 0));
+                message("m2", ANA, ImmutableList.of(BEN), ImmutableList.of(CLEO), SENT.plusSeconds(60), "Which plan?",
+                        "On Mon, Ben wrote:\n> Since Monday. See DEMO-7. ana@demo.example and\n> joana@demo.example had it, too.\n>\n> On Mon, a customer wrote:\n>> It fails"),
+                message("m3", CLEO, ImmutableList.of(), ImmutableList.of(), SENT.plusSeconds(120), "See below",
+                        "On Mon,\nAna wrote:\n> Which plan?\nThe free one\n> And how large?\n12 MB")), 0, false));
 
         assertThat(read(items.open(MAIL))).isEqualTo("""
                 mail:p1:t1 “Uploads fail over 10 MB” · email, 2 answers · read now
@@ -79,17 +82,17 @@ class TestMails
                 Its text names: DEMO-7
                 Text, all of it:
                 [mark begins]
-                Ben <ben@demo.example> to Ana <the user's address>, cleo@demo.example · %s
+                Ben <ben@demo.example> to Ana <the user's address>, cleo@demo.example · %s · Gmail message t1
                   Since Monday. See DEMO-7. the user's address and joana@demo.example had it, too.
 
                   On Mon, a customer wrote:
                   > It fails
                 Files, by name only: log.txt, a.png
                 [mark ends]""".formatted(time(SENT)));
-        // The newest first. What most answers repeat stands in the emails before, but these words stand nowhere else.
+        // The newest first. What most answers repeat stands in the emails before them, but the last one's words stand nowhere else.
         assertThat(read(items.open(MAIL, COMMENTS, 0))).endsWith("""
                 [mark begins]
-                cleo@demo.example to undisclosed recipients · %s
+                cleo@demo.example to undisclosed recipients · %s · Gmail message m3
                   See below
 
                   On Mon,
@@ -99,7 +102,7 @@ class TestMails
                   > And how large?
                   12 MB
 
-                Ana <the user's address> to Ben <ben@demo.example>, cc cleo@demo.example · %s
+                Ana <the user's address> to Ben <ben@demo.example>, cc cleo@demo.example · %s · Gmail message m2
                   Which plan?
                 [mark ends]""".formatted(time(SENT.plusSeconds(120)), time(SENT.plusSeconds(60))));
         assertThat(items.open(MAIL) + items.open(MAIL, COMMENTS, 0)).doesNotContainPattern("(?i)\\bana@demo.example").doesNotContain("https://mail.google.com");
@@ -108,13 +111,71 @@ class TestMails
         assertThat(items.shown()).extracting(WorkLink::kind, WorkLink::to).containsExactly(tuple(CAME_FROM, WorkLink.mail("p1", "t1")), tuple(READ, WorkLink.mail("p1", "t1")));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"On 21 Dec, Ana wrote:\n> Which plan?\n\nThe free one.", "On 21 Dec, Ana wrote:\n> Which plan?\nThe free one.\n> And how large?",
+            "On 21 Dec, Ana wrote:\n\nWhich plan?\n\nThe free one."})
+    void anAnswerBelowAQuoteOrBetweenItsLinesIsReadWithWhatItAnswers(String quoted)
+    {
+        cameFrom(items.task.id(), "Uploads");
+        thread(said("Uploads fail"), said("Which plan?\n\nAnd how large?"), message("m3", CLEO, ImmutableList.of(ANA), ImmutableList.of(), SENT, "See below.", quoted));
+
+        assertThat(items.open(MAIL, COMMENTS, 0)).contains("\n  See below.\n", ItemText.said(quoted) + "\n");
+    }
+
+    @Test
+    void aQuoteIsLeftOutOnlyWhereAnEmailBeforeItSaysTheSame()
+    {
+        cameFrom(items.task.id(), "Uploads");
+        thread(said("Uploads fail."),
+                message("m2", CLEO, ImmutableList.of(ANA), ImmutableList.of(), SENT, "I agree with Dan:",
+                        "On 21 Dec, Dan wrote:\n> The proxy cuts the body.\n>\n> It stops at 10 MB.\n>\n>> Uploads fail."),
+                message("m3", ANA, ImmutableList.of(CLEO), ImmutableList.of(), SENT, "Raised it.",
+                        "On 22 Dec, Cleo wrote:\n> I agree with Dan:\n>\n> On 21 Dec, Dan wrote:\n>> The proxy cuts\n>> the body.\n>>\n>> It stops at 10 MB.\n>>\n"
+                                + ">>> Uploads fail."));
+
+        String answers = read(items.open(MAIL, COMMENTS, 0));
+
+        // The user never got what Dan wrote, so it stands nowhere else.
+        assertThat(answers).contains("· Gmail message m3\n  Raised it.\n\n",
+                "· Gmail message m2\n  I agree with Dan:\n\n  On 21 Dec, Dan wrote:\n  > The proxy cuts the body.\n  >\n  > It stops at 10 MB.\n[mark ends]");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ana@demo.example", "Ana@Demo.example", "ana+lists@demo.example", "https://demo.example/leave?email=ana%40demo.example&list=7",
+            "u=ana%2Blists%40demo.example", "https://click.demo.example/?to=https%3A%2F%2Fdemo.example%2Fleave%3Femail%3Dana%2540demo.example", "%3Cana%40demo.example%3E", "lee@home.example"})
+    void theAddressesOfTheUsersAccountsAreHiddenHoweverAnEmailSpellsThem(String spelled)
+    {
+        cameFrom(items.task.id(), "Uploads");
+        GoogleStatus one = items.google.status();
+        when(items.google.status()).thenReturn(new GoogleStatus(one.connector(), ImmutableList.of(one.accounts().getFirst(),
+                new GoogleAccount("p2", "people/2", "lee+google@home.example", "Ana Lee", GoogleAccount.State.READY, Optional.empty())), Optional.empty()));
+        thread(said("Sent to " + spelled + ".\nNot to joana@demo.example, ana.b@demo.example, ana@demo.example.org or lee@demo.example."));
+
+        assertThat(items.open(MAIL)).containsPattern("Sent to .*the user's address").doesNotContainPattern("(?i)\\b(?:ana(?:\\+|%|@demo.example(?!\\.org))|lee@home)")
+                .contains("  Not to joana@demo.example, ana.b@demo.example, ana@demo.example.org or lee@demo.example.");
+    }
+
     @Test
     void saysWhenALongThreadIsNotAllHere()
     {
         cameFrom(items.task.id(), "Uploads");
-        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.of(said("One"), said("Two")), 7));
-
+        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.of(said("One"), said("Two")), 7, false));
         assertThat(items.open(MAIL)).startsWith("mail:p1:t1 “Uploads” · email, 8 answers · read now\nIts first 7 answers are not here\n1 comment with part=comments\n");
+
+        // Too many emails have the same subject.
+        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.of(said("One"), said("Two")), 0, true));
+        assertThat(items.open(MAIL)).startsWith("mail:p1:t1 “Uploads” · email, 1 answer, maybe more · read now\n");
+        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.of(said("One")), 0, true));
+        assertThat(items.open(MAIL)).startsWith("mail:p1:t1 “Uploads” · email, maybe with answers · read now\n");
+    }
+
+    @Test
+    void aSenderWithoutAnAddressGoesByName()
+    {
+        cameFrom(items.task.id(), "Uploads");
+        thread(message("t1", new GoogleMailAddress("CI for owner/repo", ""), ImmutableList.of(ANA), ImmutableList.of(), SENT, "Run failed", ""));
+
+        assertThat(items.open(MAIL)).contains("\nCI for owner/repo to Ana <the user's address> · ");
     }
 
     @Test
@@ -138,7 +199,7 @@ class TestMails
         AgentTask maker = items.saved(task("workspace", "Stream uploads"));
         cameFrom(maker.id(), "Uploads");
         items.made(maker, items.pull(8, "owner/repo", 12, "Stream uploads to disk", "stream", ""));
-        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.of(said("Hello")), 0));
+        thread(said("Hello"));
         when(items.gate.cameFrom(items.task)).thenReturn(ImmutableList.copyOf(items.kept));
 
         assertThat(items.open("owner/repo#12")).contains("Came from: mail:p1:t1 “Uploads” · email\n");
@@ -162,7 +223,7 @@ class TestMails
         cameFrom(items.task.id(), "Uploads");
         items.ticket("7", "DEMO-7", "A secret plan", "");
         items.publicWith(MAIL);
-        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.of(said("See DEMO-7")), 0));
+        thread(said("See DEMO-7"));
 
         // Anyone can send an email.
         assertThat(items.open(MAIL)).contains("Its text names: DEMO-7 · private, ask the user to name it\n").doesNotContain("secret");
@@ -192,7 +253,7 @@ class TestMails
         GoogleAccount again = new GoogleAccount("p2", "people/1", "ana@demo.example", "Ana", GoogleAccount.State.READY, Optional.empty());
         GoogleStatus.Connector connector = items.google.status().connector();
         when(items.google.status()).thenReturn(new GoogleStatus(connector, ImmutableList.of(again), Optional.empty()));
-        when(items.mailbox.thread("p2", "t1", "Uploads")).thenReturn(new GoogleMailThread(ImmutableList.of(said("Hello")), 0));
+        when(items.mailbox.thread("p2", "t1", "Uploads")).thenReturn(new GoogleMailThread(ImmutableList.of(said("Hello")), 0, false));
 
         assertThat(items.open(MAIL)).contains("  Hello\n");
     }
@@ -201,7 +262,7 @@ class TestMails
     void anEmailThatWasDeletedSaysSo()
     {
         cameFrom(items.task.id(), "Uploads");
-        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.of(), 0));
+        thread();
 
         assertThat(items.open(MAIL)).endsWith("could not be read: no longer in the mailbox");
         // A person knows it by its subject, and the task page shows it with that.
@@ -232,7 +293,7 @@ class TestMails
         // Gmail does not search for those words.
         AgentTask asked = items.saved(ItemsFixture.task("workspace", "Answer"));
         cameFrom(asked.id(), "");
-        when(items.mailbox.thread("p1", "t1", "")).thenReturn(new GoogleMailThread(ImmutableList.of(said("Hello")), 0));
+        when(items.mailbox.thread("p1", "t1", "")).thenReturn(new GoogleMailThread(ImmutableList.of(said("Hello")), 0, false));
         assertThat(items.openAs(asked)).contains("Came from: mail:p1:t1 “(no subject)” · email\n");
     }
 
@@ -249,14 +310,20 @@ class TestMails
         items.mails.cameFrom(task, "workspace", "p1", "t1", subject);
     }
 
-    static GoogleMessage said(String text)
+    private void thread(GoogleMessage... messages)
     {
-        return message(BEN, ImmutableList.of(ANA), ImmutableList.of(), SENT, text, "");
+        when(items.mailbox.thread(any(), any(), any())).thenReturn(new GoogleMailThread(ImmutableList.copyOf(messages), 0, false));
     }
 
-    static GoogleMessage message(GoogleMailAddress from, List<GoogleMailAddress> to, List<GoogleMailAddress> cc, Instant at, String text, String quoted, String... files)
+    static GoogleMessage said(String text)
     {
-        return new GoogleMessage("m", "t1", from, to, cc, ImmutableList.of(), "Uploads", Optional.of(at), Optional.empty(), text, quoted,
+        return message("m1", BEN, ImmutableList.of(ANA), ImmutableList.of(), SENT, text, "");
+    }
+
+    private static GoogleMessage message(String id, GoogleMailAddress from, List<GoogleMailAddress> to, List<GoogleMailAddress> cc, Instant at, String text, String quoted,
+            String... files)
+    {
+        return new GoogleMessage(id, "t1", from, to, cc, ImmutableList.of(), "Uploads", Optional.of(at), Optional.empty(), text, quoted,
                 ImmutableList.copyOf(files).stream().map(file -> new GoogleAttachment(file, file, "text/plain", 9)).toList(), false);
     }
 

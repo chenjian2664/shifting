@@ -13,7 +13,7 @@
  */
 import { laneLabel } from '../settings/model';
 import { parseClosing, type CloseRule } from '../workitems/contracts';
-import { count, list, object, oneOf, optionalText, text } from './wireParse';
+import { count, list, object, oneOf, optionalCount, optionalText, text } from './wireParse';
 
 const MOMENTS = ['NOW', 'OPENED', 'MERGED'] as const;
 const STATES = ['IDEA', 'PLANNED', 'ASKS', 'STARTED', 'DONE', 'FAILED', 'UNSURE', 'LEFT_OUT'] as const;
@@ -78,13 +78,47 @@ export type PullSteps = { tickets: StepTicket[]; steps: PullStep[]; waiting: { w
 /** What a task planned for its pull request, also before there is one, each at the turn that did. */
 export type TaskSteps = { steps: PullStep[]; tickets: { turnId: string; ticket: StepTicket }[] };
 
+/** Fired after the user answered or changed a step, so whatever shows steps reads them again. */
+export const STEPS_CHANGED = 'shifting:steps-changed';
+
+/** A step that waits for the user's click after its moment: it came too late to go by itself, failed, or may have happened already. */
+export type WaitingStep = PullStep & {
+  state: 'ASKS' | 'FAILED' | 'UNSURE';
+  question: string;
+  /** All that goes out, to the letter. */
+  words: string;
+  button: string;
+  /** What Shifting does on that button, then what it did. */
+  doing: string;
+  done: string;
+};
+
+/** What waits for one pull request, or for a task that has none yet. */
+export type WaitingSteps = {
+  key: string;
+  workspaceId: string;
+  repository: string | null;
+  number: number | null;
+  /** The task, while it has no pull request. */
+  taskId: string | null;
+  title: string;
+  steps: WaitingStep[];
+};
+
+/** What the user says to a step that waits: do it now, it is there already, or do not do it. */
+export type StepAnswer = 'send' | 'found' | 'leave-out';
+
 export type StepBridge = {
+  /** The planned steps that wait for the user's click after their moment, by pull request. */
+  listWaitingSteps: () => Promise<WaitingSteps[]>;
+  /** Answers a step as `revision` showed it. Resolves once it has ended, with what waits then, which has the step again when it did not go. */
+  answerWaitingStep: (id: string, revision: number, answer: StepAnswer) => Promise<WaitingSteps[]>;
   getPullSteps: (workspaceId: string, number: number) => Promise<PullSteps>;
   getTaskSteps: (workspaceId: string, taskId: string) => Promise<TaskSteps>;
   addPullStep: (workspaceId: string, number: number, step: { moment: StepMoment; action: StepAction }) => Promise<PullStep>;
   changePullStep: (workspaceId: string, id: string, step: { revision: number; moment: StepMoment; action: StepAction }) => Promise<PullStep>;
   /** Adds an agent's idea, sends what waits for the user, says that an unsure one is there, or leaves a step out. */
-  answerPullStep: (workspaceId: string, id: string, revision: number, answer: 'accept' | 'send' | 'found' | 'leave-out') => Promise<void>;
+  answerPullStep: (workspaceId: string, id: string, revision: number, answer: 'accept' | StepAnswer) => Promise<void>;
   setPullTicketRule: (workspaceId: string, number: number, ticket: { kind: StepTicket['kind']; key: string; revision: number }, rule: CloseRule | null) => Promise<void>;
   /** The comment that a task's start chose for the pull request's end: drops it, posts it again after it failed, or says that an unsure one is there. */
   answerPullComment: (workspaceId: string, number: number, workItemId: string, taskId: string, answer: 'drop' | 'again' | 'found') => Promise<void>;
@@ -114,6 +148,22 @@ export function parsePullStep(value: unknown): PullStep {
     state: oneOf(step.state, STATES, 'step state'), detail: optionalText(step.detail, 'step detail'), result: optionalText(step.result, 'step result'),
     revision: count(step.revision, 'step revision'), updatedAt: text(step.updatedAt, 'step time'), waitsFor: optionalText(planned.waitsFor, 'step wait'),
     since: optionalText(planned.since, 'step moment'), agent: optionalText(planned.agent, 'step agent'),
+  };
+}
+
+export function parseWaitingSteps(value: unknown): WaitingSteps {
+  const waiting = object(value, 'waiting steps');
+  return {
+    key: text(waiting.key, 'waiting steps key'), workspaceId: text(waiting.workspaceId, 'waiting steps workspace'), repository: optionalText(waiting.repository),
+    number: optionalCount(waiting.number), taskId: optionalText(waiting.taskId), title: text(waiting.title, 'waiting steps title'),
+    steps: list(waiting.steps, 'waiting steps', entry => {
+      const asked = object(entry, 'waiting step');
+      const step = parsePullStep(asked);
+      return {
+        ...step, state: oneOf(step.state, ['ASKS', 'FAILED', 'UNSURE'] as const, 'step state'), question: text(asked.question, 'step question'), words: text(asked.words, 'step words'),
+        button: text(asked.button, 'step button'), doing: text(asked.doing, 'step under way'), done: text(asked.done, 'step done'),
+      };
+    }),
   };
 }
 

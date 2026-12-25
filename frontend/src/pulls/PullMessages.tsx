@@ -48,8 +48,8 @@ function says({ who, at, how, answers }: PullMessage, since: string | undefined)
   return `${who} · ${news > 0 ? plural(news, 'new reply', 'new replies') : how === 'READ' ? 'read on the way' : eventTime(at)}`;
 }
 
-async function open({ key, address, place }: PullMessage): Promise<void> {
-  looked.set(key, new Date().toISOString());
+async function open({ conversation, address, place }: PullMessage): Promise<void> {
+  looked.set(conversation, new Date().toISOString());
   if (place !== null) await openInSlack(place, address);
   else if (address?.startsWith('#') === true) window.location.hash = address;
   else if (address !== null) await openWebLink(address);
@@ -58,7 +58,7 @@ async function open({ key, address, place }: PullMessage): Promise<void> {
 /** Every conversation about the pull request's work, each opening where it is: Slack threads, emails and chats. Only the user sees them. */
 export default function PullMessages({ workspaceId, pr, detail }: { workspaceId: string; pr: PullRequestDto; detail: PullRequestDetailDto }) {
   const { repo, number } = detail;
-  const { value, reload, changed } = usePolled(`${workspaceId} ${number}`, () => window.bridge.getPullMessages(workspaceId, number));
+  const { value, reload, changed } = usePolled(`${workspaceId} ${number}`, opens => window.bridge.getPullMessages(workspaceId, number, !opens));
   const chat = useChat(state => state);
   const topics = useMemo(() => {
     const about = `${repo}#${number}`.toLowerCase();
@@ -68,7 +68,7 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
     });
   }, [chat.conversations, repo, number]);
   // The marks change only with a click here, so the version is enough to draw again.
-  useSyncExternalStore(looked.subscribe, () => value?.map(({ key }) => looked.get(key)).join() ?? '');
+  useSyncExternalStore(looked.subscribe, () => value?.map(({ conversation }) => looked.get(conversation)).join() ?? '');
   // The first answer is what was kept. What others wrote meanwhile is read behind it, which takes a moment.
   useEffect(() => {
     const timer = window.setTimeout(() => { void reload(); }, 5_000);
@@ -83,7 +83,7 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
     const anchor = event.currentTarget.getBoundingClientRect();
     void sendChoices().then(choices => setMenu({ anchor, choices: choices.length > 0 ? choices : [CONNECT] }));
   }} />}>
-    {value.map(message => <StepLine key={message.key} icon={ICONS[message.kind]} name={message.title} title={message.title} says={says(message, looked.get(message.key))} onOpen={() => { void run(() => open(message)); }} />)}
+    {value.map(message => <StepLine key={message.key} icon={ICONS[message.kind]} name={message.title} title={message.title} says={says(message, looked.get(message.conversation))} onOpen={() => { void run(() => open(message)); }} />)}
     {topics.map(topic => <StepLine key={topic.id} icon={<MessageSquare aria-hidden="true" />} name={placeOf(chat, topic)}
       says={calls(topic) > 0 ? plural(calls(topic), 'new message') : 'Chats'} onOpen={() => { window.location.hash = routeOf(topic); }} />)}
     {count === 0 && writing === null && <DetailNone />}

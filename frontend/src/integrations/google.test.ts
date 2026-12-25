@@ -12,21 +12,15 @@
  * limitations under the License.
  */
 import { expect, it } from 'vitest';
-import { aboutGoogle } from './google';
+import { aboutEmail } from './google';
 
-const subject = { profile: 'p1', id: 'm2', title: 'Uploads fail over 10 MB', detail: 'from Ben, Mon, Dec 21' };
+const email = { kind: 'mail', profile: 'p1', id: 'm2', threadId: 't1', title: 'Uploads fail over 10 MB', detail: 'from Ben, Mon, Dec 21' } as const;
 
 it('starts a task about an email from that email', () => {
-  expect(aboutGoogle({ ...subject, kind: 'mail', threadId: 't1' })).toEqual({
+  expect(aboutEmail(email)).toEqual({
     kind: 'mail', name: 'Uploads fail over 10 MB', detail: 'from Ben, Mon, Dec 21', words: 'About the email "Uploads fail over 10 MB" from Ben, Mon, Dec 21 (Gmail message m2): ',
     mail: { profile: 'p1', threadId: 't1', subject: 'Uploads fail over 10 MB' },
   });
   // The backend has its own words for one without a subject.
-  expect(aboutGoogle({ ...subject, kind: 'mail', threadId: 't1', title: '' })).toMatchObject({ name: '(no subject)', mail: { subject: '' } });
-});
-
-it('names an event, which a task cannot open', () => {
-  expect(aboutGoogle({ ...subject, kind: 'event', title: '' })).toEqual({
-    kind: 'event', name: '(no title)', detail: 'from Ben, Mon, Dec 21', words: 'About the event "(no title)", from Ben, Mon, Dec 21 (Google Calendar event m2): ',
-  });
+  expect(aboutEmail({ ...email, title: '' })).toMatchObject({ name: '(no subject)', mail: { subject: '' } });
 });

@@ -663,7 +663,7 @@ public class AssistantService
      * nothing.
      *
      * @throws IllegalArgumentException when the item is not one of the conversation's Calendar offers
-     * @throws RuntimeException when Google did not take it; nothing is recorded, so the user can try again
+     * @throws RuntimeException when Google did not take it, or nobody heard whether it did; nothing is recorded, so the user can try again
      */
     public void calendarAnswered(String conversationId, String itemId, AssistantCalendar.Answer answer)
     {

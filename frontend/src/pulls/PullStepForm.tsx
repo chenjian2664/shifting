@@ -214,10 +214,11 @@ function SlackFields({ action, busy, workspaceId, number, onChange, onRefused }:
   useEffect(() => {
     if (number === undefined) return;
     let live = true;
-    void window.bridge.getPullMessages(workspaceId, number).then(messages => {
-      // A channel itself stands among the channels.
-      const inThreads = messages.flatMap(message => message.place?.thread == null ? [] : [{ ...message, place: message.place }]).sort((one, other) => LIKELY.indexOf(one.how) - LIKELY.indexOf(other.how));
-      if (live) setThreads(inThreads.filter((message, index) => inThreads.findIndex(({ place }) => slackKey(place) === slackKey(message.place)) === index));
+    void window.bridge.getPullMessages(workspaceId, number, false).then(messages => {
+      // A channel itself stands among the channels. A conversation of two has no thread.
+      const talks = messages.flatMap(({ place, ...message }) => place === null || place.thread === null && place.to.startsWith('#') ? [] : [{ ...message, place }])
+        .sort((one, other) => LIKELY.indexOf(one.how) - LIKELY.indexOf(other.how));
+      if (live) setThreads(talks.filter((message, index) => talks.findIndex(({ place }) => slackKey(place) === slackKey(message.place)) === index));
     }, () => {});
     return () => { live = false; };
   }, [workspaceId, number]);

@@ -160,7 +160,7 @@ class TestSlackWindow
 
         assertThat(failure(post)).satisfies(failure -> {
             assertThat(failure.kind()).isEqualTo(Kind.UNREACHABLE);
-            assertThat(failure).hasMessage("Slack could not be reached: open Shifting's window");
+            assertThat(failure).hasMessage("Slack could not be reached: open a Slack page in Shifting's window");
         });
         assertThat(window.poll(-1).requests()).extracting(Request::action).containsExactly(Action.CHANNELS);
     }
@@ -190,7 +190,7 @@ class TestSlackWindow
         now = START.plusSeconds(40);
         assertThat(window.workspaces()).isEqualTo(new SlackWindow.SignedIn(false, ImmutableList.of(DEMO)));
         assertThatThrownBy(() -> window.post("T1", "C1", Optional.empty(), "It is merged")).isInstanceOfSatisfying(SlackFailure.class,
-                failure -> assertThat(failure.kind()).isEqualTo(Kind.UNREACHABLE)).hasMessage("Slack could not be reached: open Shifting's window");
+                failure -> assertThat(failure.kind()).isEqualTo(Kind.UNREACHABLE)).hasMessage("Slack could not be reached: open a Slack page in Shifting's window");
 
         when(group.workspaces()).thenReturn(ImmutableList.of());
         assertThatThrownBy(() -> window.thread("T1", "C1", FIRST)).hasMessage("Slack could not be reached: add a Slack page in Shifting and sign in there");
@@ -240,14 +240,26 @@ class TestSlackWindow
     }
 
     @Test
-    void aThreadOfWhichNothingIsLeftIsGone()
+    void aThreadWithoutAMessageIsNotCalledGone()
             throws Exception
     {
+        // Such as the note that somebody joined, which the window leaves out.
         FutureTask<SlackThread> read = ask(() -> window.thread("T1", "C1", FIRST));
         window.complete(taken().id(), done(Optional.of(new SlackThread("C1", Optional.empty(), ImmutableList.of())), Optional.empty()));
 
-        assertThat(failure(read)).satisfies(failure -> assertThat(failure.kind()).isEqualTo(Kind.REFUSED)).hasMessage("Slack says the message is gone");
+        assertThat(failure(read)).satisfies(failure -> assertThat(failure.kind()).isEqualTo(Kind.REFUSED)).hasMessage("Slack shows nothing there that somebody wrote");
         assertThat(threads.kept("T1", "C1", FIRST)).isEmpty();
+    }
+
+    @Test
+    void whenSlackIsAskedTooMuchThatSaysNothingOfTheMessage()
+            throws Exception
+    {
+        FutureTask<SlackThread> read = ask(() -> window.thread("T1", "C1", FIRST));
+        window.complete(taken().id(), failed(Kind.REFUSED, "ratelimited"));
+
+        assertThat(failure(read)).satisfies(failure -> assertThat(failure.kind()).isEqualTo(Kind.UNREACHABLE))
+                .hasMessage("Slack says it was asked too much; wait a few minutes");
     }
 
     @Test
@@ -312,7 +324,7 @@ class TestSlackWindow
         assertThatThrownBy(() -> window.thread("T1", "C1", "catchup")).hasMessage("Unknown Slack thread");
         assertThatThrownBy(() -> window.history("T1", "../C1")).hasMessage("Unknown Slack thread");
         assertThatThrownBy(() -> window.post("T1", "C1", Optional.empty(), " ")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> window.post("T1", "C1", Optional.empty(), "x".repeat(5001))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> window.post("T1", "C1", Optional.empty(), "x".repeat(40_001))).isInstanceOf(IllegalArgumentException.class);
     }
 
     /** Asks on a thread of its own, and returns once that waits for its answer. */

@@ -16,6 +16,7 @@ import { expect, it } from 'vitest';
 import { runBrowserFixture, deadline } from '../fixtures/browserFixture';
 
 type Answered = {
+  reachesOut: number;
   single: { picked: string[]; disabled: boolean };
   typed: string[];
   repicked: { picked: string[]; disabled: boolean };
@@ -35,15 +36,18 @@ it('answers a question card by choosing options in Chromium', async () => {
     body: `
       const run = code => window.webContents.executeJavaScript(code);
       await run('QuestionCardTests.mount()');
+      const reachesOut = await run('QuestionCardTests.reachesOut(320)');
       const single = await run("QuestionCardTests.answer(['Both (#31252 + #31253)', '#31252 checkpoint writer only'])");
       const typed = await run("QuestionCardTests.typeOwn('Which of the two issues should I work on?', 'Neither yet')");
       const repicked = await run("QuestionCardTests.answer(['#31252 checkpoint writer only'])");
       const multiple = await run("QuestionCardTests.answer(['Lint', 'Tests'])");
       const sent = await run('QuestionCardTests.submit()');
-      const results = { single, typed, repicked, multiple, sent };
+      const results = { reachesOut, single, typed, repicked, multiple, sent };
     `,
   });
 
+  // A long name in an answer, such as the link to a thread in Slack, breaks inside a narrow card.
+  expect(results.reachesOut).toBe(0);
   // One answer per question: the second choice replaces the first, and the send stays shut until both are answered.
   expect(results.single).toEqual({ picked: ['#31252 checkpoint writer only'], disabled: true });
   // On a one-answer question the user's own words are one more choice: typing unpicks the option, and picking one takes the words back.

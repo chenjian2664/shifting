@@ -90,7 +90,7 @@ class TestStepToolsHttpApi
 
     private JsonNode steps(String taskId)
     {
-        return get("/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/steps").getBody();
+        return get("/api/workspaces/" + workspaceId + "/tasks/" + taskId + "/steps").getBody().required("steps");
     }
 
     private static FetchedPullRequest merged(String branch)

@@ -12,21 +12,21 @@
  * limitations under the License.
  */
 
-import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, TimelineQuote } from '@shifting/ui/slate';
 import { Check, CircleMinus, CircleQuestionMark, Clock, GitPullRequest, ListChecks, Send, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
 import { useSeeded } from '../dataCache';
-import { openWebLink, zoomReference } from '../githubReference';
+import { zoomReference } from '../githubReference';
 import { pollVisible } from '../ide/pollVisible';
-import { STEPS_CHANGED, type StepAnswer, type WaitingStep, type WaitingSteps } from '../pulls/stepContracts';
-import { showInSlack } from '../slack/showInSlack';
+import { placeOf, whyItAsks } from '../pulls/StepRow';
+import { STEPS_CHANGED, type StepAnswer, type WaitingStep, type WaitingSteps } from '../pulls/steps';
 import { useAsyncAction } from '../useAsyncAction';
 import { useAsk } from './askInCard';
 import { useKept, type Acting, type HoldWords, type PartHold } from './hold';
 import { DecisionHead, type DecisionAsk } from './HomeCard';
 import { ItemFacts } from './RefChips';
+import { AGENDA_CHANGED } from './useTodayAgenda';
 import '../css/steps-decide.css';
 
 const RELOAD_MS = 60_000;
@@ -57,10 +57,12 @@ export function useWaitingSteps(): { waiting: WaitingSteps[]; ready: boolean; an
     };
     const changed = () => { void load(); };
     const stop = pollVisible(load, RELOAD_MS);
-    window.addEventListener(STEPS_CHANGED, changed);
+    // The user may come back from a pull request's page, where a step that they sent has failed meanwhile.
+    const events = [STEPS_CHANGED, AGENDA_CHANGED];
+    events.forEach(event => window.addEventListener(event, changed));
     return () => {
       stop();
-      window.removeEventListener(STEPS_CHANGED, changed);
+      events.forEach(event => window.removeEventListener(event, changed));
     };
   }, [run]);
   const answer = useCallback<OnStepAnswer>(async ({ id, revision }, said) => {
@@ -92,24 +94,6 @@ const STATES: Record<WaitingStep['state'], Omit<DecisionAsk, 'text'>> = {
 /** What a step asks, marked by why it asks. */
 export const stepAsk = (step: WaitingStep): DecisionAsk => ({ ...STATES[step.state], text: step.question });
 
-const MOMENTS: Record<WaitingStep['moment'], string> = { MERGED: 'Merged', OPENED: 'Opened', NOW: 'Planned' };
-
-/** Why it did not go by itself: what went wrong, or how long ago its moment was. */
-const whyItAsks = (step: WaitingStep): string => step.detail ?? `${MOMENTS[step.moment]} ${relativeTime(step.since ?? step.updatedAt, { style: 'long' })}`;
-
-/** Opens where a step may have happened already: what its answer named, or else where it goes. */
-function placeOf({ place, result }: WaitingStep, workspaceId: string): (() => unknown) | undefined {
-  const [, itemId] = /^work:(.+)$/.exec(result ?? '') ?? [];
-  if (itemId !== undefined) return () => zoomReference({ kind: 'work', workspaceId, itemId });
-  if (result !== null) return () => openWebLink(result);
-  switch (place.kind) {
-    case 'SLACK': return () => showInSlack(place.team, place.channel, place.thread);
-    case 'TICKET_COMMENT': return () => zoomReference({ kind: 'jira', connectionId: place.connectionId, cloudId: place.cloudId, issueId: place.issueId });
-    case 'EMAIL': return () => window.bridge.openInAppBrowser(`https://mail.google.com/mail/?authuser=${encodeURIComponent(place.from)}#sent`);
-    default: return undefined;
-  }
-}
-
 const FOUND: HoldWords = { pending: 'Marking done', done: 'Marked done', icon: Check, tone: 'muted' };
 const LEFT_OUT: HoldWords = { pending: 'Leaving it out', done: 'Left out', icon: CircleMinus, tone: 'muted' };
 
@@ -121,7 +105,7 @@ type StepAnswering = {
 };
 
 /** One step: its question unless the card's head asks it (`led`), the words that go out, why it asks, and its own buttons. */
-function Step({ step, led, workspaceId, held, acting, onAnswer }: StepAnswering & { step: WaitingStep; led: boolean; workspaceId: string }) {
+function Step({ step, led, held, acting, onAnswer }: StepAnswering & { step: WaitingStep; led: boolean }) {
   const { busy, error, setError, run } = useAsyncAction();
   // The attempt that the user has looked for.
   const [looked, setLooked] = useKept<number | null>(`step:${step.id}`, 'looked', null);
@@ -133,7 +117,7 @@ function Step({ step, led, workspaceId, held, acting, onAnswer }: StepAnswering 
     held.hold(words, { verdict: step.question }, () => onAnswer(step, said));
   };
   const unsure = step.state === 'UNSURE';
-  const place = unsure ? placeOf(step, workspaceId) : undefined;
+  const place = unsure ? placeOf(step) : undefined;
   // A screen has one filled button, which is the first step's.
   const main = { variant: led ? 'default' : 'outline', className: 'upfront-button is-primary' } as const;
   const other = { variant: 'ghost', className: 'upfront-button' } as const;
@@ -176,6 +160,6 @@ export function StepsDecideCard({ work, answering }: { work: WaitingSteps; answe
     <DecisionHead mark={pull === null ? ListChecks : GitPullRequest} kind={pull === null ? 'Task' : 'Pull request'} title={work.title} open={open}
       facts={pull !== null && <ItemFacts target={{ kind: 'PULL', ...pull, id: null, connectionId: null, cloudId: null }} text="" viewer={viewer?.login} />}
       ask={stepAsk(work.steps[0])} />
-    {work.steps.map((step, index) => <Step key={step.id} step={step} led={index === 0} workspaceId={workspaceId} {...answering(step)} />)}
+    {work.steps.map((step, index) => <Step key={step.id} step={step} led={index === 0} {...answering(step)} />)}
   </article>;
 }

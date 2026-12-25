@@ -113,9 +113,15 @@ class SlackMessages
                 .orElseGet(() -> viewer.gate().named(viewer.task(), name) ? viewer.closed(ImmutableList.of(name)) : Optional.of("private, ask the user to name it"));
     }
 
-    private static List<String> names(SlackAddress address)
+    /** All that a thread goes by when it is brought in: a channel that the user named brings its threads along. */
+    static List<String> names(SlackAddress address)
     {
-        return ImmutableList.of(address.link(), address.card(), WorkLink.slack(address.card()));
+        return ImmutableList.of(address.link(), address.card(), WorkLink.slack(address.card()), WorkLink.slack(card(address.channel())));
+    }
+
+    private static String card(String channelId)
+    {
+        return "slack:" + channelId;
     }
 
     /** As the copy of the last hour has it, or as it was called when a task of the repository read it. */
@@ -200,10 +206,10 @@ class SlackMessages
         if (viewer.local() || !viewer.attended()) {
             ItemUnavailableException.refuse("Shifting asks Slack only in a turn the user starts");
         }
-        SlackPlaces.Place channel = places.channel(name, open);
+        SlackPlaces.Place channel = places.channel(name, open, "The link to one of its messages tells which one is meant");
         String address = channel.workspace().url().replaceFirst("/?$", "/archives/" + channel.channel());
         WorkRef ref = new WorkRef(WorkRef.SLACK, name, name + " in " + channel.workspace().name(), "", "", Optional.of(address), Optional.empty());
-        return item("slack:" + channel.channel(), ref, "read now",
+        return item(card(channel.channel()), ref, "read now",
                 ImmutableList.of(NOTICE, "Its last messages, without the answers in their threads. The thread of one opens at " + address + "/ and the number behind its time"),
                 window.history(channel.workspace().team(), channel.channel()));
     }

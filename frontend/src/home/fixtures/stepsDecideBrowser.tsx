@@ -18,17 +18,19 @@ import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, controlTimers, element, runScenarios, settle, showPage, until } from '../../fixtures/harness';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { waitingStep, waitingSteps } from '../../pulls/fixtures/waitingSteps';
-import { STEPS_CHANGED, type WaitingStep, type WaitingSteps } from '../../pulls/stepContracts';
+import { STEPS_CHANGED, type StepAction, type WaitingStep, type WaitingSteps } from '../../pulls/steps';
 import type { Bridge } from '../../types';
 import { HOLD_MS } from '../hold';
 import UpFront, { forgetDecideCard } from '../UpFront';
-import type { TodayAgenda } from '../useTodayAgenda';
+import { AGENDA_CHANGED, type TodayAgenda } from '../useTodayAgenda';
 import '../../index.css';
 import '../../css/home-cards.css';
 import '../../css/upfront.css';
 
 const LATE = waitingStep();
-const FAILED = waitingStep({ id: 'mail', revision: 5, state: 'FAILED', place: { kind: 'EMAIL', from: 'ana@demo.example' }, detail: 'Google sign-in ended', button: 'Try again',
+const MAIL = { kind: 'EMAIL', from: 'ana@demo.example', to: ['cleo@demo.example'], cc: [], subject: 'Upload limits', body: 'They are in the settings now.' } as const satisfies StepAction;
+const NEW_TICKET = { kind: 'NEW_TICKET', connectionId: 'c1', cloudId: 'cloud1', project: 'DEMO', type: '1', title: 'Name the limit in the docs', body: '', relates: null } as const satisfies StepAction;
+const FAILED = waitingStep({ id: 'mail', revision: 5, state: 'FAILED', action: MAIL, detail: 'Google sign-in ended', button: 'Try again',
   doing: 'Sending email', done: 'Email sent', question: 'Email cleo@demo.example that it merged?',
   words: 'From: ana@demo.example\nTo: cleo@demo.example\nSubject: Upload limits\n\nThey are in the settings now.' });
 const unsure = (changes: Partial<WaitingStep> = {}): WaitingStep =>
@@ -187,6 +189,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => alert(home) === 'Open Slack first', 'The reason shows');
         assert(step(LATE.question, home.host).textContent?.includes('Merged 3 days ago') === true, 'Why it asks still stands there');
         assert(!button('Send', home.host).disabled && !button('Leave out', home.host).disabled && reads === before + 1, `Both buttons work again: ${reads - before}`);
+        window.dispatchEvent(new Event(AGENDA_CHANGED));
+        await until(() => reads === before + 2, 'Coming back to Home reads it, too');
       }, async () => { throw new Error('Open Slack first'); }, { listWaitingSteps: async () => { reads++; return refused.waiting; } })],
       ['has the user look first where a step may have happened, and then say that it is there', onHome(found, async home => {
         button('Look', home.host).click();
@@ -204,14 +208,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         const shown = (event: Event) => opened.push(`${event.type} ${JSON.stringify((event as CustomEvent).detail)}`);
         window.addEventListener(SHOW_GROUP_PAGE, shown);
         window.addEventListener(ZOOM_REFERENCE, shown);
-        const ticket = { kind: 'TICKET_COMMENT', connectionId: 'c1', cloudId: 'cloud1', issueId: '10042' } as const;
+        const ticket = { kind: 'TICKET_COMMENT', connectionId: 'c1', cloudId: 'cloud1', issueId: '10042', key: 'DEMO-7', text: 'Merged.' } as const satisfies StepAction;
         const places: [Partial<WaitingStep>, string][] = [
-          [{ place: { kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1799.0001' } }, 'slack T1 C1 1799.0001, shifting:show-group-page "tab-1"'],
-          [{ place: ticket }, 'shifting:zoom-reference {"kind":"jira","connectionId":"c1","cloudId":"cloud1","issueId":"10042"}'],
+          [{ action: { kind: 'SLACK', team: 'T1', channel: 'C1', thread: '1799.0001', to: 'ana in #uploads', text: 'It works now' } }, 'slack T1 C1 1799.0001, shifting:show-group-page "tab-1"'],
+          [{ action: ticket }, 'shifting:zoom-reference {"kind":"jira","connectionId":"c1","cloudId":"cloud1","issueId":"10042"}'],
           // In the app's own browser, where the account is signed in.
-          [{ place: { kind: 'EMAIL', from: 'ana@demo.example' } }, 'browser https://mail.google.com/mail/?authuser=ana%40demo.example#sent'],
-          [{ place: { kind: 'NEW_TICKET' }, result: 'work:w1' }, 'shifting:zoom-reference {"kind":"work","workspaceId":"ws1","itemId":"w1"}'],
-          [{ place: ticket, result: 'https://demo.example/tickets/7' }, 'browser https://demo.example/tickets/7'],
+          [{ action: MAIL }, 'browser https://mail.google.com/mail/?authuser=ana%40demo.example#sent'],
+          [{ action: NEW_TICKET, result: 'work:w1' }, 'shifting:zoom-reference {"kind":"work","workspaceId":"ws1","itemId":"w1"}'],
+          [{ action: ticket, result: 'https://demo.example/tickets/7' }, 'browser https://demo.example/tickets/7'],
         ];
         try {
           for (const [index, [changes, expected]] of places.entries()) {
@@ -227,7 +231,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
             })();
           }
           // Nobody can look where there is no place, so the answers stand there at once.
-          await onHome({ waiting: [waitingSteps(unsure({ id: 'nowhere', place: { kind: 'NEW_TICKET' } }))] }, async home => { button('It is there', home.host); })();
+          await onHome({ waiting: [waitingSteps(unsure({ id: 'nowhere', action: NEW_TICKET }))] }, async home => { button('It is there', home.host); })();
         }
         finally {
           window.removeEventListener(SHOW_GROUP_PAGE, shown);
@@ -241,6 +245,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => home.host.textContent?.includes(LATE.question) === true, 'The step shows');
         assert(home.shown() === 1 && home.host.querySelector('.upfront-back') === null, `Decide has it at once: ${home.tab()}`);
       }, undefined, { listWaitingSteps: () => new Promise(resolve => { first = resolve; }) })],
+      ['does not wait for steps that cannot be read, so one that comes later is news', onHome({ waiting: [] }, async home => {
+        await settle();
+        window.bridge.listWaitingSteps = async () => [waitingSteps(LATE)];
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await until(() => home.host.querySelector('.upfront-back') !== null, 'Today says that a decision waits');
+      }, undefined, { listWaitingSteps: async () => { throw new Error('No answer'); } })],
       ['has its card at once on the way back to Home, and takes no older list over an answer', onHome(back, async home => {
         button('Next card', home.host).click();
         await until(() => home.title() === OTHER.title, 'The next card shows');
@@ -269,7 +279,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           assert(getComputedStyle(element('.decision-card__bar-ask', host)).display === 'flex', 'The bar that stays on top asks the only question');
         })],
       ['sets every step in the two sizes of the app’s text, with nothing bold, and lines it up under its question',
-        onHome({ waiting: [waitingSteps(LATE, FAILED, unsure({ place: { kind: 'EMAIL', from: 'ana@demo.example' } }))] }, async ({ host }) => {
+        onHome({ waiting: [waitingSteps(LATE, FAILED, unsure({ action: MAIL }))] }, async ({ host }) => {
           const texts = [...host.querySelectorAll<HTMLElement>('.steps-decide__step *')]
             .filter(each => [...each.childNodes].some(node => node.nodeType === Node.TEXT_NODE));
           const wrong = texts.filter(each => {

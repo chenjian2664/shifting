@@ -29,12 +29,14 @@ public record DevelopmentQuestion(String text, List<String> options)
     public static final int MAXIMUM_TEXT_LENGTH = 200;
     public static final int MAXIMUM_OPTIONS = 3;
     public static final int MAXIMUM_OPTION_LENGTH = 40;
+    /** An answer that opens something names it, and that can be the link to a thread in Slack. The phone's button shows no more than this. */
+    public static final int MAXIMUM_OPENING_LENGTH = 200;
 
     public DevelopmentQuestion
     {
         checkText(text, "text", MAXIMUM_TEXT_LENGTH);
         options = ImmutableList.copyOf(options);
         checkArgument(options.size() <= MAXIMUM_OPTIONS, "a question has at most %s options", MAXIMUM_OPTIONS);
-        options.forEach(option -> checkText(option, "option", MAXIMUM_OPTION_LENGTH));
+        options.forEach(option -> checkText(option, "option", option.startsWith("Open ") ? MAXIMUM_OPENING_LENGTH : MAXIMUM_OPTION_LENGTH));
     }
 }

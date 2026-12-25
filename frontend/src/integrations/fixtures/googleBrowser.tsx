@@ -360,6 +360,10 @@ export async function run() {
       sendFailure = 'Google: Daily user sending limit exceeded.';
       button('Send').click(); await settle(); await settle();
       assert(text().includes('Not sent. Your reply is still here.') && text().includes('Daily user sending limit exceeded.'), "A refusal shows Google's words");
+      sendFailure = 'Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again. Google: The operation was aborted.';
+      button('Try again').click(); await settle(); await settle();
+      assert(!text().includes('Not sent.') && text().includes('Your reply is still here.') && text().includes('Check Sent mail and Drafts in Gmail before trying again.'),
+        `Nobody says that a reply was not sent when it may be: ${element('.gw-sendfail').textContent}`);
       sendFailure = null;
       button('Try again').click(); await settle(); await settle();
       assert(sent.at(0)?.inReplyTo === 'm3' && sent.at(0)?.body.includes('> I folded everyone') === true, 'The reply goes into its thread with the quote');

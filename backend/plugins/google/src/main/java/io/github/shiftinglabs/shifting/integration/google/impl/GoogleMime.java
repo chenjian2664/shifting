@@ -28,6 +28,7 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MailDateFormat;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeUtility;
+import org.springframework.web.util.HtmlUtils;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -41,8 +42,10 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -53,14 +56,12 @@ final class GoogleMime
 {
     private static final Session SESSION = Session.getInstance(new Properties());
     private static final Pattern QUOTE_HEADER = Pattern.compile("(?m)^(?:On [^\\n]{3,300}?(?:\\n[^\\n]{0,160}?)?wrote:[ \\t]*$|-{2,}[ \\t]*Original Message[ \\t]*-{2,}[ \\t]*$)");
-    // The parts of an HTML mail. Each goes over a text only once, whoever wrote it: what is not seen takes all up to its end, and a tag ends before the next one.
-    private static final Pattern UNSEEN = Pattern.compile("(?is)<!--.*?(?:-->|\\z)|<(head|style|script)\\b.*?(?:</\\1\\s*+>|\\z)");
-    private static final Pattern LINK = Pattern.compile("(?i)<a\\s([^<>]*+)>");
+    // What stands between the words of an HTML mail: a part that nobody sees, which takes all up to its end, or a tag, which ends before the next one. So no
+    // mail takes long, whoever wrote it. The JDK's own parser takes minutes for one with many end tags that nothing opened.
+    private static final Pattern MARKUP = Pattern.compile("(?is)<!--.*?(?:-->|\\z)|<(title|style|script)\\b.*?(?:</\\1\\s*+>|\\z)"
+            + "|</?([a-z!?][a-z0-9]*+)((?:[^<>\"']++|\"[^\"<]*+\"|'[^'<]*+')*+|[^<>]*+)>");
     private static final Pattern ADDRESS = Pattern.compile("(?i)\\bhref\\s*=\\s*[\"']?(https?://[^\"'\\s]++)");
-    private static final Pattern LINE = Pattern.compile("(?i)</?(?:br|hr|p|div|tr|li|h[1-6]|blockquote|pre|table|ul|ol)\\b[^<>]*+>");
-    private static final Pattern CELL_END = Pattern.compile("(?i)</t[dh]\\b[^<>]*+>");
-    private static final Pattern TAG = Pattern.compile("</?[a-zA-Z!?][^<>]*+>");
-    private static final Pattern CHARACTER = Pattern.compile("&#(?:(\\d{1,6})|[xX]([0-9a-fA-F]{1,5}));");
+    private static final Pattern HTML = Pattern.compile("(?i)\\s*+<(?:!|[a-z][a-z0-9]*+[\\s/>])");
     private static final int DEPTH = 12;
     private static final int NAME_LIMIT = 120;
 
@@ -203,22 +204,29 @@ final class GoogleMime
         }
     }
 
-    /** Gmail's snippets come HTML-escaped. */
-    static String unescape(String snippet)
+    /** Whether a text of unknown kind is an HTML mail. A plain one may begin with an address between "&lt;" and "&gt;". */
+    static boolean isHtml(String text)
     {
-        return snippet.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&");
+        return HTML.matcher(text).lookingAt();
     }
 
     /** The words of an HTML mail, its paragraphs and rows on lines of their own, and the address of a link before what the link is called. */
     static String words(String html)
     {
-        String text = UNSEEN.matcher(html).replaceAll(" ").replaceAll("\\s+", " ");
-        text = LINK.matcher(text).replaceAll(link -> ADDRESS.matcher(link.group(1)).results().findFirst()
-                .map(address -> Matcher.quoteReplacement("(" + address.group(1) + ") ")).orElse(""));
-        text = CELL_END.matcher(LINE.matcher(text).replaceAll("\n")).replaceAll(" ");
-        text = CHARACTER.matcher(TAG.matcher(text).replaceAll("")).replaceAll(code -> Matcher.quoteReplacement(Character.toString(
-                code.group(1) != null ? Integer.parseInt(code.group(1)) : Integer.parseInt(code.group(2), 16))));
-        return unescape(text.replace("&nbsp;", " ")).replaceAll("[ \\u00a0]+", " ").replaceAll(" ?\n ?", "\n").replaceAll("\n{3,}", "\n\n").strip();
+        String text = MARKUP.matcher(html.replaceAll("\\s+", " ")).replaceAll(markup -> Matcher.quoteReplacement(between(markup)));
+        // A number may stand for half a character, such as "&#55357;", which no message could carry on, or for one that nobody sees.
+        return HtmlUtils.htmlUnescape(text.replace("&apos;", "'")).replaceAll("[\\p{Cs}\\p{Cc}&&[^\\n\\t]]", "")
+                .replaceAll("[ \\t\\u00a0]+", " ").replaceAll(" ?\n ?", "\n").replaceAll("\n{3,}", "\n\n").strip();
+    }
+
+    private static String between(MatchResult markup)
+    {
+        return switch (markup.group(2) == null ? "" : markup.group(2).toLowerCase(Locale.ROOT)) {
+            case "br", "hr", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "table", "ul", "ol" -> "\n";
+            case "", "td", "th" -> " ";
+            case "a" -> ADDRESS.matcher(markup.group(3)).results().findFirst().map(address -> "(" + address.group(1) + ") ").orElse("");
+            default -> "";
+        };
     }
 
     /**
@@ -229,7 +237,8 @@ final class GoogleMime
     {
         String normalized = text.replace("\r\n", "\n");
         Matcher header = QUOTE_HEADER.matcher(normalized);
-        if (header.find()) {
+        // With nothing before the quote, what somebody wrote stands below it.
+        if (header.find() && !normalized.substring(0, header.start()).isBlank()) {
             return new Split(normalized.substring(0, header.start()).stripTrailing(), normalized.substring(header.start()).strip());
         }
         String[] lines = normalized.split("\n", -1);

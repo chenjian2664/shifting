@@ -283,11 +283,13 @@ Each account signs in under its own credential namespace and fallback folder in
 bootstrap loads the installed bundle with that namespace without editing the
 installation, and fails closed when the bundle's layout is unsupported.
 **Remove** deletes the account's Keychain items and fallback folder; Google
-keeps the grant. Only account ids and emails are stored in SQLite.
+keeps the grant. SQLite stores the accounts' ids and addresses and, of an email that
+a task came from, the subject and where it opens.
 
 The backend keeps one connector process per account while it is used, checks
 which account it is signed in as, and reads mail and calendars on request.
-Nothing it reads is stored. Sending, archiving, starring, answering invites and
+Nothing else it reads is stored, except what an agent read of such an email, which
+stays in its task's conversation. Sending, archiving, starring, answering invites and
 changing events run only after the user confirms them in the app. HTML mail is
 parsed from the raw message with Angus Mail and shown in a sandbox with remote
 images off; attachments wait in a private temporary folder.
@@ -295,9 +297,10 @@ images off; attachments wait in a private temporary folder.
 Each signed-in account is also listed in **Settings → MCP servers** as
 **Google Workspace · email**, running the same connector as that account, so a
 task can use Gmail, Calendar, Docs, Drive, Sheets, Slides and Chat when the user
-picks it. **Ask about this** opens the task composer with that server picked. A
-development task can send an email without it, through `send_email`, after the
-user allows the exact message.
+picks it. **Ask about this** on an email opens the task composer with that server
+picked. Without it, a development task can read the email it came from, through
+`look_up`, and send one, through `send_email`, after the user allows the exact
+message.
 
 The connector at the pinned revision returns no profile photos or calendar
 colours, sends no notice to guests when an event is changed or deleted, and

@@ -84,12 +84,13 @@ public final class DevelopmentResultTool
                         "properties", ImmutableMap.of(
                                 "text", string(DevelopmentQuestion.MAXIMUM_TEXT_LENGTH),
                                 "options", ImmutableMap.of("type", "array", "maxItems", DevelopmentQuestion.MAXIMUM_OPTIONS,
-                                        "items", string(DevelopmentQuestion.MAXIMUM_OPTION_LENGTH))),
+                                        "items", string(DevelopmentQuestion.MAXIMUM_OPENING_LENGTH))),
                         "required", ImmutableList.of("text"), "additionalProperties", false,
                         "description", "Only with readyForDelivery=false: the one decision left open when the turn ends, as the user reads it alone "
                                 + "in Shifting's Assistant, not in the task; it is not the question card. "
                                 + "text is a direct question in plain words, such as Keep the old setting name working for one more release?, "
-                                + "with no commit hash, file path, or tool name. options are short answers to click, your recommendation first, such as Keep it and Remove it; "
+                                + "with no commit hash, file path, or tool name. options are short answers to click, your recommendation first, such as Keep it and Remove it, "
+                                + "each of at most " + DevelopmentQuestion.MAXIMUM_OPTION_LENGTH + " characters unless it is Open and the name of what to open; "
                                 + "omit them when the answer needs the user's own words."));
         if (replies != ReviewReplies.NONE) {
             boolean held = replies == ReviewReplies.HELD;

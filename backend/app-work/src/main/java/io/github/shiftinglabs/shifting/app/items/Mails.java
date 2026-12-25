@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Sets;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
@@ -31,15 +32,17 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.said;
 import static io.github.shiftinglabs.shifting.app.items.ItemText.time;
 import static io.github.shiftinglabs.shifting.app.utils.ContextText.clip;
+import static io.github.shiftinglabs.shifting.app.utils.ContextText.oneLine;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FROM;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
@@ -56,8 +59,9 @@ public class Mails
     private static final String NO_SUBJECT = "(no subject)";
     private static final int SUBJECT = 200;
     private static final int PERSON = 200;
-    /** How many lines an answer has at most that say whose words it repeats below. */
-    private static final int REPEATS = 2;
+    private static final Pattern QUOTE = Pattern.compile("(?m)^>");
+    private static final Pattern QUOTE_MARKS = Pattern.compile("(?m)^[>\\h]+");
+    private static final Pattern EMPTY_LINES = Pattern.compile("\n[>\\s]*\n");
 
     private final WorkLinkStore links;
     private final GoogleWorkspace google;
@@ -147,22 +151,24 @@ public class Mails
         }
         WorkLink link = given(viewer, name).orElseThrow();
         List<String> parts = Splitter.on(':').splitToList(name);
+        List<GoogleAccount> accounts = google.status().accounts();
         // An account that was removed and added again has another id, but the same mail.
-        GoogleAccount account = account(parts.get(1))
-                .or(() -> google.status().accounts().stream().filter(other -> link.address().equals(Optional.of(other.threadPage(parts.get(2))))).findFirst())
+        GoogleAccount account = accounts.stream().filter(each -> each.profile().equals(parts.get(1))).findFirst()
+                .or(() -> accounts.stream().filter(other -> link.address().equals(Optional.of(other.threadPage(parts.get(2))))).findFirst())
                 .orElseThrow(() -> new ItemUnavailableException("its Google account was removed from Shifting"));
         GoogleMailThread thread = thread(account, parts.get(2), link.title());
         if (thread.messages().isEmpty()) {
             throw new ItemUnavailableException("no longer in the mailbox");
         }
-        List<GoogleMessage> answers = thread.messages().subList(1, thread.messages().size());
-        return new Item(link.to(), ref(name, link, StartText.count(answers.size() + thread.leftOut(), "answer")), "read now",
+        List<String> told = told(thread.messages(), addresses(accounts));
+        String answers = StartText.count(told.size() - 1 + thread.leftOut(), "answer");
+        String more = !thread.more() ? "" : answers.isEmpty() ? "maybe with answers" : ", maybe more";
+        return new Item(link.to(), ref(name, link, answers + more), "read now",
                 // A stranger may have written it, so what it names waits for the user.
                 false, links.to(link.to()).stream().filter(other -> other.kind() == CAME_FROM && other.workspaceId().equals(viewer.workspaceId()))
                         .flatMap(other -> WorkLink.taskId(other.from()).stream()).collect(toImmutableSet()), Optional.empty(),
                 thread.leftOut() == 0 ? ImmutableList.of() : ImmutableList.of("Its first " + thread.leftOut() + " answers are not here"),
-                told(thread.messages().getFirst(), account, true), answers.reversed().stream().map(answer -> told(answer, account, false)).collect(toImmutableList()),
-                ImmutableList.of(), ImmutableList.of());
+                told.getFirst(), told.subList(1, told.size()).reversed(), ImmutableList.of(), ImmutableList.of());
     }
 
     private GoogleMailThread thread(GoogleAccount account, String threadId, String subject)
@@ -180,23 +186,58 @@ public class Mails
         }
     }
 
-    /** Who wrote to whom and when, then the words, and the names of the files. The account's own address says who the user is, and no agent needs it. */
-    private static String told(GoogleMessage message, GoogleAccount account, boolean first)
+    /** The addresses of the user's accounts, as a text or a link has them, also with a tag such as "+lists". They say who the user is, and no agent needs that. */
+    private static Pattern addresses(List<GoogleAccount> accounts)
+    {
+        return Pattern.compile(accounts.stream().map(GoogleAccount::email).map(address -> {
+            int at = address.lastIndexOf('@');
+            return Pattern.quote(address.substring(0, at).replaceFirst("\\+.*", "")) + "(?:(?:\\+|%(?:25)*2B)[\\w.+-]{0,64})?(?:@|%(?:25)*40)"
+                    + Pattern.quote(address.substring(at + 1));
+        }).collect(joining("|", "(?i)(?:(?<=%[0-9a-f]{2})|(?<![\\w.%+-]))(?:", ")(?![\\w-]|\\.\\w)")));
+    }
+
+    /** Each email, oldest first, without what those before it say already. */
+    private static List<String> told(List<GoogleMessage> messages, Pattern addresses)
+    {
+        Set<String> known = Sets.newHashSet("");
+        ImmutableList.Builder<String> told = ImmutableList.builder();
+        for (GoogleMessage message : messages) {
+            told.add(addresses.matcher(told(message, known)).replaceAll("the user's address"));
+            Stream.of(message.text(), message.quoted()).flatMap(EMPTY_LINES::splitAsStream).map(Mails::plain).forEach(known::add);
+        }
+        return told.build();
+    }
+
+    /** Who wrote to whom and when, with the id by which the user's message names the one they asked about, then the words, and the names of the files. */
+    private static String told(GoogleMessage message, Set<String> known)
     {
         String to = people(message.to());
         String cc = people(message.cc());
         String files = message.attachments().stream().map(GoogleAttachment::name).collect(joining(", "));
-        return (person(message.from()) + " to " + (to.isEmpty() ? "undisclosed recipients" : to) + (cc.isEmpty() ? "" : ", cc " + cc)
-                + message.date().map(at -> " · " + time(at)).orElse("") + "\n" + said(words(message, first))
-                + (files.isEmpty() ? "" : "\nFiles, by name only: " + clip(files, 1000)))
-                .replaceAll("(?i)(?<![\\w.%+-])" + Pattern.quote(account.email()) + "(?![\\w-]|\\.\\w)", "the user's address");
+        return person(message.from()) + " to " + (to.isEmpty() ? "undisclosed recipients" : to) + (cc.isEmpty() ? "" : ", cc " + cc)
+                + message.date().map(at -> " · " + time(at)).orElse("") + " · Gmail message " + message.id() + "\n" + said(words(message, known))
+                + (files.isEmpty() ? "" : "\nFiles, by name only: " + clip(files, 1000));
     }
 
-    /** Most answers only repeat below what stands in the thread already, unless somebody wrote between those lines. */
-    private static String words(GoogleMessage message, boolean first)
+    /**
+     * What an email says. Most answers repeat at their end what the emails before them say, and that is left out. What none of those says stays, and so does
+     * the whole quote when somebody wrote under one of its lines, since that line may be what they answer.
+     */
+    private static String words(GoogleMessage message, Set<String> known)
     {
-        boolean repeats = !first && message.quoted().lines().filter(line -> !line.isBlank() && !line.startsWith(">")).count() <= REPEATS;
-        return Stream.of(message.text(), repeats ? "" : message.quoted()).filter(text -> !text.isBlank()).collect(joining("\n\n"));
+        String quoted = message.quoted();
+        Matcher quote = QUOTE.matcher(quoted);
+        if (quote.find() && quoted.substring(quote.start()).lines().allMatch(line -> line.isBlank() || line.startsWith(">"))) {
+            String news = EMPTY_LINES.splitAsStream(quoted.substring(quote.start())).filter(paragraph -> !known.contains(plain(paragraph))).collect(joining("\n>\n"));
+            quoted = news.isEmpty() ? "" : quoted.substring(0, quote.start()) + news;
+        }
+        return Stream.of(message.text(), quoted).filter(text -> !text.isBlank()).collect(joining("\n\n"));
+    }
+
+    /** A paragraph as its words alone, however a mail program broke or marked its lines. */
+    private static String plain(String paragraph)
+    {
+        return oneLine(QUOTE_MARKS.matcher(paragraph).replaceAll(""));
     }
 
     private static String people(List<GoogleMailAddress> all)
@@ -206,7 +247,7 @@ public class Mails
 
     private static String person(GoogleMailAddress address)
     {
-        String person = address.name().isBlank() ? address.email() : address.name() + " <" + address.email() + ">";
+        String person = address.name().isBlank() ? address.email() : address.email().isBlank() ? address.name() : address.name() + " <" + address.email() + ">";
         return person.isBlank() ? "somebody" : clip(person, PERSON);
     }
 }

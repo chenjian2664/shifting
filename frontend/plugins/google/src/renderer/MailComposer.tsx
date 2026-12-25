@@ -128,7 +128,8 @@ export default function MailComposer({ draft, from, send, onChange, onReview, on
       </div>
       {send.state === 'failed' && <div className="gw-sendfail" role="alert">
         <span className="gw-tile is-bad"><XCircle aria-hidden="true" /></span>
-        <span className="gw-stack-2"><span>Not sent. Your {draft.kind === 'new' ? 'message' : draft.kind === 'forward' ? 'forward' : 'reply'} is still here.</span>
+        {/* Only Google's own refusal proves that. After any other failure the mail may be out, and its reason says what to do. */}
+        <span className="gw-stack-2"><span>{send.reason.startsWith('Google: ') && 'Not sent. '}Your {draft.kind === 'new' ? 'message' : draft.kind === 'forward' ? 'forward' : 'reply'} is still here.</span>
           <span className="gw-sub gw-wrap">{send.reason}</span></span>
       </div>}
     </div>

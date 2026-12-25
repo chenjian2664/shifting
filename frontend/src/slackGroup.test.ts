@@ -55,6 +55,14 @@ function slackPage(url = 'https://app.slack.com/client/T1/C1') {
   return contents;
 }
 
+/** The page loads, as Electron tells it: when it says that it has finished, it still counts as loading, and what is to run in it still waits. */
+function load(page: ReturnType<typeof slackPage>) {
+  page.loading = true;
+  page.emit('did-finish-load');
+  page.loading = false;
+  page.emit('did-stop-loading');
+}
+
 function reader() {
   return new SlackGroupReader({
     plan: async () => plan,
@@ -239,12 +247,14 @@ it('reads a card\'s thread in the page, with Slack\'s structure, its people name
     { ts: '1797079000.000001', user: 'U3', text: '<@U5> is the build green?', blocks: [{ type: 'rich_text', elements: [{ type: 'user', user_id: 'U5' }] }] },
     { ts: '1797079001.000001', subtype: 'channel_join', user: 'U4', text: 'joined' },
     { ts: '1797079002.000001', bot_id: 'B1', bot_profile: { name: 'CI' }, text: 'Build passed' },
-    { ts: '1797079003.000001', subtype: 'file_share', user: 'U3', text: 'See the log', files: [{ name: 'build.log' }], attachments: [{ title: 'Builds' }] }] });
+    { ts: '1797079003.000001', subtype: 'file_share', user: 'U3', text: 'See the log', files: [{ name: 'build.log' }], attachments: [{ title: 'Builds' }] },
+    { ts: '1797079004.000001', subtype: 'bot_message', bot_id: 'B2', username: 'alerts', text: 'Uploads fail in production' }] });
   expect(await group.thread('T1', 'C1', '1797079000.000001')).toEqual({ channelId: 'C1', channelName: '#room-C1', posts: [
     { ts: '1797079000.000001', authorId: 'U3', authorName: 'Person U3', text: '<@U5> is the build green?',
       blocks: '{"blocks":[{"type":"rich_text","elements":[{"type":"user","user_id":"U5"}]}],"names":{"U5":"Person U5"}}' },
     { ts: '1797079002.000001', authorId: 'B1', authorName: 'CI', text: 'Build passed', blocks: null },
-    { ts: '1797079003.000001', authorId: 'U3', authorName: 'Person U3', text: 'See the log', blocks: '{"files":[{"name":"build.log"}],"attachments":[{"title":"Builds"}]}' }] });
+    { ts: '1797079003.000001', authorId: 'U3', authorName: 'Person U3', text: 'See the log', blocks: '{"files":[{"name":"build.log"}],"attachments":[{"title":"Builds"}]}' },
+    { ts: '1797079004.000001', authorId: 'B2', authorName: 'alerts', text: 'Uploads fail in production', blocks: null }] });
   // Slack lists the oldest first, so only its largest page holds a long thread's newest messages.
   expect(calls.find(call => call.method === 'conversations.replies')?.params).toEqual({ channel: 'C1', ts: '1797079000.000001', limit: 1000 });
   expect(await group.pictures()).toEqual([{ serverId: 'T1', pictures: { U3: 'https://avatars.slack-edge.com/U3.png', U5: 'https://avatars.slack-edge.com/U5.png' } }]);
@@ -404,8 +414,8 @@ it('asks the backend only while there is a Slack page, and again a little later 
     const other = slackPage();
     group.watch(page as unknown as WebContents, 'g');
     group.watch(other as unknown as WebContents, 'g');
-    page.emit('did-finish-load');
-    other.emit('did-finish-load');
+    load(page);
+    load(other);
     expect(polls.map(poll => poll.after)).toEqual([-1]);
     polls[0].hand({ version: 7, requests: [] });
     await vi.advanceTimersByTimeAsync(0);
@@ -425,19 +435,19 @@ it('asks the backend only while there is a Slack page, and again a little later 
 it('asks for nothing where nobody started it, as in the window of a remote host\'s client', () => {
   const page = slackPage();
   reader().watch(page as unknown as WebContents, 'g');
-  page.emit('did-finish-load');
+  load(page);
   expect(polls).toEqual([]);
 });
 
-it('lets a message wait in the backend, not in a page that still loads', () => {
+it('lets a message wait in the backend, not in a page that still loads, and asks once the only page has loaded', () => {
   const group = reader();
   const page = slackPage();
   page.loading = true;
   group.watch(page as unknown as WebContents, 'g');
   group.start();
-  expect(polls).toEqual([]);
-  page.loading = false;
   page.emit('did-finish-load');
+  expect(polls).toEqual([]);
+  load(page);
   expect(polls.map(poll => poll.after)).toEqual([-1]);
   group.dispose();
 });
@@ -451,7 +461,7 @@ it('stops asking once the last Slack page closed, and starts anew with the next 
   expect(polls).toHaveLength(2);
   const next = slackPage();
   group.watch(next as unknown as WebContents, 'g');
-  next.emit('did-finish-load');
+  load(next);
   expect(polls.map(poll => poll.after)).toEqual([-1, 1, -1]);
   group.dispose();
 });
@@ -484,6 +494,36 @@ it('makes no call after its time, gives up on one that takes longer, and knows S
   fetched.mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({}) });
   expect(await inPage(pageCall('T1', 'users.info', { user: 'U1' }))).toEqual({ ok: false, error: 'http_502' });
   expect(fetched.mock.calls[1][1].signal).toBeUndefined();
+});
+
+it('reads what a live page missed while Slack asked to wait, once that is over', async () => {
+  vi.useFakeTimers();
+  try {
+    const group = reader();
+    const page = slackPage();
+    group.watch(page as unknown as WebContents, 'g');
+    page.emit('did-navigate');
+    answers['client.counts'] = () => ({ ok: true, ims: [], mpims: [], channels: [], threads: {} });
+    plan = { quiet: false, workspaces: [{ team: 'T2', everyMinutes: 0 }], channels: [], threads: [] };
+    const checks = () => calls.filter(call => call.method === 'client.counts').length;
+    await group.tick();
+    expect(checks()).toBe(0);
+    answers['conversations.replies'] = () => ({ ok: false, error: 'ratelimited' });
+    await expect(group.thread('T1', 'C1', '1797079000.000001')).rejects.toThrow('Slack didn\'t return the thread. Try again.');
+
+    // The Mac wakes and its page connects again meanwhile.
+    page.debugger.emit('message', {}, 'Network.webSocketCreated', { url: 'wss://wss-primary.slack.com/' });
+    await vi.advanceTimersByTimeAsync(5_000);
+    now += 9 * 60_000;
+    await group.tick();
+    expect(checks()).toBe(0);
+    now += 60_000;
+    await group.tick();
+    expect(checks()).toBe(1);
+    await group.tick();
+    expect(checks()).toBe(1);
+  }
+  finally { vi.useRealTimers(); }
 });
 
 it('checks a workspace without a live page on its schedule, skips quiet hours, waits after "slow down", and reports who the user is', async () => {

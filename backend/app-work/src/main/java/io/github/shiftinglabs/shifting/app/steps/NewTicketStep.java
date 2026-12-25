@@ -24,7 +24,6 @@ import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
@@ -146,9 +145,8 @@ class NewTicketStep
         Optional<WorkItem> saved = items.find(id);
         if (saved.isEmpty()) {
             work.create(workspaceId, id, ticket.title(), WorkItem.Kind.DEVELOP, ticket.body(), WorkItem.CompletionRule.MERGED_DELIVERY);
-            if (step.author() == Author.AGENT) {
-                step.taskId().ifPresent(task -> held.wrote(task, workspaceId, id));
-            }
+            // Also after the user put a word right in it.
+            step.taskId().ifPresent(task -> held.wrote(task, workspaceId, id));
         }
         else if (saved.filter(item -> item.title().equals(ticket.title()) && item.acceptanceCriteria().equals(ticket.body())).isEmpty()) {
             work.change(workspaceId, id, new WorkItemCommand(UUID.randomUUID().toString(), saved.orElseThrow().revision(), WorkItemCommand.Action.EDIT,

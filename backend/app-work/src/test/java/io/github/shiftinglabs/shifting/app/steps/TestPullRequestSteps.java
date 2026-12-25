@@ -293,9 +293,7 @@ class TestPullRequestSteps
         assertThat(shown).isEqualTo(new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "It works now: https://github.com/owner/repo/pull/40"));
         assertThat(slack.ran).isEmpty();
 
-        PullRequestStep done = runner.now(task, turn, shown);
-        assertThat(done.state()).isEqualTo(State.DONE);
-        assertThat(done.result()).contains("https://demo.slack.com/archives/C1/p1");
+        assertThat(runner.now(task, turn, shown)).isEqualTo(Outcome.done(Optional.of("https://demo.slack.com/archives/C1/p1")));
         assertThat(slack.ran).singleElement().satisfies(ran -> assertThat(ran.action()).isEqualTo(shown));
         assertThatThrownBy(() -> runner.now(task, turn, shown)).hasMessageContaining("done in this turn already");
         look();
@@ -305,10 +303,56 @@ class TestPullRequestSteps
         slack.answer = _ -> {
             throw new IllegalStateException("socket closed");
         };
-        PullRequestStep lost = runner.now(task, TurnId.random(), shown);
-        assertThat(lost.state()).isEqualTo(State.UNSURE);
+        assertThat(runner.now(task, TurnId.random(), shown).state()).isEqualTo(State.UNSURE);
         look();
         assertThat(slack.ran).hasSize(2);
+
+        // What surely did not go out waits nowhere, and the user can allow it again in the same turn.
+        TurnId again = TurnId.random();
+        slack.answer = _ -> Outcome.later("Slack could not be reached");
+        assertThat(runner.now(task, again, shown)).isEqualTo(Outcome.failed("Slack could not be reached"));
+        look();
+        assertThat(slack.ran).hasSize(3);
+        assertThat(steps.waiting()).extracting(PullRequestStep::state).containsExactly(State.UNSURE);
+        slack.answer = Work::sent;
+        assertThat(runner.now(task, again, shown).state()).isEqualTo(State.DONE);
+    }
+
+    @Test
+    void whatCouldNotBeginIsPlannedAgainAndSaysWhy()
+    {
+        steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
+        assertThat(reader.read("workspace", 40).steps().getFirst().waitsFor()).as("before the merge").isEmpty();
+        slack.answer = _ -> Outcome.later("Slack could not be reached");
+        merge(NOW);
+        look();
+        assertThat(only().state()).isEqualTo(State.PLANNED);
+        assertThat(reader.read("workspace", 40).steps().getFirst().waitsFor()).contains("Slack could not be reached");
+
+        slack.answer = Work::sent;
+        look();
+        assertThat(only().state()).isEqualTo(State.DONE);
+        assertThat(only().detail()).isEmpty();
+        assertThat(slack.ran).hasSize(2);
+    }
+
+    @Test
+    void aDraftIsNotOpenYetAndAnAgentsWordsStayAWhileToBeLookedAt()
+    {
+        AgentTask task = task(Optional.of(pull));
+        when(pull.draft()).thenReturn(true);
+        when(pull.updatedAt()).thenReturn(NOW);
+        steps.add("workspace", 40, Moment.OPENED, TELL_ANA);
+        steps.add(task, TurnId.random(), Moment.OPENED, COMMENT, Optional.of("When this opens, comment on DEMO-7"));
+        runner.check();
+        assertThat(slack.ran).isEmpty();
+
+        when(pull.draft()).thenReturn(false);
+        runner.check();
+        assertThat(slack.ran).hasSize(1);
+        assertThat(ticket.ran).as("planned a moment ago, by an agent").isEmpty();
+        look();
+        assertThat(ticket.ran).hasSize(1);
     }
 
     @Test
@@ -586,6 +630,23 @@ class TestPullRequestSteps
     }
 
     @Test
+    void aPullRequestShowsWhatItsTaskPlannedBeforeAndNotWhatThatPlansForTheNextOne()
+    {
+        AgentTask task = task(Optional.empty());
+        when(ownership.makers("workspace", 40)).thenReturn(ImmutableSet.of(task.id().toString()));
+        PullRequestStep step = steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.of("then comment on DEMO-7"));
+        when(pull.createdAt()).thenReturn(NOW.plusSeconds(60));
+        assertThat(steps.list("workspace", 40)).containsExactly(step);
+        when(pull.createdAt()).thenReturn(NOW.minusSeconds(60));
+        assertThat(steps.list("workspace", 40)).isEmpty();
+        assertThat(steps.listByTask(task.id().toString())).containsExactly(step);
+
+        // What the agent did right after it opened this one, before Shifting had heard of it.
+        steps.sent(task, TurnId.random(), TELL_ANA, Optional.empty());
+        assertThat(steps.list("workspace", 40)).singleElement().satisfies(sent -> assertThat(sent.action()).isEqualTo(TELL_ANA));
+    }
+
+    @Test
     void aTaskThatEndsWithoutAPullRequestLeavesItsStepsOut()
     {
         AgentTask task = task(Optional.empty());
@@ -621,8 +682,10 @@ class TestPullRequestSteps
         return new TicketComment("connection", "cloud", "10042", "DEMO-7", text);
     }
 
+    /** A while later, so that the user has had time to see what an agent planned. */
     private void look()
     {
+        clock.now = clock.now.plus(Duration.ofMinutes(6));
         runner.check();
     }
 

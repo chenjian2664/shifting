@@ -35,6 +35,7 @@ import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.app.steps.StepRunner;
+import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
@@ -111,8 +112,8 @@ class TestStepToolsInSlack
         when(words.said(any())).thenReturn(ImmutableList.of(SENTENCE));
         when(privateItems.closed(any())).thenReturn(true);
         when(origins.of(any(), any())).thenReturn(ImmutableList.of());
-        when(places.thread("workspace", SlackAddress.of(THREAD).orElseThrow())).thenReturn(new Place(DEMO, "C1", Optional.of("1766600000.000100"), "ana in #uploads"));
-        when(places.channel("workspace", "#uploads")).thenReturn(new Place(DEMO, "C1", Optional.empty(), "#uploads"));
+        when(places.thread("workspace", SlackAddress.of(THREAD).orElseThrow())).thenReturn(new Place(DEMO, "C1", Optional.of("1766600000.000100"), "ana in #uploads", Optional.of("Uploads over 10 MB fail")));
+        when(places.channel("workspace", "#uploads")).thenReturn(new Place(DEMO, "C1", Optional.empty(), "#uploads", Optional.empty()));
         when(places.workspace("T1")).thenReturn("Demo");
         when(steps.ready(any(), any())).thenAnswer(call -> call.getArgument(1));
         when(steps.add(any(), any(), any(), any(), any())).thenAnswer(call -> step(call.getArgument(3),
@@ -155,6 +156,21 @@ class TestStepToolsInSlack
     }
 
     @Test
+    void aChannelsDayGivesNoThreadAndANamedWorkspaceHasToBeTheUsersToo()
+            throws Exception
+    {
+        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
+                WorkLink.slack("slack:C1:catchup"), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
+        assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text()))).hasMessageContaining("did not come from a thread in Slack");
+
+        when(places.channel("workspace", "#uploads in acme")).thenReturn(new Place(DEMO, "C1", Optional.empty(), "#uploads in Acme", Optional.empty()));
+        String sentence = "Once it is merged, post in #uploads that it works.";
+        when(words.said(any())).thenReturn(ImmutableList.of(sentence));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads in Acme", "words", sentence)).path("note").asText())
+                .startsWith("Saved as an idea only, because the user did not name acme");
+    }
+
+    @Test
     void inAPublicRepositoryNothingIsToldOfAPlaceThatTheUserDidNotBring()
     {
         when(privateItems.refusal(eq(task), eq(THREAD), any())).thenReturn(Optional.of(THREAD + " is private"));
@@ -171,12 +187,15 @@ class TestStepToolsInSlack
             throws Exception
     {
         Map<String, Object> message = ImmutableMap.of("text", ANSWER.text(), "channel", THREAD);
-        when(runner.now(task, turn.id(), ANSWER)).thenReturn(step(ANSWER, State.DONE, Optional.of(THREAD)));
+        when(runner.now(task, turn.id(), ANSWER)).thenReturn(Outcome.done(Optional.of(THREAD)));
         assertThat(text("now", message)).isEqualTo("Done. It is at " + THREAD + ". Tell the user in one line.");
-        assertThat(asked).containsExactly("Write in Slack|ana in #uploads · Demo\n\nIt works with 20 MB now.");
+        assertThat(asked).containsExactly("Write in Slack|ana in #uploads · Demo · “Uploads over 10 MB fail”\n\nIt works with 20 MB now.");
 
-        when(runner.now(task, turn.id(), ANSWER)).thenReturn(step(ANSWER, State.UNSURE, Optional.empty()));
+        when(runner.now(task, turn.id(), ANSWER)).thenReturn(Outcome.unsure("Slack gave no answer"));
         assertThat(text("now", message)).contains("Nobody knows whether it went out", "Do not do it again");
+
+        when(runner.now(task, turn.id(), ANSWER)).thenReturn(Outcome.failed("Slack says the channel is archived"));
+        assertThatThrownBy(() -> text("now", message)).hasMessage("It was not done, and nothing of it waits: Slack says the channel is archived");
 
         decision = ProviderApprovalDecision.deny();
         clearInvocations(runner);

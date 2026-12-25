@@ -28,6 +28,7 @@ const QUESTIONS = {
       options: [
         { label: 'Both (#31252 + #31253)', description: 'Fix the checkpoint key and the OPTIMIZE remove entry together.' },
         { label: '#31252 checkpoint writer only', description: 'Key CheckpointBuilder add/remove entries by (path, deletionVector.uniqueId).' },
+        { label: 'Open https://demo.slack.com/archives/C0123ABCDEF/p1797079000000001' },
       ],
     },
     {
@@ -81,8 +82,17 @@ export async function mount(): Promise<void> {
       onToggleActivity={() => {}}
       onDecide={(_approvalId, decision, answers) => { sent = { decision, answers }; }} />));
   await settle();
-  assert(options().length === 4, 'Every option of every question must be offered');
+  assert(options().length === 5, 'Every option of every question must be offered');
   assert(send().disabled, 'Nothing may be sent before the questions are answered');
+}
+
+/** How far the options reach out of the card when it is only this wide, as a small card in a chat is. */
+export async function reachesOut(width: number): Promise<number> {
+  host.style.width = `${width}px`;
+  await settle();
+  const out = Math.max(...options().map(option => option.getBoundingClientRect().right)) - element('.agt-ask', host, 'The question card must show').getBoundingClientRect().right;
+  host.style.width = '';
+  return Math.max(0, Math.round(out));
 }
 
 /** Picks by visible label, the way the user does, and reports what the card would send. */

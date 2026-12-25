@@ -53,7 +53,8 @@ public class SlackWindow
     /** An open window asks again before this is over. */
     private static final Duration THERE = Duration.ofSeconds(40);
     private static final int MOST = 32;
-    private static final int TEXT = 5_000;
+    /** As much as Slack takes in one message. */
+    private static final int TEXT = 40_000;
     private static final String NOT_REACHED = "Slack could not be reached: ";
     /** What helps when no page was ever signed in. */
     public static final String NO_PAGE = NOT_REACHED + "add a Slack page in Shifting and sign in there";
@@ -215,7 +216,7 @@ public class SlackWindow
     {
         SlackThread thread = ask(Action.THREAD, team, Optional.of(channel), Optional.of(ts), Optional.empty()).thread().orElseThrow(() -> noAnswer(Action.THREAD));
         if (thread.posts().isEmpty()) {
-            throw refused(Optional.of("thread_not_found"));
+            throw new SlackFailure(REFUSED, "Slack shows nothing there that somebody wrote");
         }
         threads.given(team, thread, ts);
         return thread;
@@ -346,7 +347,7 @@ public class SlackWindow
 
     private SlackFailure unreachable()
     {
-        return new SlackFailure(UNREACHABLE, group.workspaces().isEmpty() ? NO_PAGE : NOT_REACHED + "open Shifting's window");
+        return new SlackFailure(UNREACHABLE, group.workspaces().isEmpty() ? NO_PAGE : NOT_REACHED + "open a Slack page in Shifting's window");
     }
 
     private SlackFailure signedOut(String host)
@@ -358,7 +359,8 @@ public class SlackWindow
     {
         // Only a word of Slack's own goes into the sentence, not whatever text stands there.
         String word = reason.filter(value -> value.matches("[a-z0-9_]{1,60}")).orElse("unknown_reason");
-        return new SlackFailure(REFUSED, "Slack says " + SAYS.getOrDefault(word, "no: " + word.replace('_', ' ')));
+        // Being asked too much is no word about the thing itself, so a copy that is kept still counts.
+        return new SlackFailure(word.equals("ratelimited") ? UNREACHABLE : REFUSED, "Slack says " + SAYS.getOrDefault(word, "no: " + word.replace('_', ' ')));
     }
 
     private static SlackFailure noAnswer(Action action)

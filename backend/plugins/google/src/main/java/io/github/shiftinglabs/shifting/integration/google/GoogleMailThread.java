@@ -22,8 +22,9 @@ import java.util.List;
  *
  * @param messages oldest first; empty when the mailbox has none of them any more
  * @param leftOut how many between the first one and the next one here were not read
+ * @param more whether there may be older answers that nobody found, because very many emails have the same subject
  */
-public record GoogleMailThread(List<GoogleMessage> messages, int leftOut)
+public record GoogleMailThread(List<GoogleMessage> messages, int leftOut, boolean more)
 {
     public GoogleMailThread
     {

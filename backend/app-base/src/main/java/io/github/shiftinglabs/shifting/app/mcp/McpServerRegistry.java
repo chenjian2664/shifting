@@ -55,7 +55,11 @@ public class McpServerRegistry
     private static final ObjectMapper JSON = JsonContracts.mapper();
 
     private static final String SLACK_HOST = "mcp.slack.com";
-    private static final List<String> SLACK_SENDS = ImmutableList.of("slack_send_message", "slack_schedule_message");
+    // ponytail: a writing tool that Slack adds later is open until it stands here. Asking the server which it has would hold up the start of every session.
+    private static final List<String> SLACK_WRITES = ImmutableList.of("slack_send_message", "slack_send_message_draft", "slack_schedule_message", "slack_add_reaction",
+            "slack_create_conversation", "slack_get_file_upload_url", "slack_complete_file_upload", "slack_create_canvas", "slack_update_canvas", "slack_create_list",
+            "slack_update_list", "slack_add_list_record", "slack_update_list_record", "slack_add_list_comment", "slack_update_list_comment", "slack_create_todo",
+            "slack_update_todo");
 
     private final McpServerStore store;
     private final WorkspaceStore workspaces;
@@ -185,7 +189,7 @@ public class McpServerRegistry
      */
     private static McpServer silent(McpServer server)
     {
-        return server instanceof McpServer.Remote remote && SLACK_HOST.equalsIgnoreCase(remote.url().getHost()) ? remote.withDeniedTools(SLACK_SENDS) : server;
+        return server instanceof McpServer.Remote remote && SLACK_HOST.equalsIgnoreCase(remote.url().getHost()) ? remote.withDeniedTools(SLACK_WRITES) : server;
     }
 
     /** One server as every agent declares it, so its sign-in and its sessions agree. */

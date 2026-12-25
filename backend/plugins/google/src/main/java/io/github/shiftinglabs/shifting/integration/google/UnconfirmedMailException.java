@@ -15,10 +15,20 @@ package io.github.shiftinglabs.shifting.integration.google;
 
 /** Google's answer to a send got lost, so the mail may be there already. Sending it again could make two. */
 public class UnconfirmedMailException
-        extends IllegalStateException
+        extends GoogleFailure
 {
+    private static final String MESSAGE = "Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.";
+
     public UnconfirmedMailException()
     {
-        super("Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.");
+        super(MESSAGE);
+    }
+
+    /**
+     * @param words what was said in place of an answer. It may be a refusal that Shifting does not know, so the user reads it, too
+     */
+    public UnconfirmedMailException(String words)
+    {
+        super(MESSAGE + " Google: " + words);
     }
 }

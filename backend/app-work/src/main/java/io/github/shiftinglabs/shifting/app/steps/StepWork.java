@@ -59,6 +59,7 @@ public interface StepWork
     /**
      * How it went.
      *
+     * @param state planned again when nothing was begun, so that it waits for its next turn
      * @param detail why nothing happened, why nobody knows, or what a done step lacks
      * @param result the address of what it made, or where to look when nobody knows whether it did
      */
@@ -66,7 +67,7 @@ public interface StepWork
     {
         public Outcome
         {
-            checkArgument(state == State.DONE || state == State.FAILED || state == State.UNSURE, "A step ends done, failed or unsure");
+            checkArgument(state == State.DONE || state == State.FAILED || state == State.UNSURE || state == State.PLANNED, "A step ends done, failed, unsure or waiting");
             requireNonNull(detail, "detail is null");
             requireNonNull(result, "result is null");
         }
@@ -74,6 +75,12 @@ public interface StepWork
         public static Outcome done(Optional<String> result)
         {
             return new Outcome(State.DONE, Optional.empty(), result);
+        }
+
+        /** Nothing was begun, because what it needs is not there right now. */
+        public static Outcome later(String why)
+        {
+            return new Outcome(State.PLANNED, Optional.of(why), Optional.empty());
         }
 
         /** Nothing happened. */

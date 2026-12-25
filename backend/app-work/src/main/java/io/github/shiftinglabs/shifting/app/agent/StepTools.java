@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.app.steps.StepRunner;
+import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemClosing;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
@@ -267,7 +268,14 @@ public class StepTools
      */
     private record Target(String name, List<String> names, boolean word) {}
 
-    private record Plan(StepAction action, List<Target> targets) {}
+    /** @param about how the thread begins that a message goes to, for the card */
+    private record Plan(StepAction action, List<Target> targets, Optional<String> about)
+    {
+        private Plan(StepAction action, List<Target> targets)
+        {
+            this(action, targets, Optional.empty());
+        }
+    }
 
     @Override
     public ToolGroup group()
@@ -353,17 +361,25 @@ public class StepTools
         String words = text(input, "text", StepAction.WORDS);
         Optional<String> asked = input.has("channel") ? Optional.of(text(input, "channel", MAXIMUM_NAME)) : Optional.empty();
         Optional<SlackAddress> thread = asked.isPresent() ? asked.flatMap(SlackAddress::of) : origins.getObject().of(WorkLink.task(task.id().toString()), Optional.empty())
-                .stream().filter(link -> WorkLink.isSlack(link.to())).flatMap(link -> link.address().flatMap(SlackAddress::of).stream()).findFirst();
+                // A channel's day came as one card, too, and has no thread.
+                .stream().flatMap(link -> link.address().flatMap(SlackAddress::of).filter(address -> WorkLink.slack(address.card()).equals(link.to())).stream()).findFirst();
         checkArgument(thread.isPresent() || asked.isPresent(), "This work did not come from a thread in Slack. Give channel as the user named it, or a message's link");
-        String channel = asked.map(name -> name.replaceFirst("^#", "").toLowerCase(Locale.ROOT)).orElse("");
+        // "#uploads in Demo" names the workspace, too.
+        String[] channel = asked.map(name -> name.replaceFirst("^#", "").toLowerCase(Locale.ROOT)).orElse("").split(" in ", 2);
         Target target = thread.map(address -> new Target("this thread in Slack", ImmutableList.of(address.link(), address.card(), WorkLink.slack(address.card())), false))
-                .orElseGet(() -> new Target("#" + channel, ImmutableList.of("#" + channel, channel + " channel", "channel " + channel), false));
+                .orElseGet(() -> new Target("#" + channel[0], ImmutableList.of("#" + channel[0], channel[0] + " channel", "channel " + channel[0]), false));
         // What a thread is called tells who began it, and a channel's name that there is one.
-        privateItems.getObject().refusal(task, thread.map(SlackAddress::link).orElseGet(target::name), target.names()).ifPresent(reason -> {
+        List<String> names = thread.map(SlackPlaces::names).orElseGet(target::names);
+        privateItems.getObject().refusal(task, thread.map(SlackAddress::link).orElseGet(target::name), names).ifPresent(reason -> {
             throw new IllegalStateException(reason);
         });
-        Place place = thread.map(address -> places.getObject().thread(workspaceId, address)).orElseGet(() -> places.getObject().channel(workspaceId, target.name()));
-        return new Plan(new SlackMessage(place.workspace().team(), place.channel(), place.thread(), place.name(), words), ImmutableList.of(target));
+        Place place = thread.map(address -> places.getObject().thread(workspaceId, address))
+                .orElseGet(() -> places.getObject().channel(workspaceId, "#" + String.join(" in ", channel)));
+        ImmutableList.Builder<Target> targets = ImmutableList.<Target>builder().add(target);
+        if (channel.length == 2) {
+            targets.add(new Target(channel[1], ImmutableList.of(channel[1]), false));
+        }
+        return new Plan(new SlackMessage(place.workspace().team(), place.channel(), place.thread(), place.name(), words), targets.build(), place.about());
     }
 
     /**
@@ -374,22 +390,23 @@ public class StepTools
     {
         StepAction action = steps.getObject().ready(task, plan.action());
         UserWrite write = action instanceof SlackMessage ? MESSAGE : TICKET;
-        return write.run(new PreparedWrite(card(action), () -> {
+        return write.run(new PreparedWrite(card(action, plan.about()), () -> {
             requireTask(task.id(), turn);
-            PullRequestStep done = runner.getObject().now(task, turn, action);
-            return switch (done.state()) {
-                case DONE -> "Done. It is at " + done.result().orElse("the place you named") + ". Tell the user in one line.";
-                case UNSURE -> "Nobody knows whether it went out: " + done.detail().orElse("no answer") + ". Do not do it again. The user sees it on Home, and decides.";
-                default -> throw new IllegalStateException(done.detail().orElse("It was not done"));
+            Outcome outcome = runner.getObject().now(task, turn, action);
+            return switch (outcome.state()) {
+                case DONE -> "Done. It is at " + outcome.result().orElse("the place you named") + ". Tell the user in one line.";
+                case UNSURE -> "Nobody knows whether it went out: " + outcome.detail().orElse("no answer") + ". Do not do it again. The user sees it on Home, and decides.";
+                default -> throw new IllegalStateException("It was not done, and nothing of it waits: " + outcome.detail().orElse("no reason was given"));
             };
         }, Optional.empty()), approvals);
     }
 
     /** Where it goes on the first line, which the window shows as the question, then the words to the letter. */
-    private String card(StepAction action)
+    private String card(StepAction action, Optional<String> about)
     {
         return switch (action) {
-            case SlackMessage message -> message.to() + " · " + places.getObject().workspace(message.team()) + "\n\n" + message.text();
+            case SlackMessage message -> message.to() + " · " + places.getObject().workspace(message.team()) + about.map(words -> " · “" + words + "”").orElse("") + "\n\n"
+                    + message.text();
             case NewTicket ticket -> ticket.project() + ticket.relates().map(key -> " · relates to " + key).orElse("") + "\n\n" + ticket.title() + "\n\n" + ticket.body();
             default -> throw new IllegalStateException("This is not done now");
         };
