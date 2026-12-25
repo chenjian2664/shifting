@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Failure, Loading } from '@shifting/ui/slate';
 import { CircleCheck, ListChecks, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { zoomReference } from '../githubReference';
@@ -36,7 +37,7 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const { number } = detail;
   const pull = stepPull(pr, detail);
   const merged = pull.stands === 'MERGED';
-  const { value, changed } = usePolled(`${workspaceId} ${number}`, () => window.bridge.getPullSteps(workspaceId, number), `${pull.stands}`);
+  const { value, error, reload, changed } = usePolled(`${workspaceId} ${number}`, () => window.bridge.getPullSteps(workspaceId, number), `${pull.stands}`);
   // What ended by itself while the page is open stands in its history, too.
   const ended = value === null ? null : value.tickets.filter(ticketDone).length + value.steps.filter(step => step.state === 'DONE').length;
   const before = useRef(ended);
@@ -52,7 +53,13 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   useFocusBack(open !== null, () => plus.current);
   const rows = useOpenRows();
   const { busy: looking, run: look } = useAsyncAction();
-  if (value === null) return null;
+  const title = merged ? 'After the merge' : 'When it merges';
+  if (value === null) {
+    // One that closed may have nothing to show here.
+    return pull.stands === 'CLOSED' ? null : <DetailSection title={title} onlyYou>
+      {error === null ? <Loading className="pull-details__none p-0">Loading the steps…</Loading> : <Failure line className="px-0" title="Couldn’t load the steps" why={error} onRetry={reload} />}
+    </DetailSection>;
+  }
   // What went out before the merge had nothing to do with it; the history and the messages have it.
   const steps = value.steps.filter(step => step.moment === 'MERGED' || step.state !== 'DONE' || (detail.mergedAt !== null && Date.parse(step.updatedAt) >= Date.parse(detail.mergedAt)));
   const { waiting } = value;
@@ -65,7 +72,7 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const real = steps.filter(step => step.state !== 'IDEA' && step.state !== 'LEFT_OUT');
   const all = tickets.length + real.length;
   const finished = tickets.filter(ticketDone).length + real.filter(step => step.state === 'DONE').length;
-  return <DetailSection title={merged ? 'After the merge' : 'When it merges'} onlyYou count={merged && all > 0 ? `${finished}/${all}` : undefined}
+  return <DetailSection title={title} onlyYou count={merged && all > 0 ? `${finished}/${all}` : undefined}
     tools={<DetailTool ref={plus} label="Add a step" icon={Plus} pending={looking} aria-haspopup="menu" aria-expanded={menu !== null} onClick={({ currentTarget: tool }) => {
       if (menu !== null) setMenu(null);
       else void look(async () => { const choices = await choicesFor(value.tickets); if (tool.checkVisibility()) setMenu({ anchor: tool.getBoundingClientRect(), choices }); });

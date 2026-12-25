@@ -133,7 +133,9 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
   </Activity>));
   draw();
   const section = () => fixture.host.querySelector<HTMLElement>('section:is([aria-label="When it merges"], [aria-label="After the merge"])');
-  return { calls, put, draw, section, host: fixture.host, rows: () => rowsOf(section()), dispose: () => { fixture.dispose(); restore(); } };
+  /** The steps were read, so one can be added. */
+  const isRead = () => section()?.querySelector('[aria-label="Add a step"]') != null;
+  return { calls, put, draw, section, isRead, host: fixture.host, rows: () => rowsOf(section()), dispose: () => { fixture.dispose(); restore(); } };
 }
 
 function Turn() {
@@ -185,7 +187,7 @@ async function choose(shown: ReturnType<typeof showSteps>, label: string): Promi
 async function each(kept: PullSteps, test: (shown: ReturnType<typeof showSteps>) => Promise<void>, detail: Partial<PullRequestDetailDto> = {}, stubs: Partial<Bridge> = {}) {
   const shown = showSteps(kept, detail, stubs);
   try {
-    await until(() => shown.section() !== null, 'The part shows');
+    await until(shown.isRead, 'The part shows');
     await test(shown);
   }
   finally { shown.dispose(); }
@@ -782,6 +784,29 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           assert(menu() === null, 'A menu that found no button to hang from stays closed');
         }
       }, {}, { getGoogleStatus: status });
+    }],
+    ['what could not be read says why, and is read again when asked', async () => {
+      let failing = true;
+      const read = async <T,>(value: T): Promise<T> => { if (failing) throw new Error('The backend is starting'); return value; };
+      const shown = showSteps(none, {}, { getPullSteps: () => read({ ...none, steps: [step(MAIL)] }), getPullMessages: () => read(MESSAGES) });
+      const parts = { 'When it merges': 'Couldn’t load the steps', Messages: 'Couldn’t load the messages' };
+      try {
+        for (const [name, title] of Object.entries(parts)) {
+          const part = () => shown.host.querySelector<HTMLElement>(`section[aria-label="${name}"]`);
+          failing = true;
+          await until(() => part()?.querySelector('[role="alert"]') != null, `${name} says that it could not be read`);
+          assert(part()?.textContent?.includes(`${title}The backend is starting`) === true && !part()?.textContent?.includes('None'), `What and why: ${part()?.textContent}`);
+          failing = false;
+          button('Try again', part() as HTMLElement).click();
+          await until(() => part()?.querySelector('.pull-details__row') != null, 'Then it shows');
+          failing = true;
+          window.dispatchEvent(new Event(STEPS_CHANGED));
+          await settle();
+          await settle();
+          assert(part()?.querySelector('[role="alert"]') === null, 'A later read that fails leaves what is there');
+        }
+      }
+      finally { shown.dispose(); }
     }],
     ['a closed pull request with nothing planned shows nothing, and long words never widen the panel', async () => {
       const shown = showSteps(none, { state: 'closed' });

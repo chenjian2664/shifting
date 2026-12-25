@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { plural } from '@shifting/ui/displayText';
+import { Failure, Loading } from '@shifting/ui/slate';
 import { Mail, MessageSquare, Plug, Plus } from 'lucide-react';
 import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import BotFace from '../BotFace';
@@ -58,7 +59,7 @@ async function open({ conversation, address, place }: PullMessage): Promise<void
 /** Every conversation about the pull request's work, each opening where it is: Slack threads, emails and chats. Only the user sees them. */
 export default function PullMessages({ workspaceId, pr, detail }: { workspaceId: string; pr: PullRequestDto; detail: PullRequestDetailDto }) {
   const { repo, number } = detail;
-  const { value, changed } = usePolled(`${workspaceId} ${number}`, opens => window.bridge.getPullMessages(workspaceId, number, !opens));
+  const { value, error: unread, reload, changed } = usePolled(`${workspaceId} ${number}`, opens => window.bridge.getPullMessages(workspaceId, number, !opens));
   const chat = useChat(state => state);
   const topics = useMemo(() => {
     const about = `${repo}#${number}`.toLowerCase();
@@ -75,7 +76,11 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
   useFocusBack(writing !== null, () => plus.current);
   const { error, run } = useAsyncAction();
   const { busy: looking, run: look } = useAsyncAction();
-  if (value === null) return null;
+  if (value === null) {
+    return <DetailSection title="Messages" onlyYou>
+      {unread === null ? <Loading className="pull-details__none p-0">Loading the messages…</Loading> : <Failure line className="px-0" title="Couldn’t load the messages" why={unread} onRetry={reload} />}
+    </DetailSection>;
+  }
   const count = value.length + topics.length;
   return <DetailSection title="Messages" onlyYou tools={<DetailTool ref={plus} label="Send a message" icon={Plus} pending={looking} aria-haspopup="menu" aria-expanded={menu !== null} onClick={({ currentTarget: tool }) => {
     if (menu !== null) setMenu(null);
