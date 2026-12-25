@@ -141,7 +141,8 @@ export function TaskOverviewView({ tasks: read, repositories, providers, bridge,
   useLayoutEffect(() => {
     const host = root.current;
     if (!host || focusedTask.current || host.closest('[inert]') || document.querySelector('dialog[open]')) return;
-    const focusedDialog = document.activeElement?.closest('[role="dialog"]');
+    // A page or a card is a dialog too, and lies under it.
+    const focusedDialog = document.activeElement?.closest('[role="dialog"]:not([data-navigation-layer])');
     if (focusedDialog && focusedDialog !== host) return;
     // The first render can precede the task list; move from New task to the active task once it arrives.
     const active = host.querySelector<HTMLButtonElement>('.agt-card.is-active .agt-card__open') ?? host.querySelector<HTMLButtonElement>('.agt-card__open');

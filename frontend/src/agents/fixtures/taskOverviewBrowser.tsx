@@ -131,6 +131,17 @@ async function keyboardSwitching(): Promise<void> {
     host.querySelector<HTMLButtonElement>('[aria-label="Close task switcher"]')?.click();
     await settle();
     assert(host.querySelector('.agt-overview') === null && document.activeElement === trigger, 'The visible Close button dismisses and restores focus');
+
+    // Over a card, which is a dialog too, the keys are the overview's.
+    const card = document.createElement('section');
+    card.role = 'dialog'; card.dataset.navigationLayer = 'true';
+    trigger.replaceWith(card); card.append(trigger); trigger.focus();
+    show(null);
+    await until(() => active() === 'Open task: First task', 'Over a card, the first task receives focus too');
+    await window.overviewKey('Escape');
+    await until(() => host.querySelector('.agt-overview') === null, 'Escape dismisses it there');
+    assert(escaped === 0 && document.activeElement === trigger, 'and leaves the card open, with the keyboard back in it');
+    card.replaceWith(trigger);
   }
   finally {
     window.removeEventListener('keydown', outsideEscape);
