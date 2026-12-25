@@ -80,6 +80,12 @@ public class PullRequestStepEntity
     @Column(columnDefinition = "TEXT")
     private String said;
 
+    // Empty in a row from before it was kept.
+    @Column(name = "shown_first")
+    private Boolean shownFirst;
+
+    private Instant agreed;
+
     @Column(nullable = false)
     private String state;
 
@@ -123,6 +129,8 @@ public class PullRequestStepEntity
         action = write(step.action());
         author = step.author().name();
         said = step.said().orElse(null);
+        shownFirst = step.shownFirst();
+        agreed = step.agreed().orElse(null);
         state = step.state().name();
         released = step.released().orElse(null);
         attempt = step.attempt();
@@ -136,8 +144,8 @@ public class PullRequestStepEntity
     public PullRequestStep toDomain()
     {
         return new PullRequestStep(id, workspaceId, Optional.ofNullable(pullRequest), Optional.ofNullable(taskId), Optional.ofNullable(turnId), Moment.valueOf(moment),
-                read(kind, action), Author.valueOf(author), Optional.ofNullable(said), State.valueOf(state), Optional.ofNullable(released), attempt, Optional.ofNullable(detail),
-                Optional.ofNullable(result), revision, createdAt, updatedAt);
+                read(kind, action), Author.valueOf(author), Optional.ofNullable(said), Boolean.TRUE.equals(shownFirst), Optional.ofNullable(agreed), State.valueOf(state),
+                Optional.ofNullable(released), attempt, Optional.ofNullable(detail), Optional.ofNullable(result), revision, createdAt, updatedAt);
     }
 
     private static String write(StepAction action)

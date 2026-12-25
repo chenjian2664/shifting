@@ -697,6 +697,37 @@ class TestTicketSteps
     }
 
     @Test
+    void whatTheUserSettledSinceTheyWroteStaysAsItIs()
+    {
+        String id = started(Optional.empty());
+        CloseRule asks = new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false);
+        JiraIssue issue = issue("In Progress");
+        PullRequest open = pull(40, "open");
+        own(open);
+        Instant wrote = clock.instant();
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, wrote)).as("nobody said anything yet").isFalse();
+        tickets.set(task, TURN, issue, asks);
+        assertThat(tickets.isSettled(issue, asks, wrote)).as("the same again").isFalse();
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, wrote)).as("they want to be asked, whatever a second call says").isTrue();
+        assertThat(TicketSteps.isSettled(work.view(work.requireItem("workspace", id)), wrote)).as("they may take it back").isFalse();
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, clock.instant())).as("a new message").isFalse();
+
+        work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.of(DONE));
+        assertThat(tickets.isSettled(issue, asks, wrote)).as("by hand").isTrue();
+        assertThat(TicketSteps.isSettled(work.view(work.requireItem("workspace", id)), wrote)).isTrue();
+        work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.empty());
+        assertThat(tickets.isSettled(issue, asks, wrote)).as("they took it away").isTrue();
+    }
+
+    @Test
+    void aRuleFromTheStartOfATaskIsTheirWordFromBefore()
+    {
+        Instant wrote = clock.instant();
+        started(Optional.of(WITHOUT_COMMENT));
+        assertThat(tickets.isSettled(issue("In Progress"), new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false), wrote)).isFalse();
+    }
+
+    @Test
     void workThatAMergeDeliveredClosesItsTicketWhateverClosesLater()
     {
         String id = started(Optional.of(WITHOUT_COMMENT));

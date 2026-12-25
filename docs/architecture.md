@@ -1283,8 +1283,10 @@ A step is something Shifting does once for a pull request: at once, when it open
 when it merges. It writes in Slack, comments on a ticket, creates one, sends an email
 or starts the next task. Its row in `pull_request_step` alone makes it happen; the
 links between things stay facts about the past. The row has the ids of where it goes,
-its exact words, whose words they are, and the user's own that asked an agent for it.
-An agent's own idea has none of those and does nothing until the user adds it.
+its exact words, whose words they are and since when it has them, the user's own that
+asked an agent for it, whether they want to see it first, and when they last said yes
+to it by a click. An agent's own idea has none of the last three and does nothing
+until the user adds it.
 What the merge does to a ticket's status is no step but the close rule of its work
 item, which the pull request's page shows and changes in the same place, for each
 ticket that `PullRequestTickets` finds behind it. What the user sets or takes away
@@ -1783,17 +1785,24 @@ So does a plan whose moment has passed, because nobody could look at it before i
 out.
 
 A step that asks first waits for the user's click, which they can give at once. When
-they typed the words behind it in that turn, pasted or not, it asks them on Home once
-its moment comes. An idea of the agent's own only waits, and a task leaves at most
-five of those that the user did not add. A place gets one message for one moment,
-whichever task of the pull request plans it: new words, and an idea that the user adds
-or asks for, take the place of those that an agent planned, the user's own stay, and
-what they left out does not come back in that turn. Words that only put a planned
-message right need not name its moment or its place again, only whom it did not go to
-before. What the user wanted to see first never goes by itself in words that they have
-not seen. Once the moment has passed, corrected words go out only with a click. A
-close rule has the same two ways, by itself or with a card that asks. Nobody has to
-add it, so without words of the user's that end that very ticket it is refused.
+the user wants it, as they do when they typed the words behind it in that turn, pasted
+or not, it asks them on Home once its moment comes. An idea of the agent's own only
+waits, and a task leaves at most five of those that the user did not add. A place gets
+one message for one moment, whichever task of the pull request plans it: new words,
+and an idea that the user adds or asks for, take the place of those that an agent
+planned, and the user's own stay. A new ticket and the next task go by their title.
+Words that only put a planned message right need not name its moment or its place
+again, only whom it did not go to before. Once the moment has passed, corrected words
+go out only with a click. A close rule has the same two ways, by itself or with a card
+that asks. Nobody has to add it, so without words of the user's that end that very
+ticket it is refused.
+
+An agent goes by what the user wrote at some point, so what they did to a step after
+that counts more. Their click stands for the words that they saw: the same again
+changes nothing, and others ask. What they left out comes back only on a newer
+message, and what they settled for a ticket stays. What they want to see first goes by
+itself only in words that were there when they wrote, and other words ask again, also
+after they said yes to the first ones.
 
 The same tool writes in Slack and creates a ticket at once, each on a card of its own
 that has the place and the exact words. No sentence and no Assistant stands in for
@@ -1805,9 +1814,9 @@ A task that a step started has no sentence of the user's until they write to it,
 steps cannot start one another without end. The agent reads back each step with its
 exact words and state. In a public repository, a turn that can publish by itself gets
 back only the words its own agent wrote, without what became of them. The agent takes
-back its own ideas freely, and what it planned in the same turn while the user has not
-changed it. Anything else it takes back only on words that the user typed in that
-turn; they then stand beside it as the reason.
+back its own ideas freely, and what it planned in the same turn on words of that turn.
+Anything else it takes back only on words that the user typed in that turn, and after
+their last click on it; they then stand beside it as the reason.
 
 Home's Slack cards come from Slack pages. A Slack page is Slack's own web app,
 signed in as the user, so Shifting registers no Slack app. Main follows

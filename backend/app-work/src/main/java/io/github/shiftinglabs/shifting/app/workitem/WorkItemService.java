@@ -590,6 +590,26 @@ public class WorkItemService
      */
     public record RuledIn(String turnId, boolean first) {}
 
+    /** The work that has an issue, a ticket, a pull request or a task, by the identity of that. */
+    public Optional<WorkItem> with(String identity)
+    {
+        return items.findByIdentity(identity);
+    }
+
+    /**
+     * Whether what happens to the issue or ticket of some work was settled since the user wrote something, so that those words change nothing any more:
+     * they did it by hand, or they want to be asked, which a rule that acts by itself would take back.
+     *
+     * @param now the rule that it has
+     * @param next the one that it is to get; empty to take that away
+     */
+    public static boolean isSettled(List<WorkItemEvent> history, Optional<CloseRule> now, Optional<CloseRule> next, Instant wrote)
+    {
+        boolean undoes = now.filter(rule -> rule.mode() == CloseRule.Mode.ASK).isPresent() && next.filter(rule -> rule.mode() == CloseRule.Mode.AUTO).isPresent();
+        return !now.equals(next) && round(history).stream().filter(event -> event.action().equals(CLOSE_RULE)).findFirst().filter(last -> !last.at().isBefore(wrote))
+                .map(WorkItemEvent::operationId).filter(last -> last.startsWith(IN_TURN) ? undoes : !last.startsWith(START)).isPresent();
+    }
+
     /** The last turn that set the rule in the round of a pull request, by its key, or in the newest one while there is none. */
     public static Optional<RuledIn> ruledIn(WorkItem item, Optional<String> pullRequest)
     {

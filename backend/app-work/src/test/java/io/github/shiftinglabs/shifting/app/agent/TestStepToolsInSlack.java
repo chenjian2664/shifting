@@ -34,6 +34,8 @@ import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps.Way;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps.Wish;
 import io.github.shiftinglabs.shifting.app.steps.StepRunner;
 import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
@@ -70,7 +72,6 @@ import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.pro
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
@@ -130,8 +131,9 @@ class TestStepToolsInSlack
         when(places.workspace("T1")).thenReturn("Demo");
         when(steps.ready(any(), any())).thenAnswer(call -> call.getArgument(1));
         when(steps.checked(any(), any())).thenAnswer(call -> call.getArgument(1));
-        when(steps.add(any(), any(), any(), any(), any(), anyBoolean())).thenAnswer(call -> step(call.getArgument(3),
-                call.<Boolean>getArgument(5) ? State.PLANNED : State.IDEA, Optional.empty()));
+        when(words.wroteAt(any(), any(), any())).thenReturn(turn.createdAt());
+        when(steps.add(any(), any(), any(), any())).thenAnswer(call -> step(call.getArgument(3),
+                call.<Wish>getArgument(1).way() == Way.BY_ITSELF ? State.PLANNED : State.IDEA, Optional.empty()));
     }
 
     @Test
@@ -142,7 +144,7 @@ class TestStepToolsInSlack
                 WorkLink.slack(CARD), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
 
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", SENTENCE)).path("note").asText()).startsWith("Planned.");
-        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(SENTENCE), true);
+        verify(steps).add(task, new Wish(turn.id(), turn.createdAt(), Optional.of(SENTENCE), Way.BY_ITSELF), Moment.MERGED, ANSWER);
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", "When this is merged, tell Ana")).path("note").asText()).as("who began it")
                 .startsWith("Planned.");
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", "When this is merged, tell me")).path("note").asText())
@@ -157,18 +159,18 @@ class TestStepToolsInSlack
         String sentence = "Once it is merged, post in #uploads that it works.";
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "uploads", "words", sentence)).path("note").asText())
                 .startsWith("Saved, but not to go by itself, because the user did not name #uploads");
-        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.of(sentence), false);
+        verify(steps).add(task, new Wish(turn.id(), turn.createdAt(), Optional.of(sentence), Way.ASKED), Moment.MERGED, inChannel);
 
         when(words.said(any())).thenReturn(ImmutableList.of(sentence));
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads", "words", sentence)).path("note").asText()).startsWith("Planned.");
-        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.of(sentence), true);
+        verify(steps).add(task, new Wish(turn.id(), turn.createdAt(), Optional.of(sentence), Way.BY_ITSELF), Moment.MERGED, inChannel);
 
         // The user pasted the link to an answer in the thread.
         String answer = "https://demo.slack.com/archives/C1/p1766610000000200?thread_ts=1766600000.000100&cid=C1";
         String linked = "When it is merged, reply in the thread " + answer;
         when(words.said(any())).thenReturn(ImmutableList.of(linked));
         assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", answer, "words", linked)).path("note").asText()).startsWith("Planned.");
-        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(linked), true);
+        verify(steps).add(task, new Wish(turn.id(), turn.createdAt(), Optional.of(linked), Way.BY_ITSELF), Moment.MERGED, ANSWER);
 
         assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text()))).hasMessageContaining("did not come from a thread in Slack");
     }

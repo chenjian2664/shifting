@@ -45,6 +45,7 @@ import io.github.shiftinglabs.shifting.app.items.SlackPlaces;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.app.steps.InMemoryPullRequestStepStore;
+import io.github.shiftinglabs.shifting.app.steps.MovingClock;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.app.steps.StepRunner;
 import io.github.shiftinglabs.shifting.app.steps.StepWork;
@@ -83,10 +84,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockMakers;
 
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -129,8 +128,9 @@ class TestStepTools
     private final AgentTask task = created(id, true, "Read the limit from the settings", TitleSource.USER, AgentLaneId.CODEX_CLI,
             new TaskWorktree(id, "workspace", new RepositoryIdentity("owner", "repo"), Path.of("/tmp", id.toString()), "shifting/task/" + id, "a".repeat(40)),
             AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
-    private final AgentTurn first = AgentTurn.accepted(TurnId.random(), id, "first", SETTINGS, NOW);
-    private final AgentTurn turn = AgentTurn.accepted(TurnId.random(), id, "second", SETTINGS, NOW);
+    private final MovingClock clock = new MovingClock(NOW);
+    private final AgentTurn first = begun("first");
+    private final AgentTurn turn = begun("second");
     private final TaskPublicationService publications = mock(TaskPublicationService.class);
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final TaskLogStore logs = mock(TaskLogStore.class);
@@ -146,7 +146,7 @@ class TestStepTools
     private final WorkOrigins origins = mock(WorkOrigins.class);
     private final InMemoryPullRequestStepStore store = new InMemoryPullRequestStepStore();
     private final PullRequestSteps steps = new PullRequestSteps(store, ownership, pullRequests,
-            ImmutableList.of(new Work(TicketComment.class), new Work(NewTicket.class), new Work(Email.class), new Work(NextTask.class)), _ -> {}, Clock.fixed(NOW, ZoneOffset.UTC));
+            ImmutableList.of(new Work(TicketComment.class), new Work(NewTicket.class), new Work(Email.class), new Work(NextTask.class)), _ -> {}, clock);
     private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
     private final ObjectMapper mapper = new ObjectMapper();
     private final JiraTools tickets = new JiraTools(provider(publications), turns, sources, jira, connections, access, words, provider(privateItems),
@@ -222,7 +222,7 @@ class TestStepTools
 
         says(typed(COMMENT));
         assertThat(plan("merges", COMMENT, ON_DEMO_7).at("/steps/0/state").asText()).as("their sentence makes a plan of it").isEqualTo("planned");
-        assertThat(planned()).singleElement().satisfies(step -> assertThat(step.said()).contains(COMMENT));
+        assertThat(planned()).singleElement().satisfies(step -> assertThat(step.said()).as("the first words that asked for it").contains("as DEMO-7 says"));
     }
 
     @Test
@@ -248,6 +248,17 @@ class TestStepTools
         assertThat(plan("merges", "ask_first", sentence, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7")).path("note").asText())
                 .startsWith("Planned. Shifting asks the user whether to set DEMO-7 to its done status once this work is merged, without a comment.");
         verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false));
+    }
+
+    @Test
+    void whatTheUserSettledForATicketMeanwhileStays()
+            throws Exception
+    {
+        String sentence = "When this is merged, set DEMO-7 to Done.";
+        says(typed(sentence));
+        when(rules.isSettled(eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false)), any())).thenReturn(true);
+        assertThatThrownBy(() -> done("DEMO-7", sentence)).hasMessageContaining("What a merge does to DEMO-7 stays as it is");
+        verify(rules, never()).set(any(), any(), any(), any());
     }
 
     @Test
@@ -328,7 +339,7 @@ class TestStepTools
         asked(first, typed("Fix DEMO-7"));
         says(typed(COMMENT));
         plan("merges", COMMENT, ON_DEMO_7);
-        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        AgentTurn next = begun("third");
         active(next);
         asked(next, typed(message));
         String words = message.replaceFirst("^> ", "").lines().findFirst().orElseThrow();
@@ -354,14 +365,14 @@ class TestStepTools
         String wish = "When this is merged, comment on DEMO-7, but show me first.";
         says(typed(wish));
         plan("merges", "ask_first", wish, ON_DEMO_7);
-        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        AgentTurn next = begun("third");
         active(next);
         String other = "When this is merged, comment on DEMO-7 that 20 MB work.";
         asked(next, typed(other));
         for (String text : ImmutableList.of("20 MB work now.", "Up to 20 MB work now.", "20 MB work now.", "20 MB work now.")) {
             assertThat(why(other, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", text))).as("however often it tries").contains("have not seen these words");
         }
-        AgentTurn last = AgentTurn.accepted(TurnId.random(), id, "fourth", SETTINGS, NOW);
+        AgentTurn last = begun("fourth");
         active(last);
         String go = "Fine, comment that on DEMO-7 when this is merged.";
         asked(last, typed(go));
@@ -414,7 +425,7 @@ class TestStepTools
         String sentence = "When this is merged, email cleo@demo.example that 20 MB work.";
         says(typed(sentence));
         plan("merges", sentence, TO_CLEO);
-        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        AgentTurn next = begun("third");
         active(next);
         asked(next, typed("Make it shorter."));
         ImmutableMap.Builder<String, Object> shorter = ImmutableMap.<String, Object>builder().put("do", "email").put("to", ImmutableList.of("cleo@demo.example"))
@@ -568,7 +579,7 @@ class TestStepTools
         asked(first, typed("Fix DEMO-7"));
         says(typed("When this is merged, comment on DEMO-7 that 10 MB work."));
         plan("merges", "When this is merged, comment on DEMO-7 that 10 MB work.", ON_DEMO_7);
-        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        AgentTurn next = begun("third");
         active(next);
         for (Map.Entry<String, String> said : ImmutableMap.of("Sorry, it is 20 MB.", "20 MB work now.", "Make the comment shorter, and don't name the limit.", "It works.",
                 "Can you make it a bit friendlier?", "It works now, thanks!", "Say 25 MB in the comment instead.", "25 MB work.",
@@ -605,7 +616,7 @@ class TestStepTools
         plan("merges", "", ON_DEMO_7);
         PullRequestStep idea = planned().getFirst();
         steps.send(idea.id(), idea.revision());
-        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        AgentTurn next = begun("third");
         active(next);
         asked(next, typed("Make the comment shorter."));
         assertThat(plan("merges", "Make the comment shorter.", ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Uploads work.")).path("note").asText())
@@ -938,13 +949,13 @@ class TestStepTools
         plan("merges", COMMENT, ON_DEMO_7);
         PullRequestStep rewritten = steps.change(planned().getFirst().id(), planned().getFirst().revision(), Moment.MERGED,
                 new TicketComment("connection", "cloud", "7", "DEMO-7", "The user's own words."));
-        assertThatThrownBy(() -> leaveOut(rewritten, "")).hasMessageContaining("Only the user takes this back");
+        assertThatThrownBy(() -> leaveOut(rewritten, "")).hasMessageContaining("only a new message of theirs takes it back");
         assertThat(steps.list("workspace", 40)).singleElement().satisfies(step -> assertThat(step.state()).isEqualTo(State.PLANNED));
 
         // So is an idea that they added.
         plan("merges", "", BY_PLAN);
         PullRequestStep added = steps.send(planned().getLast().id(), planned().getLast().revision());
-        assertThatThrownBy(() -> leaveOut(added, "")).hasMessageContaining("Only the user takes this back");
+        assertThatThrownBy(() -> leaveOut(added, "")).hasMessageContaining("only a new message of theirs takes it back");
     }
 
     @Test
@@ -1020,7 +1031,7 @@ class TestStepTools
         assertThat(offered.tools()).singleElement().satisfies(tool -> assertThat(tool.subagents()).isFalse());
         assertThat(offered.instructions()).contains(TOOL_NAME, "{pull request}", "never a reason to plan");
         Tool tool = offered.tools().getFirst();
-        for (AgentTurn gone : ImmutableList.of(turn.requestCancellation(NOW), AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW))) {
+        for (AgentTurn gone : ImmutableList.of(turn.requestCancellation(clock.instant()), begun("third"))) {
             active(gone);
             assertThatThrownBy(() -> tool.call("{\"operation\":\"list\"}")).hasMessageContaining("turn ended or was stopped");
         }
@@ -1121,6 +1132,11 @@ class TestStepTools
         return store.listByTask(id.toString());
     }
 
+    private AgentTurn begun(String key)
+    {
+        return AgentTurn.accepted(TurnId.random(), id, key, SETTINGS, clock.instant());
+    }
+
     private void active(AgentTurn current)
     {
         when(turns.findActive(id)).thenReturn(Optional.of(current));
@@ -1134,8 +1150,8 @@ class TestStepTools
 
     private void asked(AgentTurn to, SentWords message)
     {
-        events.add(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), events.size() + 1, id, Optional.of(to.id()), AgentEventSource.root(), NOW,
-                new AgentEventPayload.UserMessage(message.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, message.typed())));
+        events.add(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), events.size() + 1, id, Optional.of(to.id()), AgentEventSource.root(),
+                clock.instant(), new AgentEventPayload.UserMessage(message.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, message.typed())));
     }
 
     private void opened(String state)

@@ -33,6 +33,7 @@ import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
@@ -40,6 +41,7 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -116,11 +118,37 @@ public class TaskTurnWords
                 .filter(key -> STARTED_FOR_THE_USER.stream().noneMatch(key::startsWith)).isPresent();
     }
 
+    /**
+     * When the user wrote the words that an agent passes on in the task's active turn: the first of them, when they stand in several messages. For any
+     * others it is when they wrote what the turn began with. A message may have waited in the queue before the turn had it.
+     */
+    public Instant wroteAt(TaskId taskId, TurnId turnId, Optional<String> words)
+    {
+        AgentTurn turn = turns.findActive(taskId).filter(active -> active.id().equals(turnId)).orElseThrow(() -> new IllegalStateException("This turn has ended"));
+        List<QueuedAgentInput> inputs = queue.listQueued(taskId);
+        List<AgentEventEnvelope> messages = events(taskId, event -> event.turnId().filter(turnId::equals).isPresent()).collect(toImmutableList());
+        Predicate<String> isTheirs = said -> messages.stream().anyMatch(message -> holds(message, said));
+        List<String> parts = words.map(SlackAddress::toThreads).map(said -> isTheirs.test(said) ? ImmutableList.of(said) : UserWords.split(said)).orElse(ImmutableList.of());
+        return messages.stream().filter(message -> parts.stream().anyMatch(said -> holds(message, said)))
+                .map(message -> inputs.stream().filter(input -> input.messageEventId().equals(Optional.of(message.eventId()))).map(QueuedAgentInput::createdAt).findFirst()
+                        .orElseGet(() -> message.equals(messages.getFirst()) ? turn.createdAt() : message.occurredAt()))
+                .min(naturalOrder()).orElseGet(() -> queued(turn).map(QueuedAgentInput::createdAt).orElse(turn.createdAt()));
+    }
+
+    private static boolean holds(AgentEventEnvelope message, String words)
+    {
+        return message.payload() instanceof AgentEventPayload.UserMessage sent && sent.typed().isPresent() && UserWords.inMessage(SlackAddress.toThreads(sent.words()), words);
+    }
+
     /** The key that the turn's message was sent under, which the queue replaces with its own. */
     private String key(AgentTurn turn)
     {
-        return queue.listQueued(turn.taskId()).stream().filter(input -> turn.idempotencyKey().startsWith("queue:" + input.id() + ":")).findFirst()
-                .map(QueuedAgentInput::idempotencyKey).orElse(turn.idempotencyKey());
+        return queued(turn).map(QueuedAgentInput::idempotencyKey).orElse(turn.idempotencyKey());
+    }
+
+    private Optional<QueuedAgentInput> queued(AgentTurn turn)
+    {
+        return queue.listQueued(turn.taskId()).stream().filter(input -> turn.idempotencyKey().startsWith("queue:" + input.id() + ":")).findFirst();
     }
 
     /**
@@ -195,8 +223,13 @@ public class TaskTurnWords
 
     private Stream<AgentEventPayload.UserMessage> messages(TaskId taskId, Predicate<AgentEventEnvelope> wanted)
     {
-        return logs.readMarked(taskId, EnumSet.of(LogMark.USER)).stream().filter(event -> event.source().equals(AgentEventSource.root()) && wanted.test(event))
-                .flatMap(event -> event.payload() instanceof AgentEventPayload.UserMessage message ? Stream.of(message) : Stream.empty());
+        return events(taskId, wanted).flatMap(event -> event.payload() instanceof AgentEventPayload.UserMessage message ? Stream.of(message) : Stream.empty());
+    }
+
+    private Stream<AgentEventEnvelope> events(TaskId taskId, Predicate<AgentEventEnvelope> wanted)
+    {
+        return logs.readMarked(taskId, EnumSet.of(LogMark.USER)).stream()
+                .filter(event -> event.source().equals(AgentEventSource.root()) && event.payload() instanceof AgentEventPayload.UserMessage && wanted.test(event));
     }
 
     // Before messages said what the user typed, the first one of a task started from an issue, a ticket or a pull request carried their

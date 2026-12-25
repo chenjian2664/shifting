@@ -31,17 +31,20 @@ import static java.util.Objects.requireNonNull;
  * @param pullRequest the key {@link WorkLink#pullRequest} makes; empty while the task has no pull request yet
  * @param taskId the task it was planned in. Its first pull request takes the step
  * @param turnId the turn it was planned in, which shows it to the user
- * @param said the user's own words that asked for it; empty for an agent's own idea, and once the user added or made a step by hand
+ * @param said the user's own words that asked for it first; empty for an agent's own idea and for a step made by hand
+ * @param shownFirst whether the user wants to see the words before they go, so that an agent's other words wait for another yes
+ * @param agreed when the user last said yes to it by a click: they added it, or gave it words of their own or another moment
  * @param released when the user sent it by a click after all, so that nothing holds it back any more
  * @param attempt how often it was begun. After an outcome nobody knows, the next one is another attempt
  * @param detail why it waits for the user, failed or was left out, or what a done one lacks
  * @param result the address of what it made, or where to look while nobody knows whether it did
+ * @param createdAt since when it has these words
  * @param updatedAt when it last changed, which for a done step is when it was done
  */
 @Builder(toBuilder = true)
 public record PullRequestStep(String id, String workspaceId, Optional<String> pullRequest, Optional<String> taskId, Optional<String> turnId, Moment moment, StepAction action,
-        Author author, Optional<String> said, State state, Optional<Instant> released, int attempt, Optional<String> detail, Optional<String> result, long revision,
-        Instant createdAt, Instant updatedAt)
+        Author author, Optional<String> said, boolean shownFirst, Optional<Instant> agreed, State state, Optional<Instant> released, int attempt, Optional<String> detail,
+        Optional<String> result, long revision, Instant createdAt, Instant updatedAt)
 {
     public enum Moment
     {
@@ -62,7 +65,7 @@ public record PullRequestStep(String id, String workspaceId, Optional<String> pu
 
     public enum State
     {
-        /** It does nothing until the user adds it: an agent's own idea, or what they {@link #said} they want to be asked about first. */
+        /** It does nothing until the user adds it: an agent's own idea, or what they {@link #said} they want and are to be asked about first. */
         IDEA,
         PLANNED,
         /** Its moment has come and it asks the user, because they wanted that or because it came too late for it to go by itself. */
@@ -94,12 +97,28 @@ public record PullRequestStep(String id, String workspaceId, Optional<String> pu
         requireNonNull(action, "action is null");
         requireNonNull(author, "author is null");
         checkOptionalText(said, "said");
+        requireNonNull(agreed, "agreed is null");
         requireNonNull(state, "state is null");
         requireNonNull(released, "released is null");
         checkOptionalText(detail, "detail");
         checkOptionalText(result, "result");
         requireNonNull(createdAt, "createdAt is null");
         requireNonNull(updatedAt, "updatedAt is null");
+    }
+
+    /** A new one, which the user has not clicked on. */
+    public PullRequestStep(String id, String workspaceId, Optional<String> pullRequest, Optional<String> taskId, Optional<String> turnId, Moment moment, StepAction action,
+            Author author, Optional<String> said, State state, Optional<Instant> released, int attempt, Optional<String> detail, Optional<String> result, long revision,
+            Instant createdAt, Instant updatedAt)
+    {
+        this(id, workspaceId, pullRequest, taskId, turnId, moment, action, author, said, false, Optional.empty(), state, released, attempt, detail, result, revision, createdAt,
+                updatedAt);
+    }
+
+    /** Whether the user said yes by a click to the words that it has now. */
+    public boolean isClicked()
+    {
+        return agreed.filter(click -> !click.isBefore(createdAt)).isPresent();
     }
 
     /** Whether an agent did it at once, with the user's yes on a card that showed it. */

@@ -52,6 +52,7 @@ import java.util.Set;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
 import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -255,6 +256,32 @@ class TestTaskTurnWords
     }
 
     @Test
+    void wordsAreAsOldAsTheFirstMessageThatHasThem()
+    {
+        sent(turn, typed("When this is merged, comment on DEMO-7. Show me first."));
+        sent(turn, typed("Fine, comment that on DEMO-7 when this is merged."));
+        assertThat(words.wroteAt(id, turn.id(), Optional.of("Show me first."))).as("what the turn began with").isEqualTo(Instant.EPOCH);
+        assertThat(words.wroteAt(id, turn.id(), Optional.of("Fine, comment that on DEMO-7 when this is merged."))).isEqualTo(Instant.ofEpochSecond(2));
+        assertThat(words.wroteAt(id, turn.id(), Optional.of("Show me first. Fine, comment that on DEMO-7 when this is merged."))).as("from both").isEqualTo(Instant.EPOCH);
+        for (Optional<String> other : ImmutableList.of(Optional.of("Nobody typed that."), Optional.<String>empty())) {
+            assertThat(words.wroteAt(id, turn.id(), other)).isEqualTo(Instant.EPOCH);
+        }
+
+        // The turn began later, or with what had waited in the queue.
+        active(AgentTurn.accepted(turn.id(), id, "sent-by-the-user", SETTINGS, Instant.ofEpochSecond(60)));
+        assertThat(words.wroteAt(id, turn.id(), Optional.of("Show me first."))).isEqualTo(Instant.ofEpochSecond(60));
+        queued("sent-by-the-user");
+        assertThat(words.wroteAt(id, turn.id(), Optional.empty())).isEqualTo(Instant.EPOCH);
+        // Or a message from the queue was handed to a turn that was under way.
+        sent(turn, typed("Make it shorter."));
+        assertThat(words.wroteAt(id, turn.id(), Optional.of("Make it shorter."))).isEqualTo(Instant.ofEpochSecond(3));
+        when(queue.listQueued(id)).thenReturn(ImmutableList.of(QueuedAgentInput.queued(QueuedInputId.random(), id, 1, "shorter", new BlobRef("input.txt", "text/plain", 4),
+                typed("Make it shorter."), SETTINGS, Instant.ofEpochSecond(1)).steered(turn.id(), events.getLast().eventId(), Instant.ofEpochSecond(3))));
+        assertThat(words.wroteAt(id, turn.id(), Optional.of("Make it shorter."))).isEqualTo(Instant.ofEpochSecond(1));
+        assertThatThrownBy(() -> words.wroteAt(id, first.id(), Optional.empty())).hasMessageContaining("This turn has ended");
+    }
+
+    @Test
     void whatTheUserSaidInATaskIsWhatTheyTypedAndDoNotQuote()
     {
         sent(first, untyped("Implement DEMO-7").adding("\n\n", "Keep it small, as DEMO-8 is.", ""));
@@ -269,7 +296,7 @@ class TestTaskTurnWords
     {
         QueuedAgentInput input = QueuedAgentInput.queued(QueuedInputId.random(), id, 1, key, new BlobRef("input.txt", "text/plain", 4), typed("fix it"), SETTINGS, Instant.EPOCH);
         when(queue.listQueued(id)).thenReturn(ImmutableList.of(input));
-        active(AgentTurn.accepted(turn.id(), id, "queue:" + input.id() + ":" + turn.id(), SETTINGS, Instant.EPOCH));
+        active(AgentTurn.accepted(turn.id(), id, "queue:" + input.id() + ":" + turn.id(), SETTINGS, Instant.ofEpochSecond(60)));
     }
 
     private void active(AgentTurn current)
@@ -290,7 +317,8 @@ class TestTaskTurnWords
 
     private void log(AgentTurn to, AgentEventSource source, AgentEventPayload.UserMessage message)
     {
-        events.add(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), events.size() + 1, id, Optional.of(to.id()), source, Instant.EPOCH,
+        int number = events.size() + 1;
+        events.add(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), number, id, Optional.of(to.id()), source, Instant.ofEpochSecond(number),
                 message));
     }
 

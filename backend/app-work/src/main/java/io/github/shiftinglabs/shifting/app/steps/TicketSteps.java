@@ -243,6 +243,19 @@ public class TicketSteps
         });
     }
 
+    /** Whether what a merge does to a ticket was settled since the user wrote what an agent goes by, so that this rule does not follow from that any more. */
+    public boolean isSettled(JiraIssue ticket, CloseRule rule, Instant wrote)
+    {
+        return work.with(WorkLink.jira(ticket.cloudId(), ticket.id()))
+                .filter(item -> WorkItemService.isSettled(item.history(), item.closeRule(), Optional.of(rule), wrote)).isPresent();
+    }
+
+    /** The same for taking the rule of some work away. */
+    public static boolean isSettled(WorkItemView item, Instant wrote)
+    {
+        return WorkItemService.isSettled(item.history(), item.closing().map(WorkItemClosing::rule), Optional.empty(), wrote);
+    }
+
     /** Why a merge may not get the ticket into a status, although it is a done one: Jira did not offer it when it was last read. */
     public Optional<String> notOffered(JiraIssue ticket, String status)
     {

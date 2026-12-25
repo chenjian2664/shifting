@@ -2096,13 +2096,14 @@ ticket and the Slack thread that the task came from need no name.
 
 To decide later, say that too, as in "but ask me first". Such a step waits for your
 **Add**, and asks you on Home once the pull request merges if you have not answered by
-then. A step also asks first when it should wait for more than the merge, such as a
-green nightly run, when you only wonder about it, when its words stand in an email, a
-chat or a ticket that you pasted, when the Assistant passed them on, when you say it
-in another language, and when its moment has already passed. An agent's own idea only
-waits for **Add**. A place gets one message: other words that you ask for take the
-place of the first. A draft is not open yet. To take a step back, say so, as in "leave
-the ticket alone after all".
+then. When the agent gives it other words, it asks you again. A step also asks first
+when it should wait for more than the merge, such as a green nightly run, when you
+only wonder about it, when its words stand in an email, a chat or a ticket that you
+pasted, when the Assistant passed them on, when you say it in another language, and
+when its moment has already passed. An agent's own idea only waits for **Add**. A
+place gets one message: other words that you ask for take the place of the first. A
+draft is not open yet. To take a step back, say so, as in "leave the ticket alone
+after all".
 
 A task can also write in Slack or create a ticket while it works. It shows you the
 place and the exact words first, and nothing goes out before you click **Post

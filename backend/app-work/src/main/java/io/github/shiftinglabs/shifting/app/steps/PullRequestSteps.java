@@ -57,7 +57,6 @@ import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Comparator.comparing;
-import static java.util.Comparator.reverseOrder;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -84,6 +83,25 @@ public class PullRequestSteps
 
     /** Published once a step was planned or sent, so that one whose moment has come does not wait for the next look. */
     public record StepsPlanned() {}
+
+    /** How an agent passes on that the user wants a step. */
+    public enum Way
+    {
+        /** They said so, with all that it takes. */
+        BY_ITSELF,
+        /** They want to see it first, which nobody has to prove. */
+        SHOWN_FIRST,
+        /** They may have said so, which their click settles. */
+        ASKED,
+    }
+
+    /**
+     * What an agent goes by when it plans a step.
+     *
+     * @param at when the user wrote the words that it goes by. What they did to a step since then counts more
+     * @param said the user's own words that ask for it; without them it is an idea of the agent's
+     */
+    public record Wish(TurnId turn, Instant at, Optional<String> said, Way way) {}
 
     public PullRequestSteps(PullRequestStepStore steps, TaskPullRequestOwnership ownership, PullRequestStore pullRequests, List<StepWork> works, ApplicationEventPublisher events,
             Clock clock)
@@ -138,19 +156,19 @@ public class PullRequestSteps
     }
 
     /** Whether an agent had it by itself, and the user did not add it. */
-    private static boolean isIdea(PullRequestStep step)
+    public static boolean isIdea(PullRequestStep step)
     {
-        return step.said().isEmpty() && (step.state() == State.IDEA || step.state() == State.LEFT_OUT);
+        return step.said().isEmpty() && !step.shownFirst() && step.agreed().isEmpty() && (step.state() == State.IDEA || step.state() == State.LEFT_OUT);
     }
 
     /** Whether the user wants it, by itself or once they are asked. An agent's own idea they only may want. */
     private static boolean isWanted(PullRequestStep step)
     {
-        return step.state() == State.PLANNED || step.state() == State.IDEA && step.said().isPresent();
+        return step.state() == State.PLANNED || step.state() == State.IDEA && !isIdea(step);
     }
 
     /** Whether the user wants to be asked once its moment comes, unless they answer before. */
-    static boolean asksInTime(PullRequestStep step)
+    public static boolean asksInTime(PullRequestStep step)
     {
         return step.state() == State.IDEA && isWanted(step) && step.moment() != Moment.NOW;
     }
@@ -242,31 +260,29 @@ public class PullRequestSteps
      * A task's agent plans a step. A place gets one message for a moment, so what the user wants there now takes the place of what an agent planned for
      * them, in other words, by itself or asked first; the same again is no second one. Their own step stays, and so does what went out or waits for their
      * click. An idea of the agent's own changes nothing. What is said once the moment has passed would be done before anybody could look at it, so it
-     * asks first, also when it takes the place of words that still wait. An idea that was left out does not come back by itself, and nothing that the
-     * user left out comes back in the same turn.
-     *
-     * @param said the user's own words that ask for it; without them it is an idea of the agent's
-     * @param byItself whether they want it done without another look
+     * asks first, also when it takes the place of words that still wait. An idea that was left out does not come back by itself. What the user left out
+     * does not come back on words from before that, nor does the same where they moved it away from.
      */
-    public PullRequestStep add(AgentTask task, TurnId turn, Moment moment, StepAction action, Optional<String> said, boolean byItself)
+    public PullRequestStep add(AgentTask task, Wish wish, Moment moment, StepAction action)
     {
         String workspaceId = task.workspaceId().orElseThrow();
         String taskId = task.id().toString();
         StepAction checked = work(action).check(workspaceId, action);
         Optional<String> key = key(task);
         Moment due = key.map(pull -> stillToCome(moment, pull)).orElse(moment);
-        State state = said.isPresent() && byItself && due == moment ? State.PLANNED : State.IDEA;
-        Instant now = clock.instant();
-        Optional<String> inTurn = Optional.of(turn.toString());
-        List<PullRequestStep> there = around(task).stream().filter(step -> (step.moment() == due || step.moment() == moment) && isOneOf(step.action(), checked))
-                .collect(toImmutableList());
-        checkArgument(there.stream().noneMatch(step -> step.state() == State.LEFT_OUT && step.author() == Author.USER && step.turnId().equals(inTurn)),
+        Optional<String> inTurn = Optional.of(wish.turn().toString());
+        boolean byItself = wish.way() == Way.BY_ITSELF;
+        boolean wanted = wish.said().isPresent() || wish.way() == Way.SHOWN_FIRST;
+        // Also for an earlier pull request of the task. One that an agent left out for them has their words as the reason.
+        checkArgument(Stream.concat(around(task).stream(), steps.listByTask(taskId).stream()).filter(step -> isAt(step, moment, due, checked))
+                        .noneMatch(step -> step.state() == State.LEFT_OUT && step.author() == Author.USER && step.detail().isEmpty() && !step.updatedAt().isBefore(wish.at())),
                 "The user left this out while you worked. Only a new message of theirs brings it back. Tell them so");
+        List<PullRequestStep> there = there(task, moment, checked);
         Optional<PullRequestStep> same = there.stream().filter(step -> isOpen(step) && step.action().equals(checked)).findFirst();
-        if (said.isEmpty() && same.isPresent()) {
+        if (!wanted && same.isPresent()) {
             return same.orElseThrow();
         }
-        if (said.isPresent()) {
+        if (wanted) {
             Optional<PullRequestStep> agents = there.stream().filter(PullRequestSteps::isWordedByAgent).findFirst();
             Optional<PullRequestStep> others = there.stream().filter(step -> !isIdea(step) && !isWordedByAgent(step) && step.state() != State.LEFT_OUT)
                     .filter(step -> isOpen(step) || step.turnId().equals(inTurn)).findFirst();
@@ -275,51 +291,69 @@ public class PullRequestSteps
                 PullRequestStep step = others.orElseThrow();
                 checkArgument(step.action().equals(checked) && isOpen(step) && (byItself || step.state().waitsForUser()), "The user has their own words for this place, or it went "
                         + "out or waits for their click, so nothing is planned. list shows it. Tell them so");
+                agents.filter(old -> old.moment() == step.moment() && !isNews(old, wish.at())).ifPresent(this::replaced);
                 return step;
             }
             Optional<PullRequestStep> taken = agents.or(() -> same);
             if (taken.isPresent()) {
-                PullRequestStep taking = take(taken.orElseThrow(), task, inTurn, checked, said, byItself, state);
-                same.filter(idea -> !idea.id().equals(taking.id())).ifPresent(this::replaced);
+                PullRequestStep taking = take(taken.orElseThrow(), task, wish, checked, due != moment);
+                same.filter(idea -> isIdea(idea) && !idea.id().equals(taking.id())).ifPresent(this::replaced);
                 return taking;
             }
         }
         List<PullRequestStep> before = steps.listByTask(taskId);
         long left = there.stream().filter(step -> step.state() == State.LEFT_OUT && step.action().equals(checked)).count();
-        checkArgument(said.isPresent() || left == 0, "This was left out before, so only the user's own words bring it back");
+        checkArgument(wanted || left == 0, "This was left out before, so only the user's own words bring it back");
         checkArgument(before.stream().filter(PullRequestSteps::isOpen).count() < MOST, "A task plans at most %s steps", MOST);
         // One that the user left out counts on, or it would come back in other words.
-        checkArgument(said.isPresent() || before.stream().filter(PullRequestSteps::isIdea).count() < IDEAS,
+        checkArgument(wanted || before.stream().filter(PullRequestSteps::isIdea).count() < IDEAS,
                 "%s ideas of this task already wait for the user or were left out, so leave no more", IDEAS);
-        String id = newId(taskId + "\n" + turn + "\n" + due + "\n" + checked, left, checked, key);
-        PullRequestStep step = new PullRequestStep(id, workspaceId, key, Optional.of(taskId), inTurn, due, checked, Author.AGENT, said, state, Optional.empty(), 0,
-                Optional.empty(), Optional.empty(), 0, now, now);
-        return plan(step);
+        Instant now = clock.instant();
+        String id = newId(taskId + "\n" + wish.turn() + "\n" + due + "\n" + checked, left, due, checked, key);
+        return plan(new PullRequestStep(id, workspaceId, key, Optional.of(taskId), inTurn, due, checked, Author.AGENT, wish.said(), wish.way() == Way.SHOWN_FIRST, Optional.empty(),
+                byItself && due == moment ? State.PLANNED : State.IDEA, Optional.empty(), 0, Optional.empty(), Optional.empty(), 0, now, now));
     }
 
     /**
      * An id that comes from the step, so that two calls at once make one. What was planned in the same words before may have others by now, be left out or
      * belong to a pull request that closed, and then this is another one.
      */
-    private String newId(String seed, long count, StepAction action, Optional<String> pullRequest)
+    private String newId(String seed, long count, Moment moment, StepAction action, Optional<String> pullRequest)
     {
         String id = stableId(seed + "\n" + count).toString();
-        return steps.find(id).filter(found -> !(isOpen(found) && found.action().equals(action) && found.pullRequest().equals(pullRequest))).isEmpty() ? id
-                : newId(seed, count + 1, action, pullRequest);
+        Optional<PullRequestStep> found = steps.find(id);
+        Optional<PullRequestStep> same = found.filter(step -> isOpen(step) && step.action().equals(action) && step.pullRequest().equals(pullRequest));
+        checkArgument(same.filter(step -> step.moment() != moment).isEmpty(),
+                "The user moved this to another moment while you worked. Only a new message of theirs brings it back. Tell them so");
+        return found.isEmpty() || same.isPresent() ? id : newId(seed, count + 1, moment, action, pullRequest);
     }
 
-    /** Gives what an agent has there already the words and the way of now. */
-    private PullRequestStep take(PullRequestStep step, AgentTask task, Optional<String> inTurn, StepAction action, Optional<String> said, boolean byItself, State state)
+    /** Whether the user said yes to a step by a click after they wrote what an agent goes by. */
+    public static boolean isNews(PullRequestStep step, Instant wrote)
+    {
+        return step.agreed().filter(click -> !click.isBefore(wrote)).isPresent();
+    }
+
+    /**
+     * Gives what an agent has there already the words and the way of now. A click of which the agent does not know is for the words that the user saw, so
+     * the same again changes nothing, and others ask. What the user wants to see first goes by itself only in words that stood there when they wrote.
+     */
+    private PullRequestStep take(PullRequestStep step, AgentTask task, Wish wish, StepAction action, boolean late)
     {
         boolean same = step.action().equals(action);
-        // The user added it in the turn whose words the agent still goes by. That click is for these words alone, so it stands for them, and others ask.
-        boolean clicked = step.state() == State.PLANNED && step.said().isEmpty() && step.turnId().equals(inTurn);
-        if (same && isWanted(step) && (step.state() == state || clicked || step.state() == State.PLANNED && byItself)) {
+        boolean news = isNews(step, wish.at());
+        if (same && (news || step.state() == State.PLANNED && wish.way() == Way.BY_ITSELF)) {
+            return step;
+        }
+        boolean shownFirst = step.shownFirst() || news || wish.way() == Way.SHOWN_FIRST;
+        boolean goes = wish.way() == Way.BY_ITSELF && !late && (!shownFirst || same && step.createdAt().isBefore(wish.at()));
+        if (same && !goes && step.state() == State.IDEA && isWanted(step) && step.shownFirst() == shownFirst) {
             return step;
         }
         Instant now = clock.instant();
-        return save(step, step.in(clicked ? State.IDEA : state, Optional.empty(), now).toBuilder().workspaceId(task.workspaceId().orElseThrow())
-                .taskId(Optional.of(task.id().toString())).turnId(inTurn).action(action).said(said).released(Optional.empty()).createdAt(now).build());
+        return save(step, step.in(goes ? State.PLANNED : State.IDEA, Optional.empty(), now).toBuilder().workspaceId(task.workspaceId().orElseThrow())
+                .taskId(Optional.of(task.id().toString())).turnId(Optional.of(wish.turn().toString())).action(action).said(step.said().or(wish::said)).shownFirst(shownFirst)
+                .released(Optional.empty()).createdAt(now).build());
     }
 
     /** The step as it would be saved, with what the place adds to it. What is not possible there is refused. */
@@ -340,12 +374,24 @@ public class PullRequestSteps
      */
     public Optional<PullRequestStep> worded(AgentTask task, Moment moment, StepAction action)
     {
-        return around(task).stream().filter(step -> step.moment() == moment && isOneOf(step.action(), action) && isWordedByAgent(step)).findFirst();
+        return there(task, moment, action).stream().filter(PullRequestSteps::isWordedByAgent).findFirst();
     }
 
     private static boolean isWordedByAgent(PullRequestStep step)
     {
         return isWanted(step) && step.author() == Author.AGENT;
+    }
+
+    /** What is there for a place and a moment. Once that has passed, what came too late for any moment is, too, but only behind what was planned for this one. */
+    private List<PullRequestStep> there(AgentTask task, Moment moment, StepAction action)
+    {
+        Moment due = key(task).map(pull -> stillToCome(moment, pull)).orElse(moment);
+        return around(task).stream().filter(step -> isAt(step, moment, due, action)).sorted(comparing(step -> step.moment() != moment)).collect(toImmutableList());
+    }
+
+    private static boolean isAt(PullRequestStep step, Moment moment, Moment due, StepAction action)
+    {
+        return (step.moment() == moment || step.moment() == due) && isOneOf(step.action(), action);
     }
 
     /** The steps of a task's pull request, and those that wait for it to be there, also what was left out. What an earlier one had is not among them. */
@@ -384,7 +430,10 @@ public class PullRequestSteps
         return require(id);
     }
 
-    /** Whether only one of them is to be done at a moment: they are the same, or both say something to the same people in the same place. */
+    /**
+     * Whether only one of them is to be done at a moment: they are the same, or both say something to the same people in the same place. Work goes by its
+     * title.
+     */
     private static boolean isOneOf(StepAction one, StepAction other)
     {
         return one.equals(other) || switch (one) {
@@ -392,7 +441,9 @@ public class PullRequestSteps
                     && message.thread().equals(also.thread());
             case TicketComment comment -> other instanceof TicketComment also && comment.cloudId().equals(also.cloudId()) && comment.issueId().equals(also.issueId());
             case Email email -> other instanceof Email also && receivers(email).equals(receivers(also));
-            case NewTicket _, NextTask _ -> false;
+            case NewTicket ticket -> other instanceof NewTicket also && ticket.cloudId().equals(also.cloudId()) && ticket.project().equals(also.project())
+                    && ticket.title().equalsIgnoreCase(also.title());
+            case NextTask next -> other instanceof NextTask also && next.title().equalsIgnoreCase(also.title());
         };
     }
 
@@ -452,14 +503,11 @@ public class PullRequestSteps
         return save(step, agreed(step.toBuilder().moment(due(step, moment)).action(checked).author(checked.equals(step.action()) ? step.author() : Author.USER).build()));
     }
 
-    /**
-     * The step with the user's yes of now, which takes the place of the words that asked for it: it goes at once when its moment has passed, however long
-     * ago, and else not before that comes.
-     */
+    /** The step with the user's yes of now: it goes at once when its moment has passed, however long ago, and else not before that comes. */
     private PullRequestStep agreed(PullRequestStep step)
     {
         Instant now = clock.instant();
-        return step.in(State.PLANNED, Optional.empty(), now).toBuilder().said(Optional.empty())
+        return step.in(State.PLANNED, Optional.empty(), now).toBuilder().agreed(Optional.of(now))
                 .released(Optional.of(now).filter(_ -> due(step, step.moment()) == Moment.NOW)).build();
     }
 
@@ -468,7 +516,7 @@ public class PullRequestSteps
         return step.pullRequest().map(key -> stillToCome(moment, key)).orElse(moment);
     }
 
-    /** The user adds an agent's idea, or sends what waited for their click. A place gets one message, so an idea takes the place of what an agent planned there. */
+    /** The user adds an agent's idea, or sends what waited for their click. */
     public PullRequestStep send(String id, long revision)
     {
         PullRequestStep step = require(id, revision);
@@ -476,9 +524,11 @@ public class PullRequestSteps
         return save(step, agreed(step));
     }
 
+    /** A place gets one message in an agent's words, so an idea that the user adds, and what they move there, takes the place of what an agent planned. */
     private void takePlace(PullRequestStep step, Moment moment, StepAction action)
     {
-        if (step.state() != State.IDEA) {
+        boolean moved = step.author() == Author.AGENT && step.action().equals(action) && step.moment() != moment;
+        if (step.state() != State.IDEA && !moved) {
             return;
         }
         Moment due = due(step, moment);
@@ -493,20 +543,24 @@ public class PullRequestSteps
     }
 
     /**
-     * The pull request that its task has now takes a step. Another one may be planned for the same place there, as after a close that was taken back.
-     * One stays then: the user's own, or else the newer.
+     * The pull request that its task has now takes a step. Another one may be planned for the same place there, as after a close that was taken back. The
+     * user's own stays then, and of those in an agent's words the one on which the user had their last word; beside their own only when they clicked on it.
      */
     void attach(PullRequestStep step, String key)
     {
-        PullRequestStep attached = step.toBuilder().pullRequest(Optional.of(key)).build();
-        if (!steps.update(step, attached)) {
+        // Nobody here knew yet that its moment had passed when it was planned.
+        boolean late = step.state() == State.PLANNED && !step.isClicked() && moment(step, find(key)).filter(step.createdAt()::isAfter).isPresent();
+        PullRequestStep attached = step.toBuilder().pullRequest(Optional.of(key)).state(late ? State.ASKS : step.state()).build();
+        if (!steps.update(step, attached) || !isWanted(step)) {
             return;
         }
-        Moment due = due(attached, step.moment());
-        steps.listByPullRequest(key).stream()
-                .filter(other -> isWanted(step) && isWanted(other) && due(other, other.moment()) == due && isOneOf(other.action(), step.action()))
-                .sorted(comparing(PullRequestSteps::isWordedByAgent).thenComparing(PullRequestStep::createdAt, reverseOrder())).skip(1)
-                .filter(PullRequestSteps::isWordedByAgent).forEach(this::replaced);
+        List<PullRequestStep> there = steps.listByPullRequest(key).stream().filter(other -> other.id().equals(step.id()) || isWanted(other))
+                .filter(other -> other.moment() == step.moment() && isOneOf(other.action(), step.action())).collect(toImmutableList());
+        boolean own = there.stream().anyMatch(other -> other.author() == Author.USER);
+        List<PullRequestStep> agents = there.stream().filter(other -> other.author() == Author.AGENT).collect(toImmutableList());
+        Optional<PullRequestStep> stays = agents.stream().filter(other -> !own || other.isClicked())
+                .max(comparing(other -> other.agreed().filter(other.createdAt()::isBefore).orElse(other.createdAt())));
+        agents.stream().filter(other -> !Optional.of(other).equals(stays)).forEach(this::replaced);
     }
 
     /** The user looked, and what nobody knew of is there. */

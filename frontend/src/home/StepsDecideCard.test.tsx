@@ -14,7 +14,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { waitingStep, waitingSteps } from '../pulls/fixtures/waitingSteps';
-import { parseWaitingSteps, type WaitingSteps } from '../pulls/steps';
+import { parsePullStep, parseWaitingSteps, type WaitingSteps } from '../pulls/steps';
 import type { PartHold } from './hold';
 import { StepsDecideCard } from './StepsDecideCard';
 
@@ -79,8 +79,8 @@ describe('StepsDecideCard', () => {
 
 describe('parseWaitingSteps', () => {
   const step = (action: unknown, state = 'FAILED') => ({
-    step: { id: 's1', workspaceId: 'ws1', pullRequest: 'PULL:8:40', taskId: null, turnId: null, moment: 'MERGED', action, author: 'USER', said: null, state, released: null,
-      attempt: 1, detail: 'Google sign-in ended', result: null, revision: 4, createdAt: '2026-12-10T08:00:00Z', updatedAt: '2026-12-10T09:00:00Z' },
+    step: { id: 's1', workspaceId: 'ws1', pullRequest: 'PULL:8:40', taskId: null, turnId: null, moment: 'MERGED', action, author: 'USER', said: null, shownFirst: false, agreed: null, state,
+      released: null, attempt: 1, detail: 'Google sign-in ended', result: null, revision: 4, createdAt: '2026-12-10T08:00:00Z', updatedAt: '2026-12-10T09:00:00Z' },
     question: 'Email cleo@demo.example that it merged?', words: 'Subject: Upload limits', button: 'Try again', doing: 'Sending email', done: 'Email sent',
     since: '2026-12-10T08:30:00Z',
   });
@@ -99,6 +99,11 @@ describe('parseWaitingSteps', () => {
       detail: 'Google sign-in ended', result: null, updatedAt: '2026-12-10T09:00:00Z', since: '2026-12-10T08:30:00Z', question: 'Email cleo@demo.example that it merged?',
       words: 'Subject: Upload limits', button: 'Try again', doing: 'Sending email', done: 'Email sent' });
     expect(read.steps.slice(1).map(each => each.action.kind)).toEqual(['SLACK', 'TICKET_COMMENT', 'NEW_TICKET', 'TASK']);
+  });
+
+  it('knows what the user wants, by their words or because they want to see it first', () => {
+    const { step: saved } = step({ kind: 'TASK', title: 'Limit by plan', text: 'Go on' }, 'IDEA');
+    expect([{}, { said: 'then start on it' }, { shownFirst: true }].map(more => parsePullStep({ step: { ...saved, ...more } }).asked)).toEqual([false, true, true]);
   });
 
   it('refuses a step that does not wait or that it does not know', () => {

@@ -40,6 +40,8 @@ import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps.Way;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps.Wish;
 import io.github.shiftinglabs.shifting.app.steps.StepRunner;
 import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
@@ -66,6 +68,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -438,27 +441,28 @@ public class StepTools
         Predicate<String> deed = sentence -> kind == Kind.NEXT_TASK && when == When.MERGES || kind.saidIn(sentence, plan.called());
         Optional<String> doubt = how == How.ASK_FIRST ? Optional.empty() : notTheirs(task, turn, said)
                 .or(() -> goes.map(old -> newcomer(task, turn, said.orElseThrow(), plan.targets().stream().filter(target -> !goesTo(old, target)).collect(toImmutableList())))
-                        .orElseGet(() -> unmeant(task, turn, when, said.orElseThrow(), deed, plan.targets())))
-                .or(() -> before.filter(old -> isUnseen(old, task, turn, action)).map(_ -> "they wanted to see it first and have not seen these words"));
+                        .orElseGet(() -> unmeant(task, turn, when, said.orElseThrow(), deed, plan.targets())));
         boolean byItself = how == How.BY_ITSELF && doubt.isEmpty();
-        // Nobody has to prove that they want to be asked. The words that asked for a step stay with it when others only put it right.
-        Optional<String> asked = said.filter(words -> how == How.ASK_FIRST && before.isPresent() || wrote(task, turn, words))
-                .map(words -> byItself && goes.isEmpty() ? words : before.flatMap(PullRequestStep::said).orElse(words));
-        PullRequestStep step = steps.getObject().add(task, turn, when.moment, plan.action(), asked, byItself);
-        String replaces = before.filter(old -> asked.isPresent() && !old.action().equals(step.action()))
+        Optional<String> typed = said.filter(words -> wrote(task, turn, words));
+        // Nobody has to prove that they want to be asked, once there is something to ask them about.
+        boolean first = how == How.ASK_FIRST && (typed.isPresent() || said.isPresent() && before.isPresent());
+        Way way = byItself ? Way.BY_ITSELF : first ? Way.SHOWN_FIRST : Way.ASKED;
+        PullRequestStep step = steps.getObject().add(task, new Wish(turn, words.wroteAt(task.id(), turn, said), typed, way), when.moment, plan.action());
+        String replaces = before.map(PullRequestStep::action).filter(old -> !steps.getObject().worded(task, when.moment, old).map(PullRequestStep::action).equals(Optional.of(old)))
                 .map(_ -> "It takes the place of the words that were planned there. ").orElse("");
         if (step.state() == State.IDEA) {
             Optional<String> why = doubt.or(() -> Optional.of(steps.getObject().isDue(step) ? "the pull request " + when.past + " already and the user has not seen this"
-                    : "the user has not seen these words").filter(_ -> byItself));
+                    : "they want to see it first and have not seen these words").filter(_ -> byItself));
             return told(task, why.map(reason -> "Saved, but not to go by itself, because " + reason + ". ").orElse("Saved. ") + replaces
                     + "It goes out only on the user's click. They see it with Add and Leave out"
-                    + (step.said().isPresent() && step.moment() != Moment.NOW ? ", and Shifting asks them once the pull request " + name(when) : "") + ". Tell them in one line.");
+                    + (PullRequestSteps.asksInTime(step) ? ", and Shifting asks them once the pull request " + name(when) : "") + ". Tell them in one line.");
         }
         if (step.state() != State.PLANNED) {
             return told(task, "This step is there already, as its state says.");
         }
-        return told(task, how == How.ASK_FIRST ? "This step is there already, and it goes by itself. If the user wants to be asked first, give the words in which they say so. "
-                + "What they planned or added themselves only they change, on the pull request's page."
+        return told(task, first ? "The user said yes to these words after they wrote that, so this goes by itself. Tell them in one line."
+                : how == How.ASK_FIRST ? "This step is there already, and it goes by itself. If the user wants to be asked first, give the words in which they say so. "
+                + "What they planned themselves only they change, on the pull request's page."
                 : "Planned. Shifting does it once when the pull request " + name(when) + (when == When.OPENS ? " and is no draft" : "") + ", with exactly these words. " + replaces
                         + "The user can change it or leave it out until then. Tell them in one line.");
     }
@@ -611,6 +615,8 @@ public class StepTools
                 .or(() -> status.filter(_ -> !goes || !status.equals(before.flatMap(CloseRule::status)))
                         .filter(_ -> words.sentences(task.id(), turn, said.orElseThrow()).stream().noneMatch(deed)).map(name -> "the user did not name the status " + name))
                 .or(() -> goes ? Optional.empty() : unmeant(task, turn, when, said.orElseThrow(), deed, ImmutableList.of(target(ticket))));
+        checkState(!rules.getObject().isSettled(ticket, rule, words.wroteAt(task.id(), turn, said)), "What a merge does to %s stays as it is. The user settled that after they "
+                + "wrote this, so only a new message of theirs changes it. Tell them so", ticket.key());
         doubt.ifPresent(why -> {
             throw new IllegalStateException((before.isPresent() ? "The rule for " + ticket.key() + " stays as it is" : "Nothing is planned") + ", because " + why
                     + ". Only the user's own words set what a merge does to a ticket, such as “when this is merged, set " + ticket.key()
@@ -650,16 +656,6 @@ public class StepTools
         }
         return words.sentences(task.id(), turn, said.orElseThrow()).isEmpty() ? Optional.of("those are not the user's own words in this turn, or they say not to do it")
                 : Optional.empty();
-    }
-
-    /**
-     * Whether these are not the words that the user has seen of what they wanted to see first. What asks since an earlier turn has words of theirs from
-     * there, and what the agent made of it in this one they cannot have seen yet.
-     */
-    private boolean isUnseen(PullRequestStep before, AgentTask task, TurnId turn, StepAction action)
-    {
-        return before.state() == State.IDEA && before.said().filter(first -> !wrote(task, turn, first)).isPresent()
-                && (!before.action().equals(action) || before.turnId().equals(Optional.of(turn.toString())));
     }
 
     /** Whether the user typed this in the turn that they started, whether or not it is surely their own. */
@@ -758,6 +754,9 @@ public class StepTools
         checkArgument(step.isPresent() || rule.isPresent(), "There is no such step. list shows those there are");
         checkState(step.filter(found -> !PullRequestSteps.isOpen(found)).isEmpty() && rule.filter(StepTools::closed).isEmpty(),
                 "This is done, under way or left out already, so it cannot be taken back. list shows how it stands");
+        Instant wrote = words.wroteAt(task.id(), turn, said);
+        checkState(step.filter(found -> PullRequestSteps.isNews(found, wrote)).isEmpty() && rule.filter(work -> TicketSteps.isSettled(work, wrote)).isEmpty(),
+                "The user settled this after they wrote what you go by, so only a new message of theirs takes it back. Tell them so");
         boolean own = step.filter(found -> own(found, task, turn)).isPresent();
         checkState(own || notTheirs(task, turn, said).isEmpty(), "Only the user takes this back. Pass their words in this turn that say so, or plan it anew with ask_first, "
                 + "so that it asks them, and tell them about Leave out on the pull request's page");
@@ -772,10 +771,14 @@ public class StepTools
         return work.closing().filter(closing -> closing.stage() == WorkItemClosing.Stage.CLOSED).isPresent();
     }
 
-    /** Whether it is the agent's own still: an idea that nobody asked for, or what it planned in this very turn. What the user rewrote or added is theirs. */
-    private static boolean own(PullRequestStep step, AgentTask task, TurnId turn)
+    /**
+     * Whether it is the agent's own still: an idea that nobody asked for, or what it planned in this very turn on words of this turn. What the user asked
+     * for before, added or rewrote is theirs.
+     */
+    private boolean own(PullRequestStep step, AgentTask task, TurnId turn)
     {
-        return ofTask(step, task) && (step.said().isEmpty() ? step.state() == State.IDEA : step.turnId().equals(Optional.of(turn.toString())));
+        return ofTask(step, task) && (PullRequestSteps.isIdea(step) || step.agreed().isEmpty() && step.turnId().equals(Optional.of(turn.toString()))
+                && step.said().filter(words -> wrote(task, turn, words)).isPresent());
     }
 
     private static boolean ofTask(PullRequestStep step, AgentTask task)
