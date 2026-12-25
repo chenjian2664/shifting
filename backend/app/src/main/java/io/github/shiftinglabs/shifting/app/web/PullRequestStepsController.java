@@ -25,6 +25,7 @@ import io.github.shiftinglabs.shifting.core.domain.CloseRule;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Optional;
@@ -87,27 +89,36 @@ public class PullRequestStepsController
     @PutMapping("/steps/{id}")
     public Planned change(@PathVariable String workspaceId, @PathVariable String id, @RequestBody ChangedStep request)
     {
-        return reader.read(steps.change(id, request.revision(), request.moment(), request.action()));
+        return reader.read(steps.change(own(workspaceId, id), request.revision(), request.moment(), request.action()));
     }
 
     /** The user adds an agent's idea, or sends what waited for their click. */
     @PostMapping("/steps/{id}/send")
     public void send(@PathVariable String workspaceId, @PathVariable String id, @RequestParam long revision)
     {
-        steps.send(id, revision);
+        steps.send(own(workspaceId, id), revision);
     }
 
     /** The user looked, and what nobody knew of is there. */
     @PostMapping("/steps/{id}/found")
     public void found(@PathVariable String workspaceId, @PathVariable String id, @RequestParam long revision)
     {
-        steps.found(id, revision);
+        steps.found(own(workspaceId, id), revision);
     }
 
     @DeleteMapping("/steps/{id}")
     public void leaveOut(@PathVariable String workspaceId, @PathVariable String id, @RequestParam long revision)
     {
-        steps.leaveOut(id, revision);
+        steps.leaveOut(own(workspaceId, id), revision);
+    }
+
+    /** The step's id, when it was planned in this workspace. */
+    private String own(String workspaceId, String id)
+    {
+        if (!steps.require(id).workspaceId().equals(workspaceId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This step belongs to another workspace");
+        }
+        return id;
     }
 
     /**
