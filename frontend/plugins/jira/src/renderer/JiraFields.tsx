@@ -73,6 +73,8 @@ export function JiraFieldControl({ at, issue: listed, field: own, bare = false, 
   const issue = store.issue(listed);
   const field = detail?.fields.find(each => each.id === own.id) ?? own;
   const [open, setOpen] = useState(false);
+  /** A box for words that a key put away gives the keyboard to the button in its place. */
+  const byKey = useRef(false);
   const name = fieldName(field);
   const close = () => setOpen(false);
   const change = (values: JiraChoice[]) => store.change(at, field, values);
@@ -84,9 +86,9 @@ export function JiraFieldControl({ at, issue: listed, field: own, bare = false, 
     setOpen(now => !now);
   };
   if (!field.editable && field.control !== 'JIRA') return <span className="jira-value is-fixed"><FieldValue field={field} detail={detail} issue={issue} bare={bare} /></span>;
-  if (open && TYPED.has(field.control)) return <TypedField field={field} onSave={values => { setOpen(false); if (values !== null) change(values); }} />;
+  if (open && TYPED.has(field.control)) return <TypedField field={field} onSave={(values, key) => { byKey.current = key; setOpen(false); if (values !== null) change(values); }} />;
   return <div className="jira-anchor">
-    <button type="button" className={`jira-value${was === null ? '' : ' is-fresh'}${bare ? ' is-bare' : ''}`} aria-label={`${name}: ${text === '' ? 'none' : text}`} aria-haspopup={TYPED.has(field.control) || field.control === 'JIRA' ? undefined : 'dialog'}
+    <button type="button" autoFocus={byKey.current} className={`jira-value${was === null ? '' : ' is-fresh'}${bare ? ' is-bare' : ''}`} aria-label={`${name}: ${text === '' ? 'none' : text}`} aria-haspopup={TYPED.has(field.control) || field.control === 'JIRA' ? undefined : 'dialog'}
       aria-expanded={field.control === 'JIRA' ? undefined : open} title={hint ?? (field.control === 'JIRA' ? `Change ${name} in Jira` : `Change ${name.toLowerCase()}${bare && text !== '' ? `: ${text}` : ''}`)} disabled={disabled} onClick={show}>
       <FieldValue field={field} detail={detail} issue={issue} bare={bare} />
       {was !== null && was !== '' && <s>{was}</s>}
@@ -97,24 +99,24 @@ export function JiraFieldControl({ at, issue: listed, field: own, bare = false, 
   </div>;
 }
 
-function TypedField({ field, onSave }: { field: JiraTicketField; onSave: (values: JiraChoice[] | null) => void }) {
+function TypedField({ field, onSave }: { field: JiraTicketField; onSave: (values: JiraChoice[] | null, key: boolean) => void }) {
   const [draft, setDraft] = useState(field.values[0]?.id ?? '');
   const done = useRef(false);
   const words = draft.trim();
-  const key = field.control === 'TICKET' && words !== '' ? jiraIssueKey(words) : words;
-  const wrong = key === null || field.required && words === '';
-  const save = (keep: boolean) => {
+  const id = field.control === 'TICKET' && words !== '' ? jiraIssueKey(words) : words;
+  const wrong = id === null || field.required && words === '';
+  const save = (keep: boolean, key: boolean) => {
     if (done.current) return;
     done.current = true;
-    onSave(!keep || wrong ? null : key === '' ? [] : [{ id: key, name: key }]);
+    onSave(!keep || wrong ? null : id === '' ? [] : [{ id, name: id }], key);
   };
   return <input className="jira-value__input" autoFocus type={field.control === 'DATE' ? 'date' : field.control === 'NUMBER' ? 'number' : 'text'} step={field.control === 'NUMBER' ? 'any' : undefined} aria-label={fieldName(field)} aria-invalid={wrong || undefined}
-    placeholder={field.control === 'TICKET' ? 'ENG-1234 or a ticket link' : undefined} value={draft} onFocus={event => { if (field.control !== 'DATE') event.currentTarget.select(); }} onChange={event => setDraft(event.target.value)} onBlur={() => save(true)}
+    placeholder={field.control === 'TICKET' ? 'ENG-1234 or a ticket link' : undefined} value={draft} onFocus={event => { if (field.control !== 'DATE') event.currentTarget.select(); }} onChange={event => setDraft(event.target.value)} onBlur={() => save(true, false)}
     onKeyDown={event => {
       if (event.nativeEvent.isComposing || event.key !== 'Enter' && event.key !== 'Escape') return;
       // Escape leaves the field as it was, not the ticket around it.
       event.preventDefault(); event.stopPropagation();
-      save(event.key === 'Enter');
+      save(event.key === 'Enter', true);
     }} />;
 }
 

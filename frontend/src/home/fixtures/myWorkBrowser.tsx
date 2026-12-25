@@ -1014,6 +1014,7 @@ async function changesFieldsInPlace(): Promise<void> {
 
     await type('customfield_11', '8');
     await until(() => sent().endsWith('{"customfield_11":"8"}') && value('customfield_11').textContent === '8', `Points are typed: ${sent()}`);
+    assert(document.activeElement === value('customfield_11'), `and the keyboard is on their button again, not ${document.activeElement?.tagName}`);
     value('customfield_10').click();
     await until(() => host.querySelector('.jira-field-menu')?.textContent?.includes('Sprint 32') === true, 'The sprints that are not over are offered');
     assert(host.querySelector('.jira-field-menu')?.textContent?.includes('Sprint 30') === false, 'A closed one is not');
