@@ -13,7 +13,7 @@
  */
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { AppNotice } from '../../notices/contracts';
 import type { AgentRuleDto, AssistantCalendarOfferDto, AssistantItemDto, AssistantReportDto, Bridge, HeldReviewReplyDto } from '../../types';
 import { BUILT_IN, foundIn, ruleNotice, ruleOf, startNotice } from '../../rules/fixtures/builtInRules';
@@ -503,13 +503,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       const fixture = createFixtureRoot();
       const asked: unknown[][] = [];
       const report = quietReport();
-      let discussion: TaskDiscussionDto | null = null;
-      const previous = window.bridge;
+      let discussion: TaskDiscussionDto | null = null, taken = Promise.resolve();
+      const polls = controlTimers(3000), previous = window.bridge;
       window.bridge = { ...previous,
         listTaskDiscussions: async () => discussion === null ? [] : [discussion],
         askAssistantResult: async (...args: unknown[]) => {
           asked.push(args);
-          discussion = { id: 'discussion-1', taskId: 'task-1', turnId: 'source-turn', quote: 'The saved task result explains the cache invalidation change.',
+          await taken;
+          discussion = { id: 'discussion-1', taskId: 'task-1', turnId: String(args[1]), quote: 'The saved task result explains the cache invalidation change.',
             occurrence: 0, resolved: false, pending: false, providerLane: 'codex', version: 1, createdAt: RESULT.occurredAt, updatedAt: RESULT.occurredAt,
             comment: null, replyDraft: null, replyDraftError: null, messages: [
               { id: 'question', author: 'USER', body: String(args[2]), createdAt: RESULT.occurredAt, error: null },
@@ -520,19 +521,49 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         replyFromAssistant: async () => { throw new Error('Reading a result must not execute a task turn'); },
       } as Bridge;
       try {
-        flushSync(() => fixture.root.render(<DurableReportCard report={report} text="Cache invalidation updated" onOpen={() => {}} />));
-        const ask = button('Ask', element('.assistant-card .assistant-actions', fixture.host, 'The result keeps its actions in its card'));
-        assert(ask.getAttribute('aria-expanded') === 'false', 'Ask is the card’s own action, folded until clicked');
-        ask.click(); await settle();
-        changeInput(element<HTMLTextAreaElement>('.assistant-card .assistant-ask textarea', fixture.host, 'Ask opens the discussion in the card'), 'What do the checks cover?'); await settle();
+        const show = (of = report) => flushSync(() => fixture.root.render(<DurableReportCard key={of.sourceTurnId} report={of} text="Cache invalidation updated" onOpen={() => {}} />));
+        const ask = async () => {
+          const opens = button('Ask', element('.assistant-card .assistant-actions', fixture.host, 'The result keeps its actions in its card'));
+          assert(opens.getAttribute('aria-expanded') === 'false', 'Ask is the card’s own action, folded until clicked');
+          opens.click(); await settle();
+        };
+        const box = () => element<HTMLTextAreaElement>('.assistant-card .assistant-ask textarea', fixture.host, 'Ask opens the discussion in the card');
+        show();
+        await ask();
+        changeInput(box(), 'What do the checks cover?'); await settle();
+        flushSync(() => fixture.root.render(null));
+        show();
+        await ask();
+        assert(box().value === 'What do the checks cover?', `A question that was not sent is there when its card is back: ${box().value}`);
         button('Ask', element('.assistant-ask', fixture.host)).click(); await settle();
         assert(asked.length === 1 && JSON.stringify(asked[0]) === JSON.stringify([report.target, report.sourceTurnId, 'What do the checks cover?']),
           'Ask sends the immutable result identity and question, without sending a generated quote or task input');
         assert(fixture.host.textContent?.includes('The focused checks cover invalidation after a write.'), 'The private answer appears directly under the result');
         assert(fixture.host.querySelector('.agt-disc-card__source')?.textContent?.includes('The saved task result'), 'The retained source passage is inspectable');
         assert(!fixture.host.querySelector('.assistant-result-question'), 'An existing discussion takes further questions');
+
+        // The card of a later result goes while its question is on its way, and other words are written once it is back.
+        const later = { ...report, sourceTurnId: 'later-turn' }, answer = Promise.withResolvers<void>();
+        taken = answer.promise;
+        show(later);
+        await ask();
+        changeInput(box(), 'What do the checks cover?'); await settle();
+        button('Ask', element('.assistant-ask', fixture.host)).click(); await settle();
+        flushSync(() => fixture.root.render(null));
+        show(later);
+        await ask();
+        box().focus();
+        changeInput(box(), 'And what do they leave out?'); await settle();
+        answer.resolve(); await settle();
+        assert(box().value === 'And what do they leave out?', `Only the question that was asked leaves the box: ${box().value}`);
+        polls.tick(); await settle();
+        assert(fixture.host.querySelector('.agt-disc-card') !== null && box().value === 'And what do they leave out?' && document.activeElement === box(),
+          'The next one is written on under the discussion that shows by then');
+        const field = box();
+        changeInput(field, ''); await settle();
+        assert(field.isConnected && document.activeElement === field, 'also when it is begun anew');
       }
-      finally { fixture.dispose(); window.bridge = previous; }
+      finally { polls.restore(); fixture.dispose(); window.bridge = previous; }
     }],
     ['lets go of the words a task took, and of none written meanwhile', async () => {
       const fixture = createFixtureRoot(), taken = Promise.withResolvers<void>(), sent: string[] = [];
