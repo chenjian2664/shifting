@@ -69,7 +69,7 @@ import { ReviewDraftStorage, usePendingCommentEdit, useReviewDraft, wordsOf, typ
 import type { NewerChanges, PullRequestChangesSource } from './usePullRequestChanges';
 import { captureReviewCodeLines, reviewCommentDiffLines, useReviewCommentDiff, type ReviewCommentDiff } from './reviewCommentDiff';
 import { MAXIMUM_EXCERPT, pullRef, usePointTarget } from '../assistant/pointTargets';
-import { scrollAway } from '../scrollAway';
+import { scrollAway, usePlaceBehind } from '../scrollAway';
 
 export type CommitRange = { start: number; end: number } | null;
 
@@ -312,6 +312,7 @@ export function DiffViewer({
   const ghosts = useGhostFiles(unread || commitRange !== null ? null : files);
   useSwappedInPlace(scrollRef, files, view, newer !== null);
   useKeptKeyboard(scrollRef);
+  usePlaceBehind(scrollRef, readerAt);
   const fileTreeId = useId();
   const filePane = useResizablePane(260, 160, 480);
   const treeItems = useMemo(() => buildFileTree(files, file => file.filename), [files]);

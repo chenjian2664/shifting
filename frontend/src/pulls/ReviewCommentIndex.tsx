@@ -17,6 +17,7 @@ import { ago } from '@shifting/ui/relativeTime';
 import { AgentAvatar, Button, Spinner } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import Avatar from '../Avatar';
+import { usePlaceBehind } from '../scrollAway';
 import '../css/review-comment-index.css';
 import { plainWords } from './agent-review/model';
 import { fileName } from './code-tests/codeModel';
@@ -55,6 +56,15 @@ export function agentAnswer(state: 'Answering' | 'Queued' | null, last: { author
 
 type Entry = { key: HTMLElement; json: string; comment: IndexedComment & { text: string } };
 
+/** The smallest parts of a conversation, of which those in view tell where the reader is. */
+const PARTS = '.pr-card, .lrc__head, .lrc-message, .lrc__foot, .pr-events > *';
+const partsInView = (page: HTMLElement) => {
+  const { top, bottom } = page.getBoundingClientRect();
+  // What is folded shows nowhere. Measured all the same, a thread that got its comment box while it was folded ends the whole window in Chromium.
+  return [...page.querySelectorAll<HTMLElement>(PARTS)].filter(part => part.checkVisibility())
+    .filter(part => { const box = part.getBoundingClientRect(); return box.height > 0 && box.bottom > top && box.top < bottom; });
+};
+
 /** Under this far below the page's top, a conversation has been scrolled to. */
 const IN_VIEW = 96;
 
@@ -87,6 +97,8 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
   const jumping = useRef(false);
   const current = entries.findIndex(entry => entry.key === here);
   useKeptKeyboard(content);
+  const scroller = useRef<HTMLDivElement>(null);
+  usePlaceBehind(scroller, partsInView);
 
   useEffect(() => {
     const root = content.current;
@@ -246,7 +258,7 @@ export default function ReviewCommentIndex({ children, className, mine, ref, ...
           </div>
         </section>}
       </nav>}
-      <div className="review-comment-scroll">
+      <div className="review-comment-scroll" ref={scroller}>
         <div className="review-comment-content" ref={content}>{children}</div>
       </div>
     </div>

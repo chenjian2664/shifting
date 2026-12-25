@@ -559,8 +559,9 @@
 .pr-ai-summary p { margin: var(--space-1-5) 0 0; color: var(--foreground); font-size: var(--ui-font-size); line-height: 22px; text-wrap: pretty; }
 
 .pr-timeline { position: relative; display: flex; flex-direction: column; gap: var(--space-4); }
-/* The rail runs through the cards' pictures and the events' icons. */
-.pr-timeline::before { position: absolute; z-index: 0; top: var(--space-4); bottom: var(--space-4); left: 26.5px; width: 1px; background: var(--border); content: ''; }
+/* The rail runs through the cards' pictures and the events' icons. It starts at the top whatever comes in, so the browser must not take it for
+   the place you read at. */
+.pr-timeline::before { position: absolute; z-index: 0; top: var(--space-4); bottom: var(--space-4); left: 26.5px; width: 1px; background: var(--border); content: ''; overflow-anchor: none; }
 .pr-timeline > * { position: relative; z-index: 1; }
 .pr-card { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); }
 .pr-card__header { display: flex; min-height: 36px; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--border); border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--fill); padding: 0 var(--space-1-5) 0 var(--space-4); color: var(--muted-foreground); font-size: var(--ui-font-size); }

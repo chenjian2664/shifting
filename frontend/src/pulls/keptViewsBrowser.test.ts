@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'keeps Overview and Changes of a pull request as they were left, in Chromium',
-  expected: 11,
+  expected: 13,
   timeout: 40_000,
   fixture: { prefix: 'shifting-kept-views-', entry: 'src/pulls/fixtures/keptViewsBrowser.tsx', global: 'KeptViewsTests', styles: true, width: 1300, height: 760 },
 }]);

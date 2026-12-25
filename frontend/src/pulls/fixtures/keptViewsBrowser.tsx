@@ -48,7 +48,7 @@ let details: PullRequestDetailDto[];
 let reads: string[];
 let refuse: (why: Error) => void;
 let page: ReturnType<typeof createFixtureRoot>;
-let number = 0;
+let number = 0, replies = 90_000;
 
 /** A pull request of its own for each scenario: what is written on one stays until the app quits. */
 function world(files = filenames.map(fileOf), author = 'dana-park'): PullRequestDetailDto[] {
@@ -79,6 +79,7 @@ function world(files = filenames.map(fileOf), author = 'dana-park'): PullRequest
     recordRecentTouch: async () => {},
     saveRecentDraft: async () => {},
     updatePrDescription: () => new Promise((_resolve, reject) => { refuse = reject; }),
+    replyToReviewComment: async (_repo, wanted, _root, body) => { answer(body, 'jordan'); return found(wanted); },
   } satisfies Partial<Bridge>;
   Object.defineProperty(window, 'bridge', { configurable: true, value: bridge });
   page = createFixtureRoot();
@@ -95,6 +96,12 @@ const show = async (label: 'Overview' | 'Changes' | 'Summary') => { shown<HTMLBu
 const scroller = (view: 'Overview' | 'Changes') => shown(view === 'Overview' ? '.review-comment-scroll' : '.pull-changes__scroll');
 const scrollTo = async (view: 'Overview' | 'Changes', top: number) => { scroller(view).scrollTop = top; for (let frame = 0; frame < 4; frame++) await settle(); };
 const box = () => shown<HTMLTextAreaElement>('textarea[aria-label="Add a comment"]');
+
+/** Puts a reply into the first pull request's thread, which stands near its top. */
+function answer(body: string, actor: string): void {
+  details = details.map((detail, index) => index !== 0 ? detail : { ...detail, recentActivity: detail.recentActivity.map(each => each.eventType !== 'review_thread' ? each
+    : { ...each, payload: { ...each.payload, comments: [...each.payload.comments, timelineComment({ remoteId: ++replies, actor, body, inReplyToId: each.payload.comments[0].remoteId })] } }) });
+}
 
 async function openPage(files?: DiffFileDto[], author?: string): Promise<void> {
   world(files, author);
@@ -252,6 +259,35 @@ export const run = () => runScenarios([
     for (const cancel of page.host.querySelectorAll<HTMLElement>('.is-review-composer')) button('Cancel', cancel).click();
     await settle();
     assert(page.host.querySelector('.is-review-composer') === null, 'Cancel lets them go');
+  }],
+  ['What comes in above leaves you where you read, also while you look at the code', async () => {
+    await openPage();
+    await scrollTo('Overview', 520);
+    const card = [...page.host.querySelectorAll<HTMLElement>('.pr-comment-card')].find(each => each.getBoundingClientRect().top > scroller('Overview').getBoundingClientRect().top);
+    assert(card !== undefined, 'A comment must be in view');
+    const topOf = () => Math.round(card.getBoundingClientRect().top), before = topOf();
+    answer('Somebody says yes.', 'dana-park');
+    (await headerChoice('Refresh', page.host)).click();
+    await until(() => page.host.textContent?.includes('Somebody says yes.') === true, 'The reply must come');
+    assert(Math.abs(topOf() - before) <= 1, `A reply further up must not move what you read: ${topOf()} against ${before}`);
+    await show('Changes');
+    await until(() => page.host.querySelectorAll('.pull-diff-file').length === 3, 'The files must show');
+    shown<HTMLButtonElement>('.pull-diff-file .lrc__ask').click(); await settle();
+    changeInput(shown<HTMLTextAreaElement>('.pull-diff-file textarea[aria-label="Reply to review thread"]'), 'And so do I.'); await settle();
+    textButton('Reply', shown('.is-composing')).click();
+    await until(() => shown('.pull-diff-file .lrc').querySelectorAll('.lrc-message__menu').length === 3, 'It must arrive');
+    await show('Overview');
+    assert(shown('.pr-timeline').textContent?.includes('And so do I.') === true && Math.abs(topOf() - before) <= 1, `Nor what you left for the code: ${topOf()} against ${before}`);
+  }],
+  ['A folded thread is not measured when the page is left, which can end the whole window in Chromium', async () => {
+    await openPage();
+    shown<HTMLElement>('.pr-inline-thread .lrc__head').click(); await scrollTo('Overview', 40);
+    const measure = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect'), folded: string[] = [];
+    let measured = 0;
+    Element.prototype.getBoundingClientRect = function () { measured++; if (this.closest('.lrc:not([open]) > :not(summary)') !== null) folded.push(this.className); return measure?.value.call(this); };
+    try { await show('Changes'); }
+    finally { if (measure !== undefined) Object.defineProperty(Element.prototype, 'getBoundingClientRect', measure); }
+    assert(measured > 0 && folded.length === 0, `Only what shows tells where the reader is: ${folded.join()} of ${measured}`);
   }],
   ['A review being written goes with its own pull request when another is chosen', async () => {
     await openPage(undefined, 'jordan');
