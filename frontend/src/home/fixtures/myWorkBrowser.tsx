@@ -1392,6 +1392,8 @@ async function changesAPullInTheDetails(): Promise<void> {
     button('Add labels', host).click();
     await until(() => host.querySelectorAll('.pr-people-picker [role="option"]').length === 2, 'Labels are offered');
     [...host.querySelectorAll<HTMLButtonElement>('.pr-people-picker [role="option"]')].find(each => each.getAttribute('aria-label') === 'client')?.click();
+    await until(() => !button('Save changes', host).disabled, 'A label is ticked');
+    button('Save changes', host).click();
     await until(() => part(host, 'Labels').textContent?.includes('client') === true, 'A label is added');
     assert(made(calls, 'metadata') === '[["owner/repository",33,{"labels":["performance","client"]},"workspace-1"]]', `It keeps the others: ${made(calls, 'metadata')}`);
 

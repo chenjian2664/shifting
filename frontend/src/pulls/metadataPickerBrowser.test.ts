@@ -26,6 +26,7 @@ it.each([
   ['stages people across searches and saves reviewer and assignee batches', 'runBatch'],
   ['discards unsaved selections and preserves completed reviews', 'runDismissal'],
   ['loads each picker and sends only the edited metadata field', 'runPickerLoading'],
+  ['stages labels and saves them once, on top of what others added', 'runLabels'],
   ['retains successful reviewer changes when a later request fails', 'runPartialFailure'],
   ['guards pending saves and isolates completion after navigating to another PR', 'runPendingSave'],
   ['names the issue a description closes in the lineage strip and its hover card', 'runLinkedIssue'],

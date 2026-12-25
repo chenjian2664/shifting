@@ -545,11 +545,8 @@
 .pr-people-picker input::placeholder { color: var(--muted-foreground); }
 .pr-people-picker__list { max-height: 390px; overflow-y: auto; padding: var(--space-1); }
 .pr-people-picker__hint { display: block; overflow: hidden; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; text-overflow: ellipsis; }
-.pr-people-picker__actions { display: flex; align-items: center; gap: var(--space-2); border-top: 1px solid var(--border); padding: var(--space-2-5) var(--space-3); }
-.pr-people-picker__actions > span { flex: 1; color: var(--muted-foreground); font-size: var(--font-size-sm); }
-.pr-people-picker__actions button { border: 1px solid var(--input); border-radius: var(--radius-sm); background: var(--background); color: var(--foreground); padding: var(--space-1) var(--space-2); font: var(--control-font); cursor: pointer; }
-.pr-people-picker__actions button.is-primary { border-color: var(--primary); background: var(--primary); color: var(--primary-foreground); }
-.pr-people-picker__actions button:disabled { cursor: not-allowed; opacity: 0.55; }
+.pr-people-picker__actions { display: flex; align-items: center; gap: var(--space-1-5); border-top: 1px solid var(--border); padding: var(--space-2-5) var(--space-3); }
+.pr-people-picker__actions > span { flex: 1; color: var(--muted-foreground); font-size: var(--font-size-sm); white-space: nowrap; }
 .pr-people-picker__error { padding: var(--space-2) var(--space-3); color: var(--destructive); font-size: var(--ui-font-size); }
 .pr-meta__error { flex: 1 0 100%; border: 1px solid color-mix(in oklab, var(--destructive) 40%, transparent); border-radius: var(--radius-md); background: var(--destructive-subtle); color: var(--destructive); padding: var(--space-2) var(--space-3); font-size: var(--ui-font-size); }
 .pr-unavailable { margin: calc(-1 * var(--space-2)) 0 var(--space-4); background: var(--warning-subtle); color: var(--warning-text); padding: var(--space-2) var(--space-3); font-size: var(--ui-font-size); }
@@ -1305,7 +1302,7 @@
 
 /* ── Buttons and fields in the shared parts ───────────────────────────────── */
 
-:root :is(.pr-description-editor__actions button, .pr-people-picker__actions button, .sh-btn) {
+:root :is(.pr-description-editor__actions button, .sh-btn) {
   height: var(--control-height);
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
@@ -1316,16 +1313,16 @@
   font-weight: 500;
   box-shadow: var(--shadow-xs);
 }
-:root :is(.pr-description-editor__actions button, .pr-people-picker__actions button, .sh-btn):hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
-:root :is(.pr-description-editor__actions button.is-primary, .pr-people-picker__actions button.is-primary, .sh-btn.is-primary) {
+:root :is(.pr-description-editor__actions button, .sh-btn):hover:not(:disabled) { background-image: linear-gradient(var(--hover) 0 0); }
+:root :is(.pr-description-editor__actions button.is-primary, .sh-btn.is-primary) {
   border-color: transparent;
   background: var(--primary);
   color: var(--primary-foreground);
 }
-:root :is(.pr-description-editor__actions button.is-primary, .pr-people-picker__actions button.is-primary, .sh-btn.is-primary):hover:not(:disabled) {
+:root :is(.pr-description-editor__actions button.is-primary, .sh-btn.is-primary):hover:not(:disabled) {
   background: color-mix(in oklab, var(--primary) 90%, transparent);
 }
-:root :is(.pr-description-editor__actions button, .pr-people-picker__actions button, .sh-btn):disabled { opacity: 0.5; }
+:root :is(.pr-description-editor__actions button, .sh-btn):disabled { opacity: 0.5; }
 
 :root .pr-title-editor textarea { border-color: var(--input); border-radius: var(--radius-md); background: var(--control); padding: var(--space-2) var(--space-3); }
 :root .pr-meta__error {

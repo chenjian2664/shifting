@@ -20,9 +20,9 @@ import PullDetails from '../PullDetails';
 import { pr, prDetail } from './pullRequest';
 import '../../css/base.css';
 
-type Kind = 'reviewers' | 'assignees';
+type Kind = 'reviewers' | 'assignees' | 'labels';
 
-const opener = (host: ParentNode, kind: Kind | 'labels') => element<HTMLButtonElement>(kind === 'assignees' ? '.pull-details__value' : `[aria-label="Add ${kind}"]`, host);
+const opener = (host: ParentNode, kind: Kind) => element<HTMLButtonElement>(kind === 'assignees' ? '.pull-details__value' : `[aria-label="Add ${kind}"]`, host);
 
 // The page copies the bridge when it first renders, so a scenario's own stubs go in before it mounts.
 function mount(failReviewerCall = 0, holdWrites = false, stubs: Partial<Bridge> = {}) {
@@ -68,7 +68,7 @@ function mount(failReviewerCall = 0, holdWrites = false, stubs: Partial<Bridge> 
   const choose = async (kind: Kind, login: string) => {
     changeInput(search(kind), login); await settle();
     option(login).click(); await settle();
-    assert(search(kind).value === '' && document.activeElement === search(kind), 'Choosing a person must clear and refocus search for the next selection');
+    assert(search(kind).value === '' && document.activeElement === search(kind), 'A choice must clear and refocus search for the next one');
   };
   return {
     host, reviewerWrites, assigneeWrites, pending, search, option, open, choose,
@@ -173,9 +173,45 @@ export async function runPickerLoading(): Promise<string> {
     assert(!labels.disabled, 'Pickers are available again after loading completes');
     labels.click(); await settle();
     assert(labelsRead && f.host.querySelector('[aria-label="Search labels"]') !== null, 'The label picker loads its own options');
-    f.option('bug').click(); await settle();
+    await f.choose('labels', 'bug'); await f.click('Save changes');
     assert(f.assigneeWrites.length === 1 && JSON.stringify(f.assigneeWrites[0][2]) === '{"labels":[]}',
       'Removing the last label sends an empty selection without overwriting remote assignees');
+    return 'Passed';
+  }
+  finally { f.dispose(); }
+}
+
+export async function runLabels(): Promise<string> {
+  let unread: string | null = 'GitHub did not answer in time', refused: string | null = 'Labels are locked';
+  const writes: string[] = [];
+  const f = mount(0, false, {
+    fetchRepoLabels: async () => {
+      if (unread !== null) throw new Error(unread);
+      return ['bug', 'docs', 'release', 'tests'].map((name, index) => ({ id: index, name, color: 'ff0000' }));
+    },
+    updatePrMetadata: async (_repo, _number, { labels }) => {
+      writes.push(labels?.join() ?? '');
+      if (refused !== null) throw new Error(refused);
+    },
+  });
+  const why = () => f.host.querySelector('.pr-people-picker .slate-state__why')?.textContent;
+  const names = () => f.detail().labels.map(label => label.name).join();
+  try {
+    await settle(); await f.open('labels');
+    await until(() => why() === unread, 'Labels that cannot be read say why');
+    assert(f.host.querySelector('.pr-people-picker')?.textContent?.includes('No labels found') === false, 'and not that there are none');
+    const [box, mark] = ['.pr-people-picker', '.pr-people-picker .slate-state__icon'].map(part => f.host.querySelector(part)?.getBoundingClientRect().left ?? 0);
+    assert(mark - box >= 12, `as far from the edge as the search: ${mark - box} px`);
+    unread = null; await f.click('Try again');
+    await until(() => f.host.querySelectorAll('[role="option"]').length === 4 && why() === undefined, 'and are read again');
+    await f.choose('labels', 'docs'); await f.choose('labels', 'tests'); await f.choose('labels', 'bug'); await f.choose('labels', 'release'); await f.choose('labels', 'release');
+    assert(writes.length === 0 && names() === 'bug' && f.host.querySelector('.pr-people-picker__actions > span')?.textContent === '2 selected', 'Nothing is written before Save');
+    f.refresh(detail => ({ ...detail, labels: [...detail.labels, { name: 'backport', color: null }] })); await settle();
+    await f.click('Save changes');
+    assert(writes.join(' ') === 'backport,docs,tests' && f.host.querySelector('.pr-people-picker__error')?.textContent === refused, `One write, which keeps what somebody else added: ${writes.join(' ')}`);
+    assert(f.option('docs').ariaSelected === 'true' && f.option('bug').ariaSelected === 'false' && names() === 'bug,backport', 'Refused, the choice is still there');
+    refused = null; await f.click('Save changes');
+    assert(Number(writes.length) === 2 && names() === 'backport,docs,tests' && f.host.querySelector('.pr-people-picker') === null, `Saved, the picker closes: ${names()}`);
     return 'Passed';
   }
   finally { f.dispose(); }
@@ -214,7 +250,7 @@ export async function runPendingSave(): Promise<string> {
     await f.choose('reviewers', 'carol');
     const save = button('Save changes', f.host);
     save.click(); save.click(); await settle();
-    assert(f.reviewerWrites.length === 1 && save.disabled && button('Cancel', f.host).disabled
+    assert(f.reviewerWrites.length === 1 && save.ariaBusy === 'true' && button('Cancel', f.host).disabled
       && (['reviewers', 'assignees', 'labels'] as const).every(kind => opener(f.host, kind).disabled),
     'A pending save must block duplicate submission, cancellation and switching pickers');
     f.search('reviewers').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));

@@ -70,7 +70,7 @@ button.pull-details__row:disabled { opacity: .5; cursor: default; }
 .pull-details__linked { position: relative; }
 /* Over the end of the row's words, solid in the color the row has under the pointer. */
 .pull-details__linked > .pull-details__again { position: absolute; top: var(--space-1-5); right: calc(-1 * var(--space-1)); background: linear-gradient(var(--hover) 0 0) var(--background); }
-.pull-details .slate-state.is-line { padding-inline: 0; }
+.pull-details .slate-state.is-line:not(.slate-menu *) { padding-inline: 0; }
 .pull-details__none { margin: 0; color: var(--muted-foreground); line-height: 32px; }
 .pull-details__more { display: block; margin-left: 24px; padding: 0; border: 0; background: none; color: var(--muted-foreground); font: inherit; line-height: 32px; cursor: pointer; }
 .pull-details__more:hover { color: var(--foreground); }

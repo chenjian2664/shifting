@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LabelChip, Loading, nearestLabelColor } from '@shifting/ui/slate';
+import { Button, Failure, LabelChip, Loading, nearestLabelColor } from '@shifting/ui/slate';
 import { Check, MessageSquare, Plus, RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMenu } from '@shifting/ui/useMenu';
@@ -44,6 +44,8 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
   const [repoTeams, setRepoTeams] = useState<string[] | null>(null);
   const [repoLabels, setRepoLabels] = useState<RepoLabelDto[]>([]);
   const [loading, setLoading] = useState(false);
+  /** Why what can be picked could not be read. */
+  const [unread, setUnread] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -65,42 +67,34 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
     setRepoLabels([]);
     setOptimisticDetail(null);
     setLoading(false);
+    setUnread(null);
     setOpen(null);
     setError(null);
   }, [key]);
+
+  const load = async (kind: MetadataPickerKind): Promise<void> => {
+    const { repo } = visibleDetail;
+    const request = ++optionsRequest.current;
+    const keep = <T,>(set: (value: T) => void) => (value: T) => { if (request === optionsRequest.current) set(value); };
+    setLoading(true);
+    try {
+      await (kind === 'labels' ? bridge.fetchRepoLabels(repo).then(keep(setRepoLabels)) : Promise.all([
+        repoUsers.length === 0 && bridge.fetchRepoUsers(repo, contributorsWorkspaceId).then(keep(setRepoUsers)),
+        kind === 'reviewers' && repoTeams === null && bridge.fetchRepoTeams(repo).then(keep(setRepoTeams)),
+      ]));
+      keep(setUnread)(null);
+    }
+    catch (failure) { keep(setUnread)(errorMessage(failure)); }
+    finally { keep(setLoading)(false); }
+  };
 
   const toggle = (kind: MetadataPickerKind) => {
     if (updatingRef.current || loading) return;
     setQuery('');
     setError(null);
-    setOpen(current => current === kind ? null : kind);
-    const needsUsers = repoUsers.length === 0;
-    const needsTeams = kind === 'reviewers' && repoTeams === null;
-    if (loading || (kind === 'labels' ? repoLabels.length > 0 : !needsUsers && !needsTeams)) return;
-    const requestId = ++optionsRequest.current;
-    const requestKey = key;
-    setLoading(true);
-    const request = kind === 'labels'
-      ? bridge.fetchRepoLabels(visibleDetail.repo).then(labels => {
-          if (requestId === optionsRequest.current && requestKey === optionsKey.current) setRepoLabels(labels);
-        })
-      : Promise.all([
-          needsUsers && bridge.fetchRepoUsers(visibleDetail.repo, contributorsWorkspaceId).then(users => {
-            if (requestId === optionsRequest.current && requestKey === optionsKey.current) setRepoUsers(users);
-          }),
-          needsTeams && bridge.fetchRepoTeams(visibleDetail.repo).then(teams => {
-            if (requestId === optionsRequest.current && requestKey === optionsKey.current) setRepoTeams(teams);
-          }),
-        ]);
-    void request
-      .catch(failure => {
-        if (requestId === optionsRequest.current && requestKey === optionsKey.current) {
-          setError(errorMessage(failure));
-        }
-      })
-      .finally(() => {
-        if (requestId === optionsRequest.current && requestKey === optionsKey.current) setLoading(false);
-      });
+    setUnread(null);
+    setOpen(open === kind ? null : kind);
+    if (open !== kind && (kind === 'labels' ? repoLabels.length === 0 : repoUsers.length === 0 || kind === 'reviewers' && repoTeams === null)) void load(kind);
   };
 
   const update = async (
@@ -133,37 +127,20 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
     }
   };
 
-  const savePeople = async (kind: PeoplePickerKind, changes: PeoplePickerCandidate[]) => {
-    if (updatingRef.current || changes.length === 0) return;
+  /** Writes what a picker changed. It closes once that worked, and otherwise keeps the choice and says why. */
+  const save = async (write: (commit: (apply: (current: PullRequestDetailDto) => PullRequestDetailDto) => void) => Promise<void>) => {
+    if (updatingRef.current) return;
     updatingRef.current = true;
     setUpdating(true);
     setError(null);
     let confirmed = visibleDetail;
-    const commit = (apply: (current: PullRequestDetailDto) => PullRequestDetailDto) => {
-      confirmed = apply(confirmed);
-      if (optionsKey.current === key) setOptimisticDetail({ key, value: confirmed });
-      onDetailUpdate(visibleDetail.repo, visibleDetail.number, apply);
-      recordAttentionAction(pullRequestAttentionKey(visibleDetail), 'update');
-    };
     try {
-      if (kind === 'assignees') {
-        const removed = new Set(changes.filter(candidate => !candidate.selected).map(candidate => candidate.login.toLowerCase()));
-        const next = [...visibleDetail.assignees.filter(login => !removed.has(login.toLowerCase())),
-          ...changes.filter(candidate => candidate.selected).map(candidate => candidate.login)];
-        await bridge.updatePrMetadata(visibleDetail.repo, visibleDetail.number, { assignees: next });
-        commit(current => ({ ...current, assignees: next }));
-      }
-      else {
-        for (const candidate of changes) {
-          await bridge.updatePrReviewer(visibleDetail.repo, visibleDetail.number, candidate.login, candidate.selected);
-          // Keep successful writes when a later reviewer fails, so retry only sends the remaining changes.
-          commit(current => ({ ...current, reviewers: candidate.selected
-            ? current.reviewers.some(reviewer => reviewer.login.toLowerCase() === candidate.login.toLowerCase()) ? current.reviewers
-              : [...current.reviewers, { login: candidate.login, avatarUrl: candidate.avatarUrl, state: 'PENDING' }]
-            : current.reviewers.filter(reviewer => reviewer.login.toLowerCase() !== candidate.login.toLowerCase() || reviewer.state.toUpperCase() !== 'PENDING'),
-          }));
-        }
-      }
+      await write(apply => {
+        confirmed = apply(confirmed);
+        if (optionsKey.current === key) setOptimisticDetail({ key, value: confirmed });
+        onDetailUpdate(visibleDetail.repo, visibleDetail.number, apply);
+        recordAttentionAction(pullRequestAttentionKey(visibleDetail), 'update');
+      });
       if (optionsKey.current === key) setOpen(null);
     }
     catch (failure) {
@@ -175,19 +152,32 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
       setUpdating(false);
     }
   };
-
-  const toggleLabel = (label: RepoLabelDto) => {
-    const previous = visibleDetail.labels;
-    const selected = previous.some(value => value.name.toLowerCase() === label.name.toLowerCase());
-    const next = selected
-      ? previous.filter(value => value.name.toLowerCase() !== label.name.toLowerCase())
-      : [...previous, { name: label.name, color: label.color }];
-    void update(
-      current => ({ ...current, labels: next }),
-      current => current.labels === next ? { ...current, labels: previous } : current,
-      () => bridge.updatePrMetadata(visibleDetail.repo, visibleDetail.number, { labels: next.map(value => value.name) }),
-    );
-  };
+  const savePeople = (kind: PeoplePickerKind, changes: PeoplePickerCandidate[]) => save(async commit => {
+    if (kind === 'assignees') {
+      const removed = new Set(changes.filter(candidate => !candidate.selected).map(candidate => candidate.login.toLowerCase()));
+      const next = [...visibleDetail.assignees.filter(login => !removed.has(login.toLowerCase())),
+        ...changes.filter(candidate => candidate.selected).map(candidate => candidate.login)];
+      await bridge.updatePrMetadata(visibleDetail.repo, visibleDetail.number, { assignees: next });
+      commit(current => ({ ...current, assignees: next }));
+      return;
+    }
+    for (const candidate of changes) {
+      await bridge.updatePrReviewer(visibleDetail.repo, visibleDetail.number, candidate.login, candidate.selected);
+      // Keep successful writes when a later reviewer fails, so retry only sends the remaining changes.
+      commit(current => ({ ...current, reviewers: candidate.selected
+        ? current.reviewers.some(reviewer => reviewer.login.toLowerCase() === candidate.login.toLowerCase()) ? current.reviewers
+          : [...current.reviewers, { login: candidate.login, avatarUrl: candidate.avatarUrl, state: 'PENDING' }]
+        : current.reviewers.filter(reviewer => reviewer.login.toLowerCase() !== candidate.login.toLowerCase() || reviewer.state.toUpperCase() !== 'PENDING'),
+      }));
+    }
+  });
+  const saveLabels = (added: RepoLabelDto[], removed: RepoLabelDto[]) => save(async commit => {
+    // GitHub takes the whole list. It starts from what the pull request has by now, so a label that somebody else added stays.
+    const change = (labels: PullRequestDetailDto['labels']) => [...labels.filter(label => !hasLabel(removed, label.name)),
+      ...added.filter(label => !hasLabel(labels, label.name)).map(({ name, color }) => ({ name, color }))];
+    await bridge.updatePrMetadata(visibleDetail.repo, visibleDetail.number, { labels: change(visibleDetail.labels).map(label => label.name) });
+    commit(current => ({ ...current, labels: change(current.labels) }));
+  });
   const askAgain = (login: string) => {
     const previous = visibleDetail.reviewers;
     const next = previous.map(reviewer => reviewer.login === login ? { ...reviewer, state: 'PENDING' } : reviewer);
@@ -199,7 +189,8 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
   };
   const close = () => { if (!updatingRef.current) setOpen(null); };
   const opener = (kind: MetadataPickerKind) => ({ disabled: updating || loading, 'aria-expanded': open === kind, 'aria-haspopup': 'listbox' as const, onClick: () => toggle(kind) });
-  const people = (kind: PeoplePickerKind) => open === kind && <PeoplePicker key={`${key}:${kind}`} detail={visibleDetail} kind={kind} loading={loading} query={query}
+  const failure = unread !== null && open !== null && <Failure line title={open === 'labels' ? 'Couldn’t load the labels' : 'Couldn’t load the people'} why={unread} onRetry={() => load(open)} />;
+  const people = (kind: PeoplePickerKind) => open === kind && <PeoplePicker key={`${key}:${kind}`} detail={visibleDetail} kind={kind} loading={loading} failure={failure} query={query}
     repoUsers={kind === 'assignees' ? repoUsers : [...(repoTeams ?? []).map((login): RepoUserDto => ({ login, avatarUrl: null, bot: false })), ...repoUsers]}
     setQuery={setQuery} updating={updating} error={error} onClose={close} onSave={changes => { void savePeople(kind, changes); }} />;
   const { reviewers, assignees, labels } = visibleDetail;
@@ -223,8 +214,8 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
       <DetailSection title="Labels" tools={<DetailTool label="Add labels" icon={Plus} {...opener('labels')} />}>
         {labels.length === 0 ? <DetailNone /> : <div className="pull-details__labels">{labels.map(label => <LabelBadge key={label.name} {...label} />)}</div>}
       </DetailSection>
-      {open === 'labels' && <LabelPicker labels={repoLabels} selected={labels.map(label => label.name)} loading={loading} query={query} setQuery={setQuery} updating={updating}
-        onClose={close} onToggle={toggleLabel} />}
+      {open === 'labels' && <LabelPicker labels={repoLabels} current={labels} loading={loading} failure={failure} query={query} setQuery={setQuery} updating={updating} error={error}
+        onClose={close} onSave={(added, removed) => { void saveLabels(added, removed); }} />}
     </div>,
     assignees: <div className="pull-details__picker">
       <button type="button" className="pull-details__value" aria-label={assignees.length === 0 ? 'Add assignees' : `Assignees: ${assignees.join(', ')}`} {...opener('assignees')}>
@@ -233,7 +224,7 @@ export function usePullPeople({ detail, contributorsWorkspaceId, onDetailUpdate,
       </button>
       {people('assignees')}
     </div>,
-    error: error !== null && open !== 'reviewers' && open !== 'assignees' && <div className="pr-meta__error" role="alert">Could not update pull request. {error}</div>,
+    error: error !== null && open === null && <div className="pr-meta__error" role="alert">Could not update pull request. {error}</div>,
   };
 }
 
@@ -245,10 +236,25 @@ function ReviewerState({ state }: { state: string }) {
   return <span className="pull-details__mark is-waiting" role="img" aria-label={state === 'DISMISSED' ? 'Review dismissed' : 'Has not reviewed yet'} title={state === 'DISMISSED' ? 'Review dismissed' : 'Has not reviewed yet'} />;
 }
 
-function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updating, error, onClose, onSave }: {
+const hasLabel = (labels: readonly { name: string }[], name: string) => labels.some(label => label.name.toLowerCase() === name.toLowerCase());
+
+/** Under a picker's list: how much is chosen, what went wrong, and Save. */
+function PickerFooter({ selected, changed, updating, error, onClose, onSave }: { selected: number; changed: boolean; updating: boolean; error: string | null; onClose: () => void; onSave: () => void }) {
+  return <>
+    {error && <div className="pr-people-picker__error" role="alert">{error}</div>}
+    <div className="pr-people-picker__actions">
+      <span>{selected} selected</span>
+      <Button variant="outline" size="sm" type="button" disabled={updating} onClick={onClose}>Cancel</Button>
+      <Button size="sm" type="button" pending={updating} disabled={!changed} onClick={onSave}>Save changes</Button>
+    </div>
+  </>;
+}
+
+function PeoplePicker({ detail, kind, loading, failure, query, repoUsers, setQuery, updating, error, onClose, onSave }: {
   detail: PullRequestDetailDto;
   kind: PeoplePickerKind;
   loading: boolean;
+  failure: ReactNode;
   query: string;
   repoUsers: RepoUserDto[];
   setQuery: (value: string) => void;
@@ -271,17 +277,8 @@ function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updat
   const candidates = selection.filter(candidate => candidate.login.toLowerCase().includes(normalized))
     .sort((left, right) => Number(right.selected) - Number(left.selected));
   return <MetadataPicker ariaLabel={kind} placeholder={kind === 'reviewers' ? 'Search users and teams...' : 'Search users...'} query={query} setQuery={setQuery}
-    loading={loading} updating={updating} emptyText="No users found" loadingText="Loading repository users…" onClose={onClose}
-    footer={<>
-      {error && <div className="pr-people-picker__error" role="alert">{error}</div>}
-      <div className="pr-people-picker__actions">
-        <span>{selection.filter(candidate => candidate.selected).length} selected</span>
-        <button type="button" disabled={updating} onClick={onClose}>Cancel</button>
-        <button type="button" className="is-primary" disabled={updating || changes.length === 0} onClick={() => onSave(changes)}>
-          {updating ? 'Saving…' : 'Save changes'}
-        </button>
-      </div>
-    </>}
+    loading={loading} failure={failure} updating={updating} emptyText="No users found" loadingText="Loading repository users…" onClose={onClose}
+    footer={<PickerFooter selected={selection.filter(candidate => candidate.selected).length} changed={changes.length > 0} updating={updating} error={error} onClose={onClose} onSave={() => onSave(changes)} />}
     options={candidates.map(candidate => ({
       key: candidate.login,
       label: displayActor(candidate.login),
@@ -300,29 +297,37 @@ function PeoplePicker({ detail, kind, loading, query, repoUsers, setQuery, updat
     }} />;
 }
 
-function LabelPicker({ labels, selected, loading, query, setQuery, updating, onClose, onToggle }: {
+function LabelPicker({ labels, current, loading, failure, query, setQuery, updating, error, onClose, onSave }: {
   labels: RepoLabelDto[];
-  selected: string[];
+  /** What the pull request has. */
+  current: PullRequestDetailDto['labels'];
   loading: boolean;
+  failure: ReactNode;
   query: string;
   setQuery: (value: string) => void;
   updating: boolean;
+  error: string | null;
   onClose: () => void;
-  onToggle: (label: RepoLabelDto) => void;
+  onSave: (added: RepoLabelDto[], removed: RepoLabelDto[]) => void;
 }) {
-  const selectedNames = new Set(selected.map(label => label.toLowerCase()));
+  /** Whether each label that was pressed here is wanted. */
+  const [draft, setDraft] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const wanted = (name: string) => draft.get(name) ?? hasLabel(current, name);
+  const changes = labels.filter(label => wanted(label.name) !== hasLabel(current, label.name));
+  const added = changes.filter(label => wanted(label.name)), removed = changes.filter(label => !wanted(label.name));
   const candidates = labels.filter(label => label.name.toLowerCase().includes(query.trim().toLowerCase()));
   return <MetadataPicker ariaLabel="labels" placeholder="Search labels..." query={query} setQuery={setQuery}
-    loading={loading} updating={updating} emptyText="No labels found" loadingText="Loading repository labels…" onClose={onClose}
+    loading={loading} failure={failure} updating={updating} emptyText="No labels found" loadingText="Loading repository labels…" onClose={onClose}
+    footer={<PickerFooter selected={current.length + added.length - removed.length} changed={changes.length > 0} updating={updating} error={error} onClose={onClose} onSave={() => onSave(added, removed)} />}
     options={candidates.map(label => ({
       key: label.name,
       label: label.name,
       color: `var(--label-${nearestLabelColor(label.color)})`,
-      selected: selectedNames.has(label.name.toLowerCase()),
+      selected: wanted(label.name),
     }))}
     onToggle={option => {
-      const label = candidates.find(value => value.name === option.key);
-      if (label) onToggle(label);
+      setDraft(previous => new Map(previous).set(option.key, !option.selected));
+      setQuery('');
     }} />;
 }
 
@@ -362,6 +367,7 @@ export function MetadataPicker({
   setQuery,
   options,
   loading,
+  failure,
   updating,
   loadingText,
   emptyText,
@@ -376,6 +382,8 @@ export function MetadataPicker({
   setQuery: (value: string) => void;
   options: MetadataPickerOption[];
   loading: boolean;
+  /** That what can be picked was not all read, after what is there. */
+  failure?: ReactNode;
   updating: boolean;
   loadingText: string;
   emptyText: ReactNode;
@@ -402,8 +410,8 @@ export function MetadataPicker({
             {option.bot && <span className="pr-bot">Bot</span>}
           </button>
         ))}
-        {loading && options.length === 0 && <p className="slate-menu__about"><Loading className="p-0">{loadingText}</Loading></p>}
-        {!loading && options.length === 0 && <div className="slate-menu__about">{emptyText}</div>}
+        {failure || options.length === 0 && (loading ? <p className="slate-menu__about"><Loading className="p-0">{loadingText}</Loading></p>
+          : <div className="slate-menu__about">{emptyText}</div>)}
       </div>
       {footer}
     </div>
