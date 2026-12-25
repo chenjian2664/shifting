@@ -26,13 +26,15 @@ const RESTED_MS = 1_200, LEFT_MS = 300;
  * its place and its group, one that is gone stays and a new one waits, but what a row says is always the latest. Once the hand has rested or left,
  * everything applies. The hand is the pointer moving, pressing or scrolling in the list, or a key pressed there. A list without groups is one group.
  */
-export function useStillRows<Group extends { id: string; items: readonly unknown[] }>(list: List, groups: readonly Group[], { keyOf, view = '', hold }: {
+export function useStillRows<Group extends { id: string; items: readonly unknown[] }>(list: List, groups: readonly Group[], { keyOf, view = '', hold, paged = false }: {
   /** What tells one row from another, in all groups. */
   keyOf: (item: Group['items'][number]) => string | number;
   /** What the list shows, such as its filter. The user changes that, so it applies at once. */
   view?: string;
   /** True holds the rows without a hand, as while the menu of one is open. False lets everything through, as right after the user changed the list there. */
   hold?: boolean;
+  /** The list is read page by page as it scrolls. Rows after the last one drawn move none of them, so the next page shows under the hand too. */
+  paged?: boolean;
 }): readonly Group[] {
   const drawn = useRef({ view, groups });
   /** When the hand is no longer at work. */
@@ -46,6 +48,11 @@ export function useStillRows<Group extends { id: string; items: readonly unknown
   if (holding) {
     const items = new Map(groups.flatMap(group => group.items.map(item => [keyOf(item), item])));
     shown = last.groups.map(group => ({ ...group, ...groups.find(each => each.id === group.id), items: group.items.map(item => items.get(keyOf(item)) ?? item) }));
+    if (paged) {
+      const known = new Set(shown.flatMap(group => group.items.map(keyOf))), latest = groups.at(-1)?.items ?? [];
+      const next = latest.slice(latest.findLastIndex(item => known.has(keyOf(item))) + 1);
+      shown = shown.map((group, index) => index < shown.length - 1 ? group : { ...group, items: [...group.items, ...next] });
+    }
   }
   useLayoutEffect(() => { drawn.current = { view, groups: shown }; });
 
@@ -149,18 +156,20 @@ function leave(host: HTMLElement, { element, parent, seen, left, width, height }
  * a row that can pass others is positioned as well or stands in a grid or flex box. While they move, rows are as solid as `--row-surface`, the color
  * behind the list: the page's background unless the list names another. A heading that sticks has a `z-index` above 2, or they go over it.
  *
- * The hook belongs into the component that draws the rows, so that it hears of every change.
+ * The hook belongs into the component that draws the rows, so that it hears of every change. A long list also says in `order` which rows it draws, so
+ * that they are not measured where the page around them changes and they do not.
  */
-export function useListMotion(list: List, view = ''): void {
-  const host = list.current, drawn = useRef(view), seen = useRef<{ host: HTMLElement; frame: CSSNumberish | null; rows: Map<string, Row>; scrolled: boolean; room: number } | null>(null);
+export function useListMotion(list: List, view = '', order?: string): void {
+  const drawn = useRef({ view, order }), seen = useRef<{ host: HTMLElement; frame: CSSNumberish | null; rows: Map<string, Row>; scrolled: boolean; room: number } | null>(null);
+  const same = order !== undefined && order === drawn.current.order && view === drawn.current.view, host = same ? null : list.current;
   // No hook runs right before the page changes, so what is seen then is read here. That counts what moved since the last render: a scrolled list, or a
   // row that was opened in place. Until the next frame it stays what is seen, and reading it again would lay the page out for nothing.
   if (host !== null && (seen.current?.host !== host || seen.current.frame !== document.timeline.currentTime)) {
     seen.current = { host, frame: document.timeline.currentTime, rows: rowsIn(host), scrolled: host.scrollTop > 0, room: host.offsetHeight };
   }
   useLayoutEffect(() => {
-    const another = drawn.current !== view, before = seen.current;
-    drawn.current = view;
+    const another = drawn.current.view !== view, before = same ? null : seen.current;
+    drawn.current = { view, order };
     if (before === null || before.host !== list.current) return;
     const { host, rows, scrolled, room } = before, keys = [...rows.keys()];
     if (!another && keys.join('\n') === [...new Set(elementsIn(host).map(element => element.dataset.row ?? ''))].join('\n')) return;

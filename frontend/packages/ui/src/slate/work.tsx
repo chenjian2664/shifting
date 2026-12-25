@@ -292,7 +292,7 @@ export function WorkNav({ items, sections = [], mode: chosenMode, defaultMode = 
   // Words typed, another way to group and another density are another list, which stands at once.
   const view = [mode, density, query].join('\n');
   const drawn = useStillRows(body, groups.filter(group => group.items.length > 0), { keyOf: item => item.id, view, hold });
-  useListMotion(body, view);
+  useListMotion(body, view, JSON.stringify(drawn.map(group => [group.id, ...folded.includes(group.id) ? [] : group.items.map(item => item.id)])));
 
   const close = () => { setQuery(''); setFiltering(false); };
   const choice = (name: string, chosen: boolean, pick: () => void) => <button key={name} type="button" role="menuitemradio" aria-checked={chosen} className="slate-menu__item"

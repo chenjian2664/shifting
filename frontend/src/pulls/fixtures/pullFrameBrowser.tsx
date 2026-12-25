@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { arrived, assert, closeMenu, controlTimers, element, headerChoice, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { arrived, assert, changeInput, closeMenu, controlTimers, element, headerChoice, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import RelatedPrView from '../../agents/RelatedPrView';
 import { forgetCached, setCached } from '../../dataCache';
@@ -36,7 +36,7 @@ const detailOf = (number: number, title: string, over: Partial<PullRequestDetail
 
 type Call = 'list' | 'more' | 'sync' | 'stored' | 'poll' | 'refresh' | 'workspaces' | 'merge';
 /** What GitHub knows, what was asked of it, and what it keeps waiting or refuses. */
-let world: { details: PullRequestDetailDto[]; hasMore: boolean; synced: () => void; calls: string[]; held: Partial<Record<Call, PromiseWithResolvers<void>>>; fails: Partial<Record<Call, string>> };
+let world: { details: PullRequestDetailDto[]; monitored: number[]; hasMore: boolean; synced: () => void; calls: string[]; held: Partial<Record<Call, PromiseWithResolvers<void>>>; fails: Partial<Record<Call, string>> };
 const NO_ANSWER = 'GitHub did not answer in time';
 let page: ReturnType<typeof createFixtureRoot>;
 
@@ -51,13 +51,14 @@ const hold = (call: Call) => { const held = Promise.withResolvers<void>(); world
 const asked = (call: Call) => world.calls.filter(each => each.startsWith(`${call} `)).length;
 
 function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), detailOf(3, 'Third one')]): void {
-  world = { details, hasMore: false, synced: () => {}, calls: [], held: {}, fails: {} };
+  world = { details, monitored: [], hasMore: false, synced: () => {}, calls: [], held: {}, fails: {} };
   forgetCached('viewer:');
   setCached(ATTENTION_SEED.prs, undefined);
   const found = (number: number) => world.details.find(detail => detail.number === number) ?? world.details[0];
+  const rowOf = (detail: PullRequestDetailDto) => ({ ...remotePullRequest(detail, 'jordan'), monitoredAt: world.monitored.includes(detail.number) ? AT : null });
   const bridge = {
     getUserProfile: async () => ({ login: 'jordan', name: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0, bio: null, location: null, company: null, email: null }),
-    fetchPrs: (_workspaceId, index) => ask(index === 0 ? 'list' : 'more', index, () => ({ pullRequests: index > 0 ? [] : world.details.map(detail => remotePullRequest(detail, 'jordan')),
+    fetchPrs: (_workspaceId, index) => ask(index === 0 ? 'list' : 'more', index, () => ({ pullRequests: (index === 0 ? world.details.slice(0, 25) : world.details.slice(25)).map(rowOf),
       page: index, pageSize: 50, totalPullRequests: 3, openPullRequests: 3, hasMore: index === 0 && world.hasMore })),
     syncPrs: () => ask('sync', '', () => {}),
     onPullRequestsSynced: listener => { world.synced = listener; return () => {}; },
@@ -71,6 +72,10 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
     fetchPrDiffFiles: async () => [],
     fetchPrDiffCommits: async () => [],
     recordRecentTouch: async () => {},
+    setPrMonitored: async (id, monitored) => {
+      world.monitored = monitored ? [...world.monitored, id] : world.monitored.filter(each => each !== id);
+      return rowOf(found(id));
+    },
     fetchMergeMode: async () => ({ mergeQueue: false }),
     fetchLocalMerge: async () => null,
     mergePr: (_id, _repo, number) => ask('merge', number, () => {
@@ -85,6 +90,12 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
 
 /** GitHub forgets whether a merged one could be merged. */
 const mergeOnGitHub = (number: number) => { world.details = world.details.map(detail => detail.number === number ? { ...detail, state: 'merged', mergedAt: AT, mergeable: null, recentActivity: [] } : detail); };
+
+/** Something new on a pull request, which My work hears of. */
+const happens = (number: number, change: Partial<PullRequestDetailDto>) => {
+  world.details = world.details.map(detail => detail.number === number ? { ...detail, updatedAt: '2026-11-01T00:00:00Z', ...change } : detail);
+  window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: world.details.filter(detail => detail.number === number).map(detail => remotePullRequest(detail, 'jordan')) }));
+};
 
 const shown = <T extends HTMLElement>(selector: string): T => {
   const found = [...page.host.querySelectorAll<T>(selector)].find(each => each.checkVisibility());
@@ -106,6 +117,8 @@ const pick = (title: string) => {
   assert(row !== undefined, `Missing row ${title}`);
   flushSync(() => row.click());
 };
+const card = (number: number) => element(`.pull-card[data-row="${number}"]`, page.host);
+const order = () => [...page.host.querySelectorAll<HTMLElement>('.pull-card[data-row]')].map(each => each.dataset.row).join(' ');
 /** Every button and number of the header, with the place it has. */
 const headerParts = () => [...page.host.querySelectorAll<HTMLElement>('.work-head :is(button, .work-count, .work-delta)')].filter(each => each.checkVisibility())
   .map(each => `${each.getAttribute('aria-label') ?? each.textContent} ${Math.round(each.getBoundingClientRect().left)}`);
@@ -378,6 +391,20 @@ export const refreshing = () => runScenarios([
     await until(() => toast()?.textContent === 'Pull requests are already refreshing.', 'One that runs already is no failure');
     await until(() => mark().classList.contains('is-rest'), 'and nobody knows that it is done, so no check says so');
   }],
+  ['A sync that fails is said in the list only while there is nothing to list', async () => {
+    start([]); flushSync(() => page.root.render(<><PullsScreen /><Said /></>));
+    await until(() => page.host.querySelector('.hp-empty') !== null, 'There are none');
+    world.fails.sync = NO_ANSWER;
+    const sync = () => element<HTMLButtonElement>('[aria-label="Sync pull requests"]', page.host).click();
+    sync(); await until(() => says('.pulls-list') === `Couldn’t sync pull requests: ${NO_ANSWER}`, 'The list says why');
+    world.details = [detailOf(1, 'First one'), detailOf(2, 'Second one')]; world.synced();
+    await until(() => order() === '1 2', 'The next sync by itself brings some'); await settle();
+    assert(toast() === null && failure('.pulls-list') === null, 'and nothing speaks of the one before');
+    changeInput(element<HTMLInputElement>('.pulls-list input', page.host), 'nowhere');
+    await until(() => page.host.querySelector('.hp-empty')?.textContent === 'No pull requests match “nowhere”.', 'A search can leave them all out');
+    sync(); await until(() => toast() !== null, 'One that fails then is said at the foot');
+    assert(failure('.pulls-list') === null && page.host.querySelector('.hp-empty') !== null, 'while the list still says what it found');
+  }],
 ], () => page.dispose());
 
 const box = () => element('.merge-box', page.host);
@@ -405,7 +432,7 @@ export const merging = () => runScenarios([
     assert(asked('merge') === 1 && action('Merge').ariaBusy === 'true' && !action('Merge').disabled && action('Cancel').disabled, 'Pressed twice it merges once, and what was sent cannot be cancelled');
     answer(); await until(() => pill() === 'Merged', 'GitHub’s answer is enough');
     assert(shown('.merge-box__merged').textContent === 'Merged into main' && !action('Merge').checkVisibility({ visibilityProperty: true }) && size() === before && asked('refresh') === 1, `The box says it too, in its own size, while the page is read again: ${size()} against ${before}`);
-    assert(opener().dataset.shows === 'check' && page.host.querySelectorAll('.pull-row').length === 2 && reads('First one'), 'So does its button, and the page stays on it');
+    assert(opener().dataset.shows === 'check' && order() === '2 3' && reads('First one'), `So does its button, and the page stays on it: ${order()}`);
     await until(left, 'Both leave by themselves');
     assert(shown('.work-head__where').clientWidth > room, 'and the name has their room');
     world.details = [detailOf(1, 'First one'), ...world.details.slice(1)];
@@ -470,11 +497,7 @@ export const merging = () => runScenarios([
     const queued = { recentActivity: [timelineActivity({ eventType: 'added_to_merge_queue', timestamp: AT })] };
     start([detailOf(1, 'First one', queued), detailOf(2, 'Second one', queued)]); await openList();
     assert(pill() === 'Queued' && opener().textContent === 'Queued', 'It waits in the queue');
-    /** What My work hears of it makes the page read it again. */
-    const merges = (number: number) => {
-      mergeOnGitHub(number);
-      window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: [{ ...remotePullRequest(world.details[number - 1], 'jordan'), updatedAt: '2026-11-01T00:00:00Z' }] }));
-    };
+    const merges = (number: number) => { mergeOnGitHub(number); happens(number, {}); };
     let checked = false;
     merges(1);
     await until(() => { checked ||= page.host.querySelector('.merge-button [data-shows="check"]') !== null && !page.host.querySelector('.merge-button.is-leaving'); return left(); }, 'The button leaves');
@@ -488,5 +511,92 @@ export const merging = () => runScenarios([
     await until(() => page.host.querySelector('.merge-button.is-leaving') !== null, 'It leaves too');
     assert(Number(getComputedStyle(shown('.merge-button')).zIndex) > 0, 'and stays over the page’s views while it fades');
     await until(left, 'and is gone');
+  }],
+], () => page.dispose());
+
+/** So many of them, the newest first. */
+const many = (count: number) => Array.from({ length: count }, (_, index) => detailOf(index + 1, `Number ${index + 1}`, { updatedAt: new Date(Date.parse('2026-09-30T00:00:00Z') - index * 86_400_000).toISOString() }));
+const hand = (does: 'pointermove' | 'pointerdown' | 'pointerout', number: number) => { card(number).dispatchEvent(new PointerEvent(does, { bubbles: true, relatedTarget: does === 'pointerout' ? document.body : null })); };
+
+export const listing = () => runScenarios([
+  ['Rows hold still under the hand, and go to their places once it has left', async () => {
+    start(); await openList();
+    hand('pointermove', 2);
+    happens(3, { additions: 777 }); await settle(); await settle();
+    assert(order() === '1 2 3' && card(3).textContent?.includes('+777') === true, `A row with news says it where it is: ${order()}`);
+    hand('pointerdown', 3); pick('Third one'); await until(() => reads('Third one'), 'The row under the pointer opens'); await settle();
+    assert(order() === '1 2 3', 'and does not run away for that');
+    hand('pointerout', 3);
+    await until(() => order() === '3 1 2', `Once the hand has left, it goes to the top: ${order()}`);
+    assert([1, 2, 3].every(number => card(number).getAnimations().some(each => each.id === 'list-slide')), 'They slide there');
+    const light = [card(1), element('.pulls-page', page.host)].map(part => /[\d.]+/.exec(getComputedStyle(part).backgroundColor)?.[0]);
+    assert(light[0] === light[1], `as light as the page behind them: ${light.join(' on ')}`);
+    happens(2, {}); await until(() => order() === '2 3 1', `Without a hand news moves a row at once: ${order()}`);
+    assert(reads('Third one'), 'and nobody to another pull request');
+  }],
+  ['What the user does in the list applies at once', async () => {
+    start(); world.monitored = [1, 2]; await openList();
+    hand('pointermove', 1);
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit4', altKey: true, metaKey: true, cancelable: true })); await settle();
+    assert(order() === '1 2', `Another tab is there under the hand: ${order()}`);
+    hand('pointermove', 1);
+    element<HTMLButtonElement>('.pull-card__monitor', card(1)).click(); await settle(); await settle();
+    assert(order() === '2', `So is what the bell of a row changed: ${order()}`);
+  }],
+  ['A bell that takes no row out of the list moves none under the hand', async () => {
+    start(); await openList();
+    hand('pointermove', 2);
+    happens(2, {}); await settle();
+    const bell = element<HTMLButtonElement>('.pull-card__monitor', card(2));
+    bell.click(); await until(() => bell.ariaPressed === 'true', 'The row is monitored'); await settle();
+    assert(order() === '1 2 3', `and stays under the pointer, for a second press: ${order()}`);
+  }],
+  ['The next page is there while the hand scrolls', async () => {
+    start(many(30)); world.hasMore = true; await openList();
+    const rows = () => page.host.querySelectorAll('.pull-card[data-row]').length;
+    assert(rows() === 25, `One page is there: ${rows()}`);
+    const { parentElement: list } = card(1);
+    if (list !== null) list.scrollTop = list.scrollHeight;
+    const before = order();
+    happens(20, {}); happens(24, {}); hand('pointermove', 20);
+    await until(() => { hand('pointermove', 20); return rows() === 30; }, `The next one does not wait for it to rest: ${rows()}`);
+    assert(asked('more') === 1 && order() === `${before} 26 27 28 29 30`, `is read once, and moves none that is drawn, though two have news: ${order()}`);
+  }],
+  ['The next page is asked for again when a sync overtook it, and one that failed when the list was read again', async () => {
+    start(many(30)); world.hasMore = true; await openList();
+    const rows = () => page.host.querySelectorAll('.pull-card[data-row]').length, list = card(1).parentElement;
+    const late = hold('more'), end = () => { if (list !== null) list.scrollTop = list.scrollHeight; };
+    end(); await until(() => asked('more') === 1, 'The end of the list asks for more');
+    world.synced(); await until(() => asked('list') === 2, 'A sync reads the list again meanwhile'); await settle();
+    world.fails.more = NO_ANSWER; late();
+    await until(() => says('.pulls-list') === `Couldn’t load more: ${NO_ANSWER}` && asked('more') === 2, 'What it overtook is asked for once more');
+    delete world.fails.more; world.synced();
+    await until(() => rows() === 30, `and so is what failed, once the list was read again: ${rows()} ${says('.pulls-list')}`);
+    assert(failure('.pulls-list') === null, 'which then says nothing more of it');
+  }],
+  ['A filter that fits no row so far says so only once every page was read', async () => {
+    start(many(30)); world.monitored = [28]; world.hasMore = true; await openList();
+    const later = hold('more'), empty = () => page.host.querySelector('.hp-empty')?.textContent;
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit4', altKey: true, metaKey: true, cancelable: true }));
+    await until(() => asked('more') === 1, 'None of the first page fits, so the next is asked for'); await settle();
+    assert(order() === '' && empty() === undefined && page.host.querySelector('.pulls-list__loading .is-loading') !== null, `Meanwhile it only says that it loads: ${empty()}`);
+    later(); await until(() => order() === '28', 'The next page has one');
+    world.monitored = []; world.hasMore = false; world.synced();
+    await until(() => empty() === 'No monitored pull requests.', `With all of them read it says that there are none: ${empty()}`);
+  }],
+  ['A long list is measured only when its rows change', async () => {
+    start(many(25)); await openList();
+    const measure = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect');
+    let measured = 0, looked = 0;
+    Element.prototype.getBoundingClientRect = function () { if (this.matches('.pull-card')) measured++; if (this.matches('.work-head__facts')) looked++; return measure?.value.call(this); };
+    try {
+      pick('Number 2');
+      assert(looked === 0, 'The page does not ask where its title is before the window has its layout, or the whole list is laid out twice');
+      await until(() => reads('Number 2') && looked > 0, 'Another one opens'); await settle();
+      assert(measured === 0, `Nothing moves for that, so no row is looked at: ${measured}`);
+      happens(9, {}); await settle();
+      assert(order().startsWith('9 1 2') && measured > 0, `News does move one: ${order()}`);
+    }
+    finally { if (measure !== undefined) Object.defineProperty(Element.prototype, 'getBoundingClientRect', measure); }
   }],
 ], () => page.dispose());

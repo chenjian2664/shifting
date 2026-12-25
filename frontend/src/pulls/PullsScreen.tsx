@@ -14,6 +14,7 @@
 import { Button, Failure, Loading, RefreshMark } from '@shifting/ui/slate';
 import { PullRequestWorkspaceProvider, useHostingPresentation, usePullRequestBridge, usePullRequestRoute } from './PullRequestWorkspace';
 import { shortSha } from '@shifting/ui/displayText';
+import { useListMotion, useStillRows } from '@shifting/ui/lists';
 import type { LucideIcon } from 'lucide-react';
 import { Bell, Check, CircleSlash, Ellipsis, Eye, GitPullRequest, Maximize2, MessageCircle, MessageSquareCheck, PanelRight, RefreshCw, UserRound, X } from 'lucide-react';
 import { startTransition, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
@@ -221,6 +222,29 @@ function PullListSearch({ inputRef, compact, clears, onQuery }: {
     return () => window.clearTimeout(timeout);
   }, [text, onQuery]);
   return <PullSearchBar inputRef={inputRef} value={text} compact={compact} onChange={setText} />;
+}
+
+/** The list's rows. They hold still while a hand is at work among them, and slide to their places once it is done. */
+function PullRows({ rows, view, changes, lead, empty, foot, draw, ...panel }: {
+  rows: PullRow[];
+  /** The tab and the search. */
+  view: string;
+  /** How often the user took a row out of it: that lets through what waits. */
+  changes: number;
+  lead: ReactNode;
+  /** What stands there without a row. */
+  empty: ReactNode;
+  foot: ReactNode;
+  draw: (row: PullRow) => ReactNode;
+} & Pick<ComponentProps<'div'>, 'id' | 'aria-labelledby'>) {
+  const list = useRef<HTMLDivElement>(null);
+  const [{ items }] = useStillRows(list, [{ id: 'rows', items: rows }], { keyOf: row => row.id, view: `${view} ${changes}`, paged: true });
+  useListMotion(list, view, items.map(row => row.id).join());
+  return <div {...panel} ref={list} className="pulls-list__rows" role="tabpanel">
+    {lead}
+    {items.length === 0 ? empty : items.map(draw)}
+    {foot}
+  </div>;
 }
 
 /** Toolbar width under which the search placeholder shortens. */
@@ -499,6 +523,7 @@ function PullsContent({
   /** Undefined when another one ran already, so nobody can tell how this one went. */
   const [syncError, setSyncError] = useState<string | null | undefined>(null);
   const [monitoringIds, setMonitoringIds] = useState<number[]>([]);
+  const [monitorChanges, setMonitorChanges] = useState(0);
   const [searchClears, setSearchClears] = useState(0);
   const [query, setQuery] = useState('');
   /** Ordinary searches filter loaded pages; a complete #number can look beyond them. */
@@ -559,6 +584,7 @@ function PullsContent({
     setPrs(listed);
     setPage(result.page);
     setHasMore(result.hasMore);
+    setMoreFailed(null);
     setSelected(current => listed.some(pr => pr.id === current)
       ? current
       : null);
@@ -592,7 +618,10 @@ function PullsContent({
 
   useEffect(() => {
     if (singlePullRequest) return;
-    return bridge.onPullRequestsSynced(() => { void loadList(); });
+    return bridge.onPullRequestsSynced(() => {
+      setSyncError(null);
+      void loadList();
+    });
   }, [bridge, loadList, singlePullRequest]);
 
   useEffect(() => {
@@ -729,15 +758,17 @@ function PullsContent({
     }
   }, [bridge, hasMore, page, scopedWorkspaceId]);
 
+  // Looks again after each read: one that a sync of the list overtook brings nothing and leaves the marker where it was, which no observer tells. One that
+  // failed waits for Try again, or for the next sync.
   useEffect(() => {
     const marker = loadMoreMarker.current;
-    if (!marker || !hasMore) return;
+    if (!marker || !hasMore || loadingMore || moreFailed !== null) return;
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) void loadMore();
     }, { root: marker.parentElement, rootMargin: '240px' });
     observer.observe(marker);
     return () => observer.disconnect();
-  }, [hasMore, loadMore]);
+  }, [hasMore, loadMore, loadingMore, moreFailed]);
 
   useEffect(() => {
     if (!initialPr) {
@@ -1026,6 +1057,7 @@ function PullsContent({
     try {
       const updated = await bridge.setPrMonitored(row.id, !row.monitored);
       setPrs(current => current.map(pr => pr.id === updated.id ? updated : pr));
+      setMonitorChanges(count => count + 1);
       window.dispatchEvent(new CustomEvent('shifting:pr-monitor-changed'));
     }
     catch (failure) {
@@ -1182,21 +1214,18 @@ function PullsContent({
           </Button>
         </header>
         <PullListSearch inputRef={searchInput} compact={compact} clears={searchClears} onQuery={setQuery} />
-        <div className="pulls-list__rows" id={rowsId} role="tabpanel" aria-labelledby={`${rowsId}-${tab}`}>
-          {loading && <Loading>Loading…</Loading>}
-          {!loading && currentNumberLookup?.loading && <Loading>Looking up #{exactNumber}…</Loading>}
-          {!loading && currentNumberLookup?.error && <Unread title={`Couldn’t load #${exactNumber} from ${scopedRepository}`} why={currentNumberLookup.error} onRetry={() => setLookupTries(count => count + 1)} />}
-          {!loading && rows.length === 0 && (error !== null ? <Unread title="Couldn’t load pull requests" why={error} onRetry={() => loadList()} />
-            : syncError && <Unread title="Couldn’t sync pull requests" why={syncError} onRetry={refreshList} />)}
-          {!loading && !error && !syncError && !currentNumberLookup?.loading && !currentNumberLookup?.error && rows.length === 0 && (
-            <div className="hp-empty">
-              {query
-                ? `No pull requests match “${query}”.`
-                : `No ${PULL_TABS.find(item => item.key === tab)?.empty ?? 'pull requests'}`
-                  + `${repositoryScope ? ` for ${repositoryScope.repository}` : ''}.`}
-            </div>
-          )}
-          {!loading && rows.map(row => (
+        <PullRows id={rowsId} aria-labelledby={`${rowsId}-${tab}`} rows={rows} view={`${tab} ${query}`} changes={tab === 'monitored' ? monitorChanges : 0}
+          lead={loading ? <Loading>Loading…</Loading> : currentNumberLookup?.loading ? <Loading>Looking up #{exactNumber}…</Loading>
+            : currentNumberLookup?.error && <Unread title={`Couldn’t load #${exactNumber} from ${scopedRepository}`} why={currentNumberLookup.error} onRetry={() => setLookupTries(count => count + 1)} />}
+          empty={!loading && (error !== null ? <Unread title="Couldn’t load pull requests" why={error} onRetry={() => loadList()} />
+            : syncError && prs.length === 0 ? <Unread title="Couldn’t sync pull requests" why={syncError} onRetry={refreshList} />
+              : !hasMore && !currentNumberLookup?.loading && !currentNumberLookup?.error && <div className="hp-empty">
+                {query
+                  ? `No pull requests match “${query}”.`
+                  : `No ${PULL_TABS.find(item => item.key === tab)?.empty ?? 'pull requests'}`
+                    + `${repositoryScope ? ` for ${repositoryScope.repository}` : ''}.`}
+              </div>)}
+          draw={row => (
             <PullRowItem
               key={row.id}
               row={row}
@@ -1206,12 +1235,13 @@ function PullsContent({
               onPick={() => pick(row)}
               onMonitor={() => { void toggleMonitor(row); }}
             />
-          ))}
-          <div ref={loadMoreMarker} aria-hidden="true" />
-          {moreFailed !== null ? <Failure line title="Couldn’t load more" why={moreFailed} onRetry={loadMore} /> : <div className="hp-loading pulls-list__loading" role="status" aria-hidden={!loadingMore}>
-            <span className={loadingMore ? 'is-loading' : undefined}>Loading more…</span>
-          </div>}
-        </div>
+          )}
+          foot={<>
+            <div ref={loadMoreMarker} aria-hidden="true" />
+            {moreFailed !== null ? <Failure line title="Couldn’t load more" why={moreFailed} onRetry={loadMore} /> : <div className="hp-loading pulls-list__loading" role="status" aria-hidden={!loadingMore}>
+              <span className={loadingMore ? 'is-loading' : undefined}>Loading more…</span>
+            </div>}
+          </>} />
       </section>}
 
       {reviewWorkspace !== undefined && <section className="agr-workspace-conversation" aria-label="Review agent conversation" hidden={!talkShown}>
@@ -1396,7 +1426,7 @@ function PullsContent({
       aria-label={overlay ? `Pull request ${initialPr?.repo} #${initialPr?.number}` : undefined}
       tabIndex={overlay ? -1 : undefined}>
       {sides}
-      {syncError && rows.length > 0 && <Toast text={`Couldn’t refresh the list. ${inShort(syncError)}`} actionLabel="Try again" onUndo={() => { void refreshList(); }} onDismiss={() => setSyncError(null)} />}
+      {syncError && prs.length > 0 && <Toast text={`Couldn’t refresh the list. ${inShort(syncError)}`} actionLabel="Try again" onUndo={() => { void refreshList(); }} onDismiss={() => setSyncError(null)} />}
 
       {reviewable && reviewSheet === selectedPr.id && <ReviewDialog {...reviewProps} pr={selectedPr} detail={detail} onClose={() => setReviewSheet(null)} />}
       {discardDrafts !== null && (

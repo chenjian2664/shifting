@@ -140,6 +140,7 @@
 .pulls-search input::placeholder { color: var(--muted-foreground); }
 
 .pulls-list__rows {
+  position: relative;
   display: flex;
   min-height: 0;
   flex: 1;

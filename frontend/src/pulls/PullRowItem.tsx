@@ -28,7 +28,7 @@ export default function PullRowItem({ row, wide, selected, monitoring = false, o
     : monitoring ? 'Saving PR monitoring…' : row.monitored ? 'Stop monitoring PR' : 'Monitor PR';
   const MonitorIcon = row.monitored ? BellRing : Bell;
   return (
-    <div className={`pull-card${wide ? ' pull-card--wide' : ''}`}>
+    <div className={`pull-card${wide ? ' pull-card--wide' : ''}`} data-row={row.id}>
       <button
         type="button"
         className={`pull-row${wide ? ' pull-row--wide' : ''}${selected ? ' is-selected' : ''}`}
