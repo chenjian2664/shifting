@@ -84,6 +84,8 @@ public class WorkItemService
     /** What the events that a start saves besides are called, each with the task. */
     private static final String AGAIN = "again:";
     private static final String START = "start:";
+    /** A merge finished the work. */
+    private static final String DELIVERED = "DELIVERED";
     private static final String MERGED = "merged:";
     private static final String UNMERGED = "unmerged:";
     /** What the user says of the end of the work, or of its issue or ticket then. */
@@ -202,7 +204,7 @@ public class WorkItemService
     public WorkItemView linkRelated(String workspaceId, String id)
     {
         WorkItem current = requireItem(workspaceId, id);
-        if (!isFollowed(view(current))) {
+        if (!goesOn(view(current))) {
             return view(current);
         }
         List<WorkItemLink> related = current.links().stream().filter(link -> link.reference().kind() == GoalItemKind.TASK)
@@ -213,7 +215,7 @@ public class WorkItemService
                     .filter(link -> item.links().stream().noneMatch(old -> old.identity().equals(link.identity())))
                     .filter(link -> items.findByIdentity(link.identity()).isEmpty())
                     .collect(toImmutableList());
-            if (added.isEmpty() || !isFollowed(view(item))) {
+            if (added.isEmpty() || !goesOn(view(item))) {
                 return view(item);
             }
             return view(saveLinks(item, item.epicId(), added, "Linked what its task published"));
@@ -671,7 +673,7 @@ public class WorkItemService
                 return null;
             }
             Instant now = clock.instant();
-            update(item.withState(WorkItem.State.DONE).revised(now, new WorkItemEvent("delivered:" + item.revision(), "", "DELIVERED", deliveryText(pulls), now)),
+            update(item.withState(WorkItem.State.DONE).revised(now, new WorkItemEvent("delivered:" + item.revision(), "", DELIVERED, deliveryText(pulls), now)),
                     item.revision());
             return null;
         });
@@ -1103,17 +1105,39 @@ public class WorkItemService
      */
     private static boolean endedWithoutMerge(WorkItem item, List<GoalItemView> links)
     {
+        List<WorkItemEvent> round = round(item.history());
+        // Work is delivered by a merge alone, also by one from before this round.
+        if (round.stream().anyMatch(event -> event.action().equals(DELIVERED))) {
+            return false;
+        }
         List<GoalItemView> pulls = currentPulls(links, item.history());
-        Optional<Instant> said = round(item.history()).stream().filter(event -> SAID_OF_THE_END.contains(event.action())).map(WorkItemEvent::at).findFirst();
+        Optional<Instant> said = round.stream().filter(event -> SAID_OF_THE_END.contains(event.action())).map(WorkItemEvent::at).findFirst();
         return pulls.stream().noneMatch(pull -> pull.state() == GoalItemState.MERGED) && pulls.stream().filter(pull -> pull.state() == GoalItemState.ENDED)
                 .flatMap(pull -> pull.activity().stream()).anyMatch(ended -> said.filter(ended.at()::isBefore).isEmpty());
     }
 
-    /** Whether a pull request can still change something here: open work, and finished work whose issue or ticket waits for a merge. */
+    /** Whether a pull request can still change something here: open work, and finished work whose issue or ticket waits for a merge or for the user. */
     public static boolean isFollowed(WorkItemView item)
     {
-        return item.state().open() || item.state() == WorkItem.State.DONE
-                && item.closing().filter(closing -> closing.stage() == WorkItemClosing.Stage.WAITING || closing.stage() == WorkItemClosing.Stage.READY).isPresent();
+        return goesOn(item) || isDoneAnd(item, WorkItemClosing.Stage.READY);
+    }
+
+    /** Whether the work takes what its tasks publish: open work, and finished work whose issue or ticket waits for a merge. */
+    private static boolean goesOn(WorkItemView item)
+    {
+        return item.state().open() || isDoneAnd(item, WorkItemClosing.Stage.WAITING);
+    }
+
+    private static boolean isDoneAnd(WorkItemView item, WorkItemClosing.Stage stage)
+    {
+        return item.state() == WorkItem.State.DONE && item.closing().filter(closing -> closing.stage() == stage).isPresent();
+    }
+
+    /** Whether finished work got its rule only once this pull request had ended. What the start of its task chose to say of that end is not to come then. */
+    static boolean endedBeforeRule(WorkItemView item, GoalItemView pull)
+    {
+        Optional<Instant> ruled = round(item.history()).stream().filter(event -> event.action().equals(CLOSE_RULE)).map(WorkItemEvent::at).findFirst();
+        return item.state() == WorkItem.State.DONE && pull.activity().filter(end -> ruled.filter(end.at()::isBefore).isPresent()).isPresent();
     }
 
     /** Only a merge closes at once. Nothing tells that a linked task ended, so what waited for one goes with the next read of the lists. */

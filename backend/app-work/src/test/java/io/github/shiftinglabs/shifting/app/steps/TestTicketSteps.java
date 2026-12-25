@@ -96,6 +96,7 @@ import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.pro
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -693,6 +694,43 @@ class TestTicketSteps
                 new JiraDtos.Transition("51", "Release", new JiraDtos.Status("5", "Released", "done"), ImmutableList.of()))).build());
         assertThat(tickets.notOffered(issue, "released")).isEmpty();
         assertThat(tickets.notOffered(issue, "Shipped").orElseThrow()).contains("Jira does not offer Shipped for DEMO-7 now", "Shifting asks the user");
+    }
+
+    @Test
+    void workThatAMergeDeliveredClosesItsTicketWhateverClosesLater()
+    {
+        String id = started(Optional.of(WITHOUT_COMMENT));
+        links(id, "owner/repo#41");
+        merges(40);
+        assertThat(work.requireItem("workspace", id).state()).as("#41 is still open").isEqualTo(WorkItem.State.WORKING);
+        work.recordAttempt(created(TaskId.random(), Optional.of("workspace"), true, "Read the limit again", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
+                Path.of("/tmp/again"), AgentPermissionPolicy.AUTO, NOW), ticket);
+        ends(41, GoalItemState.ENDED);
+        assertThat(work.requireItem("workspace", id).state()).isEqualTo(WorkItem.State.DONE);
+        assertThat(work.view(work.requireItem("workspace", id)).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+    }
+
+    @Test
+    void theQuestionWhetherToCloseATicketStaysWhenItsTaskOpensAnotherPullRequest()
+    {
+        String id = started(Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false)));
+        merges(40);
+        when(references.related(eq("workspace"), any())).thenReturn(ImmutableList.of(link(GoalItemKind.PULL_REQUEST, "owner/repo#41")));
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        assertThat(closer.waiting()).extracting(WorkItemView::id).containsExactly(id);
+    }
+
+    @Test
+    void aRuleForFinishedWorkBringsNoCommentAboutAnEndFromBefore()
+    {
+        String id = started(Optional.empty());
+        finish(id);
+        merges(40);
+        work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), true)));
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(jira, never()).closeWork(any(), any());
+        verify(development, never()).pullRequestEnded(any(), any(), any(), any(), anyBoolean());
+        assertThat(closer.waiting()).extracting(WorkItemView::id).containsExactly(id);
     }
 
     private Ticket only()
