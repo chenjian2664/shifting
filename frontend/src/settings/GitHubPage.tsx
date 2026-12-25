@@ -20,11 +20,11 @@ import { useAsyncAction } from '../useAsyncAction';
 import UserAvatar from '../UserAvatar';
 import { SaveButton, SaveState, SelectPill, SettingsCard, SettingsRow, StatusDot } from './primitives';
 import { settingsRoute } from './routes';
-import type { Kept } from './saves';
+import type { Loaded } from './saves';
 import { Unread } from './Unread';
 
 export default function GitHubPage({ account: { value: account, keep, error, read }, preferences, onPreferences }: {
-  account: Kept<GitHubAccountDto>;
+  account: Loaded<GitHubAccountDto>;
   preferences: AppPreferencesDto;
   onPreferences: (part: Partial<AppPreferencesDto>) => Promise<unknown>;
 }) {

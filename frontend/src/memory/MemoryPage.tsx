@@ -26,7 +26,7 @@ import type { ContextBuildViewDto, ContextSpecCheckDto } from '../repository-con
 import { Icon } from '../repository-context/icons';
 import { activeCheck, checkActive, checkProgress, modelLine, plural, shortDate, shortSha } from '../repository-context/model';
 import { CHECK_STATE, checkSummary, openFindings } from '../repository-context/specChecks';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import { Unread } from '../settings/Unread';
 import type { AgentRuntimeStopImpactDto, ModelSettingsDto, WorkspaceDto } from '../types';
 import { useNow } from '../useNow';
@@ -68,7 +68,7 @@ export default function MemoryPage({ workspace }: { workspace: WorkspaceDto }) {
   const [checks, setChecks] = useState<ContextSpecCheckDto[] | null>(null);
   const [build, setBuild] = useState<ContextBuildViewDto | null>(null);
   // Behind the agent routes, which refuse until agent startup recovery ends; the rest of the page does not wait for them.
-  const { value: replays, keep: keepReplays, ...unreadReplays } = useKept(() => window.bridge.listReviewReplays(workspaceId), workspaceId);
+  const { value: replays, keep: keepReplays, ...unreadReplays } = useLoaded(() => window.bridge.listReviewReplays(workspaceId), workspaceId);
   const readReplays = unreadReplays.read;
   const [deleting, setDeleting] = useState<string | null>(null);
   const [models, setModels] = useState<ModelSettingsDto | null>(null);

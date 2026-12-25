@@ -13,12 +13,12 @@
  */
 import { useEffect } from 'react';
 import { SaveButton, SettingsCard, SettingsRow } from './primitives';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 import { Unread } from './Unread';
 
 /** Settings → Browser → Default web browser: links from other apps open in Shifting. */
 export function DefaultBrowserCard() {
-  const { value: state, error, read } = useKept(() => window.bridge.getDefaultBrowser());
+  const { value: state, error, read } = useLoaded(() => window.bridge.getDefaultBrowser());
   // macOS confirms the change in its own dialog; coming back to Shifting shows the answer.
   useEffect(() => {
     const look = () => { void read(); };

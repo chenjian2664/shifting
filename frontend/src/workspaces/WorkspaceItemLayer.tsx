@@ -19,7 +19,7 @@ import TaskHeader from '../agents/TaskHeader';
 import { zoomReference, type ZoomedReference } from '../githubReference';
 import { PullRequestWorkspaceProvider } from '../pulls/PullRequestWorkspace';
 import { settingsRoute } from '../settings/routes';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import { LocalWorkItems } from '../workitems/WorkItemsScreen';
 import ReviewTaskScreen from '../agents/ReviewTaskScreen';
 import { useKeyboardIn, useZoom, ZoomActions, ZoomAsPage, ZoomScrim } from '../Zoom';
@@ -31,7 +31,7 @@ const NAMES: Record<Target['kind'], string> = { work: 'Local work item', task: '
 /** Workspace-owned details share the reference stack, leaving the Epic and any work item underneath intact. */
 export default function WorkspaceItemLayer({ target, onClose }: { target: Target; onClose: () => void }) {
   const zoom = useZoom(onClose);
-  const { value, error, read } = useKept(() => window.bridge.getWorkspace(target.workspaceId), target.workspaceId);
+  const { value, error, read } = useLoaded(() => window.bridge.getWorkspace(target.workspaceId), target.workspaceId);
   // The layer may go on to an item of another workspace.
   const workspace = value?.id === target.workspaceId ? value : null;
   const item = target.kind === 'work' ? 'work item' : NAMES[target.kind].toLowerCase();

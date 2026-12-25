@@ -18,7 +18,7 @@ import type { PasswordCheckUp, SavedLogin } from '../types';
 import { changePasswordAddress } from '../webAddress';
 import { Dialog, SaveButton, SaveState, SettingsCard, SettingsRow, Toggle } from './primitives';
 import PasswordImport from './PasswordImport';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 import { Unread } from './Unread';
 import { say } from '../said';
 import { useAsyncAction } from '../useAsyncAction';
@@ -30,9 +30,9 @@ function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Unable to update saved passwords.';
 }
 
-const useSaved = () => useKept<Saved>(() => window.bridge.listPasswords());
+const useSaved = () => useLoaded<Saved>(() => window.bridge.listPasswords());
 
-const useCheckUp = () => useKept(() => window.bridge.getPasswordCheckUp());
+const useCheckUp = () => useLoaded(() => window.bridge.getPasswordCheckUp());
 
 const site = (origin: string) => origin.replace(/^https?:\/\//, '');
 

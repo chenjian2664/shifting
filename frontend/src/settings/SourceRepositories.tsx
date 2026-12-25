@@ -25,7 +25,7 @@ import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { workspaceName } from '../workspaces/workspaceName';
 import { AddAction, Dialog, Segmented, SettingsCard } from './primitives';
 import { settingsRoute } from './routes';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 import { Unread } from './Unread';
 
 type Source = { kind: SourceLimitDto['kind']; id: string; name: string; detail: string | null };
@@ -72,7 +72,7 @@ export function ClosedRepositories({ count }: { count: number }) {
  * empty one, since every source is closed then.
  */
 function useSourceLimits() {
-  const { value, error, read, receive } = useKept(async () => ({ lines: await window.bridge.getSourceLimits() }));
+  const { value, error, read, receive } = useLoaded(async () => ({ lines: await window.bridge.getSourceLimits() }));
   const setLines = (lines: SourceLimitDto[]) => receive({ lines });
   const removeAll = () => window.bridge.removeAllSourceLimits().then(setLines);
   return { lines: value?.lines, setLines, error, load: read, removeAll };
@@ -148,7 +148,7 @@ function SourceDialog({ source, saved, onSaved, onClose }: {
   // A website is added to keep it out of something.
   const [all, setAll] = useState(saved?.allRepositories ?? source !== null);
   const [chosen, setChosen] = useState(saved?.workspaceIds ?? []);
-  const { value: repositories, error: unread, read } = useKept(() => Promise.all([window.bridge.listWorkspaces(), window.bridge.getPublicRepositories()])
+  const { value: repositories, error: unread, read } = useLoaded(() => Promise.all([window.bridge.listWorkspaces(), window.bridge.getPublicRepositories()])
     .then(([workspaces, publicIds]) => ({ workspaces, publicIds })));
   const { busy, error, run } = useAsyncAction();
   const { tasks, check } = useOpenTasks(kind, id);

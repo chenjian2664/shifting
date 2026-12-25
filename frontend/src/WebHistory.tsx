@@ -18,7 +18,7 @@ import { PageIcon, SpaceTile } from './BrowserTiles';
 import { ItemRow } from './cards/Card';
 import ClearBrowsingData from './ClearBrowsingData';
 import WebChoices from './WebChoices';
-import { useKept } from './settings/saves';
+import { useLoaded } from './settings/saves';
 import { Unread } from './settings/Unread';
 import type { BrowserSpace, RecentWebPage } from './types';
 
@@ -35,7 +35,7 @@ export function dayLabel(at: string, now = new Date()): string {
 
 /** Shifting's History page: the last 30 days of pages, searchable, by day. */
 export default function WebHistory({ spaces, run }: { spaces: BrowserSpace[]; run: (action: Promise<void>) => void }) {
-  const { value: pages, error, read } = useKept(() => window.bridge.getRecentWebPages());
+  const { value: pages, error, read } = useLoaded(() => window.bridge.getRecentWebPages());
   const [query, setQuery] = useState('');
   const [space, setSpace] = useState(EVERY_SPACE);
   const [clearing, setClearing] = useState(false);

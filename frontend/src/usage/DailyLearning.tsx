@@ -15,19 +15,19 @@ import { useState } from 'react';
 import type { DailyLearningDto } from '../memory/contracts';
 import { SaveButton, SaveState } from '../settings/primitives';
 import { Unread } from '../settings/Unread';
-import { useSettingsGroup, type SettingsGroup } from '../settings/saves';
+import { useLoadedSettings, type LoadedSettings } from '../settings/saves';
 import { tokenCount } from './TokenCharts';
 
 /** Settings → Usage → Daily learning: loads the cap, and saves a new one. */
 export default function DailyLearning() {
-  return <DailyLearningCard learning={useSettingsGroup(() => window.bridge.getDailyLearning(), next => window.bridge.saveDailyLearning(next.cap))} />;
+  return <DailyLearningCard learning={useLoadedSettings(() => window.bridge.getDailyLearning(), next => window.bridge.saveDailyLearning(next.cap))} />;
 }
 
 /**
  * The input tokens a day that the runs memory starts on its own may use across workspaces, and what today's used: daily learning, folds and a
  * new workspace's guides read. None starts once today's runs have used the cap; 0 turns them off.
  */
-export function DailyLearningCard({ learning: { value: daily, change, ...unread } }: { learning: SettingsGroup<DailyLearningDto> }) {
+export function DailyLearningCard({ learning: { value: daily, change, ...unread } }: { learning: LoadedSettings<DailyLearningDto> }) {
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? (daily === null ? '' : String(daily.cap));
   const cap = Number(value);

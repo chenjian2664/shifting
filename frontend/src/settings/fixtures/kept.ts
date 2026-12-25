@@ -11,8 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import type { SettingsGroup } from '../saves';
+import type { LoadedSettings } from '../saves';
 
 /** Settings that were read, for a page a test draws on its own. */
-export const kept = <T>(value: T | null): SettingsGroup<T> => ({ value, change: () => new Promise(() => {}), keep: () => new Promise(() => {}), receive: () => {}, error: null,
+export const kept = <T>(value: T | null): LoadedSettings<T> => ({ value, change: () => new Promise(() => {}), keep: () => new Promise(() => {}), receive: () => {}, error: null,
   read: async () => {} });

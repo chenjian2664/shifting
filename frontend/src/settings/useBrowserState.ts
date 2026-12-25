@@ -13,11 +13,11 @@
  */
 import { useEffect } from 'react';
 import type { InAppBrowserState } from '../types';
-import { useKept, type Known } from './saves';
+import { useLoaded, type Known } from './saves';
 
 /** The in-app browser's pages and spaces, kept current while the caller shows. */
 export function useBrowserState(): Known<InAppBrowserState> {
-  const { receive, ...state } = useKept(() => window.bridge.getInAppBrowserState());
+  const { receive, ...state } = useLoaded(() => window.bridge.getInAppBrowserState());
   useEffect(() => window.bridge.onInAppBrowserState(receive), [receive]);
   return state;
 }

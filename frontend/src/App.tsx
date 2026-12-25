@@ -89,7 +89,7 @@ import { keepPage, layerKey, useScreenHistory, type Screen } from './screenHisto
 import UsedLast from './UsedLast';
 import { hashAhead, keepHash, shownHash } from './useHash';
 import { isStored, type GoMatch, type PageMatch } from './search/everything';
-import { useKept } from './settings/saves';
+import { useLoaded } from './settings/saves';
 import SettingsWindow from './settings/SettingsWindow';
 import {
   isWorkspaceSection,
@@ -823,7 +823,7 @@ function AppContent() {
     orSay(openRecentItem(hit, hit.id));
   };
 
-  const settingsWorkspaces = useKept(() => window.bridge.listWorkspaces(), page === 'settings');
+  const settingsWorkspaces = useLoaded(() => window.bridge.listWorkspaces(), page === 'settings');
   // A bare `#/settings` reopens whichever page was last open.
   const settingsPage = page === 'settings' ? settingsSection ?? readLastSection() : null;
   const settingsWorkspace = settingsWorkspaces.value?.find(candidate => candidate.id === settingsWorkspaceId)

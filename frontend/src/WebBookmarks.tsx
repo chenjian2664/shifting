@@ -20,7 +20,7 @@ import { CardActions, IconButton, ItemRow } from './cards/Card';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ipcFailure } from './errorMessage';
 import { BrowsersHead, ImportSource } from './ImportSource';
-import { useKept } from './settings/saves';
+import { useLoaded } from './settings/saves';
 import { Unread } from './settings/Unread';
 import { useAsyncAction } from './useAsyncAction';
 import WebChoices from './WebChoices';
@@ -165,7 +165,7 @@ const addedTo = (count: number, folder: string) => `Added ${count === 1 ? '1 boo
 
 /** Picks where bookmarks come from: a Chrome or Firefox profile read on this Mac, or Safari through the file it exports. */
 export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) => void; onCancel: () => void }) {
-  const found = useKept(() => window.bridge.listBookmarkSources()), sources = found.value;
+  const found = useLoaded(() => window.bridge.listBookmarkSources()), sources = found.value;
   const [step, setStep] = useState<ImportStep>({ kind: 'pick', chosen: null });
   const { busy, error, setError, run } = useAsyncAction(message);
   const chooseFile = () => run(async () => {
@@ -224,7 +224,7 @@ export function ImportBookmarks({ onDone, onCancel }: { onDone: (note: string) =
 
 /** The Bookmarks page: folders, then pages; search looks in every folder. A page opens in the space picked under Open in. */
 export default function WebBookmarksPage({ spaces, spaceId, run }: { spaces: BrowserSpace[]; spaceId: string; run: (action: Promise<void>) => void }) {
-  const { value: list, error, read } = useKept(() => window.bridge.listBookmarks());
+  const { value: list, error, read } = useLoaded(() => window.bridge.listBookmarks());
   const [path, setPath] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [openIn, setOpenIn] = useState(spaceId);

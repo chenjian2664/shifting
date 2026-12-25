@@ -22,7 +22,7 @@ import type { Bridge, ItemStartChoice } from '../types';
 import { workspaceRoute } from './model';
 import { createListeners } from '../listeners';
 import { errorMessage } from '../errorMessage';
-import { useInOrder, useKept, type Known } from '../settings/saves';
+import { useInOrder, useLoaded, type Known } from '../settings/saves';
 
 export type EpicBridge = Pick<Bridge, 'joinEpic' | 'assignWorkItemEpic' | 'orderEpicWork' | 'removeFromEpic'>;
 export type EpicRecordBridge = Pick<Bridge, 'getEpic' | 'refreshEpicChildren' | 'syncEpicChildren' | 'dismissEpicChildren' | 'concludeEpic' | 'listConcludedEpics'
@@ -226,7 +226,7 @@ const WORK_POLL_MS = 15_000;
 /** The workspace's work items for an Epic's issue or ticket, read again whenever a view changes them; null reads nothing. */
 export function useWorkItems(workspaceId: string | null, bridge: () => WorkBridge = windowWorkBridge): Known<WorkItemDto[]> {
   // Kept with its workspace, since one page may go from an Epic to one of another workspace. The poll makes the first read too, once the window shows.
-  const { value, error, read } = useKept(async () => ({ workspaceId, items: workspaceId === null ? [] : await bridge().listWorkItems(workspaceId) }), false);
+  const { value, error, read } = useLoaded(async () => ({ workspaceId, items: workspaceId === null ? [] : await bridge().listWorkItems(workspaceId) }), false);
   useEffect(() => {
     if (workspaceId === null) return;
     const onChange = (event: Event): void => { if ((event as CustomEvent<string>).detail === workspaceId) void read(); };

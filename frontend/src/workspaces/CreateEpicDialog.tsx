@@ -22,7 +22,7 @@ import { notifyJiraChanged } from '../jira/contracts';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
 import { unsentWords, useReviewDraft } from '../pulls/ReviewDrafts';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import { useAsyncAction } from '../useAsyncAction';
 import { useConfirm, useModalDialog } from '../useModalDialog';
 import { createLocalEpic, ticketEpicId } from './epics';
@@ -287,7 +287,7 @@ function Picker({ workspaceId, issueProvider, source, marked, marking, why, onPi
   why: ReactNode;
   onPick: (item: UnifiedWorkItem) => void;
 }) {
-  const { value: items, error, read } = useKept(() => window.bridge.listUnifiedWorkItems(workspaceId));
+  const { value: items, error, read } = useLoaded(() => window.bridge.listUnifiedWorkItems(workspaceId));
   const [query, setQuery] = useState('');
   const words = query.trim().toLowerCase();
   const found = (items ?? []).filter((item) => item.source === source && !item.closed && item.reference !== null && !marked.has(item.id)

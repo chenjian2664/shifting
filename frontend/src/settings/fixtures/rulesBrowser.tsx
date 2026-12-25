@@ -17,7 +17,7 @@ import type { BriefRulesDto } from '../../artifacts/contracts';
 import { BUILT_IN, foundIn, ruleOf } from '../../rules/fixtures/builtInRules';
 import type { AgentRuleDefinitionDto, AgentRuleDto, AgentRuleRunDto, AgentSkillDto, AssistantDecisionRecordDto, AssistantPermissionsDto, Bridge } from '../../types';
 import RulesPage from '../RulesPage';
-import { useKept } from '../saves';
+import { useLoaded } from '../saves';
 import { kept } from './kept';
 import { assert, changeInput, element, settle } from '../../fixtures/harness';
 import { errorMessage } from '../../errorMessage';
@@ -129,7 +129,7 @@ function installBridge(initial: AgentRuleDto[], refuses: string | null) {
 
 /** The shell's own save wiring around the real page, with a backend that answers at once. */
 function Harness({ skills }: { skills: AgentSkillDto[] }) {
-  const rules = useKept(() => window.bridge.getAgentRules());
+  const rules = useLoaded(() => window.bridge.getAgentRules());
   return <RulesPage rules={rules} skills={kept(skills)} workspaces={kept(WORKSPACES)} onSkillSave={async () => {}} onSkillToggle={async () => {}} onSkillRemove={async () => {}} />;
 }
 

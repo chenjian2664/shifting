@@ -16,7 +16,7 @@ import { AgentSetupNotice, useAgentAvailability } from '../agents/availability';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { copied } from '../said';
 import { settingsRoute } from '../settings/routes';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import { specCheckDirectory, type ContextBuildViewDto, type ContextSpecCandidateDto, type ContextSpecCheckDto, type ContextSpecSourceDto } from './contracts';
 import { Icon } from './icons';
 import { activeCheck, checkActive, checkProgress, plural, REPRODUCTION_LIMITS, shortDate, shortSha } from './model';
@@ -80,7 +80,7 @@ export function SpecCheckDrawer({ data, actions, busy, error, directory, onClose
 
 /** The modules a check can start from, those whose own code cites one page in many sections first; typing filters them or names any directory. */
 function ChooseDirectory({ workspaceId, onChoose }: { workspaceId: string; onChoose: (directory: string) => void }) {
-  const { value: modules, error, read } = useKept(() => window.bridge.getRepositoryContextSpecModules(workspaceId), workspaceId);
+  const { value: modules, error, read } = useLoaded(() => window.bridge.getRepositoryContextSpecModules(workspaceId), workspaceId);
   const [filter, setFilter] = useState('');
   const rows = moduleRows(modules ?? [], filter);
   const typed = specCheckDirectory(filter);
@@ -119,7 +119,7 @@ function StartCheck({ data, actions, busy, directory, previous }: {
   const [added, setAdded] = useState<string[]>([]);
   const [draft, setDraft] = useState('');
   const [limit, setLimit] = useState(REPRODUCTION_LIMITS[0]);
-  const { value: sources, error, read } = useKept(async () => {
+  const { value: sources, error, read } = useLoaded(async () => {
     const found = await window.bridge.getRepositoryContextSpecSources(data.workspaceId, directory);
     const initial = defaultPicks(found, previous);
     setSuggested(initial);

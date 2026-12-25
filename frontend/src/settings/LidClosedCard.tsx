@@ -18,7 +18,7 @@ import { usePoll } from '../resources/live';
 import { useAsyncAction } from '../useAsyncAction';
 import { lidClosedLine, type LidClosedMode, type LidClosedStatus } from './lidClosedModel';
 import { Dialog, Segmented, SettingsCard, SettingsRow } from './primitives';
-import { useKept, type Kept } from './saves';
+import { useLoaded, type Loaded } from './saves';
 import { Unread } from './Unread';
 
 const MODES = [
@@ -27,8 +27,8 @@ const MODES = [
   { value: 'STAY_AWAKE' as const, label: 'Stay awake' },
 ];
 
-export function useLidClosed(): Kept<LidClosedStatus> {
-  const lid = useKept(() => window.bridge.getLidClosed(), false);
+export function useLidClosed(): Loaded<LidClosedStatus> {
+  const lid = useLoaded(() => window.bridge.getLidClosed(), false);
   // Running tasks and the battery change by themselves.
   usePoll(lid.read, 5_000, () => {});
   return lid;
@@ -41,7 +41,7 @@ export function LidClosedLine({ status }: { status: LidClosedStatus }) {
   return <span className="setw-link-note"><span className={`setw-dot${line.tone === 'ok' ? ' is-ok' : ''}`} />{line.text}</span>;
 }
 
-type Changes = { status: LidClosedStatus } & Pick<Kept<LidClosedStatus>, 'keep'>;
+type Changes = { status: LidClosedStatus } & Pick<Loaded<LidClosedStatus>, 'keep'>;
 
 export function LidClosedContents({ status, keep }: Changes) {
   return <SettingsCard footer={status.mode === 'SLEEP' ? undefined : <div className="setw-foot-row">

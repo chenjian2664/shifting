@@ -25,7 +25,7 @@ import { errorMessage } from '../errorMessage';
 import BetterWordsButton from '../pulls/BetterWordsButton';
 import MarkdownBody from '../pulls/MarkdownBody';
 import MarkdownEditor from '../pulls/MarkdownEditor';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import type { WorkspaceDto } from '../types';
 import { useNow } from '../useNow';
 import type { UnifiedWorkItem, WorkItemDto } from './contracts';
@@ -144,7 +144,7 @@ function Place({ draft, workspaces, epics, jiraConnected, change }: {
   draft: NewWorkDraft; workspaces: WorkspaceDto[]; epics: UnifiedWorkItem[]; jiraConnected: boolean; change: (next: Partial<NewWorkDraft>) => void;
 }) {
   const { destination, owner, site, project } = draft;
-  const jira = useKept(() => window.bridge.listJiraConnections(), destination === 'JIRA');
+  const jira = useLoaded(() => window.bridge.listJiraConnections(), destination === 'JIRA');
   const [types, setTypes] = useState<{ id: string; name: string }[]>([]);
   /** Why the project's work types could not be read. */
   const [unread, setUnread] = useState<{ why: string; again: () => Promise<void> } | null>(null);

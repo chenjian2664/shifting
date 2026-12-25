@@ -28,7 +28,7 @@ import { zoomReference } from '../githubReference';
 import type { AttentionTone } from '../home/attention';
 import MarkdownBody from '../pulls/MarkdownBody';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { SavedSelect } from '@shifting/ui/settings';
 import { epicWork, localEpicId, startEpicWork, useEpicGoals, useEpicLend } from '../workspaces/epics';
@@ -400,7 +400,7 @@ function WorkItemDetail({ workspace, item, all, catalog, epic, publishing, onPub
 function PublishWorkItem({ workspace, item, onChanged, onClose }: { workspace: WorkspaceDto; item: WorkItemDto; onChanged: () => Promise<void>; onClose: () => void }) {
   const [source, setSource] = useState<'ISSUE' | 'JIRA'>(() => item.links.some(link => link.kind === 'ISSUE') ? 'JIRA' : 'ISSUE');
   const provider = useProviderName();
-  const jira = useKept(() => window.bridge.listJiraConnections());
+  const jira = useLoaded(() => window.bridge.listJiraConnections());
   const [site, setSite] = useState('');
   const [project, setProject] = useState('');
   const [types, setTypes] = useState<{ id: string; name: string }[]>([]);

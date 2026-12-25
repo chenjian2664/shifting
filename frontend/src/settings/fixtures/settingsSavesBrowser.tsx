@@ -16,7 +16,7 @@ import { FocusBreakProvider } from '../../focus/FocusBreakProvider';
 import { PasswordsPage } from '../PasswordsPages';
 import { HistoryDataCard } from '../HistoryDataCard';
 import { NameField, SaveButton, SettingsRow, Toggle } from '../primitives';
-import { useKept } from '../saves';
+import { useLoaded } from '../saves';
 import SettingsWindow from '../SettingsWindow';
 import { SitePermissionsCard } from '../SitePermissionsCard';
 import { WorkspaceAgentsPage } from '../WorkspacePages';
@@ -52,7 +52,7 @@ async function openGeneral() {
 
 /** The settings of a repository, for whoever watches none. */
 function RepositorySettings({ section }: { section: 'ws-repository' | 'rules' }) {
-  return <SettingsWindow section={section} workspace={null} workspaces={useKept(() => window.bridge.listWorkspaces())} onWorkspacesChanged={() => {}} />;
+  return <SettingsWindow section={section} workspace={null} workspaces={useLoaded(() => window.bridge.listWorkspaces())} onWorkspacesChanged={() => {}} />;
 }
 
 /** With Reduce Motion nothing is drawn or travels, but what is said comes and goes as ever. */

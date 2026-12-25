@@ -25,7 +25,7 @@ import { closesLine, NumberForm, Tasks, type PullWork } from '../pulls/PullDetai
 import { MetadataPicker, toggleSelection } from '../pulls/PullMetadata';
 import { PullRequestStateIcon } from '../pulls/PullRequestStateIcon';
 import { usePullRequestBridge } from '../pulls/PullRequestWorkspace';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import type { IssueStandingDto, LinkedIssueDto, RepoLabelDto, RepositoryMetadataDto, RepoUserDto, WorkspaceIssueTypeDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import UserAvatar from '../UserAvatar';
@@ -54,7 +54,7 @@ function useIssueWork(workspaceId: string, repository: string, issue: Issue) {
   const key = `${repository}#${issue.number}`.toLowerCase();
   const identity = issue.epicId;
   const isOwn = (item: UnifiedWorkItem) => item.work !== null && item.reference?.kind === 'ISSUE' && item.reference.key.toLowerCase() === key;
-  const { value, error, read } = useKept(async (): Promise<{ items: UnifiedWorkItem[]; links: IssueLink[] }> => {
+  const { value, error, read } = useLoaded(async (): Promise<{ items: UnifiedWorkItem[]; links: IssueLink[] }> => {
     const items = await window.bridge.listUnifiedWorkItems(workspaceId, true);
     const own = items.find(isOwn);
     const from = own?.work == null || own.work.contextLinks.length === 0 ? [] : await window.bridge.listWorkItemContextLinks(workspaceId, own.work.id);
@@ -254,7 +254,7 @@ function SourceMark({ source }: { source: UnifiedWorkItem['source'] }) {
 function WorkItemPicker({ tied, workspaceId, busy, onClose, onPick }: { tied: ReturnType<typeof useIssueWork>; workspaceId: string; busy: boolean; onClose: () => void; onPick: (item: UnifiedWorkItem) => void }) {
   const [query, setQuery] = useState('');
   const tracked = tied.own !== null;
-  const every = useKept(() => window.bridge.listUnifiedWorkItems(workspaceId), tracked);
+  const every = useLoaded(() => window.bridge.listUnifiedWorkItems(workspaceId), tracked);
   // Until the issue is tracked itself, only tracked work can hold the link.
   const from = tracked ? { known: every.value !== null, items: every.value ?? [], error: every.error, read: every.read } : tied;
   const linked = new Set([tied.own?.id, ...tied.links.map(entry => entry.link.id)]);

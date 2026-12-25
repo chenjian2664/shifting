@@ -29,7 +29,7 @@ import { workspaceAgentTaskRoute } from '../workspaces/model';
 import { laneLabel } from '../settings/model';
 import { ClosedRepositories, JiraSites } from '../settings/SourceRepositories';
 import { settingsRoute } from '../settings/routes';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import Toast from '../Toast';
 import { LayerCovered } from '../Zoom';
 import { zoomReference } from '../githubReference';
@@ -126,7 +126,7 @@ function JiraTaskLine({ task, ended }: { task: AgentTaskDto | undefined; ended: 
 
 
 export function JiraWorkspaceDialog({ issue, onClose, onAssigned }: { issue: JiraIssue; onClose: () => void; onAssigned: (detail: JiraIssueDetail) => void }) {
-  const { value: read, error: unread, read: readAgain } = useKept(() => Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)]));
+  const { value: read, error: unread, read: readAgain } = useLoaded(() => Promise.all([window.bridge.listWorkspaces(), window.bridge.itemStartOptions(`jira:${issue.cloudId}:${issue.id}`)]));
   const workspaces = read?.[0] ?? [];
   const closed = read?.[1].closedWorkspaceIds ?? [];
   const [workspaceId, setWorkspaceId] = useState(issue.workspace?.id ?? '');

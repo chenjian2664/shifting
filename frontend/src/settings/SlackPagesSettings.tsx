@@ -22,7 +22,7 @@ import { errorMessage } from '../errorMessage';
 import { pageTeam } from '../browserGroups';
 import { SaveButton, SaveState, Segmented, useSetting } from './primitives';
 import { useBrowserState } from './useBrowserState';
-import { useKept, type Known } from './saves';
+import { useLoaded, type Known } from './saves';
 import { Unread } from './Unread';
 import '../css/slack-group-settings.css';
 
@@ -111,7 +111,7 @@ function Heading() {
  */
 export default function SlackPagesSettings() {
   const { value: browser } = useBrowserState();
-  const { value: workspaces, keep, error: unread, read } = useKept(() => window.bridge.getSlackGroupSettings());
+  const { value: workspaces, keep, error: unread, read } = useLoaded(() => window.bridge.getSlackGroupSettings());
   const [picked, setPicked] = useState<string | null>(null);
   const [find, setFind] = useState('');
   const [filter, setFilter] = useState<Filter>('ALL');

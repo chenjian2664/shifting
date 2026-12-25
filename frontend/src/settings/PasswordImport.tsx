@@ -18,7 +18,7 @@ import { BrowsersHead, ImportSource } from '../ImportSource';
 import type { BrowserPasswordImport, PasswordSource } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { Dialog } from './primitives';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 
 type FileImport = { added: number; skipped: number; file: string };
 type Step =
@@ -55,7 +55,7 @@ const count = (total: number, one: string, many = `${one}s`) => `${total.toLocal
  * the Passwords app's export; or any CSV file, which Shifting then offers to move to the Trash.
  */
 export default function PasswordImport({ onClose, onImported }: { onClose: () => void; onImported: () => void }) {
-  const found = useKept(() => window.bridge.listPasswordSources()), sources = found.value;
+  const found = useLoaded(() => window.bridge.listPasswordSources()), sources = found.value;
   const [step, setStep] = useState<Step>({ kind: 'pick', chosen: null });
   const { busy, error, setError, run } = useAsyncAction(message);
   const goOn = (next: Step) => { setError(null); setStep(next); };

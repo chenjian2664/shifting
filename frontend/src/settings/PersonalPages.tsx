@@ -31,7 +31,7 @@ import { SaveButton, Segmented, SelectPill, SettingsCard, SettingsRow, TimePill,
 import { isClientWindow } from '../clientWindow';
 import { PartsCard, WorkPlaceCard } from './WorkPlaceCard';
 import { Unread } from './Unread';
-import { useKept, type SettingsGroup } from './saves';
+import { useLoaded, type LoadedSettings } from './saves';
 
 const RETENTION_DAYS = [3, 7, 14, 30, 90];
 const RECENT_DAYS = [7, 14, 30, 90];
@@ -66,7 +66,7 @@ function QuietHoursControls({ quiet, onChange }: { quiet: QuietHoursDto; onChang
 
 export function GeneralPage({ preferences, quietHours, version, onChange, onClearRecent }: {
   preferences: AppPreferencesDto;
-  quietHours: SettingsGroup<QuietHoursDto>;
+  quietHours: LoadedSettings<QuietHoursDto>;
   version: string;
   onChange: (part: Partial<AppPreferencesDto>) => Promise<unknown>;
   onClearRecent: () => Promise<void>;
@@ -219,7 +219,7 @@ export function BrowserPage() {
 }
 
 function PageZoomRow() {
-  const { value: zoom, keep, ...unread } = useKept(() => window.bridge.getDefaultPageZoom());
+  const { value: zoom, keep, ...unread } = useLoaded(() => window.bridge.getDefaultPageZoom());
   if (zoom === null) return <Unread {...unread} what="page zoom" line />;
   return <SettingsRow title="Page zoom" subtitle="Sites with custom zoom keep their settings.">
     <SelectPill ariaLabel="Page zoom" value={String(zoom)} label={zoomLabel(zoom)} options={ZOOM_STEPS.map(level => ({ value: String(level), label: zoomLabel(level) }))}
@@ -229,7 +229,7 @@ function PageZoomRow() {
 
 function SleepRow() {
   // In an object, since null minutes never sleep.
-  const { value: sleep, keep, ...unread } = useKept(async () => ({ minutes: await window.bridge.getPageSleep() }));
+  const { value: sleep, keep, ...unread } = useLoaded(async () => ({ minutes: await window.bridge.getPageSleep() }));
   if (sleep === null) return <Unread {...unread} what="“Sleep unused pages”" line />;
   return <SettingsRow title="Sleep unused pages"
     subtitle={`Sleeping pages free up memory and reload where you left off. When your Mac is short on memory, they sleep after ${SHORT_MEMORY_SLEEP_MINUTES} minutes.`}>
@@ -243,7 +243,7 @@ function SleepRow() {
 }
 
 function CloseUnusedRow() {
-  const { value: closes, keep, ...unread } = useKept(() => window.bridge.getCloseUnusedPages());
+  const { value: closes, keep, ...unread } = useLoaded(() => window.bridge.getCloseUnusedPages());
   if (closes === null) return <Unread {...unread} what="“Close unused pages”" line />;
   return <SettingsRow title="Close unused pages" subtitle="Close pages after two days without a visit. Pin a page to keep it open.">
     <Toggle label="Close unused pages" on={closes} onChange={enabled => keep(() => window.bridge.setCloseUnusedPages(enabled).then(() => enabled))} />

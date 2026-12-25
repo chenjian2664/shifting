@@ -12,12 +12,12 @@
  * limitations under the License.
  */
 import { SaveButton, SettingsCard, SettingsRow, Toggle } from './primitives';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 import { Unread } from './Unread';
 
 /** Settings → Browser → Downloads: where web pages save files. */
 export function DownloadsCard() {
-  const { value: settings, error, read } = useKept(() => window.bridge.getDownloadSettings());
+  const { value: settings, error, read } = useLoaded(() => window.bridge.getDownloadSettings());
   return <>
     <div className="setw-section"><span className="setw-section-title">Downloads</span></div>
     <SettingsCard>

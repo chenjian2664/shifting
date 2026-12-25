@@ -29,7 +29,7 @@ import type {
 import { AddAction, Badge, Dialog, SaveButton, Segmented, SettingsCard, SettingsRow, Toggle, type SegmentedOption } from './primitives';
 import { settingsRoute } from './routes';
 import { Unread } from './Unread';
-import { useKept, useSettingsGroup, type Kept, type Known } from './saves';
+import { useLoaded, useLoadedSettings, type Loaded, type Known } from './saves';
 
 /** What the Assistant does beside the rules, in the order the page lists it. */
 const BEHAVIORS: { key: 'todayPicks' | 'readAsks' | 'decideForMe' | 'quietFinishes'; icon: LucideIcon; title: string; subtitle: string }[] = [
@@ -139,8 +139,8 @@ function askedToTurnOn(): string | null {
  * request good, and how agents should work. Each of the first two has a switch and can be removed; nobody has to write one.
  */
 export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSkillToggle, onSkillRemove }: {
-  rules: Kept<AgentRuleDto[]>;
-  skills: Kept<AgentSkillDto[]>;
+  rules: Loaded<AgentRuleDto[]>;
+  skills: Loaded<AgentSkillDto[]>;
   /** The watched repositories, null until they are read. A pull request rule can apply to one alone; keep the array stable, since a new one reads the rules again. */
   workspaces: Known<RuleWorkspace[]>;
   onSkillSave: (input: AgentSkillInput, id: string) => Promise<unknown>;
@@ -148,7 +148,7 @@ export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSk
   onSkillRemove: (skill: AgentSkillDto) => Promise<unknown>;
 }) {
   const [adding, setAdding] = useState<RuleKind | null>(null);
-  const standards = useKept(async () => Object.fromEntries(await Promise.all((workspaces.value ?? []).map(async each => [each.id, await window.bridge.getBriefRules(each.id)] as const))), workspaces.value);
+  const standards = useLoaded(async () => Object.fromEntries(await Promise.all((workspaces.value ?? []).map(async each => [each.id, await window.bridge.getBriefRules(each.id)] as const))), workspaces.value);
   const [instruction, setInstruction] = useState<AgentSkillDto | null>(null);
   const [turning, setTurning] = useState<AgentRuleDto | null>(null);
   const [asked, setAsked] = useState(askedToTurnOn);
@@ -303,8 +303,8 @@ export default function RulesPage({ rules, skills, workspaces, onSkillSave, onSk
 
 /** Today's picks, Read what people ask, Decide for me and Quiet finishes: the Assistant's own switches, read and saved here. */
 function AssistantSwitches() {
-  const { value, change, ...unread } = useSettingsGroup(() => window.bridge.getAssistantPermissions(), next => window.bridge.saveAssistantPermissions(next));
-  const decisions = useKept<AssistantDecisionRecordDto[]>(async () => await window.bridge.getAssistantDecisions?.() ?? []);
+  const { value, change, ...unread } = useLoadedSettings(() => window.bridge.getAssistantPermissions(), next => window.bridge.saveAssistantPermissions(next));
+  const decisions = useLoaded<AssistantDecisionRecordDto[]>(async () => await window.bridge.getAssistantDecisions?.() ?? []);
   const records = decisions.value ?? [];
 
   if (value === null) return <Unread {...unread} what="the Assistant’s settings" line />;
@@ -356,7 +356,7 @@ function RuleDialog({ rule, onSave, onCancel }: {
   // A reply to an older text would describe what is no longer in the box, so only the latest text's reply is shown.
   const latest = useRef(text);
   const { busy, error, run } = useAsyncAction();
-  const { value: runs, error: unread, read } = useKept<AgentRuleRunDto[]>(async () => rule === null ? [] : window.bridge.getAgentRuleRuns(rule.id));
+  const { value: runs, error: unread, read } = useLoaded<AgentRuleRunDto[]>(async () => rule === null ? [] : window.bridge.getAgentRuleRuns(rule.id));
   const ready = !busy && text.trim() !== '';
   const check = () => {
     setProblem(null);
@@ -457,7 +457,7 @@ function TurnOnRule({ rule: { rule }, onTurnOn, onCancel }: { rule: AgentRuleDto
 type Standard = { text: string; workspaceId: string; everywhere: boolean; scope: string };
 
 /** The rules a brief judges pull requests by: those for every repository first, then each watched repository's own. */
-function Standards({ workspaces: { value: workspaces, ...unlisted }, lists: { value: lists, keep, ...unread } }: { workspaces: Known<RuleWorkspace[]>; lists: Kept<Record<string, BriefRulesDto>> }) {
+function Standards({ workspaces: { value: workspaces, ...unlisted }, lists: { value: lists, keep, ...unread } }: { workspaces: Known<RuleWorkspace[]>; lists: Loaded<Record<string, BriefRulesDto>> }) {
   const [editing, setEditing] = useState<Standard | null>(null);
 
   if (workspaces?.length === 0) return <div className="setw-row-empty">Watch a repository to judge its pull requests</div>;

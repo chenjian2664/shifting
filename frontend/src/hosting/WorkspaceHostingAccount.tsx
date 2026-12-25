@@ -12,14 +12,14 @@
  * limitations under the License.
  */
 import { providerName } from '../pulls/PullRequestWorkspace';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 import { Unread } from '../settings/Unread';
 import type { WorkspaceDto } from '../types';
 import GitLabAccounts from './GitLabAccounts';
 
 export function WorkspaceHostingAccount({ workspace }: { workspace: WorkspaceDto }) {
   // In an object, since a workspace may well have none.
-  const { value: chosen, keep, error, read } = useKept(async () => ({ id: (await window.bridge.getWorkspaceHosting(workspace.id))?.accountId }));
+  const { value: chosen, keep, error, read } = useLoaded(async () => ({ id: (await window.bridge.getWorkspaceHosting(workspace.id))?.accountId }));
   return <div className="setw-page">
     <h1>{providerName(workspace.hostingServer)} account</h1><p>{workspace.monitoredOwner}/{workspace.monitoredRepo}</p>
     <p className="setw-footnote">Choose the account this workspace reads and writes with.</p>

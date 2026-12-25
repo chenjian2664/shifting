@@ -14,7 +14,7 @@
 import type { SiteSettings } from '../types';
 import { zoomLabel } from '../zoomSteps';
 import { SaveButton, SettingsCard, SettingsRow } from './primitives';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 import { Unread } from './Unread';
 
 /** What a site's own settings say, such as "Notifications allowed · Zoom 110%". */
@@ -25,7 +25,7 @@ export function siteSummary(site: SiteSettings): string {
 
 /** Settings → Browser → Site permissions: the sites with their own answers or zoom. */
 export function SitePermissionsCard() {
-  const { value: sites, ...known } = useKept(() => window.bridge.listSiteSettings());
+  const { value: sites, ...known } = useLoaded(() => window.bridge.listSiteSettings());
   return <>
     <div className="setw-section">
       <span className="setw-section-title">Site permissions</span>

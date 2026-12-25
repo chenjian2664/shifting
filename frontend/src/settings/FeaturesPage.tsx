@@ -25,7 +25,7 @@ import { SelectPill, SettingsCard, SettingsRow, Toggle, useSetting } from './pri
 import { daysPill } from './PersonalPages';
 import { settingsRoute } from './routes';
 import { Unread } from './Unread';
-import { useKept, useSettingsGroup, type SettingsGroup } from './saves';
+import { useLoaded, useLoadedSettings, type LoadedSettings } from './saves';
 
 const DAYS: { day: AgendaDay; name: string }[] = [
   { day: 'MONDAY', name: 'Monday' },
@@ -83,8 +83,8 @@ function WorkingDays({ days, onChange }: { days: AgendaDay[]; onChange: (days: A
 
 /** Today needs no switch or model: it keeps the working days, on which it picks from everything, and the calendar that sizes the list. */
 function TodayFeature() {
-  const { value: schedule, change, ...unread } = useSettingsGroup(() => window.bridge.getAgendaSchedule(), next => window.bridge.saveAgendaSchedule(next));
-  const { value: google, ...unknown } = useKept(() => window.bridge.getGoogleStatus());
+  const { value: schedule, change, ...unread } = useLoadedSettings(() => window.bridge.getAgendaSchedule(), next => window.bridge.saveAgendaSchedule(next));
+  const { value: google, ...unknown } = useLoaded(() => window.bridge.getGoogleStatus());
   // The account already chosen, else the first one signed in. Without one the calendar row stays hidden; there is nothing to nudge toward here.
   const account = google?.accounts.find(item => item.accountId === schedule?.calendarAccountId) ?? google?.accounts[0] ?? null;
 
@@ -108,7 +108,7 @@ function TodayFeature() {
 }
 
 function AssistantFeature() {
-  const { value: setup, change, ...unread } = useSettingsGroup(() => window.bridge.getSetupPreferences(), async next => {
+  const { value: setup, change, ...unread } = useLoadedSettings(() => window.bridge.getSetupPreferences(), async next => {
     const saved = await window.bridge.saveSetupPreferences(next);
     window.dispatchEvent(new Event(SETUP_CHANGED));
     return saved;
@@ -124,7 +124,7 @@ function AssistantFeature() {
 
 /** What the Assistant panel may do from the user's words; Decide for me and the other built-in rules are on the Rules page. */
 function AssistantPermissionRows() {
-  const { value, change, ...unread } = useSettingsGroup(() => window.bridge.getAssistantPermissions(), next => window.bridge.saveAssistantPermissions(next));
+  const { value, change, ...unread } = useLoadedSettings(() => window.bridge.getAssistantPermissions(), next => window.bridge.saveAssistantPermissions(next));
   if (value === null) return <Unread {...unread} what="the Assistant’s permissions" line />;
   return <>
     <SettingsRow title="Assistant can start tasks" subtitle={<>Uses your <a href={settingsRoute('workflow')}>Workflow</a> automation.</>}>
@@ -201,7 +201,7 @@ export function voiceSwitchDisabled(on: boolean, state: VoiceState | undefined, 
 
 function VoiceFeature() {
   const [support, setSupport] = useState<VoiceSupport | null>(null);
-  const { value: settings, change, receive, ...unread } = useSettingsGroup(() => window.bridge.getVoiceSettings(), async ({ enabled, spoken, written }, part) => {
+  const { value: settings, change, receive, ...unread } = useLoadedSettings(() => window.bridge.getVoiceSettings(), async ({ enabled, spoken, written }, part) => {
     const { support: now, ...saved } = await ('enabled' in part ? window.bridge.setVoiceEnabled(enabled) : window.bridge.setVoiceLanguages({ spoken, written }));
     setSupport(now);
     return saved;
@@ -214,7 +214,7 @@ function VoiceFeature() {
   const loaded = settings !== null;
   const spoken = settings?.spoken ?? null;
   // Read again for another spoken language, since each one can be written in others.
-  const { value: languages, ...listed } = useKept(() => window.bridge.getVoiceLanguages(spoken), loaded && (spoken ?? true));
+  const { value: languages, ...listed } = useLoaded(() => window.bridge.getVoiceLanguages(spoken), loaded && (spoken ?? true));
   const [unchecked, setUnchecked] = useState<string | null>(null);
   const check = useCallback(() => window.bridge.checkVoice().then(now => { setSupport(now); setUnchecked(null); }, failure => setUnchecked(errorMessage(failure))), []);
 
@@ -297,7 +297,7 @@ function VoiceFeature() {
 const FOCUS_DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 /** How long untouched work stays in the work list's Focus; it does not depend on the Assistant being on. */
-function FocusWindowCard({ preferences: { value, change, ...unread } }: { preferences: SettingsGroup<AppPreferencesDto> }) {
+function FocusWindowCard({ preferences: { value, change, ...unread } }: { preferences: LoadedSettings<AppPreferencesDto> }) {
   return <SettingsCard>
     {value === null ? <Unread {...unread} what="your Focus window" line /> : <SettingsRow title="Focus window" subtitle="Visits and updates reset the timer.">
       {daysPill(value.focusWindowDays, FOCUS_DAYS, 'Focus window', focusWindowDays => change({ focusWindowDays }))}
@@ -306,7 +306,7 @@ function FocusWindowCard({ preferences: { value, change, ...unread } }: { prefer
 }
 
 /** Today and Assistant need the user's opt-in and a usable Development agent; Voice needs the opt-in and a Mac that supports it. */
-export default function FeaturesPage({ preferences }: { preferences: SettingsGroup<AppPreferencesDto> }) {
+export default function FeaturesPage({ preferences }: { preferences: LoadedSettings<AppPreferencesDto> }) {
   return <div className="setw-page">
     <h1>Features</h1>
     <TodayFeature />

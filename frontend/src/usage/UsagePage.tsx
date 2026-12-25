@@ -29,7 +29,7 @@ const CLAUDE_USAGE = 'https://claude.ai/settings/usage';
 
 /** What one read brought, or why it brought nothing. */
 type Read<T> = { value: T; why: null } | { value: null; why: string };
-type Loaded = { accounts: UsageAccountDto[]; usage: Read<ProviderUsageDto>[]; tokens: Read<TokenUsageDto> };
+type UsageReads = { accounts: UsageAccountDto[]; usage: Read<ProviderUsageDto>[]; tokens: Read<TokenUsageDto> };
 
 const told = <T,>(read: Promise<T>): Promise<Read<T>> => read.then(value => ({ value, why: null }), (failure: unknown) => ({ value: null, why: errorMessage(failure) }));
 /** A failed background read keeps the last good one, which turns stale after a minute and a half. */
@@ -37,7 +37,7 @@ const lastGood = <T,>(fresh: Read<T>, before: Read<T> | undefined): Read<T> => f
 
 /** Plan limits and token counts, a page of the Account window. It reads while it shows, every minute. */
 export default function UsagePage() {
-  const [data, setData] = useState<Loaded | null>(null);
+  const [data, setData] = useState<UsageReads | null>(null);
   const [models, setModels] = useState<ModelOptionDto[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
@@ -88,7 +88,7 @@ export default function UsagePage() {
   </div>;
 }
 
-function Limits({ data, now, failed, onRetry }: { data: Loaded; now: number; failed: boolean; onRetry: () => Promise<void> }) {
+function Limits({ data, now, failed, onRetry }: { data: UsageReads; now: number; failed: boolean; onRetry: () => Promise<void> }) {
   const rows = data.accounts.map((account, index) => ({ account, usage: data.usage[index].value, why: data.usage[index].why }));
   const plans = rows.filter(row => !row.account.id.startsWith('api-key-'));
   const keys = rows.filter(row => row.account.id.startsWith('api-key-'));

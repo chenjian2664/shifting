@@ -24,8 +24,8 @@ export function useInOrder(): <T>(save: () => Promise<T>) => Promise<T> {
   }, []);
 }
 
-/** What the backend keeps, as a page of settings shows it. */
-export type Kept<T> = {
+/** What the backend keeps, as a page shows it. */
+export type Loaded<T> = {
   /** What holds, null until it was read. A change shows on its own control until it does. */
   value: T | null;
   /** Runs a save over what the ones before it left. What it answers holds from then on; it rejects when it was not kept. */
@@ -38,10 +38,10 @@ export type Kept<T> = {
 };
 
 /** What was read, or why it could not be, for a part that changes nothing in it. */
-export type Known<T> = Pick<Kept<T>, 'value' | 'error' | 'read'>;
+export type Known<T> = Pick<Loaded<T>, 'value' | 'error' | 'read'>;
 
 /** Reads it when the page opens and again whenever `wanted` changes, but not while that is false. */
-export function useKept<T>(ask: () => Promise<T>, wanted: unknown = true): Kept<T> {
+export function useLoaded<T>(ask: () => Promise<T>, wanted: unknown = true): Loaded<T> {
   const [value, setValue] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const held = useRef<T | null>(null);
@@ -64,13 +64,13 @@ export function useKept<T>(ask: () => Promise<T>, wanted: unknown = true): Kept<
   return { value, keep, receive, error, read };
 }
 
-export type SettingsGroup<T> = Kept<T> & {
+export type LoadedSettings<T> = Loaded<T> & {
   /** Saves one part, and answers with what holds then or rejects when it was not kept. */
   change: (part: Partial<T>) => Promise<T>;
 };
 
 /** Settings that are read and saved as one, such as the app's preferences: two quick changes are both kept, and one that fails takes no other along. */
-export function useSettingsGroup<T extends object>(ask: () => Promise<T>, write: (next: T, part: Partial<T>) => Promise<T>, wanted?: unknown): SettingsGroup<T> {
-  const kept = useKept(ask, wanted);
-  return { ...kept, change: part => kept.keep(async held => held === null ? ask() : write({ ...held, ...part }, part)) };
+export function useLoadedSettings<T extends object>(ask: () => Promise<T>, write: (next: T, part: Partial<T>) => Promise<T>, wanted?: unknown): LoadedSettings<T> {
+  const loaded = useLoaded(ask, wanted);
+  return { ...loaded, change: part => loaded.keep(async held => held === null ? ask() : write({ ...held, ...part }, part)) };
 }

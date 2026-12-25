@@ -16,7 +16,7 @@ import { AUTOMATION_STEPS, includesLevel, levelIndex } from '../agents/developme
 import { AutomationSlider, CiProviderRow } from '../agents/AutomationControl';
 import { SelectPill, SettingsCard, SettingsRow, useSetting } from './primitives';
 import { Unread } from './Unread';
-import type { Known, SettingsGroup } from './saves';
+import type { Known, LoadedSettings } from './saves';
 
 const MERGE_DELAYS = [0, 10, 30, 60, 120, 1440];
 
@@ -47,8 +47,8 @@ function LevelSlider({ value, onChange }: LevelProps) {
 }
 
 export default function WorkflowPage({ automation, preferences, providers }: {
-  automation: SettingsGroup<DevelopmentAutomationDto>;
-  preferences: SettingsGroup<AppPreferencesDto>;
+  automation: LoadedSettings<DevelopmentAutomationDto>;
+  preferences: LoadedSettings<AppPreferencesDto>;
   providers: Known<ModelProviderDto[]>;
 }) {
   const { value, change } = automation;

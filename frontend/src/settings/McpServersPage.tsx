@@ -20,7 +20,7 @@ import { Dialog, SaveButton, SaveState, Segmented } from './primitives';
 import { mcpArguments, mcpEnvironment } from './mcpContracts';
 import { plural } from '@shifting/ui/displayText';
 import { settingsRoute } from './routes';
-import { useKept, type Known } from './saves';
+import { useLoaded, type Known } from './saves';
 import { RepositoryChoice } from './SourceRepositories';
 import { Unread } from './Unread';
 import { workspaceName } from '../workspaces/workspaceName';
@@ -70,7 +70,7 @@ function ServerTile({ server }: { server: McpServerDto }) {
 
 export default function McpServersPage({ workspaces: watched, currentWorkspaceId }: { workspaces: Known<WorkspaceDto[]>; currentWorkspaceId?: string }) {
   const workspaces = watched.value ?? [];
-  const { value: servers, keep, ...unread } = useKept(() => window.bridge.getMcpServers());
+  const { value: servers, keep, ...unread } = useLoaded(() => window.bridge.getMcpServers());
   const [openId, setOpenId] = useState<string | null>(null);
   const [editing, setEditing] = useState<McpServerDto | 'new' | null>(null);
   const [removing, setRemoving] = useState<McpServerDto | null>(null);

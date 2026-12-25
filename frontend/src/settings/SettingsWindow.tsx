@@ -45,7 +45,7 @@ import {
 } from './WorkspacePages';
 import { isWorkspaceSection, type SettingsSection } from './routes';
 import { Unread } from './Unread';
-import { useInOrder, useKept, useSettingsGroup, type Known } from './saves';
+import { useInOrder, useLoaded, useLoadedSettings, type Known } from './saves';
 import type { CliAccountActions } from './CliAccountsCard';
 import UsagePage from '../usage/UsagePage';
 import ProfilePage from './ProfilePage';
@@ -66,9 +66,9 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
 }) {
   const [signingIn, setSigningIn] = useState<{ laneId: string; providerName: string } | null>(null);
 
-  const preferences = useSettingsGroup(() => window.bridge.getAppPreferences(), next => window.bridge.saveAppPreferences(next));
-  const automation = useSettingsGroup(() => window.bridge.getDevelopmentAutomation(), next => window.bridge.saveDevelopmentAutomation(next), section === 'workflow');
-  const quietHours = useSettingsGroup(() => window.bridge.getQuietHours(), next => window.bridge.saveQuietHours(next), section === 'general');
+  const preferences = useLoadedSettings(() => window.bridge.getAppPreferences(), next => window.bridge.saveAppPreferences(next));
+  const automation = useLoadedSettings(() => window.bridge.getDevelopmentAutomation(), next => window.bridge.saveDevelopmentAutomation(next), section === 'workflow');
+  const quietHours = useLoadedSettings(() => window.bridge.getQuietHours(), next => window.bridge.saveQuietHours(next), section === 'general');
   const inOrder = useInOrder();
   const [version, setVersion] = useState('');
   const modelWorkspaceId = section === 'ws-agents' ? workspace?.id : undefined;
@@ -81,9 +81,9 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
   useEffect(() => { if (models !== null) window.dispatchEvent(new Event('shifting:models-changed')); }, [models]);
   const [checking, setChecking] = useState(false);
   const modelRequest = useRef(0);
-  const rules = useKept(() => window.bridge.getAgentRules(), section === 'rules');
-  const skills = useKept(() => window.bridge.getAgentSkills(), section === 'rules');
-  const github = useKept(() => window.bridge.getGitHubAccount(), section === 'github');
+  const rules = useLoaded(() => window.bridge.getAgentRules(), section === 'rules');
+  const skills = useLoaded(() => window.bridge.getAgentSkills(), section === 'rules');
+  const github = useLoaded(() => window.bridge.getGitHubAccount(), section === 'github');
   const [wsSettings, setWsSettings] = useState<WorkspaceSettingsDto | null>(null);
   const [wsUnread, setWsUnread] = useState<string | null>(null);
   const workspaceRequest = useRef(0);

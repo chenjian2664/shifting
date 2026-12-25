@@ -16,13 +16,13 @@ import { useState } from 'react';
 import ClearBrowsingData from '../ClearBrowsingData';
 import { ImportBookmarks } from '../WebBookmarks';
 import { KeptMark, SaveButton, SettingsCard, SettingsRow } from './primitives';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 import { useBrowserState } from './useBrowserState';
 
 /** Settings → Browser → History and data. */
 export function HistoryDataCard() {
   const { value: browser } = useBrowserState();
-  const { value: marks, read: countBookmarks } = useKept(() => window.bridge.listBookmarks());
+  const { value: marks, read: countBookmarks } = useLoaded(() => window.bridge.listBookmarks());
   const bookmarks = marks?.items.filter(item => item.kind === 'page').length;
   const [clearing, setClearing] = useState(false);
   /** How often it was cleared since that was last said. */

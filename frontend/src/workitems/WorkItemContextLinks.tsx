@@ -20,7 +20,7 @@ import type { WorkItemDto, UnifiedWorkItem, WorkItemContextLink, WorkSource } fr
 import { GOALS_CHANGED } from './changes';
 import { openContextLink } from './open';
 import { useProviderName } from '../pulls/PullRequestWorkspace';
-import { useKept } from '../settings/saves';
+import { useLoaded } from '../settings/saves';
 
 const SOURCE: Record<Exclude<WorkSource, 'ISSUE'>, string> = { LOCAL: 'Local', JIRA: 'Jira' };
 
@@ -33,8 +33,8 @@ export default function WorkItemContextLinks({ work, catalog, onChanged }: {
   const [query, setQuery] = useState('');
   const { busy, error, run } = useAsyncAction();
   // The catalog is read again after every change of the work.
-  const links = useKept(async () => work.contextLinks.length === 0 ? [] : window.bridge.listWorkItemContextLinks(work.workspaceId, work.id), catalog);
-  const available = useKept(() => window.bridge.listUnifiedWorkItems(work.workspaceId), picking && work.revision);
+  const links = useLoaded(async () => work.contextLinks.length === 0 ? [] : window.bridge.listWorkItemContextLinks(work.workspaceId, work.id), catalog);
+  const available = useLoaded(() => window.bridge.listUnifiedWorkItems(work.workspaceId), picking && work.revision);
 
   const change = (targetId: string, remove: boolean) => run(async () => {
     const mutate = remove ? window.bridge.unlinkWorkItemContext : window.bridge.linkWorkItemContext;

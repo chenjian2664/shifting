@@ -19,7 +19,7 @@ import { errorMessage } from '../errorMessage';
 import { bytes } from '../resources/model';
 import type { PartInfo, PartName } from '../types';
 import { Dialog, SaveButton, SaveState, SettingsCard } from './primitives';
-import { useKept } from './saves';
+import { useLoaded } from './saves';
 import { Unread } from './Unread';
 
 type Place = 'mac' | 'host';
@@ -91,7 +91,7 @@ export function PartRows({ parts, onRemove }: { parts: PartInfo[]; onRemove: (na
 /** Settings › General, for work on this Mac: the parts it downloaded, which a full copy of Shifting carries instead. */
 export function PartsCard() {
   const mac = window.bridge.workRuns === 'mac';
-  const { value: parts, error, read, keep } = useKept(() => window.bridge.parts.list(), mac);
+  const { value: parts, error, read, keep } = useLoaded(() => window.bridge.parts.list(), mac);
   useEffect(() => mac ? window.bridge.parts.onChanged(() => { void read(); }) : undefined, [mac, read]);
   if (!mac || parts?.length === 0) return null;
   return <>
