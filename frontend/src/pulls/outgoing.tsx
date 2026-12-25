@@ -12,11 +12,12 @@
  * limitations under the License.
  */
 import { CircleAlert } from 'lucide-react';
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, useWaiting } from '@shifting/ui/slate';
 import { errorMessage } from '../errorMessage';
 import { say } from '../said';
+import { LayerCovered } from '../Zoom';
 import type { InlineReviewCommentDto, PullCommentTarget, PullRequestDetailDto, PullRequestViewer, PullTimelineCommentDto } from '../types';
 import { movedSelection } from './lineWords';
 import { EMPTY_TIMELINE_PAYLOAD } from './model';
@@ -58,7 +59,7 @@ const NONE: readonly Outgoing[] = [];
 const on = (page: DraftStorage) => (page.read(KEY) ?? NONE) as readonly Outgoing[];
 /** Every page that words were sent to, with the turn that the next ones wait for. */
 const turns = new Map<DraftStorage, Promise<unknown>>();
-/** Each mark on the page, and the words it stands on. */
+/** Each mark on a page that nothing lies over, and the words it stands on. */
 const marks = new Map<HTMLElement, number>();
 const WORDS = { comment: 'comment', line: 'comment', reply: 'reply', edit: 'edited comment', review: 'review' };
 let last = 0;
@@ -106,7 +107,7 @@ export function send(subject: Subject, { there, ...words }: Pick<Outgoing, 'to' 
         if (!on(page).some(each => each.id === id)) return true;
         const error = errorMessage(failure);
         set({ state: 'failed', error });
-        // Behind another view, in a thread that is folded or on a page that was left they say it to nobody.
+        // Behind another view, under a card, in a thread that is folded or on a page that was left they say it to nobody.
         if (![...marks].some(([mark, each]) => each === id && mark.checkVisibility())) say(`Couldn’t send your ${WORDS[words.to.kind]} on #${subject.number}. ${error}`);
         return false;
       }
@@ -188,14 +189,14 @@ export function OutgoingMark({ outgoing: { id, to, state, error, body, again, dr
   /** Takes the words back into the box they came from; without it that box is not on this page. `blocked` says why it cannot now. */
   edit?: { take: (words: string, to: Destination) => void; blocked?: string | null };
 }) {
-  const waits = useWaiting(state === 'sending'), failed = state === 'failed';
+  const waits = useWaiting(state === 'sending'), failed = state === 'failed', covered = useContext(LayerCovered);
   const mark = useRef<HTMLTimeElement>(null);
   useEffect(() => {
     const stands = mark.current;
-    if (stands === null) return undefined;
+    if (stands === null || covered) return undefined;
     marks.set(stands, id);
     return () => { marks.delete(stands); };
-  }, [id, failed]);
+  }, [id, failed, covered]);
   if (!failed) return <time ref={mark} role="status">{state === 'sent' ? relativeTime(Date.now()) : waits ? 'Sending…' : ''}</time>;
   // The press leaves the keyboard in the box, where the next words may be half written.
   const keepKeyboard = { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() };

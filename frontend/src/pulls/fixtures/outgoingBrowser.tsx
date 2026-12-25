@@ -16,9 +16,10 @@ import { arrived, assert, button, changeInput, headerChoice, press, runScenarios
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
 import { IssueOverview } from '../../workspaces/WorkspaceIssuesScreen';
-import { KeptPage } from '../../Zoom';
-import type { ReviewDraftDto } from '../agent-review/contracts';
+import { KeptPage, LayerCovered } from '../../Zoom';
+import type { ReviewDraftDto, ReviewFindingDto } from '../agent-review/contracts';
 import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/review';
+import ReviewFindingCard from '../agent-review/ReviewFindingCard';
 import { remotePullRequest } from '../model';
 import { DiffViewer } from '../PullChanges';
 import PullsScreen from '../PullsScreen';
@@ -118,8 +119,9 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}, n
   page.host.style.cssText = 'width: 1250px; height: 700px; display: flex';
   await look();
 }
-async function look(): Promise<void> {
-  flushSync(() => page.root.render(<PullsScreen initialPr={{ repo: listed, number }} />));
+/** `covered`: a card lies over the page. */
+async function look(covered = false): Promise<void> {
+  flushSync(() => page.root.render(<LayerCovered.Provider value={covered}><PullsScreen initialPr={{ repo: listed, number }} /></LayerCovered.Provider>));
   await until(() => shown('.pr-composer') !== undefined, 'The page must show');
   await settle(); await settle();
 }
@@ -281,6 +283,13 @@ export const run = () => runScenarios([
     assert(cards().length === 1 && !says(cards()[0]).includes('Not sent') && wrote().filter(each => each.startsWith('comment')).length === 2, `Once GitHub has it, it stands there once: ${cards().map(says).join(' | ')}`);
     const remembered = github.calls.filter(each => each.startsWith('remember'));
     assert(remembered.join() === 'remember Off it goes,remember ', `And Recent, which kept it as never posted, must let it go: ${remembered.join()}`);
+    said = [];
+    await type(box(), 'From behind');
+    const late = hold();
+    button('Comment', need('.pr-composer')).click(); await settle();
+    await look(true);
+    github.refuses = 'You are offline.'; late.resolve(); await waits(20);
+    assert(said.join() === `Couldn’t send your comment on #${number}. You are offline.`, `Under a card nobody sees it either: ${said.join() || 'nothing said'}`);
   }],
   ['Words stay when their repository moves while you write', async () => {
     await open([], {}, 'old-owner/repo');
@@ -475,22 +484,36 @@ export const run = () => runScenarios([
     assert(shown('.is-review-thread') === undefined, 'And leave when it is resolved');
   }],
   ['A thread that somebody else resolves stays while you reply in it', async () => {
-    for (const view of ['Overview', 'Changes'] as const) {
+    for (const [view, words] of [['Overview', 'It is, because'], ['Overview', ''], ['Changes', 'It is, because']] as const) {
       await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
       await show(view);
       await until(() => shown('.lrc__ask') !== undefined, 'The thread must show');
       need<HTMLButtonElement>('.lrc__ask').click(); await settle();
       const field = need<HTMLTextAreaElement>('textarea[aria-label="Reply to review thread"]');
-      await type(field, 'It is, because');
+      if (words !== '') await type(field, words);
       github.activity = github.activity.map(each => ({ ...each, payload: { ...each.payload, resolved: true } }));
       (await headerChoice('Refresh', page.host)).click();
       await until(() => says(shown('.lrc')).includes('Resolved'), 'The news must come');
-      assert(field.checkVisibility() && field.isConnected && field.value === 'It is, because', `The words must stay in ${view}`);
+      assert(field.checkVisibility() && field.isConnected && field.value === words, `The box must stay in ${view} with "${words}"`);
       changeInput(field, ''); await settle();
       textButton('Cancel', need('.is-composing')).click(); await settle();
       assert(need<HTMLDetailsElement>('.lrc').open, 'And the thread, once they are dropped');
       if (view === 'Overview') page.dispose();
     }
+  }],
+  ['A finding that is resolved meanwhile stays while you write in it', async () => {
+    await open();
+    const finding = reviewFixture().findings[0], nothing = async () => {};
+    const draw = (state: ReviewFindingDto['state']) => flushSync(() => page.root.render(<ReviewFindingCard review={reviewFixture()} finding={{ ...finding, state }} viewerLogin="jordan" viewerAvatarUrl={null}
+      actions={{ onAsk: nothing, onResolve: nothing, onReopen: nothing, onPostNow: nothing, onEditDraft: nothing, onAddToReview: nothing, onRemoveFromReview: nothing }} />));
+    draw('OPEN'); textButton('Ask', need('.fc')).click(); await settle();
+    const field = need<HTMLTextAreaElement>('.fc textarea');
+    await type(field, 'Is it');
+    draw('RESOLVED'); await settle();
+    assert(field.checkVisibility() && editing(field), 'The question must stay in sight, with the caret in it');
+    textButton('Cancel', need('.fc')).click(); await settle();
+    const card = () => need<HTMLDetailsElement>('.fc > details');
+    assert(card().open, 'And nothing moves under the hand once it is dropped');
   }],
   ['A thread resolved right after a reply opens again when the reply was not taken', async () => {
     await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
