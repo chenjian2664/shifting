@@ -430,6 +430,74 @@ class TestWorkItemService
     }
 
     /** Work whose issue or ticket is its source, as publishing local work makes it. */
+    @Test
+    void aPullRequestGivesItsTicketARuleAndFinishedWorkOpensAgainForIt()
+    {
+        WorkItemLink ticket = ticket();
+        pull("org/repo#40", GoalItemState.WORKING);
+        CloseRule rule = new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true);
+        WorkItemView made = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule);
+        assertThat(made.title()).isEqualTo("Timestamp filter fails");
+        assertThat(made.links()).extracting(GoalItemView::key).containsExactly(ticket.reference().key(), "org/repo#40");
+        assertThat(made.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#40.");
+        assertThat(service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule)).as("The same again changes nothing").isEqualTo(made);
+
+        pull("org/repo#40", GoalItemState.MERGED);
+        service.receipt("workspace", made.id(), "merged:org/repo#40", "Pull request #40 merged");
+        service.deliver("workspace", made.id());
+        assertThat(find(made.id()).state()).isEqualTo(WorkItem.State.DONE);
+
+        pull("org/repo#41", GoalItemState.WORKING);
+        WorkItemView again = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#41", rule);
+        assertThat(again.id()).isEqualTo(made.id());
+        assertThat(again.state()).isEqualTo(WorkItem.State.WORKING);
+        assertThat(again.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#41.");
+    }
+
+    @Test
+    void oneMergeTellsTheTicketOnceWhenBothTheStartAndTheRuleComment()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemLink ticket = ticket();
+        String url = "https://github.com/org/repo/pull/40";
+        WorkItemLink attempt = task("Fix the filter", GoalItemState.IDLE);
+        pull("org/repo#40", GoalItemState.MERGED);
+        WorkItemView item = sourced(ticket);
+        item = service.link("workspace", item.id(), item.revision(), GoalItemKind.TASK, TASK_KEY);
+        item = service.link("workspace", item.id(), item.revision(), GoalItemKind.PULL_REQUEST, "org/repo#40");
+        item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true)));
+        service.receipt("workspace", item.id(), WorkItemService.update(attempt.reference().key(), "merged", url) + WorkItemService.POSTED, "Posted an update.");
+        String id = service.change("workspace", item.id(), decision(find(item.id()), WorkItemCommand.Action.FINISH, "")).id();
+        JiraIssue moved = mock(JiraIssue.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(moved.status()).thenReturn(new JiraDtos.Status("5", "Done", "done"));
+        when(jira.closeWork(any(), any(), any(), anyString())).thenReturn(moved);
+
+        closer.closeReady();
+        verify(jira).closeWork(eq(ticket.jiraSource().orElseThrow()), eq(Optional.empty()), eq(Optional.empty()), anyString());
+        assertThat(find(id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+    }
+
+    @Test
+    void aTicketOfASiteThatTheUserLimitedIsNotClosedAndSaysWhy()
+    {
+        WorkItemCloser closer = closer();
+        WorkItemView item = sourced(ticket());
+        item = service.setCloseRule("workspace", item.id(), item.revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false)));
+        String id = service.change("workspace", item.id(), decision(item, WorkItemCommand.Action.FINISH, "")).id();
+        doThrow(new IllegalArgumentException("Your settings keep this site out of org/repo")).when(jira).requireAllowed("workspace", "cloud");
+        closer.closeReady();
+        verify(jira, never()).closeWork(any(), any(), any(), anyString());
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Could not close DEMO-412: Your settings keep this site out of org/repo");
+    }
+
+    private void pull(String key, GoalItemState state)
+    {
+        WorkItemLink link = link(GoalItemKind.PULL_REQUEST, key, "PULL_REQUEST:github.com:" + key);
+        when(references.requireLink("workspace", GoalItemKind.PULL_REQUEST, key)).thenReturn(link);
+        when(references.view("workspace", link.reference())).thenReturn(new GoalItemView(GoalItemKind.PULL_REQUEST, key, key.substring(key.indexOf('#')), "Fix bug", state,
+                state.name(), false, Optional.of("https://github.com/" + key.replace("#", "/pull/")), Optional.empty(), Optional.of(NOW), Optional.empty()));
+    }
+
     private WorkItemView sourced(WorkItemLink source)
     {
         String id = UUID.randomUUID().toString();

@@ -56,6 +56,7 @@ import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
@@ -147,7 +148,7 @@ class TestReviewedRequestReader
     };
     private final ManagedWorktreeService worktrees = mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE));
     private final TaskPullRequestOwnership ownership = new TaskPullRequestOwnership(workspaces, assignments, pullRequests, worktrees, tasks, links, identities,
-            mock(AgentTurnStore.class), mock(QueuedInputStore.class), Clock.fixed(START.plus(Duration.ofDays(20)), ZoneOffset.UTC));
+            mock(AgentTurnStore.class), mock(QueuedInputStore.class), mock(PullRequestStepStore.class), Clock.fixed(START.plus(Duration.ofDays(20)), ZoneOffset.UTC));
     private final WorkOrigins origins = new WorkOrigins(links, tasks, issues, tickets, workItems, ownership, splits);
     private final SourceAccess access = mock(SourceAccess.class);
     private final ReviewedRequestReader reader = new ReviewedRequestReader(tasks, requests, origins, ownership, pullRequests, issues, tickets, workItems, splits, gate, access,

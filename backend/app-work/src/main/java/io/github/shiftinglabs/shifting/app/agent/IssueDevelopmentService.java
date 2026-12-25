@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.app.config.WriteVersion;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
@@ -40,6 +41,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestIdentity;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssue;
 import io.github.shiftinglabs.shifting.core.domain.RepositoryIssuePage;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink.PullRequestUpdates;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
@@ -73,7 +75,9 @@ import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.utils.Locks.withLock;
-import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
+import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.NOT_POSTED;
+import static io.github.shiftinglabs.shifting.app.workitem.WorkItemService.POSTED;
+import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.function.Function.identity;
@@ -82,6 +86,7 @@ import static java.util.function.Function.identity;
 @Service
 public class IssueDevelopmentService
 {
+    private static final String MERGED = "merged";
     private static final Logger log = LoggerFactory.getLogger(IssueDevelopmentService.class);
     /** How long a start waits for what was said on its ticket. */
     private static final Duration DISCUSSION = Duration.ofSeconds(5);
@@ -238,7 +243,7 @@ public class IssueDevelopmentService
                 jira.pullRequestPublished(taskId, pull.url());
             }
             if (attempt.issueSource().isPresent() && attempt.updates().filter(PullRequestUpdates::commentOnPublish).isPresent()) {
-                workItems.forTask(taskId).ifPresent(item -> comment(item, attempt, "published", pull.url()));
+                workItems.forTask(taskId).ifPresent(item -> comment(item, attempt, "published", pull.url(), false));
             }
         });
     }
@@ -248,20 +253,34 @@ public class IssueDevelopmentService
         WorkItem item = workItems.requireItem(workspaceId, id);
         item.links().stream().filter(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isPresent())
                 .filter(link -> item.history().stream().anyMatch(event -> event.operationId().equals(WorkItemService.publication(link.reference().key(), key))))
-                .forEach(link -> comment(item, link, merged ? "merged" : "closed without merging", url));
+                .forEach(link -> comment(item, link, merged ? MERGED : "closed without merging", url, false));
     }
 
-    private void comment(WorkItem item, WorkItemLink attempt, String state, String url)
+    /** The user's click once the comment about a merge was not confirmed. A site that may have it already refuses another one itself. */
+    public void commentAgain(String workspaceId, String id, String taskId, String url)
+    {
+        withLock(sourceLocks.get("again:" + id), () -> {
+            WorkItem item = workItems.requireItem(workspaceId, id);
+            item.links().stream().filter(link -> link.reference().key().equals(taskId)).forEach(link -> comment(item, link, MERGED, url, true));
+            return null;
+        });
+    }
+
+    private void comment(WorkItem item, WorkItemLink attempt, String state, String url, boolean again)
     {
         String id = attempt.reference().key();
-        String operation = stableId(id + "\n" + state + "\n" + url).toString();
+        String operation = WorkItemService.update(id, state, url);
         String body = "Pull request " + state + ": " + url;
-        if (item.history().stream().anyMatch(event -> event.operationId().equals(operation))) {
+        Set<String> done = item.history().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(operation)).collect(toImmutableSet());
+        if (again ? done.contains(operation + POSTED) : done.contains(operation)) {
             return;
         }
         attempt.jiraSource().ifPresent(ticket -> JiraIssueLocks.withLock(ticket.cloudId(), ticket.issueId(), () -> {
             if (jiraSources.findBySource(ticket.cloudId(), ticket.issueId()).filter(link -> link.taskId().equals(id)).isPresent()) {
-                send(item, operation, body, () -> jira.comment(ticket.connectionId(), ticket.cloudId(), ticket.issueId(), body, ImmutableMap.of(), operation, Optional.empty()));
+                send(item, operation, body, again, () -> {
+                    jira.requireAllowed(item.workspaceId(), ticket.cloudId());
+                    jira.comment(ticket.connectionId(), ticket.cloudId(), ticket.issueId(), body, ImmutableMap.of(), operation, Optional.empty());
+                });
             }
             return null;
         }));
@@ -269,23 +288,25 @@ public class IssueDevelopmentService
             Workspace workspace = workspace(item.workspaceId());
             if (workspace.issueHost().equals(issue.host()) && workspace.monitoredRepository().fullName().equalsIgnoreCase(issue.repo())
                     && sources.findTask(issue.host(), issue.issueId()).filter(link -> link.taskId().equals(id)).isPresent()) {
-                send(item, operation, body, () -> remote.comment(item.workspaceId(), issue.number(), body));
+                send(item, operation, body, again, () -> remote.comment(item.workspaceId(), issue.number(), body));
             }
             return null;
         }));
     }
 
-    private void send(WorkItem item, String operation, String body, Runnable write)
+    private void send(WorkItem item, String operation, String body, boolean again, Runnable write)
     {
-        if (!workItems.beginComment(item, operation, "Posting an update. " + body)) {
+        if (!again && !workItems.beginComment(item, operation, "Posting an update. " + body)) {
             return;
         }
         try {
             write.run();
-            workItems.receipt(item.workspaceId(), item.id(), operation + ":posted", "Posted an update. " + body);
+            workItems.receipt(item.workspaceId(), item.id(), operation + POSTED, "Posted an update. " + body);
         }
         catch (RuntimeException failure) {
-            workItems.receipt(item.workspaceId(), item.id(), operation + ":failed", "Could not confirm the update. Check the source before posting again. " + body);
+            String why = failure instanceof IllegalArgumentException || WorkItemPublicationService.refused(failure) ? "The update was not posted: " + message(failure)
+                    : "Could not confirm the update. Check the source before posting again. " + body;
+            workItems.receipt(item.workspaceId(), item.id(), operation + NOT_POSTED, why);
             throw failure;
         }
     }

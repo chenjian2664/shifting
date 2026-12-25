@@ -1,0 +1,108 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.persistence.sqlite.store;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class TestSqlitePullRequestStepStore
+        extends AbstractTestTransactionalSqliteStore
+{
+    private static final Instant NOW = Instant.parse("2026-11-15T00:00:00Z");
+    private static final String PULL = "PULL:8:40";
+    private static final StepAction TASK = new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty());
+
+    @Autowired
+    private SqlitePullRequestStepStore store;
+
+    static List<StepAction> everyKind()
+    {
+        return ImmutableList.of(
+                new StepAction.SlackMessage("T1", "C1", Optional.of("1799000000.000100"), "ana in #uploads", "An upload over the limit says why now."),
+                new StepAction.TicketComment("connection", "cloud", "10042", "DEMO-7", "Merged."),
+                new StepAction.NewTicket("connection", "cloud", "DEMO", "10001", "Name the limit in the API docs", "", Optional.of("DEMO-7")),
+                new StepAction.Email("ana@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Upload limits", "The demo works with 20 MB now."),
+                TASK);
+    }
+
+    @ParameterizedTest
+    @MethodSource("everyKind")
+    void keepsEveryKindWithAllItNeeds(StepAction action)
+    {
+        PullRequestStep step = step("a", action).toBuilder().said(Optional.of("when this is merged, tell ana")).turnId(Optional.of("turn")).build();
+        store.insertIfAbsent(step);
+        assertThat(store.find("a")).contains(step);
+    }
+
+    @Test
+    void savesAStepOnceAndListsThemInTheOrderTheyWerePlanned()
+    {
+        PullRequestStep second = step("a", TASK).toBuilder().createdAt(NOW.plusSeconds(1)).build();
+        PullRequestStep first = step("b", TASK);
+        PullRequestStep waitsForItsPullRequest = step("c", TASK).toBuilder().pullRequest(Optional.empty()).taskId(Optional.of("task-2")).build();
+        ImmutableList.of(second, first, waitsForItsPullRequest).forEach(store::insertIfAbsent);
+        store.insertIfAbsent(first.in(State.LEFT_OUT, Optional.empty(), NOW));
+
+        assertThat(store.listByPullRequest(PULL)).containsExactly(first, second);
+        assertThat(store.listByTask("task-2")).containsExactly(waitsForItsPullRequest);
+        assertThat(store.listIn(ImmutableSet.of(State.PLANNED))).containsExactlyInAnyOrder(first, second, waitsForItsPullRequest);
+        assertThat(store.listIn(ImmutableSet.of(State.IDEA, State.LEFT_OUT))).isEmpty();
+    }
+
+    @Test
+    void onlyOneOfTwoThatReadTheSameStepBeginsIt()
+    {
+        PullRequestStep read = step("a", TASK);
+        store.insertIfAbsent(read);
+
+        assertThat(store.update(read, read.begin(NOW))).isTrue();
+        assertThat(store.update(read, read.begin(NOW))).isFalse();
+
+        PullRequestStep begun = store.find("a").orElseThrow();
+        assertThat(begun).isEqualTo(read.begin(NOW).toBuilder().revision(1).build());
+        assertThat(begun.attempt()).isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @EnumSource(State.class)
+    void onlyWhatWasNotBegunGoesAlongToAnotherPullRequest(State state)
+    {
+        store.insertIfAbsent(step("a", TASK).toBuilder().state(state).build());
+        store.move(PULL, "PULL:8:41");
+        assertThat(store.listByPullRequest("PULL:8:41")).hasSize(state == State.IDEA || state == State.PLANNED ? 1 : 0);
+        assertThat(store.listByPullRequest(PULL)).hasSize(state == State.IDEA || state == State.PLANNED ? 0 : 1);
+    }
+
+    private static PullRequestStep step(String id, StepAction action)
+    {
+        return new PullRequestStep(id, "workspace", Optional.of(PULL), Optional.of("task-1"), Optional.empty(), Moment.MERGED, action, Author.USER, Optional.empty(), State.PLANNED,
+                Optional.empty(), 0, Optional.empty(), Optional.empty(), 0, NOW, NOW);
+    }
+}

@@ -55,9 +55,9 @@ public class SqliteWorkItemStore
     }
 
     @Override
-    public List<WorkItem> openForPullRequest(String workspaceId, String pullRequestKey)
+    public List<WorkItem> forPullRequest(String workspaceId, String pullRequestKey)
     {
-        return inCreationOrder(items.findOpenForPullRequest(workspaceId, pullRequestKey));
+        return inCreationOrder(items.findForPullRequest(workspaceId, pullRequestKey));
     }
 
     @Override

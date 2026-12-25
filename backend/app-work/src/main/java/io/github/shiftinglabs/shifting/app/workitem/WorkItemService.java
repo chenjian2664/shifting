@@ -58,6 +58,7 @@ import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.requireWorkspace;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -66,7 +67,7 @@ public class WorkItemService
 {
     /** History markers of the close rule: the rule set, and receipts of a close done, failed or put off. */
     static final String CLOSE_RULE = "CLOSE_RULE";
-    static final String CLOSED = "closed:";
+    public static final String CLOSED = "closed:";
     static final String CLOSE_FAILED = "close-failed:";
     static final String CLOSE_DISMISSED = "close-dismissed:";
     /** Names the event that began an attempt by its task, so the work knows its newest one. */
@@ -75,6 +76,9 @@ public class WorkItemService
     private static final String AGAIN = "again:";
     private static final String START = "start:";
     private static final String MERGED = "merged:";
+    /** What became of an {@link #update}. */
+    public static final String POSTED = ":posted";
+    public static final String NOT_POSTED = ":failed";
 
     private final WorkItemStore items;
     private final WorkspaceStore workspaces;
@@ -114,9 +118,10 @@ public class WorkItemService
         return items.list(workspaceId).stream().map(this::view).collect(toImmutableList());
     }
 
-    List<WorkItemView> openForPullRequest(String workspaceId, String pullRequestKey)
+    /** The work that links the pull request, finished work too. */
+    public List<WorkItemView> forPullRequest(String workspaceId, String pullRequestKey)
     {
-        return items.openForPullRequest(workspaceId, pullRequestKey).stream().map(this::view).collect(toImmutableList());
+        return items.forPullRequest(workspaceId, pullRequestKey).stream().map(this::view).collect(toImmutableList());
     }
 
     public WorkItemView create(String workspaceId, String id, String title, WorkItem.Kind kind, String criteria, WorkItem.CompletionRule rule)
@@ -468,6 +473,27 @@ public class WorkItemService
     public static String publication(String taskId, String key)
     {
         return "published:" + taskId + ":" + key;
+    }
+
+    /** The operation that tells the source of a task how one of its pull requests ended, as the task's start chose. */
+    public static String update(String taskId, String state, String url)
+    {
+        return stableId(taskId + "\n" + state + "\n" + url).toString();
+    }
+
+    /** The user changed their mind about that comment. */
+    public WorkItemView withoutEndComment(String workspaceId, String id, String taskId)
+    {
+        return unitOfWork.execute(() -> {
+            WorkItem item = requireItem(workspaceId, id);
+            Instant now = clock.instant();
+            WorkItem next = item.withLinks(item.links().stream().map(link -> link.reference().key().equals(taskId) && link.updates().isPresent()
+                            ? new WorkItemLink(link.identity(), link.reference(), link.issueSource(), link.jiraSource(),
+                                    link.updates().map(updates -> new PullRequestUpdates(updates.commentOnPublish(), false))) : link).collect(toImmutableList()))
+                    .revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", "CONTEXT_UPDATED", "No longer comments when the pull request ends", now));
+            update(next, item.revision());
+            return view(next);
+        });
     }
 
     /** Atomically binds the previewed revision before any remote request. A lost response cannot silently publish twice. */
@@ -948,23 +974,53 @@ public class WorkItemService
         return item.links().stream().filter(link -> link.reference().kind() == GoalItemKind.ISSUE || link.reference().kind() == GoalItemKind.JIRA).findFirst();
     }
 
+    /**
+     * Sets what happens to an issue or a ticket when a pull request delivers it. The work that has it takes the pull request, or the task that will
+     * open one; without any, new work takes both. Finished work opens again, because the merge is still to come.
+     *
+     * @param by a pull request or a task
+     */
+    public WorkItemView closeWith(String workspaceId, WorkItemLink source, GoalItemKind by, String key, CloseRule rule)
+    {
+        requireLinkable(by);
+        WorkItemLink delivers = references.requireLink(workspaceId, by, key);
+        return unitOfWork.execute(() -> {
+            WorkItem found = items.findByIdentity(source.identity()).orElseGet(() -> newLinked(workspaceId, source));
+            requireItemWorkspace(found, workspaceId);
+            WorkItem item = openedAgain(found);
+            if (found.state() == WorkItem.State.DONE) {
+                Instant now = clock.instant();
+                item = item.revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", "REOPEN", "Opened again for " + linkName(delivers), now));
+                update(item, found.revision());
+            }
+            return view(setCloseRule(saveLinks(item, item.epicId(), ImmutableList.of(delivers), "Linked " + linkName(delivers)), Optional.of(rule)));
+        });
+    }
+
     /** Sets or removes what happens to the work's issue or ticket once the work is done. */
     public WorkItemView setCloseRule(String workspaceId, String id, long expectedRevision, Optional<CloseRule> rule)
     {
         return unitOfWork.execute(() -> {
             WorkItem item = requireItem(workspaceId, id);
-            if (item.closeRule().equals(rule)) {
-                return view(item);
+            if (!item.closeRule().equals(rule)) {
+                requireRevision(item, expectedRevision);
             }
-            requireRevision(item, expectedRevision);
-            String label = source(item).orElseThrow(() -> new IllegalArgumentException("Only work with an issue or ticket can close it")).reference().label();
-            String detail = rule.map(value -> value.mode() == CloseRule.Mode.AUTO ? "Closes " + label + " by itself once the work is done"
-                    : "Asks before closing " + label + " once the work is done").orElse("No longer closes " + label);
-            Instant now = clock.instant();
-            WorkItem next = item.withCloseRule(rule).revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", CLOSE_RULE, detail, now));
-            update(next, item.revision());
-            return view(next);
+            return view(setCloseRule(item, rule));
         });
+    }
+
+    private WorkItem setCloseRule(WorkItem item, Optional<CloseRule> rule)
+    {
+        if (item.closeRule().equals(rule)) {
+            return item;
+        }
+        String label = source(item).orElseThrow(() -> new IllegalArgumentException("Only work with an issue or ticket can close it")).reference().label();
+        String detail = rule.map(value -> value.mode() == CloseRule.Mode.AUTO ? "Closes " + label + " by itself once the work is done"
+                : "Asks before closing " + label + " once the work is done").orElse("No longer closes " + label);
+        Instant now = clock.instant();
+        WorkItem next = item.withCloseRule(rule).revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", CLOSE_RULE, detail, now));
+        update(next, item.revision());
+        return next;
     }
 
     private boolean isLocalEpic(WorkItem item)

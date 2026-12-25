@@ -12,15 +12,23 @@
  * limitations under the License.
  */
 import { Button } from '@shifting/ui/slate';
-import { Check, X, type LucideIcon } from 'lucide-react';
+import { Check, Lock, X, type LucideIcon } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
+import { providerName, useHostingPresentation } from './PullRequestWorkspace';
 
 /** One part of the details beside a pull request: what it is called, how much it holds, and what can be added to it. */
-export function DetailSection({ title, count, tools, children }: { title: string; count?: string; tools?: ReactNode; children: ReactNode }) {
+export function DetailSection({ title, count, tools, onlyYou = false, children }: {
+  title: string; count?: string; tools?: ReactNode; /** None of it is on the pull request's own site. */ onlyYou?: boolean; children: ReactNode;
+}) {
   return <section className="pull-details__section" aria-label={title}>
-    <header><h3>{title}</h3>{count !== undefined && <span className="work-count">{count}</span>}{tools && <span className="pull-details__tools">{tools}</span>}</header>
+    <header><h3>{title}</h3>{onlyYou && <OnlyYou />}{count !== undefined && <span className="work-count">{count}</span>}{tools && <span className="pull-details__tools">{tools}</span>}</header>
     {children}
   </section>;
+}
+
+function OnlyYou() {
+  const { server } = useHostingPresentation();
+  return <span className="pull-details__only" title={`Only you see this. Nothing of it is on ${providerName(server)}.`}><Lock size={12} aria-label="Only you see this" /></span>;
 }
 
 export function DetailTool({ label, icon: Icon, ...button }: { label: string; icon: LucideIcon } & Omit<ComponentProps<typeof Button>, 'children'>) {

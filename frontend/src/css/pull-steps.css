@@ -1,0 +1,52 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+/* What happens when a pull request merges, in the details beside it: the rows, and the form that adds or changes one. */
+.pull-details__only { display: inline-flex; margin-left: calc(-1 * var(--space-0-5)); color: var(--muted-foreground); }
+.pull-details__state.is-warning { color: var(--warning-text); }
+.pull-step { display: flex; align-items: flex-start; }
+.pull-step > .pull-details__row { min-width: 0; }
+.pull-step.is-idea { display: block; }
+.pull-step__act { margin: 5px 0 0 var(--space-3); }
+/* The button that leaves a step out stands over the end of its words, before the button that acts. */
+.pull-step:has(> .pull-step__act) > .pull-details__again { position: static; order: 1; margin: 5px calc(-1 * var(--space-1)) 0 var(--space-1); background: none; }
+.pull-step__answers { display: flex; gap: var(--space-1); margin: 0 0 var(--space-1-5) 24px; }
+.pull-step__answers > .pull-step__act { margin: 0; }
+
+.pull-step__form { display: grid; gap: var(--space-3); margin-top: var(--space-2); padding-block: var(--space-3) var(--space-2); border-top: 1px solid var(--border); }
+header + .pull-step__form { margin-top: 0; padding-top: 0; border-top: 0; }
+.pull-step__form:has(+ *) { margin-bottom: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+.pull-step__field { display: grid; min-width: 0; gap: var(--space-1-5); }
+.pull-step__field > span { color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; }
+.pull-step__field > :is(input, select) { width: 100%; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 var(--space-2); border: 1px solid var(--input); border-radius: var(--control-radius); background: transparent; color: var(--foreground); font: inherit; }
+[data-theme='green-dark'] .pull-step__field > :is(input, select) { background: color-mix(in oklab, var(--input) 30%, transparent); }
+.pull-step__field > :is(input, select):focus { outline: none; border-color: var(--ring); box-shadow: 0 0 0 var(--field-focus-halo) var(--ring); }
+.pull-step__field > [data-slot="textarea"] { max-height: 240px; box-sizing: border-box; overflow-wrap: anywhere; }
+.pull-step__pair { display: grid; gap: var(--space-2); grid-template-columns: 1fr 1fr; }
+.pull-step__check { display: flex; align-items: center; gap: var(--space-2); }
+.pull-step__check > input { margin: 0; }
+.pull-step__agent { display: flex; min-width: 0; align-items: center; gap: var(--space-1); }
+.pull-step__when { justify-self: start; }
+:root :is(.pull-step__form > footer, .pull-step__answers) > [data-variant="ghost"] { color: var(--muted-foreground); }
+:root :is(.pull-step__form > footer, .pull-step__answers) > [data-variant="ghost"]:hover { color: var(--foreground); }
+.pull-step__form > footer { display: flex; align-items: center; gap: var(--space-1); }
+.pull-step__form > footer > small { margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+
+/* The same rows under the answer of the turn that planned them. */
+.planned-steps { display: grid; margin-top: var(--space-3); padding: var(--space-3) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
+.planned-steps > header { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.planned-steps > header > svg { flex: none; color: var(--muted-foreground); }
+.planned-steps > header > small { margin-left: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); }
+.planned-steps > footer { display: flex; gap: var(--space-1); margin-top: var(--space-2); }
+:root .planned-steps > footer > [data-variant="ghost"]:last-child { color: var(--muted-foreground); }
+.planned-steps > .pull-step__form { max-width: 480px; }

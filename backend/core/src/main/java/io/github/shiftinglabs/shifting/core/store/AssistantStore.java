@@ -27,6 +27,9 @@ public interface AssistantStore
 {
     Optional<AssistantConversation> find(String conversationId);
 
+    /** The conversation in which this task was started. */
+    Optional<AssistantConversation> findStart(String taskId);
+
     void save(AssistantConversation conversation);
 
     /** The most recently updated conversations, newest first. */

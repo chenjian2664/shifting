@@ -53,6 +53,7 @@ import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
@@ -82,6 +83,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -117,7 +119,7 @@ class TestIssueDevelopmentService
     private final WorkLinkStore links = mock(WorkLinkStore.class);
     private final TaskPullRequestOwnership ownership = new TaskPullRequestOwnership(workspaces, mock(PullRequestTaskStore.class), pullRequests,
             mock(ManagedWorktreeService.class, withSettings().mockMaker(MockMakers.INLINE)), taskStore, links, mock(HostingIdentityStore.class), turns,
-            mock(QueuedInputStore.class), Clock.fixed(NOW, ZoneOffset.UTC));
+            mock(QueuedInputStore.class), mock(PullRequestStepStore.class), Clock.fixed(NOW, ZoneOffset.UTC));
     private final IssueDevelopmentService service = new IssueDevelopmentService(sources, issues, workspaces, tasks, taskStore,
             unitOfWork, remote, Clock.fixed(NOW, ZoneOffset.UTC), turns, workItems, tickets, jira, writes, ownership);
 
@@ -181,6 +183,29 @@ class TestIssueDevelopmentService
         service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), false);
         service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), false);
         verify(jira).comment(eq("site"), eq("cloud"), eq("1"), eq("Pull request closed without merging: " + pull.url()), any(), anyString(), eq(Optional.empty()));
+    }
+
+    @Test
+    void aMergeCommentThatWasNotPostedGoesOutAgainOnlyOnAClickAndNotToALimitedSite()
+    {
+        String id = taskId.toString();
+        JiraIssueSource ticket = new JiraIssueSource("site", "cloud", "1", "DEMO-1", "https://example.net/browse/DEMO-1", "Filters", "", NOW);
+        when(tickets.findBySource("cloud", "1")).thenReturn(Optional.of(new JiraIssueTask(id, "workspace", ticket, "Implement", NOW)));
+        PullRequestIdentity pull = publication(Optional.empty(), Optional.of(ticket), false);
+        String operation = WorkItemService.update(id, "merged", pull.url());
+        doThrow(new IllegalArgumentException("Your settings keep this site out of owner/repo")).doNothing().when(jira).requireAllowed("workspace", "cloud");
+        assertThatThrownBy(() -> service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true)).hasMessageContaining("keep this site out");
+        verify(workItems).receipt("workspace", "work", operation + WorkItemService.NOT_POSTED, "The update was not posted: Your settings keep this site out of owner/repo");
+        verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any());
+
+        WorkItem failed = workItems.requireItem("workspace", "work");
+        when(failed.history()).thenReturn(ImmutableList.of(new WorkItemEvent(WorkItemService.publication(id, "upstream/repo#8"), "", "LINKED", "Published", NOW),
+                new WorkItemEvent(operation, "", "COMMENT_STARTED", "Posting", NOW), new WorkItemEvent(operation + WorkItemService.NOT_POSTED, "", "RECEIPT", "Not posted", NOW)));
+        service.pullRequestEnded("workspace", "work", "upstream/repo#8", pull.url(), true);
+        verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any());
+        service.commentAgain("workspace", "work", id, pull.url());
+        verify(jira).comment(eq("site"), eq("cloud"), eq("1"), eq("Pull request merged: " + pull.url()), any(), eq(operation), eq(Optional.empty()));
+        verify(workItems).receipt(eq("workspace"), eq("work"), eq(operation + WorkItemService.POSTED), anyString());
     }
 
     private PullRequestIdentity publication(Optional<HostedIssueSource> issue, Optional<JiraIssueSource> ticket, boolean publish)

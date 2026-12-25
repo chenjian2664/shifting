@@ -58,8 +58,8 @@ import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.localreview.LocalReviewLearningAnchor;
-import io.github.shiftinglabs.shifting.core.localreview.LocalReviewMessage;
 import io.github.shiftinglabs.shifting.core.localreview.LocalReviewMessage.Author;
+import io.github.shiftinglabs.shifting.core.localreview.LocalReviewMessage;
 import io.github.shiftinglabs.shifting.core.localreview.LocalReviewStore;
 import io.github.shiftinglabs.shifting.core.localreview.LocalReviewThread;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
@@ -67,6 +67,7 @@ import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewFinding;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -168,7 +169,7 @@ class TestLocalReviewService
         ManagedWorktreeService worktrees = new ManagedWorktreeService(paths, workspaces, new GitCommandRunner(), mock(IdeRuntimeService.class));
         service = new LocalReviewService(store, tasks, turns, turnStore, queueStore, reviews, reviewFindings,
                 new TaskPullRequestOwnership(workspaces, mock(PullRequestTaskStore.class), pullRequests, worktrees, mock(AgentTaskStore.class), mock(WorkLinkStore.class),
-                        mock(HostingIdentityStore.class), turnStore, queueStore, clock), clock);
+                        mock(HostingIdentityStore.class), turnStore, queueStore, mock(PullRequestStepStore.class), clock), clock);
         when(store.find(anyString())).thenAnswer(call -> Optional.ofNullable(stored.get(call.getArgument(0))));
         when(store.listByTask(anyString())).thenAnswer(call -> stored.values().stream()
                 .filter(value -> value.taskId().equals(call.getArgument(0))).collect(toImmutableList()));

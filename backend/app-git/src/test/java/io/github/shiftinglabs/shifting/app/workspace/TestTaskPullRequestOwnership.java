@@ -39,6 +39,7 @@ import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingRepository;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -82,6 +83,7 @@ class TestTaskPullRequestOwnership
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final QueuedInputStore queue = mock(QueuedInputStore.class);
     private final List<WorkLink> saved = new ArrayList<>();
+    private final PullRequestStepStore steps = mock(PullRequestStepStore.class);
     private final TaskPullRequestOwnership ownership = new TaskPullRequestOwnership(workspaces, assignments, pullRequests, worktrees, tasks, new WorkLinkStore()
     {
         @Override
@@ -101,7 +103,7 @@ class TestTaskPullRequestOwnership
         {
             return saved.stream().filter(link -> link.to().equals(key)).toList();
         }
-    }, identities, turns, queue, Clock.fixed(NOW, ZoneOffset.UTC));
+    }, identities, turns, queue, steps, Clock.fixed(NOW, ZoneOffset.UTC));
     private final TaskId taskId = TaskId.random();
     private final TaskWorktree worktree = new TaskWorktree(taskId, "workspace", new RepositoryIdentity("owner", "repo"), Path.of("/managed/worktrees", taskId.toString()),
             "shifting/task/" + taskId, "a".repeat(40));
@@ -298,6 +300,7 @@ class TestTaskPullRequestOwnership
         assertThat(ownership.taskIds("workspace", 7)).containsExactlyInAnyOrder(taskId.toString(), maker);
         assertThat(saved).filteredOn(link -> link.kind() == CAME_FROM).extracting(WorkLink::from, WorkLink::to, WorkLink::title)
                 .containsExactly(tuple(WorkLink.pullRequest(42, 9), WorkLink.pullRequest(42, 7), "owner/repo#7 Task"));
+        verify(steps).move(WorkLink.pullRequest(42, 7), WorkLink.pullRequest(42, 9));
 
         // The Assistant moves one that no task is at work on.
         ownership.replaced(Optional.empty(), "workspace", 9, 11);

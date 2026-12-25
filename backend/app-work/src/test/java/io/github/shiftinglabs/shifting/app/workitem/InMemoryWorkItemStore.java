@@ -51,12 +51,10 @@ final class InMemoryWorkItemStore
     }
 
     @Override
-    public List<WorkItem> openForPullRequest(String workspaceId, String pullRequestKey)
+    public List<WorkItem> forPullRequest(String workspaceId, String pullRequestKey)
     {
-        return list(workspaceId).stream().filter(item -> item.state() != WorkItem.State.DONE && item.state() != WorkItem.State.DROPPED)
-                .filter(item -> item.links().stream().anyMatch(link -> link.reference().kind() == GoalItemKind.PULL_REQUEST
-                        && link.reference().key().equalsIgnoreCase(pullRequestKey)))
-                .collect(toImmutableList());
+        return list(workspaceId).stream().filter(item -> item.links().stream().anyMatch(link -> link.reference().kind() == GoalItemKind.PULL_REQUEST
+                        && link.reference().key().equalsIgnoreCase(pullRequestKey))).collect(toImmutableList());
     }
 
     @Override

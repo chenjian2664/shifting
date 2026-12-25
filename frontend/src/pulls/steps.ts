@@ -1,0 +1,176 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+import { laneLabel } from '../settings/model';
+import { parseClosing, type CloseRule } from '../workitems/contracts';
+import { count, list, object, oneOf, optionalText, text } from './wireParse';
+
+const MOMENTS = ['NOW', 'OPENED', 'MERGED'] as const;
+const STATES = ['IDEA', 'PLANNED', 'ASKS', 'STARTED', 'DONE', 'FAILED', 'UNSURE', 'LEFT_OUT'] as const;
+
+export type StepMoment = (typeof MOMENTS)[number];
+export type StepState = (typeof STATES)[number];
+
+/** What a step does. Its words may hold {@link PULL_REQUEST} where the address of the pull request belongs. */
+export type StepAction =
+  | { kind: 'SLACK'; team: string; channel: string; thread: string | null; to: string; text: string }
+  | { kind: 'TICKET_COMMENT'; connectionId: string; cloudId: string; issueId: string; key: string; text: string }
+  | { kind: 'NEW_TICKET'; connectionId: string; cloudId: string; project: string; type: string; title: string; body: string; relates: string | null }
+  | { kind: 'EMAIL'; from: string; to: string[]; cc: string[]; subject: string; body: string }
+  | { kind: 'TASK'; title: string; text: string; agent: string | null; model: string | null; effort: string | null };
+
+/** Something that is done once for a pull request. */
+export type PullStep = {
+  id: string;
+  turnId: string | null;
+  moment: StepMoment;
+  action: StepAction;
+  state: StepState;
+  /** Why it waits for the user, failed or was left out, or what a done one lacks. */
+  detail: string | null;
+  /** The address of what it made, or where to look while nobody knows whether it did. */
+  result: string | null;
+  revision: number;
+  updatedAt: string;
+  /** What holds it back although its moment has come. */
+  waitsFor: string | null;
+  /** The account of the agent that planned it. */
+  agent: string | null;
+};
+
+/** A ticket or an issue that the pull request is for, and where the rule that closes it stands. */
+export type StepTicket = {
+  kind: 'ISSUE' | 'JIRA';
+  key: string;
+  label: string;
+  title: string;
+  url: string | null;
+  status: string;
+  workItemId: string | null;
+  revision: number;
+  closing: ReturnType<typeof parseClosing> | null;
+  /** The other pull requests that have to end first. */
+  waitsFor: string[];
+  closedAt: string | null;
+  /** The comment on it that the start of a task chose for the pull request's end. */
+  comment: { taskId: string; state: StepState; detail: string | null } | null;
+};
+
+/** All that a pull request's merge sets off: its tickets, its steps, and the tasks that wait for it. */
+export type PullSteps = { tickets: StepTicket[]; steps: PullStep[]; waiting: { workspaceId: string; taskId: string; title: string }[] };
+
+export type StepBridge = {
+  getPullSteps: (workspaceId: string, number: number) => Promise<PullSteps>;
+  /** The steps that a task planned, also before it has a pull request. */
+  getTaskSteps: (workspaceId: string, taskId: string) => Promise<PullStep[]>;
+  addPullStep: (workspaceId: string, number: number, step: { moment: StepMoment; action: StepAction }) => Promise<PullStep>;
+  changePullStep: (workspaceId: string, id: string, step: { revision: number; moment: StepMoment; action: StepAction }) => Promise<PullStep>;
+  /** Adds an agent's idea, sends what waits for the user, or leaves a step out. */
+  answerPullStep: (workspaceId: string, id: string, revision: number, answer: 'accept' | 'send' | 'leave-out') => Promise<void>;
+  setPullTicketRule: (workspaceId: string, number: number, ticket: { kind: StepTicket['kind']; key: string; revision: number }, rule: CloseRule | null) => Promise<void>;
+  /** Drops the comment that a task's start chose for the pull request's end, or posts it again after it failed. */
+  answerPullComment: (workspaceId: string, number: number, workItemId: string, taskId: string, answer: 'drop' | 'again') => Promise<void>;
+};
+
+function parseAction(value: unknown): StepAction {
+  const action = object(value, 'step action');
+  const kind = oneOf(action.kind, ['SLACK', 'TICKET_COMMENT', 'NEW_TICKET', 'EMAIL', 'TASK'] as const, 'step kind');
+  const read = (name: string) => text(action[name], `step ${name}`);
+  const some = (name: string) => optionalText(action[name], `step ${name}`);
+  const addresses = (name: string) => list(action[name], `step ${name}`, address => text(address, 'step address'));
+  switch (kind) {
+    case 'SLACK': return { kind, team: read('team'), channel: read('channel'), thread: some('thread'), to: read('to'), text: read('text') };
+    case 'TICKET_COMMENT': return { kind, connectionId: read('connectionId'), cloudId: read('cloudId'), issueId: read('issueId'), key: read('key'), text: read('text') };
+    case 'NEW_TICKET': return { kind, connectionId: read('connectionId'), cloudId: read('cloudId'), project: read('project'), type: read('type'), title: read('title'), body: read('body'),
+      relates: some('relates') };
+    case 'EMAIL': return { kind, from: read('from'), to: addresses('to'), cc: addresses('cc'), subject: read('subject'), body: read('body') };
+    case 'TASK': return { kind, title: read('title'), text: read('text'), agent: some('agent'), model: some('model'), effort: some('effort') };
+  }
+}
+
+export function parsePullStep(value: unknown): PullStep {
+  const planned = object(value, 'planned step');
+  const step = object(planned.step, 'step');
+  return {
+    id: text(step.id, 'step'), turnId: optionalText(step.turnId, 'step turn'), moment: oneOf(step.moment, MOMENTS, 'step moment'), action: parseAction(step.action),
+    state: oneOf(step.state, STATES, 'step state'), detail: optionalText(step.detail, 'step detail'), result: optionalText(step.result, 'step result'),
+    revision: count(step.revision, 'step revision'), updatedAt: text(step.updatedAt, 'step time'), waitsFor: optionalText(planned.waitsFor, 'step wait'),
+    agent: optionalText(planned.agent, 'step agent'),
+  };
+}
+
+function parseTicket(value: unknown): StepTicket {
+  const ticket = object(value, 'ticket');
+  const comment = ticket.comment == null ? null : object(ticket.comment, 'ticket comment');
+  return {
+    kind: oneOf(ticket.kind, ['ISSUE', 'JIRA'] as const, 'ticket kind'), key: text(ticket.key, 'ticket key'), label: text(ticket.label, 'ticket label'), title: text(ticket.title, 'ticket title'),
+    url: optionalText(ticket.url, 'ticket address'), status: text(ticket.status, 'ticket status'), workItemId: optionalText(ticket.workItemId, 'ticket work'),
+    revision: count(ticket.revision, 'ticket revision'), closing: ticket.closing == null ? null : parseClosing(ticket.closing),
+    waitsFor: list(ticket.waitsFor, 'ticket waits', name => text(name, 'pull request')), closedAt: optionalText(ticket.closedAt, 'ticket time'),
+    comment: comment === null ? null : { taskId: text(comment.taskId, 'task'), state: oneOf(comment.state, STATES, 'comment state'), detail: optionalText(comment.detail, 'comment detail') },
+  };
+}
+
+export function parsePullSteps(value: unknown): PullSteps {
+  const steps = object(value, 'steps');
+  return {
+    tickets: list(steps.tickets, 'step tickets', parseTicket),
+    steps: list(steps.steps, 'planned steps', parsePullStep),
+    waiting: list(steps.waiting, 'waiting tasks', value => {
+      const task = object(value, 'waiting task');
+      return { workspaceId: text(task.workspaceId, 'workspace'), taskId: text(task.taskId, 'task'), title: text(task.title, 'task title') };
+    }),
+  };
+}
+
+/** Twin of StepAction.PULL_REQUEST: where the address goes in words that were written before there was one. */
+const PULL_REQUEST = '{pull request}';
+
+export const withAddress = (words: string, address: string): string => address === '' ? words : words.replaceAll(PULL_REQUEST, address);
+
+/** A colleague goes by name, anybody else by the whole address. */
+function mailNames({ from, to, cc }: { from: string; to: string[]; cc: string[] }): string {
+  const domain = from.slice(from.lastIndexOf('@'));
+  const [first, ...others] = [...to, ...cc];
+  return `${first.endsWith(domain) ? first.slice(0, -domain.length) : first}${others.length === 0 ? '' : ` and ${others.length} more`}`;
+}
+
+/** What a step does, said before it is done, once it is, when it was not, and when nobody knows. */
+export function stepWords(action: StepAction, result: string | null = null): { will: string; done: string; not: string; maybe: string } {
+  switch (action.kind) {
+    case 'SLACK': return { will: `Tell ${action.to}`, done: `Told ${action.to}`, not: `Not sent to ${action.to}`, maybe: `Maybe sent to ${action.to}` };
+    case 'TICKET_COMMENT': return { will: `Comment on ${action.key}`, done: `Commented on ${action.key}`, not: `No comment on ${action.key}`, maybe: `Maybe commented on ${action.key}` };
+    case 'NEW_TICKET': {
+      const key = /\/browse\/([^/?#]+)/.exec(result ?? '')?.[1];
+      return { will: 'Create a ticket', done: `Created ${key ?? 'a ticket'}`, not: 'No ticket created', maybe: 'Maybe created a ticket' };
+    }
+    case 'EMAIL': {
+      const names = mailNames(action);
+      return { will: `Email ${names}`, done: `Emailed ${names}`, not: `Not sent to ${names}`, maybe: `Maybe sent to ${names}` };
+    }
+    case 'TASK': return { will: `Start “${action.title}”`, done: `Started “${action.title}”`, not: `Not started: “${action.title}”`, maybe: `Maybe started “${action.title}”` };
+  }
+}
+
+/** Its own words in one line. A task goes by its agent, unless it is `spelled` out. */
+export function stepSays(action: StepAction, address: string, spelled = false): string {
+  const agent = action.kind === 'TASK' && action.agent !== null ? laneLabel(action.agent) : '';
+  if (action.kind === 'TASK' && !spelled) return `${agent === '' ? '' : `${agent} · `}goes on from here`;
+  const words = action.kind === 'NEW_TICKET' ? action.title : action.kind === 'EMAIL' ? action.body : action.text;
+  return `“${withAddress(words, address).replace(/\s+/g, ' ').trim()}”${agent === '' ? '' : ` · ${agent}`}`;
+}
+
+/** What the close rule of a ticket or an issue does. */
+export function ticketWords({ kind, label }: Pick<StepTicket, 'kind' | 'label'>, rule: Pick<CloseRule, 'status' | 'comment'>): string {
+  return `${kind === 'JIRA' ? `Set ${label} to ${rule.status ?? 'Done'}` : `Close ${label}`}${rule.comment ? ', with a comment' : ''}`;
+}

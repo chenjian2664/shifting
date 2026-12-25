@@ -1,0 +1,93 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.steps;
+
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import org.springframework.stereotype.Service;
+
+import java.util.List;
+import java.util.Optional;
+
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static java.util.Objects.requireNonNull;
+
+/** All that happens when a pull request merges, for the part of its page that lists it: its tickets, its steps and the tasks that wait for it. */
+@Service
+public class StepsReader
+{
+    /**
+     * @param steps in the order they were planned
+     * @param waiting the tasks that go on by themselves once it merges
+     */
+    public record View(List<TicketSteps.Ticket> tickets, List<Planned> steps, List<Waiting> waiting) {}
+
+    /**
+     * @param waitsFor what holds it back although its moment has come
+     * @param agent the agent account whose task planned it
+     */
+    public record Planned(PullRequestStep step, Optional<String> waitsFor, Optional<String> agent) {}
+
+    public record Waiting(String workspaceId, String taskId, String title) {}
+
+    private final TicketSteps tickets;
+    private final PullRequestSteps steps;
+    private final RelatedWorkspaceWork related;
+    private final TaskPullRequestOwnership ownership;
+    private final AgentTaskStore tasks;
+
+    public StepsReader(TicketSteps tickets, PullRequestSteps steps, RelatedWorkspaceWork related, TaskPullRequestOwnership ownership, AgentTaskStore tasks)
+    {
+        this.tickets = requireNonNull(tickets, "tickets is null");
+        this.steps = requireNonNull(steps, "steps is null");
+        this.related = requireNonNull(related, "related is null");
+        this.ownership = requireNonNull(ownership, "ownership is null");
+        this.tasks = requireNonNull(tasks, "tasks is null");
+    }
+
+    public View read(String workspaceId, int number)
+    {
+        return new View(tickets.list(workspaceId, number), steps.list(workspaceId, number).stream().map(this::read).collect(toImmutableList()), waiting(workspaceId, number));
+    }
+
+    /** The steps that a task planned, for the turns of its conversation. */
+    public List<Planned> ofTask(String taskId)
+    {
+        return steps.listByTask(taskId).stream().map(this::read).collect(toImmutableList());
+    }
+
+    public Planned read(PullRequestStep step)
+    {
+        return new Planned(step, step.state() == State.PLANNED ? steps.work(step.action()).waitsFor(step.action()) : Optional.empty(),
+                step.taskId().flatMap(task -> tasks.find(TaskId.valueOf(task))).map(task -> task.laneId().value()));
+    }
+
+    private List<Waiting> waiting(String workspaceId, int number)
+    {
+        ImmutableList.Builder<Waiting> waiting = ImmutableList.builder();
+        for (RelatedWorkspaceWork.Link link : related.waiting(workspaceId)) {
+            Optional<AgentTask> split = tasks.find(TaskId.valueOf(link.targetTaskId()));
+            if (split.flatMap(ownership::linkedPullRequest).filter(pull -> pull.number() == number).isPresent()) {
+                tasks.find(TaskId.valueOf(link.sourceTaskId())).ifPresent(task -> waiting.add(new Waiting(workspaceId, task.id().toString(), task.title())));
+            }
+        }
+        return waiting.build();
+    }
+}

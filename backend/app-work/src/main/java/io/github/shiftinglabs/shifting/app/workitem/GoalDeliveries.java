@@ -262,7 +262,7 @@ public class GoalDeliveries
     {
         WorkItemService service = work.getObject();
         return workspaces.findAll().stream().map(Workspace::id).flatMap(workspaceId -> pullRequest
-                        .map(key -> service.openForPullRequest(workspaceId, key)).orElseGet(() -> service.list(workspaceId)).stream())
+                        .map(key -> service.forPullRequest(workspaceId, key)).orElseGet(() -> service.list(workspaceId)).stream())
                 .filter(item -> item.state() != WorkItem.State.DONE && item.state() != WorkItem.State.DROPPED)
                 .collect(toImmutableList());
     }

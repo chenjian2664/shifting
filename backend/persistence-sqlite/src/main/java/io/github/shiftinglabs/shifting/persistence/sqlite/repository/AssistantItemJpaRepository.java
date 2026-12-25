@@ -38,6 +38,10 @@ public interface AssistantItemJpaRepository
             + "AND json_extract(value, '$.kind') = 'USER' AND json_extract(value, '$.key') = :key ORDER BY ordinal ASC LIMIT 1", nativeQuery = true)
     Optional<AssistantItemEntity> findDelivery(String conversationId, String key);
 
+    @Query(value = "SELECT conversation_id FROM assistant_conversation_item WHERE json_extract(value, '$.receipt.operation') = 'START_TASK' "
+            + "AND json_extract(value, '$.receipt.target.id') = :taskId LIMIT 1", nativeQuery = true)
+    Optional<String> findStart(String taskId);
+
     boolean existsByConversationIdAndDeliveryIsNotNull(String conversationId);
 
     long countByConversationId(String conversationId);

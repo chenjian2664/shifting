@@ -169,14 +169,15 @@ public class JiraService
     public JiraIssue closeWork(JiraIssueSource source, Optional<String> status, Optional<String> comment, String operationId)
     {
         return JiraIssueLocks.withLock(source.cloudId(), source.issueId(), () -> {
-            JiraDtos.Detail detail = detail(source.connectionId(), source.cloudId(), source.issueId(), true);
-            if (detail.error().isPresent()) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira could not be refreshed. Try again once " + source.key() + " opens in Jira.");
-            }
+            JiraDtos.Detail detail = fresh(source, detail(source.connectionId(), source.cloudId(), source.issueId(), true));
             if ("done".equalsIgnoreCase(detail.issue().status().category())) {
                 return detail.issue();
             }
-            comment.ifPresent(body -> client.comment(source.connectionId(), source.cloudId(), source.issueId(), body, ImmutableMap.of(), operationId, Optional.empty()));
+            if (comment.isPresent()) {
+                // A comment changes the ticket too, and only the ticket as it was read last can move.
+                detail = fresh(source, client.comment(source.connectionId(), source.cloudId(), source.issueId(), comment.orElseThrow(), ImmutableMap.of(), operationId,
+                        Optional.empty()));
+            }
             List<JiraDtos.Transition> done = detail.transitions().stream()
                     .filter(transition -> "done".equalsIgnoreCase(transition.to().category())).collect(ImmutableList.toImmutableList());
             List<JiraDtos.Transition> named = done.stream()
@@ -194,12 +195,21 @@ public class JiraService
         });
     }
 
+    private static JiraDtos.Detail fresh(JiraIssueSource source, JiraDtos.Detail detail)
+    {
+        if (detail.error().isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Jira could not be refreshed. Try again once " + source.key() + " opens in Jira.");
+        }
+        return detail;
+    }
+
     /** Detached attempts retain context but can no longer write to the ticket. */
     public void pullRequestPublished(String taskId, String url)
     {
         tasks.findByTaskId(taskId).ifPresent(link -> JiraIssueLocks.withLock(link.source().cloudId(), link.source().issueId(), () -> {
             JiraIssueSource source = link.source();
-            if (tasks.findBySource(source.cloudId(), source.issueId()).filter(current -> current.taskId().equals(taskId)).isEmpty()) {
+            if (tasks.findBySource(source.cloudId(), source.issueId()).filter(current -> current.taskId().equals(taskId)).isEmpty()
+                    || access.refusal(link.workspaceId(), source.cloudId()).isPresent()) {
                 return null;
             }
             String operationId = stableId(source.identity() + "\n" + url).toString();

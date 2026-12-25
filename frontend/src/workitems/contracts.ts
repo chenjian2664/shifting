@@ -129,7 +129,7 @@ export type IssueCard = RepositoryIssueSnapshotDto['issues'][number] & { workspa
 /** One page of open issues; `syncedAt` is the oldest last full sync of the repositories it covers. */
 export type IssueCardPage = { issues: IssueCard[]; page: number; totalIssues: number; hasMore: boolean; syncedAt: string | null };
 
-function parseClosing(value: unknown) {
+export function parseClosing(value: unknown) {
   const closing = object(value, 'work item closing');
   const rule = object(closing.rule, 'close rule');
   return {

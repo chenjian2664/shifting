@@ -16,9 +16,11 @@ package io.github.shiftinglabs.shifting.app.workitem;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.core.domain.CloseRule;
+import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.HostedIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
@@ -30,10 +32,12 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Objects.requireNonNull;
 
@@ -108,13 +112,14 @@ public class WorkItemCloser
         }
         checkArgument(closing.stage() != WorkItemClosing.Stage.WAITING, closing.detail());
         WorkItemLink source = WorkItemService.source(item).orElseThrow();
-        Optional<String> comment = closing.rule().comment() ? Optional.of(comment(view)) : Optional.empty();
+        Optional<String> comment = closing.rule().comment() && !toldOfTheMerge(item, view) ? Optional.of(comment(view)) : Optional.empty();
         // Each attempt may comment on the source and close it once, so its receipts name the attempt.
         String target = source.identity() + WorkItemService.newestAttempt(item).map(task -> ":" + task).orElse("");
         try {
             String done = switch (source.reference().kind()) {
                 case JIRA -> {
                     JiraIssueSource ticket = source.jiraSource().orElseThrow();
+                    jira.requireAllowed(workspaceId, ticket.cloudId());
                     JiraIssue moved = jira.closeWork(ticket, closing.rule().status(), comment, closeOperation(target, comment));
                     yield "Moved " + ticket.key() + " to " + moved.status().name();
                 }
@@ -155,6 +160,16 @@ public class WorkItemCloser
     static String closeOperation(String target, Optional<String> comment)
     {
         return stableId("close\n" + target + "\n" + comment.orElse("")).toString();
+    }
+
+    /** Whether the comment that a task's start chose has told the source of every merge already. One merge needs no second comment. */
+    private static boolean toldOfTheMerge(WorkItem item, WorkItemView view)
+    {
+        List<String> merged = view.links().stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.MERGED)
+                .flatMap(link -> link.url().stream()).collect(toImmutableList());
+        Set<String> done = item.history().stream().map(WorkItemEvent::operationId).collect(toImmutableSet());
+        return !merged.isEmpty() && merged.stream().allMatch(url -> item.links().stream().filter(link -> link.reference().kind() == GoalItemKind.TASK)
+                .anyMatch(link -> done.contains(WorkItemService.update(link.reference().key(), "merged", url) + WorkItemService.POSTED)));
     }
 
     private static String comment(WorkItemView item)

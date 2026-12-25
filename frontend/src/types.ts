@@ -28,6 +28,8 @@ import type { RunningTask } from './agents/runningTaskModel';
 import type { GoogleBridge } from '@shifting/google/contracts';
 import type { RemoteBridge } from '@shifting/remote/contracts';
 import type { JiraBridge, JiraSourceRequest, JiraTaskSource } from './jira/contracts';
+import type { MessageBridge } from './pulls/messages';
+import type { StepBridge } from './pulls/steps';
 import type { TeamActivityQuery, TeamActivitySnapshot, TeamCircleInput, TeamCreateInput, TeamDirectory, TeamMemberInput } from './teams/types';
 import { AgentEventEnvelope } from './agents/events';
 import type { AskCommentDiscussionRequest, AskDiscussionRequest, CommentTalkQuery, DiscussionQuery, DraftDiscussionReplyRequest, OpenDiscussionRequest, ResolveDiscussionRequest, RetryDiscussionRequest, SharedMessageDto, TalkAgent, TalkOfferDto, TaskDiscussionDto } from './agents/discussions/contracts';
@@ -2964,7 +2966,7 @@ export type PartName = 'engine' | 'editor' | 'codex';
 export type PartProgress = { name: PartName; state: 'downloading' | 'checking' | 'ready' | 'failed'; received: number; total: number; error?: string };
 /** A part for Settings: whether it's here at this version, the space it takes, and a download in progress. */
 export type PartInfo = { name: PartName; ready: boolean; installed: number | null; progress: PartProgress | null };
-export type Bridge = WorkItemBridge & JiraBridge & GoogleBridge & RemoteBridge & ArtifactBridge & GuideBridge & VoiceBridge & CompanionBridge & {
+export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & GoogleBridge & RemoteBridge & ArtifactBridge & GuideBridge & VoiceBridge & CompanionBridge & {
   /** A window onto a Cloud host: it has no backend, editor, terminal or iPhone access of its own. */
   client: boolean;
   /** The host whose window this is: its name and the server it's on. */

@@ -31,6 +31,7 @@ import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.hosting.HostingServer;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -79,10 +80,11 @@ public class TaskPullRequestOwnership
     private final HostingIdentityStore identities;
     private final AgentTurnStore turns;
     private final QueuedInputStore queue;
+    private final PullRequestStepStore steps;
     private final Clock clock;
 
     public TaskPullRequestOwnership(WorkspaceStore workspaces, PullRequestTaskStore assignments, PullRequestStore pullRequests, ManagedWorktreeService worktrees,
-            AgentTaskStore tasks, WorkLinkStore links, HostingIdentityStore identities, AgentTurnStore turns, QueuedInputStore queue, Clock clock)
+            AgentTaskStore tasks, WorkLinkStore links, HostingIdentityStore identities, AgentTurnStore turns, QueuedInputStore queue, PullRequestStepStore steps, Clock clock)
     {
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.assignments = requireNonNull(assignments, "assignments is null");
@@ -94,6 +96,7 @@ public class TaskPullRequestOwnership
         this.identities = requireNonNull(identities, "identities is null");
         this.turns = requireNonNull(turns, "turns is null");
         this.queue = requireNonNull(queue, "queue is null");
+        this.steps = requireNonNull(steps, "steps is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -282,12 +285,16 @@ public class TaskPullRequestOwnership
         worksOn(task.id().toString(), task.workspaceId().orElseThrow(), number);
     }
 
-    /** Saves that a pull request took another's place, so every task of that one is one of this too, with the task that moved it. */
+    /**
+     * Saves that a pull request took another's place, so every task of that one is one of this too, with the task that moved it. What was planned
+     * for that one is planned for this one.
+     */
     public void replaced(Optional<AgentTask> mover, String workspaceId, int previous, int replacement)
     {
         mover.ifPresent(task -> worksOn(task.id().toString(), workspaceId, previous));
         taskIds(workspaceId, previous).forEach(id -> worksOn(id, workspaceId, replacement));
         cameFrom(workspaceId, replacement, workspaceId, previous);
+        key(workspaceId, previous).ifPresent(from -> key(workspaceId, replacement).ifPresent(to -> steps.move(from, to)));
     }
 
     /** Saves that a pull request goes on from another one, such as a backport's from the one it brings over from another workspace. */

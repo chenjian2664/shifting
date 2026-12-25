@@ -48,6 +48,12 @@ final class MemoryAssistantStore
     }
 
     @Override
+    public synchronized Optional<AssistantConversation> findStart(String taskId)
+    {
+        return Optional.empty();
+    }
+
+    @Override
     public synchronized void save(AssistantConversation conversation)
     {
         conversations.put(conversation.id(), conversation);

@@ -113,6 +113,20 @@ class TestSqliteAssistantStore
     }
 
     @Test
+    void aTaskLeadsBackToTheConversationThatStartedIt()
+    {
+        store.save(AssistantConversation.start(CONVERSATION, "Uploads fail over 10 MB", AT));
+        store.save(AssistantConversation.start(OTHER, "Another conversation", AT));
+        Optional<AgendaTarget> task = Optional.of(AgendaTarget.of(AgendaTarget.Kind.TASK, "workspace", "task-1"));
+        store.add(AssistantItem.receipt(CONVERSATION, AT, "Started the task", AssistantReceipt.done(AssistantReceipt.Operation.START_TASK, task)));
+        store.add(AssistantItem.receipt(OTHER, AT, "Told the task", AssistantReceipt.done(AssistantReceipt.Operation.REPLY_TO_TASK, task)));
+        entities.flush();
+
+        assertThat(store.findStart("task-1")).map(AssistantConversation::title).contains("Uploads fail over 10 MB");
+        assertThat(store.findStart("task-2")).isEmpty();
+    }
+
+    @Test
     void findsOneExactSenderKeyWithItsDurableDeliveryState()
     {
         AssistantItem message = AssistantItem.user(CONVERSATION, AT, "Current request", ImmutableList.of(), Optional.empty(), "companion:request");

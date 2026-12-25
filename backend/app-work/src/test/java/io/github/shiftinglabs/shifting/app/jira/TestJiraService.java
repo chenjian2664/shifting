@@ -229,6 +229,30 @@ class TestJiraService
     }
 
     @Test
+    void closingWorkMovesTheTicketThatItsCommentJustChanged()
+            throws Exception
+    {
+        JiraIssueSource source = new JiraIssueSource("connection", "cloud", "1001", "ENG-7", ticketIssue("connection").url(), "A ticket", "", UPDATED);
+        ObjectNode ticket = (ObjectNode) ticket();
+        doAnswer(ignored -> ticket.deepCopy()).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001?"), eq("GET"), any());
+        doReturn(json("""
+                {"transitions":[{"id":"31","name":"Finish","to":{"id":"5","name":"Done","statusCategory":{"key":"done"}},"fields":{}}]}
+                """)).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001/transitions"), eq("GET"), any());
+        doAnswer(ignored -> {
+            ((ObjectNode) ticket.path("fields")).put("updated", "2026-09-26T02:00:00.000+0000");
+            return json("{\"id\":\"55\"}");
+        }).when(remote).request(eq("connection"), eq("cloud"), eq("/rest/api/3/issue/1001/comment"), eq("POST"), any());
+        doAnswer(ignored -> {
+            ((ObjectNode) ticket.path("fields").path("status")).put("name", "Done");
+            ((ObjectNode) ticket.path("fields").path("status").path("statusCategory")).put("key", "done");
+            return json("{}");
+        }).when(remote).request(eq("connection"), eq("cloud"), eq("/rest/api/3/issue/1001/transitions"), eq("POST"), any());
+
+        assertThat(jira.closeWork(source, Optional.empty(), Optional.of("The pull request merged"), "close-operation-0001").status().name()).isEqualTo("Done");
+        verify(remote).request(eq("connection"), eq("cloud"), eq("/rest/api/3/issue/1001/comment"), eq("POST"), any());
+    }
+
+    @Test
     void unavailableOrRequiredTransitionDoesNotWriteToJira()
             throws Exception
     {

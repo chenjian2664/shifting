@@ -1,0 +1,467 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.steps;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
+import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
+
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
+
+class TestPullRequestSteps
+{
+    private static final Instant NOW = Instant.parse("2026-11-15T12:00:00Z");
+    private static final String PULL = WorkLink.pullRequest(8, 40);
+    private static final SlackMessage TELL_ANA = new SlackMessage("T1", "C1", Optional.of("1799000000.000100"), "ana in #uploads", "An upload over the limit says why now.");
+    private static final TicketComment COMMENT = new TicketComment("connection", "cloud", "10042", "DEMO-7", "Merged.");
+
+    private final InMemoryPullRequestStepStore store = new InMemoryPullRequestStepStore();
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final PullRequestStore pullRequests = mock(PullRequestStore.class);
+    private final AgentTaskStore tasks = mock(AgentTaskStore.class);
+    private final PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
+    private final MovingClock clock = new MovingClock();
+    private final Work slack = new Work(SlackMessage.class);
+    private final Work ticket = new Work(TicketComment.class);
+    private final Deque<Runnable> told = new ArrayDeque<>();
+    private final PullRequestSteps steps = new PullRequestSteps(store, ownership, pullRequests, ImmutableList.of(slack, ticket), _ -> told.add(this::look), clock);
+    private final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+    private final StepRunner runner = new StepRunner(store, steps, ownership, pullRequests, tasks, beans.getBeanProvider(PullRequestRefreshService.class), clock,
+            new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestPullRequestSteps.class)));
+    private final PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+
+    @BeforeEach
+    void setUp()
+    {
+        beans.registerSingleton("refresh", refresh);
+        when(ownership.key("workspace", 40)).thenReturn(Optional.of(PULL));
+        when(ownership.makers(anyString(), anyInt())).thenReturn(ImmutableSet.of());
+        when(pull.repo()).thenReturn("owner/repo");
+        when(pull.number()).thenReturn(40);
+        when(pull.state()).thenReturn("open");
+        when(pull.createdAt()).thenReturn(NOW.minus(Duration.ofDays(2)));
+        when(pullRequests.findByHostingRepository(8, 40)).thenReturn(Optional.of(pull));
+    }
+
+    @Test
+    void aStepIsDoneOnceWhenItsPullRequestMerges()
+    {
+        PullRequestStep step = steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
+        look();
+        assertThat(slack.ran).isEmpty();
+
+        merge(NOW.plusSeconds(30));
+        look();
+        look();
+        assertThat(slack.ran).singleElement().satisfies(ran -> {
+            assertThat(ran.action()).isEqualTo(TELL_ANA);
+            assertThat(ran.state()).isEqualTo(State.STARTED);
+            assertThat(ran.attempt()).isEqualTo(1);
+        });
+        assertThat(steps.list("workspace", 40)).singleElement().satisfies(done -> {
+            assertThat(done.id()).isEqualTo(step.id());
+            assertThat(done.state()).isEqualTo(State.DONE);
+            assertThat(done.result()).contains("https://demo.slack.com/archives/C1/p1");
+        });
+    }
+
+    @Test
+    void aMergeFromWhileShiftingWasClosedIsSeenAtTheNextStart()
+    {
+        steps.add("workspace", 40, Moment.MERGED, COMMENT);
+        merge(NOW.minusSeconds(10));
+        runner.restore();
+        assertThat(ticket.ran).hasSize(1);
+    }
+
+    @Test
+    void whatIsSentNowDoesNotWaitForTheNextLook()
+    {
+        steps.add("workspace", 40, Moment.NOW, TELL_ANA);
+        told.remove().run();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
+    void aPullRequestThatClosesWithoutAMergeDoesNothingUntilItIsReopenedAndMerged()
+    {
+        steps.add("workspace", 40, Moment.MERGED, COMMENT);
+        when(pull.state()).thenReturn("closed");
+        look();
+        assertThat(ticket.ran).isEmpty();
+        merge(NOW);
+        look();
+        assertThat(ticket.ran).hasSize(1);
+    }
+
+    @Test
+    void wordsToPeopleAskFirstOnceTheyAreNoNewsAndTheRestGoesOn()
+    {
+        steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
+        steps.add("workspace", 40, Moment.MERGED, COMMENT);
+        merge(NOW.minus(Duration.ofDays(2)));
+        look();
+        assertThat(slack.ran).isEmpty();
+        assertThat(ticket.ran).hasSize(1);
+
+        PullRequestStep asks = steps.waiting().getFirst();
+        assertThat(asks.state()).isEqualTo(State.ASKS);
+        steps.send(asks.id(), asks.revision());
+        look();
+        assertThat(slack.ran).hasSize(1);
+        assertThat(steps.waiting()).isEmpty();
+    }
+
+    @Test
+    void aStepWaitsForAClosedAppAndAsksOnceThatTookADay()
+    {
+        steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
+        slack.waitsFor = Optional.of("Open Slack");
+        merge(NOW);
+        look();
+        assertThat(only().state()).isEqualTo(State.PLANNED);
+        clock.now = NOW.plus(Duration.ofHours(25));
+        look();
+        assertThat(only().state()).isEqualTo(State.ASKS);
+
+        // Their click counts from now on, and not for ever.
+        steps.send(only().id(), only().revision());
+        look();
+        assertThat(only().state()).isEqualTo(State.PLANNED);
+        clock.now = clock.now.plus(Duration.ofHours(25));
+        look();
+        assertThat(only().state()).isEqualTo(State.ASKS);
+        slack.waitsFor = Optional.empty();
+        steps.send(only().id(), only().revision());
+        look();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
+    void anAnswerThatGotLostIsNeverFollowedByASecondSendWithoutAClick()
+    {
+        steps.add("workspace", 40, Moment.NOW, TELL_ANA);
+        slack.answer = _ -> {
+            throw new IllegalStateException("The window went away");
+        };
+        look();
+        look();
+        assertThat(only().state()).isEqualTo(State.UNSURE);
+        assertThat(only().detail().orElseThrow()).contains("The window went away");
+        assertThat(slack.ran).hasSize(1);
+
+        slack.answer = Work::sent;
+        steps.send(only().id(), only().revision());
+        look();
+        assertThat(slack.ran).extracting(PullRequestStep::attempt).containsExactly(1, 2);
+        assertThat(only().state()).isEqualTo(State.DONE);
+    }
+
+    @Test
+    void whatWasUnderWayWhenShiftingStoppedIsUnsureUnlessItCanBeDoneAgain()
+    {
+        steps.add("workspace", 40, Moment.NOW, TELL_ANA);
+        steps.add("workspace", 40, Moment.NOW, COMMENT);
+        store.listByPullRequest(PULL).forEach(step -> store.update(step, step.begin(NOW)));
+        ticket.repeatable = true;
+        runner.restore();
+        assertThat(steps.list("workspace", 40)).extracting(PullRequestStep::state).containsExactlyInAnyOrder(State.UNSURE, State.DONE);
+        assertThat(slack.ran).isEmpty();
+    }
+
+    @Test
+    void aFailureSaysWhyAndCanBeTriedAgain()
+    {
+        steps.add("workspace", 40, Moment.NOW, COMMENT);
+        ticket.answer = _ -> Outcome.failed("Jira sign-in ended");
+        look();
+        assertThat(only().state()).isEqualTo(State.FAILED);
+        assertThat(only().detail()).contains("Jira sign-in ended");
+        look();
+        assertThat(ticket.ran).hasSize(1);
+        ticket.answer = Work::sent;
+        steps.send(only().id(), only().revision());
+        look();
+        assertThat(only().state()).isEqualTo(State.DONE);
+        assertThat(only().detail()).isEmpty();
+    }
+
+    @Test
+    void theUserCanChangeTheWordsUntilItBegins()
+    {
+        PullRequestStep planned = steps.add("workspace", 40, Moment.MERGED, COMMENT);
+        TicketComment other = new TicketComment("connection", "cloud", "10042", "DEMO-7", "Merged, and it says why now.");
+        PullRequestStep changed = steps.change(planned.id(), planned.revision(), Moment.MERGED, other);
+        assertThatThrownBy(() -> steps.change(planned.id(), planned.revision(), Moment.MERGED, COMMENT)).isInstanceOf(ResponseStatusException.class);
+        merge(NOW);
+        look();
+        assertThat(ticket.ran).extracting(PullRequestStep::action).containsExactly(other);
+        assertThatThrownBy(() -> steps.leaveOut(changed.id(), only().revision())).hasMessageContaining("changed meanwhile");
+    }
+
+    @Test
+    void itsWordsGetTheAddressOfThePullRequest()
+    {
+        when(pull.htmlUrl()).thenReturn("https://github.com/owner/repo/pull/40");
+        steps.add("workspace", 40, Moment.NOW, new TicketComment("connection", "cloud", "10042", "DEMO-7", "Merged: {pull request}"));
+        look();
+        assertThat(ticket.ran).extracting(ran -> ((TicketComment) ran.action()).text()).containsExactly("Merged: https://github.com/owner/repo/pull/40");
+        assertThat(((TicketComment) only().action()).text()).isEqualTo("Merged: {pull request}");
+
+        AgentTask task = task(Optional.empty());
+        PullRequestStep early = steps.add(task, TurnId.random(), Moment.NOW, new TicketComment("connection", "cloud", "10042", "DEMO-7", "See {pull request}"),
+                Optional.of("tell DEMO-7 now"));
+        look();
+        assertThat(steps.require(early.id()).detail()).contains("Its words name the pull request, and there is none yet");
+        assertThat(ticket.ran).hasSize(1);
+    }
+
+    @Test
+    void whatTheUserLeavesOutIsGone()
+    {
+        PullRequestStep planned = steps.add("workspace", 40, Moment.MERGED, COMMENT);
+        steps.leaveOut(planned.id(), planned.revision());
+        merge(NOW);
+        look();
+        assertThat(ticket.ran).isEmpty();
+        assertThat(steps.list("workspace", 40)).isEmpty();
+    }
+
+    @Test
+    void anAgentsIdeaDoesNothingUntilTheUserAddsIt()
+    {
+        AgentTask task = task(Optional.of(pull));
+        PullRequestStep idea = steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty());
+        assertThat(idea.state()).isEqualTo(State.IDEA);
+        merge(NOW);
+        look();
+        assertThat(ticket.ran).isEmpty();
+
+        steps.accept(idea.id(), idea.revision());
+        look();
+        assertThat(ticket.ran).extracting(PullRequestStep::author).containsExactly(Author.AGENT);
+        for (int i = 0; i < 5; i++) {
+            steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty());
+        }
+        assertThatThrownBy(() -> steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty())).hasMessageContaining("5 ideas already wait");
+    }
+
+    @Test
+    void theUsersSentencePlansItAndASecondCallInTheTurnIsTheSameStep()
+    {
+        AgentTask task = task(Optional.of(pull));
+        TurnId turn = TurnId.random();
+        PullRequestStep planned = steps.add(task, turn, Moment.MERGED, COMMENT, Optional.of("when this is merged, comment on DEMO-7"));
+        assertThat(planned.state()).isEqualTo(State.PLANNED);
+        assertThat(planned.pullRequest()).contains(PULL);
+        assertThat(steps.add(task, turn, Moment.MERGED, COMMENT, Optional.of("when this is merged, comment on DEMO-7"))).isEqualTo(planned);
+        assertThat(steps.listByTask(task.id().toString())).containsExactly(planned);
+    }
+
+    @Test
+    void aStepFromBeforeThePullRequestGoesToTheFirstOneOfItsTask()
+    {
+        AgentTask task = task(Optional.empty());
+        steps.add(task, TurnId.random(), Moment.OPENED, COMMENT, Optional.of("tell DEMO-7 when it opens"));
+        look();
+        assertThat(ticket.ran).isEmpty();
+
+        when(pull.createdAt()).thenReturn(NOW);
+        when(ownership.linkedPullRequest(task)).thenReturn(Optional.of(pull));
+        look();
+        assertThat(ticket.ran).hasSize(1);
+        assertThat(steps.list("workspace", 40)).hasSize(1);
+    }
+
+    @Test
+    void aTaskThatEndsWithoutAPullRequestLeavesItsStepsOut()
+    {
+        AgentTask task = task(Optional.empty());
+        PullRequestStep step = steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.of("then comment on DEMO-7"));
+        when(tasks.find(task.id())).thenReturn(Optional.empty());
+        look();
+        assertThat(steps.require(step.id()).state()).isEqualTo(State.LEFT_OUT);
+    }
+
+    @Test
+    void aStepAddedAfterItsMomentIsDoneAtOnce()
+    {
+        merge(NOW.minus(Duration.ofDays(9)));
+        assertThat(steps.add("workspace", 40, Moment.MERGED, TELL_ANA).moment()).isEqualTo(Moment.NOW);
+        look();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
+    void eachPullRequestThatAStepWaitsForIsReadAgainWithTheLists()
+    {
+        steps.add("workspace", 40, Moment.MERGED, TELL_ANA);
+        steps.add("workspace", 40, Moment.MERGED, COMMENT);
+        runner.listsRefreshed(new PullRequestsRefreshed());
+        verify(refresh).refreshDetail("owner/repo", 40);
+        merge(NOW);
+        runner.listsRefreshed(new PullRequestsRefreshed());
+        verifyNoMoreInteractions(refresh);
+    }
+
+    private void look()
+    {
+        runner.check();
+    }
+
+    private PullRequestStep only()
+    {
+        return steps.list("workspace", 40).getFirst();
+    }
+
+    private void merge(Instant at)
+    {
+        when(pull.state()).thenReturn("merged");
+        when(pull.mergedAt()).thenReturn(at);
+    }
+
+    private AgentTask task(Optional<PullRequest> opened)
+    {
+        AgentTask task = created(TaskId.random(), Optional.of("workspace"), true, "Stream uploads", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
+                Path.of("/tmp/task"), new AgentTaskDefaults(Optional.empty(), Optional.empty(), AgentPermissionPolicy.AUTO), NOW);
+        when(tasks.find(task.id())).thenReturn(Optional.of(task));
+        when(ownership.linkedPullRequest(any())).thenReturn(opened);
+        return task;
+    }
+
+    private static final class Work
+            implements StepWork
+    {
+        private final Class<? extends StepAction> kind;
+        private final List<PullRequestStep> ran = new ArrayList<>();
+        private Optional<String> waitsFor = Optional.empty();
+        private boolean repeatable;
+        private Function<PullRequestStep, Outcome> answer = Work::sent;
+
+        private Work(Class<? extends StepAction> kind)
+        {
+            this.kind = kind;
+        }
+
+        private static Outcome sent(PullRequestStep step)
+        {
+            return Outcome.done(Optional.of("https://demo.slack.com/archives/C1/p1"));
+        }
+
+        @Override
+        public Class<? extends StepAction> kind()
+        {
+            return kind;
+        }
+
+        @Override
+        public StepAction check(String workspaceId, StepAction action)
+        {
+            return action;
+        }
+
+        @Override
+        public Optional<String> waitsFor(StepAction action)
+        {
+            return waitsFor;
+        }
+
+        @Override
+        public Outcome run(PullRequestStep step, Optional<PullRequest> pullRequest)
+        {
+            ran.add(step);
+            return answer.apply(step);
+        }
+
+        @Override
+        public boolean repeatable()
+        {
+            return repeatable;
+        }
+    }
+
+    private static final class MovingClock
+            extends Clock
+    {
+        private Instant now = NOW;
+
+        @Override
+        public ZoneId getZone()
+        {
+            return ZoneId.of("UTC");
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone)
+        {
+            return this;
+        }
+
+        @Override
+        public Instant instant()
+        {
+            return now;
+        }
+    }
+}

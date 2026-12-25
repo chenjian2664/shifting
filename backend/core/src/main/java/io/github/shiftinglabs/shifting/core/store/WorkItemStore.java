@@ -22,7 +22,8 @@ public interface WorkItemStore
 {
     List<WorkItem> list(String workspaceId);
 
-    List<WorkItem> openForPullRequest(String workspaceId, String pullRequestKey);
+    /** The work that links the pull request, finished work too. */
+    List<WorkItem> forPullRequest(String workspaceId, String pullRequestKey);
 
     /** Work of any workspace that links a pull request of this repository. */
     List<WorkItem> linkingRepository(String repository);

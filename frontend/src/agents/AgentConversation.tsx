@@ -56,6 +56,7 @@ import { joinPages, splitPages, type PageBlock } from './pageBlocks';
 import { AttachButton } from './AddWork';
 import ComposerModelControls from './ComposerModelControls';
 import { WorkItemPrompt, type TaskWorkItem } from './WorkItemPrompt';
+import { WriteCard, writeAsked } from './WriteCard';
 import { WorkingLabel } from '../NavRow';
 import { InstructionCard, type Instruction, type ReviewRequest, type ReviewRequestTarget } from './InstructionCard';
 import { agentDisplayName,activitySummary,formatDuration,itemKey,projectTranscript,rememberedMemory,turnElapsedMs,turnKey,turnLabel,turnStatus,type ActivityBlock,type ActivityMember,type ApprovalBlock,type CommandAction,type CommandMember,type PlanStep,type ToolMember,type TranscriptTurn,type TurnBlock } from './transcript';
@@ -716,6 +717,11 @@ function ApprovalView({ block, onDecide }: {
   const deny = decisions.find((choice) => choice.decision === 'DENY');
   if (questions.length > 0 && allow !== undefined && deny !== undefined) {
     return <QuestionView block={block} questions={questions} allow={allow.decision} deny={deny.decision} suggestion={suggestion} onDecide={onDecide} />;
+  }
+  const asked = block.approvalKind === 'TOOL' ? writeAsked(block) : null;
+  if (asked !== null && allow !== undefined && deny !== undefined) {
+    return <WriteCard asked={asked} label={block.title} left={<ApprovalTimeLeft approvalId={block.approvalId} />} onAllow={() => onDecide?.(block.approvalId, allow.decision)}
+      onDeny={() => onDecide?.(block.approvalId, deny.decision)}>{suggestion?.pick === 'ALLOW' && <AssistantPick verb="Would allow" because={suggestion.because} />}</WriteCard>;
   }
   return (
     <div className="agt-appr" role="group" aria-label={`Approval: ${block.title}`}>

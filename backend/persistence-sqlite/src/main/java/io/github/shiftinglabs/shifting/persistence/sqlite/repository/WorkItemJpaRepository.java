@@ -29,12 +29,11 @@ public interface WorkItemJpaRepository
 
     @Query(value = """
             SELECT w.* FROM work_item w
-            WHERE w.workspace_id = :workspaceId AND json_extract(w.value, '$.state') NOT IN ('DONE', 'DROPPED')
-                AND EXISTS (SELECT 1 FROM json_each(w.value, '$.links') link
-                    WHERE json_extract(link.value, '$.reference.kind') = 'PULL_REQUEST'
-                        AND json_extract(link.value, '$.reference.key') = :pullRequestKey COLLATE NOCASE)
+            WHERE w.workspace_id = :workspaceId AND EXISTS (SELECT 1 FROM json_each(w.value, '$.links') link
+                WHERE json_extract(link.value, '$.reference.kind') = 'PULL_REQUEST'
+                    AND json_extract(link.value, '$.reference.key') = :pullRequestKey COLLATE NOCASE)
             """, nativeQuery = true)
-    List<WorkItemEntity> findOpenForPullRequest(@Param("workspaceId") String workspaceId, @Param("pullRequestKey") String pullRequestKey);
+    List<WorkItemEntity> findForPullRequest(@Param("workspaceId") String workspaceId, @Param("pullRequestKey") String pullRequestKey);
 
     @Query(value = """
             SELECT w.* FROM work_item w

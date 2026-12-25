@@ -83,6 +83,13 @@ public class SqliteAssistantStore
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public Optional<AssistantConversation> findStart(String taskId)
+    {
+        return items.findStart(taskId).flatMap(conversations::findById).map(AssistantConversationEntity::toDomain);
+    }
+
+    @Override
     @Transactional
     public void save(AssistantConversation conversation)
     {

@@ -1207,6 +1207,27 @@ so it never writes twice for one, and work that was started again may close its 
 once more. A failure waits for the user's click instead of retrying. Linking a ticket
 that no workspace has assigns it to the workspace the user links it from.
 
+A step is something Shifting does once for a pull request: at once, when it opens or
+when it merges. It writes in Slack, comments on a ticket, creates one, sends an email
+or starts the next task. Its row in `pull_request_step` alone makes it happen; the
+links between things stay facts about the past. The row has the ids of where it goes,
+its exact words, whose words they are, and the user's sentence that asked an agent for
+it. An agent's own idea has no such sentence and does nothing until the user adds it.
+What the merge does to a ticket's status is no step but the close rule of its work
+item, which the pull request's page shows and changes in the same place.
+
+`StepRunner` looks for steps whose moment has come when a pull request is read again
+or ended here, after the lists, once a minute and at the start. It saves a step as
+begun before it runs it, and only one caller wins that write. So a step runs once, also
+with two workspaces on one repository. What was begun when Shifting stopped may have
+happened, and nobody knows; only a task starts again, since its id comes from the
+step. A refusal keeps its reason, and a lost answer is kept as not sure. Neither is
+tried again without a click. A message to people goes by itself for one day after its
+moment, and later it waits for a click; tickets and tasks go on at any time. A pull
+request that closes without a merge leaves its steps out, and one that takes another's
+place takes them along. Steps outlive the task they were planned in, and go when
+their repository does.
+
 Context links are separate, non-owning references stored with a local work item.
 They preserve the target identity and title, resolve source identities to retained
 local items within the same workspace, and remain removable when a cached target

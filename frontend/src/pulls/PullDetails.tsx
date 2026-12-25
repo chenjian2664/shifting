@@ -32,6 +32,8 @@ import type { PullDetailUpdater } from './pullDetail';
 import { openEpic, usePullRequestEpic } from './PullRequestEpic';
 import { PullRequestStateIcon } from './PullRequestStateIcon';
 import { usePullRequestBridge } from './PullRequestWorkspace';
+import PullMessages from './PullMessages';
+import PullSteps from './PullSteps';
 import type { HeaderTab } from './PullRequestViews';
 import { usePullPeople } from './PullMetadata';
 import { useViewer } from './useViewer';
@@ -122,9 +124,11 @@ export default function PullDetails({ pr, detail, work, over, contributorsWorksp
     {people.reviewers}
     <PullChecks key={`${detail.repo}#${detail.number}`} pr={pr} detail={detail} onRefresh={onRefresh} />
     <Tasks work={work} />
-    {people.labels}
+    {workspaceId !== undefined && <PullSteps key={`steps:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
     <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}
       onOpenInput={work.onOpenInput} onDetailUpdate={onDetailUpdate} />
+    {workspaceId !== undefined && <PullMessages key={`messages:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
+    {people.labels}
     <LinkedPulls detail={detail} work={work} />
     <DetailSection title="Properties">
       <dl className="pull-details__props">

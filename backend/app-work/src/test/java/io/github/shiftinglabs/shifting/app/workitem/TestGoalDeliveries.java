@@ -87,7 +87,7 @@ class TestGoalDeliveries
     @Test
     void aMergeIsRecordedOnceOnTheEpicWorkItDelivers()
     {
-        when(work.openForPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(
+        when(work.forPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(
                 item(EPIC, WorkItem.State.WORKING, ImmutableList.of(), pull(31260, GoalItemState.MERGED))));
         deliveries.detailRefreshed(new PullRequestDetailRefreshed(1L, "owner/repository", 31261, Optional.empty()));
         verify(work, never()).list(anyString());
@@ -110,7 +110,7 @@ class TestGoalDeliveries
     @Test
     void anEarlierAttemptsMergePicksNoWorkThatStillWaitsForTheNextOne()
     {
-        when(work.openForPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(
+        when(work.forPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(
                 item(EPIC, WorkItem.State.WORKING, ImmutableList.of(), pull(31260, GoalItemState.MERGED))));
         when(work.goesOnWithout("workspace", "work-1", "owner/repository#31260")).thenReturn(true);
 
@@ -123,7 +123,7 @@ class TestGoalDeliveries
     @Test
     void anOpenPullRequestWaitsForReviewAndEachReviewersVerdictIsRecordedOnce()
     {
-        when(work.openForPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(
+        when(work.forPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(
                 item(EPIC, WorkItem.State.WORKING, ImmutableList.of(), pull(31260, GoalItemState.WORKING))));
         when(pullRequests.findIdByRepoAndNumber("owner/repository", 31260)).thenReturn(Optional.of(7L));
         StoredPrDetail detail = mock(StoredPrDetail.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -149,7 +149,7 @@ class TestGoalDeliveries
     @Test
     void checksFailingOnAHeadCommitAreRecordedOnceForThatCommit()
     {
-        when(work.openForPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(item(EPIC, WorkItem.State.WORKING,
+        when(work.forPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(item(EPIC, WorkItem.State.WORKING,
                 ImmutableList.of(new WorkItemEvent("opened:owner/repository#31260", "", "RECEIPT", "Pull request #31260 opened", NOW)), pull(31260, GoalItemState.WORKING))));
         when(pullRequests.findIdByRepoAndNumber("owner/repository", 31260)).thenReturn(Optional.of(7L));
         StoredPrDetail detail = mock(StoredPrDetail.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -174,7 +174,7 @@ class TestGoalDeliveries
     void aSharedPullRequestRecordsItsReceiptOnEachOpenItem()
     {
         GoalItemView merged = pull(31260, GoalItemState.MERGED);
-        when(work.openForPullRequest("workspace", merged.key())).thenReturn(ImmutableList.of(
+        when(work.forPullRequest("workspace", merged.key())).thenReturn(ImmutableList.of(
                 item("first", Optional.empty(), WorkItem.State.PLANNED, ImmutableList.of(), merged),
                 item("second", Optional.empty(), WorkItem.State.WORKING, ImmutableList.of(), merged, pull(7, GoalItemState.WORKING))));
 

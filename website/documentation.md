@@ -1204,6 +1204,36 @@ reviewer team), then choose **Save changes** to apply the selection together.
 **Cancel** or closing the picker discards unsaved selections. Linking an issue
 adds a line such as **Closes #123** to the description.
 
+### Decide what happens when it merges
+
+**When it merges**, in the details beside a pull request, lists what Shifting does
+once it is merged. **+** adds a step:
+
+- **Tell someone in Slack**, **Send an email** or **Comment on DEMO-7**, with the
+  exact words that go out in your name
+- **Set DEMO-7 to Done**, by itself or after it asked you, with a comment that links
+  the pull request if you like
+- **Create a ticket**, linked to the one the work came from
+- **Start a task** that goes on from this pull request, with what you write there
+
+Click a step to change it, or its **×** to leave it out, until the merge. **Now**
+does it at once instead.
+
+You can also say it in a task, as in “when this is merged, tell ana in the thread
+and set DEMO-7 to Done”. The steps then stand under the answer in their exact words,
+with **Change** and **Undo**. An idea of the agent's own waits for **Add** or
+**Leave out**.
+
+After the merge the list says what became of each step, and a click opens the
+message, the ticket or the task. A step that could not be done says why, with **Try
+again**. When no answer came back, the message may be there all the same: **Look**
+opens the place, and nothing is sent twice by itself. When Shifting hears of the merge
+more than a day late, messages to people wait for your click, here and on Home.
+
+A merge on GitHub or GitLab counts too and is noticed after some minutes. When the
+pull request is closed without a merge, nothing of it happens. Only you see these
+steps; none of them is on GitHub or GitLab.
+
 ### Go through your reviews
 
 1. On Home, choose **Start reviewing**. The first pull request opens on its usual
