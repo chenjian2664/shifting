@@ -23,7 +23,7 @@ import { addToDraft, givenBlock, joinPages, savedPath, splitPages, startWords, t
 import { useTaskSuggestions } from './useTaskSuggestions';
 import { editReferenceDraft, referenceDraft, removeReferenceDraft, type ComposerReference } from './composerReference';
 import { notifyJiraChanged, type JiraIssue } from '../jira/contracts';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Archive, ArchiveRestore, Link2, Plus, Trash2 } from 'lucide-react';
 import { DeleteTasksDialog } from './DeleteTasksDialog';
 import { INTERACTIVE_LANE_ID, isDeepSeekKeyLane, laneDefaults, laneLabel, providerAvailable } from '../settings/model';
@@ -68,6 +68,7 @@ import { TASK_TYPES, cherryPickItem, ciFixItem, developmentItem, groupTaskList, 
 import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { errorMessage } from '../errorMessage';
 import { AboutChip, withAbout, type About } from '../ContextChip';
+import { LayerCovered } from '../Zoom';
 
 export type DraftImage = { id: string; name: string; url: string };
 /** With the picture itself, which the box hands on when it closes unsent. */
@@ -1231,13 +1232,17 @@ export function AgentTaskList({
   const [toast, setToast] = useState<ToastState | null>(null);
   const toastId = useRef(0);
   const selecting = selected.length > 0;
+  const covered = useContext(LayerCovered);
 
   useEffect(() => {
-    if (!selecting) return;
-    const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') setSelected([]); };
+    if (!selecting || covered) return;
+    const onKey = (event: KeyboardEvent): void => {
+      // A dialog over the list closes itself, and its key still arrives here.
+      if (event.key === 'Escape' && !event.defaultPrevented && document.querySelector('dialog:modal') === null) setSelected([]);
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selecting]);
+  }, [covered, selecting]);
 
   if (start !== null) return <StartingAgentTask {...composer} start={start} workItem={workItem} />;
 

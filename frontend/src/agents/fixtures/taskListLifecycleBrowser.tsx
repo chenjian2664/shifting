@@ -21,6 +21,7 @@ import type { AgentTaskDto, Bridge } from '../../types';
 import type { WorkItemDto } from '../../workitems/contracts';
 import { workspaceAgentTaskRoute } from '../../workspaces/model';
 import type { WorkspaceAttention } from '../../workspaces/workspaceAttention';
+import { LayerCovered } from '../../Zoom';
 import AgentHome from '../AgentHome';
 import AgentTasksView, { useAgentTaskCreation } from '../AgentTasksView';
 import { useTaskAttention, type TaskAttention } from '../attention';
@@ -420,6 +421,33 @@ async function deletesWhatIsLeft() {
   finally { dispose(); }
 }
 
+async function escapeIsForWhatIsOnTop() {
+  const workspaceId = 'escape', bridge = makeBridge(workspaceId), over = document.createElement('dialog');
+  bridge.listAgentTasks = async () => [{ ...previewTask(workspaceId, 'task-0'), title: 'Fix the parser', mutationClaim: null }];
+  window.bridge = bridge as unknown as Bridge;
+  const { host, root, dispose } = createFixtureRoot();
+  const show = (covered: boolean) => flushSync(() => root.render(<LayerCovered.Provider value={covered}><AgentTasksView workspaceId={workspaceId} bridge={bridge} onOpenTask={noop} onOpenReview={noop} /></LayerCovered.Provider>));
+  const escape = async (target: Element) => { target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle(); };
+  const selected = () => host.querySelector('.agt-selbar') !== null;
+  try {
+    show(false);
+    await until(() => host.querySelector('[aria-label="Select Fix the parser"]') !== null, 'The task loads');
+    button('Select Fix the parser', host).click(); await settle();
+    document.body.append(over);
+    over.showModal();
+    await escape(over);
+    over.close();
+    assert(selected(), 'A dialog’s Escape leaves the selection');
+    show(true);
+    await escape(document.body);
+    assert(selected(), 'So does that of a page over the list');
+    show(false);
+    await escape(document.body);
+    assert(!selected(), 'The list’s own ends it');
+  }
+  finally { over.remove(); dispose(); }
+}
+
 export async function run() {
   window.localStorage.clear();
   return runScenarios([
@@ -436,5 +464,6 @@ export async function run() {
     ['task sources open independently from the list', taskSources],
     ['local create, archive and delete survive older polls', localTaskChanges],
     ['deleting several asks again only about those that are left', deletesWhatIsLeft],
+    ['Escape ends a selection only while the list is on top', escapeIsForWhatIsOnTop],
   ]);
 }

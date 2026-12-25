@@ -18,6 +18,6 @@ it('keeps task creation and polled lists current across navigation and local cha
   const results = await runBrowserFixture<ScenarioResult[]>({
     prefix: 'shifting-task-list-lifecycle-', entry: 'src/agents/fixtures/taskListLifecycleBrowser.tsx', global: 'TaskListLifecycleTests', styles: true, charset: true,
   });
-  expect(results).toHaveLength(13);
+  expect(results).toHaveLength(14);
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
 }, deadline(45_000));
