@@ -16,7 +16,9 @@ package io.github.shiftinglabs.shifting.core.domain;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -58,6 +60,22 @@ class TestStepAction
         List<String> more = ImmutableList.<String>builder().addAll(people).add("cleo@demo.example").build();
         assertThatThrownBy(() -> new Email("ana@demo.example", more, ImmutableList.of(), "Upload limits", "20 MB works now.")).hasMessageContaining("100");
         assertThatThrownBy(() -> new Email("ana@demo.example", ImmutableList.of(), people, "Upload limits", "20 MB works now.")).hasMessageContaining("100");
+    }
+
+    @Test
+    void aStepHoldsNothingThatTheUserCouldNotSee()
+    {
+        String hidden = "\u202E\u200B" + Character.toString(0xE0061);
+        Email email = new Email("ana@demo.example" + hidden, ImmutableList.of("cleo" + hidden + "@demo.example"), ImmutableList.of("CLEO@demo.example" + hidden), "Limits" + hidden,
+                "20 MB" + hidden + " work.");
+        assertThat(email).isEqualTo(new Email("ana@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Limits", "20 MB work."));
+        assertThat(new SlackMessage("T1", "C1", Optional.empty(), "ana" + hidden, "It works." + hidden))
+                .isEqualTo(new SlackMessage("T1", "C1", Optional.empty(), "ana", "It works."));
+        assertThat(new TicketComment("jira", "cloud", "7", "DEMO-7", "Merged." + hidden).text()).isEqualTo("Merged.");
+        assertThat(new NewTicket("jira", "cloud", "DEMO", "Task", "Docs" + hidden, hidden, Optional.empty()))
+                .isEqualTo(new NewTicket("jira", "cloud", "DEMO", "Task", "Docs", "", Optional.empty()));
+        assertThat(new NextTask("Docs" + hidden, "Go on" + hidden, Optional.empty(), Optional.empty(), Optional.empty()).text()).isEqualTo("Go on");
+        assertThatThrownBy(() -> new TicketComment("jira", "cloud", "7", "DEMO-7", hidden)).hasMessageContaining("text is blank");
     }
 
     @Test

@@ -101,8 +101,9 @@ class TestMailTools
     void theCardShowsTheWholeEmailAndOnlyAllowingItSends()
             throws Exception
     {
+        // With signs that turn the text and that nobody sees, which neither show on the card nor go out.
         String email = """
-                {"to":["dev@lists.example.org"],"cc":["sam@example.com"],"subject":"[DISCUSS] Statistics","body":"Hi all,\\n\\nReason: a question."}""";
+                {"to":["dev@lists.example.org"],"cc":["sam@example.com"],"subject":"[DISCUSS]\\u200b Statistics","body":"Hi all,\\u202e\\n\\nReason: a question."}""";
         assertThat(send(email, ProviderApprovalDecision.deny())).isEqualTo("Not approved. Nothing was sent. Do not retry without a new user request.");
         assertThat(send(email, ProviderApprovalDecision.expired())).isEqualTo("Approval expired. Nothing was sent. Do not retry without a new user request.");
         verifyNoInteractions(mailbox, steps);

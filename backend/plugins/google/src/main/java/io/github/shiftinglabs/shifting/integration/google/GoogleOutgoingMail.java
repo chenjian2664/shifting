@@ -30,7 +30,9 @@ import static java.util.Objects.requireNonNull;
  */
 public record GoogleOutgoingMail(List<String> to, List<String> cc, String subject, String body, Optional<String> inReplyTo, Optional<String> forwarding)
 {
-    private static final Pattern EMAIL = Pattern.compile("[^\\s@<>(),;:\"]+@[^\\s@<>(),;:\"]+\\.[^\\s@<>(),;:\"]+");
+    // Nobody sees a control character or one that turns the text, and what they see is what the address has to be.
+    private static final String PART = "[^\\s@<>(),;:\"\\p{Cc}\\p{Cf}]+";
+    private static final Pattern EMAIL = Pattern.compile(PART + "@" + PART + "\\." + PART);
 
     public GoogleOutgoingMail
     {

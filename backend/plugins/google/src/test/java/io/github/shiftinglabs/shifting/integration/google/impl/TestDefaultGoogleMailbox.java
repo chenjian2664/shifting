@@ -522,6 +522,10 @@ class TestDefaultGoogleMailbox
                 .hasMessage("Add at least one recipient.");
         assertThatThrownBy(() -> mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com>, x"), ImmutableList.of(), "Hi", "Hi.", Optional.empty(),
                 Optional.empty()))).hasMessage("riley@example.com>, x is not an email address.");
+        for (String unseen : ImmutableList.of("riley@example.com\u202E", "ri\u200Bley@example.com", "riley@example.com\u0085Bcc:x@example.com")) {
+            assertThatThrownBy(() -> new GoogleOutgoingMail(ImmutableList.of(unseen), ImmutableList.of(), "Hi", "Hi.", Optional.empty(), Optional.empty()).check())
+                    .hasMessageEndingWith("is not an email address.");
+        }
         assertThatThrownBy(() -> mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of(), "Hi\nBcc: x", "Hi.",
                 Optional.empty(), Optional.empty()))).hasMessage("Enter a subject on one line.");
     }

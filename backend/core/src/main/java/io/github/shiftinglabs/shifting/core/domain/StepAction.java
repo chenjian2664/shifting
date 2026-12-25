@@ -26,10 +26,11 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
+import static io.github.shiftinglabs.shifting.core.domain.VisibleText.visible;
 
 /**
  * What a {@link PullRequestStep} does, with all it needs to do it later without asking again. Its words can say {@link #PULL_REQUEST} where the
- * address of the pull request belongs, which may not exist yet when they are written.
+ * address of the pull request belongs, which may not exist yet when they are written. They hold nothing that the user could not see.
  */
 public sealed interface StepAction
 {
@@ -54,8 +55,8 @@ public sealed interface StepAction
             checkText(team, "team", 100);
             checkText(channel, "channel", 100);
             checkOptionalText(thread, "thread", 100);
-            checkText(to, "to", TITLE);
-            checkText(text, "text", WORDS);
+            to = checkText(visible(to), "to", TITLE);
+            text = checkText(visible(text), "text", WORDS);
         }
     }
 
@@ -69,7 +70,7 @@ public sealed interface StepAction
             checkText(cloudId, "cloudId", 200);
             checkText(issueId, "issueId", 100);
             checkText(key, "key", 100);
-            checkText(text, "text", BODY);
+            text = checkText(visible(text), "text", BODY);
         }
     }
 
@@ -89,7 +90,8 @@ public sealed interface StepAction
             checkText(cloudId, "cloudId", 200);
             checkText(project, "project", 100);
             checkText(type, "type", 100);
-            checkText(title, "title", TITLE);
+            title = checkText(visible(title), "title", TITLE);
+            body = visible(body);
             checkArgument(body.length() <= BODY, "body is too long");
             checkOptionalText(relates, "relates", 100);
         }
@@ -105,12 +107,12 @@ public sealed interface StepAction
     {
         public Email
         {
-            checkText(from, "from", 320);
+            from = checkText(visible(from), "from", 320);
             to = once(to, ImmutableList.of());
             cc = once(cc, to);
             checkArgument(!to.isEmpty() && to.size() <= 100 && cc.size() <= 100, "An email goes to 1 to 100 addresses, and in copy to at most 100");
-            checkText(subject, "subject", 1_000);
-            checkText(body, "body", BODY);
+            subject = checkText(visible(subject), "subject", 1_000);
+            body = checkText(visible(body), "body", BODY);
         }
 
         /** Everybody who gets it, each as {@code name} calls them, and who only gets a copy. "And 1 more" would hide who that is. */
@@ -130,7 +132,7 @@ public sealed interface StepAction
         {
             Set<String> given = new HashSet<>();
             already.forEach(address -> given.add(address.toLowerCase(Locale.ROOT)));
-            return addresses.stream().filter(address -> given.add(address.toLowerCase(Locale.ROOT))).collect(toImmutableList());
+            return addresses.stream().map(VisibleText::visible).filter(address -> given.add(address.toLowerCase(Locale.ROOT))).collect(toImmutableList());
         }
     }
 
@@ -146,8 +148,8 @@ public sealed interface StepAction
     {
         public NextTask
         {
-            checkText(title, "title", TITLE);
-            checkText(text, "text", BODY);
+            title = checkText(visible(title), "title", TITLE);
+            text = checkText(visible(text), "text", BODY);
             checkOptionalText(agent, "agent", 200);
             checkOptionalText(model, "model", 255);
             checkOptionalText(effort, "effort", 100);

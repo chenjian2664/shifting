@@ -461,7 +461,8 @@ class TestJiraTools
             call.<Runnable>getArgument(7).run();
             return detail(WORKING);
         });
-        String comment = "{\"body\":\"Merged.\"}";
+        // The sign that turns the text neither shows on the card nor goes out.
+        String comment = "{\"body\":\"Merged.\\u202e\"}";
         assertThat(allowed(COMMENT, comment)).contains("posted");
         assertThat(cards).singleElement().satisfies(card -> assertThat(card.detail()).contains(SOURCE.url(), "Example user").endsWith("Merged."));
         assertThat(allowed(COMMENT, comment)).contains("posted");

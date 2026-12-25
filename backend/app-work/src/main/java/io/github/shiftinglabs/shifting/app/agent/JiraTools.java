@@ -75,6 +75,7 @@ import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
 import static io.github.shiftinglabs.shifting.agent.spi.UserWrite.LONG_PREVIEW;
 import static io.github.shiftinglabs.shifting.agent.spi.UserWrite.SHORT_PREVIEW;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
+import static io.github.shiftinglabs.shifting.core.domain.VisibleText.visible;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -224,7 +225,7 @@ public class JiraTools
         return Tool.withSchema(COMMENT, what + " once the user allows it on a card", json(schema), arguments -> {
             JsonNode input = require(arguments);
             checkFields(input, fields);
-            String body = text(input, "body", MAXIMUM_COMMENT);
+            String body = visible(text(input, "body", MAXIMUM_COMMENT));
             return NEW_COMMENT.run(ticket.apply(input).comment(body), session.approvals());
         });
     }

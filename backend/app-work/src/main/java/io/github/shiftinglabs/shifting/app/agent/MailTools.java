@@ -49,6 +49,7 @@ import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.text;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.json;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolSchemas.object;
 import static io.github.shiftinglabs.shifting.agent.spi.UserWrite.LONG_PREVIEW;
+import static io.github.shiftinglabs.shifting.core.domain.VisibleText.visible;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -124,7 +125,7 @@ public class MailTools
                     "Give to, subject and body, and optionally from and cc");
             Optional<String> from = input.has("from") ? Optional.of(text(input, "from", MAXIMUM_ADDRESS)) : Optional.empty();
             GoogleOutgoingMail mail = new GoogleOutgoingMail(addresses(input.get("to")), input.has("cc") ? addresses(input.get("cc")) : ImmutableList.of(),
-                    text(input, "subject", MAXIMUM_SUBJECT), text(input, "body", MAXIMUM_BODY), Optional.empty(), Optional.empty());
+                    visible(text(input, "subject", MAXIMUM_SUBJECT)), visible(text(input, "body", MAXIMUM_BODY)), Optional.empty(), Optional.empty());
             return WRITE.run(prepare(task, turn, from, mail), session.approvals());
         });
     }
