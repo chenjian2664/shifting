@@ -82,7 +82,7 @@ public class GoalDeliveries
                 new BackgroundWorker("goal-deliveries", log));
     }
 
-    GoalDeliveries(WorkspaceStore workspaces, ObjectProvider<WorkItemService> work, ObjectProvider<PullRequestRefreshService> refresh, PullRequestStore pullRequests,
+    public GoalDeliveries(WorkspaceStore workspaces, ObjectProvider<WorkItemService> work, ObjectProvider<PullRequestRefreshService> refresh, PullRequestStore pullRequests,
             PrDetailStore details, ObjectProvider<EpicNextWork> next, ObjectProvider<WorkItemCloser> closer, ObjectProvider<IssueDevelopmentService> development,
             BackgroundWorker worker)
     {
@@ -174,13 +174,13 @@ public class GoalDeliveries
                 }
                 else if (link.state() == GoalItemState.MERGED) {
                     // While the work goes on in another attempt, what waits on it still waits.
-                    if (recordOnce(item, "merged:" + link.key(), WorkItemService.endOf(link)) && item.epicId().isPresent()
+                    if (recordOnce(item, "merged:" + link.key(), WorkItemService.endOf(link)) && item.epicId().isPresent() && item.state() != WorkItem.State.DONE
                             && !work.getObject().goesOnWithout(item.workspaceId(), item.id(), link.key())) {
                         next.getObject().merged(item, link.label());
                     }
                     settled = true;
                 }
-                else if (link.state() == GoalItemState.WORKING) {
+                else if (link.state() == GoalItemState.WORKING && item.state() != WorkItem.State.DONE) {
                     recordOnce(item, "opened:" + link.key(), "Pull request " + link.label() + " opened: " + link.title());
                     Optional<StoredPrDetail> detail = stored(link.key());
                     for (PrReviewState review : verdicts(detail, "CHANGES_REQUESTED")) {
@@ -263,7 +263,7 @@ public class GoalDeliveries
         WorkItemService service = work.getObject();
         return workspaces.findAll().stream().map(Workspace::id).flatMap(workspaceId -> pullRequest
                         .map(key -> service.forPullRequest(workspaceId, key)).orElseGet(() -> service.list(workspaceId)).stream())
-                .filter(item -> item.state() != WorkItem.State.DONE && item.state() != WorkItem.State.DROPPED)
+                .filter(WorkItemService::isFollowed)
                 .collect(toImmutableList());
     }
 

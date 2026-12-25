@@ -20,6 +20,7 @@ import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
+import io.github.shiftinglabs.shifting.core.domain.CloseRule;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.PrCheckRunState;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
@@ -228,6 +229,24 @@ class TestGoalDeliveries
     }
 
     @Test
+    void finishedWorkIsFollowedWhileItsTicketWaitsForTheMerge()
+    {
+        WorkItemView open = waits(pull(31260, GoalItemState.WORKING));
+        when(work.list("workspace")).thenReturn(ImmutableList.of(open));
+        when(work.linkRelated("workspace", "work-1")).thenReturn(open);
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(refresh).refreshDetail("owner/repository", 31260);
+        verify(work, never()).receipt(anyString(), anyString(), anyString(), anyString());
+
+        WorkItemView merged = waits(pull(31260, GoalItemState.MERGED));
+        when(work.forPullRequest("workspace", "owner/repository#31260")).thenReturn(ImmutableList.of(merged));
+        deliveries.detailRefreshed(new PullRequestDetailRefreshed(1L, "owner/repository", 31260, Optional.empty()));
+        verify(work).receipt("workspace", "work-1", "merged:owner/repository#31260", "Pull request #31260 merged: Key actions by path and deletion vector");
+        verify(closer).closeIfReady("workspace", "work-1");
+        verify(next, never()).merged(any(WorkItemView.class), anyString());
+    }
+
+    @Test
     void aMergeConcludesWorkOutsideAnEpicWithoutPickingNextWork()
     {
         WorkItemView loose = item(Optional.empty(), WorkItem.State.WORKING, ImmutableList.of(), pull(31260, GoalItemState.MERGED));
@@ -248,6 +267,15 @@ class TestGoalDeliveries
         deliveries.listsRefreshed(new PullRequestsRefreshed());
         verify(work).linkRelated("workspace", "work-1");
         verify(work).receipt("workspace", "work-1", "merged:owner/repository#31260", "Pull request #31260 merged: Key actions by path and deletion vector");
+    }
+
+    /** Work of an Epic that the user has finished, with a rule for its ticket. */
+    private static WorkItemView waits(GoalItemView pull)
+    {
+        WorkItemClosing closing = new WorkItemClosing(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false), "DEMO-7", WorkItemClosing.Stage.WAITING, "Waiting.", false);
+        return new WorkItemView("work-1", "workspace", "Fix #31252", WorkItem.Kind.DEVELOP, "Rows survive a checkpoint", WorkItem.CompletionRule.MERGED_DELIVERY,
+                WorkItem.State.DONE, 3, ImmutableList.of(pull), ImmutableList.of(), NOW, NOW, WorkItem.Priority.NORMAL, ImmutableList.of(), EPIC, 0, false, ImmutableList.of(),
+                Optional.of(closing));
     }
 
     private static WorkItemView item(Optional<String> epicId, WorkItem.State state, List<WorkItemEvent> history, GoalItemView... links)

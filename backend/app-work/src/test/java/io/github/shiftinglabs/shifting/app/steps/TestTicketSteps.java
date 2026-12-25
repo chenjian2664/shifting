@@ -27,10 +27,17 @@ import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.items.PullRequestTickets;
 import io.github.shiftinglabs.shifting.app.items.PullRequestTickets.News;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
+import io.github.shiftinglabs.shifting.app.service.epic.EpicNextWork;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.service.epic.InMemoryEpicStore;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
+import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps.EndComment;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps.Ticket;
+import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
+import io.github.shiftinglabs.shifting.app.workitem.GoalActivity;
+import io.github.shiftinglabs.shifting.app.workitem.GoalDeliveries;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemState;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemView;
 import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
@@ -57,18 +64,24 @@ import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink.PullRequestUpdates;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.HostingIdentityStore;
+import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockMakers;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -79,6 +92,7 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -129,17 +143,45 @@ class TestTicketSteps
             }
         }
     };
-    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    /** Each look at it is a moment later than the one before. */
+    private final Clock clock = new Clock()
+    {
+        private Instant now = NOW;
+
+        @Override
+        public ZoneId getZone()
+        {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone)
+        {
+            return this;
+        }
+
+        @Override
+        public Instant instant()
+        {
+            now = now.plusMillis(1);
+            return now;
+        }
+    };
     private final WorkItemService work = new WorkItemService(store, workspaces, references, mock(EpicSources.class), new InMemoryEpicStore(), mock(AgentTaskStore.class),
             unitOfWork, clock);
     private final WorkItemCloser closer = new WorkItemCloser(work, workspaces, jira, mock(WorkspaceIssueService.class), mock(HostingIdentityStore.class));
     private final TicketSteps tickets = new TicketSteps(work, closer, workspaces, behind, ownership, jira, development, unitOfWork, clock);
+    private final PullRequestRefreshService refresh = mock(PullRequestRefreshService.class);
+    private final GoalDeliveries deliveries = new GoalDeliveries(workspaces, provider(work), provider(refresh), mock(PullRequestStore.class), mock(PrDetailStore.class),
+            provider(mock(EpicNextWork.class)), provider(closer), provider(development), new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestTicketSteps.class)));
     private final WorkItemLink ticket = GoalReferenceReader.jiraLink(new JiraIssueSource("connection", "cloud", "7", "DEMO-7", "https://demo.example/browse/DEMO-7",
             "Uploads fail over 10 MB", "", NOW), NOW);
     private final AgentTask task = created(TaskId.valueOf(TASK), Optional.of("workspace"), true, "Read the limit", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
             Path.of("/tmp/task"), AgentPermissionPolicy.AUTO, NOW);
     /** How the pull requests stand, by their keys; one that is not here is open. */
     private final Map<String, GoalItemState> pulls = new HashMap<>();
+    /** When each of them ended, as its host has it. */
+    private final Map<String, Instant> ends = new HashMap<>();
 
     @BeforeEach
     void setUp()
@@ -191,11 +233,11 @@ class TestTicketSteps
         tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, 0, Optional.of(DONE));
         Ticket ruled = only();
         assertThat(ruled.says()).isEqualTo(before);
-        merges(ruled.workItemId().orElseThrow(), 40);
+        merges(40);
         verify(jira).comment(any(), any(), any(), eq(before), any(), anyString(), any());
         verify(jira).closeWork(any(), any());
         assertThat(only().closing()).map(WorkItemClosing::detail).contains("Set DEMO-7 to Done, with a comment");
-        assertThat(only().closedAt()).contains(NOW);
+        assertThat(only().closedAt()).hasValueSatisfying(at -> assertThat(at).isAfter(NOW));
     }
 
     @Test
@@ -255,7 +297,7 @@ class TestTicketSteps
         assertThat(only().comment()).isEmpty();
         assertThat(only().workItemId()).contains(id);
         verify(jira, never()).requireAllowed(anyString(), anyString());
-        merges(id, 40);
+        merges(40);
         verify(jira, never()).closeWork(any(), any());
         verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any());
     }
@@ -264,12 +306,12 @@ class TestTicketSteps
     void theRuleThatTheUserSetsOwnsTheComment()
     {
         CloseRule asks = new CloseRule(CloseRule.Mode.ASK, Optional.empty(), true);
-        String id = started(Optional.of(WITHOUT_COMMENT));
+        started(Optional.of(WITHOUT_COMMENT));
         assertThat(only().comment()).map(EndComment::state).contains(State.PLANNED);
         tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(asks));
         assertThat(only().comment()).as("that of the start would go out without asking").isEmpty();
         assertThat(only().says()).isEqualTo("The work is done:\n- owner/repo#40 merged: " + URL);
-        merges(id, 40);
+        merges(40);
         verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any());
         assertThat(only().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.READY);
     }
@@ -399,7 +441,7 @@ class TestTicketSteps
     {
         String id = started(Optional.of(DONE));
         tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(DONE));
-        merges(id, 40);
+        merges(40);
         assertThat(only().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
 
         when(ownership.makers("workspace", 45)).thenReturn(ImmutableSet.of());
@@ -411,14 +453,14 @@ class TestTicketSteps
             assertThat(shown.closedAt()).isEmpty();
         });
         assertThat(only().closing()).map(WorkItemClosing::detail).contains("Set DEMO-7 to Done, with a comment");
-        assertThat(only().closedAt()).contains(NOW);
+        assertThat(only().closedAt()).hasValueSatisfying(at -> assertThat(at).isAfter(NOW));
     }
 
     @Test
     void theRuleOfALaterRoundDoesNotStandOnAPullRequestThatMergedBefore()
     {
-        String id = started(Optional.empty());
-        merges(id, 40);
+        started(Optional.empty());
+        merges(40);
         work.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "owner/repo#45", DONE, Optional.empty());
         assertThat(only().closing()).isEmpty();
     }
@@ -426,8 +468,8 @@ class TestTicketSteps
     @Test
     void whatOnePullRequestClosedIsNotSaidOnTheNextOneOfItsTask()
     {
-        String id = started(Optional.of(DONE));
-        merges(id, 40);
+        started(Optional.of(DONE));
+        merges(40);
         assertThat(only().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
         when(ownership.makers("workspace", 41)).thenReturn(ImmutableSet.of(TASK));
         assertThat(tickets.list("workspace", 41)).singleElement().satisfies(next -> {
@@ -441,10 +483,10 @@ class TestTicketSteps
     {
         PullRequest pull = pull(40, "open");
         own(pull);
-        String id = tickets.set(task, TURN, issue("In Progress"), DONE).id();
+        tickets.set(task, TURN, issue("In Progress"), DONE);
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.pull()).map(StepPull::stands).contains(StepPull.Stands.OPEN));
         when(pull.state()).thenReturn("merged");
-        merges(id, 40);
+        merges(40);
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.pull()).map(StepPull::stands).contains(StepPull.Stands.MERGED));
 
         PullRequest next = pull(41, "open");
@@ -516,20 +558,101 @@ class TestTicketSteps
     void theRuleStaysOnThePageAfterTheUserAcceptedTheResult()
     {
         String id = started(Optional.empty());
-        WorkItem item = work.requireItem("workspace", id);
-        work.change("workspace", id, new WorkItemCommand("scope", item.revision(), WorkItemCommand.Action.EDIT, Optional.empty(), Optional.empty(),
-                Optional.of(WorkItem.CompletionRule.ACCEPTED_RESULT), "", Optional.empty(), Optional.empty(), false));
+        change(id, WorkItemCommand.Action.EDIT, Optional.of(WorkItem.CompletionRule.ACCEPTED_RESULT));
         tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(DONE));
         assertThat(only().waitsFor()).containsExactly("your yes to the result");
 
-        work.change("workspace", id, new WorkItemCommand("yes", only().revision(), WorkItemCommand.Action.FINISH, Optional.empty(), Optional.empty(), Optional.empty(), "",
-                Optional.empty(), Optional.empty(), false));
+        finish(id);
         assertThat(only().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.WAITING);
         assertThat(only().waitsFor()).as("they said yes").isEmpty();
         tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(WITHOUT_COMMENT));
         assertThat(work.requireItem("workspace", id).state()).as("that yes counts on").isEqualTo(WorkItem.State.DONE);
-        merges(id, 40);
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(refresh).refreshDetail("owner/repo", 40);
+        verify(jira, never()).closeWork(any(), any());
+        merges(40);
         assertThat(only().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+        verify(jira).closeWork(any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"finish, rule", "rule, finish", "accept, rule"})
+    void aPullRequestThatClosesWithoutAMergeEndsNoTicketAlsoWhenTheWorkWasFinishedBefore(String order)
+    {
+        String id = started(Optional.empty());
+        for (String what : order.split(", ")) {
+            switch (what) {
+                case "rule" -> tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(WITHOUT_COMMENT));
+                case "accept" -> {
+                    change(id, WorkItemCommand.Action.EDIT, Optional.of(WorkItem.CompletionRule.ACCEPTED_RESULT));
+                    change(id, WorkItemCommand.Action.ACCEPT, Optional.empty());
+                }
+                default -> finish(id);
+            }
+        }
+        ends(40, GoalItemState.ENDED);
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(jira, never()).closeWork(any(), any());
+        assertThat(only().closing()).hasValueSatisfying(closing -> {
+            assertThat(closing.stage()).isEqualTo(WorkItemClosing.Stage.WAITING);
+            assertThat(closing.detail()).isEqualTo("Waiting for a pull request that merges.");
+        });
+
+        // It is opened again, and merges after all.
+        pulls.put("owner/repo#40", GoalItemState.WORKING);
+        merges(40);
+        verify(jira).closeWork(any(), any());
+    }
+
+    @Test
+    void aSecondCloseCountsLikeTheFirst()
+    {
+        String id = started(Optional.empty());
+        tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(WITHOUT_COMMENT));
+        ends(40, GoalItemState.ENDED);
+        ends(40, GoalItemState.WORKING);
+        finish(id);
+        ends(40, GoalItemState.ENDED);
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(jira, never()).closeWork(any(), any());
+    }
+
+    @Test
+    void finishedWorkWaitsForTheNextPullRequestOfItsTaskAndForOneThatReplacesIt()
+    {
+        String id = started(Optional.of(WITHOUT_COMMENT));
+        finish(id);
+        ends(40, GoalItemState.ENDED);
+        when(references.related(eq("workspace"), any())).thenReturn(ImmutableList.of(link(GoalItemKind.PULL_REQUEST, "owner/repo#41")));
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(refresh).refreshDetail("owner/repo", 41);
+        ends(41, GoalItemState.ENDED);
+        work.pullRequestReplaced("workspace", "owner/repo#41", "owner/repo#42");
+        verify(jira, never()).closeWork(any(), any());
+        merges(42);
+        verify(jira).closeWork(any(), any());
+    }
+
+    @Test
+    void whatTheUserSaysOnceThePullRequestHasClosedCounts()
+    {
+        String id = started(Optional.empty());
+        tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(WITHOUT_COMMENT));
+        ends(40, GoalItemState.ENDED);
+        finish(id);
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(jira).closeWork(any(), any());
+    }
+
+    @Test
+    void aRuleThatTheUserSetsOnWorkThatIsAllOverClosesTheTicket()
+    {
+        String id = started(Optional.empty());
+        finish(id);
+        // Nobody follows the pull request of finished work without a rule.
+        ends(40, GoalItemState.ENDED);
+        work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.of(WITHOUT_COMMENT));
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
         verify(jira).closeWork(any(), any());
     }
 
@@ -617,13 +740,30 @@ class TestTicketSteps
         return pull;
     }
 
-    /** What follows once Shifting reads the merge. */
-    private void merges(String id, int number)
+    private void merges(int number)
     {
-        pulls.put("owner/repo#" + number, GoalItemState.MERGED);
-        work.receipt("workspace", id, "merged:owner/repo#" + number, "Pull request merged");
-        work.deliver("workspace", id);
-        closer.closeIfReady("workspace", id);
+        ends(number, GoalItemState.MERGED);
+    }
+
+    /** What follows once Shifting reads how a pull request stands. */
+    private void ends(int number, GoalItemState state)
+    {
+        pulls.put("owner/repo#" + number, state);
+        ends.put("owner/repo#" + number, clock.instant());
+        deliveries.detailRefreshed(new PullRequestDetailRefreshed(1L, "owner/repo", number, Optional.empty()));
+    }
+
+    /** The user finishes the work by hand. */
+    private void finish(String id)
+    {
+        change(id, WorkItemCommand.Action.FINISH, Optional.empty());
+    }
+
+    private void change(String id, WorkItemCommand.Action action, Optional<WorkItem.CompletionRule> rule)
+    {
+        WorkItem item = work.requireItem("workspace", id);
+        work.change("workspace", id, new WorkItemCommand(action + "-" + item.revision(), item.revision(), action, Optional.empty(), Optional.of("20 MB work"), rule,
+                "It works", Optional.empty(), Optional.empty(), false));
     }
 
     private static News news()
@@ -644,8 +784,10 @@ class TestTicketSteps
             case TASK -> view(item, GoalItemState.IDLE, "Idle", Optional.empty());
             case PULL_REQUEST -> {
                 GoalItemState state = pulls.getOrDefault(item.key(), GoalItemState.WORKING);
-                yield view(item, state, state == GoalItemState.WORKING ? "Open" : state == GoalItemState.MERGED ? "Merged" : "Closed",
+                GoalItemView view = view(item, state, state == GoalItemState.WORKING ? "Open" : state == GoalItemState.MERGED ? "Merged" : "Closed",
                         Optional.of("https://github.com/" + item.key().replace("#", "/pull/")));
+                yield new GoalItemView(view.kind(), view.key(), view.label(), view.title(), view.state(), view.status(), view.blocked(), view.url(),
+                        Optional.of(new GoalActivity(item.label() + " " + view.status(), ends.getOrDefault(item.key(), NOW))), view.addedAt(), view.priority());
             }
         };
     }

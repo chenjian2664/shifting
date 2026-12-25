@@ -86,6 +86,8 @@ public class WorkItemService
     private static final String START = "start:";
     private static final String MERGED = "merged:";
     private static final String UNMERGED = "unmerged:";
+    /** What the user says of the end of the work, or of its issue or ticket then. */
+    private static final Set<String> SAID_OF_THE_END = ImmutableSet.of(WorkItemCommand.Action.ACCEPT.name(), WorkItemCommand.Action.FINISH.name(), CLOSE_RULE);
     /** What the event is called with which the comments that a task's start chose were taken back. */
     private static final String UNCOMMENTED = "uncommented:";
     /** What became of a comment: it is there, it surely is not, or nobody knows. */
@@ -195,12 +197,12 @@ public class WorkItemService
 
     /**
      * Picks up what the work's tasks connect to now, such as the pull request a task published after the work was linked. Concluded work
-     * keeps the evidence it was decided on, and a source or task another work item owns stays with it.
+     * keeps the evidence it was decided on, unless its issue or ticket waits for a merge, and a source or task another work item owns stays with it.
      */
     public WorkItemView linkRelated(String workspaceId, String id)
     {
         WorkItem current = requireItem(workspaceId, id);
-        if (concluded(current)) {
+        if (!isFollowed(view(current))) {
             return view(current);
         }
         List<WorkItemLink> related = current.links().stream().filter(link -> link.reference().kind() == GoalItemKind.TASK)
@@ -211,7 +213,7 @@ public class WorkItemService
                     .filter(link -> item.links().stream().noneMatch(old -> old.identity().equals(link.identity())))
                     .filter(link -> items.findByIdentity(link.identity()).isEmpty())
                     .collect(toImmutableList());
-            if (added.isEmpty() || concluded(item)) {
+            if (added.isEmpty() || !isFollowed(view(item))) {
                 return view(item);
             }
             return view(saveLinks(item, item.epicId(), added, "Linked what its task published"));
@@ -223,7 +225,8 @@ public class WorkItemService
     {
         WorkItemLink link = references.requireLink(workspaceId, GoalItemKind.PULL_REQUEST, replacement);
         unitOfWork.execute(() -> {
-            items.forPullRequest(workspaceId, previous).stream().filter(item -> !concluded(item) && item.links().stream().noneMatch(old -> old.identity().equals(link.identity())))
+            items.forPullRequest(workspaceId, previous).stream()
+                    .filter(item -> isFollowed(view(item)) && item.links().stream().noneMatch(old -> old.identity().equals(link.identity())))
                     .forEach(item -> saveLinks(item, item.epicId(), ImmutableList.of(link), "Linked " + linkName(link)));
             return null;
         });
@@ -283,11 +286,6 @@ public class WorkItemService
     private static String linkName(WorkItemLink link)
     {
         return link.reference().kind() == GoalItemKind.PULL_REQUEST ? link.reference().key() : "task " + link.reference().title();
-    }
-
-    private static boolean concluded(WorkItem item)
-    {
-        return item.state() == WorkItem.State.DONE || item.state() == WorkItem.State.DROPPED;
     }
 
     /**
@@ -903,7 +901,7 @@ public class WorkItemService
             return item;
         }
         WorkItem.State state = item.state();
-        checkArgument(linked.equals(item.links()) || state != WorkItem.State.DONE && state != WorkItem.State.DROPPED, "Reopen before adding evidence to concluded work");
+        checkArgument(linked.equals(item.links()) || state.open() || isFollowed(view(item)), "Reopen before adding evidence to concluded work");
         if (state == WorkItem.State.PLANNED && linked.stream().anyMatch(link -> link.reference().kind() == GoalItemKind.TASK)) {
             state = WorkItem.State.WORKING;
         }
@@ -1093,7 +1091,29 @@ public class WorkItemService
             }
             return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.WAITING, "Waiting until the work is done.", dismissed));
         }
+        if (!rule.includeUnmerged() && endedWithoutMerge(item, links)) {
+            return Optional.of(new WorkItemClosing(rule, label, WorkItemClosing.Stage.WAITING, "Waiting for a pull request that merges.", dismissed));
+        }
         return Optional.of(ready(rule, label, "All linked work is done.", dismissed));
+    }
+
+    /**
+     * Whether work that the user had finished lost its pull request without a merge after that. The merge that the rule was for never came. What they
+     * say of the end once they can know that counts again.
+     */
+    private static boolean endedWithoutMerge(WorkItem item, List<GoalItemView> links)
+    {
+        List<GoalItemView> pulls = currentPulls(links, item.history());
+        Optional<Instant> said = round(item.history()).stream().filter(event -> SAID_OF_THE_END.contains(event.action())).map(WorkItemEvent::at).findFirst();
+        return pulls.stream().noneMatch(pull -> pull.state() == GoalItemState.MERGED) && pulls.stream().filter(pull -> pull.state() == GoalItemState.ENDED)
+                .flatMap(pull -> pull.activity().stream()).anyMatch(ended -> said.filter(ended.at()::isBefore).isEmpty());
+    }
+
+    /** Whether a pull request can still change something here: open work, and finished work whose issue or ticket waits for a merge. */
+    public static boolean isFollowed(WorkItemView item)
+    {
+        return item.state().open() || item.state() == WorkItem.State.DONE
+                && item.closing().filter(closing -> closing.stage() == WorkItemClosing.Stage.WAITING || closing.stage() == WorkItemClosing.Stage.READY).isPresent();
     }
 
     /** Only a merge closes at once. Nothing tells that a linked task ended, so what waited for one goes with the next read of the lists. */

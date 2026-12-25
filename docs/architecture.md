@@ -1274,9 +1274,10 @@ it never writes twice for one, and a source that was opened again may close once
 A ticket that somebody else had finished gets such a receipt, too, so whoever opens it
 again is not overruled. The page of a pull request keeps what its own end led to, also
 when the rule of a later round is taken away. Work that the user finished before the
-merge still waits for the pull request that it has. Only a merge closes at once:
-nothing tells that the last linked task ended, so what waited for one goes with the
-next refresh of the lists, as its reason says.
+merge still waits for the pull request that it has. When that closes without one, the
+issue or ticket stays as it is until another merges or the user says more. Only a
+merge closes at once: nothing tells that the last linked task ended, so what waited
+for one goes with the next refresh of the lists, as its reason says.
 
 A step is something Shifting does once for a pull request: at once, when it opens or
 when it merges. It writes in Slack, comments on a ticket, creates one, sends an email
