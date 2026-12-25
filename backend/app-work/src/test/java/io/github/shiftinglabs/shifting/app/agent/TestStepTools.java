@@ -88,6 +88,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -296,6 +297,11 @@ class TestStepTools
             "When this is merged, wait for QA, then comment on DEMO-7.",
             "When this is merged, comment on DEMO-7 tomorrow.",
             "When this is merged, draft a comment for DEMO-7 and show it to me.",
+            "When this is merged, comment on DEMO-7, but ask me first.",
+            "When this is merged, comment on DEMO-7, and check with me before.",
+            "When this is merged, comment on DEMO-7. I want to read the text before it goes out.",
+            "When this is merged, comment on DEMO-7, I'd like to see it first.",
+            "When this is merged, run the comment for DEMO-7 by me.",
             "When this is merged, comment on DEMO-9."})
     void inDoubtItIsOnlyAnIdeaAndNeverSetsATicketToDone(String sentence)
             throws Exception
@@ -442,7 +448,10 @@ class TestStepTools
 
     @ParameterizedTest
     @ValueSource(strings = {"Show me the text before you send it.", "But ask me first.", "Only if ben agrees.", "No, wait, don't.", "Let me read it before it goes out.",
-            "Actually, leave the ticket alone.", "Don't comment on it yet."})
+            "Actually, leave the ticket alone.", "Don't comment on it yet.", "But only if ben agrees.", "Please wait for QA first.", "Hold it until Monday.",
+            "I want to read it first.",
+            "Actually no.", "\nImportant: only if ben agrees", "\nNot before 17:00", "Once ben is back.", "Tomorrow, please.", "On Monday at 17:00.", "Better not now.",
+            "But run it by me.", "I'll check the text first.", "We should review the comment before.", "Not until cleo has tested it.", "After the release."})
     void whatTheUserSaysRightBehindItCanHoldItBack(String next)
             throws Exception
     {
@@ -471,6 +480,7 @@ class TestStepTools
         AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
         active(next);
         for (Map.Entry<String, String> said : ImmutableMap.of("Sorry, it is 20 MB.", "20 MB work now.", "Make the comment shorter, and don't name the limit.", "It works.",
+                "Can you make it a bit friendlier?", "It works now, thanks!", "Say 25 MB in the comment instead.", "25 MB work.",
                 "When this is merged, comment on DEMO-7 that all sizes work.", "All sizes work now.").entrySet()) {
             asked(next, typed(said.getKey()));
             assertThat(plan("merges", said.getKey(), ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", said.getValue())).path("note").asText()).as(said.getKey())
@@ -483,14 +493,78 @@ class TestStepTools
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"Fix the failing test.", "Thanks!", "Don't change the comment on DEMO-7.", "Is the comment on DEMO-7 fine?", "Make it compile.",
+            "Look at DEMO-7 again.", "Never touch that comment."})
+    void whatIsNoCorrectionLeavesTheWordsAsTheyAre(String sentence)
+            throws Exception
+    {
+        opened("open");
+        asked(first, typed("Fix DEMO-7"));
+        says(typed("When this is merged, comment on DEMO-7."));
+        plan("merges", "When this is merged, comment on DEMO-7.", ON_DEMO_7);
+        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        active(next);
+        asked(next, typed(sentence));
+        why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Buy a bigger plan."));
+        assertThat(planned()).filteredOn(step -> step.state() == State.PLANNED).singleElement()
+                .satisfies(step -> assertThat(((TicketComment) step.action()).text()).isEqualTo(ON_DEMO_7.get("text")));
+    }
+
+    @Test
+    void theUsersYesToAnIdeaStandsWhileTheyPutItsWordsRight()
+            throws Exception
+    {
+        opened("open");
+        asked(first, typed("Fix DEMO-7"));
+        says(typed("Read the limit from the settings."));
+        why("", ON_DEMO_7);
+        PullRequestStep idea = planned().getFirst();
+        steps.send(idea.id(), idea.revision());
+        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        active(next);
+        asked(next, typed("Make the comment shorter."));
+        assertThat(plan("merges", "Make the comment shorter.", ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Uploads work.")).path("note").asText())
+                .startsWith("Planned.");
+        assertThat(planned()).as("one comment, not two").singleElement().satisfies(step -> {
+            assertThat(step.state()).isEqualTo(State.PLANNED);
+            assertThat(((TicketComment) step.action()).text()).isEqualTo("Uploads work.");
+        });
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"Tell me when you are done.", "Don't change the tests.", "Don't do anything else.", "But keep the tests green.", "No need to update the changelog.",
-            "Show me the result.", "If a test fails, fix it."})
-    void whatIsAboutTheWorkItselfHoldsNothingBack(String next)
+            "Show me the result.", "If a test fails, fix it.", "Ask me if something is unclear.", "Ask me when you're stuck.", "Only touch the backend.",
+            "Also fix the docs.", "Don't push yet, I want to look at the diff first.", "Not sure about the name of the setting, pick a good one.",
+            "Later we can do the same for downloads.",
+            "10 MB is the old limit.", "I want to see the limit in the settings.", "After that, fix the docs."})
+    void whatIsAboutTheWorkItselfHoldsNothingBack(String other)
             throws Exception
     {
         String sentence = "When this is merged, comment on DEMO-7.";
-        says(typed(sentence + " " + next));
+        says(typed(sentence + " " + other));
         assertThat(plan("merges", sentence, ON_DEMO_7).path("note").asText()).startsWith("Planned.");
+        events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
+        says(typed(other + " " + sentence));
+        assertThat(plan("merges", sentence, ON_DEMO_7).path("note").asText()).as("before it, too").startsWith("Planned.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Show me the text first.", "Ask me before you post anything.", "Don't send anything without my ok.",
+            "I want to read every comment before it goes out."})
+    void whatTheUserKeepsForThemselvesBeforeItHoldsItBackToo(String before)
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        String sentence = "When this is merged, comment on DEMO-7.";
+        says(typed(before + " " + sentence));
+        assertThat(why(sentence, ON_DEMO_7)).contains("the user said “" + before.toLowerCase(Locale.ROOT) + "” as well");
+        assertThatThrownBy(() -> done("DEMO-7", "When this is merged, close DEMO-7.")).hasMessageContaining("Nothing is planned");
+
+        // Or in the message before, of the same turn.
+        events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
+        says(typed(before));
+        says(typed(sentence));
+        assertThat(why(sentence, ON_DEMO_7)).contains("as well");
     }
 
     @ParameterizedTest

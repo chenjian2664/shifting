@@ -37,7 +37,9 @@ import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
 import io.github.shiftinglabs.shifting.app.workitem.InMemoryWorkItemStore;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemCloser;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemClosing;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemCommand;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
 import io.github.shiftinglabs.shifting.core.domain.CloseRule;
@@ -73,6 +75,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
@@ -436,9 +439,7 @@ class TestTicketSteps
     @Test
     void theAnswerThatSetARuleKeepsWhatCameOfItWhenTheTaskGoesOnWithAnotherPullRequest()
     {
-        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(pull.number()).thenReturn(40);
-        when(pull.state()).thenReturn("open");
+        PullRequest pull = pull(40, "open");
         own(pull);
         String id = tickets.set(task, TURN, issue("In Progress"), DONE).id();
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.pull()).map(StepPull::stands).contains(StepPull.Stands.OPEN));
@@ -446,15 +447,90 @@ class TestTicketSteps
         merges(id, 40);
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.pull()).map(StepPull::stands).contains(StepPull.Stands.MERGED));
 
-        PullRequest next = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
-        when(next.number()).thenReturn(41);
-        when(next.state()).thenReturn("open");
+        PullRequest next = pull(41, "open");
         own(next, pull);
-        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> {
+        Consumer<TicketSteps.Ruled> stays = ruled -> {
+            assertThat(ruled.turnId()).isEqualTo(TURN.toString());
             assertThat(ruled.pull()).as("the next one has nothing to do with it").map(StepPull::number).contains(40);
             assertThat(ruled.ticket().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
             assertThat(ruled.ticket().closedAt()).isPresent();
+        };
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(stays);
+
+        // The user's own rule for the next one is no answer's.
+        when(behind.newComments("workspace", 41)).thenReturn(ImmutableList.of(news()));
+        tickets.set("workspace", 41, GoalItemKind.JIRA, KEY, tickets.list("workspace", 41).getFirst().revision(), Optional.of(DONE));
+        assertThat(tickets.list("workspace", 41)).singleElement()
+                .satisfies(shown -> assertThat(shown.closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.WAITING));
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(stays);
+        tickets.set("workspace", 41, GoalItemKind.JIRA, KEY, tickets.list("workspace", 41).getFirst().revision(), Optional.empty());
+        assertThat(tickets.ruledInTurns(task)).as("also when they take that away again").singleElement().satisfies(stays);
+
+        TurnId later = TurnId.random();
+        tickets.set(task, later, issue("In Progress"), WITHOUT_COMMENT);
+        assertThat(tickets.ruledInTurns(task)).hasSize(2).anySatisfy(stays).anySatisfy(ruled -> {
+            assertThat(ruled.turnId()).isEqualTo(later.toString());
+            assertThat(ruled.pull()).map(StepPull::number).contains(41);
+            assertThat(ruled.ticket().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.WAITING);
         });
+    }
+
+    @Test
+    void afterAPullRequestThatClosedWithoutAMergeTheRuleWaitsForTheNextOneOfTheTask()
+    {
+        PullRequest pull = pull(40, "open");
+        String id = started(Optional.empty());
+        own(pull);
+        tickets.set(task, TURN, issue("In Progress"), WITHOUT_COMMENT);
+        when(pull.state()).thenReturn("closed");
+        pulls.put("owner/repo#40", GoalItemState.ENDED);
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> {
+            assertThat(ruled.pull()).isEmpty();
+            assertThat(ruled.ticket().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.WAITING);
+        });
+        assertThat(tickets.ruled(task)).extracting(WorkItemView::id).containsExactly(id);
+    }
+
+    @Test
+    void theCommentOfTheStartCanBeTakenBackAlsoAfterAnEarlierOneIsThere()
+    {
+        String id = started(Optional.empty());
+        pulls.put("owner/repo#40", GoalItemState.ENDED);
+        work.receipt("workspace", id, WorkItemService.update(TASK, WorkItemService.ended(false), URL) + WorkItemService.POSTED, "Posted");
+        RepoRef repository = RepoRef.of("owner", "repo");
+        work.publishedPullRequest(TASK, new PullRequestIdentity(PullRequestRef.of("owner", "repo", 41), "https://github.com/owner/repo/pull/41", repository, "upload-limit", "head",
+                repository, "main", "base", PullRequestIdentity.State.OPEN, true, "ana"));
+        when(ownership.makers("workspace", 41)).thenReturn(ImmutableSet.of(TASK));
+        assertThat(tickets.list("workspace", 41)).singleElement().satisfies(shown -> {
+            assertThat(shown.comment()).map(EndComment::state).contains(State.PLANNED);
+            assertThat(shown.ruleSays()).as("a rule has words of its own").isNotEqualTo(shown.says());
+        });
+
+        tickets.dropComment("workspace", id);
+        assertThat(tickets.list("workspace", 41)).allSatisfy(shown -> assertThat(shown.comment()).isEmpty());
+        assertThat(only().comment()).as("the one on the first is there").map(EndComment::state).contains(State.DONE);
+        assertThat(work.requireItem("workspace", id).links()).noneMatch(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isPresent());
+    }
+
+    @Test
+    void theRuleStaysOnThePageAfterTheUserAcceptedTheResult()
+    {
+        String id = started(Optional.empty());
+        WorkItem item = work.requireItem("workspace", id);
+        work.change("workspace", id, new WorkItemCommand("scope", item.revision(), WorkItemCommand.Action.EDIT, Optional.empty(), Optional.empty(),
+                Optional.of(WorkItem.CompletionRule.ACCEPTED_RESULT), "", Optional.empty(), Optional.empty(), false));
+        tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(DONE));
+        assertThat(only().waitsFor()).containsExactly("your yes to the result");
+
+        work.change("workspace", id, new WorkItemCommand("yes", only().revision(), WorkItemCommand.Action.FINISH, Optional.empty(), Optional.empty(), Optional.empty(), "",
+                Optional.empty(), Optional.empty(), false));
+        assertThat(only().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.WAITING);
+        assertThat(only().waitsFor()).as("they said yes").isEmpty();
+        tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, only().revision(), Optional.of(WITHOUT_COMMENT));
+        assertThat(work.requireItem("workspace", id).state()).as("that yes counts on").isEqualTo(WorkItem.State.DONE);
+        merges(id, 40);
+        assertThat(only().closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+        verify(jira).closeWork(any(), any());
     }
 
     @Test
@@ -526,7 +602,6 @@ class TestTicketSteps
         }
     }
 
-    /** What follows once Shifting reads the merge. */
     /** The pull requests of the task, the one that it works on first. */
     private void own(PullRequest... pulls)
     {
@@ -534,6 +609,15 @@ class TestTicketSteps
         when(ownership.ownPullRequests(task)).thenReturn(ImmutableList.copyOf(pulls));
     }
 
+    private static PullRequest pull(int number, String state)
+    {
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.number()).thenReturn(number);
+        when(pull.state()).thenReturn(state);
+        return pull;
+    }
+
+    /** What follows once Shifting reads the merge. */
     private void merges(String id, int number)
     {
         pulls.put("owner/repo#" + number, GoalItemState.MERGED);

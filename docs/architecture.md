@@ -1272,9 +1272,11 @@ Work goes in rounds. One begins with each attempt, and when finished work goes o
 a pull request that comes without one. Each close records a receipt for its round, so
 it never writes twice for one, and a source that was opened again may close once more.
 A ticket that somebody else had finished gets such a receipt, too, so whoever opens it
-again is not overruled. The page of a pull request keeps what its own end led to. Only
-a merge closes at once: nothing tells that the last linked task ended, so what waited
-for one goes with the next refresh of the lists, as its reason says.
+again is not overruled. The page of a pull request keeps what its own end led to, also
+when the rule of a later round is taken away. Work that the user finished before the
+merge still waits for the pull request that it has. Only a merge closes at once:
+nothing tells that the last linked task ended, so what waited for one goes with the
+next refresh of the lists, as its reason says.
 
 A step is something Shifting does once for a pull request: at once, when it opens or
 when it merges. It writes in Slack, comments on a ticket, creates one, sends an email
@@ -1286,8 +1288,9 @@ What the merge does to a ticket's status is no step but the close rule of its wo
 item, which the pull request's page shows and changes in the same place, for each
 ticket that `PullRequestTickets` finds behind it. What the user sets or takes away
 there, or has a task set, covers all of it: the comment that the start of a task chose
-does not go out beside it. A change is refused when the work is not as it was shown
-any more.
+does not go out beside it, also on the pull requests that are still to come. One that
+is there stays in the history. A change is refused when the work is not as it was
+shown any more.
 
 `StepRunner` looks for steps whose moment has come when a pull request is read again
 or ended here, after the lists, once a minute and at the start. It saves a step as
@@ -1299,9 +1302,8 @@ is kept as not sure. Neither is tried again without a click. A message to people
 by itself for one day after its moment, and later it waits for a click; tickets and
 tasks go on at any time. While a pull request is closed without a merge, what waits
 for it is left out, and one that takes another's place takes its steps and its work
-along. What waits for a pull request that never came is left out once its task has
-ended and the lists were read after that. Steps outlive the task they were planned in,
-and go when their repository does.
+along. What is planned for a pull request that never comes does nothing. Steps outlive
+the task they were planned in, and go when their repository does.
 
 A Slack message goes out through the window, in a Slack page that is signed in to the
 workspace. While there is none, nothing is begun: the step stays planned and says what
@@ -1331,13 +1333,14 @@ A step that was planned in a task goes with that task's own pull request: the as
 one, or the one that the user opened for its work, also when the branch was renamed.
 Somebody else's pull request with the same branch name does not get it, since anyone
 can copy a name. What a task plans for its next pull request does not show on the last
-one, and the answer that planned a step names the pull request it was for. When the
-user changes a step, its moment decides when it goes: at once when that is now or has
-passed, however long ago the step was planned, and otherwise only once it comes, also
-when they had sent the step before. What an agent planned reaches the next task as the
-agent's words, also after the user changed some of them, and that task counts as told
-of everything that the first one read. Only what the user planned by hand counts as
-theirs.
+one, and changes nothing that waits there. After one that closed without a merge, what
+the task plans waits for the next. The answer that planned something names the pull
+request it was for. When the user changes a step, its moment decides when it goes: at
+once when that is now or has passed, however long ago the step was planned, and
+otherwise only once it comes, also when they had sent the step before. What an agent
+planned reaches the next task as the agent's words, also after the user changed some
+of them, and that task counts as told of everything that the first one read. Only what
+the user planned by hand counts as theirs.
 
 `PullRequestMessages` lists the conversations of a pull request's work for its page:
 where it was asked, what its tasks read on the way, and what went out from here. It
@@ -1770,19 +1773,22 @@ it. What the Assistant passed on is not enough, since it may be cut out of a que
 pull request and asks for the deed, and no refusal, question, doubt or second
 condition stands anywhere in it. What they say around it counts, too, before and after
 it and in a later message of the turn: a delay, a wish to see the words first or a
-refusal holds it back. Lines pasted from a chat, an email or a ticket are nobody's
-sentence. A step waits for its moment alone, and a draft is not open yet. Each ticket,
+refusal holds it back. What looks pasted is nobody's sentence: a line of a chat behind
+its writer or time, all behind the head of an email or of a comment on a page, all
+above a signature, and the acceptance criteria of a ticket. It can still hold a step
+back. A step waits for its moment alone, and a draft is not open yet. Each ticket,
 project, address, channel and thread is one that the user typed in the task, or the
 ticket or thread the work came from, and the sentence names no other in its place.
 Anything else is saved as an idea, which does nothing until the user adds it. So is a
 plan whose moment has passed, because nobody could look at it before it goes out. A
 task leaves at most five ideas that the user did not add. A place gets one message for
-one moment, whichever task of the pull request plans it: new words take the place of
-those that an agent planned, the user's own stay, and what they left out does not come
-back in that turn. A correction such as “make it shorter” goes with the sentence
-before it. A close rule acts by itself, so without a sentence that asks for the end of
-that very ticket it is refused, and it comments there only when the user wants that,
-too.
+one moment, whichever task of the pull request plans it: new words, and an idea that
+the user adds, take the place of those that an agent planned, the user's own stay, and
+what they left out does not come back in that turn. A correction such as “make it
+shorter” goes with the sentence before it, and any other sentence changes nothing.
+Once the moment has passed, corrected words go out only with a click. A close rule
+acts by itself, so without a sentence that asks for the end of that very ticket it is
+refused, and it comments there only when the user wants that, too.
 
 The same tool writes in Slack and creates a ticket at once, each on a card of its own
 that has the place and the exact words. No sentence and no Assistant stands in for

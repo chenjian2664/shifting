@@ -58,6 +58,7 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.domain.UserWords.Beside;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
@@ -382,8 +383,8 @@ public class StepTools
             return now(task, turn, plan, approvals);
         }
         Optional<PullRequestStep> before = steps.getObject().worded(task, when.moment, plan.action());
-        // The user's sentence for a message stands while they only have its words put right.
-        Optional<String> stands = before.filter(_ -> isAboutWords(task, turn, said, plan)).flatMap(PullRequestStep::said);
+        // The user's sentence for a message, or their yes to an idea, stands while they only have its words put right.
+        Optional<String> stands = before.filter(_ -> corrects(task, turn, said, plan)).map(old -> old.said().orElseGet(said::orElseThrow));
         Optional<String> doubt = stands.isPresent() ? Optional.empty() : doubt(task, turn, kind, when, said, plan);
         PullRequestStep step = steps.getObject().add(task, turn, when.moment, plan.action(), stands.or(() -> said.filter(_ -> doubt.isEmpty())));
         if (step.state() == State.IDEA) {
@@ -599,15 +600,21 @@ public class StepTools
         if (words.sentences(task.id(), turn, said.orElseThrow()).isEmpty()) {
             return Optional.of("those are not the user's own words in this turn");
         }
-        return words.behind(task.id(), turn, said.orElseThrow()).stream().filter(sentence -> StepSentence.holdsBack(sentence, names)).findFirst()
-                .map(sentence -> "the user went on with “" + sentence + "”");
+        Beside beside = words.beside(task.id(), turn, said.orElseThrow());
+        return beside.behind().stream().filter(sentence -> StepSentence.holdsBack(sentence, names)).findFirst().map(sentence -> "the user went on with “" + sentence + "”")
+                .or(() -> beside.before().stream().filter(StepSentence::reserves).findFirst().map(sentence -> "the user said “" + sentence + "” as well"));
     }
 
     /** Whether the user only has the words of a message put right, as in "make it shorter" or "sorry, 20 MB": they name no moment for it then. */
-    private boolean isAboutWords(AgentTask task, TurnId turn, Optional<String> said, Plan plan)
+    private boolean corrects(AgentTask task, TurnId turn, Optional<String> said, Plan plan)
     {
-        return notTheirs(task, turn, said, names(plan.action())).isEmpty()
-                && words.sentences(task.id(), turn, said.orElseThrow()).stream().noneMatch(sentence -> StepSentence.namesMoment(sentence, steps.getObject().number(task)));
+        List<String> names = names(plan.action());
+        if (notTheirs(task, turn, said, names).isPresent()) {
+            return false;
+        }
+        List<String> sentences = words.sentences(task.id(), turn, said.orElseThrow());
+        return sentences.stream().noneMatch(sentence -> StepSentence.namesMoment(sentence, steps.getObject().number(task)))
+                && sentences.stream().anyMatch(sentence -> StepSentence.corrects(sentence, names));
     }
 
     private Optional<String> unnamed(AgentTask task, List<Target> targets)

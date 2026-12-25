@@ -351,12 +351,20 @@ public class TaskPullRequestOwnership
     /**
      * The task's own pull request, for what is done once it opens or merges: the assigned one, else the newest live one that the user opened for
      * its work, also from a branch that was renamed. Somebody else's with the name of its branch never is, as in {@link #makers}, nor is one that
-     * its checkout only looks at, as in {@link #found}.
+     * its checkout only looks at, as in {@link #found}. An assigned one that is {@link #isAbandoned} gives way to one that the task opened since.
      */
     public Optional<PullRequest> ownPullRequest(AgentTask task)
     {
-        return assignedPullRequests(task).flatMap(assigned -> assigned.stream().findFirst())
-                .or(() -> newestLive(branchPullRequests(task).stream().filter(pr -> pr.origin() == PullRequest.Origin.AUTHORED && madeBy(task, pr)).collect(toImmutableList())));
+        Optional<PullRequest> assigned = assignedPullRequests(task).flatMap(pulls -> pulls.stream().findFirst());
+        return assigned.filter(pr -> !isAbandoned(pr))
+                .or(() -> newestLive(branchPullRequests(task).stream().filter(pr -> pr.origin() == PullRequest.Origin.AUTHORED && madeBy(task, pr)).collect(toImmutableList())))
+                .or(() -> assigned);
+    }
+
+    /** Whether it closed without a merge, so that its task may go on with another one. */
+    public static boolean isAbandoned(PullRequest pullRequest)
+    {
+        return "closed".equalsIgnoreCase(pullRequest.state()) && pullRequest.mergedAt() == null;
     }
 
     /** The same with those that the task worked on before, as far as they are stored: it may go on with another one after its first has merged. */

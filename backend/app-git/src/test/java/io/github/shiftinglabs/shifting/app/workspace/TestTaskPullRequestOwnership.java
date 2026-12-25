@@ -290,6 +290,23 @@ class TestTaskPullRequestOwnership
     }
 
     @Test
+    void anAssignedPullRequestThatClosedWithoutAMergeGivesWayToTheNextOne()
+    {
+        PullRequest assigned = onBranch(5, "fix-limit", task.createdAt().plusSeconds(60));
+        when(assignments.findByTaskId(taskId.toString())).thenReturn(Optional.of(new PullRequestTask(taskId.toString(), "workspace", "owner/repo", 5, "context")));
+        when(pullRequests.findByHostingRepository(42L, 5)).thenReturn(Optional.of(assigned));
+        PullRequest next = pullRequest(9, "open", PullRequest.Origin.AUTHORED);
+        when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of(next));
+        assertThat(ownership.ownPullRequest(task)).contains(assigned);
+
+        PullRequest closed = pullRequest(5, "closed", PullRequest.Origin.AUTHORED);
+        when(pullRequests.findByHostingRepository(42L, 5)).thenReturn(Optional.of(closed));
+        assertThat(ownership.ownPullRequest(task)).contains(next);
+        when(pullRequests.findByHostingHeadRef(42L, worktree.generatedBranch())).thenReturn(ImmutableList.of());
+        assertThat(ownership.ownPullRequest(task)).as("until there is another").contains(closed);
+    }
+
+    @Test
     void anOpenedPullRequestIsSavedBeforeShiftingHasReadIt()
     {
         ownership.opened(task, 7);

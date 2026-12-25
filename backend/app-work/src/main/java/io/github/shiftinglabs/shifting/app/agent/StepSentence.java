@@ -106,7 +106,8 @@ final class StepSentence
     private static final Pattern QUESTION = Pattern.compile("\\?(?=[\\s)\\]'\"]|$)");
     private static final Pattern REQUEST = Pattern.compile("\\b(?:can|could|would|will) you[ ,§]+(?:(?:please|also|then|just|now)[ ,§]+)*(?:comment|write|post|add|leave"
             + "|mention|reply|link|update|close|resolve|set|move|mark|put|make|create|open|file|raise|email|e-mail|mail|send|drop|inform|notify|ping|(?:tell|let)(?! (?:me|us)\\b)"
-            + "|start|begin|continue|go on|carry on|kick off|work|pick up|do|fix|implement|build|run)\\b");
+            + "|start|begin|continue|go on|carry on|kick off|work|pick up|do|fix|implement|build|run"
+            + "|change|shorten|rewrite|reword|rephrase|replace|correct|edit|adjust|translate|trim|cut|tweak)\\b");
 
     // "Don't log the email" is about something else, so a "don't" counts only with what a step does.
     private static final String NOT = "(?:\\bnot|\\bnever|n't|\\bdont) ";
@@ -115,15 +116,54 @@ final class StepSentence
             + "|no (?:comments?|emails?|e-mails?|mails?|messages?|tickets?|issues?|tasks?|follow-ups?|need)|change|rewrite|reword|rephrase|replace"
             + "|shorten|shorter|longer|make (?:it|that|this|the))\\b|" + NOT
             + "(?:\\S+ )??(?:comment|write|say|tell|post|answer|reply|email|e-mail|mail|send|create|open|file|start|begin|do|close|resolve|set|move|mark)\\b");
-    /** What the user says behind a wish can take hold of it again, as in "show me the text before you send it", "only if ben agrees" or "no, wait". */
-    private static final Pattern HOLDS_BACK = Pattern.compile("^\\W*(?:only (?:if|when|after|once|with)|unless|wait|hold (?:on|off)|never ?mind|not (?:yet|now|before)"
-            + "|no(?=,|[.!]?$| wait\\b))\\b"
-            + "|\\b(?:ask|check with|run it by) me\\b|\\bshow (?:it|them) to me\\b|\\bshow me\\b.*\\b(?:first|before|text|words|message|comment|e-?mail|draft)\\b"
-            + "|\\blet me (?:see|check|read|look|review|approve|confirm)\\b|\\bmy (?:ok|okay|yes|approval)\\b"
-            + "|\\bbefore you (?:send|post|comment|close|tell|e-?mail|write|create|set)\\b"
+    /**
+     * That the user wants to be asked, or to see it, before it goes out. "Ask me if something is unclear" is about the work, and so is "I want to see the
+     * limit in the settings".
+     */
+    private static final String ASKS_FIRST = "\\b(?:(?:ask|consult|check (?:back )?with|confirm (?:(?:it|this|that) )?with|clear (?:it|this|that) with|come back to|get back to"
+            + "|wait for) (?:me|us)\\b(?! (?:if|when|whenever|in case|about|for|anything)\\b(?!.*\\b(?:send|post|comment|close|goes? out|message|text|words|e-?mail)\\b))"
+            + "|run (?:\\S+ ){1,3}?(?:by|past) (?:me|us)\\b"
+            + "|(?:(?:i|we)(?:'d| would)? (?:(?:still|just|first|really|also) )*(?:(?:want|need|like|love|prefer|have|wish) to|must|should|will)|(?:i|we)'ll) (?:\\S+ )??"
+            + "(?:read|see|check|look|review|approve|confirm|decide|go over)\\b"
+            + "(?!.*\\b(?:diff|code|changes?|results?|tests?)\\b)(?=.*\\b(?:first|before|it|them|that|text|words?|wording|messages?|comments?|e-?mails?|mails?|draft)\\b)"
+            + "|show (?:it|them|that|this) to (?:me|us)\\b|(?:show|send|give) (?:me|us)\\b.*\\b(?:first|before|text|words?|wording|message|comment|e-?mail|mail|draft)\\b"
+            + "|let (?:me|us) (?:see|check|read|look|review|approve|confirm|decide)\\b"
+            + "|(?:my|our) (?:ok|okay|yes|approval|go-?ahead|go ahead|sign-?off|permission)\\b"
+            + "|before you (?:send|post|comment|close|tell|e-?mail|mail|write|create|set)"
+            + "(?: (?:it|them|that|this|any|anything|something|a|(?:the|any) (?:\\S+ )?(?:text|message|comment|e-?mail|mail|ticket|issue))\\b| (?:on|to|in)\\b|[.!]?$)"
+            + "|before (?:it|that|this|they|anything) (?:(?:goes?|gets?) out|(?:is|are|gets?) (?:sent|posted|closed|published))\\b)";
+    /** How a sentence may begin before it says anything: with a label such as "Important:", a contrast or a please. */
+    private static final String LEAD = "^\\W*(?:\\p{L}[\\p{L} .'-]{0,30}: ?)?"
+            + "(?:(?:but|and|or|so|then|also|please|actually|however|though|although|well|oh|ok|okay|yes|hm+|sorry|just|yet|still)\\b\\W*)*";
+    private static final String DAY = "(?:today|tonight|tomorrow|later|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next (?:week|month)|\\d{1,2}(?::\\d{2}(?: ?[ap]m)?| ?[ap]m)"
+            + "|noon|midnight|the (?:release|deploy|demo|weekend))\\b";
+    /** What is no sentence of its own but holds the one before it back, or says when: "only if ben agrees", "not before monday", "once cleo is back". */
+    private static final String FRAGMENT = LEAD + "(?:(?:only (?:if|when|after|once|with|then|on|at|from|by)|unless|until|till|wait|forget it|scratch that|nope|nah"
+            + "|hold (?:on|off|it|that|this|back|them|the (?:message|comment|e-?mail|mail|ticket|step))"
+            + "|not (?:yet|now|before|until|till|today|tomorrow|without|unless|if|when)"
+            + "|(?:let's|let us|better|rather|maybe|perhaps) (?:not|wait|hold|skip|ask|check|later|only|after|when|if))\\b"
+            + "|no(?=[,.!]|$| wait\\b)|stop(?=[,.!]|$)|never ?mind(?=[,.!]|$| (?:it|that|this|the (?:comment|message|e-?mail|mail|ticket))\\b)|not sure(?=[,.!]|$| yet\\b)"
+            + "|(?:if|when|once|after(?! (?:that|this|all)\\b)|as soon as|as long as|provided|in case|before)\\b[^,;:]*$"
+            + "|(?:(?:on|by|from|at|around) )?" + DAY + "(?! (?:i|we|you|it|this|that|they|he|she|the|an?)\\b)(?:[^,;:]|:\\d|, (?:please|though|not)\\b)*$)";
+    private static final Pattern ASKS = Pattern.compile(ASKS_FIRST);
+    /** What the user says before a wish about whatever goes out: that they are asked first, or never to send anything. */
+    private static final Pattern RESERVES = Pattern.compile(ASKS_FIRST + "|" + LEAD
+            + "(?:do not|don't|dont|never) (?:ever )?(?:comment|post|send|tell|e-?mail|mail|reply|answer|notify|message|close|resolve)\\b");
+    /** What they say behind a wish can take hold of it again, as in "show me the text before you send it", "but only if ben agrees" or "no, wait". */
+    private static final Pattern HOLDS_BACK = Pattern.compile(ASKS_FIRST + "|" + FRAGMENT
             + "|(?:\\bnot|\\bnever|n't|\\bdont)(?: (?:comment|post|send|tell|e-?mail|mail|reply|answer|close|resolve)\\b"
             + "| (?:do|start|create|open|set|move|mark|write|say) (?:it|that|this|them|so|the (?:ticket|issue|comment|message|e-?mail|task))\\b|\\W*$)");
-    private static final Pattern KEEPS = Pattern.compile(NOT + "(?:leave|stop|skip|forget|drop|cancel|remove|delete|undo|scrap|withdraw|change)\\b");
+    private static final Pattern KEEPS = Pattern.compile(NOT + "(?:leave|stop|skip|forget|drop|cancel|remove|delete|undo|scrap|withdraw|change|touch|edit|rewrite|replace)\\b");
+    /** That the words of a message are to be put right, as in "make it shorter" or "sorry, 20 MB". */
+    private static final Pattern CORRECTS = Pattern.compile("^\\W*(?:sorry|oops|correction|typo|actually|rather|i (?:meant|mean)|no,)(?![\\w-])"
+            + "|\\bmake (?:it|that|this|them|the (?:\\S+ )?(?:message|comment|text|words|wording|e-?mail|mail|note)) "
+            + "(?:(?:a|bit|little|much|even|more|less|way|sound|only|just) )*(?:shorter|short|briefer|brief|longer|simpler|simple|clearer|clear|friendlier|friendly|nicer"
+            + "|nice|politer|polite|formal|casual|personal|direct|precise|concise|plainer|plain"
+            + "|say|read|mention|(?:one|two|three) (?:lines?|sentences?|words))\\b"
+            + "|\\b(?:shorten|reword|rephrase|rewrite|translate) (?:it|that|this|them)\\b");
+    private static final Pattern CHANGES = Pattern.compile("\\b(?:change|rewrite|reword|rephrase|replace|shorten|fix|correct|edit|update|adjust|translate|trim|cut|tweak|make|say"
+            + "|write|add|mention|put|drop|remove|use|link|include|instead)\\b");
+    private static final List<String> WORDING = ImmutableList.of("text", "words", "wording");
 
     // Before a verb that tells what to do. In "ben can close it" somebody else does it.
     private static final String DO = "(?:^|[^\\w\\s] ?|\\b(?:and|then|also|please|just|now|so|or|let's|first|finally|next|immediately|directly|automatically|always"
@@ -213,7 +253,8 @@ final class StepSentence
     private static Optional<String> open(String said)
     {
         String plain = HARMLESS.matcher(said).replaceAll(" ");
-        return Stream.of(CONDITION.matcher(plain), TURN.matcher(ASIDE.matcher(plain).replaceAll("$1$2"))).filter(Matcher::find).map(Matcher::group).findFirst();
+        String asked = ASIDE.matcher(plain).replaceAll("$1$2");
+        return Stream.of(CONDITION.matcher(plain), TURN.matcher(asked), ASKS.matcher(asked)).filter(Matcher::find).map(Matcher::group).findFirst();
     }
 
     /** The sentence without what is for now, only to be said somewhere, or left out on the way. */
@@ -232,6 +273,19 @@ final class StepSentence
     static boolean holdsBack(String sentence, Collection<String> names)
     {
         return HOLDS_BACK.matcher(sentence).find() || takesBack(sentence, names);
+    }
+
+    /** Whether a sentence before the wish says that the user wants to be asked first, or that nothing goes out. */
+    static boolean reserves(String sentence)
+    {
+        return RESERVES.matcher(sentence).find();
+    }
+
+    /** Whether the user has the words of a message put right that goes by one of these names. */
+    static boolean corrects(String sentence, Collection<String> names)
+    {
+        return !wonders(sentence) && !KEEPS.matcher(sentence).find() && (CORRECTS.matcher(sentence).find() || CHANGES.matcher(sentence).find()
+                && Stream.concat(names.stream(), WORDING.stream()).anyMatch(name -> UserWords.mentions(sentence, name)));
     }
 
     /** Whether it names any ticket by its key. */

@@ -2098,7 +2098,8 @@ comment on DEMO-7 when this is merged?". A real question, a "not", a delay or a
 further condition makes the step wait for your **Add**, and so does a wish to read the
 words first. So does what you did not ask for that way: an agent's own idea, a request
 that only stands in a page, a ticket or a quote, words that the Assistant passed on,
-and a step whose moment has already passed. A place gets one message: other words that
+and a step whose moment has already passed. It waits as well when you pasted the
+sentence with an email, a chat or a ticket. A place gets one message: other words that
 you ask for take the place of the first. Setting a ticket to Done never waits: without
 a plain sentence the task does not plan it, and it comments there only when you ask
 for that, too. A step waits for nothing but the opening or the merge, so it cannot

@@ -182,13 +182,26 @@ public class PullRequestSteps
     /** The steps of a task's pull request, or those planned in the task while it has none. */
     public List<PullRequestStep> list(AgentTask task)
     {
-        return ownership.ownPullRequest(task).map(pull -> list(task.workspaceId().orElseThrow(), pull.number())).orElseGet(() -> listByTask(task.id().toString()));
+        return current(task).map(pull -> list(task.workspaceId().orElseThrow(), pull.number()))
+                .orElseGet(() -> listByTask(task.id().toString()).stream().filter(step -> closed(step).isEmpty()).collect(toImmutableList()));
     }
 
     /** The number of the pull request that a task works on, which the user may call it by. */
     public Optional<Integer> number(AgentTask task)
     {
-        return ownership.ownPullRequest(task).map(PullRequest::number);
+        return current(task).map(PullRequest::number);
+    }
+
+    /** The pull request that a task's steps are for. After one that closed without a merge they wait for the next one of the task. */
+    private Optional<PullRequest> current(AgentTask task)
+    {
+        return ownership.ownPullRequest(task).filter(pull -> !TaskPullRequestOwnership.isAbandoned(pull));
+    }
+
+    /** The key of that pull request; empty while there is none. */
+    Optional<String> key(AgentTask task)
+    {
+        return current(task).flatMap(pull -> ownership.key(task.workspaceId().orElseThrow(), pull.number()));
     }
 
     /** The steps planned in a task, which its conversation shows at the turn that planned them. */
@@ -218,8 +231,9 @@ public class PullRequestSteps
     /**
      * A task's agent plans a step. The same step again while it is still to come is no second one, also when another task of the pull request has
      * it, and the user's sentence turns an idea into a plan. One message goes to a place at a moment, so new words take the place of those that an
-     * agent planned there. One whose moment has passed would be done before anybody could look at it, so it is an idea, too. An idea that was left
-     * out does not come back by itself, and nothing that the user left out comes back in the same turn.
+     * agent planned there. What is said once the moment has passed would be done before anybody could look at it, so it is an idea, too, also when it
+     * takes the place of words that still wait. An idea that was left out does not come back by itself, and nothing that the user left out comes back
+     * in the same turn.
      *
      * @param said the user's sentence that asks for it; without one it is only an idea
      */
@@ -228,13 +242,13 @@ public class PullRequestSteps
         String workspaceId = task.workspaceId().orElseThrow();
         String taskId = task.id().toString();
         StepAction checked = work(action).check(workspaceId, action);
-        Optional<String> key = key(task, workspaceId);
+        Optional<String> key = key(task);
         Moment due = key.map(pull -> stillToCome(moment, pull)).orElse(moment);
         State state = said.isPresent() && due == moment ? State.PLANNED : State.IDEA;
         Instant now = clock.instant();
         Optional<String> inTurn = Optional.of(turn.toString());
-        List<PullRequestStep> there = around(task).stream().filter(step -> step.moment() == due && (step.action().equals(checked) || samePlace(step.action(), checked)))
-                .collect(toImmutableList());
+        List<PullRequestStep> there = around(task).stream().filter(step -> step.moment() == due || step.moment() == moment)
+                .filter(step -> step.action().equals(checked) || samePlace(step.action(), checked)).collect(toImmutableList());
         checkArgument(there.stream().noneMatch(step -> step.state() == State.LEFT_OUT && step.author() == Author.USER && step.turnId().equals(inTurn)),
                 "The user left this out while you worked. Only a new message of theirs brings it back. Tell them so");
         List<PullRequestStep> same = there.stream().filter(step -> step.action().equals(checked)).collect(toImmutableList());
@@ -244,13 +258,14 @@ public class PullRequestSteps
             boolean askedNow = step.state() == State.IDEA && state == State.PLANNED;
             return askedNow ? save(step, step.in(state, Optional.empty(), now).toBuilder().turnId(inTurn).said(said).build()) : step;
         }
-        Optional<PullRequestStep> other = there.stream().filter(step -> state == State.PLANNED && step.state() != State.IDEA && step.state() != State.LEFT_OUT)
+        Optional<PullRequestStep> other = there.stream().filter(step -> said.isPresent() && step.state() != State.IDEA && step.state() != State.LEFT_OUT)
                 .filter(step -> isOpen(step) || step.turnId().equals(inTurn)).findFirst();
         if (other.isPresent()) {
             PullRequestStep step = other.orElseThrow();
-            checkArgument(isWordedByAgent(step), "The user has their own words for this place, or it went out already, so nothing is planned. list shows it. Tell them so");
-            return save(step, step.toBuilder().workspaceId(workspaceId).taskId(Optional.of(taskId)).turnId(inTurn).action(checked).said(said).createdAt(now).updatedAt(now)
-                    .build());
+            checkArgument(isWordedByAgent(step), "The user has their own words for this place, or it went out or waits for their click, so nothing is planned. "
+                    + "list shows it. Tell them so");
+            return save(step, step.toBuilder().workspaceId(workspaceId).taskId(Optional.of(taskId)).turnId(inTurn).action(checked).said(said.filter(_ -> state == State.PLANNED))
+                    .state(state).createdAt(now).updatedAt(now).build());
         }
         List<PullRequestStep> before = steps.listByTask(taskId);
         long left = same.stream().filter(step -> step.state() == State.LEFT_OUT).count();
@@ -277,11 +292,11 @@ public class PullRequestSteps
         return step.state() == State.PLANNED && step.author() == Author.AGENT;
     }
 
-    /** The steps of a task and those of its pull request, also what was left out. */
+    /** The steps of a task's pull request, and those that wait for it to be there, also what was left out. What an earlier one had is not among them. */
     private List<PullRequestStep> around(AgentTask task)
     {
-        return Stream.concat(key(task, task.workspaceId().orElseThrow()).stream().flatMap(pull -> steps.listByPullRequest(pull).stream()),
-                steps.listByTask(task.id().toString()).stream()).distinct().collect(toImmutableList());
+        return Stream.concat(key(task).stream().flatMap(pull -> steps.listByPullRequest(pull).stream()),
+                steps.listByTask(task.id().toString()).stream().filter(step -> step.pullRequest().isEmpty())).collect(toImmutableList());
     }
 
     /**
@@ -308,7 +323,7 @@ public class PullRequestSteps
         String id = stableId(taskId + "\n" + turn + "\n" + Moment.NOW + "\n" + action + "\n" + tried).toString();
         checkState(steps.find(id).isEmpty(), "This was done in this turn already, or it may have been. Tell the user so");
         Instant now = clock.instant();
-        steps.insertIfAbsent(new PullRequestStep(id, workspaceId, key(task, workspaceId), Optional.of(taskId), Optional.of(turn.toString()), Moment.NOW, action, Author.AGENT,
+        steps.insertIfAbsent(new PullRequestStep(id, workspaceId, key(task), Optional.of(taskId), Optional.of(turn.toString()), Moment.NOW, action, Author.AGENT,
                 Optional.empty(), State.STARTED, Optional.empty(), 1, Optional.empty(), Optional.empty(), 0, now, now));
         return require(id);
     }
@@ -334,17 +349,12 @@ public class PullRequestSteps
         try {
             String workspaceId = task.workspaceId().orElseThrow();
             Instant now = clock.instant();
-            steps.insertIfAbsent(new PullRequestStep(UUID.randomUUID().toString(), workspaceId, key(task, workspaceId), Optional.of(task.id().toString()),
+            steps.insertIfAbsent(new PullRequestStep(UUID.randomUUID().toString(), workspaceId, key(task), Optional.of(task.id().toString()),
                     Optional.of(turn.toString()), Moment.NOW, action, Author.AGENT, Optional.empty(), State.DONE, Optional.empty(), 1, Optional.empty(), result, 0, now, now));
         }
         catch (RuntimeException failure) {
             log.warn("What task {} sent was not kept", task.id(), failure);
         }
-    }
-
-    private Optional<String> key(AgentTask task, String workspaceId)
-    {
-        return ownership.ownPullRequest(task).flatMap(pull -> ownership.key(workspaceId, pull.number()));
     }
 
     private PullRequestStep plan(PullRequestStep step)
@@ -391,10 +401,16 @@ public class PullRequestSteps
         return step.pullRequest().map(key -> stillToCome(moment, key)).orElse(moment);
     }
 
-    /** The user adds an agent's idea, or sends what waited for their click. */
+    /** The user adds an agent's idea, or sends what waited for their click. A place gets one message, so an idea takes the place of what an agent planned there. */
     public PullRequestStep send(String id, long revision)
     {
         PullRequestStep step = require(id, revision);
+        if (step.state() == State.IDEA) {
+            step.pullRequest().map(steps::listByPullRequest).orElseGet(() -> steps.listByTask(step.taskId().orElseThrow())).stream()
+                    .filter(other -> isWordedByAgent(other) && other.pullRequest().equals(step.pullRequest()) && other.moment() == step.moment()
+                            && samePlace(other.action(), step.action()))
+                    .forEach(other -> save(other, other.in(State.LEFT_OUT, Optional.empty(), clock.instant())));
+        }
         return save(step, agreed(step));
     }
 

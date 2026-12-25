@@ -453,6 +453,20 @@ public class WorkItemService
         return history.reversed().stream().takeWhile(event -> !begins(event)).collect(toImmutableList());
     }
 
+    /** The same for each round, the newest first. */
+    private static List<List<WorkItemEvent>> rounds(List<WorkItemEvent> history)
+    {
+        ImmutableList.Builder<List<WorkItemEvent>> rounds = ImmutableList.builder();
+        int end = history.size();
+        while (end >= 0) {
+            List<WorkItemEvent> round = round(history.subList(0, end));
+            rounds.add(round);
+            // Without the event that it began with.
+            end -= round.size() + 1;
+        }
+        return rounds.build();
+    }
+
     /** What tells the newest round from the ones before it: its task, or else the event that it began with. */
     static Optional<String> newestRound(WorkItem item)
     {
@@ -552,16 +566,12 @@ public class WorkItemService
         return merged ? "merged" : "closed without merging";
     }
 
-    /** The user changed their mind about the comments that the start of a task chose for the end of its pull request. One that is there stays. */
+    /** The user changed their mind about the comments that the start of a task chose for the end of its pull requests. The history keeps those that are there. */
     public void withoutEndComments(String workspaceId, String id)
     {
         unitOfWork.execute(() -> {
             WorkItem item = requireItem(workspaceId, id);
-            Set<String> done = item.history().stream().map(WorkItemEvent::operationId).collect(toImmutableSet());
-            List<String> pulls = pulls(workspaceId, item).stream().flatMap(pull -> pull.url().stream()).collect(toImmutableList());
-            List<WorkItemLink> links = item.links().stream().map(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isEmpty()
-                    || pulls.stream().flatMap(url -> Stream.of(true, false).map(merged -> update(link.reference().key(), ended(merged), url) + POSTED))
-                            .anyMatch(done::contains) ? link
+            List<WorkItemLink> links = item.links().stream().map(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isEmpty() ? link
                     : new WorkItemLink(link.identity(), link.reference(), link.issueSource(), link.jiraSource(),
                             link.updates().map(updates -> new PullRequestUpdates(updates.commentOnPublish(), false)))).collect(toImmutableList());
             if (!links.equals(item.links())) {
@@ -573,11 +583,23 @@ public class WorkItemService
         });
     }
 
-    /** Whether the rule of the newest round is the first word on how its issue or ticket ends, so that taking it away leaves everything as it was. */
-    public static boolean ruledOnce(WorkItem item)
+    /**
+     * The turn of a task in which an agent set a rule for the user.
+     *
+     * @param first whether that was the first word on how the issue or ticket ends in this round, so that taking the rule away leaves everything as it was
+     */
+    public record RuledIn(String turnId, boolean first) {}
+
+    /** The last turn that set the rule in the round of a pull request, by its key, or in the newest one while there is none. */
+    public static Optional<RuledIn> ruledIn(WorkItem item, Optional<String> pullRequest)
     {
-        List<WorkItemEvent> round = round(item.history());
-        return round.stream().filter(event -> event.action().equals(CLOSE_RULE)).count() == 1 && round.stream().noneMatch(event -> event.operationId().startsWith(UNCOMMENTED));
+        List<List<WorkItemEvent>> rounds = rounds(item.history());
+        List<WorkItemEvent> round = pullRequest.flatMap(key -> rounds.stream().filter(events -> events.stream().map(WorkItemEvent::operationId)
+                .anyMatch(operation -> operation.equals(MERGED + key) || operation.equals(UNMERGED + key))).findFirst()).orElseGet(rounds::getFirst);
+        boolean first = round.stream().filter(event -> event.action().equals(CLOSE_RULE)).count() == 1
+                && round.stream().noneMatch(event -> event.operationId().startsWith(UNCOMMENTED));
+        return round.stream().map(WorkItemEvent::operationId).filter(operation -> operation.startsWith(IN_TURN)).findFirst()
+                .map(operation -> new RuledIn(operation.split(":")[1], first));
     }
 
     /** Atomically binds the previewed revision before any remote request. A lost response cannot silently publish twice. */
@@ -1161,10 +1183,15 @@ public class WorkItemService
         });
     }
 
-    /** Whether the work is over, so that another round begins for this pull request, or for the one of this task, whose merge is still to come. */
+    /**
+     * Whether the work is over, so that another round begins for this pull request, or for the one of this task, whose merge is still to come. Work that
+     * the user finished before its pull request merged still waits for that one, as long as its issue or ticket is not closed.
+     */
     public static boolean goesOnFor(WorkItem item, String key)
     {
-        return isOver(item) && round(item.history()).stream().noneMatch(event -> event.operationId().equals(MERGED + key));
+        return isOver(item) && round(item.history()).stream().noneMatch(event -> event.operationId().equals(MERGED + key))
+                && (closed(item).isPresent() || item.links().stream().map(WorkItemLink::reference)
+                        .noneMatch(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.key().equalsIgnoreCase(key)));
     }
 
     private static boolean isOver(WorkItem item)

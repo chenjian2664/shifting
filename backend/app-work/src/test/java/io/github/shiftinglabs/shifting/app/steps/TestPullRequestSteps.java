@@ -89,7 +89,7 @@ class TestPullRequestSteps
     private final Deque<Runnable> told = new ArrayDeque<>();
     private final PullRequestSteps steps = new PullRequestSteps(store, ownership, pullRequests, ImmutableList.of(slack, ticket), _ -> told.add(this::look), clock);
     private final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-    private final StepRunner runner = new StepRunner(store, steps, ownership, tasks, beans.getBeanProvider(PullRequestRefreshService.class), clock,
+    private final StepRunner runner = new StepRunner(store, steps, tasks, beans.getBeanProvider(PullRequestRefreshService.class), clock,
             new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestPullRequestSteps.class)));
     private final StepsReader reader = new StepsReader(mock(TicketSteps.class), steps, mock(RelatedWorkspaceWork.class), ownership, tasks);
     private final PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -687,7 +687,7 @@ class TestPullRequestSteps
         assertThat(steps.worded(task, Moment.MERGED, COMMENT)).isEmpty();
         assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).hasMessageContaining("The user has their own words for this place");
         store.update(theirs, theirs.in(State.DONE, Optional.empty(), NOW));
-        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).as("nor after it is out").hasMessageContaining("or it went out already");
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).as("nor after it is out").hasMessageContaining("or it went out");
     }
 
     @Test
@@ -770,15 +770,94 @@ class TestPullRequestSteps
     }
 
     @Test
-    void aTaskThatEndsWithoutAPullRequestLeavesItsStepsOut()
+    void afterAPullRequestThatClosedWithoutAMergeTheNextOneOfTheTaskGetsWhatIsPlannedThen()
+    {
+        AgentTask task = task(Optional.of(pull));
+        PullRequestStep first = steps.add(task, TurnId.random(), Moment.MERGED, comment("20 MB work"), Optional.of("when this is merged, comment on DEMO-7"));
+        when(pull.state()).thenReturn("closed");
+        when(pull.closedAt()).thenReturn(NOW.minusSeconds(60));
+
+        PullRequestStep second = steps.add(task, TurnId.random(), Moment.MERGED, comment("25 MB work"), Optional.of("when this is merged, comment on DEMO-7"));
+        assertThat(second.id()).as("the first one is of the old pull request").isNotEqualTo(first.id());
+        assertThat(second.pullRequest()).as("it waits for the next one").isEmpty();
+        assertThat(steps.list(task)).extracting(PullRequestStep::id).containsExactly(second.id());
+        assertThat(steps.number(task)).isEmpty();
+        look();
+        assertThat(steps.require(second.id()).pullRequest()).isEmpty();
+
+        PullRequest next = pull(41, "open");
+        when(ownership.ownPullRequest(task)).thenReturn(Optional.of(next));
+        look();
+        assertThat(steps.require(second.id()).pullRequest()).contains(WorkLink.pullRequest(8, 41));
+        when(next.state()).thenReturn("merged");
+        when(next.mergedAt()).thenReturn(NOW);
+        look();
+        assertThat(ticket.ran).extracting(PullRequestStep::action).containsExactly(comment("25 MB work"));
+    }
+
+    @Test
+    void whatStillWaitsForOnePullRequestIsNotRewrittenForTheNext()
+    {
+        AgentTask task = task(Optional.of(pull));
+        steps.add(task, TurnId.random(), Moment.MERGED, TELL_ANA, Optional.of("when this is merged, tell ana"));
+        slack.waitsFor = Optional.of("Waits for a Slack page");
+        merge(NOW);
+        look();
+        PullRequest next = pull(41, "open");
+        when(ownership.ownPullRequest(task)).thenReturn(Optional.of(next));
+        SlackMessage folders = new SlackMessage(TELL_ANA.team(), TELL_ANA.channel(), TELL_ANA.thread(), TELL_ANA.to(), "Folders work now, too.");
+        PullRequestStep second = steps.add(task, TurnId.random(), Moment.MERGED, folders, Optional.of("when this is merged, tell ana"));
+        assertThat(second.pullRequest()).contains(WorkLink.pullRequest(8, 41));
+
+        slack.waitsFor = Optional.empty();
+        look();
+        assertThat(slack.ran).extracting(PullRequestStep::action).as("the other one is still open").containsExactly(TELL_ANA);
+    }
+
+    @Test
+    void wordsPutRightAfterTheMergeTakeThePlaceOfThoseThatWaitAndGoOutOnlyWithAClick()
+    {
+        AgentTask task = task(Optional.of(pull));
+        PullRequestStep first = steps.add(task, TurnId.random(), Moment.MERGED, TELL_ANA, Optional.of("when this is merged, tell ana"));
+        slack.waitsFor = Optional.of("Waits for a Slack page");
+        merge(NOW);
+        look();
+        SlackMessage shorter = new SlackMessage(TELL_ANA.team(), TELL_ANA.channel(), TELL_ANA.thread(), TELL_ANA.to(), "It works.");
+        PullRequestStep second = steps.add(task, TurnId.random(), Moment.MERGED, shorter, Optional.of("make it shorter"));
+        assertThat(second.id()).isEqualTo(first.id());
+        assertThat(second.state()).as("nobody could look at them").isEqualTo(State.IDEA);
+        slack.waitsFor = Optional.empty();
+        look();
+        assertThat(slack.ran).isEmpty();
+        steps.send(second.id(), second.revision());
+        look();
+        assertThat(slack.ran).extracting(PullRequestStep::action).containsExactly(shorter);
+    }
+
+    @Test
+    void anIdeaThatTheUserAddsTakesThePlaceOfWhatAnAgentPlannedThere()
+    {
+        AgentTask task = task(Optional.of(pull));
+        PullRequestStep planned = steps.add(task, TurnId.random(), Moment.MERGED, comment("A long story"), Optional.of("when this is merged, comment on DEMO-7"));
+        PullRequestStep idea = steps.add(task, TurnId.random(), Moment.MERGED, comment("It works"), Optional.empty());
+        PullRequestStep own = steps.add("workspace", 40, Moment.MERGED, new TicketComment("connection", "cloud", "10042", "DEMO-7", "Mine"));
+        steps.send(idea.id(), idea.revision());
+        assertThat(steps.require(planned.id()).state()).isEqualTo(State.LEFT_OUT);
+        assertThat(steps.require(own.id()).state()).as("the user's own words stay").isEqualTo(State.PLANNED);
+        merge(NOW);
+        look();
+        assertThat(ticket.ran).extracting(step -> ((TicketComment) step.action()).text()).containsExactlyInAnyOrder("It works", "Mine");
+    }
+
+    @Test
+    void aStepWaitsForThePullRequestOfItsTaskHoweverLong()
     {
         AgentTask task = task(Optional.empty());
         PullRequestStep step = steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.of("then comment on DEMO-7"));
-        when(tasks.find(task.id())).thenReturn(Optional.empty());
         look();
-        assertThat(steps.require(step.id()).state()).as("the user may have opened one that is not read yet").isEqualTo(State.PLANNED);
+        // The lists may not have been read, and the user may open one days after the task has ended.
         runner.listsRefreshed(new PullRequestsRefreshed());
-        assertThat(steps.require(step.id()).state()).isEqualTo(State.LEFT_OUT);
+        assertThat(steps.require(step.id()).state()).isEqualTo(State.PLANNED);
     }
 
     @Test
@@ -800,6 +879,19 @@ class TestPullRequestSteps
         merge(NOW);
         runner.listsRefreshed(new PullRequestsRefreshed());
         verifyNoMoreInteractions(refresh);
+    }
+
+    /** Another pull request of the same repository. */
+    private PullRequest pull(int number, String state)
+    {
+        PullRequest other = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(other.repo()).thenReturn("owner/repo");
+        when(other.number()).thenReturn(number);
+        when(other.state()).thenReturn(state);
+        when(other.createdAt()).thenReturn(NOW);
+        when(ownership.key("workspace", number)).thenReturn(Optional.of(WorkLink.pullRequest(8, number)));
+        when(pullRequests.findByHostingRepository(8, number)).thenReturn(Optional.of(other));
+        return other;
     }
 
     private static TicketComment comment(String text)

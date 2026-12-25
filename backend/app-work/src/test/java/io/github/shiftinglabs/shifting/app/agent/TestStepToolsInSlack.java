@@ -44,6 +44,7 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
+import io.github.shiftinglabs.shifting.core.domain.UserWords.Beside;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
@@ -120,6 +121,7 @@ class TestStepToolsInSlack
             return UserWords.sentences(typed, typed);
         });
         when(words.said(any())).thenReturn(ImmutableList.of(SENTENCE));
+        when(words.beside(any(), any(), anyString())).thenReturn(new Beside(ImmutableList.of(), ImmutableList.of()));
         when(privateItems.closed(any())).thenReturn(true);
         when(origins.of(any(), any())).thenReturn(ImmutableList.of());
         when(places.thread("workspace", SlackAddress.of(THREAD).orElseThrow()))

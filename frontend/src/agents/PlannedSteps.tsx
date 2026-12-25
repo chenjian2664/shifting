@@ -15,7 +15,7 @@ import { plural } from '@shifting/ui/displayText';
 import { Button } from '@shifting/ui/slate';
 import { Clock, GitMerge, GitPullRequestArrow } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
-import { once, setTicketRule, StepRow, ticketDone, TicketRow, useOpenRows } from '../pulls/StepRow';
+import { once, setTicketRule, StepRow, TicketRow, useOpenRows } from '../pulls/StepRow';
 import type { PullStep, RuledTicket, StepAction, StepPull, StepTicket, TaskSteps } from '../pulls/steps';
 import type { AgentTaskDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
@@ -52,8 +52,7 @@ export function PlannedSteps({ task, planned, turnId, onChanged }: { task: Agent
   const shared = { workspaceId: task.workspaceId ?? '', about, onChanged };
   // After the merge, now is when it merges.
   const merged = steps.filter(({ moment }) => moment === 'MERGED' || moment === 'NOW' && stands === 'MERGED');
-  const head = stands === 'MERGED' ? `After ${name} merged` : stands === 'CLOSED' ? `${name} closed without a merge`
-    : merged.every(({ state }) => state === 'DONE') && ruled.every(({ ticket }) => ticketDone(ticket)) ? 'After the merge' : `When ${name} merges`;
+  const head = stands === 'MERGED' ? `After ${name} merged` : stands === 'CLOSED' ? `${name} closed without a merge` : `When ${name} merges`;
   return <>
     <Planned {...shared} icon={<GitMerge size={16} aria-hidden="true" />} head={head} steps={merged} ruled={ruled} />
     <Planned {...shared} icon={<GitPullRequestArrow size={16} aria-hidden="true" />} head="When the pull request opens" steps={steps.filter(({ moment }) => moment === 'OPENED')} ruled={[]} />

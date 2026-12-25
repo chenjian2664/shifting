@@ -45,6 +45,7 @@ const DAYS_AGO = new Date(Date.now() - 3 * 86_400_000).toISOString();
 export const rule = (extra: Partial<CloseRule> = {}): Required<CloseRule> => ({ mode: 'AUTO', status: null, comment: true, includeUnmerged: false, ...extra });
 export const ticket = (extra: Partial<StepTicket> = {}): StepTicket => ({
   kind: 'JIRA', key: 'jira:cloud:10042', label: 'DEMO-7', title: 'Uploads fail over 10 MB', url: 'https://demo.example/browse/DEMO-7', status: 'In Progress', workItemId: 'work-1', revision: 3, says: 'The work is done: owner/repo#40 merged: https://github.com/owner/repo/pull/40',
+  ruleSays: 'The work is done: owner/repo#40 merged: https://github.com/owner/repo/pull/40',
   closing: { rule: rule(), source: 'DEMO-7', stage: 'WAITING', detail: 'Waiting on #40.', dismissed: false }, waitsFor: [], closedAt: null, comment: null, ...extra,
 });
 
@@ -505,11 +506,14 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert([...again.host.querySelectorAll('.planned-steps > footer button')].map(each => each.textContent).join() === 'Change', 'What the user chose before would not come back');
       }
       finally { again.dispose(); }
-      const over = showTurn([], [ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'Set DEMO-7 to Done', dismissed: false }, closedAt: DAYS_AGO })]);
+      // Somebody closed the ticket by hand while the pull request is open.
+      const done = ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'DEMO-7 is already done', dismissed: false } });
+      const open = showTurn([], [], { getTaskSteps: async () => ({ steps: [], tickets: [{ turnId: 'turn-1', ticket: done, first: true, pull: pull('OPEN') }] }) });
       try {
-        await until(() => over.host.querySelector('header')?.textContent?.startsWith('After the merge') === true, 'What the merge did is not waited for again');
+        await until(() => open.rows().length === 1, 'The ticket shows');
+        assert(open.host.querySelector('header')?.textContent?.startsWith('When #40 merges') === true, `Nothing merged yet: ${open.host.querySelector('header')?.textContent}`);
       }
-      finally { over.dispose(); }
+      finally { open.dispose(); }
     }],
     ['the second click of a double click answers nothing', () => each({ ...none, steps: [step(SLACK, { state: 'IDEA' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls }) => {
       const click = (label: string, detail: number) => button(label, host).dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
@@ -580,13 +584,22 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     })],
     ['a form says why it cannot be saved, and gives the keyboard back to the plus', () => each(none, async shown => {
       const { host } = shown;
-      const mail = await choose(shown, 'Send an email');
-      const to = element<HTMLInputElement>('input', mail);
-      const add = button('Add', mail);
-      const type = async (words: string) => { changeInput(to, words); await settle(); };
-      await type('Cleo Smith <cleo@demo.example>, "Lee, Ben" <ben@demo.example>; dan@demo.example');
-      assert(!add.disabled, 'Addresses are taken out of what a mail program copies');
-      await type('Cleo Smith, ben@demo.example');
+      const typed = async (words: string) => {
+        const mail = await choose(shown, 'Send an email');
+        const to = element<HTMLInputElement>('input', mail);
+        changeInput(to, words);
+        await settle();
+        return { mail, to, add: button('Add', mail) };
+      };
+      for (const [words, people] of [['Cleo Smith <cleo@demo.example>, "Lee, Ben" <ben@demo.example>; dan@demo.example', 'cleo@demo.example ben@demo.example dan@demo.example'],
+        ['cleo@demo.example Ben Smith <ben@demo.example>', 'cleo@demo.example ben@demo.example']]) {
+        const before = shown.calls.length;
+        (await typed(words)).add.click();
+        await until(() => shown.calls.length === before + 1 && host.querySelector('.pull-step__form') === null, `It is saved: ${words}`);
+        const [, , { to }] = shown.calls[before] as [string, string, { to: string[] }];
+        assert(to.join(' ') === people, `Addresses are taken out of what a mail program copies: ${to.join(' ')}`);
+      }
+      const { mail, to, add } = await typed('Cleo Smith, ben@demo.example');
       assert(add.disabled && mail.querySelector('[role="alert"]') === null, 'Nothing is said while they type');
       // A window without the focus tells no field that it lost it.
       to.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));

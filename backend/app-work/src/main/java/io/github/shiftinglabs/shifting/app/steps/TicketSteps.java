@@ -56,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -86,9 +87,10 @@ public class TicketSteps
      * @param closedAt when its rule closed it
      * @param comment the comment on it that the start of a task chose for the pull request's end
      * @param says the words of the comment on it once the pull request merges, as they would read now, also when none is chosen
+     * @param ruleSays the same for the comment of its rule, which is all that goes out once the user has set one
      */
     public record Ticket(GoalItemKind kind, String key, String label, String title, Optional<String> url, String status, Optional<String> workItemId, long revision,
-            Optional<WorkItemClosing> closing, List<String> waitsFor, Optional<Instant> closedAt, Optional<EndComment> comment, String says) {}
+            Optional<WorkItemClosing> closing, List<String> waitsFor, Optional<Instant> closedAt, Optional<EndComment> comment, String says, String ruleSays) {}
 
     /**
      * A ticket whose rule an agent set in this turn of its task.
@@ -140,9 +142,10 @@ public class TicketSteps
         for (PullRequestTickets.News ticket : behind.newComments(workspaceId, number)) {
             String identity = WorkLink.jira(ticket.cloudId(), ticket.issueId());
             if (!taken.contains(identity)) {
-                tickets.computeIfAbsent(identity, _ -> new Ticket(GoalItemKind.JIRA, GoalItem.jiraKey(ticket.connectionId(), ticket.cloudId(), ticket.issueId()), ticket.key(),
+                String says = WorkItemCloser.comment(work.pullsWith(workspaceId, identity, pull));
+                tickets.putIfAbsent(identity, new Ticket(GoalItemKind.JIRA, GoalItem.jiraKey(ticket.connectionId(), ticket.cloudId(), ticket.issueId()), ticket.key(),
                         ticket.title(), jira.cachedIssue(ticket.cloudId(), ticket.issueId()).map(JiraIssue::url), ticket.status(), Optional.empty(), 0, Optional.empty(),
-                        ImmutableList.of(), Optional.empty(), Optional.empty(), WorkItemCloser.comment(work.pullsWith(workspaceId, identity, pull))));
+                        ImmutableList.of(), Optional.empty(), Optional.empty(), says, says));
             }
         }
         return ImmutableList.copyOf(tickets.values());
@@ -159,27 +162,29 @@ public class TicketSteps
         Optional<EndComment> comment = own.flatMap(found -> endComment(item, found));
         List<GoalItemView> pulls = pull.filter(_ -> own.isEmpty()).map(key -> work.pullsWith(view.workspaceId(), source.identity(), key))
                 .orElseGet(() -> WorkItemService.currentPulls(view.links(), view.history()));
+        String ruleSays = pull.isEmpty() && pulls.isEmpty() ? BEFORE_THE_PULL_REQUEST : closer.comment(view, pulls);
         return view.links().stream().filter(link -> link.key().equals(source.reference().key())).findFirst()
                 .map(link -> new Ticket(link.kind(), link.key(), link.label(), link.title(), link.url(), link.status(), Optional.of(view.id()), view.revision(),
-                        closing(view, current, closed), others(view, pull), closed.map(WorkItemEvent::at), comment,
-                        pull.isEmpty() && pulls.isEmpty() ? BEFORE_THE_PULL_REQUEST : says(view, own, comment, pulls)));
+                        closing(view, link.label(), current, closed), others(view, pull), closed.map(WorkItemEvent::at), comment,
+                        says(view, own, comment, pulls, ruleSays), ruleSays));
     }
 
-    /** What the end of a pull request led to stays on its page while the work goes on in another round. The rule of that round is not for it. */
-    private static Optional<WorkItemClosing> closing(WorkItemView view, boolean current, Optional<WorkItemEvent> closed)
+    /**
+     * What the end of a pull request led to stays on its page while the work goes on in another round, also when the user takes the rule of that away.
+     * That rule is not for this pull request.
+     */
+    private static Optional<WorkItemClosing> closing(WorkItemView view, String label, boolean current, Optional<WorkItemEvent> closed)
     {
-        if (closed.isPresent()) {
-            return view.closing().map(rule -> new WorkItemClosing(rule.rule(), rule.source(), WorkItemClosing.Stage.CLOSED, closed.orElseThrow().detail(), false));
-        }
-        return view.closing().filter(_ -> current);
+        CloseRule rule = view.closing().map(WorkItemClosing::rule).orElseGet(() -> new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
+        return closed.map(event -> new WorkItemClosing(rule, label, WorkItemClosing.Stage.CLOSED, event.detail(), false)).or(() -> view.closing().filter(_ -> current));
     }
 
     /** The comment that a start chose goes out first, and then the one of the rule only tells of other pull requests. */
-    private String says(WorkItemView view, Optional<GoalItemView> own, Optional<EndComment> comment, List<GoalItemView> pulls)
+    private static String says(WorkItemView view, Optional<GoalItemView> own, Optional<EndComment> comment, List<GoalItemView> pulls, String ruleSays)
     {
         boolean ruled = view.closing().filter(closing -> closing.rule().comment()).isPresent();
         return own.filter(_ -> comment.isPresent() && (!ruled || pulls.size() == 1))
-                .flatMap(pull -> pull.url().map(url -> IssueDevelopmentService.words(WorkItemService.ended(merges(pull)), url))).orElseGet(() -> closer.comment(view, pulls));
+                .flatMap(pull -> pull.url().map(url -> IssueDevelopmentService.words(WorkItemService.ended(merges(pull)), url))).orElse(ruleSays);
     }
 
     /**
@@ -250,37 +255,42 @@ public class TicketSteps
     {
         String workspaceId = task.workspaceId().orElseThrow();
         Stream<WorkItemView> own = work.forTask(task.id().toString()).filter(item -> item.workspaceId().equals(workspaceId)).map(work::view).stream();
-        Stream<WorkItemView> linked = ownership.ownPullRequest(task).stream()
+        Stream<WorkItemView> linked = ownership.ownPullRequest(task).filter(pull -> !TaskPullRequestOwnership.isAbandoned(pull)).stream()
                 .flatMap(pull -> work(workspaceId, pull.number(), key(workspaceId, pull.number())).values().stream());
         return Stream.concat(own, linked).filter(item -> item.closing().isPresent())
                 .collect(toImmutableMap(WorkItemView::id, item -> item, (first, _) -> first)).values().asList();
     }
 
     /**
-     * The same for the conversation of the task, which shows a rule at the turn that set it. What came of it stays there when the task goes on
-     * with another pull request, whose merge begins a round of its own.
+     * The same for the conversation of the task, which shows a rule at the turn that set it. A task may go on with another pull request, and what the
+     * merge of the first one did stays at the turn that asked for that.
      */
     public List<Ruled> ruledInTurns(AgentTask task)
     {
         String workspaceId = task.workspaceId().orElseThrow();
-        Map<String, Optional<PullRequest>> pulls = new LinkedHashMap<>();
+        String taskId = task.id().toString();
+        Map<String, Ruled> ruled = new LinkedHashMap<>();
+        Consumer<Ruled> keep = found -> ruled.putIfAbsent(found.turnId() + found.ticket().key(), found);
         for (PullRequest pull : ownership.ownPullRequests(task)) {
             String key = key(workspaceId, pull.number());
-            work(workspaceId, pull.number(), key).keySet().stream()
-                    .filter(id -> !TaskPullRequestOwnership.isOpen(pull) || !WorkItemService.goesOnFor(work.requireItem(workspaceId, id), key))
-                    .forEach(id -> pulls.putIfAbsent(id, Optional.of(pull)));
+            for (WorkItemView view : work(workspaceId, pull.number(), key).values()) {
+                WorkItem item = work.requireItem(workspaceId, view.id());
+                // After one that closed without a merge, the work of the task waits for the next one.
+                boolean waits = TaskPullRequestOwnership.isAbandoned(pull) && view.links().stream().anyMatch(link -> link.kind() == GoalItemKind.TASK && link.key().equals(taskId));
+                if (!waits && !(TaskPullRequestOwnership.isOpen(pull) && WorkItemService.goesOnFor(item, key))) {
+                    ruled(view, item, Optional.of(key), Optional.of(StepPull.of(pull))).ifPresent(keep);
+                }
+            }
         }
-        work.forTask(task.id().toString()).filter(item -> item.workspaceId().equals(workspaceId)).ifPresent(item -> pulls.putIfAbsent(item.id(), Optional.empty()));
-        ImmutableList.Builder<Ruled> ruled = ImmutableList.builder();
-        pulls.forEach((id, pull) -> {
-            WorkItem item = work.requireItem(workspaceId, id);
-            Optional<String> turn = item.history().reversed().stream().map(WorkItemEvent::operationId).filter(event -> event.startsWith(WorkItemService.IN_TURN)).findFirst()
-                    .map(event -> event.split(":")[1]);
-            Optional<Ticket> ticket = WorkItemService.source(item).flatMap(source -> ticket(work.view(item), item, source, pull.map(found -> key(workspaceId, found.number()))));
-            ticket.filter(shown -> shown.closing().isPresent()).flatMap(shown -> turn.map(set -> new Ruled(set, shown, WorkItemService.ruledOnce(item), pull.map(StepPull::of))))
-                    .ifPresent(ruled::add);
-        });
-        return ruled.build();
+        work.forTask(taskId).filter(item -> item.workspaceId().equals(workspaceId))
+                .flatMap(item -> ruled(work.view(item), item, Optional.empty(), Optional.empty())).ifPresent(keep);
+        return ImmutableList.copyOf(ruled.values());
+    }
+
+    private Optional<Ruled> ruled(WorkItemView view, WorkItem item, Optional<String> key, Optional<StepPull> pull)
+    {
+        return WorkItemService.ruledIn(item, key).flatMap(turn -> WorkItemService.source(item).flatMap(source -> ticket(view, item, source, key))
+                .filter(ticket -> ticket.closing().isPresent()).map(ticket -> new Ruled(turn.turnId(), ticket, turn.first(), pull)));
     }
 
     /** Nothing happens to the issue or ticket of this work any more. */
@@ -362,19 +372,25 @@ public class TicketSteps
         Stream<String> pulls = view.links().stream()
                 .filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.WORKING && !link.key().equalsIgnoreCase(own))
                 .map(link -> link.key().startsWith(repository) ? link.label() : link.key());
-        return Stream.concat(pulls, Stream.of("your yes to the result").filter(_ -> view.completionRule() == WorkItem.CompletionRule.ACCEPTED_RESULT)).collect(toImmutableList());
+        return Stream.concat(pulls, Stream.of("your yes to the result")
+                .filter(_ -> view.completionRule() == WorkItem.CompletionRule.ACCEPTED_RESULT && view.state() != WorkItem.State.DONE)).collect(toImmutableList());
     }
 
-    /** Only the pull request that a task published gets the comment that its start chose. After several tries the last one tells what became of it. */
+    /**
+     * Only the pull request that a task published gets the comment that its start chose. After several tries the last one tells what became of it. One
+     * that is there stays, also when the user wants no more of them.
+     */
     private static Optional<EndComment> endComment(WorkItem item, GoalItemView pull)
     {
         Set<String> done = item.history().stream().map(WorkItemEvent::operationId).collect(toImmutableSet());
-        return item.links().stream().filter(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isPresent()).map(link -> link.reference().key())
-                .filter(task -> done.contains(WorkItemService.publication(task, pull.key()))).findFirst().map(task -> {
-                    String operation = WorkItemService.update(task, WorkItemService.ended(merges(pull)), pull.url().orElse(""));
-                    return item.history().reversed().stream().filter(event -> event.operationId().startsWith(operation)).findFirst()
-                            .map(last -> endComment(task, last)).orElseGet(() -> new EndComment(task, State.PLANNED, Optional.empty()));
-                });
+        return item.links().stream().filter(link -> done.contains(WorkItemService.publication(link.reference().key(), pull.key()))).findFirst().flatMap(link -> {
+            String task = link.reference().key();
+            boolean chosen = link.updates().filter(PullRequestUpdates::commentOnClose).isPresent();
+            String operation = WorkItemService.update(task, WorkItemService.ended(merges(pull)), pull.url().orElse(""));
+            Optional<EndComment> tried = item.history().reversed().stream().filter(event -> event.operationId().startsWith(operation)).findFirst()
+                    .map(last -> endComment(task, last));
+            return tried.or(() -> Optional.of(new EndComment(task, State.PLANNED, Optional.empty()))).filter(comment -> chosen || comment.state() == State.DONE);
+        });
     }
 
     private static EndComment endComment(String task, WorkItemEvent last)

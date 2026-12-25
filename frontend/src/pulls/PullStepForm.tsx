@@ -326,7 +326,7 @@ function TicketFields({ action, busy, workspaceId, tickets, onChange, onRefused 
 }
 
 /** People as they are typed or, from a mail program, pasted: "Name <address>". */
-const addresses = (typed: string): string[] => typed.replace(/(?:"[^"]*"\s*|[^"<>,;]*)<([^<>]*)>/g, ' $1 ').split(/[\s,;]+/).filter(address => address !== '');
+const addresses = (typed: string): string[] => typed.replace(/(?:"[^"]*"\s*|(?<![^\s,;])(?:[^\s"<>,;@]+\s+)*)<([^<>]*)>/g, ' $1 ').split(/[\s,;]+/).filter(address => address !== '');
 
 function MailFields({ action, busy, onChange, onRefused }: FieldsProps<'EMAIL'>) {
   const [accounts, setAccounts] = useState<string[]>([]);
@@ -395,7 +395,7 @@ export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket
   return <form ref={form} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onEscape(event, onClose)}>
     {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" disabled={busy} onChange={event => setStatus(event.target.value)} /></Field>}
     <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment</label>
-    {comment && <p className="pull-step__says">“{ticket.says}”</p>}
+    {comment && <p className="pull-step__says">“{ticket.ruleSays}”</p>}
     <SegmentedControl aria-label="How" className="pull-step__when" options={[{ value: 'AUTO', label: 'By itself' }, { value: 'ASK', label: 'Ask me first' }]} value={mode} onValueChange={setMode} />
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     <footer><Button size="sm" type="submit" disabled={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={onClose}>Cancel</Button></footer>

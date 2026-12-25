@@ -243,7 +243,7 @@ class TestWaitingSteps
         TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         PullRequestSteps steps = new PullRequestSteps(rows, ownership, pullRequests, ImmutableList.of(work), _ -> {}, clock);
-        StepRunner runner = new StepRunner(rows, steps, ownership, tasks, new DefaultListableBeanFactory().getBeanProvider(PullRequestRefreshService.class), clock,
+        StepRunner runner = new StepRunner(rows, steps, tasks, new DefaultListableBeanFactory().getBeanProvider(PullRequestRefreshService.class), clock,
                 new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestWaitingSteps.class)));
         return new WaitingSteps(steps, runner, tasks);
     }

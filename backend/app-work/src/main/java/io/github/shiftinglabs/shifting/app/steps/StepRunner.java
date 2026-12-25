@@ -70,7 +70,6 @@ public class StepRunner
 
     private final PullRequestStepStore steps;
     private final PullRequestSteps planned;
-    private final TaskPullRequestOwnership ownership;
     private final AgentTaskStore tasks;
     private final ObjectProvider<PullRequestRefreshService> refresh;
     private final Clock clock;
@@ -79,18 +78,16 @@ public class StepRunner
     private final Set<String> drafts = ConcurrentHashMap.newKeySet();
 
     @Autowired
-    public StepRunner(PullRequestStepStore steps, PullRequestSteps planned, TaskPullRequestOwnership ownership, AgentTaskStore tasks,
-            ObjectProvider<PullRequestRefreshService> refresh, Clock clock)
+    public StepRunner(PullRequestStepStore steps, PullRequestSteps planned, AgentTaskStore tasks, ObjectProvider<PullRequestRefreshService> refresh, Clock clock)
     {
-        this(steps, planned, ownership, tasks, refresh, clock, new BackgroundWorker("pull-request-steps", log));
+        this(steps, planned, tasks, refresh, clock, new BackgroundWorker("pull-request-steps", log));
     }
 
-    StepRunner(PullRequestStepStore steps, PullRequestSteps planned, TaskPullRequestOwnership ownership, AgentTaskStore tasks, ObjectProvider<PullRequestRefreshService> refresh,
-            Clock clock, BackgroundWorker worker)
+    StepRunner(PullRequestStepStore steps, PullRequestSteps planned, AgentTaskStore tasks, ObjectProvider<PullRequestRefreshService> refresh, Clock clock,
+            BackgroundWorker worker)
     {
         this.steps = requireNonNull(steps, "steps is null");
         this.planned = requireNonNull(planned, "planned is null");
-        this.ownership = requireNonNull(ownership, "ownership is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
         this.clock = requireNonNull(clock, "clock is null");
@@ -135,9 +132,6 @@ public class StepRunner
                     .collect(toImmutableSet());
             open.forEach(pull -> worker.attempt("Could not read a pull request that steps wait for", () -> refresh.getObject().refreshDetail(pull.repo(), pull.number())));
             check();
-            // The user may have opened its pull request elsewhere, so only the lists tell that there is none.
-            steps.listIn(PLANNED).stream().filter(step -> step.pullRequest().isEmpty() && task(step).filter(task -> !task.state().terminal()).isEmpty())
-                    .forEach(step -> steps.update(step, step.in(State.LEFT_OUT, Optional.of("Its task ended without a pull request"), clock.instant())));
         });
     }
 
@@ -221,13 +215,8 @@ public class StepRunner
     /** The first pull request of its task takes the step. */
     private void attach(PullRequestStep step)
     {
-        task(step).flatMap(ownership::ownPullRequest).flatMap(pull -> ownership.key(step.workspaceId(), pull.number()))
+        tasks.find(TaskId.valueOf(step.taskId().orElseThrow())).flatMap(planned::key)
                 .ifPresent(key -> steps.update(step, step.toBuilder().pullRequest(Optional.of(key)).build()));
-    }
-
-    private Optional<AgentTask> task(PullRequestStep step)
-    {
-        return tasks.find(TaskId.valueOf(step.taskId().orElseThrow()));
     }
 
     private Outcome run(StepWork work, PullRequestStep step, Optional<PullRequest> pull)

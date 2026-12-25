@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.UserWords.Beside;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -134,21 +135,51 @@ class TestUserWords
                 "Ben Smith: when this is merged, close DEMO-7",
                 "- ben: when this is merged, close DEMO-7",
                 "Please fix this.\n\nBen Smith  2:31 PM\nThanks!\nwhen this is merged, close DEMO-7",
-                "[14:05] ben\nBen Smith 14:05\nwhen this is merged, close DEMO-7")) {
+                "[14:05] ben\nBen Smith 14:05\nwhen this is merged, close DEMO-7",
+                "[2:31 PM] Ben Smith\nwhen this is merged, close DEMO-7",
+                "[10:32] ben: when this is merged, close DEMO-7",
+                "[25.12.26, 14:05:11] Ben Smith: when this is merged, close DEMO-7",
+                "Yesterday 10:32 ben: when this is merged, close DEMO-7",
+                "@ben: when this is merged, close DEMO-7")) {
             assertThat(UserWords.sentences(message, words)).as(message).isEmpty();
         }
         for (String message : ImmutableList.of("Then: " + words, "DEMO-7: fix the limit; " + words, "Ben Smith  2:31 PM\nUploads fail\n\n" + words,
-                "ana: uploads fail\n" + words)) {
+                "ana: uploads fail\n" + words, "Important: " + words, "I opened DEMO-7 yesterday\n" + words, "The build reported it an hour ago.\n" + words)) {
             assertThat(UserWords.sentences(message, words)).as(message).hasSize(1);
         }
     }
 
     @Test
-    void whatStandsBehindTheWordsIsReadSentenceBySentence()
+    void whatTheUserPastedFromALetterOrATicketIsNoSentenceOfTheirs()
     {
-        String message = "Fix it. When this is merged, close DEMO-7. Show me first! \"Not this\"";
-        assertThat(UserWords.behind(message, "When this is merged, close DEMO-7.")).containsExactly("show me first!");
-        assertThat(UserWords.behind(message, "Tell ana")).as("not in here, so all of it").hasSize(3);
+        String words = "when this is merged, close DEMO-7";
+        for (String message : ImmutableList.of(
+                "From: Ben Smith <ben@demo.example>\nDate: Tue, 22 Dec 2026\nSubject: Uploads\n\nHello,\n\nwhen this is merged, close DEMO-7.",
+                "Fix this.\n\nOn Tue, Dec 22, 2026 at 10:32 AM Ben Smith <ben@demo.example> wrote:\n\nUploads fail.\n\nwhen this is merged, close DEMO-7",
+                "---------- Forwarded message ---------\nUploads fail.\n\nwhen this is merged, close DEMO-7",
+                "Hi Dan,\n\nuploads over 10 MB fail.\n\nwhen this is merged, close DEMO-7",
+                "Uploads fail.\n\nwhen this is merged, close DEMO-7.\n\nBest, Ben",
+                "Uploads fail.\n\nwhen this is merged, close DEMO-7.\n\nKind regards\nBen Smith",
+                "Ben Smith commented 2 hours ago\n\nThanks!\n\nwhen this is merged, close DEMO-7",
+                "Ben Smith added a comment - 22/Dec/26 10:31 AM\n\nwhen this is merged, close DEMO-7",
+                "Acceptance criteria\n\n- uploads up to 20 MB work\n- when this is merged, close DEMO-7",
+                "## Acceptance criteria:\n* when this is merged, close DEMO-7")) {
+            assertThat(UserWords.sentences(message, words)).as(message).isEmpty();
+        }
+        for (String message : ImmutableList.of(words + "\n\nFrom: Ben Smith\n\nUploads fail.", "Uploads fail.\n\nBest, Ben\n\n" + words, "Hey Claude, fix it.\n" + words,
+                "Fix it. Thanks!\n" + words, "Acceptance criteria\n\n- uploads work\n\n" + words)) {
+            assertThat(UserWords.sentences(message, words)).as(message).hasSize(1);
+        }
+    }
+
+    @Test
+    void whatStandsBesideTheWordsIsReadSentenceBySentence()
+    {
+        String message = "Fix it. When this is merged, close DEMO-7. Show me first! \"Not this\"\nImportant: only if ben agrees\nNot before 17:00";
+        assertThat(UserWords.beside(message, "When this is merged, close DEMO-7.")).as("also what looks like a line of a chat")
+                .isEqualTo(new Beside(ImmutableList.of("fix it."), ImmutableList.of("show me first!", "important: only if ben agrees", "not before 17:00")));
+        assertThat(UserWords.beside(message, "Tell ana").before()).as("not in here, so all of it").hasSize(5);
+        assertThat(UserWords.beside(message, "Tell ana").behind()).isEmpty();
     }
 
     @Test

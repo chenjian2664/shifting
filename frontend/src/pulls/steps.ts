@@ -69,6 +69,8 @@ export type StepTicket = {
   revision: number;
   /** What a comment on it says once the pull request merges, as things stand. */
   says: string;
+  /** The same for the comment of its rule, which is all that goes out once the user sets one. */
+  ruleSays: string;
   closing: ReturnType<typeof parseClosing> | null;
   /** The other pull requests that have to end first. */
   waitsFor: string[];
@@ -188,7 +190,7 @@ function parseTicket(value: unknown): StepTicket {
   return {
     kind: oneOf(ticket.kind, ['ISSUE', 'JIRA'] as const, 'ticket kind'), key: text(ticket.key, 'ticket key'), label: text(ticket.label, 'ticket label'), title: text(ticket.title, 'ticket title'),
     url: optionalText(ticket.url, 'ticket address'), status: text(ticket.status, 'ticket status'), workItemId: optionalText(ticket.workItemId, 'ticket work'),
-    revision: count(ticket.revision, 'ticket revision'), says: text(ticket.says, 'ticket comment'), closing: ticket.closing == null ? null : parseClosing(ticket.closing),
+    revision: count(ticket.revision, 'ticket revision'), says: text(ticket.says, 'ticket comment'), ruleSays: text(ticket.ruleSays, 'comment of the rule'), closing: ticket.closing == null ? null : parseClosing(ticket.closing),
     waitsFor: list(ticket.waitsFor, 'ticket waits', name => text(name, 'pull request')), closedAt: optionalText(ticket.closedAt, 'ticket time'),
     comment: comment === null ? null : { taskId: text(comment.taskId, 'task'), state: oneOf(comment.state, STATES, 'comment state'), detail: optionalText(comment.detail, 'comment detail') },
   };
