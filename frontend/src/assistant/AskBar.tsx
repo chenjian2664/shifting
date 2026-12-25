@@ -130,7 +130,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
   const [pointing, setPointing] = useState(false);
   const [target, setTarget] = useState<PointTarget | null>(null);
   // Read while the bar has the caret too, so its list has the newest conversations.
-  const { view: chat, unread, conversations, error, sending, busy, send, stop, retry, refresh } = useAssistant(focused || open, conversation);
+  const { view: chat, unread, conversations, error, sending, busy, send, stop, stopping, retry, refresh } = useAssistant(focused || open, conversation);
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const replyInput = useRef<HTMLTextAreaElement>(null);
@@ -380,7 +380,7 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
     ...(chat?.assessing ?? 0) > 0 ? [<>Reviewing {chat?.assessing} {chat?.assessing === 1 ? 'result' : 'results'} in the background</>] : [],
     ...chat?.readsPages === true ? [<><Globe size={12} aria-hidden="true" />A web page’s words are in this conversation, so the Assistant reads but doesn’t act here. Ask in the bar for one that can.</>] : [],
   ];
-  const stopping = running && reply.trim() === '';
+  const stops = running && reply.trim() === '';
   const screenChip = screen !== null && <ContextChip icon={<PanelTop size={14} aria-hidden="true" />} name={refLabel(screen)} removeLabel="Leave what's on screen out"
     onRemove={() => setHiddenScreen(screen)} title="Sent with your words: what this page shows. Remove it to ask without it." />;
   return (
@@ -549,9 +549,9 @@ export default function AskBar({ chatEnabled, onScreen, notices, onLeaveWebPage,
             <Composer variant="thin" inputRef={replyInput} header={replyAdded.chips} onPaste={replyAdded.paste}
               add={<AttachButton title="Add files or photos (⌘U)" enabled={!sending} onAttach={replyAdded.attach} />}
               aria-label="Ask a follow-up" placeholder="Ask a follow-up" value={reply} maxLength={16 * 1024} busy={sending}
-              onChange={event => keepUnsentWords(conversation, event.target.value)} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stopping}
+              onChange={event => keepUnsentWords(conversation, event.target.value)} onSubmit={followUp} submitEnabled={reply.trim() !== '' && !sending} showSubmit={!stops}
               submitLabel={busy ? 'Send after the current reply' : 'Send the follow-up'} submitTitle={busy ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
-              trailingActions={stopping && <StopButton variant="thin" label="Stop this reply" onStop={stop} />}
+              trailingActions={stops && <StopButton variant="thin" label="Stop this reply" stopping={stopping} onStop={stop} />}
               end={<>
                 {screenChip}
                 {items.length > 0 && <button type="button" className="agt-compose__chip" onClick={() => leave(() => onPage(conversationRoute(conversation)))}>

@@ -138,7 +138,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   const [, setPicked] = useState(0);
   const conversation = pageConversations.get(tab.id) ?? crypto.randomUUID();
   pageConversations.set(tab.id, conversation);
-  const { view: chat, unread, conversations, error, sending, send, stop, retry, refresh } = useAssistant(true, conversation);
+  const { view: chat, unread, conversations, error, sending, send, stop, stopping, retry, refresh } = useAssistant(true, conversation);
   const [history, setHistory] = useState(false);
   const [thisPage, setThisPage] = useState(unsent?.thisPage ?? true);
   const [extras, setExtras] = useState<string[]>(unsent?.extras ?? []);
@@ -372,7 +372,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
                 placeholder={items.length > 0 ? 'Ask a follow-up' : front === null ? 'Ask, or type @ to add open pages' : 'Ask about this page'}
                 onChange={event => change(event.target.value)} onKeyDown={keyDown} onSubmit={() => void submit(draft)} submitEnabled={draft.trim() !== '' && !sending}
                 showSubmit={!running || draft.trim() !== ''} submitLabel="Send" submitTitle={running ? 'Answers after the current reply (Enter)' : 'Send (Enter)'}
-                trailingActions={running && <StopButton variant="thin" label="Stop this reply" onStop={stop} />}
+                trailingActions={running && <StopButton variant="thin" label="Stop this reply" stopping={stopping} onStop={stop} />}
                 add={<button type="button" className="agt-compose__chip is-icon" aria-label="Add pages" aria-expanded={picker !== null} title="Add other open pages (@)"
                   onClick={() => { setHighlight(-1); setPicker(picker === null ? { byAt: false } : null); }}><AtSign size={16} aria-hidden="true" /></button>}
                 header={<>

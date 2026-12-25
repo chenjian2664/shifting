@@ -160,6 +160,30 @@ async function keepsWhatIsWrittenMeanwhile(): Promise<void> {
   finally { keepUnsentWords(NEW, ''); dispose(); }
 }
 
+async function stopsAtThePress(): Promise<void> {
+  const talk = answering();
+  const stopped = Promise.withResolvers<void>();
+  let stops = 0;
+  const { stopAssistant } = talk.bridge;
+  talk.bridge.stopAssistant = async () => { stops++; await stopped.promise; await stopAssistant(); };
+  const dispose = await openBar(talk);
+  try {
+    await ask(talk, field(), 'Why is the build failing?');
+    talk.take();
+    await until(() => document.querySelector('.assistant-sending') === null, 'It is being answered');
+    const stop = button('Stop this reply');
+    pressOn(stop, 'keys');
+    await settle();
+    assert(stop.textContent === 'Stopping…' && stop.disabled, `Stop says that it was pressed, and takes no second press: ${stop.textContent}`);
+    const box = element<HTMLTextAreaElement>('.ask-bar__panel textarea');
+    assert(document.activeElement === box, `The button goes with the reply, so the keyboard goes on in the box: ${document.activeElement?.outerHTML.slice(0, 80)}`);
+    stopped.resolve();
+    await until(() => document.querySelector('.ask-bar__panel .is-stop') === null, 'It stops');
+    assert(stops === 1 && document.activeElement === box, 'Once, and the keyboard is still there');
+  }
+  finally { dispose(); }
+}
+
 async function tellsWhereTheUserIs(): Promise<void> {
   const talk = answering([item('USER', 'Why did the sync time out?'), item('REPLY', 'The token ran out.')], SUMMARIES);
   const dispose = await openBar(talk), hash = window.location.hash;
@@ -603,6 +627,7 @@ export const run = () => runScenarios([
   ['A question that could not go is back in the field', comesBackToTheField],
   ['With a picked title it is back there also while its own page is open', comesBackWhole],
   ['What is written while a question goes is kept', keepsWhatIsWrittenMeanwhile],
+  ['Stop answers the press, and leaves the keyboard in the box', stopsAtThePress],
   ['A question that could not go is told where the user is by then', tellsWhereTheUserIs],
   ['An old conversation opens, or says why it can’t', opensAnOldOne],
   ['Words that go on with an old conversation stand at its end', goesOnWithAnOldOne],

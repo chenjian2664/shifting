@@ -59,7 +59,7 @@ export default function AssistantPage({ notices, chatEnabled }: { notices: AppNo
  * them with where each stands now.
  */
 function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: AppNotice[]; chatEnabled: boolean }) {
-  const { view: chat, unread, conversations, error, sending, busy, send, stop, retry, refresh } = useAssistant(true, id);
+  const { view: chat, unread, conversations, error, sending, busy, send, stop, stopping, retry, refresh } = useAssistant(true, id);
   const draft = useUnsentWords(id);
   const [failure, setFailure] = useState<string | null>(null);
   const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set());
@@ -144,7 +144,7 @@ function ConversationPage({ id, notices, chatEnabled }: { id: string; notices: A
                   {files.length > 0 && <p className="assistant-page__files" role="note">Files aren’t kept when you leave this page.</p>}
                   {(added.error ?? error ?? failure) !== null && <p className="assistant-error" role="alert">{added.error ?? error ?? failure}</p>}
                 </>}
-                trailingActions={running && draft.trim() === '' && <StopButton variant={shape} label="Stop this reply" onStop={stop} />}
+                trailingActions={running && draft.trim() === '' && <StopButton variant={shape} label="Stop this reply" stopping={stopping} onStop={stop} />}
                 end={<RoleModel type="DEVELOPMENT" />}>{shape === 'fat' && attach}</Composer>
             ) : <p className="assistant-page__off">Turn on the Assistant in <a href={settingsRoute('features')}>Settings</a> to reply here.</p>}
           </div>

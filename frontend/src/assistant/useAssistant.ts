@@ -75,6 +75,8 @@ export type Assistant = {
   send: (typed: string, visible: string[], onScreen: string | null, ask?: PageAsk, intent?: AssistantIntent, target?: AssistantTargetDto,
     files?: readonly MessageFile[], lead?: string) => Promise<boolean>;
   stop: () => void;
+  /** Stop was pressed, and what it ends has not ended yet. */
+  stopping: boolean;
   /** Answers the last message again after its reply failed. */
   retry: () => Promise<void>;
   /** Reads the conversation again, such as after a card's button left a receipt. */
@@ -91,6 +93,7 @@ export function useAssistant(open: boolean, conversation: string): Assistant {
   const [conversations, setConversations] = useState<AssistantSummaryDto[]>([]);
   const [error, setError] = useState<{ conversation: string; message: string } | null>(null);
   const [unread, setUnread] = useState<{ conversation: string; message: string } | null>(null);
+  const [stopped, setStopped] = useState<string | null>(null);
   const applied = useRef(0);
   const here = useRef(conversation);
   here.current = conversation;
@@ -190,17 +193,19 @@ export function useAssistant(open: boolean, conversation: string): Assistant {
   // What is being answered stops at once, and a question whose pages are still read never goes: its words come back. What is on its way is
   // waited for, or its reply would start after all.
   const stop = useCallback(() => {
+    setStopped(conversation);
     void act(async () => {
       const going = sentTo(conversation).flatMap(({ going: sending, drop }) => { drop?.(); return drop === undefined ? sending ?? [] : []; });
       await window.bridge.stopAssistant(conversation);
       if (going.length === 0) return;
       await Promise.all(going);
       await window.bridge.stopAssistant(conversation);
-    });
+    }).finally(() => setStopped(null));
   }, [act, conversation]);
   const retry = useCallback(() => act(() => window.bridge.retryAssistant(conversation)), [act, conversation]);
 
   return { view, unread: view === null && unread?.conversation === conversation ? unread.message : null, conversations,
     error: error?.conversation === conversation ? error.message : last.findLast(message => message.refused)?.refused ?? null,
-    sending: last.some(message => message.going !== undefined && message.drop === undefined), busy: held?.view.running === true, send, stop, retry, refresh: load };
+    sending: last.some(message => message.going !== undefined && message.drop === undefined), busy: held?.view.running === true, send, stop,
+    stopping: stopped === conversation, retry, refresh: load };
 }
