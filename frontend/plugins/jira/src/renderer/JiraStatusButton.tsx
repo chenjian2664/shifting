@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { jiraIssueLocation, type JiraField, type JiraIssue } from '../contracts';
@@ -28,13 +28,15 @@ export function JiraStatusButton({ issue: listed, disabled = false, boxed = fals
   const issue = store.issue(listed);
   const { detail, loading, error, sending } = store.state(at);
   const [open, setOpen] = useState(false);
+  /** The moves Jira allows right now are being read for the open menu. */
+  const [reading, setReading] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const back = () => { setAsking(null); setFields({}); };
   const show = (next: boolean) => {
     back(); setOpen(next); store.forgive(at, STATUS);
     // The moves last known show at once; Jira names the ones it allows right now.
-    if (next) void store.read(at);
+    if (next) { setReading(true); void store.read(at, 'again').then(() => setReading(false)); }
   };
   const transition = detail?.transitions.find(value => value.id === asking);
   const moves = detail?.transitions.filter(value => value.to.id !== issue.status.id) ?? [];
@@ -58,7 +60,8 @@ export function JiraStatusButton({ issue: listed, disabled = false, boxed = fals
       </form>
       : <><div className="slate-menu__heading">Move in Jira to</div>
         {moves.map(value => <MenuItem key={value.id} onPick={() => choose(value)}><JiraStatusMark issue={{ status: value.to }} /><span>{value.to.name}</span>{value.name !== value.to.name && <span className="jira-muted">{value.name}</span>}</MenuItem>)}
-        {moves.length === 0 && <p className="slate-menu__about">{loading || detail === null && error === null ? <Loading className="p-0">Loading…</Loading> : error ?? 'Jira offers no moves here.'}</p>}</>}
+        {moves.length === 0 && (reading || error === null ? <p className="slate-menu__about">{reading || loading ? <Loading className="p-0">Loading…</Loading> : 'Jira offers no moves here.'}</p>
+          : <Failure line title="Couldn’t load the moves" why={error} onRetry={() => store.read(at, 'again')} />)}</>}
     </Popover>}
   </div>;
 }

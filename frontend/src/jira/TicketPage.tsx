@@ -12,11 +12,11 @@
  * limitations under the License.
  */
 
-import { Button, Loading, Prose } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Prose } from '@shifting/ui/slate';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CodeXml, ExternalLink, FileText, Flag, FolderGit2, Link, Pencil, Pin, PinOff, RefreshCw, Unlink } from 'lucide-react';
 import { ago } from '@shifting/ui/relativeTime';
-import { JiraActivity, JiraAvatar, JiraFields, JiraLinks, JiraPart, JiraStatusButton, JiraSubtasks, JiraTypeIcon, useJiraStore, useJiraTicket } from '@shifting/jira/renderer';
+import { JiraActivity, JiraAvatar, JiraFields, JiraLinks, JiraPart, JiraStatusButton, JiraSubtasks, JiraTypeIcon, JiraUnread, useJiraStore, useJiraTicket } from '@shifting/jira/renderer';
 import { useAgentAvailability } from '../agents/availability';
 import TaskEnd from '../agents/TaskEnd';
 import { errorMessage } from '../errorMessage';
@@ -56,7 +56,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const { connectionId, cloudId, issueId } = location;
   const at = useMemo(() => ({ connectionId, cloudId, issueId }), [connectionId, cloudId, issueId]);
   const store = useJiraStore();
-  const { detail, loading, error, lookedAt, refused } = useJiraTicket(at);
+  const ticket = useJiraTicket(at);
+  const { detail, loading, error, lookedAt, refused } = ticket;
   const issue = store.known(at);
   const covered = useContext(LayerCovered);
   const asPage = useContext(ZoomAsPage);
@@ -104,12 +105,12 @@ export default function TicketPage({ location, start = false, draft, replaces, s
   const frame = (content: React.ReactNode) => <div ref={root} className="pulls-page pulls-page--overlay ticket-page" role="dialog" data-navigation-layer aria-label={issue === null ? 'Ticket' : `Ticket ${issue.key}`} tabIndex={-1}>
     <ZoomScrim onClose={zoom.close} />{content}</div>;
   if (issue === null) {
-    return frame(<><section className={card}><div className="pull-detail__body">{error !== null && !loading
-      ? <div className="pull-detail__error" role="alert">Could not load this ticket. {error} <Button variant="outline" size="sm" type="button" onClick={() => { void store.read(at); }}>Try again</Button></div>
-      : <Loading>Loading…</Loading>}</div></section></>);
+    return frame(<><section className={card}><div className="pull-detail__body">{error === null ? <Loading>Loading ticket…</Loading>
+      : <Failure title="Couldn’t load this ticket" why={error} onRetry={() => store.read(at, 'again')} />}</div></section></>);
   }
 
   const { task } = issue;
+  const notice = failed ?? detail?.error ?? null;
   const link = task === null ? null : { workspaceId: task.workspaceId, taskId: task.id };
   const openTask = () => { if (link !== null) openInPlace({ kind: 'task', ...link }, asPage); };
   const canStart = availability.any && canDevelop(issue);
@@ -126,7 +127,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
     ...issue.status.category === 'done' && !issue.isEpic ? [] : [{ id: 'epic', label: issue.isEpic ? 'Unmark as Epic' : 'Mark as Epic', icon: <Flag aria-hidden="true" />, hint: '', run: () => { void epicMark.mark(); } }],
     ...task === null ? [{ id: 'workspace', label: issue.workspace === null ? 'Choose a workspace' : 'Change the workspace', icon: <FolderGit2 aria-hidden="true" />, hint: '', run: () => setAssigning(true) }]
       : [{ id: 'unlink', label: 'Unlink the task', icon: <Unlink aria-hidden="true" />, hint: 'Keeps the task and its pull request', run: () => { void act(() => window.bridge.unlinkJiraTask(at, task.id)).catch(onFailed); } }],
-    { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: '', disabled: loading, run: () => { void store.read(at); } },
+    { id: 'refresh', label: 'Refresh', icon: <RefreshCw aria-hidden="true" />, hint: '', disabled: loading, run: () => { void store.read(at, 'again'); } },
   ].map(choice => ({ ...choice, section: 'Ticket' as const }));
   const mark = <JiraTypeIcon type={issue.type} size={16} />;
   const titleError = refused.summary;
@@ -154,7 +155,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
           <Button variant="ghost" size="icon-sm" type="button" title="Open in Jira" aria-label={`Open ${issue.key} in Jira`} onClick={() => { void window.bridge.openInAppBrowser(issue.url); }}><ExternalLink aria-hidden="true" /></Button>
           {!asPage && <ZoomActions {...zoom} label="ticket" className="work-head__action" />}
         </>} />
-      {(failed ?? error) !== null && <div className="pull-detail__error" role="alert">{failed ?? error}</div>}
+      {notice !== null && <div className="pull-detail__error" role="alert">{notice}</div>}
+      <JiraUnread ticket={ticket} />
       {titleError !== undefined && <div className="pull-detail__error" role="alert">Jira kept the old title. {titleError}</div>}
       {workShown && <div className="pull-detail__body">{epic.content}</div>}
       <PullColumns details={details} hidden={workShown} aside={<TicketDetails issue={issue} detail={detail} at={at} lookedAt={lookedAt} over={details.over} onWorkspace={() => setAssigning(true)} />}>
@@ -163,7 +165,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
           <article className="pr-card" aria-label="Description">
             <header className="pr-card__header">{detail === null ? <span>Description</span> : <><JiraAvatar person={detail.reporter} /><strong>{detail.reporter?.displayName ?? 'Unknown'}</strong><Created detail={detail} /></>}
               <Button variant="ghost" size="icon-sm" type="button" aria-label="Edit the description in Jira" title="Edit in Jira" onClick={() => { void window.bridge.openInAppBrowser(issue.url); }}><Pencil aria-hidden="true" /></Button></header>
-            <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={issue.body || 'No description.'} />
+            <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={issue.body || (detail === null ? '' : 'No description.')} />
               {detail?.richTextFields.map(field => <section key={field.id} aria-label={field.name}><h3 className="ticket-page__field">{field.name}</h3><MarkdownBody posted body={field.body} /></section>)}</Prose>
           </article>
           {detail !== null && <JiraSubtasks detail={detail} at={at} />}

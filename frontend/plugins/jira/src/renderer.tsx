@@ -14,7 +14,7 @@
 
 export { default as JiraScreen } from './renderer/JiraScreen';
 export { JiraAvatar, JiraTypeIcon, JiraWorkspaceBadge, MenuItem, Popover } from './renderer/parts';
-export { JiraConnect, JiraSignedOut, JiraTicketPanel, jiraHasTickets } from './renderer/JiraTickets';
+export { JiraConnect, JiraSignedOut, JiraTicketPanel, JiraUnread, jiraHasTickets } from './renderer/JiraTickets';
 export { JiraListBar, JiraListTools } from './renderer/JiraListBar';
 export { JiraList, type JiraRow } from './renderer/JiraList';
 export { JiraActivity } from './renderer/JiraActivity';

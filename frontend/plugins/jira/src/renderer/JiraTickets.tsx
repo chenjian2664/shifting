@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 
-import { Button, WaitButton } from '@shifting/ui/slate';
+import { Button, Failure, WaitButton } from '@shifting/ui/slate';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import { relativeTime } from '@shifting/ui/relativeTime';
@@ -29,6 +29,11 @@ import { useJiraSignIn } from './useJiraSignIn';
 import type { JiraTickets } from './useJiraTickets';
 import './jira.css';
 
+/** Why the details of a ticket, or what changed on it since, could not be read. What is known of it stays. */
+export function JiraUnread({ ticket: { detail, error, store, location }, className }: { ticket: ReturnType<typeof useJiraTicket>; className?: string }) {
+  return error !== null && <Failure line className={className} title={detail === null ? 'Couldn’t load the ticket’s details' : 'Couldn’t refresh this ticket'} why={error} onRetry={() => store.read(location, 'again')} />;
+}
+
 /**
  * A ticket beside the list: what the list knows shows at once, and the rest joins it when Jira answers.
  *
@@ -40,15 +45,19 @@ export function JiraTicketPanel({ issue: listed, disabled = false, action, answe
   const { Markdown } = useJiraHost();
   const { connectionId, cloudId, id: issueId } = listed;
   const at = useMemo(() => ({ connectionId, cloudId, issueId }), [connectionId, cloudId, issueId]);
-  const { detail, error, lookedAt, store } = useJiraTicket(at);
+  const ticket = useJiraTicket(at);
+  const { detail, lookedAt, store } = ticket;
   const issue = store.issue(listed);
   const box = useRef<HTMLTextAreaElement>(null);
   const ready = detail !== null;
   useEffect(() => { void store.look(at); }, [at, store]);
-  useEffect(() => { if (answering > 0 && ready) { box.current?.focus(); box.current?.scrollIntoView({ block: 'nearest' }); } }, [answering, ready]);
+  useEffect(() => { if (answering > 0) box.current?.focus(); }, [answering]);
+  // What Jira tells later pushes the box down.
+  useEffect(() => { if (document.activeElement === box.current) box.current?.scrollIntoView({ block: 'nearest' }); }, [answering, ready]);
   return <div className="jira-beside">
     <div className="jira-beside__bar"><JiraStatusButton boxed issue={issue} disabled={disabled} />{action}</div>
-    {error !== null && <p className="jira-beside__error" role="alert">{error}</p>}
+    {detail !== null && detail.error !== null && <p className="jira-beside__error" role="alert">{detail.error}</p>}
+    <JiraUnread ticket={ticket} className="px-0" />
     {issue.body.trim() !== '' && <div className="jira-beside__body"><Markdown body={issue.body} /></div>}
     {children}
     <JiraFields at={at} issue={issue} lookedAt={lookedAt} disabled={disabled} />

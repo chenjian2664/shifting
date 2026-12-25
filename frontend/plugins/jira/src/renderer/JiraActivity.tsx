@@ -83,6 +83,8 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
     if (body === '') return;
     store.comment(at, body, null, jiraMentions(body, people));
     setDraft(''); setRevision(value => value + 1);
+    // The next comment starts where this one was written, also after a press on the button, which is off by then.
+    box.current?.focus({ preventScroll: true });
   };
   const answer = () => {
     const body = reply?.body.trim() ?? '';
@@ -102,7 +104,7 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
     <Markdown body={each.body} />
     {each.error !== null && <div className="jira-said__failed" role="alert"><CircleX size={14} aria-hidden="true" /><span>Not sent. {each.error}</span>
       <Button variant="outline" size="sm" type="button" onClick={() => store.comment(at, each.body, each.parentId, jiraMentions(each.body, people), each.key)}>Try again</Button>
-      <Button variant="ghost" size="sm" type="button" onClick={() => { store.discard(at, each.key); setDraft(each.body); box.current?.focus(); }}>Edit</Button>
+      <Button variant="ghost" size="sm" type="button" onClick={() => { store.discard(at, each.key); setDraft(now => now.trim() === '' ? each.body : `${each.body}\n\n${now}`); box.current?.focus(); }}>Edit</Button>
       <Button variant="ghost" size="sm" type="button" onClick={() => store.discard(at, each.key)}>Discard</Button></div>}
   </div>;
   const state = (each: JiraSending) => each.error === null ? <span className="jira-said__sending"><Spinner size={12} />Sending</span> : 'not sent';
@@ -116,7 +118,7 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
       </ThinComposer></form>
     : <div className="jira-said__body"><Markdown body={value.body} /><div className="jira-said__actions">
       <Button variant="ghost" size="xs" type="button" disabled={disabled} aria-label={`Reply to ${value.author.displayName}`} onClick={() => setReply(now => ({ threadId, parentId, to: value.author.displayName, body: now?.threadId === threadId ? now.body : '' }))}><Reply aria-hidden="true" />Reply</Button>
-      {value.mine && <Button variant="ghost" size="xs" type="button" disabled={disabled} aria-label={value.editableText === null ? 'Edit comment in Jira' : 'Edit comment'} title={value.editableText === null ? 'Edit in Jira: this comment has formatting Shifting cannot edit' : undefined}
+      {value.mine && <Button variant="ghost" size="xs" type="button" disabled={disabled || edit?.saving === true} aria-label={value.editableText === null ? 'Edit comment in Jira' : 'Edit comment'} title={value.editableText === null ? 'Edit in Jira: this comment has formatting Shifting cannot edit' : undefined}
         onClick={() => { if (value.editableText !== null) setEdit({ id: value.id, body: value.editableText, updated: value.updated, saving: false, error: null }); else if (detail !== null) void host.openInAppBrowser(`${detail.issue.url}?focusedCommentId=${encodeURIComponent(value.id)}`); }}><Pencil aria-hidden="true" />Edit</Button>}
     </div></div>;
 
@@ -163,15 +165,16 @@ export function JiraActivity({ at, disabled = false, lookedAt = null, inputRef }
     <form className="jira-composer" onSubmit={event => { event.preventDefault(); send(); }}>
       <ThinComposer field={<JiraMentionTextarea people={people} textareaRef={box} disabled={disabled} aria-label="Add a comment" placeholder="Comment, or @ someone" value={draft} onValue={setDraft} />}
         notice={wordsError !== null && <p className="jira-beside__error" role="alert">{wordsError}</p>} end={<span className="jira-muted">Posts on Jira as you</span>}>
-        <Button size="sm" type="submit" title="Comment (⌘Enter)" disabled={disabled || detail === null || draft.trim() === ''}>Comment</Button>
+        <Button size="sm" type="submit" title="Comment (⌘Enter)" disabled={disabled || draft.trim() === ''}>Comment</Button>
         <BetterWords key={revision} text={draft} textareaRef={box} workspaceId={detail?.issue.workspace?.id} disabled={disabled} onError={onWordsError} />
       </ThinComposer>
     </form>
-    {detail === null ? loading && <div className="jira-skeleton" role="status" aria-label="Loading the activity"><i /><i /><i /></div> : <Timeline aria-label="Newest first">
+    {(detail !== null || sending.length > 0) && <Timeline aria-label="Newest first">
       {view !== 'changes' && sending.filter(each => each.parentId === null).toReversed().map(each => <TimelineItem key={each.key} className="jira-said" aria-label="Your comment" icon={<JiraAvatar person={null} label="You" />} actor="You" action={state(each)}>{waiting(each)}</TimelineItem>)}
       {shown.map((entry, index) => [index === line && index > 0 ? <li key="looked" className="jira-looked"><span>You last looked here</span></li> : null, entry.node])}
       {cut < entries.length && <TimelineMore count={entries.length - cut} open={whole} onClick={() => setWhole(!whole)} />}
     </Timeline>}
+    {detail === null && loading && <div className="jira-skeleton" role="status" aria-label="Loading the activity"><i /><i /><i /></div>}
     {detail !== null && entries.length === 0 && sending.length === 0 && <p className="jira-muted">{view === 'changes' ? 'Nothing changed yet.' : 'No comments yet.'}</p>}
     {detail?.commentsTruncated === true && view !== 'changes' && <p className="jira-notice">Some comments are not loaded. Open Jira to read the full discussion.</p>}
   </section>;

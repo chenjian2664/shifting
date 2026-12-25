@@ -12,12 +12,13 @@
  * limitations under the License.
  */
 
-import { Button } from '@shifting/ui/slate';
+import { Button, Failure } from '@shifting/ui/slate';
 import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
-import { jiraIssueKey, type JiraIssueDetail, type JiraLinkType, type JiraLocation, type JiraRelatedIssue } from '../contracts';
+import { jiraIssueKey, type JiraIssueDetail, type JiraLocation, type JiraRelatedIssue } from '../contracts';
 import { useJiraHost } from './host';
 import { JiraAvatar, JiraStatusMark, message } from './parts';
+import { useRead } from './reads';
 import { useJiraStore } from './ticketStore';
 
 /** One part of a ticket's page: its name, how much it holds, and what can be added to it. */
@@ -80,26 +81,21 @@ export function JiraLinks({ detail, at }: { detail: JiraIssueDetail; at: JiraLoc
   const host = useJiraHost();
   const store = useJiraStore();
   const [open, setOpen] = useState(false);
-  const [types, setTypes] = useState<JiraLinkType[] | null>(null);
+  // Link types come from Jira only when the form needs them.
+  const types = useRead(() => host.bridge.listJiraLinkTypes(at.connectionId, at.cloudId), open);
   const [relation, setRelation] = useState('');
   const [key, setKey] = useState('');
   const [linking, setLinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { issue, links } = detail;
   const target = jiraIssueKey(key);
-  const relations = (types ?? []).flatMap(type => type.inward === type.outward ? [{ value: `${type.id}:outward`, label: type.outward }]
+  const relations = (types.value ?? []).flatMap(type => type.inward === type.outward ? [{ value: `${type.id}:outward`, label: type.outward }]
     : [{ value: `${type.id}:outward`, label: type.outward }, { value: `${type.id}:inward`, label: type.inward }]);
   const words = relations.find(each => each.value === relation)?.label;
   const wrong = key.trim() !== '' && target === null ? 'Enter a ticket key like ENG-1234 or a https://…/browse/KEY link'
     : target === issue.key ? 'A ticket can’t link to itself'
       : target !== null && links.some(link => link.relation === words && link.issue.key === target) ? 'Already linked this way' : null;
   const close = () => { if (linking) return; setOpen(false); setError(null); };
-  const show = () => {
-    if (open) { close(); return; }
-    setOpen(true);
-    // Link types come from Jira only when the form needs them.
-    if (types === null) void host.bridge.listJiraLinkTypes(at.connectionId, at.cloudId).then(setTypes).catch(cause => setError(message(cause)));
-  };
   const link = async (event: FormEvent) => {
     event.preventDefault();
     const [id, side] = relation.split(':');
@@ -110,15 +106,15 @@ export function JiraLinks({ detail, at }: { detail: JiraIssueDetail; at: JiraLoc
     finally { setLinking(false); }
   };
   const said = error ?? wrong;
-  return <JiraPart title="Linked tickets" add={{ label: 'Link a ticket', open, onClick: show }}>
+  return <JiraPart title="Linked tickets" add={{ label: 'Link a ticket', open, onClick: () => open ? close() : setOpen(true) }}>
     {links.map(each => <TicketRow key={each.id} item={each.issue} end={each.relation} onOpen={() => host.openTicket({ ...at, issueId: each.issue.id })} />)}
     {links.length === 0 && !open && <p className="jira-part__none">None</p>}
     {open && <form className="jira-part__form" onKeyDown={leaves(close)} onSubmit={event => { void link(event); }}>
-      <div><select className="jira-field" aria-label="How it is linked" value={relation} disabled={linking || types === null} onChange={event => setRelation(event.target.value)}>
-        <option value="" disabled>{types === null ? 'Loading…' : 'This ticket…'}</option>{relations.map(each => <option key={each.value} value={each.value}>{each.label}</option>)}</select>
+      <div><select className="jira-field" aria-label="How it is linked" value={relation} disabled={linking || types.value === null} onChange={event => setRelation(event.target.value)}>
+        <option value="" disabled>{types.value !== null ? 'This ticket…' : types.error === null ? 'Loading…' : 'Not loaded yet'}</option>{relations.map(each => <option key={each.value} value={each.value}>{each.label}</option>)}</select>
       <input className="jira-field" aria-label="Ticket to link" placeholder="ENG-1234 or a ticket link" autoFocus value={key} onChange={event => setKey(event.target.value)} />
       <Button size="sm" type="submit" pending={linking} disabled={relation === '' || target === null || wrong !== null}>Link</Button><Button variant="ghost" size="sm" type="button" disabled={linking} onClick={close}>Cancel</Button></div>
-      {said !== null && <p className="is-error">{said}</p>}
+      {types.error !== null ? <Failure line className="px-0" title="Couldn’t load the ways to link" why={types.error} onRetry={types.read} /> : said !== null && <p className="is-error">{said}</p>}
     </form>}
   </JiraPart>;
 }

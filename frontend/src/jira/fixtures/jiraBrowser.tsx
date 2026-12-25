@@ -295,8 +295,8 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       changeInput(find, ''); await settle();
       element<HTMLButtonElement>('.jira-value', row('assignee')).click(); await settle();
       const someone = element<HTMLInputElement>('input[aria-label="Find assignee"]', page(), 'Assignee search exists');
-      changeInput(someone, 'nobody by this name'); await settle();
-      assert(page().querySelector('.jira-field-menu')?.textContent?.includes('Nothing matches') === true, 'Typing narrows the assignable people');
+      changeInput(someone, 'nobody by this name');
+      await until(() => page().querySelector('.jira-field-menu')?.textContent?.includes('Nothing matches') === true, 'Typing narrows the assignable people');
       changeInput(someone, ''); await settle(); menuItem('No one').click();
       await until(() => calls.some(call => call.name === 'fields') && row('assignee').textContent?.includes('None') === true, 'A ticket can be nobody’s');
       element<HTMLButtonElement>('.jira-value', row('labels')).click(); await settle();
@@ -323,12 +323,12 @@ export async function run(richDescription: string): Promise<{ name: string; erro
       window.bridge.commentJiraIssue = () => new Promise((_resolve, reject) => { rejectComment = reject; });
       changeInput(composer(), 'Keep these words if sending fails.'); await settle(); button('Comment').click(); await settle();
       const sent = element<HTMLElement>('[aria-label="Your comment"]', page(), 'The comment shows at once');
-      assert(sent.textContent?.includes('Sending') === true && sent.textContent.includes('Keep these words') && composer().value === '' && !composer().disabled, 'It says it is on its way, and another can be written');
+      assert(sent.textContent?.includes('Sending') === true && sent.textContent.includes('Keep these words') && composer().value === '' && !composer().disabled && document.activeElement === composer(), 'It says it is on its way, and another can be written');
       changeInput(composer(), 'A second thought.'); await settle();
       rejectComment(new Error('Comment failed')); await until(() => sent.querySelector('[role="alert"]')?.textContent?.startsWith('Not sent. Comment failed') === true, 'A failure says why');
       assert(composer().value === 'A second thought.', 'What is being written stays');
       button('Edit', sent).click(); await settle();
-      assert(composer().value === 'Keep these words if sending fails.' && page().querySelector('[aria-label="Your comment"]') === null, 'Its words come back to the box');
+      assert(composer().value === 'Keep these words if sending fails.\n\nA second thought.' && page().querySelector('[aria-label="Your comment"]') === null, 'Its words come back to the box, before what is written there by now');
     },
     async 'requires transition fields and retains a failed comment operation'() {
       await mountPreview();

@@ -12,14 +12,15 @@
  * limitations under the License.
  */
 
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUpRight, Check, ChevronDown, Pin, PinOff, Search, X } from 'lucide-react';
 import { shortDate } from '@shifting/ui/displayText';
 import { jiraIssueKey, type JiraChange, type JiraChoice, type JiraIssue, type JiraIssueDetail, type JiraLocation, type JiraSprint, type JiraTicketField, type JiraUser } from '../contracts';
 import { useJiraHost } from './host';
-import { MenuItem, Popover, JiraAvatar, JiraPriorityMark, message } from './parts';
-import { fieldName, isPoints, sameChoices, useJiraTicketStates } from './ticketStore';
+import { MenuItem, Popover, JiraAvatar, JiraPriorityMark } from './parts';
+import { useSearched, useSprints } from './reads';
+import { fieldName, isPoints, sameChoices, useJiraStore, useJiraTicketStates } from './ticketStore';
 
 const TYPED = new Set<JiraTicketField['control']>(['NUMBER', 'DATE', 'TEXT', 'TICKET']);
 const SEVERAL = new Set<JiraTicketField['control']>(['PEOPLE', 'CHOICES', 'LABELS']);
@@ -79,7 +80,7 @@ export function JiraFieldControl({ at, issue: listed, field: own, bare = false, 
   const show = () => {
     if (field.control === 'JIRA') { void host.openInAppBrowser(issue.url); return; }
     store.forgive(at, field.id);
-    if (!open && detail === null) void store.read(at);
+    if (!open && detail === null) void store.read(at, 'again');
     setOpen(now => !now);
   };
   if (!field.editable && field.control !== 'JIRA') return <span className="jira-value is-fixed"><FieldValue field={field} detail={detail} issue={issue} bare={bare} /></span>;
@@ -121,36 +122,22 @@ const FIRST_CHOICES = 60;
 
 function FieldMenu({ at, field, detail, issue, onChange }: { at: JiraLocation; field: JiraTicketField; detail: JiraIssueDetail | null; issue: JiraIssue; onChange: (values: JiraChoice[]) => void }) {
   const { bridge } = useJiraHost();
+  const store = useJiraStore();
   const [words, setWords] = useState('');
-  const [found, setFound] = useState<JiraUser[]>([]);
-  const [sprints, setSprints] = useState<JiraSprint[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const people = field.control === 'PERSON' || field.control === 'PEOPLE';
   const needle = words.trim().toLowerCase();
-  const { connectionId, cloudId } = at;
-  useEffect(() => {
-    if (field.control !== 'SPRINT') return;
-    let active = true;
-    const place = { connectionId, cloudId };
-    void bridge.listJiraSprints(place, null).then(saved => { if (active && saved.length > 0) setSprints(now => now ?? saved); }).catch(() => {});
-    void bridge.listJiraSprints(place, null, true).then(fresh => { if (active) setSprints(fresh); }).catch((cause: unknown) => { if (active) { setSprints(now => now ?? []); setError(message(cause)); } });
-    return () => { active = false; };
-  }, [bridge, cloudId, connectionId, field.control]);
-  useEffect(() => {
-    if (!people || needle.length < 2) { setFound([]); return; }
-    let active = true;
-    // The ticket comes with the first hundred people Jira would assign it to; a big company has more.
-    const timer = window.setTimeout(() => { void bridge.findJiraPeople({ connectionId, cloudId }, needle).then(value => { if (active) setFound(value); }).catch(() => {}); }, 250);
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [bridge, cloudId, connectionId, needle, people]);
-
+  const sprints = useSprints(at, field.control === 'SPRINT');
+  // The ticket comes with the first hundred people Jira would assign it to; a big company has more.
+  const { found, searching, error: unsearched, again } = useSearched<JiraUser>(people ? words : '', text => bridge.findJiraPeople({ connectionId: at.connectionId, cloudId: at.cloudId }, text));
   const definition = detail?.editableFields.find(each => each.id === field.id);
   const choices = useMemo<(JiraChoice & { note?: string })[] | null>(() => {
-    if (field.control === 'SPRINT') return sprints === null ? null : sprints.filter(sprint => sprint.state !== 'closed').map(sprint => ({ id: String(sprint.id), name: sprint.name, note: sprintNote(sprint) }));
+    if (field.control === 'SPRINT') return sprints.value === null ? null : sprints.value.filter(sprint => sprint.state !== 'closed').map(sprint => ({ id: String(sprint.id), name: sprint.name, note: sprintNote(sprint) }));
     if (field.control === 'LABELS') return field.values;
     if (people) return detail === null ? null : [...new Map([...field.values, ...detail.assignees.map(each => ({ id: each.accountId, name: each.displayName })), ...found.map(each => ({ id: each.accountId, name: each.displayName }))].map(each => [each.id, each])).values()];
     return definition === undefined ? detail === null ? null : [] : definition.allowedValues;
-  }, [definition, detail, field, found, people, sprints]);
+  }, [definition, detail, field, found, people, sprints.value]);
+  // Where the choices come from: the site's sprints, else the ticket itself.
+  const source = field.control === 'SPRINT' ? sprints : { error: store.state(at).error, read: () => store.read(at, 'again') };
   const label = words.trim().replace(/\s+/g, '-');
   const matches = (choices ?? []).filter(choice => choice.name.toLowerCase().includes(needle));
   const picked = (id: string) => field.values.some(value => value.id === id);
@@ -174,7 +161,10 @@ function FieldMenu({ at, field, detail, issue, onChange }: { at: JiraLocation; f
         <span className="slate-menu__label">{choice.name}</span>{choice.note !== undefined && choice.note !== '' && !picked(choice.id) && <span className="slate-menu__note">{choice.note}</span>}</MenuItem>)}
       {field.control === 'LABELS' && label !== '' && !picked(label) && <MenuItem onPick={addLabel}><span className="slate-menu__label">Add “{label}”</span></MenuItem>}
       {empties && needle === '' && <MenuItem onPick={() => onChange([])}><span className="slate-menu__label jira-dim">{people ? 'No one' : field.control === 'SPRINT' ? 'Backlog' : 'None'}</span></MenuItem>}
-      {choices === null ? <p className="slate-menu__about"><Loading className="p-0">Loading…</Loading></p> : matches.length === 0 && field.control !== 'LABELS' && !(empties && needle === '') && <p className="slate-menu__about">{error ?? (needle === '' ? 'Jira offers nothing to choose here.' : `Nothing matches “${words.trim()}”`)}</p>}
+      {choices === null ? source.error === null ? <p className="slate-menu__about"><Loading className="p-0">Loading…</Loading></p> : <Failure line title="Couldn’t load the choices" why={source.error} onRetry={source.read} />
+        : unsearched !== null ? <Failure line title="Couldn’t search" why={unsearched} onRetry={again} />
+          : matches.length === 0 && field.control !== 'LABELS' && !(empties && needle === '') && <p className="slate-menu__about">{searching ? <Loading className="p-0">Looking…</Loading>
+            : needle === '' ? detail?.error ?? 'Jira offers nothing to choose here.' : `Nothing matches “${words.trim()}”`}</p>}
       {matches.length > FIRST_CHOICES && <p className="slate-menu__about">{matches.length - FIRST_CHOICES} more: type to find them</p>}
     </div>
   </>;

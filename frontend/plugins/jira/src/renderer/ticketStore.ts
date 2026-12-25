@@ -32,6 +32,7 @@ export type JiraTicketState = {
   detail: JiraIssueDetail | null;
   /** The first read of this ticket is still on its way. */
   loading: boolean;
+  /** Why it could not be read, or not again; what is known of it stays. */
   error: string | null;
   /** The fields on their way to Jira, and those that just arrived. */
   sending: ReadonlySet<string>;
@@ -47,7 +48,7 @@ export type JiraNote = { key: number; text: string; undo: (() => void) | null };
 
 /** A change shown at once and sent after the ones before it. `put` writes it into the ticket as Jira last told it. */
 type Waiting = { id: number; field: string; put: (detail: JiraIssueDetail) => JiraIssueDetail };
-type Held = { state: JiraTicketState; base: JiraIssueDetail | null; waiting: Waiting[]; turn: Promise<void>; reads: number; looked: number };
+type Held = { state: JiraTicketState; base: JiraIssueDetail | null; waiting: Waiting[]; turn: Promise<void>; reads: number; reading: number; looked: number };
 
 const NOTHING: JiraTicketState = { detail: null, loading: false, error: null, sending: new Set(), saved: new Set(), refused: {}, clash: null, comments: [], lookedAt: null };
 export const STATUS = 'status';
@@ -112,21 +113,32 @@ export class JiraTicketStore {
     this.tell();
   }
 
-  /** Shows what is saved at once, then the ticket as Jira has it now. */
-  async read(at: JiraLocation, automatic = false): Promise<void> {
+  /**
+   * Shows what is saved at once, then the ticket as Jira has it now. A view that opens forgets why an earlier read failed, and asking `again` keeps the
+   * reason until the answer. A `poll` fails in silence over a ticket that is there.
+   */
+  async read(at: JiraLocation, on: 'open' | 'again' | 'poll' = 'open'): Promise<void> {
     const held = this.held(at);
     const turn = ++held.reads;
+    held.reading += 1;
+    if (on === 'open') this.set(held, { error: null });
     if (held.base === null) {
       this.set(held, { loading: true });
-      void this.bridge.getJiraIssue(at).then(saved => { if (held.base === null) this.take(held, saved); }).catch(() => { /* Never opened here before. */ });
+      void this.bridge.getJiraIssue(at).then(saved => {
+        if (held.base !== null) return;
+        if (saved.fetchedAt !== null) { this.take(held, saved); return; }
+        // Only a list ever read it, so its details are not empty but unknown.
+        this.know([saved.issue]);
+        this.tell();
+      }).catch(() => { /* Never opened here before. */ });
     }
     try {
-      const fresh = await this.bridge.getJiraIssue(at, true, automatic || undefined);
-      // A change made meanwhile answers with a newer ticket than this read.
-      if (turn === held.reads && held.waiting.length === 0) this.take(held, fresh);
+      const fresh = await this.bridge.getJiraIssue(at, true, on === 'poll' || undefined);
+      // A change made meanwhile answers with a newer ticket than this read. Where nothing is there yet, the first answer shows.
+      if (held.base === null || turn === held.reads && held.waiting.length === 0) this.take(held, fresh);
     }
-    catch (cause) { this.set(held, { error: automatic ? `Unable to refresh ticket: ${reason(cause)}` : reason(cause) }); }
-    finally { this.set(held, { loading: false }); }
+    catch (cause) { if (held.base === null ? held.reading === 1 : on !== 'poll' && turn === held.reads) this.set(held, { error: reason(cause) }); }
+    finally { held.reading -= 1; this.set(held, { loading: held.base === null && held.reading > 0 }); }
   }
 
   /**
@@ -144,8 +156,7 @@ export class JiraTicketStore {
   /** Changes made elsewhere, such as in a dialog that saves itself. */
   replace(detail: JiraIssueDetail): void {
     const held = this.held({ connectionId: detail.issue.connectionId, cloudId: detail.issue.cloudId, issueId: detail.issue.id });
-    held.reads += 1;
-    this.take(held, detail);
+    this.wrote(held, detail);
     notifyJiraChanged();
   }
 
@@ -206,7 +217,7 @@ export class JiraTicketStore {
     const run = held.turn.then(async () => {
       held.reads += 1;
       const detail = await action();
-      this.take(held, detail);
+      this.wrote(held, detail);
       this.acted('update', detail.issue);
       notifyJiraChanged();
     });
@@ -221,8 +232,7 @@ export class JiraTicketStore {
     const run = held.turn.then(async () => {
       // The key names this send in Jira's cache, so trying again never posts it twice.
       const detail = await this.bridge.commentJiraIssue(at, body, key, parentId ?? undefined, mentions);
-      held.reads += 1;
-      this.take(held, detail);
+      this.wrote(held, detail);
       this.discard(at, key);
       this.acted('comment', detail.issue);
       notifyJiraChanged();
@@ -254,7 +264,7 @@ export class JiraTicketStore {
         if (held.base === null) held.base = await this.bridge.getJiraIssue(at, true);
         const detail = await write(held.base.issue.updatedAt);
         held.waiting = held.waiting.filter(each => each.id !== id);
-        this.take(held, detail);
+        this.wrote(held, detail);
         if (held.state.clash?.field.id === field) {
           // Nothing was saved: the viewer is asked whose value stays.
           if (this.shownNote?.key === id) { this.shownNote = null; this.tell(); }
@@ -286,14 +296,20 @@ export class JiraTicketStore {
     const key = keyOf(at);
     const known = this.tickets.get(key);
     if (known !== undefined) return known;
-    const held: Held = { state: NOTHING, base: null, waiting: [], turn: Promise.resolve(), reads: 0, looked: 0 };
+    const held: Held = { state: NOTHING, base: null, waiting: [], turn: Promise.resolve(), reads: 0, reading: 0, looked: 0 };
     this.tickets.set(key, held);
     return held;
   }
 
+  /** What a change left behind. A read that began before it was there answers with an older ticket. */
+  private wrote(held: Held, detail: JiraIssueDetail): void {
+    held.reads += 1;
+    this.take(held, detail);
+  }
+
   private take(held: Held, detail: JiraIssueDetail): void {
     held.base = detail;
-    this.set(held, { error: detail.error });
+    this.set(held, { error: null });
     this.draw(held);
   }
 
@@ -345,7 +361,7 @@ export function useJiraTicket(location: JiraLocation): JiraTicketState & { store
   useEffect(() => { void store.read(at); }, [store, at]);
   useEffect(() => {
     if (covered) return;
-    const timer = window.setInterval(() => { if (!document.hidden) void store.read(at, true); }, 60_000);
+    const timer = window.setInterval(() => { if (!document.hidden) void store.read(at, 'poll'); }, 60_000);
     return () => window.clearInterval(timer);
   }, [at, covered, store]);
   return { ...state, store, location: at };
