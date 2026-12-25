@@ -24,7 +24,7 @@ import { pollVisible } from '../ide/pollVisible';
 /** Pull request refreshes arrive every few seconds; done states only need a look now and then. */
 const ATTENTION_REFRESH_MS = 30_000;
 
-/** Sent when the user comes back from an item or a web page, where a pick may have finished; Today, Lately and Growth read again. */
+/** Sent when a pick may have finished: the user comes back from an item or a web page, or an action ended. Today, Lately and Growth read again. */
 export const AGENDA_CHANGED = 'shifting:agenda-changed';
 
 export type PickMark = 'DONE' | 'TOMORROW' | 'LESS';
@@ -41,7 +41,7 @@ export type TodayAgenda = {
   /** `words` are the user's own, added to the task's brief. */
   start: (ref: string, choice: ItemStartChoice, update?: boolean, words?: string) => Promise<void>;
   hold: (ref: string, until: HoldUntil, time?: string, pullRef?: string) => Promise<void>;
-  /** Reads the list again, as after a change in "Aims and picks"; never rejects. */
+  /** Has the list read again by whatever page shows it by now, as after a change in "Aims and picks" or an action that waited; never rejects. */
   reload: () => Promise<void>;
 };
 
@@ -82,16 +82,12 @@ export function useTodayAgenda(workspaceId?: string): TodayAgenda {
     return shown;
   }, [run]);
 
-  const load = useCallback(async () => {
-    try {
-      await show(() => window.bridge.getAgendaToday(workspaceId));
-      setUnread(null);
-    }
-    catch (cause) {
-      // What is on screen stays, and the next read retries.
-      setUnread(errorMessage(cause));
-    }
-  }, [workspaceId, show]);
+  const reading = useRef(Promise.resolve());
+  const load = useCallback(() => reading.current = show(() => window.bridge.getAgendaToday(workspaceId)).then(() => setUnread(null),
+    // What is on screen stays, and the next read retries.
+    (cause: unknown) => setUnread(errorMessage(cause))), [workspaceId, show]);
+  // What asks for it can end after its page was left, so it is told to all of them; this one hears it too.
+  const reload = useCallback(() => { window.dispatchEvent(new Event(AGENDA_CHANGED)); return reading.current; }, []);
 
   useReloads(load, request);
   useEffect(() => {
@@ -146,5 +142,5 @@ export function useTodayAgenda(workspaceId?: string): TodayAgenda {
   const handled = useHandled();
   const shown = useMemo(() => agenda === null ? null : withoutSnoozed(agenda, handled, Date.now()), [agenda, handled]);
 
-  return { agenda: shown, unread: shown === null ? unread : null, mark, gotIt, start, hold, reload: load };
+  return { agenda: shown, unread: shown === null ? unread : null, mark, gotIt, start, hold, reload };
 }

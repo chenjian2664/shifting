@@ -24,7 +24,7 @@ import { reviewFixture, runningReviewFixture } from '../../pulls/agent-review/fi
 import { pr } from '../../pulls/fixtures/pullRequest';
 import TodayList from '../TodayList';
 import { todayKeys, type TodayScope } from '../today';
-import type { TodayAgenda } from '../useTodayAgenda';
+import { useTodayAgenda, type TodayAgenda } from '../useTodayAgenda';
 import type { AgendaDto, AgendaItemDto, ItemStartChoice, AgendaTargetDto, AimDto, PicksDto, PullRequestDto } from '../../types';
 import { workspaceReviewTaskRoute } from '../../workspaces/model';
 import { element, runScenarios, until, button as findButton } from '../../fixtures/harness';
@@ -596,8 +596,32 @@ async function readsOnlyAChangedPullAgain(): Promise<void> {
   }
 }
 
+/** An action that waited with Undo can end after its page was left. The page that shows by then has the day read again. */
+async function readsTheDayAgainWhereItShows(): Promise<void> {
+  const { bridge } = window;
+  let reads = 0, shown: string | undefined, reload: TodayAgenda['reload'] = async () => {};
+  window.bridge = { ...bridge, getAgendaToday: async () => ({ ...AGENDA, day: `read ${++reads}` }) };
+  const Page = () => { const today = useTodayAgenda(); ({ reload } = today); shown = today.agenda?.day; return null; };
+  const open = () => { const root = createRoot(document.createElement('div')); flushSync(() => root.render(<Page />)); return () => flushSync(() => root.unmount()); };
+  let close = open();
+  try {
+    await settle();
+    const ended = reload;
+    await ended();
+    await settle();
+    assert(shown === 'read 2', `On its own page: ${shown}`);
+    close();
+    close = open();
+    await settle();
+    await ended();
+    await settle();
+    assert(shown === 'read 4', `And on the page the user went on to: ${shown}`);
+  }
+  finally { close(); window.bridge = bridge; }
+}
+
 export async function run(): Promise<{ name: string; error?: string }[]> {
-  return runScenarios([['reads only a changed pull request again', readsOnlyAChangedPullAgain], ['picks are cards that fit', picksAreCardsThatFit], ['marks without opening', marksWithoutOpening],
+  return runScenarios([['reads only a changed pull request again', readsOnlyAChangedPullAgain], ['reads the day again where it shows', readsTheDayAgainWhereItShows], ['picks are cards that fit', picksAreCardsThatFit], ['marks without opening', marksWithoutOpening],
     ['starts work from its pick', startsWorkFromItsPick], ['configures remote sources', configuresRemoteSources], ['Up next and All caught up', upNextAndCaughtUp], ['the sheet changes the picks', sheetChangesThePicks],
     ['keeps, edits and discards the drafted lesson', keepsEditsAndDiscardsTheDraftedLesson], ['reruns checks and opens from its title', rerunsChecksAndOpensFromItsTitle],
     ['review starts from its pick', reviewStartsFromItsPick]]);
