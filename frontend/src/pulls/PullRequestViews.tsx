@@ -13,11 +13,17 @@
  */
 import type { ReactNode } from 'react';
 import { moveTab } from '../tabNavigation';
+import type { PullRequestDetailDto, PullRequestDto } from '../types';
 
 export type HeaderTab = 'overview' | 'files' | 'changes' | 'review' | 'code';
 
 /** How much a view holds, or about how much while that is still being read, which only keeps the number's place. */
 type Count = number | { about: number };
+
+/** How much is in a pull request's views, as far as the list knows until its detail is read. */
+export const viewCounts = (pr: PullRequestDto, detail: PullRequestDetailDto | null): { overview: Count; changes: Count } => detail === null
+  ? { overview: { about: pr.commentCount + Number(pr.reviewDecision != null || pr.reviewedAt !== null) }, changes: pr.changedFiles ?? { about: 1 } }
+  : { overview: detail.recentActivity.filter(item => ['commented', 'reviewed', 'review_thread'].includes(item.eventType)).length, changes: detail.changedFiles };
 
 /** The pull request's views as a row of buttons, with how much each holds. */
 export default function PullRequestViews({ tab, changes, counts = {}, onTab, codeDisabled, end, children, label = 'Pull request views' }: {

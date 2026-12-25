@@ -13,7 +13,7 @@
  */
 
 import React, { type ComponentProps } from 'react';
-import { Button, Failure, Loading } from '@shifting/ui/slate';
+import { Button } from '@shifting/ui/slate';
 import type { LocalReviewThreads } from '../pulls/local-review/types';
 import PullChanges, { pullReviewThreads, type AgentReviewProjection, type CommitRange, type DiffAgentComment } from '../pulls/PullChanges';
 import type { PendingReviewCommentChange } from '../pulls/ReviewDrafts';
@@ -92,7 +92,7 @@ export const NO_PULL_REQUEST_CHANGES: TaskPullRequestChanges = {
  * reads and leaves navigation alone, so opening a task's pull request never leaves the task.
  */
 export function TaskPullRequestView({
-  pr, workspaceId, detail, loading, error, onRefresh, onDetailUpdate, onDetailChange, localReview, privateThreads: source, onPrivateThreads, onHeading,
+  pr, workspaceId, detail, onRefresh, onDetailUpdate, onDetailChange, localReview, privateThreads: source, onPrivateThreads, onHeading,
 }: {
   pr: PullRequestDto;
   onHeading?: ComponentProps<typeof PullOverview>['onHeading'];
@@ -101,22 +101,12 @@ export function TaskPullRequestView({
   privateThreads?: PrivateThreadSource;
   onPrivateThreads?: ComponentProps<typeof PullOverview>['onPrivateThreads'];
   workspaceId?: string;
-  detail: PullRequestDetailDto | null;
-  loading: boolean;
-  error: string | null;
+  detail: PullRequestDetailDto;
   onRefresh: () => Promise<unknown>;
   onDetailUpdate: PullDetailUpdater;
   onDetailChange: (detail: PullRequestDetailDto) => void;
 }): React.JSX.Element {
   const privateThreads = usePrivateThreads(useReviewCommentHistory(source, pr, workspaceId, true));
-  if (detail === null && error !== null) return <Failure title="Couldn’t load the pull request" why={error} onRetry={onRefresh} />;
-  if (detail === null) {
-    return (
-      <div className="agt-muted agt-panel__empty">
-        {loading ? <Loading className="p-0">Reading the pull request…</Loading> : `#${pr.number} ${pr.title}`}
-      </div>
-    );
-  }
   return (
     <PullOverview
       localReview={localReview}

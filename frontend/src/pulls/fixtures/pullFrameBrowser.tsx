@@ -14,6 +14,9 @@
 import { flushSync } from 'react-dom';
 import { arrived, assert, changeInput, closeMenu, controlTimers, element, headerChoice, press, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
+import { AgentTaskBody } from '../../agents/AgentTaskBody';
+import { previewTask, TASK_BODY_NOOPS } from '../../agents/fixtures/previewBridge';
+import { initialAgentTaskState } from '../../agents/model';
 import RelatedPrView from '../../agents/RelatedPrView';
 import { forgetCached, setCached } from '../../dataCache';
 import { ATTENTION_SEED } from '../../home/attention';
@@ -26,6 +29,7 @@ import { StoredPullRequestIcon } from '../PullRequestStateIcon';
 import { PullRequestWorkspaceProvider } from '../PullRequestWorkspace';
 import { PullColumns, usePullDetails } from '../PullDetails';
 import PullsScreen from '../PullsScreen';
+import { usePullRequestDetail } from '../usePullRequestDetail';
 import { prDetail, timelineActivity } from './pullRequest';
 import '../../index.css';
 
@@ -121,6 +125,16 @@ async function openList(): Promise<void> {
   await settle();
 }
 
+/** Another pull request, in a tab beside a task. */
+const openRelated = () => flushSync(() => page.root.render(<RelatedPrView repo="owner/repo" number={1} work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} />));
+
+/** A task's pull request, in the panel beside its conversation. */
+function BesideTask({ view = 'pr' }: { view?: 'pr' | 'files' }) {
+  const pr = remotePullRequest(world.details[0], 'jordan');
+  return <div className="agt-page"><AgentTaskBody {...TASK_BODY_NOOPS} models={[]} state={{ ...initialAgentTaskState(), task: previewTask('workspace', 'task'), connection: 'open' }} panelOpen panelTab={view} repository="owner/repo"
+    pullRequests={[pr]} pullRequestDetail={usePullRequestDetail(pr)} /></div>;
+}
+
 const pick = (title: string) => {
   const row = [...page.host.querySelectorAll<HTMLElement>('.pull-row')].find(each => each.textContent?.includes(title));
   assert(row !== undefined, `Missing row ${title}`);
@@ -131,6 +145,9 @@ const order = () => [...page.host.querySelectorAll<HTMLElement>('.pull-card[data
 /** Every button and number of the header, with the place it has. */
 const headerParts = () => [...page.host.querySelectorAll<HTMLElement>('.work-head :is(button, .work-count, .work-delta)')].filter(each => each.checkVisibility())
   .map(each => `${each.getAttribute('aria-label') ?? each.textContent} ${Math.round(each.getBoundingClientRect().left)}`);
+
+/** The checks' count takes the place of the list's one mark for them. */
+const same = (parts: string[]) => parts.map(part => part.replace(/^\d+ /, ' ')).join();
 
 const sign = () => page.host.querySelector<HTMLElement>('.work-head__sign');
 const dots = () => getComputedStyle(element('.work-head__tools .lucide-ellipsis', page.host)).opacity;
@@ -168,7 +185,6 @@ export const opening = () => runScenarios([
     await until(() => reads('Third one'), 'The detail lands');
     await until(() => rows().at(-1)?.disabled === false, 'and Refresh can be pressed');
     assert(menu() === opened && rows().map(row => row.textContent?.replace('Refreshing…', '')).join() === choices.replace('Refreshing…', ''), `An open menu stays with its choices: ${rows().map(row => row.textContent).join()} against ${choices}`);
-    const same = (parts: string[]) => parts.map(part => part.replace(/^\d+ /, ' ')).join();
     assert(same(headerParts()) === same(waiting), `Nothing has moved: ${headerParts().join(' | ')} against ${waiting.join(' | ')}`);
     assert([...page.host.querySelectorAll<HTMLButtonElement>('.merge-button > button')].every(button => !button.disabled), 'and the buttons are on');
     closeMenu();
@@ -186,6 +202,47 @@ export const opening = () => runScenarios([
     await until(() => reads('Second one'), 'The words come');
     assert(lines() === null && fades() > 0, 'in the place of the lines, with a short fade');
     assert(heading().join() === before.join() && places('.pr-description') === card && shown('.review-comment-content').clientWidth === clientWidth, `and nothing moves: ${heading().join(' | ')} against ${before.join(' | ')}, ${places('.pr-description')} against ${card}, ${shown('.review-comment-content').clientWidth} against ${clientWidth}`);
+  }],
+  ['Beside a task it stands from the first frame too, and says there what could not be read', async () => {
+    start([detailOf(1, 'First one', { author: 'dana-park' })]);
+    world.fails = { stored: NO_ANSWER, poll: NO_ANSWER };
+    let answer = hold('stored');
+    flushSync(() => page.root.render(<BesideTask />));
+    await settle();
+    const before = headerParts(), strip = places('.page-tabs__fill', '.page-tabs .work-head__details');
+    assert(['Submit review ', 'Merge ', '12 ', '3 ', '+20'].every(part => before.some(each => each.startsWith(part))), `Its buttons and numbers are there at once: ${before.join(' | ')}`);
+    const held = [...page.host.querySelectorAll<HTMLButtonElement>('.merge-button > button, .submit-review')];
+    assert(held.length === 2 && held.every(button => button.disabled), 'Those that need its detail are off');
+    await until(() => page.host.querySelector('.agt-panel .pull-wait') !== null, 'Quiet lines show where the words will be');
+    const card = places('.pr-description');
+    answer();
+    await until(() => failure('.agt-panel') !== null, 'It says what could not be read');
+    assert(says('.agt-panel') === `Couldn’t load the pull request: ${NO_ANSWER}` && headerParts().join() === before.join(), `under the same header: ${says('.agt-panel')}`);
+    flushSync(() => page.root.render(<BesideTask view="files" />)); await settle();
+    assert([...page.host.querySelectorAll('.agt-panel [role="alert"]')].some(each => each.checkVisibility() && each.textContent?.startsWith('Couldn’t load the pull request')), 'Changes says it too, where its comments and the buttons wait for the same read');
+    flushSync(() => page.root.render(<BesideTask />)); await settle();
+    world.fails = {};
+    answer = hold('refresh');
+    textButton('Try again', failure('.agt-panel') ?? document).click();
+    answer();
+    await until(() => page.host.querySelector('.agt-panel .pr-description')?.textContent?.includes('About First one.') === true, 'Try again reads it');
+    assert(same(headerParts()) === same(before) && places('.page-tabs__fill', '.page-tabs .work-head__details') === strip && places('.pr-description') === card,
+      `Nothing has moved: ${headerParts().join(' | ')} against ${before.join(' | ')}, ${places('.pr-description')} against ${card}`);
+    assert([...page.host.querySelectorAll<HTMLButtonElement>('.merge-button > button, .submit-review')].every(button => !button.disabled), 'and the buttons are on');
+  }],
+  ['Another one beside a task starts with what My work knows of it', async () => {
+    start(); let answer = hold('stored'); openRelated(); await settle();
+    assert(headerParts().length === 0, 'Nothing is known of this one');
+    await until(() => page.host.querySelector('.rel-view .pull-wait') !== null, 'Quiet lines show where it will be');
+    answer(); await until(() => page.host.querySelector('.rel-view .pr-description')?.textContent?.includes('About First one.') === true, 'It comes');
+    page.dispose(); start(); setCached(ATTENTION_SEED.prs, [remotePullRequest(world.details[0], 'jordan')]);
+    answer = hold('stored'); openRelated(); await settle();
+    const before = headerParts();
+    assert(['Merge ', 'Star ', 'Hide details ', 'Status: Open '].every(part => before.some(each => each.startsWith(part))), `Its header is there at once: ${before.join(' | ')}`);
+    await until(() => page.host.querySelector('.rel-view .pull-wait') !== null, 'and quiet lines under it');
+    const card = places('.pr-description');
+    answer(); await until(() => page.host.querySelector('.rel-view .pr-description')?.textContent?.includes('About First one.') === true, 'The words come');
+    assert(same(headerParts()) === same(before) && places('.pr-description') === card, `Nothing has moved: ${headerParts().join(' | ')} against ${before.join(' | ')}, ${places('.pr-description')} against ${card}`);
   }],
   ['A wait of ten seconds says whom it waits for', async () => {
     const long = controlTimers(10_000);
@@ -556,7 +613,7 @@ export const merging = () => runScenarios([
     await until(() => page.host.querySelector('.merge-button') === null, 'and both buttons leave');
   }],
   ['Beside a task it goes the same way', async () => {
-    start(); flushSync(() => page.root.render(<RelatedPrView repo="owner/repo" number={1} work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} />));
+    start(); openRelated();
     await until(() => page.host.querySelector('.merge-button') !== null, 'It has the same button'); await askToMerge();
     const reread = hold('refresh');
     action('Merge').click(); await until(() => pill() === 'Merged', 'GitHub’s answer is enough there too');

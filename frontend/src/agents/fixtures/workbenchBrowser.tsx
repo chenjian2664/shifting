@@ -149,7 +149,7 @@ export async function run(keepMounted = false, showChanges = false, zoomChanges 
     await until(() => host.querySelector('.rel-nopr .rel-row') !== null, 'The empty PR view lists the pull requests around the task');
     assert(host.querySelector('.work-head') === null && host.querySelector('.agt-panel .tb-subrow') === null, 'There is no pull request to head the page');
     host.querySelector<HTMLElement>('.rel-nopr .rel-row')?.click(); await settle();
-    await until(() => host.querySelector('.agt-panel__flush > [role="alert"], .work-head__number') !== null, 'A related pull request picked without one of the task\'s own opens in a tab');
+    await until(() => host.querySelector('.rel-view [role="alert"], .work-head__number') !== null, 'A related pull request picked without one of the task\'s own opens in a tab');
     const pages = element('[aria-label="Open pages"]', host);
     assert(pages.querySelectorAll('[role="tab"]').length === 2, 'The task\'s changes keep their tab beside it');
     button('Changes', pages).click(); await settle();

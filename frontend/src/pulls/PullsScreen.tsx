@@ -53,8 +53,8 @@ import { PullRunContext } from './pullRun';
 import type { AgentReviewDto, ReviewDraftDto, ReviewEvent } from './agent-review/contracts';
 import { draftCommentCommit, latestReviewDraft, mergeReviewFindings, pendingDraftCount, reviewWithDraft } from './agent-review/model';
 import { tabKeyTarget } from '../tabNavigation';
-import PullRequestViews, { ChangesTools, type HeaderTab } from './PullRequestViews';
-import { PageTabs, TaskBar } from '../agents/TaskTopBar';
+import PullRequestViews, { ChangesTools, viewCounts, type HeaderTab } from './PullRequestViews';
+import { LostMark, PageTabs, TaskBar } from '../agents/TaskTopBar';
 import { reviewerOf } from './reviewerOf';
 import { usePullWork } from './usePullWork';
 import PullDetails, { PullColumns, TaskButtons, usePullDetails } from './PullDetails';
@@ -178,7 +178,7 @@ export async function findCodeTask(bridge: Pick<Bridge, 'findPullRequestTask' | 
  * What is known already of the pull request that a page is for, so that it starts with its title: its row in My work, or its detail where it
  * was read a moment ago.
  */
-function knownRows({ repo, number }: { repo: string; number: number }, route: PullRequestRoute | undefined, viewerLogin: string | undefined, webBaseUrl = 'https://github.com'): PullRequestDto[] {
+export function knownRows({ repo, number }: { repo: string; number: number }, route: PullRequestRoute | undefined, viewerLogin: string | undefined, webBaseUrl = 'https://github.com'): PullRequestDto[] {
   const row = getCached<PullRequestDto[]>(ATTENTION_SEED.prs)?.find(pr => pr.number === number && pr.repo.toLowerCase() === repo.toLowerCase()
     && pr.htmlUrl.startsWith(`${webBaseUrl.replace(/\/$/, '')}/`));
   if (row !== undefined) return [row];
@@ -190,9 +190,6 @@ function knownRows({ repo, number }: { repo: string; number: number }, route: Pu
 function Unread({ why, title, ...props }: Omit<ComponentProps<typeof Failure>, 'why' | 'children'> & { why: string }) {
   return <Failure title={title} why={inShort(why)} {...props}><CopyDetails message={`${title}. ${why}`} /></Failure>;
 }
-
-/** About how much was said on a pull request, as far as the list knows. */
-const talk = (pr: PullRequestDto) => pr.commentCount + Number(pr.reviewDecision != null || pr.reviewedAt !== null);
 
 const DETAIL_MIN = 460;
 const DETAIL_MAX = 1600;
@@ -497,6 +494,7 @@ function PullsContent({
   const [paneOpen, setPaneOpen] = useState(true);
   // A review's conversation folds away too; one of the two sides always shows.
   const [talkOpen, setTalkOpen] = useState(true);
+  const [talkLost, setTalkLost] = useState(false);
   const { scrolled, onScrollCapture } = useScrolled(detailTab, String(selected ?? ''));
   const [privateThreadsChoice, setPrivateThreadsChoice] = useState<PrivateThreadsChoice | null>(null);
   const [heading, setHeading] = useHeading();
@@ -1157,8 +1155,7 @@ function PullsContent({
     </>}
     details={{ shown: details.shown, onToggle: details.onToggle, status: work.tasks.find(task => task.status !== null)?.status }}
     views={<PullRequestViews tab={agentView ? null : detailTab} changes="files" codeDisabled={codeTabShown || codeTaskLoading ? undefined : 'Watch this repository to explore its code'}
-      counts={detail === null ? { overview: { about: talk(selectedPr) }, changes: selectedPr.changedFiles ?? { about: 1 } }
-        : { overview: detail.recentActivity.filter(item => ['commented', 'reviewed', 'review_thread'].includes(item.eventType)).length, changes: detail.changedFiles }}
+      counts={viewCounts(selectedPr, detail)}
       onTab={next => {
         if (next === 'files' && detailTab !== 'files') recordDiffOpened();
         setDetailTab(next);
@@ -1251,11 +1248,11 @@ function PullsContent({
 
       {reviewWorkspace !== undefined && <section className="agr-workspace-conversation" aria-label="Review agent conversation" hidden={!talkShown}>
         <TaskBar title={<h1 className="task-bar__title">{review === null ? 'Review' : reviewerOf(review).title}</h1>} status={review !== null && reviewerOf(review).status === 'running' ? 'running' : null}
-          menu={reviewWorkspace.choices} onClose={() => { setPaneOpen(true); setTalkOpen(false); }} actions={<>
+          marks={<LostMark lost={talkLost} />} menu={reviewWorkspace.choices} onClose={() => { setPaneOpen(true); setTalkOpen(false); }} actions={<>
             {!paneShown && selectedPr !== null && <Button variant="outline" size="sm" type="button" title={selectedPr.title} onClick={() => setPaneOpen(true)}><GitPullRequest aria-hidden="true" />#{selectedPr.number}</Button>}
             {!paneShown && reviewWorkspace.actions}</>} />
         {detail !== null && review !== null ? <AgentReviewTab detail={detail} workspaceId={workspaceId} viewer={viewer}
-          review={review} onReviewChange={updateReview} mode="conversation" localReview={localReview}
+          review={review} onReviewChange={updateReview} mode="conversation" localReview={localReview} onLost={setTalkLost}
           conversationPanel={{ tabTarget: agentTabTarget, bodyTarget: agentBodyTarget, active: agentView ? detailTab : null,
             onSelect: tab => { setDetailTab(tab); setPaneOpen(true); },
             onClose: tab => { if (detailTab === tab) setDetailTab(coveredAgentTab.current); } }}

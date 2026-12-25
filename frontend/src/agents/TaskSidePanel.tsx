@@ -14,7 +14,7 @@
 
 import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { CircleDot, Eye, FileDiff, GitPullRequest, Maximize2 } from 'lucide-react';
-import React, { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { parseGitHubReference, resolveGitHubReference, zoomReference } from '../githubReference';
 import { DetailsButton, useHeading, useScrolled } from '../WorkHeader';
 import { KeptPage, LayerCovered, PageInTab, PageView, ZoomAsPage } from '../Zoom';
@@ -23,7 +23,8 @@ import { privateThreadSource } from '../pulls/PrivateThread';
 import PullBrief from '../pulls/PullBrief';
 import { RelatedPullRequestScope } from '../pulls/PullRequestWorkspace';
 import { PendingReviewCards, pendingManualComments, pullReviewThreads, type CommitRange, type DiffAgentComment } from '../pulls/PullChanges';
-import MergeButton from '../pulls/MergeBox';
+import DetailSkeleton, { DetailsSkeleton } from '../pulls/DetailSkeleton';
+import MergeButton, { MergePlace } from '../pulls/MergeBox';
 import { reviewerOf } from '../pulls/reviewerOf';
 import PullDetails, { PullColumns, TaskButtons, usePullDetails, type PullWork } from '../pulls/PullDetails';
 import { LineDelta, type PrivateThreadsChoice, type PullHeaderHost } from '../pulls/PullRequestHeader';
@@ -31,7 +32,7 @@ import { usePullRequestTaskActions } from '../pulls/PullRequestTaskActions';
 import { useViewer } from '../pulls/useViewer';
 import { reviewWaits, SubmitReviewButton } from '../pulls/PullsScreen';
 import type { PendingReviewCommentChange } from '../pulls/ReviewDrafts';
-import PullRequestViews, { ChangesTools, type HeaderTab } from '../pulls/PullRequestViews';
+import PullRequestViews, { ChangesTools, viewCounts, type HeaderTab } from '../pulls/PullRequestViews';
 import { AddPage, PageTabs, type PageTab } from './TaskTopBar';
 import { parsePullRequestRef, RelatedPrList, sameRelated, type useRelatedPullRequests } from './RelatedPullRequests';
 import RelatedPrView from './RelatedPrView';
@@ -42,6 +43,7 @@ import type { AgentReviewDto } from '../pulls/agent-review/contracts';
 import { mergeReviewFindings, reviewWithDraft } from '../pulls/agent-review/model';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { taskInputs } from './lineage';
+import { useLanding } from '../pulls/useLanding';
 import { useReviewDraft } from '../pulls/usePendingReviewComments';
 import CodeTestsTab from '../pulls/code-tests/CodeTestsTab';
 import WorktreeChanges from '../pulls/code-tests/WorktreeChanges';
@@ -74,7 +76,8 @@ export type UtilityTab = Extract<PanelTab, 'agents' | 'discussions'>;
  * The diff brings its own toolbar and scroller, so it mounts flush and fills the frame instead
  * of sitting inside a second scroller with its own padding.
  */
-function PanelFrame({ label, head, details, aside, width, onScrollCapture, flush = false, kept = null, keptShown = false, children }: {
+function PanelFrame({ ref, label, head, details, aside, width, onScrollCapture, flush = false, kept = null, keptShown = false, children }: {
+  ref: Ref<HTMLElement>;
   label: string;
   head: ReactNode;
   details: ReturnType<typeof usePullDetails>;
@@ -94,7 +97,7 @@ function PanelFrame({ label, head, details, aside, width, onScrollCapture, flush
   const scrollRef = useRef<HTMLDivElement>(null);
   useOutputWheel(scrollRef);
   return (
-    <aside className={`agt-panel${width === null ? ' is-alone' : ''}`} aria-label={label} style={width === null ? undefined : { width }} onScrollCapture={onScrollCapture}>
+    <aside ref={ref} className={`agt-panel${width === null ? ' is-alone' : ''}`} aria-label={label} style={width === null ? undefined : { width }} onScrollCapture={onScrollCapture}>
       {head}
       <PullColumns details={details} aside={aside}>
         {kept !== null && <div className="agt-panel__flush" hidden={!keptShown}>{kept}</div>}
@@ -315,19 +318,21 @@ export default function TaskSidePanel({
   const [heading, setHeading] = useHeading();
   const pageView = useContext(PageView);
   const viewerLogin = useViewer(true)?.login;
+  const { detail } = pullRequestDetail;
   const authored = pullRequest !== null && (pullRequest.origin === 'AUTHORED'
-    || (viewerLogin !== undefined && pullRequestDetail.detail?.author?.toLowerCase() === viewerLogin.toLowerCase()));
+    || (viewerLogin !== undefined && (detail ?? pullRequest).author?.toLowerCase() === viewerLogin.toLowerCase()));
   const pullRequestNotice = pullRequestError !== null
     ? onRefreshPullRequests === undefined ? <div className="agt-note" role="status">Couldn’t refresh this task’s pull request. {pullRequestError}</div>
       : <Failure line title="Couldn’t refresh this task’s pull request" why={pullRequestError} onRetry={onRefreshPullRequests} />
     : pullRequest === null && pullRequestLoading && !pullRequestChecked
       ? <Loading className="px-0.5 py-2">Checking for a pull request…</Loading>
       : null;
-  const reviewable = pullRequest !== null && pullRequestDetail.detail !== null && pullRequestDetail.detail.state?.toLowerCase() === 'open';
+  const frameRef = useRef<HTMLElement>(null);
+  const lines = useLanding(frameRef, pullRequest === null ? null : `${pullRequest.repo.toLowerCase()}#${pullRequest.number}`, detail !== null, pullRequestDetail.error !== null);
+  const reviewable = pullRequest !== null && (detail ?? pullRequest).state?.toLowerCase() === 'open';
   const reviewReady = reviewWaits(pullRequestPendingComments, review);
-  const submitReview = reviewable && pullRequestDetail.detail !== null && <SubmitReviewButton pr={pullRequest} detail={pullRequestDetail.detail}
+  const submitReview = reviewable && <SubmitReviewButton pr={pullRequest} detail={detail}
     review={review} onReviewChange={updateReview} pendingComments={pullRequestPendingComments} onReviewSubmitted={pullRequestDetail.replace} />;
-  const detail = pullRequestDetail.detail;
   const taskActions = usePullRequestTaskActions({
     repo: prRepo, number: prNumber, title: pullRequest?.title, authored, open: reviewable, workspaceId, loading: reviewLoading, contextError: reviewError, review, existingTask: task?.interactive === true,
     onRetryContext: () => { void readReviewAgain(); }, onOpen: onOpenReviewTask,
@@ -407,28 +412,27 @@ export default function TaskSidePanel({
     : () => zoomReference(page.target);
   const strip = beside && <PageTabs tabs={tabs} active={utility ?? page?.key ?? 'own'} onSelect={selectTab} add={add} tools={<>
     {fill !== null && <Button variant="ghost" size="icon-sm" type="button" className="page-tabs__fill" aria-label="Fill the window" title={page === null ? 'Fill the window' : 'Open on its own page'} onClick={fill}><Maximize2 aria-hidden="true" /></Button>}
-    {page === null && utility === null && detail !== null && <DetailsButton shown={details.shown} onToggle={details.onToggle} />}
+    {page === null && utility === null && pullRequest !== null && <DetailsButton shown={details.shown} onToggle={details.onToggle} />}
     {actions}
   </>} />;
-  const activity = detail?.recentActivity.filter(item => ['commented', 'reviewed', 'review_thread'].includes(item.eventType)).length;
-  const views = <PullRequestViews label="Side panel" changes={pullRequest === null ? 'changes' : 'files'} tab={view} counts={{ overview: activity, changes: detail?.changedFiles }}
+  const views = <PullRequestViews label="Side panel" changes={pullRequest === null ? 'changes' : 'files'} tab={view} counts={pullRequest === null ? undefined : viewCounts(pullRequest, detail)}
     onTab={key => onSelectTab(key === 'overview' ? 'pr' : key)} codeDisabled={codeAvailable ? undefined : 'The task’s worktree is unavailable'}
-    end={detail !== null && <LineDelta additions={detail.additions} deletions={detail.deletions} />} />;
+    end={pullRequest !== null && <LineDelta additions={(detail ?? pullRequest).additions} deletions={(detail ?? pullRequest).deletions} />} />;
   const conflictFix = task?.interactive === true && workspaceId !== undefined ? { workspaceId, developerTask: { workspaceId, taskId: task.id }, authored } : undefined;
   const header = renderHeader?.({ beside, compact: tab !== 'pr' || scrolled, heading: tab === 'pr' ? heading : null, views,
-    details: detail === null ? undefined : { shown: details.shown, onToggle: details.onToggle, status: taskStatus },
+    details: { shown: details.shown, onToggle: details.onToggle, status: taskStatus },
     act: <>
       <TaskButtons tasks={work.tasks} start={work.start} />
       {(reviewReady || !authored) && submitReview}
-      {pullRequest !== null && detail !== null && <MergeButton pr={pullRequest} detail={detail} conflictFix={conflictFix} mergeVerdict={review?.mergeVerdict}
-        onRefresh={pullRequestDetail.refresh} onDetailUpdate={pullRequestDetail.update} />}
+      {pullRequest !== null && (detail === null ? <MergePlace pr={pullRequest} /> : <MergeButton key={detail.id} pr={pullRequest} detail={detail} conflictFix={conflictFix} mergeVerdict={review?.mergeVerdict}
+        onRefresh={pullRequestDetail.refresh} onDetailUpdate={pullRequestDetail.update} />)}
     </>,
     actions: beside ? undefined : actions }) ?? views;
   const changesRow = <ChangesTools onToolbar={setChangesToolbar}>{!reviewReady && authored && submitReview}</ChangesTools>;
-  const aside = pullRequest !== null && detail !== null && <PullDetails pr={pullRequest} detail={detail} work={work} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
-    onRefresh={pullRequestDetail.refresh} onDetailUpdate={pullRequestDetail.update} />;
+  const aside = pullRequest !== null && (detail === null ? <DetailsSkeleton lines={lines} /> : <PullDetails pr={pullRequest} detail={detail} work={work} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
+    onRefresh={pullRequestDetail.refresh} onDetailUpdate={pullRequestDetail.update} />);
   // In its own header, a page of the pull request's shows its details; a page without them shows their button in the strip alone.
-  const frame = { width, details: utility === null ? details : { ...details, shown: false }, onScrollCapture };
+  const frame = { ref: frameRef, width, details: utility === null ? details : { ...details, shown: false }, onScrollCapture };
   const codeBody = !codeAvailable && tab === 'code' ? <div className="agt-panel__empty">The task&apos;s worktree is unavailable.</div>
     : codeAvailable && (codeVisited || tab === 'code') ? (
     <div className="pull-detail__code" hidden={tab !== 'code'}>
@@ -492,27 +496,32 @@ export default function TaskSidePanel({
         host={changesHost} active={tab === 'changes'} toolbarTarget={changesToolbar} />
     : <div className="agt-panel__empty">The task&apos;s worktree is unavailable.</div>}
   </div> : null;
+  const unreadPull = (line = false) => pullRequestDetail.error !== null && <Failure line={line} title="Couldn’t load the pull request" why={pullRequestDetail.error} onRetry={pullRequestDetail.refresh} />;
   const pullViews = pullRequest !== null && <Fragment key={`${pullRequest.repo.toLowerCase()}#${pullRequest.number}`}>
-    <KeptPage shown={tab === 'pr' && page === null}><div className="pull-detail__body">
-      {pullRequestNotice}
-      <TaskPullRequestView localReview={localThreads} privateThreads={privateThreads}
-        pr={pullRequest}
-        workspaceId={workspaceId}
-        onHeading={beside ? undefined : setHeading}
-        detail={pullRequestDetail.detail}
-        loading={pullRequestDetail.loading}
-        error={pullRequestDetail.error}
-        onRefresh={pullRequestDetail.refresh}
-        onDetailUpdate={pullRequestDetail.update}
-        onDetailChange={pullRequestDetail.replace}
-        onPrivateThreads={onPrivateThreads}
-      />
-    </div></KeptPage>
+    <KeptPage shown={tab === 'pr' && page === null}>
+      {detail === null ? <DetailSkeleton pr={pullRequest} lines={lines} onHeading={beside ? undefined : setHeading} onRetry={pullRequestDetail.refresh}>
+        {pullRequestNotice}
+        {unreadPull()}
+      </DetailSkeleton> : <div className="pull-detail__body">
+        {pullRequestNotice}
+        <TaskPullRequestView localReview={localThreads} privateThreads={privateThreads}
+          pr={pullRequest}
+          workspaceId={workspaceId}
+          onHeading={beside ? undefined : setHeading}
+          detail={detail}
+          onRefresh={pullRequestDetail.refresh}
+          onDetailUpdate={pullRequestDetail.update}
+          onDetailChange={pullRequestDetail.replace}
+          onPrivateThreads={onPrivateThreads}
+        />
+      </div>}
+    </KeptPage>
     <KeptPage shown={tab === 'files' && page === null}>
       {pullRequestNotice}
+      {unreadPull(true)}
       <TaskChangesView
         pr={pullRequest}
-        detail={pullRequestDetail.detail}
+        detail={detail}
         changes={pullRequestChanges}
         toolbarTarget={changesToolbar}
         workspaceId={workspaceId}

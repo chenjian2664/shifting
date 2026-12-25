@@ -2519,7 +2519,7 @@ export async function runPrivateThreads(answeredBy: 'task' | 'review' | 'history
     if (!taskPanel) requestPullComment('Owner/Repo', 8);
     flushSync(() => root.render(taskPanel
       ? <TaskPullRequestView pr={remotePullRequest(detail, 'alice')} workspaceId="workspace-1" detail={detail}
-        loading={false} error={null} onRefresh={async () => {}} onDetailUpdate={() => {}} onDetailChange={() => {}} onPrivateThreads={choice => { offered = choice !== null; }}
+        onRefresh={async () => {}} onDetailUpdate={() => {}} onDetailChange={() => {}} onPrivateThreads={choice => { offered = choice !== null; }}
         privateThreads={{ workspaceId: task.workspaceId, threads: new Map(), busy: false, busyReason: '', disabledReason: null,
           ask: async (key, question) => { asked.push({ taskId: task.id, reviewId: null, key, question }); },
           resolve: async () => {}, retry: async () => {}, draftReply: async () => '' }} />

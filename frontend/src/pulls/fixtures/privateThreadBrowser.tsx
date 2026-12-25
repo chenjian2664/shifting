@@ -62,7 +62,7 @@ function Harness({ bridge, both = false, resolved = false }: { bridge: Discussio
     <PullRequestHeader pr={pr} detail={detail} beside compact={false} threads={threads} refreshing={false}
       onRefresh={async () => null} onDetailUpdate={() => {}} />
     <div className="pull-detail__body" style={{ height: 880 }}>
-      <TaskPullRequestView pr={pr} workspaceId="workspace-1" loading={false} error={null}
+      <TaskPullRequestView pr={pr} workspaceId="workspace-1"
         detail={{ ...detail, recentActivity: detail.recentActivity.map(each => ({ ...each, payload: { ...each.payload, resolved: resolved && each.eventType === 'review_thread' } })) }}
         onRefresh={async () => {}} onDetailUpdate={() => {}} onDetailChange={() => {}} onPrivateThreads={setThreads}
         privateThreads={{ ...privateThreadSource(discussions, pr), ...both ? { agent: 'DEVELOPER' as const, taskId: 'task-1' } : {}, fix: async comment => { fixes.push(comment); return 'sent'; } }} />

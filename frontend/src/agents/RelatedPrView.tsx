@@ -11,13 +11,17 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Failure, Loading } from '@shifting/ui/slate';
-import MergeButton from '../pulls/MergeBox';
+import { Failure } from '@shifting/ui/slate';
+import { useRef } from 'react';
+import DetailSkeleton, { DetailsSkeleton } from '../pulls/DetailSkeleton';
+import MergeButton, { MergePlace } from '../pulls/MergeBox';
 import { remotePullRequest } from '../pulls/model';
 import PullDetails, { PullColumns, usePullDetails, type PullWork } from '../pulls/PullDetails';
 import PullOverview from '../pulls/PullOverview';
 import PullRequestHeader from '../pulls/PullRequestHeader';
-import { usePullRequestWorkspace } from '../pulls/PullRequestWorkspace';
+import { useHostingPresentation, usePullRequestRoute, usePullRequestWorkspace } from '../pulls/PullRequestWorkspace';
+import { knownRows } from '../pulls/PullsScreen';
+import { useLanding } from '../pulls/useLanding';
 import { usePullRequestDetail } from '../pulls/usePullRequestDetail';
 import { DetailsButton, useScrolled } from '../WorkHeader';
 
@@ -28,19 +32,22 @@ export default function RelatedPrView({ repo, number, work }: {
   work: PullWork;
 }): React.JSX.Element {
   const workspaceId = usePullRequestWorkspace();
+  const route = usePullRequestRoute(), { server } = useHostingPresentation();
   const { detail, error, loading, refresh, update, replace } = usePullRequestDetail({ repo, number });
+  const [pr = null] = detail === null ? knownRows({ repo, number }, route, undefined, server?.webBaseUrl) : [remotePullRequest(detail)];
   const details = usePullDetails('overview', `${repo}#${number}`);
   const { scrolled, onScrollCapture } = useScrolled('overview');
-  if (detail === null) return error === null ? <Loading className="px-6">Loading #{number}…</Loading>
-    : <Failure title={`Couldn’t load #${number}`} why={error} onRetry={refresh} />;
-  const pr = remotePullRequest(detail);
-  return <div className="rel-view" onScrollCapture={onScrollCapture}>
-    <PullRequestHeader pr={pr} detail={detail} workspaceId={workspaceId} beside compact={scrolled} details={details} actions={<DetailsButton shown={details.shown} onToggle={details.onToggle} />} refreshing={loading} onRefresh={refresh} onDetailUpdate={update}
-      act={<MergeButton pr={pr} detail={detail} onRefresh={refresh} onDetailUpdate={update} />} />
-    <PullColumns details={details} aside={<PullDetails pr={pr} detail={detail} work={work} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
+  const view = useRef<HTMLDivElement>(null);
+  const lines = useLanding(view, `${repo.toLowerCase()}#${number}`, detail !== null, error !== null);
+  return <div className="rel-view" ref={view} onScrollCapture={onScrollCapture}>
+    {pr !== null && <PullRequestHeader pr={pr} detail={detail} workspaceId={workspaceId} beside compact={scrolled} details={details} actions={<DetailsButton shown={details.shown} onToggle={details.onToggle} />} refreshing={loading} onRefresh={refresh} onDetailUpdate={update}
+      act={detail === null ? <MergePlace pr={pr} /> : <MergeButton pr={pr} detail={detail} onRefresh={refresh} onDetailUpdate={update} />} />}
+    <PullColumns details={details} aside={pr === null || detail === null ? <DetailsSkeleton lines={lines} /> : <PullDetails pr={pr} detail={detail} work={work} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
       onRefresh={refresh} onDetailUpdate={update} />}>
-      <div className="pull-detail__body"><PullOverview pr={pr} detail={detail} contributorsWorkspaceId={workspaceId} onRefresh={refresh}
-        onDetailUpdate={update} onDetailChange={replace} /></div>
+      {pr === null || detail === null ? <DetailSkeleton pr={pr} lines={lines} onRetry={refresh}>
+        {error !== null && <Failure title={`Couldn’t load #${number}`} why={error} onRetry={refresh} />}
+      </DetailSkeleton> : <div className="pull-detail__body"><PullOverview pr={pr} detail={detail} contributorsWorkspaceId={workspaceId} onRefresh={refresh}
+        onDetailUpdate={update} onDetailChange={replace} /></div>}
     </PullColumns>
   </div>;
 }
