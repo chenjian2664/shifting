@@ -35,7 +35,6 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
-import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
@@ -94,7 +93,7 @@ class TestMailTools
         when(publications.offered(id)).thenReturn(Optional.of(task));
         when(publications.requireTask(id, turn.id())).thenReturn(task);
         when(turns.findActive(id)).thenReturn(Optional.of(turn));
-        when(mailbox.send(anyString(), any())).thenReturn(new GoogleSentMail("m1", "t1"));
+        when(mailbox.send(anyString(), any())).thenReturn("t1");
         accounts(HOME);
     }
 

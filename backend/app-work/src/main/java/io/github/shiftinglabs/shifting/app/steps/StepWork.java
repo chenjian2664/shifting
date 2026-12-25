@@ -17,12 +17,11 @@ import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
-import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
+import static io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService.reason;
 import static java.util.Objects.requireNonNull;
 
 /** Does one kind of step. */
@@ -93,13 +92,6 @@ public interface StepWork
         public static Outcome failed(RuntimeException why)
         {
             return failed(reason(why));
-        }
-
-        /** What stopped it, as a person reads it: the message of a remote refusal begins with its status code. */
-        static String reason(RuntimeException failure)
-        {
-            return failure instanceof ResponseStatusException refusal ? Optional.ofNullable(refusal.getReason()).filter(reason -> !reason.isBlank()).orElse(message(failure))
-                    : message(failure);
         }
 
         /** It may have happened, so it never goes out again by itself. */

@@ -307,6 +307,7 @@ public sealed interface AgentEventPayload
     {
         COMMAND,
         FILE_CHANGE,
+        TOOL,
         OTHER
     }
 

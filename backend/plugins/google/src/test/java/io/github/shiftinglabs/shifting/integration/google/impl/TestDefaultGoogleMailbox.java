@@ -26,7 +26,6 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleMailPage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailThread;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMessage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
-import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 import org.junit.jupiter.api.AfterEach;
@@ -412,13 +411,13 @@ class TestDefaultGoogleMailbox
         when(session.call(eq("gmail_send"), anyMap())).thenReturn(json("{\"id\":\"s2\"}"));
 
         assertThat(mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of("sam@example.com"), "Re: Release sync", "Thanks.",
-                Optional.of("m1"), Optional.empty()))).isEqualTo(new GoogleSentMail("s1", "t1"));
+                Optional.of("m1"), Optional.empty()))).isEqualTo("t1");
         verify(session).call(eq("gmail_createDraft"), argThat(args -> "t1".equals(args.get("threadId")) && List.of("sam@example.com").equals(args.get("cc"))));
         verify(session).call(eq("gmail_sendDraft"), argThat(args -> "d1".equals(args.get("draftId"))));
 
         // A sent message is sent, also when Google does not name its thread.
         assertThat(mailbox.send(profile, new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of(), "Hello", "Hi.", Optional.empty(), Optional.empty())))
-                .isEqualTo(new GoogleSentMail("s2", "s2"));
+                .isEqualTo("s2");
         verify(session).call(eq("gmail_send"), argThat(args -> !args.containsKey("cc") && !args.containsKey("threadId")));
     }
 

@@ -27,7 +27,7 @@ import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
 import { Verdict } from './DetailSection';
 import { DOES, isDue, StepForm, TicketRuleForm, type StepKind, type StepPull } from './PullStepForm';
-import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepMoment, type StepTicket } from './steps';
+import { stepQuote, stepSays, stepText, stepWords, ticketWords, type PullStep, type StepAction, type StepAnswer, type StepMoment, type StepTicket } from './steps';
 import '../css/pull-details.css';
 import '../css/pull-steps.css';
 
@@ -184,14 +184,11 @@ const CHANGEABLE: ReadonlySet<PullStep['state']> = new Set(['IDEA', 'PLANNED', '
 export function StepRow({ pull, tickets, step, spelled = false, ...row }: Changeable & { pull: StepPull; tickets: StepTicket[]; step: PullStep }) {
   const { shared, changing, edit, close, open, answer } = useAnswers(row);
   const { workspaceId, action, state, moment, detail, result } = step;
-  const say = (what: Parameters<typeof window.bridge.answerPullStep>[3], { id, revision }: Pick<PullStep, 'id' | 'revision'> = step) => window.bridge.answerPullStep(workspaceId, id, revision, what);
+  const say = (what: StepAnswer) => window.bridge.answerPullStep(workspaceId, step.id, step.revision, what);
   const send = answer(() => say('send'));
   const look = useLook(`${step.revision}`, placeOf(step), { open, found: answer(() => say('found')), again: send });
   if (row.editing && CHANGEABLE.has(state)) {
-    const save = (when: StepMoment, next: StepAction, revision: number) => changing(async () => {
-      const changed = await window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next });
-      if (changed.state !== 'PLANNED') await say(changed.state === 'IDEA' ? 'accept' : 'send', changed);
-    });
+    const save = (when: StepMoment, next: StepAction, revision: number) => changing(() => window.bridge.changePullStep(workspaceId, step.id, { revision, moment: when, action: next }));
     return <StepForm workspaceId={workspaceId} pull={pull} tickets={tickets} step={step} action={action} onSave={save} onClose={close} />;
   }
   const name = stepWords(action, result);
@@ -208,7 +205,7 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
     case 'IDEA': {
       const from = `from ${step.agent === null ? 'an agent' : laneLabel(step.agent)}`;
       return <StepLine {...change} onLeaveOut={undefined} icon={<BotFace who="dev" size={16} />} name={`${name.will}?`} says={said === null ? from : `${said} · ${from}`}
-        act={{ label: due ? DOES[action.kind] : 'Add', run: answer(() => say('accept')) }} other={{ label: 'Leave out', run: change.onLeaveOut }} />;
+        act={{ label: due ? DOES[action.kind] : 'Add', run: send }} other={{ label: 'Leave out', run: change.onLeaveOut }} />;
     }
     case 'PLANNED': {
       const signIn = signInOf(action, step.waitsFor);

@@ -83,8 +83,9 @@ export type SlackAnswer = {
   failure?: SlackFailure;
   reason?: string;
   thread?: GroupThread;
-  channels?: { id: string; name: string; private: boolean }[];
-  posted?: { permalink: string; ts: string };
+  channels?: { id: string; name: string }[];
+  /** Slack's link to the message that it took. */
+  posted?: string;
 };
 type Backend = {
   plan: () => Promise<ReadingPlan>;
@@ -294,7 +295,7 @@ export class SlackGroupReader {
 
   private async serve(request: SlackRequest): Promise<SlackAnswer> {
     const { team } = request;
-    if (request.action === 'POST') return { posted: await this.post(team, request.channel, request.ts, request.text, request.expiresAt) };
+    if (request.action === 'POST') return { posted: (await this.post(team, request.channel, request.ts, request.text, request.expiresAt)).permalink };
     if ((this.pausedUntil.get(team) ?? 0) > this.now()) throw new SlackError('Slack asked to wait.', 'REFUSED', 'ratelimited');
     if (request.action === 'CHANNELS') return { channels: await this.channels(team) };
     return { thread: request.action === 'THREAD' ? await this.thread(team, request.channel, request.ts) : await this.history(team, request.channel) };

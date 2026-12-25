@@ -150,7 +150,7 @@ public class MailTools
             AgentTask active = publications.getObject().requireTask(task, turn);
             GoogleAccount current = sender(Optional.of(account.email()));
             checkState(current.profile().equals(account.profile()) && current.accountId().equals(account.accountId()), "The Google account changed. Nothing was sent.");
-            String address = account.threadPage(mailbox.send(account.profile(), outgoing).threadId());
+            String address = account.threadPage(mailbox.send(account.profile(), outgoing));
             steps.getObject().sent(active, turn, new Email(account.email(), outgoing.to(), outgoing.cc(), outgoing.subject(), outgoing.body()), Optional.of(address));
             return "Sent from " + account.email() + " to " + String.join(", ", outgoing.to()) + ". The user opens it at " + address;
         }, Optional.empty());

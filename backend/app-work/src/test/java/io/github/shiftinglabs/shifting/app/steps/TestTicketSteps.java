@@ -188,7 +188,7 @@ class TestTicketSteps
         assertThat(ruled.says()).isEqualTo(before);
         merges(ruled.workItemId().orElseThrow(), 40);
         verify(jira).closeWork(any(), any(), eq(Optional.of(before)), anyString());
-        assertThat(only().closing()).map(WorkItemClosing::detail).contains("Moved DEMO-7 to Done, with a comment");
+        assertThat(only().closing()).map(WorkItemClosing::detail).contains("Set DEMO-7 to Done, with a comment");
         assertThat(only().closedAt()).contains(NOW);
     }
 
@@ -363,7 +363,7 @@ class TestTicketSteps
             assertThat(shown.closing()).map(WorkItemClosing::detail).contains("Waiting on owner/repo#45.");
             assertThat(shown.closedAt()).isEmpty();
         });
-        assertThat(only().closing()).map(WorkItemClosing::detail).contains("Moved DEMO-7 to Done, with a comment");
+        assertThat(only().closing()).map(WorkItemClosing::detail).contains("Set DEMO-7 to Done, with a comment");
         assertThat(only().closedAt()).contains(NOW);
     }
 
@@ -382,6 +382,7 @@ class TestTicketSteps
         JiraIssue issue = issue("In Progress");
         when(ownership.ownPullRequest(task)).thenReturn(Optional.empty());
         assertThat(tickets.set(task, TURN, issue, DONE).links()).extracting(GoalItemView::key).containsExactly(KEY, TASK);
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.ticket().says()).isEqualTo("The work is done:\n- {pull request}"));
 
         PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
         when(pull.number()).thenReturn(40);

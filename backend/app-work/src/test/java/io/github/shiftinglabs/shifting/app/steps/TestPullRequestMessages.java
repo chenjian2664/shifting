@@ -23,13 +23,13 @@ import io.github.shiftinglabs.shifting.app.slack.SlackThread;
 import io.github.shiftinglabs.shifting.app.slack.SlackThread.Post;
 import io.github.shiftinglabs.shifting.app.slack.SlackThreads;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
-import io.github.shiftinglabs.shifting.app.slack.SlackWindow.SignedIn;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestMessages.How;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestMessages.Message;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestMessages.Place;
 import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.AssistantConversation;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
@@ -50,6 +50,7 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockMakers;
 import org.slf4j.LoggerFactory;
 
 import java.time.Clock;
@@ -67,6 +68,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 class TestPullRequestMessages
 {
@@ -98,7 +100,7 @@ class TestPullRequestMessages
         when(ownership.key("workspace", 40)).thenReturn(Optional.of("PULL:1:40"));
         when(ownership.makers("workspace", 40)).thenReturn(ImmutableSet.of("task-1"));
         when(group.at("demo.slack.com")).thenReturn(Optional.of(DEMO));
-        when(window.workspaces()).thenReturn(new SignedIn(true, ImmutableList.of(DEMO)));
+        when(window.windowOpen()).thenReturn(true);
         when(threads.kept(any(), any(), any())).thenReturn(Optional.empty());
         when(talks.findStart(anyString())).thenReturn(Optional.empty());
         signedIn(ImmutableList.of(ACCOUNT));
@@ -166,7 +168,7 @@ class TestPullRequestMessages
     @Test
     void aClosedWindowIsAskedForNothing()
     {
-        when(window.workspaces()).thenReturn(new SignedIn(false, ImmutableList.of(DEMO)));
+        when(window.windowOpen()).thenReturn(false);
         came(link(WorkLink.slack("slack:C1:" + FIRST), WorkLink.Kind.CAME_FROM, "Slack, #uploads", THREAD));
 
         assertThat(only().title()).isEqualTo("Slack, #uploads");
@@ -181,8 +183,11 @@ class TestPullRequestMessages
                 post("1766320000.000300", "ana", "U2", "Great"));
         when(mailbox.thread("p1", "t1", "Upload limits")).thenReturn(new GoogleMailThread(ImmutableList.of(mail("ana@demo.example", MET),
                 mail("cleo@demo.example", MET.plusSeconds(60))), 0, false));
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.htmlUrl()).thenReturn("https://github.com/owner/repo/pull/40");
+        when(steps.pullRequest(any())).thenReturn(Optional.of(pull));
         when(steps.list("workspace", 40)).thenReturn(ImmutableList.of(
-                step(new SlackMessage("T1", "C1", Optional.of(FIRST), "ana in #uploads", "It works now"), State.DONE,
+                step(new SlackMessage("T1", "C1", Optional.of(FIRST), "ana in #uploads", "It works now: {pull request}"), State.DONE,
                         "https://demo.slack.com/archives/C1/p1766310000000200?thread_ts=" + FIRST, 10),
                 step(new Email("ana@demo.example", ImmutableList.of("cleo@demo.example", "ben@demo.example"), ImmutableList.of(), "Upload limits", "It works."), State.DONE,
                         ACCOUNT.threadPage("t1"), 20),
@@ -190,7 +195,7 @@ class TestPullRequestMessages
                 step(new TicketComment("connection", "cloud", "7", "DEMO-7", "Merged"), State.DONE, "https://demo.example/browse/DEMO-7", 40)));
 
         assertThat(messages.list("workspace", 40, true)).extracting(Message::title, Message::who, message -> message.answers().size(), Message::conversation).containsExactly(
-                tuple("It works now", "you in #uploads", 1, "SLACK:slack:C1:" + FIRST),
+                tuple("It works now: https://github.com/owner/repo/pull/40", "you in #uploads", 1, "SLACK:slack:C1:" + FIRST),
                 tuple("Upload limits", "you to cleo@demo.example and 1 more", 1, "MAIL:p1:t1"),
                 // What she asked before the message went out by itself is still open.
                 tuple("Uploads fail", "ana in #uploads", 2, "SLACK:slack:C1:" + FIRST));

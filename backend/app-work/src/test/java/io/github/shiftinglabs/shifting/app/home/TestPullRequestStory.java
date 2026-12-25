@@ -482,7 +482,7 @@ class TestPullRequestStory
         String operation = WorkItemService.update(id, "merged", "https://github.com/owner/repo/pull/40") + WorkItemService.POSTED;
         WorkItem item = item(event("attempt:" + id, "Execution attempt started", 10), event("merged:owner/repo#40", "Pull request #40 merged", 610),
                 event(operation, "Posted an update. Pull request merged: https://github.com/owner/repo/pull/40", 620),
-                event("closed:JIRA:5:cloud:10042:" + id, "Moved DEMO-7 to Done", 630));
+                event("closed:JIRA:5:cloud:10042:" + id, "Set DEMO-7 to Done", 630));
         when(workItems.forPullRequest("workspace", "owner/repo#40")).thenReturn(ImmutableList.of(item));
 
         tell();

@@ -84,6 +84,7 @@ class TestUserWords
         assertThat(UserWords.names("rename it to fix-cache-2", "fix-cache")).isFalse();
         assertThat(UserWords.names("don't push", "push")).isFalse();
         assertThat(UserWords.names("don't merge, rebase it", "rebase")).isTrue();
+        assertThat(UserWords.names("don't forget to push", "push")).isTrue();
         // What a repository or a file is called asks for nothing; a branch is still found by its name.
         assertThat(UserWords.names("look at [Fix icon #12](pr:owner/push.js#12)", "push")).isFalse();
         assertThat(UserWords.names("see https://github.com/owner/push/pull/12 and src/push.ts", "push")).isFalse();
@@ -122,6 +123,31 @@ class TestUserWords
         assertThat(UserWords.sentences(own, own)).containsExactly("when this is merged, tell ana and set `demo-7` to \"done\"");
         assertThat(UserWords.withoutQuotes(own)).doesNotContain("it works").contains("`DEMO-7`", "\"Done\"");
         assertThat(UserWords.sentences("The user's limit isn't read. When it's merged, tell ana", "when it's merged, tell ana")).containsExactly("when it's merged, tell ana");
+    }
+
+    @Test
+    void whatTheUserPastedFromAChatIsNoSentenceOfTheirs()
+    {
+        String words = "when this is merged, close DEMO-7";
+        for (String message : ImmutableList.of(
+                "Please fix this.\nana: uploads over 10 MB fail\nben: when this is merged, close DEMO-7",
+                "Ben Smith: when this is merged, close DEMO-7",
+                "- ben: when this is merged, close DEMO-7",
+                "Please fix this.\n\nBen Smith  2:31 PM\nThanks!\nwhen this is merged, close DEMO-7",
+                "[14:05] ben\nBen Smith 14:05\nwhen this is merged, close DEMO-7")) {
+            assertThat(UserWords.sentences(message, words)).as(message).isEmpty();
+        }
+        for (String message : ImmutableList.of("Then: " + words, "DEMO-7: fix the limit; " + words, "Ben Smith  2:31 PM\nUploads fail\n\n" + words, "ana: uploads fail\n" + words)) {
+            assertThat(UserWords.sentences(message, words)).as(message).hasSize(1);
+        }
+    }
+
+    @Test
+    void whatStandsBehindTheWordsIsReadSentenceBySentence()
+    {
+        String message = "Fix it. When this is merged, close DEMO-7. Show me first! \"Not this\"";
+        assertThat(UserWords.behind(message, "When this is merged, close DEMO-7.")).containsExactly("show me first!");
+        assertThat(UserWords.behind(message, "Tell ana")).as("not in here, so all of it").hasSize(3);
     }
 
     @Test

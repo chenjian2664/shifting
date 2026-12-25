@@ -19,8 +19,6 @@ import io.github.shiftinglabs.shifting.app.slack.SlackFailure;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
-import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Posted;
-import io.github.shiftinglabs.shifting.app.slack.SlackWindow.SignedIn;
 import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
@@ -48,7 +46,7 @@ class TestSlackStep
     private static final Workspace DEMO = new Workspace("T1", "Demo", "https://demo.slack.com/", "U1", true, ImmutableList.of());
     private static final SlackMessage MESSAGE = new SlackMessage("T1", "C1", Optional.of("1766600000.000100"), "ana in #uploads", "An upload over the limit says why now.");
 
-    private static final Posted POSTED = new Posted("https://demo.slack.com/archives/C1/p1766600000000200", "1766600000.000200");
+    private static final String POSTED = "https://demo.slack.com/archives/C1/p1766600000000200";
 
     private final SlackWindow window = mock(SlackWindow.class);
     private final SlackGroup group = mock(SlackGroup.class);
@@ -59,7 +57,7 @@ class TestSlackStep
     void signedIn()
     {
         when(group.workspaces()).thenReturn(ImmutableList.of(DEMO));
-        when(window.workspaces()).thenReturn(new SignedIn(true, ImmutableList.of(DEMO)));
+        when(window.windowOpen()).thenReturn(true);
         when(access.pageRefusal(any(), any())).thenReturn(Optional.empty());
     }
 
@@ -69,7 +67,7 @@ class TestSlackStep
         when(window.post("T1", "C1", Optional.of("1766600000.000100"), MESSAGE.text())).thenReturn(POSTED);
 
         assertThat(step.check("workspace", MESSAGE)).isEqualTo(MESSAGE);
-        assertThat(run(MESSAGE)).isEqualTo(Outcome.done(Optional.of(POSTED.permalink())));
+        assertThat(run(MESSAGE)).isEqualTo(Outcome.done(Optional.of(POSTED)));
     }
 
     @Test
@@ -85,9 +83,10 @@ class TestSlackStep
     void itWaitsForTheWindowAndForTheSignIn()
     {
         assertThat(step.waitsFor(MESSAGE)).isEmpty();
-        when(window.workspaces()).thenReturn(new SignedIn(true, ImmutableList.of()));
+        when(group.workspaces()).thenReturn(ImmutableList.of());
         assertThat(step.waitsFor(MESSAGE)).contains("Waits for a Slack page that is signed in to its workspace");
-        when(window.workspaces()).thenReturn(new SignedIn(false, ImmutableList.of(DEMO)));
+        when(group.workspaces()).thenReturn(ImmutableList.of(DEMO));
+        when(window.windowOpen()).thenReturn(false);
         assertThat(step.waitsFor(MESSAGE)).contains("Waits for a Slack page that is signed in to Demo");
     }
 

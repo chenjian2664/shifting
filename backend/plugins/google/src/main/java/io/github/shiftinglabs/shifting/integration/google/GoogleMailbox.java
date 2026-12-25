@@ -37,9 +37,10 @@ public interface GoogleMailbox
     /**
      * Sends a new message, a reply in its thread, or a forward that carries the original's attachments.
      *
+     * @return the id of the thread that it is in, by which Gmail opens it
      * @throws UnconfirmedMailException when it may have gone out; after any other failure it did not
      */
-    GoogleSentMail send(String profile, GoogleOutgoingMail mail);
+    String send(String profile, GoogleOutgoingMail mail);
 
     void archive(String profile, String messageId);
 

@@ -30,7 +30,6 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleMailThread;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMessage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
-import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 import org.springframework.web.util.HtmlUtils;
 
@@ -284,7 +283,7 @@ public class DefaultGoogleMailbox
     }
 
     @Override
-    public GoogleSentMail send(String profile, GoogleOutgoingMail mail)
+    public String send(String profile, GoogleOutgoingMail mail)
     {
         mail.check();
         mail.inReplyTo().ifPresent(DefaultGoogleMailbox::checkId);
@@ -337,19 +336,19 @@ public class DefaultGoogleMailbox
         accounts.withAccount(profile, session -> session.call("gmail_modify", ImmutableMap.<String, Object>builder().put("messageId", messageId).putAll(change).buildOrThrow()));
     }
 
-    private static GoogleSentMail sendDraft(WorkspaceConnector.Session session, Map<String, Object> args)
+    private static String sendDraft(WorkspaceConnector.Session session, Map<String, Object> args)
     {
         return sent(session, "gmail_sendDraft", ImmutableMap.of("draftId", GoogleData.required(session.call("gmail_createDraft", args), "id")));
     }
 
     /** The one call that sends. With its id a message is sent, whatever else the answer lacks. Gmail opens a thread by the id of any message in it, too. */
-    private static GoogleSentMail sent(WorkspaceConnector.Session session, String tool, Map<String, Object> args)
+    private static String sent(WorkspaceConnector.Session session, String tool, Map<String, Object> args)
     {
         try {
             JsonNode answer = session.call(tool, args);
             String id = GoogleData.required(answer, "id");
             String thread = answer.path("threadId").asText("");
-            return new GoogleSentMail(id, thread.isBlank() ? id : thread);
+            return thread.isBlank() ? id : thread;
         }
         catch (GoogleCallException failure) {
             if (DefaultGoogleWorkspace.closed(failure.google()) || NOT_SENT.matcher(failure.google()).find()) {

@@ -23,7 +23,6 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
-import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
@@ -56,7 +55,7 @@ class TestEmailStep
     void setUp()
     {
         account(GoogleAccount.State.READY);
-        when(mailbox.send(anyString(), any())).thenReturn(new GoogleSentMail("m1", "t1"));
+        when(mailbox.send(anyString(), any())).thenReturn("t1");
     }
 
     @Test

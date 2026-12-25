@@ -25,6 +25,7 @@ import { ChoiceMenu } from '../home/AttentionList';
 import type { MoreChoice } from '../home/MoreMenu';
 import { recordAttentionAction } from '../home/useAttentionVisit';
 import type { AgentTaskDto, PullRequestDetailDto, PullRequestDto, PullTicketDto, RelatedPullRequestDto } from '../types';
+import { usePolled } from '../usePolled';
 import { summarize } from '../workitems/model';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
 import { loadPreview } from './MarkdownBody';
@@ -37,7 +38,6 @@ import PullMessages from './PullMessages';
 import PullSteps from './PullSteps';
 import type { HeaderTab } from './PullRequestViews';
 import { usePullPeople } from './PullMetadata';
-import { useTicketNews } from './useTicketNews';
 import { useViewer } from './useViewer';
 import '../css/pull-details.css';
 
@@ -122,13 +122,13 @@ export default function PullDetails({ pr, detail, work, over, contributorsWorksp
   const authored = pr.origin === 'AUTHORED' || (viewerLogin !== undefined && detail.author?.toLowerCase() === viewerLogin.toLowerCase());
   const epic = usePullRequestEpic(authored ? workspaceId : undefined, detail.repo, detail.number);
   const progress = epic === null ? null : summarize({ items: epic.work });
-  const tickets = useTicketNews(workspaceId, detail.number);
+  const { value: tickets } = usePolled(`${workspaceId ?? ''}#${detail.number}`, async opens => workspaceId === undefined ? NO_TICKETS : window.bridge.getPullTicketNews(workspaceId, detail.number, !opens));
   return <aside className={`pull-details${over ? ' is-over' : ''}`} aria-label="Details">
     {people.reviewers}
     <PullChecks key={`${detail.repo}#${detail.number}`} pr={pr} detail={detail} onRefresh={onRefresh} />
     <Tasks work={work} />
     {workspaceId !== undefined && <PullSteps key={`steps:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
-    <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} tickets={tickets} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}
+    <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} tickets={tickets ?? NO_TICKETS} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}
       onOpenInput={work.onOpenInput} onDetailUpdate={onDetailUpdate} />
     {workspaceId !== undefined && <PullMessages key={`messages:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
     {people.labels}

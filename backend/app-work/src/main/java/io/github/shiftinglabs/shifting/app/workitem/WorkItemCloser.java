@@ -141,7 +141,7 @@ public class WorkItemCloser
                     JiraIssueSource ticket = source.jiraSource().orElseThrow();
                     jira.requireAllowed(workspaceId, ticket.cloudId());
                     yield jira.closeWork(ticket, closing.rule().status(), comment, closeOperation(target, comment))
-                            .map(moved -> "Moved " + ticket.key() + " to " + moved.status().name() + (told || comment.isPresent() ? WITH_COMMENT : ""))
+                            .map(moved -> "Set " + ticket.key() + " to " + moved.status().name() + (told || comment.isPresent() ? WITH_COMMENT : ""))
                             .orElse(ticket.key() + WorkItemService.ALREADY_DONE);
                 }
                 case ISSUE -> {

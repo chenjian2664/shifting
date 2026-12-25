@@ -289,6 +289,11 @@ class TestStepTools
             "If Ben agrees, comment on DEMO-7 when this is merged.",
             "Unless cleo objects, comment on DEMO-7 when this is merged.",
             "I'll comment on DEMO-7 when this is merged.",
+            "A day after the merge, comment on DEMO-7.",
+            "Two weeks after this is merged, comment on DEMO-7.",
+            "When this is merged, wait for QA, then comment on DEMO-7.",
+            "When this is merged, comment on DEMO-7 tomorrow.",
+            "When this is merged, draft a comment for DEMO-7 and show it to me.",
             "When this is merged, comment on DEMO-9."})
     void inDoubtItIsOnlyAnIdeaAndNeverSetsATicketToDone(String sentence)
             throws Exception
@@ -311,6 +316,7 @@ class TestStepTools
             "When this is merged, comment on DEMO-7 that we are done.",
             "When this is merged, close the ticket and start on DEMO-7.",
             "Ben will close DEMO-7 when this is merged.",
+            "When this is merged, DEMO-7 should be done next.",
             "Can you confirm that DEMO-7 is done when this is merged?"})
     void onlyTheEndOfTheTicketItselfSetsItToDone(String sentence)
     {
@@ -433,6 +439,59 @@ class TestStepTools
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"Show me the text before you send it.", "But ask me first.", "Only if ben agrees.", "No, wait, don't.", "Let me read it before it goes out.",
+            "Actually, leave the ticket alone.", "Don't comment on it yet."})
+    void whatTheUserSaysRightBehindItCanHoldItBack(String next)
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        String sentence = "When this is merged, comment on DEMO-7.";
+        says(typed(sentence + " " + next));
+        assertThat(why(sentence, ON_DEMO_7)).contains("the user went on with");
+        assertThatThrownBy(() -> done("DEMO-7", "When this is merged, close DEMO-7.")).hasMessageContaining("Nothing is planned");
+
+        // Or in a message that they sent while the agent works.
+        events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
+        says(typed(sentence));
+        says(typed(next));
+        assertThat(why(sentence, ON_DEMO_7)).contains("the user went on with");
+        assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
+    }
+
+    @Test
+    void whatTheUserPutsRightLaterTakesThePlaceOfTheFirstWords()
+            throws Exception
+    {
+        opened("open");
+        asked(first, typed("Fix DEMO-7"));
+        says(typed("When this is merged, comment on DEMO-7 that 10 MB work."));
+        plan("merges", "When this is merged, comment on DEMO-7 that 10 MB work.", ON_DEMO_7);
+        AgentTurn next = AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW);
+        active(next);
+        for (Map.Entry<String, String> said : ImmutableMap.of("Sorry, it is 20 MB.", "20 MB work now.", "Make the comment shorter, and don't name the limit.", "It works.",
+                "When this is merged, comment on DEMO-7 that all sizes work.", "All sizes work now.").entrySet()) {
+            asked(next, typed(said.getKey()));
+            assertThat(plan("merges", said.getKey(), ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", said.getValue())).path("note").asText()).as(said.getKey())
+                    .contains("Planned.", "They take the place of the words that were planned there");
+            assertThat(planned()).singleElement().satisfies(step -> assertThat(((TicketComment) step.action()).text()).isEqualTo(said.getValue()));
+        }
+        // Without the user's words it is no more than an idea beside it.
+        assertThat(why("", ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Buy a bigger plan."))).contains("no words of the user's");
+        assertThat(planned()).extracting(PullRequestStep::state).containsExactly(State.PLANNED, State.IDEA);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Tell me when you are done.", "Don't change the tests.", "Don't do anything else.", "But keep the tests green.", "No need to update the changelog.",
+            "Show me the result.", "If a test fails, fix it."})
+    void whatIsAboutTheWorkItselfHoldsNothingBack(String next)
+            throws Exception
+    {
+        String sentence = "When this is merged, comment on DEMO-7.";
+        says(typed(sentence + " " + next));
+        assertThat(plan("merges", sentence, ON_DEMO_7).path("note").asText()).startsWith("Planned.");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"rule:good-pull-request:task", "related-work:task", "split-resume:task", TaskTurnWords.STEP_PREFIX + "s1"})
     void aTurnThatNobodySentPlansNothingWhateverItsMessageHolds(String key)
             throws Exception
@@ -495,6 +554,7 @@ class TestStepTools
                 .put("As soon as this is merged, go on with the limit by plan, without waiting for me", BY_PLAN)
                 .put("Merge it and then create a follow-up task for the limit by plan", BY_PLAN)
                 .put("When it's merged, don't forget to comment on DEMO-7 that uploads don't fail any more", ON_DEMO_7)
+                .put("When this is merged, don't forget to email cleo@demo.example", TO_CLEO)
                 .put("When this is merged, drop cleo@demo.example a line", TO_CLEO).buildOrThrow().entrySet()) {
             events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
             says(typed(said.getKey()));
@@ -523,7 +583,7 @@ class TestStepTools
         asked(first, typed("Look at DEMO-9 too"));
         assertThat(plan("merges", sentence, other).path("note").asText()).as("named earlier in the task").startsWith("Planned.");
         says(typed("And leave DEMO-9 alone."));
-        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-9", "text", "It is out."))).as("taken back").contains("the user did not name DEMO-9");
+        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-9", "text", "It is out."))).as("taken back").contains("the user went on with “and leave demo-9 alone.”");
     }
 
     @Test
@@ -762,7 +822,7 @@ class TestStepTools
 
         // So is an idea that they added.
         plan("merges", "", BY_PLAN);
-        PullRequestStep added = steps.accept(planned().getLast().id(), planned().getLast().revision());
+        PullRequestStep added = steps.send(planned().getLast().id(), planned().getLast().revision());
         assertThatThrownBy(() -> leaveOut(added, "")).hasMessageContaining("Only the user takes this back");
     }
 

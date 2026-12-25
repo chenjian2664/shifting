@@ -182,7 +182,7 @@ public class SlackGroupController
      * @param thread a thread, or the last messages of a channel
      */
     public record AnswerRequest(Optional<SlackFailure.Kind> failure, Optional<String> reason, Optional<ThreadRead> thread, Optional<List<SlackWindow.Channel>> channels,
-            Optional<SlackWindow.Posted> posted) {}
+            Optional<String> posted) {}
 
     public record SettingsRequest(Optional<Integer> everyMinutes, Optional<SlackGroup.Reach> dms, Optional<SlackGroup.Reach> mpims,
             Optional<Map<String, SlackGroup.ChannelRule>> channels) {}

@@ -95,7 +95,7 @@ final class CompanionTaskSteps
                                 steps.put(own, new Building(event, switch (requested.approvalKind()) {
                                     case COMMAND -> "run";
                                     case FILE_CHANGE -> "edit";
-                                    case OTHER -> "tool";
+                                    case TOOL, OTHER -> "tool";
                                 }, Optional.empty(), target(requested.title()), "running", Optional.empty(), Optional.empty(), Optional.empty(), true));
                                 return own;
                             });

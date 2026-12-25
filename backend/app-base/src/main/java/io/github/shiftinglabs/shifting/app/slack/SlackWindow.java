@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.app.slack;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
@@ -130,8 +129,9 @@ public class SlackWindow
      *
      * @param failure empty when it was done
      * @param reason Slack's own word for its no, such as {@code is_archived}
+     * @param posted Slack's link to the message that it took
      */
-    public record Answer(Optional<Kind> failure, Optional<String> reason, Optional<SlackThread> thread, Optional<List<Channel>> channels, Optional<Posted> posted)
+    public record Answer(Optional<Kind> failure, Optional<String> reason, Optional<SlackThread> thread, Optional<List<Channel>> channels, Optional<String> posted)
     {
         public Answer
         {
@@ -144,39 +144,12 @@ public class SlackWindow
     }
 
     /** A channel by its name, which is without the number sign here. */
-    public record Channel(String id, String name, @JsonProperty("private") boolean isPrivate)
+    public record Channel(String id, String name)
     {
         public Channel
         {
             requireNonNull(id, "id is null");
             requireNonNull(name, "name is null");
-        }
-    }
-
-    /**
-     * A message that Slack took.
-     *
-     * @param permalink Slack's link to it
-     */
-    public record Posted(String permalink, String ts)
-    {
-        public Posted
-        {
-            requireNonNull(permalink, "permalink is null");
-            requireNonNull(ts, "ts is null");
-        }
-    }
-
-    /**
-     * The workspaces that the window last said its pages are signed in to.
-     *
-     * @param windowOpen whether a window with a Slack page asked for work just now; without one nothing is read or posted
-     */
-    public record SignedIn(boolean windowOpen, List<Workspace> workspaces)
-    {
-        public SignedIn
-        {
-            workspaces = ImmutableList.copyOf(workspaces);
         }
     }
 
@@ -190,11 +163,6 @@ public class SlackWindow
         {
             this.request = request;
         }
-    }
-
-    public SignedIn workspaces()
-    {
-        return new SignedIn(windowOpen(), group.workspaces());
     }
 
     /**
@@ -247,9 +215,10 @@ public class SlackWindow
      *
      * @param threadTs the first message of the thread to answer in; empty to write in the channel itself
      * @param text in Slack's own notation, in which {@code <!channel>} calls everybody
+     * @return Slack's link to it
      * @throws SlackFailure with the reason; after {@link Kind#NO_ANSWER} the message may be there all the same
      */
-    public Posted post(String team, String channel, Optional<String> threadTs, String text)
+    public String post(String team, String channel, Optional<String> threadTs, String text)
     {
         checkArgument(!text.isBlank() && text.length() <= TEXT, "A message has 1 to %s characters", TEXT);
         return ask(Action.POST, team, Optional.of(channel), threadTs, Optional.of(text)).posted().orElseThrow(() -> noAnswer(Action.POST));
@@ -340,7 +309,8 @@ public class SlackWindow
         return Duration.between(clock.instant(), end).toMillis();
     }
 
-    private boolean windowOpen()
+    /** Whether a window with a Slack page asked for work just now; without one nothing is read or posted. */
+    public boolean windowOpen()
     {
         return polledAt.isAfter(clock.instant().minus(THERE));
     }

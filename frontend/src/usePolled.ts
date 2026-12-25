@@ -12,17 +12,18 @@
  * limitations under the License.
  */
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { pollVisible } from './ide/pollVisible';
 import { STEPS_CHANGED } from './pulls/steps';
 import { LayerCovered } from './Zoom';
 
 const EVERY = 15_000;
-/** What the user just sent has ended by then. */
-const ENDS = 4_000;
+/** What the user just sent has ended by then, and what was read behind the first answer is there. */
+export const SOON = 4_000;
 
 /**
- * What `read` answers for `about`, asked as the page `opens`, again every few seconds while it is in sight, and at once by `reload`. After the user changed a step,
- * `changed` has every such list on the screen read again, and waits for this one. A new `stand` is read at once, over what is there. Null until the
- * first answer.
+ * What `read` answers for `about`, asked as the page `opens`, again every few seconds while it is in sight, and at once by `reload`. The first answer
+ * may be a copy with a newer one on its way behind it. After the user changed a step, `changed` has every such list on the screen read again, and
+ * waits for this one. A new `stand` is read at once, over what is there. Null until the first answer.
  * A read that fails keeps the last one, and one that is overtaken by a newer read is dropped.
  */
 export function usePolled<T>(about: string, read: (opens: boolean) => Promise<T>, stand = ''): { value: T | null; reload: () => Promise<void>; changed: () => Promise<void> } {
@@ -41,21 +42,24 @@ export function usePolled<T>(about: string, read: (opens: boolean) => Promise<T>
   const reload = useCallback(() => load(false), [load]);
   useEffect(() => {
     if (covered) return;
-    let timer: ReturnType<typeof setTimeout>;
-    let active = true;
-    const poll = async (first: boolean) => {
-      if (first || !document.hidden) await load(first);
-      if (active) timer = setTimeout(() => { void poll(false); }, EVERY);
+    let opens = true;
+    const stop = pollVisible(() => {
+      const first = opens;
+      opens = false;
+      return load(first);
+    }, EVERY);
+    let soon: ReturnType<typeof setTimeout>;
+    const again = () => {
+      clearTimeout(soon);
+      soon = setTimeout(() => { void reload(); }, SOON);
     };
-    void poll(true);
-    let ends: ReturnType<typeof setTimeout>;
     const answered = () => {
       latest.current.reading = reload();
-      clearTimeout(ends);
-      ends = setTimeout(() => { void reload(); }, ENDS);
+      again();
     };
+    again();
     window.addEventListener(STEPS_CHANGED, answered);
-    return () => { active = false; clearTimeout(timer); clearTimeout(ends); window.removeEventListener(STEPS_CHANGED, answered); };
+    return () => { stop(); clearTimeout(soon); window.removeEventListener(STEPS_CHANGED, answered); };
   }, [covered, load, reload, stand]);
   const changed = useCallback(() => {
     window.dispatchEvent(new Event(STEPS_CHANGED));

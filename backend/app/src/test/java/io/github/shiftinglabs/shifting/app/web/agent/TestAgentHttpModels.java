@@ -14,27 +14,47 @@
 package io.github.shiftinglabs.shifting.app.web.agent;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentApprovalEvents;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.AssistantMessage;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.MessageKind;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload.MessagePhase;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventSource;
 import io.github.shiftinglabs.shifting.agent.core.AgentHistoryPage;
+import io.github.shiftinglabs.shifting.agent.core.ApprovalId;
+import io.github.shiftinglabs.shifting.agent.core.ApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderAgentEventSource;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalLong;
 
+import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.ALLOW_ONCE;
+import static io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest.Decision.DENY;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class TestAgentHttpModels
 {
     private static final TaskId TASK = TaskId.random();
     private static final TurnId TURN = TurnId.random();
+
+    @ParameterizedTest
+    @EnumSource(ProviderApprovalRequest.Kind.class)
+    void aCardKeepsItsKindWhereverItIsRead(ProviderApprovalRequest.Kind kind)
+    {
+        // The window draws what Shifting's own tools write as such, and Codex's requests as commands.
+        ProviderApprovalRequest request = new ProviderApprovalRequest(kind, "Write in Slack", "ana in #uploads · Demo\n\nIt works now.", ImmutableList.of(),
+                ImmutableList.of(ALLOW_ONCE, DENY), false, ProviderAgentEventSource.root(), Instant.EPOCH);
+        assertThat(AgentHttpModels.pendingApproval(new ApprovalRequest(ApprovalId.random(), TASK, TURN, request, Instant.EPOCH.plusSeconds(60))).approvalKind()).isEqualTo(kind.name());
+        assertThat(AgentApprovalEvents.requested("approval", request).approvalKind().name()).isEqualTo(kind.name());
+    }
 
     @Test
     void historyLeavesOutOnlyPiecesTheirCompletedMessageDirectlyReplaces()

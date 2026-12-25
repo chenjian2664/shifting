@@ -122,7 +122,8 @@ public class WorkItemPublicationService
     /** Why a provider did not do it, as a person reads it: the message of such a refusal begins with its status code. */
     public static String reason(RuntimeException failure)
     {
-        return failure instanceof ResponseStatusException refusal && refusal.getReason() != null ? refusal.getReason() : message(failure);
+        return failure instanceof ResponseStatusException refusal ? Optional.ofNullable(refusal.getReason()).filter(reason -> !reason.isBlank()).orElse(message(failure))
+                : message(failure);
     }
 
     /** A user reconciles an uncertain outcome by naming the actual remote request. Never retries a remote create. */

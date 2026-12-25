@@ -27,13 +27,10 @@ import io.github.shiftinglabs.shifting.app.utils.BackgroundWorker;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
-import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
-import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -50,8 +47,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
+import static io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService.reason;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -66,34 +65,32 @@ public class StepRunner
     private static final String FAILURE = "Planned steps could not be looked at";
     /** Words to people go out by themselves only while they are news. */
     private static final Duration NEWS = Duration.ofDays(1);
-    /** So long the user has at least to look at what an agent planned for the opening, since Shifting may open the pull request right after the answer. */
-    private static final Duration LOOK = Duration.ofMinutes(5);
     private static final Set<State> PLANNED = ImmutableSet.of(State.PLANNED);
     private static final Set<State> STARTED = ImmutableSet.of(State.STARTED);
 
     private final PullRequestStepStore steps;
     private final PullRequestSteps planned;
     private final TaskPullRequestOwnership ownership;
-    private final PullRequestStore pullRequests;
     private final AgentTaskStore tasks;
     private final ObjectProvider<PullRequestRefreshService> refresh;
     private final Clock clock;
     private final BackgroundWorker worker;
+    /** Steps for the opening that were seen to wait for a draft. When it stops being one is not kept, but the pull request changes then. */
+    private final Set<String> drafts = ConcurrentHashMap.newKeySet();
 
     @Autowired
-    public StepRunner(PullRequestStepStore steps, PullRequestSteps planned, TaskPullRequestOwnership ownership, PullRequestStore pullRequests, AgentTaskStore tasks,
+    public StepRunner(PullRequestStepStore steps, PullRequestSteps planned, TaskPullRequestOwnership ownership, AgentTaskStore tasks,
             ObjectProvider<PullRequestRefreshService> refresh, Clock clock)
     {
-        this(steps, planned, ownership, pullRequests, tasks, refresh, clock, new BackgroundWorker("pull-request-steps", log));
+        this(steps, planned, ownership, tasks, refresh, clock, new BackgroundWorker("pull-request-steps", log));
     }
 
-    StepRunner(PullRequestStepStore steps, PullRequestSteps planned, TaskPullRequestOwnership ownership, PullRequestStore pullRequests, AgentTaskStore tasks,
-            ObjectProvider<PullRequestRefreshService> refresh, Clock clock, BackgroundWorker worker)
+    StepRunner(PullRequestStepStore steps, PullRequestSteps planned, TaskPullRequestOwnership ownership, AgentTaskStore tasks, ObjectProvider<PullRequestRefreshService> refresh,
+            Clock clock, BackgroundWorker worker)
     {
         this.steps = requireNonNull(steps, "steps is null");
         this.planned = requireNonNull(planned, "planned is null");
         this.ownership = requireNonNull(ownership, "ownership is null");
-        this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.refresh = requireNonNull(refresh, "refresh is null");
         this.clock = requireNonNull(clock, "clock is null");
@@ -134,9 +131,12 @@ public class StepRunner
     public void listsRefreshed(PullRequestsRefreshed event)
     {
         worker.run(FAILURE, () -> {
-            Set<PullRequest> open = steps.listIn(PLANNED).stream().flatMap(step -> pullRequest(step).stream()).filter(TaskPullRequestOwnership::isOpen).collect(toImmutableSet());
+            Set<PullRequest> open = steps.listIn(PLANNED).stream().flatMap(step -> planned.pullRequest(step).stream()).filter(TaskPullRequestOwnership::isOpen).collect(toImmutableSet());
             open.forEach(pull -> worker.attempt("Could not read a pull request that steps wait for", () -> refresh.getObject().refreshDetail(pull.repo(), pull.number())));
             check();
+            // The user may have opened its pull request elsewhere, so only the lists tell that there is none.
+            steps.listIn(PLANNED).stream().filter(step -> step.pullRequest().isEmpty() && task(step).filter(task -> !task.state().terminal()).isEmpty())
+                    .forEach(step -> steps.update(step, step.in(State.LEFT_OUT, Optional.of("Its task ended without a pull request"), clock.instant())));
         });
     }
 
@@ -152,7 +152,7 @@ public class StepRunner
             throw new IllegalArgumentException(reason);
         });
         PullRequestStep begun = planned.begin(id, revision);
-        end(begun, atOnce(run(work, begun, pullRequest(begun))));
+        end(begun, atOnce(run(work, begun, planned.pullRequest(begun))));
         return planned.require(id);
     }
 
@@ -173,19 +173,18 @@ public class StepRunner
 
     private void look(PullRequestStep step)
     {
-        Optional<PullRequest> pull = pullRequest(step);
+        Optional<PullRequest> pull = planned.pullRequest(step);
         Optional<Instant> due = step.released().or(() -> PullRequestSteps.moment(step, pull));
         if (due.isEmpty()) {
-            if (step.pullRequest().isEmpty() && task(step).filter(task -> !task.state().terminal()).isEmpty()) {
-                steps.update(step, step.in(State.LEFT_OUT, Optional.of("Its task ended without a pull request"), clock.instant()));
+            if (step.moment() == Moment.OPENED && pull.filter(PullRequest::draft).isPresent()) {
+                drafts.add(step.id());
             }
             return;
         }
-        if (step.moment() == Moment.OPENED && step.author() == Author.AGENT && step.released().isEmpty() && step.createdAt().isAfter(clock.instant().minus(LOOK))) {
+        if (planned.isToBeLookedAt(step)) {
             return;
         }
-        // When a pull request stopped being a draft is not kept, but it changed then.
-        Instant since = pull.filter(_ -> step.moment() == Moment.OPENED).map(PullRequest::updatedAt).filter(due.orElseThrow()::isBefore).orElse(due.orElseThrow());
+        Instant since = pull.filter(_ -> drafts.contains(step.id())).map(PullRequest::updatedAt).filter(due.orElseThrow()::isBefore).orElse(due.orElseThrow());
         if (step.action().speaks() && since.isBefore(clock.instant().minus(NEWS))) {
             steps.update(step, step.in(State.ASKS, Optional.empty(), clock.instant()));
             return;
@@ -208,7 +207,7 @@ public class StepRunner
     public Outcome now(AgentTask task, TurnId turn, StepAction action)
     {
         PullRequestStep begun = planned.begin(task, turn, action);
-        Outcome outcome = atOnce(run(planned.work(action), begun, pullRequest(begun)));
+        Outcome outcome = atOnce(run(planned.work(action), begun, planned.pullRequest(begun)));
         if (outcome.state() == State.FAILED) {
             steps.update(begun, begun.in(State.LEFT_OUT, Optional.empty(), clock.instant()));
         }
@@ -230,11 +229,6 @@ public class StepRunner
         return tasks.find(TaskId.valueOf(step.taskId().orElseThrow()));
     }
 
-    private Optional<PullRequest> pullRequest(PullRequestStep step)
-    {
-        return step.pullRequest().flatMap(key -> pullRequests.findByHostingRepository(WorkLink.repositoryId(key).orElseThrow(), WorkLink.pullRequestNumber(key).orElseThrow()));
-    }
-
     private Outcome run(StepWork work, PullRequestStep step, Optional<PullRequest> pull)
     {
         StepAction action = PullRequestSteps.addressed(step.action(), pull);
@@ -247,7 +241,7 @@ public class StepRunner
         }
         catch (RuntimeException failure) {
             log.warn("A planned step ended with an error", failure);
-            return work.repeatable() ? Outcome.failed(failure) : Outcome.unsure("Shifting did not hear whether it went out. " + Outcome.reason(failure));
+            return work.repeatable() ? Outcome.failed(failure) : Outcome.unsure("Shifting did not hear whether it went out. " + reason(failure));
         }
     }
 

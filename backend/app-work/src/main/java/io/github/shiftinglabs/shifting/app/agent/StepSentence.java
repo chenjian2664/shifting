@@ -93,11 +93,14 @@ final class StepSentence
     private static final Pattern HARMLESS = Pattern.compile("\\b(?:do not|don't|dont|never) forget\\b|\\bas soon as possible\\b|\\bat once\\b|\\bonce more\\b"
             + "|\\bafter (?:that|all)\\b|\\bdrop(?= (?:\\S+ ){0,3}an? (?:line|note|mail|message)\\b)");
     private static final Pattern CONDITION = Pattern.compile("\\b(?:if|unless|until|till|before|when|whenever|once|after|as soon as|as long as|provided|in case)\\b");
-    /** A refusal, a doubt, and what the user or somebody else does or says themselves. */
+    /** A refusal, a doubt, a wait, and what the user or somebody else does, says or looks at themselves. */
     private static final Pattern TURN = Pattern.compile("\\b(?:not|never|cannot|\\w+n't|(?:do|does|did|ca|wo|is|are|was|should|would|could)nt|no|nobody|nothing|none|neither|nor"
             + "|except|hold off|leave (?:\\S+ ){1,3}?(?:alone|out|open|as (?:it|is|they))|(?:avoid|stop|skip|ignore|forget|drop|cancel) (?:\\S+ ){0,3}?(?:" + THING
             + "|comments?|emails?|e-mails?|mails?|messages?|tickets?|issues?|tasks?|follow-ups?|it|them)"
             + "|whether|maybe|perhaps|might|wonder|think|\\S+'ll|will(?! you\\b)|(?:should|shall|can|could|may|do|did) (?:i|we)"
+            + "|wait(?:s|ing)?|later|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next (?:week|month)"
+            + "|(?:in|for) (?:an?|one|two|three|a few|a couple of|\\d+) (?:minutes?|hours?|days?|weeks?|months?)|(?:minutes?|hours?|days?|weeks?|months?)(?: or so)?(?= ,§)"
+            + "|draft|prepare|propose|suggest|to (?:me|us)|for (?:me|us) to|my (?:ok|okay|yes|approval)"
             + "|(?:tell|remind|show|give|help|let) (?:me|us)|(?:explain|describe)(?: to (?:me|us))? " + ASKING
             + "|(?<!\\b(?:i|we|you) )(?:thinks|says|said|wrote|asks|asked|wants|suggests|suggested))(?![\\w-])");
     private static final Pattern QUESTION = Pattern.compile("\\?(?=[\\s)\\]'\"]|$)");
@@ -112,6 +115,12 @@ final class StepSentence
             + "|no (?:comments?|emails?|e-mails?|mails?|messages?|tickets?|issues?|tasks?|follow-ups?|need)|change|rewrite|reword|rephrase|replace"
             + "|shorten|shorter|longer|make (?:it|that|this|the))\\b|" + NOT
             + "(?:\\S+ )??(?:comment|write|say|tell|post|answer|reply|email|e-mail|mail|send|create|open|file|start|begin|do|close|resolve|set|move|mark)\\b");
+    /** What the user says behind a wish can take hold of it again, as in "show me the text before you send it", "only if ben agrees" or "no, wait". */
+    private static final Pattern HOLDS_BACK = Pattern.compile("^\\W*(?:only (?:if|when|after|once|with)|unless|wait|hold (?:on|off)|never ?mind|not (?:yet|now|before)|no(?=,|[.!]?$| wait\\b))\\b"
+            + "|\\b(?:ask|check with|run it by) me\\b|\\bshow (?:it|them) to me\\b|\\bshow me\\b.*\\b(?:first|before|text|words|message|comment|e-?mail|draft)\\b"
+            + "|\\blet me (?:see|check|read|look|review|approve|confirm)\\b|\\bmy (?:ok|okay|yes|approval)\\b"
+            + "|\\bbefore you (?:send|post|comment|close|tell|e-?mail|write|create|set)\\b|(?:\\bnot|\\bnever|n't|\\bdont)(?: (?:comment|post|send|tell|e-?mail|mail|reply|answer|close|resolve)\\b"
+            + "| (?:do|start|create|open|set|move|mark|write|say) (?:it|that|this|them|so|the (?:ticket|issue|comment|message|e-?mail|task))\\b|\\W*$)");
     private static final Pattern KEEPS = Pattern.compile(NOT + "(?:leave|stop|skip|forget|drop|cancel|remove|delete|undo|scrap|withdraw|change)\\b");
 
     // Before a verb that tells what to do. In "ben can close it" somebody else does it.
@@ -171,6 +180,11 @@ final class StepSentence
                 .orElseGet(() -> new Wish(wishes.stream().map(StepSentence::deeds).filter(deeds -> deeds.contains("§")).collect(toImmutableList()), Optional.empty()));
     }
 
+    static boolean namesMoment(String sentence, Optional<Integer> own)
+    {
+        return at(Moment.OPENED, sentence, own).isPresent() || at(Moment.MERGED, sentence, own).isPresent();
+    }
+
     private static boolean wonders(String sentence)
     {
         return QUESTION.matcher(sentence).find() && !REQUEST.matcher(sentence).find();
@@ -210,6 +224,12 @@ final class StepSentence
     static boolean takesBack(String sentence, Collection<String> names)
     {
         return !wonders(sentence) && TAKES_BACK.matcher(sentence).find() && !KEEPS.matcher(sentence).find() && names.stream().anyMatch(name -> UserWords.mentions(sentence, name));
+    }
+
+    /** Whether a sentence behind the wish takes hold of a step again that goes by one of these names. */
+    static boolean holdsBack(String sentence, Collection<String> names)
+    {
+        return HOLDS_BACK.matcher(sentence).find() || takesBack(sentence, names);
     }
 
     /** Whether it names any ticket by its key. */
@@ -259,7 +279,7 @@ final class StepSentence
                 + "|make sure (?:that )?" + ticket + " is " + done + ")"
                 // That it is done may be all the user says of it, and that it can be asks for it.
                 + "|" + ticket + " (?:can|should|shall|must|has to|needs to|to) (?:(?:be|get|go|move|then|also|now|set|moved|marked|put|to|as|into|in) )*" + done
-                + "(?! (?:already|by|anyway)\\b)")
+                + "(?! (?:already|by|anyway|next|first|later|soon|after)\\b)")
                 .matcher(resolved(said)).find();
     }
 

@@ -198,7 +198,7 @@ class TestSlackMessages
     @Test
     void aChannelShowsItsLastMessagesOnceTheUserNamedItInThisTask()
     {
-        doReturn(ImmutableList.of(new Channel("C1", "platform", false), new Channel("C9", "uploads", true))).when(items.slack).channels("T1");
+        doReturn(ImmutableList.of(new Channel("C1", "platform"), new Channel("C9", "uploads"))).when(items.slack).channels("T1");
         doReturn(said(post(FIRST, "ben", "Uploads fail"), post("1797079500.000002", "cleo", "Fixed"))).when(items.slack).history("T1", "C9");
 
         assertThat(items.open("#uploads")).isEqualTo("#uploads could not be read: #uploads opens only when the user names it in a message of this task. If you need it, end the "
@@ -224,8 +224,8 @@ class TestSlackMessages
     {
         items.slackWorkspaces("Demo", "Acme");
         when(items.gate.named(any(), anyString())).thenReturn(true);
-        doReturn(ImmutableList.of(new Channel("C1", "platform", false))).when(items.slack).channels("T1");
-        doReturn(ImmutableList.of(new Channel("C2", "platform", false), new Channel("C9", "uploads", false))).when(items.slack).channels("T2");
+        doReturn(ImmutableList.of(new Channel("C1", "platform"))).when(items.slack).channels("T1");
+        doReturn(ImmutableList.of(new Channel("C2", "platform"), new Channel("C9", "uploads"))).when(items.slack).channels("T2");
         doReturn(THREAD).when(items.slack).history("T2", "C9");
 
         assertThat(items.open("#uploads")).startsWith("#uploads “#uploads in Acme” · Slack messages · read now\n");
@@ -256,7 +256,7 @@ class TestSlackMessages
 
         // Another workspace is another website.
         items.slackWorkspaces("Demo", "Acme");
-        doReturn(ImmutableList.of(new Channel("C9", "uploads", false))).when(items.slack).channels("T2");
+        doReturn(ImmutableList.of(new Channel("C9", "uploads"))).when(items.slack).channels("T2");
         doReturn(THREAD).when(items.slack).history("T2", "C9");
         assertThat(items.open("#uploads")).startsWith("#uploads “#uploads in Acme”");
         verify(items.slack, never()).channels("T1");
@@ -290,7 +290,7 @@ class TestSlackMessages
     {
         items.publicWith("#uploads", WorkLink.slack("slack:C1"));
         when(items.gate.named(items.task, "#uploads")).thenReturn(true);
-        doReturn(ImmutableList.of(new Channel("C1", "uploads", false))).when(items.slack).channels("T1");
+        doReturn(ImmutableList.of(new Channel("C1", "uploads"))).when(items.slack).channels("T1");
         doReturn(said(THREAD.posts().getFirst())).when(items.slack).history("T1", "C1");
         slackHas(THREAD);
 

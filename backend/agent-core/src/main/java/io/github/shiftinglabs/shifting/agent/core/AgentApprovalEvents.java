@@ -73,7 +73,8 @@ public final class AgentApprovalEvents
         return switch (kind) {
             case COMMAND -> AgentEventPayload.ApprovalKind.COMMAND;
             case FILE_CHANGE -> AgentEventPayload.ApprovalKind.FILE_CHANGE;
-            case TOOL, OTHER -> AgentEventPayload.ApprovalKind.OTHER;
+            case TOOL -> AgentEventPayload.ApprovalKind.TOOL;
+            case OTHER -> AgentEventPayload.ApprovalKind.OTHER;
         };
     }
 }

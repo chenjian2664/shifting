@@ -18,7 +18,6 @@ import io.github.shiftinglabs.shifting.app.slack.SlackFailure;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
-import io.github.shiftinglabs.shifting.app.slack.SlackWindow.SignedIn;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
@@ -70,11 +69,10 @@ class SlackStep
     @Override
     public Optional<String> waitsFor(StepAction action)
     {
-        SignedIn signedIn = window.workspaces();
         String team = ((SlackMessage) action).team();
-        Optional<Workspace> workspace = signedIn.workspaces().stream().filter(found -> found.team().equals(team)).findFirst();
+        Optional<Workspace> workspace = group.workspaces().stream().filter(found -> found.team().equals(team)).findFirst();
         // A window without a Slack page is as good as a closed one, and the page is what helps in both.
-        return signedIn.windowOpen() && workspace.isPresent() ? Optional.empty()
+        return window.windowOpen() && workspace.isPresent() ? Optional.empty()
                 : Optional.of("Waits for a Slack page that is signed in to " + workspace.map(Workspace::name).orElse("its workspace"));
     }
 
@@ -84,7 +82,7 @@ class SlackStep
         SlackMessage message = (SlackMessage) step.action();
         try {
             requireAllowed(step.workspaceId(), message.team());
-            return Outcome.done(Optional.of(window.post(message.team(), message.channel(), message.thread(), quiet(message.text())).permalink()));
+            return Outcome.done(Optional.of(window.post(message.team(), message.channel(), message.thread(), quiet(message.text()))));
         }
         catch (IllegalArgumentException refused) {
             return Outcome.failed(refused.getMessage());

@@ -206,8 +206,8 @@ class TestWorkItemService
         assertThat(find(item.id()).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.FAILED);
         WorkItemView auto = service.setCloseRule("workspace", item.id(), find(item.id()).revision(), Optional.of(new CloseRule(CloseRule.Mode.AUTO, Optional.of("Done"), false)));
         assertThat(auto.closing()).map(WorkItemClosing::stage).as("setting the rule again tries again").contains(WorkItemClosing.Stage.READY);
-        service.receipt("workspace", item.id(), WorkItemService.CLOSED + ticket.identity(), "Moved DEMO-412 to Done");
-        assertThat(find(item.id()).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done");
+        service.receipt("workspace", item.id(), WorkItemService.CLOSED + ticket.identity(), "Set DEMO-412 to Done");
+        assertThat(find(item.id()).closing()).map(WorkItemClosing::detail).contains("Set DEMO-412 to Done");
 
         WorkItemView local = service.create("workspace", UUID.randomUUID().toString(), "Local only", WorkItem.Kind.DEVELOP, "", WorkItem.CompletionRule.ACCEPTED_RESULT);
         assertThatThrownBy(() -> service.setCloseRule("workspace", local.id(), local.revision(), Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false))))
@@ -237,7 +237,7 @@ class TestWorkItemService
                 .contains("Could not close DEMO-412: Jira needs a status choice or required fields. Move DEMO-412 to Done in Jira.");
         assertThat(closer.waiting()).hasSize(1);
 
-        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done, with a comment");
+        assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::detail).contains("Set DEMO-412 to Done, with a comment");
         assertThat(closer.waiting()).isEmpty();
         closer.close("workspace", id);
         ArgumentCaptor<String> operations = ArgumentCaptor.forClass(String.class);
@@ -425,20 +425,20 @@ class TestWorkItemService
         String id = attempted(ticket, task());
         ended(id, 40, GoalItemState.MERGED);
         assertThat(closedAfter(id, 40)).isEmpty();
-        service.receipt("workspace", id, WorkItemService.CLOSED + "first", "Moved DEMO-412 to Done");
+        service.receipt("workspace", id, WorkItemService.CLOSED + "first", "Set DEMO-412 to Done");
         assertThat(closedAfter(id, 40)).contains("closed:first");
 
         attempted(ticket, task());
         ended(id, 41, GoalItemState.ENDED);
         assertThat(closedAfter(id, 41)).as("the earlier close was not of this attempt").isEmpty();
         ended(id, 42, GoalItemState.MERGED);
-        service.receipt("workspace", id, WorkItemService.CLOSED + "second", "Moved DEMO-412 to Done");
+        service.receipt("workspace", id, WorkItemService.CLOSED + "second", "Set DEMO-412 to Done");
         assertThat(closedAfter(id, 40)).contains("closed:first");
         assertThat(closedAfter(id, 41)).as("it had to wait for the next one").isEmpty();
         assertThat(closedAfter(id, 42)).contains("closed:second");
 
         attempted(ticket, task());
-        service.receipt("workspace", id, WorkItemService.CLOSED + "third", "Moved DEMO-412 to Done");
+        service.receipt("workspace", id, WorkItemService.CLOSED + "third", "Set DEMO-412 to Done");
         assertThat(closedAfter(id, 42)).contains("closed:second");
         assertThat(closedAfter(id, 43)).as("one that merged after the work was finished by hand").isEmpty();
     }
@@ -538,7 +538,7 @@ class TestWorkItemService
         String id = made.id();
         merged(id, "org/repo#40");
         settle(closer, id);
-        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done, with a comment");
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Set DEMO-412 to Done, with a comment");
 
         // The ticket was opened again, and a task that did not start from it works on it.
         pull("org/repo#41", GoalItemState.WORKING);
@@ -577,7 +577,7 @@ class TestWorkItemService
         assertThat(ruled.state()).isEqualTo(WorkItem.State.DONE);
         assertThat(ruled.closing()).map(WorkItemClosing::detail).contains("All linked work is done. Shifting closes DEMO-412 the next time it reads your pull requests.");
         closer.closeReady();
-        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Moved DEMO-412 to Done");
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).contains("Set DEMO-412 to Done");
     }
 
     @Test
@@ -712,7 +712,7 @@ class TestWorkItemService
 
         closer.closeReady();
         verify(jira).closeWork(eq(ticket.jiraSource().orElseThrow()), eq(Optional.empty()), eq(Optional.empty()), anyString());
-        assertThat(find(id).closing()).map(WorkItemClosing::detail).as("the ticket has that comment").contains("Moved DEMO-412 to Done, with a comment");
+        assertThat(find(id).closing()).map(WorkItemClosing::detail).as("the ticket has that comment").contains("Set DEMO-412 to Done, with a comment");
     }
 
     @Test

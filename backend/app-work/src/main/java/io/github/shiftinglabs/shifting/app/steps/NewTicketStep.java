@@ -178,7 +178,7 @@ class NewTicketStep
         }
         catch (RuntimeException failure) {
             boolean lost = asked && !WorkItemPublicationService.refused(failure);
-            return Optional.of((lost ? "It may lack the link to " : "It is not linked to ") + key + ": " + Outcome.reason(failure));
+            return Optional.of((lost ? "It may lack the link to " : "It is not linked to ") + key + ": " + WorkItemPublicationService.reason(failure));
         }
     }
 }

@@ -27,12 +27,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup;
 
-class TestTicketNewsController
+class TestPullRequestStepsController
 {
     private static final String PATH = "/api/workspaces/ws1/pull-requests/40/ticket-news";
 
     private final PullRequestTickets tickets = mock(PullRequestTickets.class);
-    private final MockMvc mvc = standaloneSetup(new TicketNewsController(tickets)).build();
+    private final MockMvc mvc = standaloneSetup(new PullRequestStepsController(mock(), mock(), mock(), mock(), tickets)).build();
 
     @Test
     void answersWithWhatIsSavedAndAsksJiraBehindIt()

@@ -19,9 +19,12 @@ import com.google.common.collect.ImmutableSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static java.util.Comparator.naturalOrder;
 import static java.util.stream.Collectors.joining;
 
 /**
@@ -36,10 +39,12 @@ public final class UserWords
      */
     public static final Pattern PICK = Pattern.compile("\\[([^\\]\\n]+)\\]\\(((?:pr|issue|jira|work):[^)\\s]+)\\)");
     // Words after one of these, in the same clause, are what the user said not to do: "push to main" in "don't push to main".
-    private static final Pattern NEGATION = Pattern.compile("\\b(?:not|never|don't|dont|doesn't|didn't|can't|cannot|won't|wouldn't|shouldn't|mustn't|isn't|aren't|wasn't"
+    // "Don't forget to push" asks for the push.
+    private static final String NOT = "(?:not|never|don't|dont)(?! forget\\b)";
+    private static final Pattern NEGATION = Pattern.compile("\\b(?:" + NOT + "|doesn't|didn't|can't|cannot|won't|wouldn't|shouldn't|mustn't|isn't|aren't|wasn't"
             + "|stop|avoid|without|neither|nor|except|instead of|rather than)\\b");
     // What leaves a private thing out. Saying what does not work, as in "we can't reproduce DEMO-7", names it like any other sentence.
-    private static final Pattern LEAVES_OUT = Pattern.compile("\\b(?:not|never|don't|dont|stop|avoid|without|neither|nor|except|skip|ignore|instead of|rather than"
+    private static final Pattern LEAVES_OUT = Pattern.compile("\\b(?:" + NOT + "|stop|avoid|without|neither|nor|except|skip|ignore|instead of|rather than"
             + "|leave(?= \\S+ (?:alone|out)\\b))\\b");
     // ponytail: a comma or a contrast ends the clause, so "don't push, open a PR" allows the PR, but a list after a comma ("don't push, merge
     // or tag") escapes; asking the user to confirm the words would close that.
@@ -55,6 +60,12 @@ public final class UserWords
     // A line that ends so goes on in the next one, unless a list begins there.
     private static final Pattern WRAPPED = Pattern.compile("(?<=[,:])[ \\t]*\\R[ \\t]*+(?!" + LIST_MARK + ")");
     private static final Pattern ITEM = Pattern.compile("[ \\t]*" + LIST_MARK);
+    // In a pasted chat, what stands behind a name is that person's. The moment or a label of the user's own, such as "Then:", is no name.
+    private static final Pattern SPEAKER = Pattern.compile("(?iu)[ \\t]*(?!(?:when|whenever|once|after|as soon as|if|on|at|upon|then|also|and|but|please|next|finally|first|last|later"
+            + "|afterwards|to ?do|note|reminder|fyi|btw|ps|plan|steps?|tasks?|goal|merge|pr|pull request|follow-ups?|ticket|issue|slack|jira|docs?|yes|no|ok|okay)\\b)"
+            + "\\p{L}[\\p{L}\\p{M}.'’_-]*(?: \\p{L}[\\p{L}\\p{M}.'’_-]*){0,2}:(?=[ \\t]|$)");
+    // Slack and mail programs copy a message under a line with its writer and time. It ends at the next empty line.
+    private static final Pattern STAMPED = Pattern.compile(".*\\b\\d{1,2}:\\d{2}(?:[ \\u202f]?[AaPp]\\.?[Mm]\\.?)?\\]?:?[ \\t]*");
     // Not the full stops of "e.g." and "i.e.".
     private static final Pattern NEXT_SENTENCE = Pattern.compile("(?<=[.!?;])(?<!\\b\\w\\.\\w\\.)\\s+");
 
@@ -135,23 +146,37 @@ public final class UserWords
     public static List<String> sentences(String message, String words)
     {
         List<Sentence> sentences = read(message);
+        return holding(sentences, message, words).stream().map(index -> sentences.get(index).whole()).distinct().collect(toImmutableList());
+    }
+
+    /** What the user says themselves in the message behind the words, sentence by sentence; all of it when the message does not hold them. */
+    public static List<String> behind(String message, String words)
+    {
+        List<Sentence> sentences = read(message);
+        int last = holding(sentences, message, words).stream().max(naturalOrder()).orElse(-1);
+        return sentences.stream().skip(last + 1L).map(Sentence::text).collect(toImmutableList());
+    }
+
+    /** Which of the message's sentences hold the words. */
+    private static Set<Integer> holding(List<Sentence> sentences, String message, String words)
+    {
         String said = joined(read(words));
         if (said.length() < 2 || !hasPicksOf(message, words)) {
-            return ImmutableList.of();
+            return ImmutableSet.of();
         }
         String all = joined(sentences);
-        ImmutableSet.Builder<String> found = ImmutableSet.builder();
+        ImmutableSet.Builder<Integer> found = ImmutableSet.builder();
         for (int at = all.indexOf(said); at >= 0; at = all.indexOf(said, at + 1)) {
             int start = 0;
-            for (Sentence sentence : sentences) {
-                int end = start + sentence.text().length();
+            for (int index = 0; index < sentences.size(); index++) {
+                int end = start + sentences.get(index).text().length();
                 if (start < at + said.length() && at < end) {
-                    found.add(sentence.whole());
+                    found.add(index);
                 }
                 start = end + 1;
             }
         }
-        return found.build().asList();
+        return found.build();
     }
 
     /**
@@ -165,11 +190,17 @@ public final class UserWords
     {
         ImmutableList.Builder<Sentence> sentences = ImmutableList.builder();
         String above = "";
+        boolean copied = false;
         for (String line : WRAPPED.matcher(withoutQuotes(text)).replaceAll(" ").lines().toList()) {
             Matcher mark = ITEM.matcher(line);
             boolean item = mark.lookingAt();
+            String own = item ? line.substring(mark.end()) : line;
+            copied = !line.isBlank() && (copied || STAMPED.matcher(line).matches());
+            if (copied || SPEAKER.matcher(own).lookingAt()) {
+                continue;
+            }
             String last = "";
-            for (String sentence : NEXT_SENTENCE.split(item ? line.substring(mark.end()) : line)) {
+            for (String sentence : NEXT_SENTENCE.split(own)) {
                 String said = normal(sentence);
                 if (!said.isEmpty()) {
                     sentences.add(new Sentence(said, item ? (above + " " + said).strip() : said));

@@ -75,20 +75,20 @@ class TestSlackGroupController
     {
         assertThat(asked(-1)).isEqualTo(json.readTree("{\"version\": 0, \"requests\": []}"));
 
-        FutureTask<SlackWindow.Posted> posted = ask(() -> window.post("T1", "C1", Optional.of("1797079000.000001"), "It is merged"));
+        FutureTask<String> posted = ask(() -> window.post("T1", "C1", Optional.of("1797079000.000001"), "It is merged"));
         JsonNode request = asked(0).path("requests").path(0);
         assertThat(request.path("expiresAt").isIntegralNumber()).isTrue();
         assertThat(request).isEqualTo(json.readTree("""
                 {"id": %s, "action": "POST", "team": "T1", "channel": "C1", "ts": "1797079000.000001", "text": "It is merged", "expiresAt": %s}"""
                 .formatted(request.path("id"), request.path("expiresAt"))));
-        answer(request, "{\"posted\": {\"permalink\": \"https://demo.slack.com/archives/C1/p1797080001000100\", \"ts\": \"1797080001.000100\"}}");
-        assertThat(posted.get(5, TimeUnit.SECONDS)).isEqualTo(new SlackWindow.Posted("https://demo.slack.com/archives/C1/p1797080001000100", "1797080001.000100"));
+        answer(request, "{\"posted\": \"https://demo.slack.com/archives/C1/p1797080001000100\"}");
+        assertThat(posted.get(5, TimeUnit.SECONDS)).isEqualTo("https://demo.slack.com/archives/C1/p1797080001000100");
 
         FutureTask<List<SlackWindow.Channel>> channels = ask(() -> window.channels("T1"));
         request = asked(1).path("requests").path(0);
         assertThat(request.path("channel").isNull()).isTrue();
-        answer(request, "{\"channels\": [{\"id\": \"C2\", \"name\": \"release\", \"private\": true}]}");
-        assertThat(channels.get(5, TimeUnit.SECONDS)).containsExactly(new SlackWindow.Channel("C2", "release", true));
+        answer(request, "{\"channels\": [{\"id\": \"C2\", \"name\": \"release\"}]}");
+        assertThat(channels.get(5, TimeUnit.SECONDS)).containsExactly(new SlackWindow.Channel("C2", "release"));
 
         FutureTask<SlackThread> thread = ask(() -> window.thread("T1", "C1", "1797079000.000001"));
         answer(asked(2).path("requests").path(0), """

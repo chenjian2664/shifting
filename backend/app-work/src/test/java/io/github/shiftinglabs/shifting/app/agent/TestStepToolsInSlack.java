@@ -176,7 +176,7 @@ class TestStepToolsInSlack
     @ParameterizedTest
     @ValueSource(strings = {"When this is merged, don't tell #uploads yet", "Should we tell #uploads when this is merged?", "When this is merged, tell #random, not #uploads",
             "When this is merged, fix the slack integration for #uploads", "Tell #uploads that we look into it", "If ana agrees, tell #uploads when this is merged",
-            "When this is merged, comment on DEMO-7 as we do in #uploads"})
+            "When this is merged, comment on DEMO-7 as we do in #uploads", "A day after the merge, tell #uploads that it works"})
     void inDoubtAChannelIsToldNothing(String sentence)
             throws Exception
     {
@@ -191,7 +191,8 @@ class TestStepToolsInSlack
         when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
                 WorkLink.slack(CARD), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
         for (String sentence : ImmutableList.of("When this is merged, post in the channel #random about the ticket", "When this is merged, say in the ticket that it works",
-                "When this is merged, answer the thread https://demo.slack.com/archives/C2/p1766600000000300")) {
+                "When this is merged, answer the thread https://demo.slack.com/archives/C2/p1766600000000300", "When this is merged, reply in the review thread that it is done",
+                "When this is merged, update the thread pool size")) {
             assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", sentence)).path("note").asText()).as(sentence).startsWith("Saved as an idea only");
         }
     }

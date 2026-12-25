@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static io.github.shiftinglabs.shifting.app.workitem.WorkItemPublicationService.reason;
 import static java.util.Objects.requireNonNull;
 
 /** Sends an email from one of the user's Google accounts. Google cannot be asked whether it has one, so in doubt it goes out only once. */
@@ -64,10 +65,10 @@ class EmailStep
         Email email = (Email) step.action();
         try {
             GoogleAccount account = sender(email);
-            return Outcome.done(Optional.of(account.threadPage(mailbox.send(account.profile(), outgoing(email)).threadId())));
+            return Outcome.done(Optional.of(account.threadPage(mailbox.send(account.profile(), outgoing(email)))));
         }
         catch (UnconfirmedMailException lost) {
-            return Outcome.unsure(Outcome.reason(lost));
+            return Outcome.unsure(reason(lost));
         }
         catch (RuntimeException refused) {
             return Outcome.failed(refused);

@@ -39,8 +39,6 @@ import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
@@ -295,7 +293,7 @@ class PullRequestStory
             return;
         }
         // An agent wanted it at once and the user said yes to its card, which has a row of its own while the task is there.
-        boolean allowed = step.author() == Author.AGENT && step.moment() == Moment.NOW && step.said().isEmpty() && step.released().isEmpty();
+        boolean allowed = step.allowedOnCard();
         StepAction action = allowed ? step.action() : pullRequest.map(step.action()::withPullRequest).orElse(step.action());
         Write write = Write.of(action, address(step), !allowed);
         // The card did not know yet what this would make. Of two that said the same, the last one before it began is its own.
@@ -347,7 +345,7 @@ class PullRequestStory
         item.history().stream().filter(event -> comments.contains(event.operationId())).forEach(event -> put(new Entry(STEP + event.operationId(), event.at(),
                 "Commented on " + source.orElseThrow().reference().label(), event.detail().replaceFirst("^Posted an update\\. ", ""), Optional.empty()).withLinks(thing), rows));
         WorkItemService.closedAfter(item, key(pull)).filter(event -> !event.detail().endsWith(WorkItemService.ALREADY_DONE))
-                .ifPresent(event -> put(new Entry(STEP + item.id() + ":closed", event.at(), event.detail().replaceFirst("^Moved ", "Set "), "", Optional.empty())
+                .ifPresent(event -> put(new Entry(STEP + item.id() + ":closed", event.at(), event.detail(), "", Optional.empty())
                         .withLinks(thing), rows));
     }
 }

@@ -40,6 +40,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +67,8 @@ public class PullRequestSteps
     private static final Logger log = LoggerFactory.getLogger(PullRequestSteps.class);
     private static final int MOST = 30;
     private static final int IDEAS = 5;
+    /** So long the user has at least to look at what an agent planned for the opening. */
+    private static final Duration LOOK = Duration.ofMinutes(5);
     static final Set<State> OPEN = ImmutableSet.of(State.IDEA, State.PLANNED, State.ASKS, State.FAILED, State.UNSURE);
 
     private final PullRequestStepStore steps;
@@ -94,15 +97,15 @@ public class PullRequestSteps
     {
         return switch (step.moment()) {
             case NOW -> Optional.of(step.createdAt());
-            // A draft is not out yet.
             case OPENED -> pullRequest.filter(PullRequestSteps::opened).map(PullRequest::createdAt);
             case MERGED -> pullRequest.filter(PullRequestSteps::merged).map(pull -> Optional.ofNullable(pull.mergedAt()).orElse(pull.updatedAt()));
         };
     }
 
+    /** A draft is not out yet, and one that was closed without a merge is out no more. */
     private static boolean opened(PullRequest pullRequest)
     {
-        return !pullRequest.draft() || TaskPullRequestOwnership.isEnded(pullRequest);
+        return merged(pullRequest) || TaskPullRequestOwnership.isOpen(pullRequest) && !pullRequest.draft();
     }
 
     static boolean merged(PullRequest pullRequest)
@@ -155,10 +158,10 @@ public class PullRequestSteps
                 .sorted(comparing(PullRequestStep::createdAt).thenComparing(PullRequestStep::id)).collect(toImmutableList());
     }
 
-    /** When the pull request of a step that waits for its merge closed without one, as long as nobody opens it again. The step does nothing then. */
+    /** When the pull request of a planned step closed without a merge, as long as nobody opens it again. The step does nothing then. */
     Optional<Instant> closed(PullRequestStep step)
     {
-        return step.moment() != Moment.MERGED || step.state() != State.PLANNED && step.state() != State.IDEA ? Optional.empty()
+        return step.moment() == Moment.NOW || step.released().isPresent() || step.state() != State.PLANNED && step.state() != State.IDEA ? Optional.empty()
                 : pullRequest(step).filter(pull -> !merged(pull)).flatMap(pull -> TaskPullRequestOwnership.allEnded(ImmutableList.of(pull)));
     }
 
@@ -166,7 +169,14 @@ public class PullRequestSteps
     Optional<String> waitsFor(PullRequestStep step)
     {
         return step.state() != State.PLANNED || step.released().or(() -> moment(step, pullRequest(step))).isEmpty() ? Optional.empty()
-                : work(step.action()).waitsFor(step.action()).or(step::detail);
+                : work(step.action()).waitsFor(step.action()).or(step::detail)
+                        .or(() -> Optional.of("Goes in a few minutes, so that you can look at it first").filter(_ -> isToBeLookedAt(step)));
+    }
+
+    /** Whether an agent planned it for the opening just now. Shifting may open the pull request right after its answer, and the user should see the words first. */
+    boolean isToBeLookedAt(PullRequestStep step)
+    {
+        return step.moment() == Moment.OPENED && step.author() == Author.AGENT && step.released().isEmpty() && step.createdAt().isAfter(clock.instant().minus(LOOK));
     }
 
     /** The steps of a task's pull request, or those planned in the task while it has none. */
@@ -206,9 +216,10 @@ public class PullRequestSteps
     }
 
     /**
-     * A task's agent plans a step. The same step again while it is still to come is no second one, and the user's sentence turns an idea into a
-     * plan. One whose moment has passed would be done before anybody could look at it, so it is an idea, too. An idea that was left out does not
-     * come back by itself, and what the user said in one turn plans one message to a place, whatever its words are.
+     * A task's agent plans a step. The same step again while it is still to come is no second one, also when another task of the pull request has
+     * it, and the user's sentence turns an idea into a plan. One message goes to a place at a moment, so new words take the place of those that an
+     * agent planned there. One whose moment has passed would be done before anybody could look at it, so it is an idea, too. An idea that was left
+     * out does not come back by itself, and nothing that the user left out comes back in the same turn.
      *
      * @param said the user's sentence that asks for it; without one it is only an idea
      */
@@ -221,17 +232,26 @@ public class PullRequestSteps
         Moment due = key.map(pull -> stillToCome(moment, pull)).orElse(moment);
         State state = said.isPresent() && due == moment ? State.PLANNED : State.IDEA;
         Instant now = clock.instant();
-        List<PullRequestStep> before = steps.listByTask(taskId);
-        checkArgument(state == State.IDEA || before.stream().noneMatch(step -> step.state() != State.LEFT_OUT && step.said().isPresent()
-                        && step.turnId().equals(Optional.of(turn.toString())) && step.moment() == due && samePlace(step.action(), checked) && !step.action().equals(checked)),
-                "In this turn there is a message to the same place already. Leave that one out first if it is yours, or leave it as the user has it");
-        List<PullRequestStep> same = before.stream().filter(step -> step.moment() == due && step.action().equals(checked)).collect(toImmutableList());
+        Optional<String> inTurn = Optional.of(turn.toString());
+        List<PullRequestStep> there = around(task).stream().filter(step -> step.moment() == due && (step.action().equals(checked) || samePlace(step.action(), checked)))
+                .collect(toImmutableList());
+        checkArgument(there.stream().noneMatch(step -> step.state() == State.LEFT_OUT && step.author() == Author.USER && step.turnId().equals(inTurn)),
+                "The user left this out while you worked. Only a new message of theirs brings it back. Tell them so");
+        List<PullRequestStep> same = there.stream().filter(step -> step.action().equals(checked)).collect(toImmutableList());
         Optional<PullRequestStep> open = same.stream().filter(PullRequestSteps::isOpen).findFirst();
         if (open.isPresent()) {
             PullRequestStep step = open.orElseThrow();
             boolean askedNow = step.state() == State.IDEA && state == State.PLANNED;
-            return askedNow ? save(step, step.in(state, Optional.empty(), now).toBuilder().turnId(Optional.of(turn.toString())).said(said).build()) : step;
+            return askedNow ? save(step, step.in(state, Optional.empty(), now).toBuilder().turnId(inTurn).said(said).build()) : step;
         }
+        Optional<PullRequestStep> other = there.stream().filter(step -> state == State.PLANNED && step.state() != State.IDEA && step.state() != State.LEFT_OUT)
+                .filter(step -> isOpen(step) || step.turnId().equals(inTurn)).findFirst();
+        if (other.isPresent()) {
+            PullRequestStep step = other.orElseThrow();
+            checkArgument(isWordedByAgent(step), "The user has their own words for this place, or it went out already, so nothing is planned. list shows it. Tell them so");
+            return save(step, step.toBuilder().workspaceId(workspaceId).taskId(Optional.of(taskId)).turnId(inTurn).action(checked).said(said).createdAt(now).updatedAt(now).build());
+        }
+        List<PullRequestStep> before = steps.listByTask(taskId);
         long left = same.stream().filter(step -> step.state() == State.LEFT_OUT).count();
         checkArgument(said.isPresent() || left == 0, "This was left out before, so only the user's own words bring it back");
         checkArgument(before.stream().filter(PullRequestSteps::isOpen).count() < MOST, "A task plans at most %s steps", MOST);
@@ -240,9 +260,27 @@ public class PullRequestSteps
                 "%s ideas of this task already wait for the user or were left out, so leave no more", IDEAS);
         // Two calls at once make one step, too.
         String id = stableId(taskId + "\n" + turn + "\n" + due + "\n" + checked + "\n" + left).toString();
-        PullRequestStep step = new PullRequestStep(id, workspaceId, key, Optional.of(taskId), Optional.of(turn.toString()), due, checked, Author.AGENT,
+        PullRequestStep step = new PullRequestStep(id, workspaceId, key, Optional.of(taskId), inTurn, due, checked, Author.AGENT,
                 said.filter(_ -> state == State.PLANNED), state, Optional.empty(), 0, Optional.empty(), Optional.empty(), 0, now, now);
         return plan(step);
+    }
+
+    /** What an agent planned to say in the same place, whose words are an agent's to change as long as the user has not written their own. */
+    public Optional<PullRequestStep> worded(AgentTask task, Moment moment, StepAction action)
+    {
+        return around(task).stream().filter(step -> step.moment() == moment && samePlace(step.action(), action) && isWordedByAgent(step)).findFirst();
+    }
+
+    private static boolean isWordedByAgent(PullRequestStep step)
+    {
+        return step.state() == State.PLANNED && step.author() == Author.AGENT;
+    }
+
+    /** The steps of a task and those of its pull request, also what was left out. */
+    private List<PullRequestStep> around(AgentTask task)
+    {
+        return Stream.concat(key(task, task.workspaceId().orElseThrow()).stream().flatMap(pull -> steps.listByPullRequest(pull).stream()),
+                steps.listByTask(task.id().toString()).stream()).distinct().collect(toImmutableList());
     }
 
     /**
@@ -332,15 +370,12 @@ public class PullRequestSteps
         return pullRequests.findByHostingRepository(WorkLink.repositoryId(key).orElseThrow(), WorkLink.pullRequestNumber(key).orElseThrow());
     }
 
-    /** The user's own words or another moment for a step that is not under way. */
+    /** The user's own words or another moment for a step that is not under way, which is their yes to it, too. */
     public PullRequestStep change(String id, long revision, Moment moment, StepAction action)
     {
         PullRequestStep step = require(id, revision);
         StepAction checked = work(action).check(step.workspaceId(), action);
-        PullRequestStep planned = agreed(step.toBuilder().moment(due(step, moment)).action(checked).author(checked.equals(step.action()) ? step.author() : Author.USER).build());
-        // An idea still waits for their yes. So does what waited for their click, unless it has a moment now that is still to come.
-        boolean waits = step.state() == State.IDEA || step.state().waitsForUser() && planned.moment() == Moment.NOW;
-        return save(step, waits ? planned.toBuilder().state(step.state()).detail(step.detail()).build() : planned);
+        return save(step, agreed(step.toBuilder().moment(due(step, moment)).action(checked).author(checked.equals(step.action()) ? step.author() : Author.USER).build()));
     }
 
     /** The step with the user's yes of now: it goes at once when its moment has passed, however long ago, and else not before that comes. */
@@ -355,15 +390,7 @@ public class PullRequestSteps
         return step.pullRequest().map(key -> stillToCome(moment, key)).orElse(moment);
     }
 
-    /** The user adds an agent's idea. */
-    public PullRequestStep accept(String id, long revision)
-    {
-        PullRequestStep step = require(id, revision);
-        checkArgument(step.state() == State.IDEA, "This step is planned already");
-        return save(step, agreed(step));
-    }
-
-    /** The user sends what waited for their click. */
+    /** The user adds an agent's idea, or sends what waited for their click. */
     public PullRequestStep send(String id, long revision)
     {
         PullRequestStep step = require(id, revision);
@@ -378,10 +405,11 @@ public class PullRequestSteps
         return save(step, step.in(State.DONE, Optional.empty(), clock.instant()));
     }
 
-    /** The user does not want it. */
+    /** The user does not want it, which is their word on it from here on. */
     public void leaveOut(String id, long revision)
     {
-        leaveOut(id, revision, Optional.empty());
+        PullRequestStep step = require(id, revision);
+        save(step, step.in(State.LEFT_OUT, Optional.empty(), clock.instant()).toBuilder().author(Author.USER).build());
     }
 
     /** Leaves a step out for them. With a reason it stays on the page of the pull request, which shows why it is not done. */

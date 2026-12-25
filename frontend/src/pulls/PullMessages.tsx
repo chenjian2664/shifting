@@ -13,7 +13,7 @@
  */
 import { plural } from '@shifting/ui/displayText';
 import { Mail, MessageSquare, Plug, Plus } from 'lucide-react';
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import BotFace from '../BotFace';
 import { useChat } from '../chat/chatStore';
 import { itemKey, topicAbout } from '../chat/links';
@@ -33,7 +33,6 @@ import type { PullMessage } from './messages';
 import { newStep, StepForm, stepPull } from './PullStepForm';
 import { StepLine } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
-import { READ_BEHIND_MS } from './useTicketNews';
 
 /** When the user last opened each conversation from here. */
 const looked = keptMap<string>('shifting.messagesOpened', 500, value => typeof value === 'string');
@@ -59,7 +58,7 @@ async function open({ conversation, address, place }: PullMessage): Promise<void
 /** Every conversation about the pull request's work, each opening where it is: Slack threads, emails and chats. Only the user sees them. */
 export default function PullMessages({ workspaceId, pr, detail }: { workspaceId: string; pr: PullRequestDto; detail: PullRequestDetailDto }) {
   const { repo, number } = detail;
-  const { value, reload, changed } = usePolled(`${workspaceId} ${number}`, opens => window.bridge.getPullMessages(workspaceId, number, !opens));
+  const { value, changed } = usePolled(`${workspaceId} ${number}`, opens => window.bridge.getPullMessages(workspaceId, number, !opens));
   const chat = useChat(state => state);
   const topics = useMemo(() => {
     const about = `${repo}#${number}`.toLowerCase();
@@ -70,11 +69,6 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
   }, [chat.conversations, repo, number]);
   // The marks change only with a click here, so the version is enough to draw again.
   useSyncExternalStore(looked.subscribe, () => value?.map(({ conversation }) => looked.get(conversation)).join() ?? '');
-  // The first answer is what was kept. What others wrote meanwhile is read behind it, which takes a moment.
-  useEffect(() => {
-    const timer = window.setTimeout(() => { void reload(); }, READ_BEHIND_MS);
-    return () => window.clearTimeout(timer);
-  }, [reload]);
   const [menu, setMenu] = useState<{ anchor: DOMRect; choices: (SendChoice | typeof CONNECT)[] } | null>(null);
   const [writing, setWriting] = useState<SendChoice['kind'] | null>(null);
   const { error, run } = useAsyncAction();

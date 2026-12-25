@@ -18,7 +18,6 @@ import io.github.shiftinglabs.shifting.app.slack.SlackFailure.Kind;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Action;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Answer;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Channel;
-import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Posted;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Request;
 import io.github.shiftinglabs.shifting.app.slack.SlackWindow.Snapshot;
 import io.github.shiftinglabs.shifting.core.store.SlackMessageStore;
@@ -51,7 +50,7 @@ class TestSlackWindow
     private static final String FIRST = "1797079000.000001";
     private static final SlackThread THREAD = new SlackThread("C1", Optional.of("#platform"), ImmutableList.of(
             SlackThread.Post.read(FIRST, "U1", "ben", "Uploads fail", Optional.empty()), SlackThread.Post.read("1797079500.000002", "U2", "cleo", "Since noon", Optional.empty())));
-    private static final Posted POSTED = new Posted("https://demo.slack.com/archives/C1/p1797080001000100", "1797080001.000100");
+    private static final String POSTED = "https://demo.slack.com/archives/C1/p1797080001000100";
     private static final SlackGroup.Workspace DEMO = new SlackGroup.Workspace("T1", "Demo", "https://demo.slack.com/", "U1", true, ImmutableList.of());
 
     private final Clock clock = mock(Clock.class);
@@ -109,16 +108,16 @@ class TestSlackWindow
         FutureTask<List<Channel>> channels = ask(() -> window.channels("T1"));
         request = taken();
         assertThat(request.action()).isEqualTo(Action.CHANNELS);
-        window.complete(request.id(), new Answer(Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(ImmutableList.of(new Channel("C1", "platform", false))),
+        window.complete(request.id(), new Answer(Optional.empty(), Optional.empty(), Optional.empty(), Optional.of(ImmutableList.of(new Channel("C1", "platform"))),
                 Optional.empty()));
-        assertThat(answer(channels)).containsExactly(new Channel("C1", "platform", false));
+        assertThat(answer(channels)).containsExactly(new Channel("C1", "platform"));
     }
 
     @Test
     void theWindowGetsAMessageToPostOnceHoweverOftenItAsks()
             throws Exception
     {
-        FutureTask<Posted> post = ask(() -> window.post("T1", "C1", Optional.of(FIRST), "It is merged"));
+        FutureTask<String> post = ask(() -> window.post("T1", "C1", Optional.of(FIRST), "It is merged"));
 
         Request request = taken();
         assertThat(request).isEqualTo(new Request(request.id(), Action.POST, "T1", Optional.of("C1"), Optional.of(FIRST), Optional.of("It is merged"),
@@ -134,7 +133,7 @@ class TestSlackWindow
     void aMessageWhoseWayToTheWindowGotLostIsNotGivenAgainAndMayBeThere()
             throws Exception
     {
-        FutureTask<Posted> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
+        FutureTask<String> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
         // The window never sees this answer to its poll.
         Request lost = taken();
 
@@ -153,7 +152,7 @@ class TestSlackWindow
     void aMessageThatTheWindowDidNotComeForIsTakenBack()
             throws Exception
     {
-        FutureTask<Posted> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
+        FutureTask<String> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
         now = START.plusSeconds(30);
         // Somebody else asks, which wakes whoever waits.
         ask(() -> window.channels("T1"));
@@ -184,11 +183,11 @@ class TestSlackWindow
     @Test
     void withoutAWindowNothingIsAsked()
     {
-        assertThat(window.workspaces()).isEqualTo(new SlackWindow.SignedIn(true, ImmutableList.of(DEMO)));
+        assertThat(window.windowOpen()).isTrue();
         now = START.plusSeconds(39);
-        assertThat(window.workspaces().windowOpen()).isTrue();
+        assertThat(window.windowOpen()).isTrue();
         now = START.plusSeconds(40);
-        assertThat(window.workspaces()).isEqualTo(new SlackWindow.SignedIn(false, ImmutableList.of(DEMO)));
+        assertThat(window.windowOpen()).isFalse();
         assertThatThrownBy(() -> window.post("T1", "C1", Optional.empty(), "It is merged")).isInstanceOfSatisfying(SlackFailure.class,
                 failure -> assertThat(failure.kind()).isEqualTo(Kind.UNREACHABLE)).hasMessage("Slack could not be reached: open a Slack page in Shifting's window");
 
@@ -220,7 +219,7 @@ class TestSlackWindow
     void tellsWhyAMessageIsNotThereOrThatNobodyKnows(Kind kind, String reason, String sentence)
             throws Exception
     {
-        FutureTask<Posted> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
+        FutureTask<String> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
         window.complete(taken().id(), failed(kind, reason));
 
         assertThat(failure(post)).satisfies(failure -> assertThat(failure.kind()).isEqualTo(kind)).hasMessage(sentence);
@@ -230,7 +229,7 @@ class TestSlackWindow
     void anAnswerWithoutWhatWasAskedForIsNone()
             throws Exception
     {
-        FutureTask<Posted> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
+        FutureTask<String> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
         window.complete(taken().id(), done(Optional.of(THREAD), Optional.empty()));
         assertThat(failure(post).kind()).isEqualTo(Kind.NO_ANSWER);
 
@@ -298,7 +297,7 @@ class TestSlackWindow
     void closingTheAppEndsWhoeverWaitsForSlack()
             throws Exception
     {
-        FutureTask<Posted> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
+        FutureTask<String> post = ask(() -> window.post("T1", "C1", Optional.empty(), "It is merged"));
         taken();
         FutureTask<SlackThread> read = ask(() -> window.thread("T1", "C1", FIRST));
 
@@ -362,7 +361,7 @@ class TestSlackWindow
         }
     }
 
-    private static Answer done(Optional<SlackThread> thread, Optional<Posted> posted)
+    private static Answer done(Optional<SlackThread> thread, Optional<String> posted)
     {
         return new Answer(Optional.empty(), Optional.empty(), thread, Optional.empty(), posted);
     }

@@ -34,6 +34,7 @@ import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemEvent;
 import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
@@ -69,6 +70,9 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class TicketSteps
 {
+    /** The comment on a ticket whose task has no pull request yet, with the mark that the words of a step have for it. */
+    private static final String BEFORE_THE_PULL_REQUEST = "The work is done:\n- " + StepAction.PULL_REQUEST;
+
     /**
      * A ticket or an issue of the pull request.
      *
@@ -140,7 +144,8 @@ public class TicketSteps
                 .orElseGet(() -> WorkItemService.currentPulls(view.links(), view.history()));
         return view.links().stream().filter(link -> link.key().equals(source.reference().key())).findFirst()
                 .map(link -> new Ticket(link.kind(), link.key(), link.label(), link.title(), link.url(), link.status(), Optional.of(view.id()), view.revision(),
-                        closing(view, current, closed), others(view, pull), closed.map(WorkItemEvent::at), comment, says(view, own, comment, pulls)));
+                        closing(view, current, closed), others(view, pull), closed.map(WorkItemEvent::at), comment,
+                        pull.isEmpty() && pulls.isEmpty() ? BEFORE_THE_PULL_REQUEST : says(view, own, comment, pulls)));
     }
 
     /** What the end of a pull request led to stays on its page while the work goes on in another round. The rule of that round is not for it. */

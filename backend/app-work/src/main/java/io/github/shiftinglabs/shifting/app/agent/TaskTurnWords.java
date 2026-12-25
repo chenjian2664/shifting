@@ -142,6 +142,14 @@ public class TaskTurnWords
                 .flatMap(message -> UserWords.sentences(SlackAddress.toThreads(message.words()), SlackAddress.toThreads(words)).stream()).distinct().collect(toImmutableList());
     }
 
+    /** What the user said in that turn behind the words, in the same message and in those they sent while it ran. */
+    public List<String> behind(TaskId taskId, TurnId turnId, String words)
+    {
+        String said = SlackAddress.toThreads(words);
+        return messages(taskId, turnId).filter(message -> message.typed().isPresent()).map(message -> SlackAddress.toThreads(message.words()))
+                .dropWhile(message -> UserWords.sentences(message, said).isEmpty()).flatMap(message -> UserWords.behind(message, said).stream()).collect(toImmutableList());
+    }
+
     /** What the user typed in the task so far, message by message, without what they quote there. */
     public List<String> said(TaskId taskId)
     {

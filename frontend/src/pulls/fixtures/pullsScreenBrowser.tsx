@@ -46,8 +46,8 @@ import { assert, changeInput, closeMenu, controlTimers, element as fixtureElemen
 import { loadHandled } from '../../home/attention';
 import { setCached } from '../../dataCache';
 import { ZOOM_REFERENCE } from '../../githubReference';
+import { SOON } from '../../usePolled';
 import { LayerCovered } from '../../Zoom';
-import { READ_BEHIND_MS } from '../useTicketNews';
 import type { GoalItemDto, UnifiedWorkItem, WorkItemDto } from '../../workitems/contracts';
 
 
@@ -1920,7 +1920,7 @@ export async function runTicketNews(): Promise<string> {
   const { host, root, dispose } = createFixtureRoot();
   const original = window.bridge;
   const hide = showPage();
-  const timers = controlTimers(READ_BEHIND_MS);
+  const timers = controlTimers(SOON);
   const asked: boolean[] = [];
   let count = 0;
   window.bridge = { ...original,

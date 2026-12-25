@@ -84,7 +84,7 @@ function fakeSteps(kept: PullSteps, stubs: Partial<Bridge>) {
     },
     changePullStep: async (_workspace: string, id: string, changed: { revision: number; moment: StepMoment; action: StepAction }) => {
       calls.push(['change', changed.moment, changed.action]);
-      replaced(id, changed.revision, each => [{ ...each, moment: changed.moment, action: changed.action }]);
+      replaced(id, changed.revision, each => [{ ...each, state: 'PLANNED', detail: null, moment: changed.moment, action: changed.action }]);
       return current.steps.find(each => each.id === id) as PullStep;
     },
     answerPullStep: async (_workspace: string, id: string, revision: number, said: string) => {
@@ -199,13 +199,13 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       window.addEventListener(ZOOM_REFERENCE, onZoom);
       try {
         await each({
-          tickets: [ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'Moved DEMO-7 to Done', dismissed: false }, closedAt: new Date(Date.now() - 86_400_000).toISOString() })],
+          tickets: [ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'Set DEMO-7 to Done', dismissed: false }, closedAt: new Date(Date.now() - 86_400_000).toISOString() })],
           steps: [step(SLACK, { state: 'DONE', result: 'https://demo.slack.com/archives/C1/p1766600000000200' }), step(MAIL, { state: 'FAILED', detail: 'Google sign-in ended' }),
             step(NEXT, { state: 'DONE', result: 'task:task-3' }), step(SLACK, { state: 'UNSURE', detail: 'No answer from Slack' }), step(SLACK, { state: 'ASKS', since: DAYS_AGO }),
             step(MAIL, { state: 'LEFT_OUT', since: new Date(Date.now() - 86_400_000).toISOString() }), step(TICKET, { state: 'DONE', result: 'https://demo.example/browse/DEMO-12' })],
           waiting: [],
         }, async ({ rows, section, calls, host }) => {
-          assert(JSON.stringify(rows()) === JSON.stringify(['Moved DEMO-7 to Done | yesterday', 'Told ana in #uploads | yesterday', 'Not sent to cleo | Google sign-in ended',
+          assert(JSON.stringify(rows()) === JSON.stringify(['Set DEMO-7 to Done | yesterday', 'Told ana in #uploads | yesterday', 'Not sent to cleo | Google sign-in ended',
             'Started “Limit by plan” | yesterday', 'Maybe sent to ana in #uploads | No answer from Slack', 'Tell ana in #uploads? | Merged 3 days ago', 'Left out: Email cleo | Closed yesterday',
             'Created DEMO-12 | yesterday']), `The rows: ${rows().join('\n')}`);
           assert(section()?.querySelector('.work-count')?.textContent === '4/7', `Four of seven are done: ${section()?.querySelector('.work-count')?.textContent}`);
@@ -276,15 +276,15 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await until(() => rows().includes('Create a ticket | “Name the limit in the API docs”'), 'The first is planned');
       button('Leave out', host).click();
       await until(() => rows().length === 1, 'The second is gone');
-      assert(JSON.stringify(calls) === JSON.stringify([['accept'], ['leave-out']]), `What was said: ${JSON.stringify(calls)}`);
+      assert(JSON.stringify(calls) === JSON.stringify([['send'], ['leave-out']]), `What was said: ${JSON.stringify(calls)}`);
     })],
     ['a step that nobody knows of goes again only from its form', () => each({ ...none, steps: [step(SLACK, { state: 'UNSURE', detail: 'No answer from Slack' })] }, async ({ host, calls }) => {
       assert([...host.querySelectorAll('.pull-step button')].every(each => each.textContent !== 'Try again'), 'The row offers a look, not a second message');
       element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
       await settle();
       button('Try again', host).click();
-      await until(() => calls.length === 2, 'It goes again');
-      assert(JSON.stringify(calls.map(([what]) => what)) === JSON.stringify(['change', 'send']), `What was said: ${JSON.stringify(calls)}`);
+      await until(() => calls.length === 1, 'It goes again');
+      assert(calls[0][0] === 'change', `What was said: ${JSON.stringify(calls)}`);
     }, { state: 'merged' })],
     ['a ticket’s rule is made, changed and removed here, and no comment means none', () => each({ ...none, tickets: [ticket({ closing: null, comment: { taskId: 'task-1', state: 'PLANNED', detail: null } })] }, async shown => {
       assert(JSON.stringify(shown.rows()) === JSON.stringify(['Comment on DEMO-7 | What became of the pull request']), `The start’s comment: ${shown.rows().join('\n')}`);

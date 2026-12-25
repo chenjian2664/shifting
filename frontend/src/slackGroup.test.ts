@@ -356,7 +356,7 @@ it('does what the backend asks of Slack in the page, each thing once, and says w
     // Slack lists the newest first.
     history: { thread: { channelId: 'C1', channelName: '#room-C1', posts: [post('1797079001.000001', 'U3', 'Uploads fail'), post('1797079003.000001', 'U4', 'Fixed')] } },
     channels: { channels: [{ id: 'C2', name: 'release', private: true }] },
-    post: { posted: { permalink: 'https://acme.slack.com/archives/C1/p1797080001000100', ts: '1797080001.000100' } },
+    post: { posted: 'https://acme.slack.com/archives/C1/p1797080001000100' },
   });
   expect(calls.find(call => call.method === 'conversations.history')?.params).toEqual({ channel: 'C1', limit: 50 });
   // Nobody posts after the backend stopped waiting.
@@ -399,7 +399,7 @@ it('tells the backend why a read came to nothing, and asks Slack for nothing mor
   await vi.waitFor(() => expect(polls).toHaveLength(2));
   polls[1].hand({ version: 2, requests: [{ id: 'next', action: 'HISTORY', team: 'T1', channel: 'C1', expiresAt: until },
     { id: 'post', action: 'POST', team: 'T1', channel: 'C1', ts: null, text: 'It is merged', expiresAt: until }] });
-  await vi.waitFor(() => expect(answered).toMatchObject({ next: { failure: 'REFUSED', reason: 'ratelimited' }, post: { posted: { ts: '1797080001.000100' } } }));
+  await vi.waitFor(() => expect(answered).toMatchObject({ next: { failure: 'REFUSED', reason: 'ratelimited' }, post: { posted: expect.stringContaining('p1797080001000100') } }));
   expect(calls.slice(before).map(call => call.method)).toEqual(['chat.postMessage']);
   group.dispose();
 });

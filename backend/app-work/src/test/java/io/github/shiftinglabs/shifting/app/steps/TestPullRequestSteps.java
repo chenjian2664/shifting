@@ -89,7 +89,7 @@ class TestPullRequestSteps
     private final Deque<Runnable> told = new ArrayDeque<>();
     private final PullRequestSteps steps = new PullRequestSteps(store, ownership, pullRequests, ImmutableList.of(slack, ticket), _ -> told.add(this::look), clock);
     private final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
-    private final StepRunner runner = new StepRunner(store, steps, ownership, pullRequests, tasks, beans.getBeanProvider(PullRequestRefreshService.class), clock,
+    private final StepRunner runner = new StepRunner(store, steps, ownership, tasks, beans.getBeanProvider(PullRequestRefreshService.class), clock,
             new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestPullRequestSteps.class)));
     private final StepsReader reader = new StepsReader(mock(TicketSteps.class), steps, mock(RelatedWorkspaceWork.class), ownership, tasks);
     private final PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
@@ -367,8 +367,39 @@ class TestPullRequestSteps
         runner.check();
         assertThat(slack.ran).hasSize(1);
         assertThat(ticket.ran).as("planned a moment ago, by an agent").isEmpty();
+        assertThat(reader.read("workspace", 40).steps().getLast().waitsFor()).contains("Goes in a few minutes, so that you can look at it first");
         look();
         assertThat(ticket.ran).hasSize(1);
+    }
+
+    @Test
+    void aDraftThatIsClosedWasNeverOpened()
+    {
+        when(pull.draft()).thenReturn(true);
+        steps.add("workspace", 40, Moment.OPENED, TELL_ANA);
+        look();
+        when(pull.state()).thenReturn("closed");
+        when(pull.closedAt()).thenReturn(NOW);
+        look();
+        assertThat(slack.ran).isEmpty();
+        assertThat(reader.read("workspace", 40).steps()).singleElement().satisfies(planned -> assertThat(planned.step().state()).isEqualTo(State.LEFT_OUT));
+        merge(NOW);
+        when(pull.updatedAt()).thenReturn(NOW);
+        look();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
+    void wordsForAnOpeningOfLastWeekAskFirstAlsoWhenSomebodyWroteThereToday()
+    {
+        PullRequestStep step = steps.add(task(Optional.empty()), TurnId.random(), Moment.OPENED, TELL_ANA, Optional.of("when it opens, tell ana"));
+        store.update(step, step.toBuilder().pullRequest(Optional.of(PULL)).build());
+        when(pull.createdAt()).thenReturn(NOW.plusSeconds(60));
+        clock.now = NOW.plus(Duration.ofDays(6));
+        when(pull.updatedAt()).thenReturn(clock.now.minusSeconds(3600));
+        look();
+        assertThat(slack.ran).isEmpty();
+        assertThat(steps.require(step.id()).state()).isEqualTo(State.ASKS);
     }
 
     @Test
@@ -487,9 +518,7 @@ class TestPullRequestSteps
     {
         PullRequestStep idea = steps.add(task(Optional.empty()), TurnId.random(), Moment.NOW, TELL_ANA, Optional.empty());
         clock.now = NOW.plus(Duration.ofDays(3));
-        PullRequestStep changed = steps.change(idea.id(), idea.revision(), Moment.NOW, TELL_ANA);
-        assertThat(changed.state()).isEqualTo(State.IDEA);
-        steps.accept(changed.id(), changed.revision());
+        steps.change(idea.id(), idea.revision(), Moment.NOW, TELL_ANA);
         look();
         assertThat(slack.ran).hasSize(1);
     }
@@ -556,7 +585,7 @@ class TestPullRequestSteps
         look();
         assertThat(ticket.ran).isEmpty();
 
-        steps.accept(idea.id(), idea.revision());
+        steps.send(idea.id(), idea.revision());
         look();
         assertThat(ticket.ran).extracting(PullRequestStep::author).containsExactly(Author.AGENT);
         for (int i = 0; i < 5; i++) {
@@ -580,7 +609,7 @@ class TestPullRequestSteps
         AgentTask another = task(Optional.of(pull));
         for (int i = 0; i < 6; i++) {
             PullRequestStep idea = steps.add(another, TurnId.random(), Moment.MERGED, comment("Good idea " + i), Optional.empty());
-            steps.accept(idea.id(), idea.revision());
+            steps.send(idea.id(), idea.revision());
         }
     }
 
@@ -616,27 +645,55 @@ class TestPullRequestSteps
     }
 
     @Test
-    void whatTheUserSaidOncePlansOneMessageToAPlaceWhateverItsWordsAre()
+    void oneMessageGoesToAPlaceAndNewWordsTakeThePlaceOfThoseThatAnAgentPlanned()
+    {
+        AgentTask task = task(Optional.of(pull));
+        TurnId turn = TurnId.random();
+        PullRequestStep planned = steps.add(task, turn, Moment.MERGED, comment("10 MB work"), Optional.of("when this is merged, comment on DEMO-7 that 10 MB work"));
+        assertThat(steps.worded(task, Moment.MERGED, COMMENT)).contains(planned);
+        steps.add(task, turn, Moment.MERGED, comment("An idea beside it"), Optional.empty());
+
+        // The user puts it right in a later message, or in another task of the pull request.
+        clock.now = NOW.plusSeconds(60);
+        TurnId later = TurnId.random();
+        PullRequestStep changed = steps.add(task, later, Moment.MERGED, comment("20 MB work"), Optional.of("sorry, when this is merged, comment on DEMO-7 that 20 MB work"));
+        assertThat(changed).extracting(PullRequestStep::id, PullRequestStep::state, PullRequestStep::turnId, PullRequestStep::action)
+                .containsExactly(planned.id(), State.PLANNED, Optional.of(later.toString()), comment("20 MB work"));
+        AgentTask other = task(Optional.of(pull));
+        assertThat(steps.add(other, turn, Moment.MERGED, comment("20 MB work"), Optional.of("then comment on DEMO-7")).id()).as("the same is no second one").isEqualTo(planned.id());
+        assertThat(steps.add(other, turn, Moment.MERGED, comment("It works"), Optional.of("then comment on DEMO-7")).taskId()).contains(other.id().toString());
+        assertThat(steps.add(task, later, Moment.MERGED, new TicketComment("connection", "cloud", "10049", "DEMO-9", "Merged."), Optional.of("and on DEMO-9")).id())
+                .as("another place").isNotEqualTo(planned.id());
+        merge(clock.now);
+        look();
+        assertThat(ticket.ran).extracting(PullRequestStep::action).containsExactlyInAnyOrder(comment("It works"), new TicketComment("connection", "cloud", "10049", "DEMO-9", "Merged."));
+    }
+
+    @Test
+    void whatTheUserWroteForAPlaceStaysAsTheyHaveIt()
     {
         AgentTask task = task(Optional.of(pull));
         TurnId turn = TurnId.random();
         Optional<String> said = Optional.of("when this is merged, comment on DEMO-7");
         PullRequestStep planned = steps.add(task, turn, Moment.MERGED, COMMENT, said);
-        steps.add(task, turn, Moment.MERGED, comment("Other words"), Optional.empty());
-        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, comment("Other words"), said)).as("nor an idea").hasMessageContaining("to the same place already");
-        // Also when the user has written it anew meanwhile.
         PullRequestStep theirs = steps.change(planned.id(), planned.revision(), Moment.MERGED, comment("The user's words"));
-        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).hasMessageContaining("to the same place already");
+        assertThat(steps.worded(task, Moment.MERGED, COMMENT)).isEmpty();
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).hasMessageContaining("The user has their own words for this place");
+        store.update(theirs, theirs.in(State.DONE, Optional.empty(), NOW));
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).as("nor after it is out").hasMessageContaining("or it went out already");
+    }
 
-        assertThat(steps.add(task, turn, Moment.MERGED, new TicketComment("connection", "cloud", "10049", "DEMO-9", "Merged."), said).state()).isEqualTo(State.PLANNED);
-        assertThat(steps.add(task, turn, Moment.MERGED, TELL_ANA, said).state()).isEqualTo(State.PLANNED);
-        assertThat(steps.add(task, TurnId.random(), Moment.MERGED, comment("Asked for later"), said).state()).isEqualTo(State.PLANNED);
-        steps.leaveOut(theirs.id(), theirs.revision());
-        PullRequestStep other = steps.add(task, turn, Moment.MERGED, comment("Other words"), said);
-        assertThat(other.state()).isEqualTo(State.PLANNED);
-        store.update(other, other.in(State.DONE, Optional.empty(), NOW));
-        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).as("nor after it is out").hasMessageContaining("to the same place already");
-        assertThat(steps.add(task, turn, Moment.MERGED, comment("Other words"), said).state()).as("the same is no other").isEqualTo(State.DONE);
+    @Test
+    void whatTheUserLeavesOutWhileTheAgentWorksDoesNotComeBackInThatTurn()
+    {
+        AgentTask task = task(Optional.of(pull));
+        TurnId turn = TurnId.random();
+        Optional<String> said = Optional.of("when this is merged, comment on DEMO-7");
+        PullRequestStep planned = steps.add(task, turn, Moment.MERGED, COMMENT, said);
+        steps.leaveOut(planned.id(), planned.revision());
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, COMMENT, said)).hasMessageContaining("The user left this out while you worked");
+        assertThatThrownBy(() -> steps.add(task, turn, Moment.MERGED, comment("Other words"), said)).hasMessageContaining("The user left this out while you worked");
+        assertThat(steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, said).state()).as("they ask for it again").isEqualTo(State.PLANNED);
     }
 
     @Test
@@ -649,7 +706,7 @@ class TestPullRequestSteps
         assertThat(idea.said()).isEmpty();
         look();
         assertThat(slack.ran).isEmpty();
-        steps.accept(idea.id(), idea.revision());
+        steps.send(idea.id(), idea.revision());
         look();
         assertThat(slack.ran).hasSize(1);
     }
@@ -712,6 +769,8 @@ class TestPullRequestSteps
         PullRequestStep step = steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.of("then comment on DEMO-7"));
         when(tasks.find(task.id())).thenReturn(Optional.empty());
         look();
+        assertThat(steps.require(step.id()).state()).as("the user may have opened one that is not read yet").isEqualTo(State.PLANNED);
+        runner.listsRefreshed(new PullRequestsRefreshed());
         assertThat(steps.require(step.id()).state()).isEqualTo(State.LEFT_OUT);
     }
 

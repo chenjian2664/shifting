@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.app.steps;
 
-import com.google.common.base.CharMatcher;
 import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
@@ -245,7 +244,8 @@ public class PullRequestMessages
 
     private Optional<Message> sent(PullRequestStep step, Read reading)
     {
-        return switch (step.action()) {
+        // As it went out, with the address of the pull request in it.
+        return switch (PullRequestSteps.addressed(step.action(), steps.pullRequest(step))) {
             case SlackMessage message -> {
                 Optional<SlackAddress> address = step.result().flatMap(SlackAddress::of);
                 Optional<SlackThread> thread = address.flatMap(found -> thread(found, reading));
@@ -254,7 +254,7 @@ public class PullRequestMessages
                 Place place = new Place(message.team(), message.channel(), message.thread(), message.to());
                 String conversation = address.map(found -> WorkLink.slack(found.card())).orElse(step.id());
                 Instant at = step.result().flatMap(PullRequestMessages::posted).orElse(step.updatedAt());
-                yield Optional.of(new Message(step.id(), conversation, WorkRef.SLACK, line(message.text()), who, How.SENT, at, step.result(), Optional.of(place),
+                yield Optional.of(new Message(step.id(), conversation, WorkRef.SLACK, clip(message.text(), WORDS), who, How.SENT, at, step.result(), Optional.of(place),
                         thread.map(found -> answers(address.orElseThrow(), found, at, reading)).orElse(ImmutableList.of())));
             }
             case Email mail -> {
@@ -277,12 +277,7 @@ public class PullRequestMessages
 
     private static String firstWords(SlackThread thread)
     {
-        return line(SlackPrompt.words(thread.posts().getFirst(), WORDS));
-    }
-
-    private static String line(String words)
-    {
-        return clip(CharMatcher.whitespace().trimAndCollapseFrom(words, ' '), WORDS);
+        return clip(SlackPrompt.words(thread.posts().getFirst(), WORDS), WORDS);
     }
 
     private List<Instant> answers(SlackAddress address, SlackThread thread, Instant met, Read reading)
@@ -306,7 +301,7 @@ public class PullRequestMessages
             return Optional.empty();
         }
         String team = workspace.orElseThrow().team();
-        if (window.workspaces().windowOpen() && due(address.link(), reading)) {
+        if (window.windowOpen() && due(address.link(), reading)) {
             worker.run("A Slack thread of a pull request could not be read again", () -> window.thread(team, address.channel(), address.ts()));
         }
         return threads.kept(team, address.channel(), address.ts()).map(SlackThreads.Read::thread).filter(thread -> !thread.posts().isEmpty());
