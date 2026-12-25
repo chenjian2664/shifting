@@ -346,6 +346,34 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   }, results);
 
   await clear();
+  await scenario('holds a question still while it is on its way', async () => {
+    const taken = Promise.withResolvers<void>(), askingHost = document.createElement('div');
+    document.body.append(askingHost);
+    const askingRoot = createRoot(askingHost);
+    try {
+      flushSync(() => askingRoot.render(<DiscussableAnswer turnId="turn-asking" text="A passage asked about once." discussions={[]} onSelect={() => taken.promise} />));
+      const text = askingHost.querySelector('.agt-md p')?.firstChild;
+      assert(text instanceof Text, 'The answer did not render');
+      window.getSelection()?.setBaseAndExtent(text, 2, text, 9);
+      release(document.body); await settle();
+      element<HTMLElement>('.agt-disc-pill', askingHost).click(); await settle();
+      const field = element<HTMLTextAreaElement>('.agt-disc-pop textarea', askingHost);
+      changeInput(field, 'why?'); await settle();
+      element<HTMLElement>('.agt-disc-pop [aria-label="Ask"]', askingHost).click(); await settle();
+      assert(field.readOnly, 'Words added now would go with the box');
+      element<HTMLButtonElement>('.agt-disc-pop .agt-compose__chip', askingHost).click(); await settle();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+      assert(askingHost.querySelector('.agt-disc-pop') !== null, 'Another question must not take the place of one that would close it');
+      taken.resolve(); await settle();
+      assert(askingHost.querySelector('.agt-disc-pop') === null, 'A question that was taken stayed in its box');
+    }
+    finally {
+      flushSync(() => askingRoot.unmount());
+      askingHost.remove();
+    }
+  }, results);
+
+  await clear();
   await scenario('keeps the question and says why while the task cannot take it', async () => {
     const busyHost = document.createElement('div');
     document.body.append(busyHost);

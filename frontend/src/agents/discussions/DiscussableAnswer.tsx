@@ -185,7 +185,7 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
         if (offer === null || event.isComposing || event.defaultPrevented) return;
         // Handled, so a card this conversation is in stays open.
         event.preventDefault();
-        place(null);
+        if (!sending) place(null);
       }
       else if (event.key === 'Enter' && event.altKey) {
         setOffer(current => (current?.kind === 'ask' ? { ...current, kind: 'compose' } : current));
@@ -205,7 +205,7 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
       document.removeEventListener('keydown', dismiss);
       document.removeEventListener('mouseup', released);
     };
-  }, [capture, offer]);
+  }, [capture, offer, sending]);
 
   const place = (next: Offer | null): void => {
     setMoved(null);
@@ -324,11 +324,11 @@ export function DiscussableAnswer({ turnId, text, repository, discussions, strea
                 <span className="agt-disc-pop__text">{offer.passage.quote}</span>
               </div>
               <Composer variant="thin" className="agt-disc-pop__body" autoFocus aria-label="Ask about this passage" placeholder="Ask about this passage…"
-                value={draft} onChange={event => setDraft(event.target.value)} onSubmit={() => { void ask(offer.passage); }}
+                value={draft} readOnly={sending} onChange={event => setDraft(event.target.value)} onSubmit={() => { void ask(offer.passage); }}
                 submitShortcut="mod-enter" submitEnabled={draft.trim() !== '' && !busy && !sending} busy={sending}
                 submitLabel="Ask" submitContent="Ask" submitTitle={busy ? ANSWERING_ELSEWHERE : undefined}
                 notice={<span className="agt-disc-pop__refusal" role="alert">{refusal}</span>}>
-                <button className="agt-compose__chip" type="button" onClick={() => { setDraft(''); place(null); }}>Cancel</button>
+                <button className="agt-compose__chip" type="button" disabled={sending} onClick={() => { setDraft(''); place(null); }}>Cancel</button>
               </Composer>
             </div>
           )}

@@ -26,7 +26,7 @@ testBrowserScenarios([
   },
   {
     name: 'offers to discuss a passage in Chromium whichever way it was selected',
-    expected: 13, timeout: 30_000,
+    expected: 14, timeout: 30_000,
     fixture: {
       prefix: 'shifting-discussion-selection-',
       entry: 'src/agents/fixtures/selectionBrowser.tsx',
