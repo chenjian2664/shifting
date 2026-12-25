@@ -67,6 +67,8 @@ public final class TaskTitles
             }
             line = line.replaceFirst("^(?:(?:#{1,6}|[>*+\\-])\\s+)+", "")
                     .replaceAll("\\[([^\\]]+)\\]\\([^)]*\\)", "$1")
+                    // What the user pasted comes in quotation marks, which are no part of a name.
+                    .replaceFirst("^\\s*“([^”]*)”?\\s*$", "$1")
                     .replaceAll("\\s+", " ")
                     .strip();
             line = stripOuterFormatting(line);

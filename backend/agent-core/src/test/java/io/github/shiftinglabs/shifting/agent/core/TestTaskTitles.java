@@ -30,6 +30,10 @@ class TestTaskTitles
         assertThat(TaskTitles.provisional("#123 Fix char* with -Xmx and foo_bar"))
                 .isEqualTo("#123 Fix char* with -Xmx and foo_bar");
         assertThat(TaskTitles.provisional("  Fix it  ")).isEqualTo("Fix it");
+        // A paste stands in quotation marks, on one line or on several.
+        assertThat(TaskTitles.provisional("“Fix the upload limit”")).isEqualTo("Fix the upload limit");
+        assertThat(TaskTitles.provisional("“Fix the upload limit\n\nIt is 10 MB.”")).isEqualTo("Fix the upload limit");
+        assertThat(TaskTitles.provisional("“Limit” is the wrong word")).isEqualTo("“Limit” is the wrong word");
         // Notes a task reads before the user's words never name it.
         assertThat(TaskTitles.provisional(SentWords.typed("make Home load faster").briefed("c1", "Home reads its lists one after another.").text()))
                 .isEqualTo("make Home load faster");

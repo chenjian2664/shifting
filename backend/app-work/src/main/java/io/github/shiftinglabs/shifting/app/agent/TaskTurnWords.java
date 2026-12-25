@@ -47,7 +47,7 @@ import static java.util.Objects.requireNonNull;
 /**
  * Whether words an agent quotes are the user's own request in a development task's current turn, so the action they ask for needs no
  * card: they name the action, are part of what the user typed in that turn, and are not something it says not to do. A turn Shifting
- * started itself never authorizes, nor does what a page, an item or the Assistant put beside the words.
+ * started itself never authorizes, nor does what the user pasted, or what a page, an item or the Assistant put beside the words.
  */
 @Component
 public class TaskTurnWords
@@ -98,7 +98,8 @@ public class TaskTurnWords
         }
         return words.filter(said -> messages(taskId, turnId)
                 .filter(message -> message.typed().isPresent() || !wrapsItem(taskId, turnId))
-                .anyMatch(message -> request.test(message.words()) && UserWords.unsaid(message.words(), said).isEmpty()));
+                .anyMatch(message -> request.test(message.words()) && UserWords.unsaid(message.words(), said).isEmpty()
+                        && UserWords.names(UserWords.withoutPastes(message.words()), action)));
     }
 
     /** Whether the user started this turn, not Shifting for them, and has not stopped it. */

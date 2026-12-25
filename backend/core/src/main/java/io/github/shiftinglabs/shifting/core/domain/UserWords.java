@@ -57,6 +57,13 @@ public final class UserWords
     private static final Pattern QUOTED = Pattern.compile("(?s)(`{3,}|~{3,}).*?(?:\\1|$)|(?m:^)[ \\t]*(?:" + LIST_MARK + ")*>.*?(?=\\R[ \\t]*(?:\\R|$)|$)"
             + "|„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)|«[^»]*(?:»|$)|[「『][^」』]*(?:[」』]|$)|\"[^\"]*(?:\"|$)|`(?!`)[^`\\n]*`"
             + "|‘[^\\n]*?’(?![\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}])'(?=\\S)[^\\n]*?'(?![\\p{L}\\p{N}])");
+    // The app's boxes put what the user pastes between “ and ”, with none of them inside, so these count before any mark that stands alone in front of them.
+    private static final Pattern PASTED = Pattern.compile("„[^“”]*(?:[“”]|$)|“[^”]*(?:”|$)");
+    // A space that no eye sees parts words, too.
+    private static final Pattern GAP = Pattern.compile("[\\s\\h\\p{Cf}]+");
+    // Scripts that set no spaces between words, with about two letters to a word.
+    private static final String UNSPACED = "\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsThai}\\p{IsLao}\\p{IsKhmer}\\p{IsMyanmar}";
+    private static final Pattern UNSPACED_WORDS = Pattern.compile("(?:[" + UNSPACED + "][^" + UNSPACED + "]*){6}");
     // A line that ends so goes on in the next one, unless a list begins there.
     private static final Pattern WRAPPED = Pattern.compile("(?<=[,:])[ \\t]*\\R[ \\t]*+(?!" + LIST_MARK + ")");
     private static final Pattern ITEM = Pattern.compile("[ \\t]*" + LIST_MARK);
@@ -97,7 +104,7 @@ public final class UserWords
     private static final Pattern PLAIN = Pattern.compile("[a-z ]+");
     private static final Pattern NOTHING = Pattern.compile("(?!)");
     // Where words have no spaces between them, a name in our letters ends all the same: "把DEMO-7关掉" names DEMO-7, and so does "DEMO-7을".
-    private static final String SPACED_LETTER = "[\\p{L}&&[^\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsThai}\\p{IsLao}\\p{IsKhmer}\\p{IsMyanmar}]]";
+    private static final String SPACED_LETTER = "[\\p{L}&&[^" + UNSPACED + "]]";
 
     private UserWords() {}
 
@@ -312,10 +319,22 @@ public final class UserWords
         return sentences.stream().map(Sentence::text).collect(joining(" "));
     }
 
-    /** The text without what it quotes, which may be anybody's words. One word in quotation marks is only a name, so it stays. */
+    /** The text without what it quotes or the user pasted, which may be anybody's words. One word in quotation marks is only a name, so it stays. */
     public static String withoutQuotes(String text)
     {
-        return QUOTED.matcher(withoutTitles(text)).replaceAll(quoted -> quoted.group().strip().matches("[^>\\s]\\S*") ? Matcher.quoteReplacement(quoted.group()) : " ");
+        return without(QUOTED, 2, without(PASTED, 2, withoutTitles(text)));
+    }
+
+    /** The text without what the app's boxes marked as pasted. Fewer words in such marks are a name that the user typed, such as a status. */
+    public static String withoutPastes(String text)
+    {
+        return without(PASTED, 4, text);
+    }
+
+    private static String without(Pattern marked, int words, String text)
+    {
+        return marked.matcher(text).replaceAll(quoted -> GAP.split(quoted.group().strip()).length < words && !UNSPACED_WORDS.matcher(quoted.group()).find()
+                && !quoted.group().strip().startsWith(">") ? Matcher.quoteReplacement(quoted.group()) : " ");
     }
 
     /** The text with each picked item as its ref alone, since its title is other people's. */

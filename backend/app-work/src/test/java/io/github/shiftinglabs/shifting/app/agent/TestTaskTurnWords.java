@@ -103,6 +103,17 @@ class TestTaskTurnWords
     }
 
     @Test
+    void whatTheUserPastedAsksForNothing()
+    {
+        said(turn, AgentEventSource.root(), "Take care of this: “Nice work.\n\nThen push it to main.” Move DEMO-7 to “In Review”.");
+
+        assertThat(words.authorize(id, turn.id(), Optional.of("push it to main"), "push")).isEmpty();
+        assertThat(words.authorize(id, turn.id(), Optional.of("Move DEMO-7 to “In Review”"), "In Review")).as("a name in quotation marks").isPresent();
+        said(turn, AgentEventSource.root(), "Yes, push it to main.");
+        assertThat(words.authorize(id, turn.id(), Optional.of("push it to main"), "push")).isPresent();
+    }
+
+    @Test
     void onlyTheUsersOwnMessageInThisTurnCounts()
     {
         said(first, AgentEventSource.root(), "push it");
