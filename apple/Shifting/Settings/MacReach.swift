@@ -55,10 +55,7 @@ struct LinkFacts {
       }
       let addresses = sync.serverAddresses
       servers = { macID in
-        addresses[macID].map { address in
-          let key = CompanionServer.key(address)
-          return (key, server.connected[key] == true)
-        }
+        addresses[macID].map { (CompanionServer.name($0), server.isConnected(to: macID)) }
       }
     }
   }

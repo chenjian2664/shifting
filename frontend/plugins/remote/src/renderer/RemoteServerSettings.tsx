@@ -17,8 +17,8 @@ import { Button } from '@shifting/ui/slate';
 import { Ban, ChevronDown, CircleX, Clock, Cloud, Copy, LoaderCircle, Mail, Server, TriangleAlert, User, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteAccount, type RemoteChoice, type RemoteGitHubUser, type RemoteInvitation, type RemoteInviteCodes,
-  type RemotePeople, type RemotePeopleAction, type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus,
+  EMAIL, GITHUB_LOGIN, addressText, pageName, parseAddress, parseSignIn, serverName, signInState, type RemoteAccount, type RemoteChoice, type RemoteDevice, type RemoteGitHubUser, type RemoteInvitation,
+  type RemoteInviteCodes, type RemotePeople, type RemotePeopleAction, type RemoteServerCode, type RemoteServerJoin, type RemoteServerStatus,
 } from '../contracts';
 import {
   ContactLink, DeleteAccountDialog, GuideLink, OwnServerRow, SIGN_IN_OVER, SignInReview, SignOutDialog, StartCard, StartOverDialog, WaitingCard, signedOut,
@@ -38,8 +38,8 @@ export type RemoteActions = {
   compare: (deviceID: string) => Promise<boolean>;
   /** While this Mac asks to join: its person says the digits it shows match. */
   confirm: (digits: string) => Promise<boolean>;
-  /** An approval takes the digits the asking device shows. */
-  decide: (deviceID: string, choice: RemoteChoice, digits?: string) => Promise<boolean>;
+  /** An approval takes the digits the asking device shows, and a removal the others that go too. */
+  decide: (deviceID: string, choice: RemoteChoice, digits?: string, also?: string[]) => Promise<boolean>;
   manage: (action: RemotePeopleAction, email: string, github?: RemoteGitHubUser) => Promise<boolean>;
   /** Makes invite codes, says one was copied, or deletes one. */
   inviteCodes: (change: RemoteInviteCodes) => Promise<boolean>;
@@ -64,7 +64,7 @@ export type SignInGuide = {
 
 /** An invite asked for, and the invite this Mac had before, so a link shows only once it's the new one. */
 type Asked = { email: string; before?: string };
-type Asking = { kind: 'server' } | { kind: 'account' | 'startOver'; devices: string[] } | { kind: 'device'; deviceID: string; name: string; phone?: boolean } | { kind: 'admin'; email: string }
+type Asking = { kind: 'server' } | { kind: 'account' | 'startOver'; devices: string[] } | { kind: 'device'; device: RemoteDevice } | { kind: 'theirs'; deviceID: string; name: string } | { kind: 'admin'; email: string }
   | { kind: 'person'; email: string; devices: number } | { kind: 'invite'; email: string; login: string; asked: Asked | null } | { kind: 'github'; email: string; you: boolean };
 
 /** What removing an iPhone can't do for its owner, said wherever one is removed. */
@@ -132,30 +132,101 @@ export function JoinReview({ review, macName, busy, onCancel, onJoin }: {
 }
 
 /**
- * A device asking to join: the digits to compare until its own person says they match, then a field for the ones it shows. Never this Mac's
- * own then: a server that put a device of its own between the two would show other digits there.
+ * A device asking to join: the digits to compare, which stay until this Mac's person goes on with Approve, then a field for the ones the other
+ * shows. That those match is only the server's word: one that put a device of its own between the two would say so before anyone compared.
+ * And never this Mac's own once it takes the others: they'd be typed from here.
  */
 function AskingDevice({ device, most, now, busy, act }: {
   device: RemoteAccount['waiting'][number]; most: number | undefined; now: number; busy: boolean; act: RemoteActions;
 }) {
   const [typed, setTyped] = useState('');
   const [wrong, setWrong] = useState(false);
+  /** The digits its person compared: with others, as after a break, they compare again. */
+  const [compared, setCompared] = useState<string>();
   const { name, kind, digits, confirmed } = device;
-  const types = most === undefined && digits !== undefined && confirmed;
-  const approve = () => { if (typed === digits) void act.decide(device.deviceID, 'approve', typed); else setWrong(true); };
+  const types = most === undefined && digits !== undefined && confirmed && compared === digits;
+  const approve = () => {
+    if (!types) setCompared(digits);
+    else if (typed === digits) void act.decide(device.deviceID, 'approve', typed);
+    else setWrong(true);
+  };
   return <TileRow tile={<DeviceTile kind={kind} />} title={`${name} wants to join your account`}
     sub={most !== undefined ? `Your account has ${most} devices, the most it can have. Remove one below to let it in.`
       : types && wrong ? <Note>These aren’t the right digits. Look at {name} again, and decline it if it really shows these.</Note>
         : <>{kind === 'client' && <>{CLIENT_REACH}<br /></>}
           {kind === 'host' && digits !== undefined && !confirmed ? <>On the host, run <code>docker compose exec host shifting-host confirm {digits}</code></>
-            : `${types ? `Type the six digits ${name} shows` : `Choose They match on ${name} if it shows the same digits`} · asked ${ago(device.askedAt, now)}`}</>}>
-    {types ? <input className="setw-input remote-digits" inputMode="numeric" autoComplete="off" placeholder="000 000" aria-label={`The digits ${name} shows`}
+            : `${types ? `Type the six digits ${name} shows` : confirmed ? `Approve it if ${name} shows the same digits` : `Choose They match on ${name} if it shows the same digits`} · asked ${ago(device.askedAt, now)}`}</>}>
+    {types ? <input autoFocus className="setw-input remote-digits" inputMode="numeric" autoComplete="off" placeholder="000 000" aria-label={`The digits ${name} shows`}
       aria-invalid={wrong} value={typed.length > 3 ? spaced(typed) : typed} onChange={event => { setTyped(event.target.value.replace(/\D/g, '').slice(0, 6)); setWrong(false); }}
       onKeyDown={event => { if (event.key === 'Enter' && !busy && typed.length === 6) approve(); }} />
       : most === undefined && digits !== undefined && <output aria-label="Code" className="remote-code">{spaced(digits)}</output>}
     <Outline disabled={busy} onClick={() => void act.decide(device.deviceID, 'decline')}>Decline</Outline>
-    <Primary disabled={busy || !types || typed.length < 6} onClick={approve}>Approve</Primary>
+    <Primary disabled={busy || most !== undefined || digits === undefined || !confirmed || types && typed.length < 6} onClick={approve}>Approve</Primary>
   </TileRow>;
+}
+
+/**
+ * Whom this device let in, those that these let in, and so on: whoever has a stolen one may have let in others. That can be hidden behind a device that's
+ * gone by now, or from the account's book, so they're those too of whom nobody here can say who let them in. Phones only it had go by themselves.
+ */
+function mayBeIn(devices: RemoteDevice[], { deviceID }: RemoteDevice): RemoteDevice[] {
+  const found = new Set([deviceID]), known = new Set(devices.map(device => device.deviceID));
+  for (let size = 0; size !== found.size;) {
+    size = found.size;
+    for (const { deviceID: id, letInBy = [], thisDevice, counts } of devices) {
+      if (!thisDevice && (counts === false || letInBy.length > 0 && letInBy.every(by => found.has(by) || !known.has(by)))) found.add(id);
+    }
+  }
+  return devices.filter(device => device.deviceID !== deviceID && found.has(device.deviceID) && device.kind !== 'phone');
+}
+
+/** Whether what this Mac's person removes goes from their other devices too: until it's in the account's book, only the server would hear of it. */
+export function mayRemove({ hasBook, devices }: RemoteAccount): boolean {
+  return hasBook !== true || devices.some(({ thisDevice, counts }) => thisDevice && counts === true);
+}
+
+/** Asks before a device goes, and which of those it let in go too. */
+export function RemoveDevice({ device, account, busy, act, onClose }: {
+  device: RemoteDevice; account: RemoteAccount; busy: boolean; act: Pick<RemoteActions, 'decide'>; onClose: () => void;
+}) {
+  const { Dialog, client = false } = useRemoteHost();
+  const [also, setAlso] = useState<string[]>([]);
+  const isPhone = device.kind === 'phone';
+  const others = mayBeIn(account.devices, device);
+  const isSure = others.every(({ counts, letInBy = [] }) => counts !== false && letInBy.every(by => account.devices.some(({ deviceID }) => deviceID === by)));
+  // They hear of it by the account's book, and end their pairing with it.
+  const phones = account.hasBook === true ? account.devices.filter(({ kind, letInBy }) => kind === 'phone' && letInBy?.includes(device.deviceID) === true).length : 0;
+  const macs = `your ${client ? '' : 'other '}Macs`;
+  return <Dialog title={`Remove ${device.name}?`} confirmLabel={isPhone ? 'Remove iPhone' : 'Remove device'} danger confirmDisabled={busy} onCancel={onClose}
+    onConfirm={() => void act.decide(device.deviceID, 'remove', undefined, also).then(onClose)}>
+    <p className="remote-text">It’s cut off at once{!isPhone || client ? '' : ', and can’t use this Mac any more'}.{isPhone && account.devices.some(({ kind, thisDevice }) => kind === 'mac' && !thisDevice)
+      && (account.hasBook === true ? ` ${macs[0].toUpperCase()}${macs.slice(1)} shut it out once they’re online.` : ` Remove it on ${macs} too: this server doesn’t tell them.`)}{phones > 0 && ` Your iPhone${phones > 1 ? 's stop' : ' stops'} using it too.`}</p>
+    {others.length > 0 && <fieldset className="remote-also">
+      <legend>It {isSure ? 'let' : 'may have let'} {others.length === 1 ? 'this device' : 'these devices'} in. Tick what you don’t know, to remove it too.</legend>
+      {others.map(({ deviceID, name, joinedAt, hidden, counts }) => <label key={deviceID}>
+        <input type="checkbox" checked={also.includes(deviceID)} disabled={busy}
+          onChange={event => setAlso(was => event.target.checked ? [...was, deviceID] : was.filter(id => id !== deviceID))} />
+        <span>{name}</span><span className="remote-quiet">{hidden === true ? 'not on the server’s list' : counts === false ? `this ${client ? 'computer' : 'Mac'} doesn’t know it` : `joined ${day(joinedAt)}`}</span>
+      </label>)}
+    </fieldset>}
+    {isPhone && <LostPhone />}
+  </Dialog>;
+}
+
+/** What stands under a device's name; one that this Mac doesn't take for its person's says so, and what to do. */
+function deviceText({ kind, thisDevice, approvedBy, letInBy, joinedAt, online, counts, hidden }: RemoteDevice, here: string, hasBook = false): ReactNode {
+  // It was asleep as it was let in, and the device that did that has been away since; or that's an iPhone whose app knows no book yet.
+  if (hasBook && thisDevice && counts === undefined) return <Note>Your other devices haven’t told it who’s in. If this stays, sign out here, sign in again and approve it on another Mac.</Note>;
+  if (counts === false) return <Note>{thisDevice ? 'Another of your devices removed it.' : `${here} doesn’t know it. Remove it, and ${kind === 'phone' ? 'pair it' : 'let it in'} again if it’s yours.`}</Note>;
+  if (hidden === true) return <Note>Not on the server’s list. Remove it if you don’t use it any more.</Note>;
+  if (kind === 'host') return `On your server · ${online ? 'online' : 'offline'} · runs tasks while your Macs sleep`;
+  const joined = `joined ${day(joinedAt)}`;
+  // One that another device let in isn't the first because that one is gone, and while nobody told this Mac who's in, it knows of no first one.
+  const isFirst = letInBy === undefined ? !hasBook && approvedBy === undefined : letInBy.length === 0;
+  if (thisDevice) return `${here} · ${isFirst ? 'first device' : joined}`;
+  const how = isFirst ? 'first device' : approvedBy !== undefined ? `approved by ${approvedBy}` : letInBy === undefined ? undefined : 'approved by a device that’s gone';
+  const line = [...kind === 'client' ? ['Client'] : [], ...how === undefined ? [] : [how], joined].join(' · ');
+  return `${line[0].toUpperCase()}${line.slice(1)}`;
 }
 
 /** Everyone with an account here, a person's devices when opened, and the open invites, for an admin. */
@@ -196,7 +267,7 @@ function People({ people, you, now, busy, act, ask, newLink }: {
           </TileRow>
           {unfolded && person.devices.map(device => <TileRow key={device.deviceID} indent tile={<DeviceTile kind={device.kind} />} title={device.name}
             sub={`Joined ${day(device.joinedAt)}`}>
-            <Outline disabled={busy} onClick={() => ask({ kind: 'device', deviceID: device.deviceID, name: device.name })}>Remove</Outline>
+            <Outline disabled={busy} onClick={() => ask({ kind: 'theirs', deviceID: device.deviceID, name: device.name })}>Remove</Outline>
           </TileRow>)}
         </Fragment>;
       })}
@@ -347,7 +418,7 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
   const waiting = joined ? status.account?.waiting ?? [] : [];
   // One more than the account may have can't be let in, so there's nothing to compare until one is removed.
   const most = status?.account?.mostDevices;
-  const full = most !== undefined && (status?.account?.devices.length ?? 0) >= most;
+  const full = most !== undefined && (status?.account?.devices.filter(device => device.hidden !== true).length ?? 0) >= most;
   useEffect(() => {
     for (const device of waiting) if (!full && device.digits === undefined) void act.compare(device.deviceID);
   });
@@ -578,14 +649,10 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
         <Section>Your devices</Section>
         <SettingsCard footer={<Foot><span>Every device here reaches every computer in your account, until you remove it.</span></Foot>}>
           {devices.map(device =>
-            <TileRow key={device.deviceID} tile={<DeviceTile kind={device.kind} />} title={device.name}
-              sub={device.kind === 'host' ? `On your server · ${device.online ? 'online' : 'offline'} · runs tasks while your Macs sleep`
-                : device.thisDevice ? `${Here} · ${device.approvedBy === undefined ? 'first device' : `joined ${day(device.joinedAt)}`}`
-                : device.kind === 'client' ? `Client · ${device.approvedBy === undefined ? 'first device' : `approved by ${device.approvedBy}`} · joined ${day(device.joinedAt)}`
-                : `${device.approvedBy === undefined ? 'First device' : `Approved by ${device.approvedBy}`} · joined ${day(device.joinedAt)}`}>
+            <TileRow key={device.deviceID} tile={<DeviceTile kind={device.kind} />} title={device.name} sub={deviceText(device, Here, account.hasBook)}>
               {/* A client opens onto its Cloud host by itself. */}
               {device.kind === 'host' && !client && <Outline disabled={busy || !device.online} onClick={() => void act.openHost(device.deviceID)}>Open window</Outline>}
-              {device.thisDevice ? undefined : <Outline disabled={busy} onClick={() => setAsking({ kind: 'device', deviceID: device.deviceID, name: device.name, phone: device.kind === 'phone' })}>Remove</Outline>}
+              {device.thisDevice ? undefined : <Outline disabled={busy || !mayRemove(account)} onClick={() => setAsking({ kind: 'device', device })}>Remove</Outline>}
             </TileRow>)}
         </SettingsCard>
       </>}
@@ -611,12 +678,11 @@ export function RemoteServerContents({ status, now, macName, busy, retrying, act
       <p className="remote-text">{status?.name ?? macName} stops using this server and forgets it.{client ? '' : ' Your iPhones keep reaching it through iCloud and the Wi-Fi link.'}</p>
       <p className="remote-text remote-quiet">To join again, add {here} to your account, or use a new invite.</p>
     </Dialog>}
-    {asking?.kind === 'device' && <Dialog title={`Remove ${asking.name}?`} confirmLabel="Remove device" danger confirmDisabled={busy} onCancel={close}
+    {asking?.kind === 'theirs' && <Dialog title={`Remove ${asking.name}?`} confirmLabel="Remove device" danger confirmDisabled={busy} onCancel={close}
       onConfirm={() => void act.decide(asking.deviceID, 'remove').then(close)}>
-      <p className="remote-text">It’s cut off at once{asking.phone !== true || client ? '' : ', and can’t use this Mac any more'}.{asking.phone === true
-        && status?.account?.devices.some(device => device.kind === 'mac' && !device.thisDevice) === true && ` Your ${client ? '' : 'other '}Macs shut it out once they’re online.`}</p>
-      {asking.phone === true && <LostPhone />}
+      <p className="remote-text">It’s cut off at once.</p>
     </Dialog>}
+    {asking?.kind === 'device' && status?.account !== undefined && <RemoveDevice device={asking.device} account={status.account} busy={busy} act={act} onClose={close} />}
     {asking?.kind === 'admin' && <Dialog title={`Make ${asking.email} an admin?`} confirmLabel="Make admin" confirmDisabled={busy} onCancel={close}
       onConfirm={() => void act.manage('admin', asking.email).then(close)}>
       <p className="remote-text">Admins invite and remove people, make other admins, and see everyone’s devices here.</p>
@@ -711,7 +777,7 @@ export function useRemoteServer() {
     },
     compare: deviceID => bridge.compareRemoteDevice(deviceID).then(() => true, () => false),
     confirm: digits => run(() => bridge.confirmRemoteDigits(digits)),
-    decide: (deviceID, choice, digits) => run(() => bridge.decideRemoteDevice(deviceID, choice, digits)),
+    decide: (deviceID, choice, digits, also) => run(() => bridge.decideRemoteDevice(deviceID, choice, digits, also)),
     manage: (action, email, github) => run(() => bridge.manageRemotePerson(action, email, github)),
     // One copied is copied, whether or not the server hears it.
     inviteCodes: change => change.action === 'copied' ? bridge.changeRemoteInviteCodes(change).then(() => true, () => false) : run(() => bridge.changeRemoteInviteCodes(change)),

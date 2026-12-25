@@ -33,7 +33,7 @@ private struct Devices: Decodable {
 
 @Test func everyExampleReadsAndWritesBack() throws {
   let names = try FileManager.default.contentsOfDirectory(atPath: examples.path).filter { $0.hasSuffix(".json") && $0 != "devices.json" }
-  #expect(names.count == 38)
+  #expect(names.count == 42)
   for name in names {
     let value = try frame(String(name.dropLast(5)))
     if case .unknown = value {
@@ -76,11 +76,15 @@ private struct Devices: Decodable {
   #expect(account.rootID == devices.mac.id && account.mostDevices == 10 && account.waiting.map(\.deviceID) == [decided] && account.entries == [member] && choice == .approve)
   let approved = try AccountEntry.open(entry, approverKey: devices.mac.publicKey)
   #expect(approved.deviceID == decided && approved.publicKey == devices.travelMac.publicKey && approved.rootID == devices.mac.id)
-  let members = AccountList.verify(rootID: devices.mac.id, rootKey: devices.mac.publicKey, entries: account.entries + [entry], now: 2_000_000_000_000)
-  #expect(Set(members.keys) == [devices.mac.id, devices.phone.id, devices.travelMac.id])
-  // Someone else signed the removal in the Studio Mac's name, so the phone it names stays paired.
-  let removal = try #require(account.removals?.first)
-  #expect(account.removals?.count == 1 && AccountRemoval.open(removal, rootID: devices.mac.id, members: members) == nil)
+  // A change of the account's book counts whatever it says, and this one lets nobody in: someone else signed it in the Studio Mac's name.
+  guard case let .change(id, number, change) = try frame("change"), case .changesAsked(id, after: 0) = try frame("changesAsked"),
+        case .changes(id, after: 0, last: 1, changes: [change]) = try frame("changes") else { throw PairingError.invalidData }
+  #expect(try frame("paired") == .paired(deviceID: devices.mac.id))
+  var book = AccountBook(first: .init(id: devices.mac.id, name: "Studio Mac", publicKey: devices.mac.publicKey, kind: .mac), id: id)
+  let said = try PairingCodec.decode(AccountChange.self, from: change.payload)
+  #expect(said.letIn?.id == devices.travelMac.id && said.madeBy == devices.mac.id && said.previous == book.head)
+  book.follow(change)
+  #expect(book.number == number && book.members.map(\.id) == [devices.mac.id])
   let note = try ServerMember.open(member, macPublicKey: devices.mac.publicKey)
   #expect(note.phoneID == devices.phone.id && note.phoneName == "iPhone" && note.phonePublicKey == devices.phone.publicKey)
   // A signature for one purpose never passes for another.

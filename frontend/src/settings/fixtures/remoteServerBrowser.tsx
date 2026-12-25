@@ -94,7 +94,11 @@ async function show(helper: Partial<Helper> = {}, macName: string | null = 'Stud
       status?.comparisons?.filter(one => one.digits === digits).forEach(one => { one.confirmed = true; });
       return answer();
     },
-    decideRemoteDevice: async (deviceID, choice, digits) => { calls.push(`${choice} ${deviceID}${digits === undefined ? '' : ` ${digits}`}`); helper.decide?.(deviceID, choice); return answer(); },
+    decideRemoteDevice: async (deviceID, choice, digits, also = []) => {
+      calls.push([choice, deviceID, ...digits === undefined ? [] : [digits], ...also].join(' '));
+      [deviceID, ...also].forEach(id => helper.decide?.(id, choice));
+      return answer();
+    },
     manageRemotePerson: async (action, email, github) => { calls.push(`${action} ${email}`); helper.manage?.(action, email, github); return answer(); },
     changeRemoteInviteCodes: async change => { calls.push(JSON.stringify(change)); helper.inviteCodes?.(change); return answer(); },
     getGitHubUserProfile: async login => ({ login, name: null, bio: null, avatarUrl: '', htmlUrl: '', publicRepos: 0, followers: 0, following: 0, location: null, company: null, email: null }),
@@ -434,7 +438,7 @@ export async function run() {
       assert(text().includes('Your account has 2 devices, the most it can have. Remove one below to let it in.') && button('Approve').disabled && calls.length === 0,
         'A full account says why Approve is off');
       button('Remove', row('Jane’s iPhone')).click(); await settle();
-      button('Remove device').click();
+      button('Remove iPhone').click();
       await until(() => calls.includes(`compare ${TRAVEL}`) && !text().includes('the most it can have'), 'Removing one lets it compare');
 
       // Blocked, only trying again helps, once it's unblocked.
@@ -517,7 +521,11 @@ export async function run() {
       assert(button('Approve').disabled && document.querySelector('.remote-digits') === null, 'Approve waits until Travel Mac says the digits match');
       const compared = compares();
       waiting.confirmed = true;
+      // That they match may be only the server's word, so they stay until this Mac's person has compared them.
+      await until(() => text().includes('Approve it if Travel Mac shows the same digits') && text().includes('731 204') && !button('Approve').disabled, 'The digits stay until its person goes on');
+      button('Approve').click();
       await until(() => text().includes('Type the six digits Travel Mac shows') && !text().includes('731 204'), 'Then only Travel Mac shows them, to type here');
+      assert(document.activeElement === document.querySelector('.remote-digits') && !calls.some(call => call.startsWith('approve')), 'The caret is where they go, and nothing is approved yet');
       const field = element<HTMLInputElement>('.remote-digits');
       const typed = async (digits: string) => { changeInput(field, digits); await settle(); return field.value; };
       assert(await typed('73120') === '731 20' && button('Approve').disabled, 'It takes all six');
@@ -530,14 +538,48 @@ export async function run() {
       await until(() => calls.includes(`approve ${TRAVEL} 731204`) && !text().includes('Waiting for you') && text().includes('Travel Mac Approved by Studio Mac'),
         'Approving lets it in');
       button('Remove', row('Jane’s iPhone')).click(); await settle();
-      assert(text().includes('Remove Jane’s iPhone?') && text().includes('It’s cut off at once, and can’t use this Mac any more. Your other Macs shut it out once they’re online. If it’s lost, end its sign-ins')
-        && !calls.includes(`remove ${PHONE}`), 'Removing a device asks first');
-      button('Remove device').click();
+      assert(text().includes('can’t use this Mac any more. Remove it on your other Macs too: this server doesn’t tell them.'), 'A server that tells the others nothing says so');
+      if (status?.account !== undefined) status.account.hasBook = true;
+      await until(() => text().includes('Remove Jane’s iPhone?') && text().includes('It’s cut off at once, and can’t use this Mac any more. Your other Macs shut it out once they’re online. If it’s lost, end its sign-ins'), 'One that passes it on does too');
+      assert(!calls.includes(`remove ${PHONE}`), 'Removing a device asks first');
+      button('Remove iPhone').click();
       await until(() => calls.includes(`remove ${PHONE}`) && dialog() === null && !text().includes('Jane’s iPhone'), 'Confirming removes it');
       button('Remove', row('Connected as jane@example.com')).click(); await settle();
       assert(text().includes('Remove shifting.example.com?') && text().includes('To join again, add this Mac to your account, or use a new invite.'), 'Removing the server asks first');
       button('Remove server').click();
       await until(() => calls.includes('leave') && document.querySelector('#remote-invite') !== null, 'Confirming leaves and forgets it');
+    },
+    async 'asks which devices go with the one that let them in'() {
+      const device = (deviceID: string, name: string, kind: 'mac' | 'phone', letInBy: string[], hidden?: boolean) =>
+        ({ deviceID, name, kind, joinedAt: Date.now() - DAY, thisDevice: deviceID === STUDIO, online: true, letInBy, counts: true, ...hidden === undefined ? {} : { hidden } });
+      const [stray, unknown] = ['a1b2c3d4-0000-4000-8000-000000000005', 'a1b2c3d4-0000-4000-8000-000000000006'];
+      const [old, made] = ['a1b2c3d4-0000-4000-8000-000000000003', 'a1b2c3d4-0000-4000-8000-000000000004'];
+      const devices = [device(STUDIO, 'Studio Mac', 'mac', [TRAVEL]), device(TRAVEL, 'Travel Mac', 'mac', []), device(PHONE, 'Jane’s iPhone', 'phone', [TRAVEL, STUDIO]),
+        device(JANE_PHONE, 'Another iPhone', 'phone', [TRAVEL]), device(old, 'Old Mac', 'mac', [JANE_PHONE]), device(made, 'Mac mini', 'mac', [old], true), device(SAM_MAC, 'iMac', 'mac', [STUDIO])];
+      await mount(connected({ email: 'jane@example.com', admin: false, waiting: [], devices, hasBook: true }), { decide: deviceID => {
+        if (status?.account !== undefined) status.account.devices = status.account.devices.filter(one => one.deviceID !== deviceID);
+      } });
+      button('Remove', row('iMac')).click(); await settle();
+      assert(dialog() !== null && dialog()?.querySelector('input') === null && !text().includes('using it too'), 'One that let nobody in asks nothing more');
+      button('Cancel').click(); await settle();
+      // All down the line, but neither this Mac nor whom it let in, nor phones, which go or stay by themselves.
+      button('Remove', row('Travel Mac')).click(); await settle();
+      const asked = () => [...dialog()?.querySelectorAll('.remote-also label') ?? []].map(label => (label as HTMLElement).innerText.replace(/\s+/g, ' '));
+      assert(asked().length === 2 && asked()[0].startsWith('Old Mac joined ') && asked()[1] === 'Mac mini not on the server’s list'
+        && text().includes('It’s cut off at once. Your iPhones stop using it too. It let these devices in. Tick what you don’t know, to remove it too.'), `It names those that came in by it: ${asked().join()}`);
+      const ticks = [...document.querySelectorAll<HTMLInputElement>('dialog[open] .remote-also input')];
+      assert(ticks.every(tick => !tick.checked), 'None goes unasked');
+      ticks[1].click(); await settle();
+      button('Remove device').click();
+      await until(() => dialog() === null && calls.includes(`remove ${TRAVEL} ${made}`) && !text().includes('Mac mini') && text().includes('Old Mac'), 'What’s ticked goes along, and the rest stays');
+      // A thief can let their own in by one that they take off again, or on the server alone: then nobody here can say who did.
+      if (status?.account !== undefined) status.account.devices = [device(STUDIO, 'Studio Mac', 'mac', []), device(TRAVEL, 'Travel Mac', 'mac', [STUDIO]), device(stray, 'iMac', 'mac', [old]),
+        { ...device(unknown, 'Mac Pro', 'mac', []), letInBy: undefined, counts: false }];
+      await until(() => text().includes('iMac Approved by a device that’s gone') && text().includes('Mac Pro This Mac doesn’t know it. Remove it, and let it in again if it’s yours.'), 'Their rows say so');
+      button('Remove', row('Travel Mac')).click(); await settle();
+      assert(asked().length === 2 && asked()[0].startsWith('iMac joined ') && asked()[1] === 'Mac Pro this Mac doesn’t know it' && text().includes('It may have let these devices in. Tick what you don’t know, to remove it too.'),
+        `It names those too: ${asked().join()}`);
+      button('Cancel').click(); await settle();
     },
     async 'lets an admin invite, promote and remove people'() {
       const device = (deviceID: string, name: string, kind: 'mac' | 'phone', days: number) => ({ deviceID, name, kind, joinedAt: Date.now() - days * DAY });

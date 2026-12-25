@@ -31,6 +31,8 @@ public final class ServerPath {
     public var join: ServerLink.Join?
     public var asked: [ServerLink.Comparing]?
     public var root: ServerLink.Root?
+    /// Which account this computer is in there, by the server's own ID; none from a server that doesn't say.
+    public var account: UUID?
     /// Chat is on with this server.
     public var chat: Bool?
   }
@@ -107,7 +109,7 @@ public final class ServerPath {
         link.update(sealing: keys)
       }
       sealingCreatedAt = keys.first?.createdAt
-      peers.map(link.trust)
+      peers.map { link.trust($0) }
     } else {
       start(settings, identity: identity, keys: keys, memo: memo)
     }
@@ -133,14 +135,15 @@ public final class ServerPath {
   }
 
   /// Starts comparing digits with a device asking to join this computer's account, approves it with the digits it shows, turns it down,
-  /// removes a device, or lets a phone back in that was paired again since; false when that can't be done now.
-  public func decide(_ deviceID: UUID, _ choice: String, digits: String? = nil) -> Bool {
+  /// removes a device, `also` with others that came in by it, or lets a phone back in that was paired again since it was removed; false when
+  /// that can't be done now.
+  public func decide(_ deviceID: UUID, _ choice: String, digits: String? = nil, also: [UUID] = []) -> Bool {
     guard let link else { return false }
     return switch choice {
     case "compare": link.compare(deviceID)
     case "approve": digits.map { link.approve(deviceID, digits: $0) } ?? false
     case "readmit": link.readmit(deviceID)
-    default: ServerFrame.Choice(rawValue: choice).map { link.decide(deviceID, $0) } ?? false
+    default: ServerFrame.Choice(rawValue: choice).map { link.decide(deviceID, $0, also: also) } ?? false
     }
   }
 
@@ -179,7 +182,7 @@ public final class ServerPath {
                                onInput()
                              },
                              onCalls: onCalls, onChat: onChat)
-    peers.map(started.trust)
+    peers.map { started.trust($0) }
     started.restore(alertKinds: signed.load(SignedFiles.alertKinds))
     started.restore(follows: signed.load(SignedFiles.follows))
     started.start()
@@ -195,8 +198,8 @@ public final class ServerPath {
     settings.asked = link.currentAsked
     settings.pin = link.currentPin
     settings.root = link.currentRoot
-    if let email = link.currentAccount?.email {
-      settings.email = email
+    if let account = link.currentAccount {
+      (settings.email, settings.account) = (account.email, account.id)
     }
     if settings != before {
       save(settings)
@@ -254,11 +257,18 @@ public final class ServerPath {
     return status
   }
 
-  /// The account as the settings page shows it: each device with the one that let it in, as the signed list says.
-  private static func account(_ link: ServerLink) -> HelperServerAccount? {
+  /// The account as the settings page shows it: each device with the one that let it in, as the account's book says, and those of the book
+  /// that the server doesn't list.
+  static func account(_ link: ServerLink) -> HelperServerAccount? {
     guard let account = link.currentAccount else { return nil }
-    let names = Dictionary(account.devices.map { ($0.deviceID, $0.name) }, uniquingKeysWith: { first, _ in first })
-    let members = link.currentMembers
+    // One that can't hear any more who was taken off is as one that nobody told.
+    let (book, fellows, isTold) = (link.currentBook, link.currentFellows, !link.missesChanges)
+    let listed = Set(account.devices.map(\.deviceID))
+    // What a device is called and what it is, the book says: the server could call a Mac an iPhone, which nobody looks for.
+    let devices = account.devices.map { one in
+      book?.member(one.deviceID).map { ServerAccount.Device(deviceID: one.deviceID, name: $0.device.name, kind: $0.device.kind, joinedAt: one.joinedAt) } ?? one
+    } + (book?.members ?? []).filter { !listed.contains($0.id) }.map { .init(deviceID: $0.id, name: $0.device.name, kind: $0.device.kind, joinedAt: 0) }
+    let names = Dictionary(devices.map { ($0.deviceID, $0.name) }, uniquingKeysWith: { first, _ in first })
     // Fellow computers by their presence; phones by their trusted peers'.
     let online = link.currentOnline.union(link.currentPresence.filter { $0.value.state == .connected }.keys)
     return HelperServerAccount(email: account.email, github: account.github, admin: account.admin,
@@ -267,11 +277,15 @@ public final class ServerPath {
                                  return .init(deviceID: $0.deviceID, name: $0.name, kind: $0.kind, askedAt: $0.askedAt, expiresAt: $0.expiresAt,
                                               address: $0.address, digits: compared?.digits, confirmed: compared?.confirmed ?? false)
                                },
-                               devices: account.devices.map {
-                                 .init(deviceID: $0.deviceID, name: $0.name, kind: $0.kind, joinedAt: $0.joinedAt,
-                                       approvedBy: members[$0.deviceID]?.approvedBy.flatMap { names[$0] }, thisDevice: $0.deviceID == link.deviceID,
-                                       online: $0.deviceID == link.deviceID || online.contains($0.deviceID))
-                               }, mostDevices: account.mostDevices, invitedBy: account.invitedBy, connectsGitHub: account.connectsGitHub)
+                               devices: devices.map { device in
+                                 let id = device.deviceID
+                                 return .init(deviceID: id, name: device.name, kind: device.kind, joinedAt: device.joinedAt,
+                                              approvedBy: book?.member(id)?.by.first.flatMap { names[$0] }, thisDevice: id == link.deviceID,
+                                              online: id == link.deviceID || online.contains(id), letInBy: book?.member(id)?.by,
+                                              counts: book.flatMap { id == link.deviceID ? isTold ? $0.member(id) != nil : nil : fellows.contains(id) },
+                                              hidden: listed.contains(id) ? nil : true)
+                               }, mostDevices: account.mostDevices, invitedBy: account.invitedBy, connectsGitHub: account.connectsGitHub,
+                               hasBook: link.hasBook)
   }
 
   /// Pushes each new alert, sealed and signed, to each phone on the server that said it wants its kind, and waits for Apple's

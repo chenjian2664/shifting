@@ -197,9 +197,11 @@ export function registerRemoteIpc({ ipc, invites, gitHub, helper, openHost, open
     if (!text(digits, DIGITS, 6)) throw invalid();
     return status('serverConfirm', { digits });
   });
-  ipc.handle('remote:decide', (_event, deviceID: unknown, choice: unknown, digits: unknown) => {
+  ipc.handle('remote:decide', (_event, deviceID: unknown, choice: unknown, digits: unknown, also: unknown = []) => {
     if (choice === 'approve' ? !text(digits, DIGITS, 6) : !oneOf(choice, ['decline', 'remove']) || digits !== undefined) throw invalid();
-    return status('serverDecide', { deviceID: checkedDevice(deviceID), choice, ...(digits === undefined ? {} : { digits }) });
+    // As many as an account has at the most.
+    if (!Array.isArray(also) || also.length > 64 || also.length > 0 && choice !== 'remove') throw invalid();
+    return status('serverDecide', { deviceID: checkedDevice(deviceID), choice, ...(digits === undefined ? {} : { digits }), ...(also.length === 0 ? {} : { also: also.map(checkedDevice) }) });
   });
   ipc.handle('remote:manage', (_event, action: unknown, email: unknown, github: unknown) => {
     if (!oneOf(action, ['invite', 'uninvite', 'github', 'admin', 'member', 'remove']) || !text(email, EMAIL, 254)) throw invalid();

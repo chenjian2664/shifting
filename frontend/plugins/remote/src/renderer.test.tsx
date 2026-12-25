@@ -15,7 +15,7 @@
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
-import type { RemoteAccount, RemoteComparison, RemoteInviteCode, RemotePeople, RemoteServerStatus } from './contracts';
+import type { RemoteAccount, RemoteComparison, RemoteDevice, RemoteDeviceKind, RemoteInviteCode, RemotePeople, RemoteServerStatus } from './contracts';
 import { createRemoteBridge } from './preload';
 import { RemoteServerContents, RemoteServerSettings, type RemoteActions, type RemoteHost } from './renderer';
 import { DeleteAccountDialog, SignInReview, SignOutDialog, StartOverDialog } from './renderer/Hosted';
@@ -170,9 +170,8 @@ it('has the rules of a server anyone may sign up to only on that server', () => 
     account: { email: 'jane@example.com', admin, mostDevices: 10, waiting, devices: devices(count) } });
   const nine = signUp(connected(9));
   expect(words(nine)).toContain('Shifting Cloud On · jane@example.com Sign out Waiting for you');
-  expect(words(nine)).toContain('Type the six digits Travel Mac shows · asked just now Decline Approve');
+  expect(words(nine)).toContain('Approve it if Travel Mac shows the same digits · asked just now 482 913 Decline Approve');
   expect(words(nine)).toContain('Delete your account Shifting Cloud forgets you and all your devices. Delete');
-  expect(nine).toContain('remote-digits');
   // With every device it may have, nothing more is approved, and the page says why.
   const full = signUp(connected(10));
   expect(words(full)).toContain('Travel Mac wants to join your account Your account has 10 devices, the most it can have. Remove one below to let it in. Decline Approve');
@@ -256,13 +255,11 @@ it('lets you approve your own next devices, once the device says the digits matc
   const member: RemoteServerStatus = { ...base, joining: null, state: 'connected', admin: false, account };
   const connected = page(member);
   expect(connected).toContain('shifting.example.com Connected as jane@example.com Remove Waiting for you Travel Mac wants to join your account '
-    + 'Type the six digits Travel Mac shows · asked 1 min ago Decline Approve');
-  // Never the ones this Mac has then: they're to come from the other screen.
-  expect(connected).not.toContain('482 913');
+    + 'Approve it if Travel Mac shows the same digits · asked 1 min ago 482 913 Decline Approve');
   expect(connected).toContain('Your devices Studio Mac This Mac · first device Jane’s iPhone Approved by Studio Mac · joined Dec 9 Remove '
     + 'Every device here reaches every computer in your account, until you remove it.');
   expect(connected).not.toContain('People');
-  expect(buttons(member)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
+  expect(buttons(member)).toEqual(['Remove', 'Decline', 'Approve', 'Remove']);
   // Until this Mac and Travel Mac have compared, there's nothing to check, so nothing to approve.
   expect(buttons({ ...member, account: { ...account, waiting: [{ ...account.waiting[0], digits: undefined, confirmed: false }] } }))
     .toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
@@ -275,7 +272,7 @@ it('lets you approve your own next devices, once the device says the digits matc
   expect(page(host)).toContain('My server wants to join your account On the host, run docker compose exec host shifting-host confirm 731204 731 204 Decline Approve');
   expect(buttons(host)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
   expect(page({ ...host, account: { ...host.account, waiting: [{ ...host.account.waiting[0], confirmed: true }] } }))
-    .toContain('Type the six digits My server shows · asked 1 min ago Decline Approve');
+    .toContain('Approve it if My server shows the same digits · asked 1 min ago 731 204 Decline Approve');
   const settled = page({ ...member, account: { ...account, waiting: [], devices: [{ ...account.devices[1], approvedBy: 'Jane’s iPhone' }, account.devices[0]] } });
   expect(settled).not.toContain('Waiting for you');
   expect(settled).toContain('Your devices Studio Mac This Mac · joined Dec 8');
@@ -389,9 +386,32 @@ it('says what a client can do when it asks, and names it a client among your dev
       { deviceID: 'C2C2C2C2-0000-4000-8000-000000000002', name: 'Linux desktop', kind: 'client', joinedAt: at(10), approvedBy: 'Studio Mac', thisDevice: false,
         online: true }] } };
   expect(page(status)).toContain('Work laptop wants to join your account A client: it can do everything on your own server that your Macs can. '
-    + 'Type the six digits Work laptop shows · asked 1 min ago Decline Approve');
+    + 'Approve it if Work laptop shows the same digits · asked 1 min ago 482 913 Decline Approve');
   expect(page(status)).toContain('Linux desktop Client · approved by Studio Mac · joined Dec 10 Remove');
-  expect(buttons(status)).toEqual(['Remove', 'Decline', 'Approve (off)', 'Remove']);
+  expect(buttons(status)).toEqual(['Remove', 'Decline', 'Approve', 'Remove']);
+});
+
+it('says which devices this Mac doesn’t know, which only it knows of, and whose approver is gone', () => {
+  const device = (name: string, kind: RemoteDeviceKind, more: Partial<RemoteDevice> = {}): RemoteDevice => ({ deviceID: name, name, kind, joinedAt: at(8), thisDevice: false, online: true, ...more });
+  const account = (devices: RemoteDevice[], hasBook = false): RemoteServerStatus =>
+    ({ ...base, joining: null, state: 'connected', admin: false, account: { email: 'jane@example.com', admin: false, waiting: [], devices, hasBook } });
+  expect(page(account([device('Studio Mac', 'mac', { thisDevice: true, letInBy: [], counts: true }), device('Travel Mac', 'mac', { counts: false }), device('Jane’s iPhone', 'phone', { counts: false }),
+    device('Old Mac', 'mac', { joinedAt: 0, letInBy: ['Studio Mac'], counts: true, hidden: true })]))).toContain('Your devices Studio Mac This Mac · first device '
+    + 'Travel Mac This Mac doesn’t know it. Remove it, and let it in again if it’s yours. Remove '
+    + 'Jane’s iPhone This Mac doesn’t know it. Remove it, and pair it again if it’s yours. Remove '
+    + 'Old Mac Not on the server’s list. Remove it if you don’t use it any more. Remove');
+  expect(page(account([device('Studio Mac', 'mac', { thisDevice: true, counts: false })]))).toContain('Studio Mac Another of your devices removed it.');
+  // Let in while it was asleep, by one that has been away since: only a server that keeps the account's book leaves one waiting for that.
+  const untold = [device('Studio Mac', 'mac', { thisDevice: true }), device('Travel Mac', 'mac')];
+  expect(page(account(untold))).toContain('Studio Mac This Mac · first device');
+  // What it removed the others would never hear.
+  expect(buttons(account(untold, true))).toContain('Remove (off)');
+  expect(buttons(account([device('Studio Mac', 'mac', { thisDevice: true, letInBy: [], counts: true }), device('Travel Mac', 'mac', { counts: false })], true))).not.toContain('Remove (off)');
+  expect(page(account(untold, true))).toMatch(/Studio Mac Your other devices haven’t told it who’s in\. If this stays, sign out here, sign in again and approve it on another Mac\. Travel Mac Joined \w+ \d+ Remove/);
+  // Whoever let it in is gone, which makes it no first device.
+  expect(page(account([device('Studio Mac', 'mac', { thisDevice: true, letInBy: ['Old Mac'], counts: true }), device('Travel Mac', 'mac', { letInBy: [], counts: true }),
+    device('Mac mini', 'mac', { letInBy: ['Old Mac'], counts: true })], true)))
+    .toMatch(/Studio Mac This Mac · joined \w+ \d+ Travel Mac First device · joined \w+ \d+ Remove Mac mini Approved by a device that’s gone · joined \w+ \d+ Remove/);
 });
 
 it('says this computer on a client, never this Mac or iCloud, and leaves its server to open by itself', () => {

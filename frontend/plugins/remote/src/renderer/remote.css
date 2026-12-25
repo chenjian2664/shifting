@@ -54,6 +54,12 @@ s.remote-invite-code { color: var(--muted-foreground); }
 .setw-dialog-body .remote-text { margin: 0; }
 .setw-dialog-body .remote-text + .remote-text { margin-top: var(--space-2); }
 .remote-quiet { color: var(--muted-foreground); }
+/* What a device let in, ticked to go with it. */
+.remote-also { display: grid; gap: var(--space-2); margin: var(--space-3) 0 0; padding: 0; border: 0; }
+.remote-also > legend { margin-bottom: var(--space-2); padding: 0; }
+.setw-dialog-body .remote-also + .remote-text { margin-top: var(--space-3); }
+.remote-also > label { display: flex; align-items: center; gap: var(--space-2); cursor: pointer; }
+.remote-also > label > input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--foreground); }
 :root:root .remote-page .remote-dialog .setw-note { margin-top: var(--space-2); }
 .remote-contact { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 :root .setw-error.remote-undone { display: flex; gap: var(--space-3); margin-bottom: var(--space-2); }

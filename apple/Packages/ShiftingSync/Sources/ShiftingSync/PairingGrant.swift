@@ -86,6 +86,12 @@ public struct PairingGrant: Codable, Equatable, Sendable {
     try PairingCodec.decode(Self.self, from: data)
   }
 
+  /// The same pairing, over for whoever keeps this.
+  public func revoked() throws -> Self {
+    try .init(version: version, grantID: grantID, claimID: claimID, macID: macID, accountScope: accountScope, macName: macName, macPublicKey: macPublicKey, phoneID: phoneID,
+              phoneName: phoneName, phonePublicKey: phonePublicKey, issuedAt: issuedAt, expiresAt: expiresAt, revision: revision, status: .revoked)
+  }
+
   public func checkReceipt(mac: DevicePublicIdentity, phone: DevicePublicIdentity, accountScope: String, now: Int64) throws {
     guard self.accountScope == accountScope else { throw PairingError.wrongAccount }
     guard macID == mac.id, macPublicKey == mac.publicKey, phoneID == phone.id, phonePublicKey == phone.publicKey else {

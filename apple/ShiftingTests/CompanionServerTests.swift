@@ -25,6 +25,7 @@ final class ScriptedServer: ServerSocket, @unchecked Sendable {
   private var waiting: (@Sendable (Result<String, any Error>) -> Void)?
   private var queued: [Result<String, any Error>] = []
   private var written: [String] = []
+  private var code: Int?
 
   var sent: [ServerFrame] {
     lines.compactMap { try? JSONDecoder().decode(ServerFrame.self, from: Data($0.utf8)) }
@@ -36,7 +37,7 @@ final class ScriptedServer: ServerSocket, @unchecked Sendable {
   }
 
   var closeCode: Int? {
-    nil
+    lock.withLock { code }
   }
 
   var serverKey: String? {
@@ -70,15 +71,25 @@ final class ScriptedServer: ServerSocket, @unchecked Sendable {
   }
 
   func deliver(_ text: String) {
+    push(.success(text))
+  }
+
+  /// It closes the connection.
+  func end(_ code: Int) {
+    lock.withLock { self.code = code }
+    push(.failure(URLError(.networkConnectionLost)))
+  }
+
+  private func push(_ result: Result<String, any Error>) {
     let receiver: (@Sendable (Result<String, any Error>) -> Void)? = lock.withLock {
       guard let receiver = waiting else {
-        queued.append(.success(text))
+        queued.append(result)
         return nil
       }
       waiting = nil
       return receiver
     }
-    receiver?(.success(text))
+    receiver?(result)
   }
 }
 
@@ -182,9 +193,9 @@ struct CompanionServerTests {
     #expect(companion.connected.isEmpty && companion.reachableMacs.isEmpty && presence.isEmpty)
   }
 
-  /// A task host of the account hands this phone a grant: it counts only when the account's list, checked back to the first device
-  /// a paired Mac names, lets the host in. A device asking to join shows, and the phone starts comparing digits with it at once.
-  @Test func aHostsGrantCountsOnlyWhenTheAccountsListLetsTheHostIn() async throws {
+  /// A task host of the account hands this phone a grant: it counts only when the account's book has that host, whatever the server lists. A
+  /// device asking to join shows, and the phone starts comparing digits with it at once.
+  @Test func aHostsGrantCountsOnlyWhenTheAccountsBookHasTheHost() async throws {
     let mac = DeviceIdentity()
     let host = DeviceIdentity()
     let stranger = DeviceIdentity()
@@ -200,17 +211,32 @@ struct CompanionServerTests {
     companion.onHostGrant = { granted.append(($0, $1)) }
     let root = try ServerLink.Root(id: mac.id, publicKey: mac.publicIdentity.publicKey)
     let address = ServerAddress(macID: mac.id, host: "shifting.example.com", pin: nil, root: root, issuedAt: now, expiresAt: now + 86_400_000)
-    companion.start([mac.id: address], grants: [grant], phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)])
+    // The account's book: the host and another Mac, let in by the first one, which is paired with this phone.
+    let old = DeviceIdentity()
+    func device(_ identity: DeviceIdentity, _ kind: ServerAccount.Device.Kind) throws -> AccountChange.Device {
+      try .init(id: identity.id, name: "Device", publicKey: identity.publicIdentity.publicKey, kind: kind)
+    }
+    var book = try AccountBook(first: device(mac, .mac))
+    for new in try [device(host, .host), device(old, .mac), device(phone, .phone)] {
+      try book.follow(book.change(.letIn(new), by: mac))
+    }
+    let memo = MemoKeeper()
+    memo.change { ring in
+      ring.own = phone.id
+      ring.begin(book.forAnother, by: mac.id, in: mac.id)
+    }
+    companion.start([mac.id: address], grants: [grant], phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
     try await eventually { servers.all.count == 1 }
     let server = servers.all[0]
     try server.deliver(.challenge(nonce: Data(repeating: 7, count: 32)))
-    try server.deliver(.welcome(protocolVersion: 1, features: [], run: UUID(), keys: [], peers: [], admin: false))
-    // The account's list: the host, approved by the Mac; this phone, noted by it.
-    let entry = try AccountEntry(rootID: mac.id, deviceID: host.id, name: "Cloud host", publicKey: host.publicIdentity.publicKey, approvedBy: mac.id,
-                                 approvedAt: now).signed(by: mac)
+    try server.deliver(.welcome(protocolVersion: 1, features: ["book"], run: UUID(), keys: [], peers: [], admin: false))
+    // The server lists one more, as a Mac that was taken off long ago signed it.
+    let entry = try AccountEntry(rootID: mac.id, deviceID: stranger.id, name: "Cloud host", publicKey: stranger.publicIdentity.publicKey, approvedBy: mac.id,
+                                 approvedAt: now, kind: .host).signed(by: mac)
     let note = try ServerMember(macID: mac.id, phoneID: phone.id, phoneName: "iPhone", phonePublicKey: phoneKey, issuedAt: now,
                                 expiresAt: now + 86_400_000).signed(by: mac)
-    let account = ServerAccount(email: "jane@example.com", admin: false, rootID: mac.id, waiting: [], devices: [], entries: [entry, note], removed: [])
+    let account = ServerAccount(email: "jane@example.com", admin: false, rootID: mac.id, waiting: [],
+                                devices: [.init(deviceID: old.id, name: "Old Mac", kind: .host, joinedAt: now)], entries: [entry, note], removed: [])
     try server.deliver(.account(account))
     func handed(by signer: DeviceIdentity, as hostID: UUID) throws -> Data {
       let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: hostID, accountScope: PairingAccount.scope(hostID: hostID), macName: "Cloud host",
@@ -218,8 +244,9 @@ struct CompanionServerTests {
                                    issuedAt: now - 1000, expiresAt: now + 86_400_000, revision: 1, status: .active)
       return try HostGrant(grant: signer.sign(payload: grant.encoded(), purpose: .pairingGrant)).document()
     }
-    // A device outside the list, or another key under the host's name, counts for nothing.
+    // One that the book doesn't have, or another key under the host's name, counts for nothing, nor does a Mac that the server calls a host.
     try server.deliver(.exchange(deviceID: stranger.id, document: handed(by: stranger, as: stranger.id)))
+    try server.deliver(.exchange(deviceID: old.id, document: handed(by: old, as: old.id)))
     try server.deliver(.exchange(deviceID: host.id, document: handed(by: stranger, as: host.id)))
     try await Task.sleep(for: .milliseconds(200))
     #expect(granted.isEmpty)
@@ -303,6 +330,228 @@ struct CompanionServerTests {
     start()
     #expect(companion.chatHost == "shifting.example.com")
     companion.stop()
+
+    // Not once this phone is in an account: whoever has one of its Macs can name a server of their own, which has it.
+    let memo = MemoKeeper()
+    var book = try AccountBook(first: .init(id: macs[0].id, name: "Mac", publicKey: macs[0].publicIdentity.publicKey, kind: .mac))
+    try book.follow(book.change(.letIn(.init(id: phone.id, name: "iPhone", publicKey: phone.publicIdentity.publicKey, kind: .phone)), by: macs[0]))
+    memo.change { ring in
+      ring.own = phone.id
+      ring.begin(book.forAnother, by: macs[0].id, in: macs[0].id)
+      ring.home = .init(host: "cloud.example.com", pin: nil, account: UUID())
+    }
+    companion.start(addresses, grants: grants, phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
+    #expect(companion.chatHost == "cloud.example.com" && companion.hasNoChat)
+    companion.stop()
+  }
+
+  /// Whoever has one of the person's Macs can have it say that their account is somewhere else.
+  @Test func aPhoneStaysInItsAccountWhateverOneOfItsMacsSays() throws {
+    let (phone, studio, travel) = (DeviceIdentity(), DeviceIdentity(), DeviceIdentity())
+    func device(_ identity: DeviceIdentity, _ kind: ServerAccount.Device.Kind = .mac) throws -> AccountChange.Device {
+      try .init(id: identity.id, name: "Mac", publicKey: identity.publicIdentity.publicKey, kind: kind)
+    }
+    let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+    // The Travel Mac was paired last.
+    let grants = try [(studio, now - 2000), (travel, now - 1000)].map { mac, at in
+      try PairingGrant(grantID: UUID(), claimID: UUID(), macID: mac.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac", macPublicKey: mac.publicIdentity.publicKey,
+                       phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: at, expiresAt: now + 86_400_000, revision: 1, status: .active)
+    }
+    func says(_ mac: DeviceIdentity, _ host: String, first: DeviceIdentity) throws -> [UUID: ServerAddress] {
+      try [mac.id: ServerAddress(macID: mac.id, host: host, pin: nil, root: .init(id: first.id, publicKey: first.publicIdentity.publicKey), issuedAt: now, expiresAt: now + 86_400_000)]
+    }
+    let (here, there) = ("cloud.example.com", "a.example.net")
+    let companion = CompanionServer(socket: { _, _ in ScriptedServer() })
+    let memo = MemoKeeper()
+    func start(_ all: [UUID: ServerAddress]..., grants some: [PairingGrant]? = nil) -> [String] {
+      companion.start(all.reduce(into: [:]) { $0.merge($1) { $1 } }, grants: some ?? grants, phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
+      return companion.connected.keys.sorted()
+    }
+    // While it knows none yet, it goes by the one that was paired last.
+    #expect(try start(says(studio, here, first: studio), says(travel, there, first: travel)) == [there, here] && companion.chatHost == there)
+    companion.stop()
+
+    var book = try AccountBook(first: device(studio))
+    for (new, by) in try [(device(travel), studio), (device(phone, .phone), studio), (device(phone, .phone), travel)] {
+      try book.follow(book.change(.letIn(new), by: by))
+    }
+    memo.change { ring in
+      ring.begin(book.forAnother, by: studio.id, in: studio.id)
+      ring.home = .init(host: here, pin: nil, account: UUID())
+    }
+    #expect(try start(says(studio, here, first: studio), says(travel, there, first: travel)) == [there, here] && companion.chatHost == here)
+    #expect(try start(says(studio, here, first: studio), says(travel, here, first: travel)) == [here])
+    #expect(memo.ring.account == studio.id && memo.ring.book?.head == book.head)
+
+    // Once it's taken off, it has no say at all, and that stays known.
+    let removal = try book.change(.takeOff([travel.id]), by: studio)
+    memo.change { $0.follow([removal], after: book.number) }
+    for _ in 0 ..< 2 {
+      #expect(try start(says(studio, here, first: studio), says(travel, there, first: travel)) == [here] && companion.chatHost == here)
+      companion.stop()
+      #expect(memo.ring.ended == [travel.id] && memo.ring.account == studio.id)
+    }
+    // But its person may pair it with that one anew, which goes first then, until it said who's in its account.
+    let again = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: travel.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac", macPublicKey: travel.publicIdentity.publicKey,
+                                 phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now - 3000, expiresAt: now + 86_400_000, revision: 1, status: .active)
+    let other = CompanionServer(socket: { _, _ in ScriptedServer() })
+    try other.start(says(studio, here, first: studio).merging(says(travel, there, first: travel)) { $1 }, grants: [grants[0], again], phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)],
+                    memo: MemoKeeper(memo.ring))
+    #expect(other.chatHost == there && other.connected.count == 2)
+    other.stop()
+    // Not even when it's the only one: this phone stays where its account is.
+    let only = grants.filter { $0.macID == travel.id }
+    #expect(try start(says(travel, there, first: studio), grants: only) == [here] && start(says(travel, here, first: travel), grants: only) == [here])
+    #expect(try start(says(travel, here, first: studio), grants: only) == [here] && memo.ring.ended == [travel.id])
+    companion.stop()
+  }
+
+  /// Whoever has the one Mac that an iPhone is paired with can name the person's server without its key, by a wrong one, or a server of their own. The
+  /// phone knows itself where its account is, stays there to hear that this Mac was taken off, and goes along with it only once the two are paired again.
+  @Test func aPhoneKnowsItselfWhereItsAccountIs() async throws {
+    let (phone, studio, travel) = (DeviceIdentity(), DeviceIdentity(), DeviceIdentity())
+    let now = Int64(Date.now.timeIntervalSince1970 * 1000), whole = String(repeating: "A", count: 64), wrong = String(repeating: "B", count: 64)
+    func grant(at: Int64) throws -> PairingGrant {
+      try PairingGrant(grantID: UUID(), claimID: UUID(), macID: travel.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac", macPublicKey: travel.publicIdentity.publicKey,
+                       phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: at, expiresAt: now + 86_400_000, revision: 1, status: .active)
+    }
+    var book = try AccountBook(first: .init(id: studio.id, name: "Mac", publicKey: studio.publicIdentity.publicKey, kind: .mac))
+    for (id, key, kind, by) in [(travel.id, travel, ServerAccount.Device.Kind.mac, studio), (phone.id, phone, .phone, travel)] {
+      try book.follow(book.change(.letIn(.init(id: id, name: "Device", publicKey: key.publicIdentity.publicKey, kind: kind)), by: by))
+    }
+    let before = try grant(at: now - 1000), (studioKey, travelKey) = try (studio.publicIdentity.publicKey, travel.publicIdentity.publicKey)
+    for (home, host, pin, isElsewhere) in [(whole, "192.168.1.20", nil, false), (whole, "192.168.1.20", wrong, true), (nil, "192.168.1.20", wrong, false), (nil, "a.example.net", nil, true)] as [(String?, String, String?, Bool)] {
+      let memo = MemoKeeper()
+      memo.change { ring in
+        ring.own = phone.id
+        ring.begin(book.forAnother, by: travel.id, in: studio.id)
+        ring.home = .init(host: "192.168.1.20", pin: home, account: UUID())
+        ring.pair(withMacs: [travel.id: .init(key: travelKey, ids: [before.grantID])], now: now)
+      }
+      let servers = Servers(), companion = CompanionServer(socket: { _, _ in servers.make() })
+      var moved: [Set<UUID>] = []
+      companion.onMoved = { macs, _ in moved.append(macs) }
+      let mine = CompanionServer.key(.init(macID: studio.id, host: "192.168.1.20", pin: home, issuedAt: now, expiresAt: now + 1))
+      let address = ServerAddress(macID: travel.id, host: host, pin: pin, root: .init(id: studio.id, publicKey: studioKey), issuedAt: now, expiresAt: now + 86_400_000)
+      // Also while its one Mac names none.
+      for addresses in [[travel.id: address], [:], [travel.id: address]] {
+        companion.start(addresses, grants: [before], phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
+        #expect(companion.chatServer == mine && companion.connected.keys.contains(mine) && companion.connected.count == (isElsewhere && !addresses.isEmpty ? 2 : 1), "\(host) \(pin ?? "none")")
+      }
+      #expect(moved == (isElsewhere ? [[travel.id], [], [travel.id]] : []), "\(host) \(pin ?? "none")")
+      // A Mac that names this very server in another way counts as moved too, once this phone can't get there in its own.
+      try await eventually {
+        // Also one that is only being opened.
+        servers.all.forEach { $0.end(1006) }
+        return moved.last == [travel.id]
+      }
+      // Nor does that come and go with each try.
+      let (said, tries) = (moved.count, servers.all.count)
+      try await eventually { servers.all.count > tries }
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(moved.count == said, "\(host) \(pin ?? "none")")
+      try companion.start([travel.id: address], grants: [grant(at: now)], phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
+      // Also with another kind of key for the same server, as its person says so.
+      #expect(companion.chatServer != mine && companion.connected.count == (isElsewhere ? 2 : 1) && (moved.last ?? []).isEmpty, "\(host) \(pin ?? "none")")
+      companion.stop()
+    }
+  }
+
+  /// A Mac says in which account it is on this phone's own server. The server has to say so too, as this phone may have gone along before it read that; and
+  /// while that says nothing, all stays as it was.
+  @Test func aMacInAnotherAccountOnTheSameServerIsNamed() async throws {
+    let (phone, studio, travel) = (DeviceIdentity(), DeviceIdentity(), DeviceIdentity())
+    let now = Int64(Date.now.timeIntervalSince1970 * 1000), account = UUID()
+    let grants = try [studio, travel].map { mac in
+      try PairingGrant(grantID: UUID(), claimID: UUID(), macID: mac.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac", macPublicKey: mac.publicIdentity.publicKey,
+                       phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now - 1000, expiresAt: now + 86_400_000, revision: 1, status: .active)
+    }
+    var book = try AccountBook(first: .init(id: studio.id, name: "Mac", publicKey: studio.publicIdentity.publicKey, kind: .mac))
+    for (key, kind, by) in [(travel, ServerAccount.Device.Kind.mac, studio), (phone, .phone, travel)] {
+      try book.follow(book.change(.letIn(.init(id: key.id, name: "Device", publicKey: key.publicIdentity.publicKey, kind: kind)), by: by))
+    }
+    // Which account Studio says it's in, whether the server lists it in this one, and whether it's named.
+    for (says, isListed, isNamed) in [(UUID(), false, true), (UUID(), true, false), (account, false, false), (nil, false, false)] as [(UUID?, Bool, Bool)] {
+      let memo = MemoKeeper(), servers = Servers()
+      memo.change { ring in
+        ring.own = phone.id
+        ring.begin(book.forAnother, by: travel.id, in: studio.id)
+        ring.home = .init(host: "cloud.example.com", pin: nil, account: account)
+      }
+      let companion = CompanionServer(socket: { _, _ in servers.make() })
+      var moved: Set<UUID> = []
+      companion.onMoved = { macs, _ in moved = macs }
+      companion.start([studio.id: .init(macID: studio.id, host: "cloud.example.com", pin: nil, account: says, issuedAt: now, expiresAt: now + 86_400_000),
+                       travel.id: .init(macID: travel.id, host: "cloud.example.com", pin: nil, issuedAt: now, expiresAt: now + 86_400_000)],
+                      grants: grants, phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
+      #expect(moved.isEmpty)
+      try await eventually { servers.all.count == 1 }
+      try servers.all[0].deliver(.challenge(nonce: Data(repeating: 7, count: 32)))
+      try servers.all[0].deliver(.welcome(protocolVersion: 1, features: [], run: UUID(), keys: [], peers: [], admin: false))
+      try servers.all[0].deliver(.account(ServerAccount(email: "jane@example.com", admin: false, rootID: studio.id, waiting: [],
+                                                        devices: ([travel.id] + (isListed ? [studio.id] : [])).map { .init(deviceID: $0, name: "Mac", kind: .mac, joinedAt: 1) },
+                                                        entries: [], removed: [], id: account)))
+      try await eventually { companion.chatAccount != nil && moved == (isNamed ? [studio.id] : []) }
+      servers.all[0].end(1006)
+      try await eventually { servers.all.count == 2 }
+      #expect(moved == (isNamed ? [studio.id] : []), "\(says == account) \(isListed)")
+      companion.stop()
+    }
+  }
+
+  /// A stolen Mac that's still signed in to the person's iCloud can take the other Macs' notes away there, or put old ones back, and name a server of its
+  /// own: this phone goes by what each of the others said last, unless that one left its server.
+  @Test func aMacsLastWordOnItsServerHolds() async throws {
+    let (phone, studio, travel) = (DeviceIdentity(), DeviceIdentity(), DeviceIdentity())
+    let now = Int64(Date.now.timeIntervalSince1970 * 1000)
+    let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: studio.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac", macPublicKey: studio.publicIdentity.publicKey,
+                                 phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now - 1000, expiresAt: now + 86_400_000, revision: 1, status: .active)
+    func note(_ host: String, at: Int64, for lifetime: Int64 = 86_400_000) -> ServerAddress {
+      .init(macID: studio.id, host: host, pin: nil, issuedAt: at, expiresAt: at + lifetime)
+    }
+    let servers = Servers(), memo = MemoKeeper()
+    let companion = CompanionServer(socket: { _, _ in servers.make() })
+    let last = note("cloud.example.com", at: now), older = note("a.example.net", at: now - 1), newer = note("shifting.example.com", at: now + 1)
+    // While the app is closed, and nothing says otherwise.
+    #expect(companion.address(of: studio.id, noted: nil, last: last) == last && companion.address(of: studio.id, noted: older, last: last) == last)
+    var book = try AccountBook(first: .init(id: studio.id, name: "Mac", publicKey: studio.publicIdentity.publicKey, kind: .mac))
+    try book.follow(book.change(.letIn(.init(id: phone.id, name: "iPhone", publicKey: phone.publicIdentity.publicKey, kind: .phone)), by: studio))
+    memo.change { ring in
+      ring.own = phone.id
+      ring.begin(book.forAnother, by: studio.id, in: studio.id)
+    }
+    companion.start([studio.id: last], grants: [grant], phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
+    #expect(companion.address(of: studio.id, noted: nil, last: last) == last && companion.address(of: studio.id, noted: older, last: last) == last)
+    #expect(companion.address(of: studio.id, noted: newer, last: last) == newer && companion.address(of: studio.id, noted: older, last: nil) == older)
+    // It's over by itself after a while, and for a Mac that isn't in the account, as one that signed itself out.
+    #expect(companion.address(of: studio.id, noted: nil, last: note("cloud.example.com", at: now - 100, for: 50)) == nil)
+    #expect(companion.address(of: travel.id, noted: nil, last: last) == nil)
+    // One that left its server says so by a note that was over at once.
+    #expect(companion.address(of: studio.id, noted: note("none", at: now - 1, for: 1), last: note("cloud.example.com", at: now - 2)) == nil)
+    companion.stop()
+  }
+
+  /// A server ends the first of two connections by one phone's ID, so there's one for each server, however its Macs write its key. A key that only begins
+  /// like another one's is another server's.
+  @Test func aServerThatItsMacsNameInTwoWaysHasOneConnection() throws {
+    let (phone, studio, travel) = (DeviceIdentity(), DeviceIdentity(), DeviceIdentity())
+    let now = Int64(Date.now.timeIntervalSince1970 * 1000), short = String(repeating: "0", count: 20)
+    let (whole, other) = (short + String(repeating: "A", count: 44), short + String(repeating: "B", count: 44))
+    let grants = try [studio, travel].map { mac in
+      try PairingGrant(grantID: UUID(), claimID: UUID(), macID: mac.id, accountScope: String(repeating: "a", count: 64), macName: "Test Mac", macPublicKey: mac.publicIdentity.publicKey,
+                       phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now - 1000, expiresAt: now + 86_400_000, revision: 1, status: .active)
+    }
+    for (host, pins, count) in [("cloud.example.com", [whole, short], 1), ("cloud.example.com", [nil, whole], 1), ("cloud.example.com", [whole, whole], 1),
+                                ("cloud.example.com", [whole, other], 2), ("shifting.example.com", [whole, whole], 2)] as [(String, [String?], Int)]
+    {
+      let companion = CompanionServer(socket: { _, _ in ScriptedServer() })
+      companion.start([studio.id: .init(macID: studio.id, host: "cloud.example.com", pin: pins[0], issuedAt: now, expiresAt: now + 1),
+                       travel.id: .init(macID: travel.id, host: host, pin: pins[1], issuedAt: now, expiresAt: now + 1)],
+                      grants: grants, phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)])
+      #expect(companion.connected.count == count, "\(host) \(pins)")
+      companion.stop()
+    }
+    #expect(CompanionServer.name(.init(macID: studio.id, host: "cloud.example.com", pin: whole, issuedAt: now, expiresAt: now + 1)) == "cloud.example.com · 0000-0000")
   }
 
   @Test func anActivitysTokenGoesToItsMacsServerAndItsMacHearsWhichTaskItFollows() async throws {

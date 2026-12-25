@@ -161,6 +161,8 @@ final class CompanionSyncService {
   @ObservationIgnored private let network = NetworkPath()
   /// Set for a Mac whose protocol differs from this iPhone's; nothing else is exchanged with it until one side updates.
   private(set) var versionNotes: [UUID: String] = [:]
+  private var movedMacs: Set<UUID> = []
+  private var needsPairing = false
   private var macProtocols: [UUID: Int] = [:]
 
   /// "Explore with sample data": the sample Macs' snapshots in the store and their reads here, until `exitSample`.
@@ -246,7 +248,7 @@ final class CompanionSyncService {
   @ObservationIgnored private let sealing: @Sendable () async throws -> [SealingKeyPair]
   /// One for every use, as what one knew of the memo's keys another would lose.
   nonisolated static let memoStore = DeviceIdentityStore(role: .phone)
-  /// What this iPhone knows of its person's memo, in an app with chat.
+  /// What this iPhone knows of its person's account and memo, also in an app without chat: who was taken off counts there too.
   @ObservationIgnored private let memo: @Sendable () async throws -> MemoKeeper?
   @ObservationIgnored private let publicIdentity: @Sendable () async throws -> DevicePublicIdentity?
   /// When this iPhone synced, looked for its Macs and checked their sources; tests move it by hand.
@@ -277,7 +279,7 @@ final class CompanionSyncService {
        identity: @escaping @Sendable () async throws -> DeviceIdentity = { try DeviceIdentityStore(role: .phone).loadOrCreate() },
        publicIdentity: @escaping @Sendable () async throws -> DevicePublicIdentity? = { try DeviceIdentityStore(role: .phone).loadPublicIdentity() },
        sealing: @escaping @Sendable () async throws -> [SealingKeyPair] = { try DeviceIdentityStore(role: .phone).sealingKeys() },
-       memo: @escaping @Sendable () async throws -> MemoKeeper? = { await Chats.isInThisBuild ? try await CompanionSyncService.memoStore.memo() : nil },
+       memo: @escaping @Sendable () async throws -> MemoKeeper? = { try await CompanionSyncService.memoStore.memo() },
        hosting: HostingAccounts? = nil, askForSignIn: (@MainActor @Sendable (UUID, HostingAccount.Provider) async -> Bool)? = nil,
        serverSocket: @escaping @Sendable (URL, String?) -> any ServerSocket = { WebSocketTaskSocket(url: $0, pin: $1) },
        clock: @escaping @MainActor () -> Date = { .now })
@@ -312,7 +314,7 @@ final class CompanionSyncService {
     if let data = defaults.data(forKey: "macServers"), let saved = try? JSONDecoder().decode([UUID: ServerAddress].self, from: data) {
       serverAddresses = saved.filter { id, address in address.macID == id && address.expiresAt > Self.now && paired.contains { $0.id == id } }
     }
-    flow = defaults.data(forKey: "accountFlow").flatMap { try? JSONDecoder().decode(AccountFlow.self, from: $0) }
+    adoptFlow(defaults.data(forKey: "accountFlow").flatMap { try? JSONDecoder().decode(AccountFlow.self, from: $0) })
     flowAsked = defaults.bool(forKey: "flowAsked")
     fellBack = defaults.bool(forKey: "flowFellBack")
     availableClosed = defaults.bool(forKey: "serverAvailableClosed")
@@ -386,8 +388,9 @@ final class CompanionSyncService {
     defaults.set(true, forKey: "serverAvailableClosed")
   }
 
+  /// One from the future counts for nothing, as it would hold for ever.
   private func adoptFlow(_ chosen: AccountFlow?) {
-    guard let newest = AccountFlow.newest(flow, chosen), newest != flow else { return }
+    guard let chosen, chosen.chosenAt < Self.now + 86_400_000, let newest = AccountFlow.newest(flow, chosen), newest != flow else { return }
     flow = newest
     defaults.set(try? JSONEncoder().encode(newest), forKey: "accountFlow")
   }
@@ -687,6 +690,7 @@ final class CompanionSyncService {
           checks[entry.id] = adopt(check, from: entry)
         }
       }
+      message = message ?? movedNote
       if !receiveOnly {
         // After the Macs, so what changed shows first; polling still works if notification registration is unavailable.
         // Each on its own, so a failed one never leaves this iPhone without alerts.
@@ -904,18 +908,85 @@ final class CompanionSyncService {
     }
     // A task host of the account hands this phone its grant through the server: the host joins this phone's computers.
     server.onHostGrant = { [weak self] grant, address in self?.adoptHost(grant, at: address) }
+    server.onEnded = { [weak self, weak store] ended in
+      guard let self, let store else { return }
+      endPairings(with: ended, store: store)
+    }
+    server.onMoved = { [weak self] macs, needsPairing in self?.note(moved: macs, needsPairing: needsPairing) }
     // One that doesn't read leaves only the memo out.
     let memo = try? await memo()
     guard let keys = try? await sealing(), !Task.isCancelled else { return }
     server.start(serverAddresses, grants: paired.map(\.grant), phone: phone, sealing: keys, memo: memo)
   }
 
-  /// A task host of this phone's account gave it a grant that checked out against the account's list: the host joins this phone's
-  /// computers, reached through the server it came by, with no pairing of its own.
-  private func adoptHost(_ grant: PairingGrant, at address: ServerAddress) {
+  /// These Macs were in this iPhone's account and are in another one by now. It goes along only once its person pairs it with one again: whoever has a
+  /// stolen Mac could lead it into an account of theirs otherwise. Or it has to be paired again with any of them, as it missed too much of its account.
+  func note(moved macs: Set<UUID>, needsPairing: Bool = false) {
+    let before = movedNote
+    (movedMacs, self.needsPairing) = (macs, needsPairing)
+    movedClosed.formIntersection(macs)
+    if let movedNote {
+      message = movedNote
+    } else if message == before {
+      message = nil
+    }
+  }
+
+  private var movedNote: String? {
+    needsPairing ? Self.missed : movedMac.map { $0.grant.macName + Self.moved }
+  }
+
+  /// The first of those that its person hasn't put away.
+  private var movedMac: PairedMac? {
+    let closed = movedClosed
+    return paired.first { $0.grant.status == .active && movedMacs.contains($0.id) && !closed.contains($0.id) }
+  }
+
+  private var movedClosed: Set<UUID> {
+    get { Set((defaults.stringArray(forKey: "movedClosed") ?? []).compactMap(UUID.init)) }
+    set { defaults.set(newValue.map(\.uuidString), forKey: "movedClosed") }
+  }
+
+  /// Its person put a notice away. One about a Mac that's in another account stays away for as long as that's so, as they may want it there; then the next
+  /// one's turn comes.
+  func close(_ closed: String) {
+    guard !needsPairing, closed == movedNote, let movedMac else { return }
+    movedClosed.insert(movedMac.id)
+    message = movedNote
+  }
+
+  /// Another of this person's devices took these computers off their account, as one does with a stolen Mac: this iPhone goes by them no more, on
+  /// any path, and sends them nothing, until it's paired with that Mac again.
+  func endPairings(with ended: Set<UUID>, store: AppStore) {
+    var isNews = false
+    for index in paired.indices where ended.contains(paired[index].id) && paired[index].grant.status == .active {
+      let grant = paired[index].grant
+      guard let over = try? grant.revoked() else { continue }
+      isNews = true
+      paired[index].grant = over
+      serverAddresses[grant.macID] = nil
+      removeSnapshot(grant.macID)
+      forgetSignIns(from: grant.macID)
+      if !grant.isHost {
+        message = grant.macName + Self.takenOff
+      }
+    }
+    guard isNews else { return }
+    showMacs(store: store)
+    saveServers()
+    persist()
+    // The Wi-Fi link drops them too.
+    Task { await startLink(store: store) }
+  }
+
+  /// A task host of this phone's account gave it a grant that checked out against the account's book: the host joins this phone's
+  /// computers, reached through the server it came by, with no pairing of its own. It never takes the place of a Mac, or of one with another
+  /// key.
+  func adoptHost(_ grant: PairingGrant, at address: ServerAddress) {
     guard isEnabled, let scope = savedScope else { return }
-    let held = serverAddresses[grant.macID]
-    guard paired.first(where: { $0.id == grant.macID })?.grant != grant || held?.host != address.host || held?.pin != address.pin, paired.contains(where: { $0.id == grant.macID }) || paired.count < 32 else { return }
+    let (held, known) = (serverAddresses[grant.macID], paired.first { $0.id == grant.macID }?.grant)
+    guard known.map({ $0.isHost && $0.macPublicKey == grant.macPublicKey }) ?? (paired.count < 32),
+          known != grant || held?.host != address.host || held?.pin != address.pin else { return }
     paired.removeAll { $0.id == grant.macID }
     paired.append(PairedMac(grant: grant))
     serverAddresses[grant.macID] = address
@@ -2026,6 +2097,8 @@ final class CompanionSyncService {
     try grant.checkAcknowledgement(claim: claim)
     paired.removeAll { $0.id == mac.id }
     paired.append(PairedMac(grant: grant))
+    // At once, as the two may have been paired again since one of them is in another account.
+    server.follow(serverAddresses, grants: paired.map(\.grant))
     pending.removeAll { $0.id == entry.id }
     if grant.status == .revoked {
       removeSnapshot(mac.id)
@@ -2113,7 +2186,7 @@ final class CompanionSyncService {
       forgetSignIns(from: entry.id)
       throw PairingError.revoked
     }
-    let address = documents[CloudDocument.key(.remoteServer, id: entry.id)].flatMap { Self.serverAddress($0, mac: mac) }
+    let address = server.address(of: entry.id, noted: documents[CloudDocument.key(.remoteServer, id: entry.id)].flatMap { Self.serverAddress($0, mac: mac) }, last: serverAddresses[entry.id])
     if serverAddresses[entry.id] != address {
       serverAddresses[entry.id] = address
       saveServers()
@@ -2137,11 +2210,10 @@ final class CompanionSyncService {
                       expiresAt: snapshotDocument.expiresAt)
   }
 
-  /// The server a Mac names, only from its own key and before the note expires.
+  /// The server a Mac names, only from its own key; or that it has left one, by a note that's over.
   private static func serverAddress(_ document: CloudDocument, mac: DevicePublicIdentity) -> ServerAddress? {
     guard document.kind == .remoteServer, document.macID == mac.id, document.expiresAt > .now, let signed = try? SignedPayload.decode(document.payload),
-          let address = try? ServerAddress.open(signed, macPublicKey: mac.publicKey), address.macID == mac.id, address.expiresAt > now
-    else { return nil }
+          let address = try? ServerAddress.open(signed, macPublicKey: mac.publicKey), address.macID == mac.id else { return nil }
     return address
   }
 
@@ -2284,7 +2356,7 @@ final class CompanionSyncService {
       toldFlow = [:]
       defaults.removeObject(forKey: "accountFlow")
       (flowAsked, fellBack, availableClosed) = (false, false, false)
-      for key in ["flowAsked", "flowFellBack", "serverAvailableClosed"] {
+      for key in ["flowAsked", "flowFellBack", "serverAvailableClosed", "movedClosed"] {
         defaults.removeObject(forKey: key)
       }
       snapshots = [:]
@@ -2469,6 +2541,15 @@ final class CompanionSyncService {
 
   /// How a note about a Mac that removed this iPhone ends, after its name, which titles its notice.
   nonisolated static let removedPhone = " removed this iPhone. Create a pairing code on it to pair again."
+
+  /// How a note about a Mac that another device took off this person's account ends, after its name, which titles its notice.
+  nonisolated static let takenOff = " was taken off your account. Create a pairing code on it to pair again."
+
+  /// How a note about a Mac that's in another account than this iPhone ends, after its name, which titles its notice.
+  nonisolated static let moved = " isn't in this iPhone's account. If it's still yours, create a pairing code on it to pair again. Until then its chats aren't on this iPhone."
+
+  /// The note while this iPhone doesn't know who's in its account any more.
+  nonisolated static let missed = "This iPhone missed too much of what changed in your account. Create a pairing code on a Mac you still have. Until then your notes wait."
 
   /// How a note about a Mac too old for this iPhone ends; its notice is titled "Update Shifting on" that Mac.
   nonisolated static let olderMac = " runs an older version that can’t read requests from this iPhone."

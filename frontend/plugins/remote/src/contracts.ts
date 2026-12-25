@@ -29,12 +29,23 @@ export type RemoteAccount = {
   invitedBy?: RemoteGitHubUser;
   /** This person came with Google, and nobody has said who they are on GitHub: `connectGitHub` has GitHub say it. */
   connectsGitHub?: boolean;
+  /** The server keeps the account's book; without that this person's other Macs go on with a phone removed here. */
+  hasBook?: boolean;
   admin: boolean;
   /** How many devices it can have at most, where people sign in. */
   mostDevices?: number;
   /** `confirmed` once the asking device's person says the digits match; only then may this Mac approve it, with the ones that device shows. */
   waiting: { deviceID: string; name: string; kind: RemoteDeviceKind; askedAt: number; expiresAt: number; address?: string; digits?: string; confirmed: boolean }[];
-  devices: { deviceID: string; name: string; kind: RemoteDeviceKind; joinedAt: number; approvedBy?: string; thisDevice: boolean; online: boolean }[];
+  devices: RemoteDevice[];
+};
+
+/**
+ * A device of this Mac's account, with what the account's book says of it, where this Mac has one: which let it in, for a phone each computer it's
+ * paired with, and whether this Mac takes it for its person's. A `hidden` one is only in the book, as when whoever runs the server hides it.
+ */
+export type RemoteDevice = {
+  deviceID: string; name: string; kind: RemoteDeviceKind; joinedAt: number; approvedBy?: string; thisDevice: boolean; online: boolean;
+  letInBy?: string[]; counts?: boolean; hidden?: boolean;
 };
 
 /** Who a person is on GitHub, as an admin or GitHub named them: the ID GitHub gave their account, which a rename keeps, and their username. */
@@ -141,8 +152,8 @@ export type RemoteBridge = {
   compareRemoteDevice: (deviceID: string) => Promise<RemoteServerStatus | null>;
   /** While this Mac asks to join: its person says these digits match another device's. */
   confirmRemoteDigits: (digits: string) => Promise<RemoteServerStatus | null>;
-  /** An approval takes the six digits the asking device shows, and fails with any others. */
-  decideRemoteDevice: (deviceID: string, choice: RemoteChoice, digits?: string) => Promise<RemoteServerStatus | null>;
+  /** An approval takes the six digits the asking device shows, and fails with any others; `also` goes with a device that's removed. */
+  decideRemoteDevice: (deviceID: string, choice: RemoteChoice, digits?: string, also?: string[]) => Promise<RemoteServerStatus | null>;
   /** An invite names who the person is on GitHub; `github` says it for someone with an account. */
   manageRemotePerson: (action: RemotePeopleAction, email: string, github?: RemoteGitHubUser) => Promise<RemoteServerStatus | null>;
   changeRemoteInviteCodes: (change: RemoteInviteCodes) => Promise<RemoteServerStatus | null>;

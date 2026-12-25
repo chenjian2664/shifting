@@ -27,25 +27,42 @@ public extension SignaturePurpose {
 
 /// What a device signs to prove itself to its server: the server's name and challenge, so a hello can't be replayed elsewhere.
 public struct ServerHello: Codable, Equatable, Sendable {
+  /// The account that a phone takes for its own, by the ID this server gave it, and how far it knows that account's book. Whoever has one of its Macs
+  /// could note it in one of theirs: its own account's Macs may take it back then, and it hears what comes next in the book though it isn't let in.
+  public struct Home: Codable, Equatable, Sendable {
+    public let account: UUID
+    public let book: UUID
+    public let number: Int
+
+    public init(account: UUID, book: UUID, number: Int) {
+      self.account = account
+      self.book = book
+      self.number = number
+    }
+  }
+
   public let version: Int
   public let server: String
   public let deviceID: UUID
   public let nonce: Data
   public let protocolVersion: Int
   public let features: [String]
+  /// Only a phone's, and only for a server that gave its account an ID, as others know no such field.
+  public let home: Home?
 
   private enum CodingKeys: String, CodingKey {
-    case version, server, deviceID, nonce, features
+    case version, server, deviceID, nonce, features, home
     case protocolVersion = "protocol"
   }
 
-  public init(server: String, deviceID: UUID, nonce: Data, features: [String] = []) {
+  public init(server: String, deviceID: UUID, nonce: Data, features: [String] = [], home: Home? = nil) {
     version = 1
     self.server = server
     self.deviceID = deviceID
     self.nonce = nonce
     protocolVersion = ServerFrame.protocolVersion
     self.features = features
+    self.home = home
   }
 
   public func signed(by identity: DeviceIdentity) throws -> SignedPayload {
@@ -140,16 +157,19 @@ public struct ServerAddress: Codable, Equatable, Sendable {
   public let pin: String?
   /// Known once the Mac joined; a phone trusts a task host of the account only through it.
   public let root: ServerLink.Root?
+  /// Which account the Mac is in there, by the server's own ID; none from an app or a server that doesn't say.
+  public let account: UUID?
   public let flow: AccountFlow?
   public let issuedAt: Int64
   public let expiresAt: Int64
 
-  public init(macID: UUID, host: String, pin: String?, root: ServerLink.Root? = nil, flow: AccountFlow? = nil, issuedAt: Int64, expiresAt: Int64) {
+  public init(macID: UUID, host: String, pin: String?, root: ServerLink.Root? = nil, account: UUID? = nil, flow: AccountFlow? = nil, issuedAt: Int64, expiresAt: Int64) {
     version = 1
     self.macID = macID
     self.host = host
     self.pin = pin
     self.root = root
+    self.account = account
     self.flow = flow
     self.issuedAt = issuedAt
     self.expiresAt = expiresAt

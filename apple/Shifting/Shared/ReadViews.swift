@@ -284,7 +284,7 @@ struct ICloudNotice: View {
       SyncNoticeRow(kind: kind, reason: message, busy: sync.isRefreshing) {
         switch kind {
         case .signIn, .clock, .full: OpenSettingsButton.open()
-        case .pairing:
+        case .pairing, .takenOff, .moved, .missed:
           shell.area = .settings
           shell.settingsPath = NavigationPath([SettingsRoute.pair])
         case .update: shell.openOutside(SyncNotice.appStore)
@@ -292,6 +292,7 @@ struct ICloudNotice: View {
         }
       } close: {
         closed = message
+        sync.close(message)
       }
     }
   }
@@ -343,7 +344,7 @@ struct ClosableNotice: View {
 /// The kind of problem a shown sync message is about, which titles its notice.
 enum SyncNotice: Equatable {
   /// A Mac too old for this iPhone's requests, or one that no longer knows this iPhone, by name when the message has it.
-  case signIn, wait, full, offline, update(mac: String?), pairing(mac: String?), clock, locked, notSent, refresh
+  case signIn, wait, full, offline, update(mac: String?), pairing(mac: String?), takenOff(mac: String), moved(mac: String), missed, clock, locked, notSent, refresh
 
   init(_ message: String) {
     let pairing: [PairingError] = [.expired, .revoked, .wrongAccount, .wrongDevice, .invalidSignature, .invalidInvitationProof, .codeRejected]
@@ -361,6 +362,9 @@ enum SyncNotice: Equatable {
     case PairingError.keychainUnavailable.localizedDescription: .locked
     case _ where message.contains(Self.unconfirmed): .pairing(mac: message.components(separatedBy: Self.unconfirmed).first)
     case _ where message.hasSuffix(CompanionSyncService.removedPhone): .pairing(mac: String(message.dropLast(CompanionSyncService.removedPhone.count)))
+    case _ where message.hasSuffix(CompanionSyncService.takenOff): .takenOff(mac: String(message.dropLast(CompanionSyncService.takenOff.count)))
+    case _ where message.hasSuffix(CompanionSyncService.moved): .moved(mac: String(message.dropLast(CompanionSyncService.moved.count)))
+    case CompanionSyncService.missed: .missed
     case _ where pairing.contains(where: { $0.localizedDescription == message }) || message.hasPrefix("Remove an old pairing")
       || message.hasPrefix("This invitation already has") || message.hasSuffix("Approve this iPhone in Shifting on your Mac."):
       .pairing(mac: nil)
@@ -378,6 +382,9 @@ enum SyncNotice: Equatable {
     case .offline: String(localized: "Can’t reach iCloud")
     case let .update(mac): mac.map { String(localized: "Update Shifting on \($0)") } ?? String(localized: "Shifting needs an update")
     case let .pairing(mac): mac.map { String(localized: "\($0) doesn’t recognize this iPhone") } ?? String(localized: "Your Mac doesn’t recognize this iPhone")
+    case let .takenOff(mac): String(localized: "No longer paired with \(mac)")
+    case let .moved(mac): String(localized: "\(mac) is in another account")
+    case .missed: String(localized: "Pair this iPhone again")
     case .clock: String(localized: "Your iPhone’s date and time are off")
     case .locked: String(localized: "Unlock to load new updates")
     case .notSent: String(localized: "Couldn’t send to your Mac")
@@ -397,7 +404,8 @@ enum SyncNotice: Equatable {
     case .wait: ("clock", .amber, nil)
     case .full: ("hard-drive", .red, String(localized: "Manage Storage"))
     case .offline: ("wifi-off", .grey, String(localized: "Retry"))
-    case .pairing: ("link-2-off", .red, String(localized: "Pair again"))
+    case .pairing, .takenOff: ("link-2-off", .red, String(localized: "Pair again"))
+    case .moved, .missed: ("link-2-off", .amber, String(localized: "Pair again"))
     case .clock: ("clock-alert", .amber, String(localized: "Open Settings"))
     case .locked: ("lock", .grey, nil)
     }

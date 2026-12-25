@@ -21,6 +21,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.AccountDeleted;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ActivityToken;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.DeleteAccount;
@@ -595,7 +596,7 @@ class TestOpenSignUp
             throws Exception
     {
         TestDevice mac = signedUp(JANE).twin().speaksChat().connect(port);
-        assertThat(mac.greet(TestServerSocket.HOST).features()).containsExactly(Decide.REMOVALS);
+        assertThat(mac.greet(TestServerSocket.HOST).features()).containsExactly(Change.FEATURE);
         mac.send(new Chat(new ChatFrame.Repositories(ImmutableList.of("example/harbor"))));
         assertThat(mac.closeCode()).isEqualTo(4400);
     }

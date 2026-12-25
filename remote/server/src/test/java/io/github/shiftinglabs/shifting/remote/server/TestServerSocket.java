@@ -38,6 +38,9 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ActivityToken
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ActivityUpdate;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Asleep;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.CaughtUp;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Changes;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ChangesAsked;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
@@ -82,6 +85,7 @@ import io.github.shiftinglabs.shifting.remote.server.entity.MacEntity;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountEntryRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.ActivityTokenRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.BookChangeRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.InviteRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.JoinRequestRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.MacRepository;
@@ -105,6 +109,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -195,6 +200,8 @@ class TestServerSocket
     private SetupCodeRepository setupCodes;
     @Autowired
     private JoinRequestRepository joins;
+    @Autowired
+    private BookChangeRepository bookChanges;
     @Autowired
     private MemberRepository members;
     @Autowired
@@ -1034,6 +1041,11 @@ class TestServerSocket
         admin.send(admin.approve(host, name, admin.id, now));
         // Others may run it, so it's no admin's device.
         assertThat(((Welcome) host.next()).admin()).isFalse();
+        // Nor may it begin to compare digits with a Mac that waits, which takes part in only so many comparisons.
+        host.send(new Exchange(mac.id, document));
+        assertThat(mac.poll(300)).isNull();
+        admin.send(new Exchange(mac.id, document));
+        assertThat(((Exchange) mac.next()).deviceId()).isEqualTo(admin.id);
         admin.send(new Decide(mac.id, Decide.Choice.DECLINE, Optional.empty()));
         Account approved = admin.account(account -> account.devices().size() == 2 && account.waiting().isEmpty());
         assertThat(approved.waiting()).isEmpty();
@@ -1064,7 +1076,8 @@ class TestServerSocket
         List<ServerFrame> refused = ImmutableList.of(
                 host.approve(asking, TestDevice.name(ADMIN), admin.id, now),
                 new Decide(asking.id, Decide.Choice.DECLINE, Optional.empty()),
-                host.remove(phone.id, admin.id, now),
+                new Decide(phone.id, Decide.Choice.REMOVE, Optional.empty()),
+                TestDevice.change(UUID.randomUUID(), 1),
                 new Manage(Manage.Action.INVITE, "sam@example.com", Optional.empty()),
                 new ConnectGitHub("ABCD-EFGH-JKLM-NPQR", "s".repeat(43)),
                 new DeleteAccount(),
@@ -1095,37 +1108,158 @@ class TestServerSocket
         assertThatThrownBy(() -> first.joins(devices.setupCode(), HOST)).hasMessageContaining("a task host asks");
     }
 
+    /** Whoever has one of an iPhone's Macs can have the server take it off, and note it in an account of theirs. */
     @Test
-    void aRemovalStaysWithTheWordOfTheDeviceThatSignedIt()
+    void aPhonesOwnAccountTakesItBack()
             throws Exception
     {
-        long now = System.currentTimeMillis();
+        for (boolean says : ImmutableList.of(true, false)) {
+            TestDevice admin = admin();
+            TestDevice stolen = nextDevice(admin, ADMIN);
+            TestDevice phone = notedPhone(admin, System.currentTimeMillis());
+            UUID own = admin.account(account -> account.devices().size() == 3).id();
+            if (says) {
+                phone.at(own, UUID.randomUUID(), 0);
+            }
+            phone.connect(port).greet(HOST);
+
+            stolen.send(new Decide(phone.id, Decide.Choice.REMOVE, Optional.empty()));
+            Account account = admin.account(found -> found.removed().contains(phone.id));
+            assertThat(account.removedBy().get(account.removed().indexOf(phone.id))).contains(stolen.id);
+            // Nobody comes by its ID meanwhile.
+            TestDevice squatter = phone.impostor().connect(port);
+            squatter.send(new Join(devices.setupCode(), "Studio Mac", Account.Device.Kind.MAC, squatter.keys.getPublic().getEncoded(), squatter.hello(HOST)));
+            assertThat(squatter.closeCode()).isEqualTo(4403);
+            TestDevice jane = member(says ? "jane@example.com" : "sam@example.com");
+            jane.send(jane.member(phone, System.currentTimeMillis()));
+            await(() -> devices.admitted(phone.id).isPresent());
+            // An app from before never says whose it is.
+            TestDevice there = says ? phone.twin().at(own, UUID.randomUUID(), 0).connect(port) : phone.twin().connect(port);
+            there.greet(HOST);
+            assertThat(there.account(found -> !found.id().equals(own)).devices()).extracting(Account.Device::deviceId).contains(jane.id);
+
+            admin.send(new Revoke(phone.id));
+            admin.send(admin.member(phone, System.currentTimeMillis()));
+            assertThat(there.closeCode()).isEqualTo(1013);
+            assertThat(jane.account(found -> found.devices().size() == 1).devices()).extracting(Account.Device::deviceId).containsExactly(jane.id);
+            TestDevice back = says ? phone.twin().at(own, UUID.randomUUID(), 0).connect(port) : phone.twin().connect(port);
+            back.greet(HOST);
+            assertThat(back.account(found -> found.id().equals(own)).devices()).extracting(Account.Device::deviceId).contains(admin.id);
+            // Hers can't do the same: it never said that it's at home there.
+            jane.send(new Revoke(phone.id));
+            jane.send(jane.member(phone, System.currentTimeMillis()));
+            assertThat(changes(jane, UUID.randomUUID(), 0).last()).isZero();
+            assertThat(devices.admitted(phone.id).orElseThrow().accountId()).isEqualTo(own.toString());
+        }
+    }
+
+    /** Its only Mac was taken off while its app was closed, and with that one the note that let it in. */
+    @Test
+    void aPhoneThatIsPutOutHearsWhy()
+            throws Exception
+    {
+        TestDevice admin = admin();
+        TestDevice stolen = nextDevice(admin, ADMIN);
+        TestDevice phone = notedPhone(stolen, System.currentTimeMillis());
+        UUID account = admin.account(found -> found.devices().size() == 3).id();
+        UUID book = UUID.randomUUID();
+        phone.at(account, book, 0).connect(port).greet(HOST);
+        phone.close();
+        List<Change> made = new ArrayList<>();
+        for (int number = 1; number <= Changes.MOST + 2; number++) {
+            made.add(number == Changes.MOST + 2 ? TestDevice.going(book, number) : TestDevice.change(book, number));
+            assertThat(devices.change(account.toString(), made.getLast())).isTrue();
+        }
+        admin.send(new Decide(stolen.id, Decide.Choice.REMOVE, Optional.empty()));
+        await(() -> devices.admitted(phone.id).isEmpty());
+        // Who came in after that is for the ones that are in.
+        assertThat(devices.change(account.toString(), TestDevice.change(book, Changes.MOST + 3))).isTrue();
+
+        TestDevice again = phone.twin().at(account, book, 1).connect(port);
+        again.send(new Hello(again.hello(HOST)));
+        List<SignedPayload> changes = made.stream().map(Change::signed).collect(toImmutableList());
+        assertThat(again.next()).usingRecursiveComparison().isEqualTo(new Changes(book, 1, Changes.MOST + 1, changes.subList(1, Changes.MOST + 1)));
+        assertThat(again.next()).usingRecursiveComparison().isEqualTo(new Changes(book, Changes.MOST + 1, Changes.MOST + 2, changes.subList(Changes.MOST + 1, Changes.MOST + 2)));
+        assertThat(again.closeCode()).isEqualTo(4403);
+        // Whoever only knows its ID hears nothing, nor does a computer that was taken off.
+        for (TestDevice other : ImmutableList.of(phone.impostor(), stolen.twin())) {
+            other.at(account, book, 0).connect(port).send(new Hello(other.hello(HOST)));
+            assertThat(other.closeCode()).isEqualTo(4403);
+            assertThat(ImmutableList.copyOf(other.log)).noneMatch(Changes.class::isInstance);
+        }
+    }
+
+    @Test
+    void anAccountsBookGoesToAllOfItsDevicesInOrder()
+            throws Exception
+    {
         TestDevice admin = admin();
         TestDevice second = nextDevice(admin, ADMIN);
-        // Of another account or device, in another's name, or with another key: the phone goes all the same, only without a word that others could check.
-        for (int wrong = 0; wrong < 4; wrong++) {
-            TestDevice phone = notedPhone(admin, now);
-            Optional<SignedPayload> word = switch (wrong) {
-                case 0 -> second.remove(phone.id, UUID.randomUUID(), now).entry();
-                case 1 -> second.remove(UUID.randomUUID(), admin.id, now).entry();
-                case 2 -> admin.remove(phone.id, admin.id, now).entry();
-                default -> second.impostor().remove(phone.id, admin.id, now).entry();
-            };
-            second.send(new Decide(phone.id, Decide.Choice.REMOVE, word));
-            assertThat(admin.account(account -> account.removed().contains(phone.id)).removals()).isEmpty();
-            assertThat(devices.admitted(phone.id)).isEmpty();
-        }
-        TestDevice phone = notedPhone(admin, now);
-        Decide decide = second.remove(phone.id, admin.id, now);
-        second.send(decide);
-        assertThat(admin.account(account -> account.removed().contains(phone.id)).removals()).singleElement()
-                .satisfies(word -> assertThat(word.payload()).isEqualTo(decide.entry().orElseThrow().payload()));
-
-        // When an admin removes someone else's device, no device of that account said so.
+        TestDevice phone = notedPhone(admin, System.currentTimeMillis()).connect(port);
+        assertThat(phone.greet(HOST).features()).contains(Change.FEATURE);
         TestDevice jane = member("jane@example.com");
-        TestDevice travel = nextDevice(jane, "jane@example.com");
-        admin.send(admin.remove(travel.id, jane.id, now));
-        assertThat(jane.account(account -> account.removed().contains(travel.id)).removals()).isEmpty();
+        UUID book = UUID.randomUUID();
+        List<Change> made = new ArrayList<>();
+        for (TestDevice sender : ImmutableList.of(admin, phone, second)) {
+            made.add(TestDevice.change(book, made.size() + 1));
+            sender.send(made.getLast());
+            // One that another came before is dropped, as is one that comes after others the server never had.
+            sender.send(TestDevice.change(book, made.size()));
+            sender.send(TestDevice.change(book, made.size() + 2));
+            for (TestDevice device : ImmutableList.of(admin, phone, second)) {
+                assertThat(device.next()).usingRecursiveComparison().isEqualTo(made.getLast());
+            }
+        }
+        for (int after = 0; after <= 4; after++) {
+            assertThat(changes(second, book, after)).usingRecursiveComparison()
+                    .isEqualTo(new Changes(book, after, 3, made.stream().skip(after).map(Change::signed).toList()));
+        }
+
+        // Nobody else hears of it, nor is there anything of it in a book of another account's by the same ID.
+        assertThat(changes(jane, book, 0)).isEqualTo(new Changes(book, 0, 0, ImmutableList.of()));
+        jane.send(TestDevice.change(book, 1));
+        assertThat(((Change) jane.next()).number()).isEqualTo(1);
+        assertThat(changes(admin, book, 3).last()).isEqualTo(3);
+
+        // It goes with the account.
+        jane.send(new DeleteAccount());
+        assertThat(jane.closeCode()).isEqualTo(1000);
+        assertThat(bookChanges.count()).isEqualTo(3);
+    }
+
+    @Test
+    void anAccountThatStartsAnewKeepsTheLastOfItsBook()
+            throws Exception
+    {
+        TestDevice admin = admin();
+        String accountId = accounts.findByEmail(ADMIN).orElseThrow().getId();
+        UUID book = UUID.randomUUID();
+        for (long number = 1; number <= Devices.KEPT_CHANGES + 100; number++) {
+            assertThat(devices.change(accountId, TestDevice.change(book, number))).isTrue();
+        }
+        assertThat(changes(admin, book, 0).changes()).hasSize(Changes.MOST);
+
+        // A phone that was away hears from there who left; as much as that doesn't take the room of the next one.
+        TestDevice again = admin();
+        assertThat(bookChanges.times(accountId, Pageable.unpaged())).hasSizeBetween(Devices.KEPT_CHANGES - 50, Devices.KEPT_CHANGES);
+        assertThat(changes(again, book, Devices.KEPT_CHANGES + 90).changes()).hasSize(10);
+    }
+
+    @Test
+    void aBookGoesOnFromWhereADeviceHasIt()
+            throws Exception
+    {
+        TestDevice admin = admin();
+        UUID book = UUID.randomUUID();
+        // As with a server that was set back to when it knew nothing of it.
+        for (long number = 40; number <= 95; number++) {
+            admin.send(TestDevice.change(book, number));
+            assertThat(((Change) admin.next()).number()).isEqualTo(number);
+        }
+        assertThat(changes(admin, book, 39).changes()).hasSize(Changes.MOST);
+        assertThat(changes(admin, book, 39 + Changes.MOST).changes()).hasSize(6);
+        // What comes next is gone, and the ones after that would count for others.
+        assertThat(changes(admin, book, 20)).isEqualTo(new Changes(book, 20, 95, ImmutableList.of()));
     }
 
     @Test
@@ -1428,6 +1562,13 @@ class TestServerSocket
     }
 
     /** A phone its Mac's note lets in. */
+    private static Changes changes(TestDevice device, UUID book, long after)
+            throws Exception
+    {
+        device.send(new ChangesAsked(book, after));
+        return (Changes) device.next();
+    }
+
     private TestDevice notedPhone(TestDevice mac, long now)
             throws Exception
     {

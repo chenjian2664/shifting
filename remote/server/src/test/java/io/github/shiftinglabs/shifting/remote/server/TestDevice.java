@@ -16,7 +16,6 @@ package io.github.shiftinglabs.shifting.remote.server;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.remote.protocol.AccountEntry;
-import io.github.shiftinglabs.shifting.remote.protocol.AccountRemoval;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.SealingKey;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame;
@@ -24,6 +23,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Ask;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.CaughtUp;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Challenge;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Check;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
@@ -104,6 +104,8 @@ final class TestDevice
     private Account.Device.Kind kind = Account.Device.Kind.MAC;
     /** What its hello says it speaks. */
     private List<String> features = ImmutableList.of();
+    /** On a phone: the account it says is its own. */
+    private Optional<ServerHello.Home> home = Optional.empty();
 
     TestDevice()
             throws Exception
@@ -201,10 +203,16 @@ final class TestDevice
         socket.sendClose(WebSocket.NORMAL_CLOSURE, "").get(5, TimeUnit.SECONDS);
     }
 
+    TestDevice at(UUID account, UUID book, long number)
+    {
+        home = Optional.of(new ServerHello.Home(account, book, number));
+        return this;
+    }
+
     SignedPayload hello(String server)
             throws Exception
     {
-        return sign(ServerHello.PURPOSE, MAPPER.writeValueAsBytes(new ServerHello(1, server, id, nonce, 1, features)));
+        return sign(ServerHello.PURPOSE, MAPPER.writeValueAsBytes(new ServerHello(1, server, id, nonce, 1, features, home)));
     }
 
     /** Joins as the first device of the account a setup line's or an invite's code makes. */
@@ -286,12 +294,17 @@ final class TestDevice
         return new Decide(asking.id, Decide.Choice.APPROVE, Optional.of(sign(AccountEntry.PURPOSE, MAPPER.writeValueAsBytes(entry))));
     }
 
-    /** What this device signs as its person takes another off the account that began with {@code root}. */
-    Decide remove(UUID deviceId, UUID root, long now)
-            throws Exception
+    /** A change of a book in this place, which says something that only devices read. */
+    static Change change(UUID book, long number)
     {
-        AccountRemoval removal = new AccountRemoval(1, root, deviceId, id, now);
-        return new Decide(deviceId, Decide.Choice.REMOVE, Optional.of(sign(AccountRemoval.PURPOSE, MAPPER.writeValueAsBytes(removal))));
+        return new Change(book, number, new SignedPayload(("change " + UUID.randomUUID()).getBytes(UTF_8), new byte[70]));
+    }
+
+    /** The same, by which somebody goes: some were taken off, or a Mac isn't paired with an iPhone any more. */
+    static Change going(UUID book, long number)
+    {
+        String payload = number % 2 == 0 ? "{\"unpaired\":\"%s\"}" : "{\"takenOff\":[\"%s\"]}";
+        return new Change(book, number, new SignedPayload(payload.formatted(UUID.randomUUID()).getBytes(UTF_8), new byte[70]));
     }
 
     Welcome greet(String server)

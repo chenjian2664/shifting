@@ -60,7 +60,7 @@ public struct HelperRequest: Decodable, Sendable {
     case serverConfirm(digits: String)
     /// Approve or decline a device asking to join this Mac's account, or remove one of its devices; an admin may remove anyone's. An
     /// approval comes with the digits the asking device shows.
-    case serverDecide(deviceID: UUID, choice: String, digits: String?)
+    case serverDecide(deviceID: UUID, choice: String, digits: String?, also: [UUID] = [])
     /// An admin invites someone, naming who they are on GitHub, or cancels their invite; says who someone with an account is on
     /// GitHub; makes them an admin or a member; or removes them.
     case serverManage(action: String, email: String, github: GitHubUser?)
@@ -244,12 +244,13 @@ public struct HelperRequest: Decodable, Sendable {
       guard Self.isDigits(digits) else { throw HelperError.invalidRequest }
       operation = .serverConfirm(digits: digits)
     case "serverDecide":
-      guard keys.isSubset(of: ["deviceID", "choice", "digits"]) else { throw HelperError.invalidRequest }
+      guard keys.isSubset(of: ["deviceID", "choice", "digits", "also"]) else { throw HelperError.invalidRequest }
       let choice = try payload.decode(String.self, forKey: Field("choice"))
       let digits = try payload.decodeIfPresent(String.self, forKey: Field("digits"))
-      guard ["approve", "decline", "remove", "readmit"].contains(choice), (choice == "approve") == (digits != nil), digits.map(Self.isDigits) ?? true
-      else { throw HelperError.invalidRequest }
-      operation = try .serverDecide(deviceID: payload.decode(UUID.self, forKey: Field("deviceID")), choice: choice, digits: digits)
+      let also = try payload.decodeIfPresent([UUID].self, forKey: Field("also")) ?? []
+      guard ["approve", "decline", "remove", "readmit"].contains(choice), (choice == "approve") == (digits != nil), digits.map(Self.isDigits) ?? true,
+            also.isEmpty || choice == "remove", also.count <= 64 else { throw HelperError.invalidRequest }
+      operation = try .serverDecide(deviceID: payload.decode(UUID.self, forKey: Field("deviceID")), choice: choice, digits: digits, also: also)
     case "serverManage":
       guard keys == ["action", "email"] || keys == ["action", "email", "github"] else { throw HelperError.invalidRequest }
       let action = try payload.decode(String.self, forKey: Field("action"))
@@ -692,8 +693,17 @@ public struct HelperServerAccount: Encodable, Equatable, Sendable {
     public let thisDevice: Bool
     /// On the server now, as this device hears it: a task host's window opens only onto a host that's there.
     public let online: Bool
+    /// Which let it in, as the account's book says: none for the first one, and for a phone each computer it's paired with. Nil when it isn't in
+    /// the book, or this device has none.
+    public let letInBy: [UUID]?
+    /// Whether this device counts it as its person's: the book has it, and it knows the book as this one does. None while this device has no book.
+    public let counts: Bool?
+    /// Only the book has it, not the server's list, as when whoever runs the server hides it.
+    public let hidden: Bool?
 
-    public init(deviceID: UUID, name: String, kind: ServerAccount.Device.Kind, joinedAt: Int64, approvedBy: String?, thisDevice: Bool, online: Bool = false) {
+    public init(deviceID: UUID, name: String, kind: ServerAccount.Device.Kind, joinedAt: Int64, approvedBy: String?, thisDevice: Bool, online: Bool = false,
+                letInBy: [UUID]? = nil, counts: Bool? = nil, hidden: Bool? = nil)
+    {
       self.deviceID = deviceID
       self.name = name
       self.kind = kind
@@ -701,6 +711,9 @@ public struct HelperServerAccount: Encodable, Equatable, Sendable {
       self.approvedBy = approvedBy
       self.thisDevice = thisDevice
       self.online = online
+      self.letInBy = letInBy
+      self.counts = counts
+      self.hidden = hidden
     }
   }
 
@@ -715,9 +728,11 @@ public struct HelperServerAccount: Encodable, Equatable, Sendable {
   public let invitedBy: GitHubUser?
   /// Its person can say who they are on GitHub through GitHub itself.
   public let connectsGitHub: Bool?
+  /// The server keeps the account's book, without which the others don't hear whom this device took off.
+  public let hasBook: Bool
 
   public init(email: String, github: GitHubUser? = nil, admin: Bool, waiting: [Waiting], devices: [Device], mostDevices: Int? = nil,
-              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil)
+              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil, hasBook: Bool = false)
   {
     self.email = email
     self.github = github
@@ -727,6 +742,7 @@ public struct HelperServerAccount: Encodable, Equatable, Sendable {
     self.mostDevices = mostDevices
     self.invitedBy = invitedBy
     self.connectsGitHub = connectsGitHub
+    self.hasBook = hasBook
   }
 }
 
@@ -848,18 +864,20 @@ public struct ServerAccount: Codable, Equatable, Sendable {
   public let removed: [UUID]
   /// When each of those was removed, in the same order; none from a server that doesn't say.
   public let removedAt: [Int64]?
-  /// Those removals that one of the account's own devices signed.
-  public let removals: [SignedPayload]?
   /// How many devices it can have at most, where anyone may sign up.
   public let mostDevices: Int?
   /// Whose invite code made it, until the two meet in chat; and whether its person can say who they are on GitHub through GitHub
   /// itself. None from a server that doesn't say.
   public let invitedBy: GitHubUser?
   public let connectsGitHub: Bool?
+  /// Which account this is, whatever its email is by now; and which of its own devices took each of the removed off, nil when an admin's did. None
+  /// from a server that doesn't say.
+  public let id: UUID?
+  public let removedBy: [UUID?]?
 
   public init(email: String, github: GitHubUser? = nil, admin: Bool, rootID: UUID, waiting: [Waiting], devices: [Device], entries: [SignedPayload],
-              removed: [UUID], removedAt: [Int64]? = nil, removals: [SignedPayload]? = nil, mostDevices: Int? = nil,
-              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil)
+              removed: [UUID], removedAt: [Int64]? = nil, mostDevices: Int? = nil,
+              invitedBy: GitHubUser? = nil, connectsGitHub: Bool? = nil, id: UUID? = nil, removedBy: [UUID?]? = nil)
   {
     self.email = email
     self.github = github
@@ -870,10 +888,11 @@ public struct ServerAccount: Codable, Equatable, Sendable {
     self.entries = entries
     self.removed = removed
     self.removedAt = removedAt
-    self.removals = removals
     self.mostDevices = mostDevices
     self.invitedBy = invitedBy
     self.connectsGitHub = connectsGitHub
+    self.id = id
+    self.removedBy = removedBy
   }
 }
 
@@ -920,17 +939,18 @@ public struct ServerPeople: Codable, Equatable, Sendable {
   public let codes: Codes?
 }
 
-/// A paired phone that someone took off the account on the server, and when.
+/// A paired phone that was taken off its person's account.
 public struct HelperRemovedPhone: Encodable, Equatable, Sendable {
   public let phoneID: UUID
-  public let removedAt: Int64
-  /// One of the person's own devices signed it; otherwise only the server says so.
-  public let signed: Bool
+  /// The grants that are over, as one of the person's own devices took it off since they were made; none when only the server says that it was
+  /// removed, at this time.
+  public let pairings: [UUID]
+  public let removedAt: Int64?
 
-  public init(phoneID: UUID, removedAt: Int64, signed: Bool) {
+  public init(phoneID: UUID, pairings: [UUID] = [], removedAt: Int64? = nil) {
     self.phoneID = phoneID
+    self.pairings = pairings
     self.removedAt = removedAt
-    self.signed = signed
   }
 }
 

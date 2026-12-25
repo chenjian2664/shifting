@@ -23,15 +23,15 @@ import ShiftingSync
 public extension SignaturePurpose {
   /// A device's entry in its account's list, signed by the device that approved it.
   static let accountEntry = SignaturePurpose("accountEntry")
-  /// That a device was taken off its account, signed by the one that took it off.
-  static let accountRemoval = SignaturePurpose("accountRemoval")
   /// An approving device's word to the device it approved: the account's first device, which every entry leads back to.
   static let accountRoot = SignaturePurpose("accountRoot")
+  /// Its word on who's in that account by then.
+  static let accountBook = SignaturePurpose("accountBook")
 }
 
 /// A device let into an account, signed by the device that approved it: the account's first device, the device, its name and
-/// pairing key, and when. Every device checks each entry's signature back to the account's first device, so the server keeps the
-/// list but can't add to it.
+/// pairing key, and when. The server keeps the list, by which apps from before the account's book count its devices. Whoever goes by the book
+/// passes over it: it doesn't say who was taken off.
 public struct AccountEntry: Codable, Equatable, Sendable {
   public let version: Int
   public let rootID: UUID
@@ -66,54 +66,20 @@ public struct AccountEntry: Codable, Equatable, Sendable {
   }
 }
 
-/// That a device was taken off its account: the others end what they have with it on a word one of them signed, never on the server's alone.
-public struct AccountRemoval: Codable, Equatable, Sendable {
-  public let version: Int
-  public let rootID: UUID
-  public let deviceID: UUID
-  public let removedBy: UUID
-  public let removedAt: Int64
-
-  public init(rootID: UUID, deviceID: UUID, removedBy: UUID, removedAt: Int64) {
-    version = 1
-    self.rootID = rootID
-    self.deviceID = deviceID
-    self.removedBy = removedBy
-    self.removedAt = removedAt
-  }
-
-  public func signed(by remover: DeviceIdentity) throws -> SignedPayload {
-    try remover.sign(payload: PairingCodec.encode(self), purpose: .accountRemoval)
-  }
-
-  /// By whom it says it was, when that one may take devices off this account.
-  public static func open(_ signed: SignedPayload, rootID: UUID, members: [UUID: AccountList.Member]) -> AccountRemoval? {
-    guard let claimed = try? PairingCodec.decode(Self.self, from: signed.payload), claimed.version == 1, claimed.rootID == rootID,
-          let remover = members[claimed.removedBy], remover.kind != .host,
-          (try? signed.verify(publicKey: remover.publicKey, purpose: .accountRemoval)) != nil else { return nil }
-    return claimed
-  }
-}
-
-/// The account's first device as the approving device tells the device it approved, signed, so the server can't swap it: every
-/// entry this device checks leads back to it.
+/// The account's first device as the approving device tells the device it approved, signed, so the server can't swap it: all that a device hears
+/// where the server keeps no book of the account, or the approving one doesn't know of any.
 public struct AccountRoot: Codable, Equatable, Sendable {
   public let version: Int
   public let rootID: UUID
   public let publicKey: Data
   /// The device it was told to, so it can't be passed on to another.
   public let deviceID: UUID
-  /// Who was taken off the account, and which computers the approver knows: nobody one of the first let in counts unless it's among those.
-  public let out: [UUID]?
-  public let known: [UUID]?
 
-  public init(rootID: UUID, publicKey: Data, deviceID: UUID, out: [UUID] = [], known: [UUID] = []) {
+  public init(rootID: UUID, publicKey: Data, deviceID: UUID) {
     version = 1
     self.rootID = rootID
     self.publicKey = publicKey
     self.deviceID = deviceID
-    self.out = out.isEmpty ? nil : out
-    self.known = out.isEmpty ? nil : known
   }
 
   public func signed(by approver: DeviceIdentity) throws -> SignedPayload {
@@ -127,58 +93,33 @@ public struct AccountRoot: Codable, Equatable, Sendable {
   }
 }
 
-/// Which devices an account's list lets in, as this device checks it: each entry signed by a device already in, back to the
-/// account's first device, whose key this device learned where the server couldn't change it; and each phone a Mac in the list
-/// lets in with a current note. An entry the server made up, or one under another first device, counts for nothing.
-public enum AccountList {
-  public struct Member: Equatable, Sendable {
-    public let id: UUID
-    /// As the device that let it in named it; empty for the first device, whose name no entry carries.
-    public let name: String
-    public let publicKey: Data
-    public let kind: ServerAccount.Device.Kind
-    /// The device that let it in; none for the first device.
-    public let approvedBy: UUID?
-    /// When it was let in; 0 for the first device, unless it was taken off and let in again.
-    public fileprivate(set) var since: Int64 = 0
+/// The account's book and its first device as the approving device tells the device it approved, signed: who's in, whatever the server says next. It
+/// holds for this comparison of theirs only, so none from an earlier time does.
+public struct ToldBook: Codable, Equatable, Sendable {
+  public let version: Int
+  public let deviceID: UUID
+  /// See `ApprovalStep.comparison`.
+  public let comparison: Data
+  public let root: ServerLink.Root
+  public let book: AccountBook
+
+  public init(deviceID: UUID, comparison: Data, root: ServerLink.Root, book: AccountBook) {
+    version = 1
+    self.deviceID = deviceID
+    self.comparison = comparison
+    self.root = root
+    self.book = book.forAnother
   }
 
-  /// `ring` says who was taken off: one that was can still sign, and the server can show what it signs, so nobody it let in counts but those
-  /// this device knew already.
-  public static func verify(rootID: UUID, rootKey: Data, entries: [SignedPayload], now: Int64, ring: MemoRing? = nil) -> [UUID: Member] {
-    func counts(_ device: UUID, by member: UUID) -> Bool {
-      ring.map { !$0.isOut(member, in: rootID) || $0.lets(device, in: rootID) } ?? true
-    }
-    var members = [rootID: Member(id: rootID, name: "", publicKey: rootKey, kind: .mac, approvedBy: nil)]
-    var left = entries
-    var grew = true
-    while grew, !left.isEmpty {
-      grew = false
-      left.removeAll { signed in
-        if let claimed = try? PairingCodec.decode(AccountEntry.self, from: signed.payload), let approver = members[claimed.approvedBy] {
-          guard approver.kind != .host, let entry = try? AccountEntry.open(signed, approverKey: approver.publicKey), entry.rootID == rootID,
-                counts(entry.deviceID, by: approver.id) else { return true }
-          if let known = members[entry.deviceID] {
-            members[entry.deviceID]?.since = known.publicKey == entry.publicKey ? max(known.since, entry.approvedAt) : known.since
-            return true
-          }
-          members[entry.deviceID] = Member(id: entry.deviceID, name: entry.name, publicKey: entry.publicKey, kind: entry.kind ?? .mac,
-                                           approvedBy: entry.approvedBy, since: entry.approvedAt)
-          grew = true
-          return true
-        }
-        if let claimed = try? PairingCodec.decode(ServerMember.self, from: signed.payload), let mac = members[claimed.macID], mac.kind == .mac {
-          guard let note = try? ServerMember.open(signed, macPublicKey: mac.publicKey), note.expiresAt > now,
-                members[note.phoneID] == nil, counts(note.phoneID, by: mac.id) else { return true }
-          members[note.phoneID] = Member(id: note.phoneID, name: note.phoneName, publicKey: note.phonePublicKey, kind: .phone, approvedBy: note.macID,
-                                         since: note.issuedAt)
-          grew = true
-          return true
-        }
-        return false
-      }
-    }
-    return members
+  public func signed(by approver: DeviceIdentity) throws -> SignedPayload {
+    try approver.sign(payload: PairingCodec.encode(self), purpose: .accountBook)
+  }
+
+  /// What it tells `own`, when it's from that approver and from this comparison.
+  public static func open(_ signed: SignedPayload, own: DevicePublicIdentity, approver: DevicePublicIdentity, comparison: Data) -> ToldBook? {
+    guard let told = try? PairingCodec.decode(Self.self, from: signed.verify(publicKey: approver.publicKey, purpose: .accountBook), maximumBytes: ServerFrame.maximumExchangeBytes),
+          told.version == 1, told.deviceID == own.id, told.comparison == comparison, told.book.isFor(own, from: approver) else { return nil }
+    return told
   }
 }
 
@@ -196,20 +137,32 @@ public enum ApprovalStep: Codable, Equatable, Sendable {
   case reveal(Data)
   /// The asker's person said the digits match.
   case confirmed
+  /// Who's in the account, before the server lets the asker in.
+  case book(SignedPayload)
+  /// The account's first device alone.
   case approved(SignedPayload)
 
   private enum Field: String, CodingKey {
-    case step, publicKey, name, value, root
+    case step, publicKey, name, value, book, root
   }
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: Field.self)
+    /// As long as a nonce is: an HMAC takes a longer key, or one that ends in zeros, for another one, and one commitment would open to several nonces.
+    func value() throws -> Data {
+      let value = try values.decode(Data.self, forKey: .value)
+      guard value.count == 32 else { throw PairingError.invalidData }
+      return value
+    }
     switch try values.decode(String.self, forKey: .step) {
-    case "start": self = try .start(publicKey: values.decode(Data.self, forKey: .publicKey), name: values.decode(String.self, forKey: .name))
-    case "commit": self = try .commit(values.decode(Data.self, forKey: .value))
-    case "nonce": self = try .nonce(values.decode(Data.self, forKey: .value))
-    case "reveal": self = try .reveal(values.decode(Data.self, forKey: .value))
+    case "start":
+      self = try .start(publicKey: DevicePublicIdentity(id: UUID(), publicKey: values.decode(Data.self, forKey: .publicKey)).publicKey,
+                        name: values.decode(String.self, forKey: .name))
+    case "commit": self = try .commit(value())
+    case "nonce": self = try .nonce(value())
+    case "reveal": self = try .reveal(value())
     case "confirmed": self = .confirmed
+    case "book": self = try .book(values.decode(SignedPayload.self, forKey: .book))
     case "approved": self = try .approved(values.decode(SignedPayload.self, forKey: .root))
     default: throw PairingError.invalidData
     }
@@ -233,6 +186,9 @@ public enum ApprovalStep: Codable, Equatable, Sendable {
       try values.encode(value, forKey: .value)
     case .confirmed:
       try values.encode("confirmed", forKey: .step)
+    case let .book(told):
+      try values.encode("book", forKey: .step)
+      try values.encode(told, forKey: .book)
     case let .approved(root):
       try values.encode("approved", forKey: .step)
       try values.encode(root, forKey: .root)
@@ -256,6 +212,11 @@ public enum ApprovalStep: Codable, Equatable, Sendable {
     Data(HMAC<SHA256>.authenticationCode(for: Data("Shifting.approval.v1.commit\n".utf8) + askerKey + approverKey, using: SymmetricKey(data: askerNonce)))
   }
 
+  /// What stands for one comparison: it takes both nonces, so nothing that was said in another one fits.
+  public static func comparison(approverNonce: Data, askerNonce: Data) -> Data {
+    Data(HMAC<SHA256>.authenticationCode(for: Data("Shifting.approval.v1.comparison\n".utf8), using: SymmetricKey(data: approverNonce + askerNonce)))
+  }
+
   /// The six digits both screens show, others for a task host: what the approver takes for a Mac then isn't one.
   public static func digits(approverNonce: Data, askerNonce: Data, approverKey: Data, askerKey: Data, askerKind: ServerAccount.Device.Kind) -> String {
     let message = Data("Shifting.approval.v1.\(askerKind == .host ? "host" : "code")\n".utf8) + approverKey + askerKey
@@ -266,7 +227,7 @@ public enum ApprovalStep: Codable, Equatable, Sendable {
 }
 
 /// A task host's grant to a phone of its account, passed in an exchange: what a paired Mac's grant is to its phone. The phone takes
-/// it only from a host its account's list lets in.
+/// it only from a host that its account's book has.
 public struct HostGrant: Codable, Equatable, Sendable {
   public let grant: SignedPayload
 

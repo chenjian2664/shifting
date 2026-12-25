@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
@@ -160,7 +161,7 @@ class TestInviteCodes
         TestDevice first = new TestDevice().speaksChat();
         Code signedIn = (Code) answer(first, "google:" + JANE, JANE);
         assertThat(signedIn.nextDevice()).isFalse();
-        assertThat(first.connect(port).join(signedIn.code(), TestServerSocket.HOST).features()).containsExactly(ChatFrame.FEATURE, Decide.REMOVALS);
+        assertThat(first.connect(port).join(signedIn.code(), TestServerSocket.HOST).features()).containsExactly(ChatFrame.FEATURE, Change.FEATURE);
         assertThat(((Code) answer("github:9", JANE)).nextDevice()).isTrue();
         assertThat(accounts.findByEmail(JANE).orElseThrow().getRootId()).isEqualTo(first.id.toString());
 

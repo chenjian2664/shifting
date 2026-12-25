@@ -19,11 +19,12 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.remote.protocol.AccountEntry;
-import io.github.shiftinglabs.shifting.remote.protocol.AccountRemoval;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.SealingKey;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ActivityToken;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Changes;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Invitation;
@@ -40,9 +41,11 @@ import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
 import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntryEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.ActivityTokenEntity;
+import io.github.shiftinglabs.shifting.remote.server.entity.BookChangeEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.InviteCodeEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.InviteEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.JoinRequestEntity;
+import io.github.shiftinglabs.shifting.remote.server.entity.KnownDeviceEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.MacEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.MemberEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.ProviderAccountEntity;
@@ -53,9 +56,11 @@ import io.github.shiftinglabs.shifting.remote.server.entity.SetupCodeEntity;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountEntryRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.ActivityTokenRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.BookChangeRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.InviteCodeRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.InviteRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.JoinRequestRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.KnownDeviceRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.MacRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.MemberRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.ProviderAccountRepository;
@@ -65,6 +70,7 @@ import io.github.shiftinglabs.shifting.remote.server.repository.SealingKeyReposi
 import io.github.shiftinglabs.shifting.remote.server.repository.SetupCodeRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.WaitingEnvelopeRepository;
 import org.springframework.data.domain.Limit;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -119,6 +125,15 @@ public class Devices
     static final int MOST_WAITING_FOR_ONE = 5;
     /** Removed devices kept for one account, the newest: each of its devices hears them all. */
     static final int MOST_REMOVED = 64;
+    /** Changes kept of an account's book, for a device that was away: a person's devices make a few a month. */
+    static final int MOST_CHANGES = 5_000;
+    /** The last ones that stay once the account starts anew, with another book. */
+    static final int KEPT_CHANGES = 256;
+    /** How long an ID stays the key's that came with it, after its device was last here. */
+    static final long KNOWN_KEPT = 90 * 24 * 3_600_000L;
+    /** For so many devices of one account, and phones of one Mac with itself: far more than any person has, and whoever has one Mac can't use up the rest's. */
+    static final int MOST_KNOWN = 256;
+    static final int MOST_KNOWN_BY_ONE = 16;
     /** Phones one Mac may have noted at once, their notes run out or not. */
     static final int MOST_NOTED = 64;
     /** Phones forgotten at once: everyone waits meanwhile. The rest go with the next minutes. */
@@ -151,6 +166,8 @@ public class Devices
     private final AccountEntryRepository entries;
     private final JoinRequestRepository joins;
     private final RemovalRepository removals;
+    private final KnownDeviceRepository knownDevices;
+    private final BookChangeRepository changes;
     private final MemberRepository members;
     private final SealingKeyRepository sealingKeys;
     private final PushTokenRepository pushTokens;
@@ -163,8 +180,8 @@ public class Devices
 
     public Devices(AccountRepository accounts, ProviderAccountRepository providerAccounts, MacRepository macs, SetupCodeRepository setupCodes,
             InviteRepository invites, InviteCodeRepository inviteCodes, AccountEntryRepository entries, JoinRequestRepository joins, RemovalRepository removals,
-            MemberRepository members, SealingKeyRepository sealingKeys, PushTokenRepository pushTokens, ActivityTokenRepository activityTokens,
-            WaitingEnvelopeRepository envelopes, Chats chats, RemoteServerProperties properties, Clock clock)
+            KnownDeviceRepository knownDevices, BookChangeRepository changes, MemberRepository members, SealingKeyRepository sealingKeys, PushTokenRepository pushTokens,
+            ActivityTokenRepository activityTokens, WaitingEnvelopeRepository envelopes, Chats chats, RemoteServerProperties properties, Clock clock)
     {
         this.accounts = requireNonNull(accounts, "accounts is null");
         this.providerAccounts = requireNonNull(providerAccounts, "providerAccounts is null");
@@ -175,6 +192,8 @@ public class Devices
         this.entries = requireNonNull(entries, "entries is null");
         this.joins = requireNonNull(joins, "joins is null");
         this.removals = requireNonNull(removals, "removals is null");
+        this.knownDevices = requireNonNull(knownDevices, "knownDevices is null");
+        this.changes = requireNonNull(changes, "changes is null");
         this.members = requireNonNull(members, "members is null");
         this.sealingKeys = requireNonNull(sealingKeys, "sealingKeys is null");
         this.pushTokens = requireNonNull(pushTokens, "pushTokens is null");
@@ -201,6 +220,17 @@ public class Devices
             requireNonNull(id, "id is null");
             requireNonNull(role, "role is null");
             requireNonNull(key, "key is null");
+            requireNonNull(accountId, "accountId is null");
+        }
+    }
+
+    /** A phone says that its person paired it with this Mac just now, which was in this account then: they want the phone in there too. */
+    public record Wish(ECPublicKey phoneKey, UUID macId, String accountId)
+    {
+        public Wish
+        {
+            requireNonNull(phoneKey, "phoneKey is null");
+            requireNonNull(macId, "macId is null");
             requireNonNull(accountId, "accountId is null");
         }
     }
@@ -580,7 +610,7 @@ public class Devices
         if (known.isPresent()) {
             return Arrays.equals(known.get().getPublicKey(), publicKey) ? admitted(deviceId) : Optional.empty();
         }
-        if (isKnown(deviceId)) {
+        if (isTaken(deviceId, publicKey)) {
             return Optional.empty();
         }
         long now = clock.millis();
@@ -604,7 +634,6 @@ public class Devices
         if (signIn.isPresent() && account.map(found -> isClosedTo(signIn.get().person(), found)).orElseGet(() -> mayRegister(Optional.empty()).isPresent())) {
             return Optional.empty();
         }
-        pairingKey(publicKey);
         signIn.ifPresent(used -> signIns.invalidate(hash));
         AccountEntity joined = account.orElseGet(() -> new AccountEntity(UUID.randomUUID(), email, false, deviceId, now));
         if (account.isPresent()) {
@@ -639,6 +668,7 @@ public class Devices
         members.deleteNaming(computer.getId());
         removals.deleteById(RemovalEntity.id(computer.getAccountId(), computer.getId()));
         macs.save(computer);
+        remember(UUID.fromString(computer.getId()), pairingKey(computer.getPublicKey()), computer.getAccountId(), computer.getId());
     }
 
     /**
@@ -653,7 +683,7 @@ public class Devices
             Optional<String> code)
     {
         // One that's in and still asks is a suspended person's, or says so.
-        if (isKnown(deviceId)) {
+        if (isTaken(deviceId, publicKey)) {
             return Optional.empty();
         }
         long now = clock.millis();
@@ -682,7 +712,6 @@ public class Devices
                 address.map(value -> joins.countByAddressAndAskedAtGreaterThan(value, now - 3_600_000) >= ASKS_PER_ADDRESS_HOUR).orElse(false)) {
             return Optional.empty();
         }
-        pairingKey(publicKey);
         return Optional.of(request(joins.save(JoinRequestEntity.waiting(deviceId, publicKey, email, name, kind, now, now + REQUEST_LIFETIME, address,
                 signIn.map(found -> found.person().id()))), now));
     }
@@ -712,7 +741,7 @@ public class Devices
     {
         Optional<AccountEntity> account = accounts.findById(approver.accountId());
         Optional<JoinRequestEntity> waiting = waiting(deviceId).filter(join -> account.map(found -> found.getEmail().equals(join.getEmail())).orElse(false));
-        if (waiting.isEmpty() || isKnown(deviceId) || isFull(account.get(), clock.millis())) {
+        if (waiting.isEmpty() || isTaken(deviceId, waiting.get().getPublicKey()) || isFull(account.get(), clock.millis())) {
             return false;
         }
         AccountEntry entry;
@@ -755,7 +784,7 @@ public class Devices
     {
         Optional<JoinRequestEntity> waiting = waiting(deviceId);
         Optional<AccountEntity> account = waiting.flatMap(this::signedInto);
-        if (account.isEmpty() || isKnown(deviceId)) {
+        if (account.isEmpty() || isTaken(deviceId, waiting.get().getPublicKey())) {
             return Optional.empty();
         }
         JoinRequestEntity join = waiting.get();
@@ -784,57 +813,43 @@ public class Devices
 
     /**
      * Takes a device off its account and the server: one of the remover's own account's, or anyone's for an admin, never the
-     * remover itself. What the remover signed about it goes to the account's devices. False when there was none it may remove.
+     * remover itself. False when there was none it may remove.
      */
     @Transactional
-    public boolean remove(Admitted remover, UUID deviceId, Optional<SignedPayload> signed)
+    public boolean remove(Admitted remover, UUID deviceId)
     {
         if (deviceId.equals(remover.id())) {
             return false;
         }
-        Optional<String> account = accountOf(deviceId);
-        if (account.isEmpty() || (!account.get().equals(remover.accountId()) && !remover.admin())) {
-            return false;
+        if (accountOf(deviceId).filter(remover.accountId()::equals).isPresent()) {
+            return remove(deviceId, Optional.of(remover.id()));
         }
-        return remove(deviceId, signed.filter(word -> accounts.findById(account.get()).filter(found -> isRemoval(word, remover, deviceId, found)).isPresent()));
-    }
-
-    private static boolean isRemoval(SignedPayload signed, Admitted remover, UUID deviceId, AccountEntity account)
-    {
-        try {
-            AccountRemoval removal = AccountRemoval.open(signed, remover.key());
-            return account.getId().equals(remover.accountId()) && removal.rootId().toString().equals(account.getRootId()) && removal.deviceId().equals(deviceId)
-                    && removal.removedBy().equals(remover.id());
-        }
-        catch (IllegalArgumentException invalid) {
-            return false;
-        }
+        return remover.admin() && remove(deviceId);
     }
 
     /**
      * Takes a device off the server with every note naming it. A removed Mac hears so when it comes back, and a removed phone's
-     * Macs hear it too, so they end their pairings with it. False when there was none.
+     * Macs hear it too, so they end their pairings with it. Its ID is free then, as somebody else may have taken it, whether they still have it here or
+     * not. False when there was none.
      */
     @Transactional
     public boolean remove(UUID deviceId)
     {
-        return remove(deviceId, Optional.empty());
+        boolean isKept = knownDevices.deleteByDevice(deviceId.toString()) > 0;
+        return remove(deviceId, Optional.empty()) || isKept;
     }
 
-    private boolean remove(UUID deviceId, Optional<SignedPayload> signed)
+    private boolean remove(UUID deviceId, Optional<UUID> by)
     {
         long now = clock.millis();
-        accountOf(deviceId).ifPresent(accountId -> noteRemoval(accountId, deviceId, now, signed));
+        accountOf(deviceId).ifPresent(accountId -> {
+            removals.save(new RemovalEntity(accountId, deviceId, now, by));
+            List<RemovalEntity> kept = removals.findByAccountIdOrderByRemovedAt(accountId);
+            removals.deleteAll(kept.subList(0, Math.max(0, kept.size() - MOST_REMOVED)));
+        });
         macs.findById(deviceId.toString()).ifPresent(mac -> email(mac.getAccountId()).ifPresent(email -> joins.save(JoinRequestEntity.removed(mac, email, now))));
         entries.deleteById(deviceId.toString());
         return forget(deviceId);
-    }
-
-    private void noteRemoval(String accountId, UUID deviceId, long now, Optional<SignedPayload> signed)
-    {
-        removals.save(new RemovalEntity(accountId, deviceId, now, signed));
-        List<RemovalEntity> kept = removals.findByAccountIdOrderByRemovedAt(accountId);
-        removals.deleteAll(kept.subList(0, Math.max(0, kept.size() - MOST_REMOVED)));
     }
 
     /** A device leaves its account by itself, leaving nothing behind. */
@@ -853,6 +868,32 @@ public class Devices
         joins.findById(deviceId.toString()).filter(asked -> Arrays.equals(asked.getPublicKey(), publicKey)).ifPresent(joins::delete);
     }
 
+    /** Keeps a change of an account's book when it's the next one; false for any other. A book this server knows nothing of goes on from wherever a device has it. */
+    @Transactional
+    public boolean change(String accountId, Change change)
+    {
+        Optional<Long> last = changes.last(accountId, change.book().toString());
+        if (last.isPresent() && change.number() != last.get() + 1) {
+            return false;
+        }
+        changes.save(new BookChangeEntity(accountId, change, clock.millis()));
+        // Of the book that was begun last, so that made-up ones take no room from the account's own.
+        if (changes.countByAccountId(accountId) > MOST_CHANGES) {
+            changes.newest(accountId, Limit.of(1)).forEach(book ->
+                    changes.deleteAll(changes.findByAccountIdAndBookAndNumberGreaterThanOrderByNumber(accountId, book, 0, Limit.of(1))));
+        }
+        return true;
+    }
+
+    /** What an account's book has after that many changes: they count by their place, so none when the next one is no longer kept. */
+    @Transactional(readOnly = true)
+    public Changes changes(String accountId, UUID book, long after)
+    {
+        List<BookChangeEntity> next = changes.findByAccountIdAndBookAndNumberGreaterThanOrderByNumber(accountId, book.toString(), after, Limit.of(Changes.MOST));
+        return new Changes(book, after, changes.last(accountId, book.toString()).orElse(0L),
+                next.stream().filter(ignored -> next.getFirst().getNumber() == after + 1).map(BookChangeEntity::signed).collect(toImmutableList()));
+    }
+
     /** What the server tells each device of an account. */
     @Transactional(readOnly = true)
     public Optional<Account> account(String accountId)
@@ -865,6 +906,7 @@ public class Devices
         List<MemberEntity> notes = notes(account.get(), now);
         List<RemovalEntity> removed = removals.findByAccountIdOrderByRemovedAt(accountId);
         return Optional.of(new Account(
+                UUID.fromString(accountId),
                 account.get().getEmail(),
                 account.get().getGitHub(),
                 account.get().isAdmin(),
@@ -881,7 +923,7 @@ public class Devices
                         .collect(toImmutableList()),
                 removed.stream().map(RemovalEntity::getDeviceId).map(UUID::fromString).collect(toImmutableList()),
                 removed.stream().map(RemovalEntity::getRemovedAt).collect(toImmutableList()),
-                removed.stream().map(RemovalEntity::signed).flatMap(Optional::stream).collect(toImmutableList()),
+                removed.stream().map(RemovalEntity::getRemovedBy).collect(toImmutableList()),
                 properties.peopleSignIn() ? OptionalInt.of(MOST_DEVICES) : OptionalInt.empty(),
                 inviteCodes.findFirstByUsedByOrderByUsedAtDesc(account.get().getEmail()).filter(code -> !code.isMet()).flatMap(this::inviter),
                 connectsGitHub(account.get())));
@@ -1009,6 +1051,8 @@ public class Devices
         macs.findByAccountIdOrderByJoinedAt(accountId).forEach(mac -> forget(UUID.fromString(mac.getId())));
         phones.forEach(this::forgetPhone);
         removals.deleteByAccount(accountId);
+        changes.deleteByAccount(accountId);
+        knownDevices.deleteByAccount(accountId);
         entries.deleteByAccount(accountId);
         providerAccounts.deleteByAccount(accountId);
         joins.deleteByEmail(person);
@@ -1039,8 +1083,8 @@ public class Devices
     }
 
     /**
-     * Forgets requests and removed computers after a week, invites after a month, phones whose Macs noted them no more, push tokens no phone
-     * renewed, activities past their time, and the keys and tokens of devices that left.
+     * Forgets requests and removed computers after a week, invites after a month, phones whose Macs noted them no more, whose the ID of a device was
+     * that hasn't been here for three months, push tokens no phone renewed, activities past their time, and the keys and tokens of devices that left.
      */
     @Transactional
     public void tidy()
@@ -1049,6 +1093,7 @@ public class Devices
         joins.deleteExpiredBefore(now - ANSWERS_KEPT);
         invites.deleteExpiredBefore(now - INVITES_KEPT);
         members.ended(now, Limit.of(MOST_TIDIED)).forEach(this::forgetPhone);
+        knownDevices.deleteSeenBefore(now - KNOWN_KEPT);
         pushTokens.deleteExpired(now);
         activityTokens.deleteExpired(now);
         sealingKeys.deleteLeft();
@@ -1100,6 +1145,32 @@ public class Devices
         return accountOf(deviceId).isPresent();
     }
 
+    /**
+     * Whether a computer with this key can't come by this ID: one is here by it, or a device with another key is or was. Somebody may have noted this
+     * very one as a phone of theirs, which is over once it comes itself.
+     */
+    private boolean isTaken(UUID deviceId, byte[] publicKey)
+    {
+        ECPublicKey key = pairingKey(publicKey);
+        return macs.existsById(deviceId.toString()) || latestNote(deviceId).filter(note -> !pairingKey(note.getPhonePublicKey()).equals(key)).isPresent() ||
+                knownDevices.findByDeviceId(deviceId.toString()).stream().anyMatch(known -> !known.getId().equals(KnownDeviceEntity.id(deviceId, key)));
+    }
+
+    /** From now on this ID is this key's, and it's of this account; unless that has had too many. */
+    private void remember(UUID deviceId, ECPublicKey key, String accountId, String macId)
+    {
+        boolean isOwn = knownDevices.findById(KnownDeviceEntity.id(deviceId, key)).filter(known -> known.getAccountId().equals(accountId)).isPresent();
+        if (isOwn || knownDevices.countByAccountId(accountId) < MOST_KNOWN && knownDevices.countByMacId(macId) < MOST_KNOWN_BY_ONE) {
+            knownDevices.save(new KnownDeviceEntity(deviceId, key, accountId, macId, clock.millis()));
+        }
+    }
+
+    /** Whether the Mac by whose note a phone is known is still in that account. */
+    private boolean isHeld(KnownDeviceEntity phone)
+    {
+        return macs.findById(phone.getMacId()).filter(mac -> mac.getAccountId().equals(phone.getAccountId())).isPresent();
+    }
+
     /** The account a Mac, host or phone belongs to. */
     private Optional<String> accountOf(UUID deviceId)
     {
@@ -1131,30 +1202,85 @@ public class Devices
     }
 
     /**
-     * A Mac's note for a phone, unless that ID is a computer's, one that asks to come in too, or another account's phone's, the phone was
-     * removed from the Mac's account and not paired again since, or it's new to an account with all the devices it may have, or to a Mac that
-     * noted all it may. False when it's refused.
+     * A Mac's note for a phone, unless that ID is or was a computer's, one that asks to come in too, or came by another key, the phone is in an account
+     * that isn't less its own than this one, it was removed from the Mac's account and not paired again since, or it's new to an account with all the
+     * devices it may have, or to a Mac that noted all it may. A phone's {@code wish} counts for more: it goes along with that Mac alone, and its own account
+     * doesn't take it back from there. Which is its own it says itself, once it goes by it. The accounts it changed, none when it's refused.
      */
     @Transactional
-    public boolean saveMember(ServerMember note, SignedPayload signed, boolean pairedAgain)
+    public Set<String> saveMember(ServerMember note, SignedPayload signed, boolean pairedAgain, Optional<Wish> wish)
     {
         Optional<AccountEntity> account = macs.findById(note.macId().toString()).flatMap(mac -> accounts.findById(mac.getAccountId()));
         if (account.isEmpty()) {
-            return false;
+            return ImmutableSet.of();
         }
+        String accountId = account.get().getId();
         String phoneId = note.phoneId().toString();
-        Optional<String> known = accountOf(note.phoneId());
-        if (macs.existsById(phoneId) || joins.existsById(phoneId) || known.filter(id -> !id.equals(account.get().getId())).isPresent()) {
-            return false;
+        Optional<String> in = accountOf(note.phoneId());
+        Optional<String> other = in.filter(id -> !id.equals(accountId));
+        ECPublicKey key = pairingKey(note.phonePublicKey());
+        String id = KnownDeviceEntity.id(note.phoneId(), key);
+        List<KnownDeviceEntity> known = knownDevices.findByDeviceId(phoneId);
+        Optional<KnownDeviceEntity> own = known.stream().filter(phone -> phone.getId().equals(id) && phone.getAccountId().equals(accountId)).findAny();
+        // Of two keys in one account the first one holds, as whoever has one of its Macs could name another; until that Mac is out.
+        boolean isAnothers = known.stream()
+                .anyMatch(phone -> !phone.isPhone() || !phone.getId().equals(id) && (!phone.getAccountId().equals(accountId) || isHeld(phone)));
+        boolean isWished = wish.filter(one -> one.macId().equals(note.macId()) && one.accountId().equals(accountId)).isPresent();
+        boolean isWhereWished = wish.isPresent() && wish.map(Wish::accountId).equals(other);
+        boolean mayTake = isWished || own.isPresent() && !isWhereWished;
+        if (macs.existsById(phoneId) || joins.existsById(phoneId) || isAnothers || other.isPresent() && !mayTake) {
+            return ImmutableSet.of();
         }
-        String removal = RemovalEntity.id(account.get().getId(), phoneId);
-        if (!pairedAgain && removals.existsById(removal) || known.isEmpty() && isFull(account.get(), clock.millis()) ||
+        String removal = RemovalEntity.id(accountId, phoneId);
+        if (!pairedAgain && removals.existsById(removal) || (in.isEmpty() || other.isPresent()) && isFull(account.get(), clock.millis()) ||
                 members.countByMacId(note.macId().toString()) >= MOST_NOTED && !members.existsById(MemberEntity.id(note.macId(), note.phoneId()))) {
-            return false;
+            return ImmutableSet.of();
+        }
+        if (in.isEmpty() || other.isPresent()) {
+            // With whatever is left of one that somebody else had noted by this ID.
+            forget(note.phoneId());
         }
         removals.deleteById(removal);
         members.save(new MemberEntity(note, signed));
-        return true;
+        if (own.isPresent() || known.stream().noneMatch(phone -> phone.getId().equals(id))) {
+            remember(note.phoneId(), key, accountId, own.filter(this::isHeld).map(KnownDeviceEntity::getMacId).orElse(note.macId().toString()));
+        }
+        return Stream.concat(Stream.of(accountId), other.stream()).collect(toImmutableSet());
+    }
+
+    /** A device came in. A phone may say which account is its own: when it's this one, only its Macs may take the phone back from another's from then on. */
+    @Transactional
+    public void seen(Admitted device, Optional<UUID> own)
+    {
+        Optional<KnownDeviceEntity> known = knownDevices.findById(KnownDeviceEntity.id(device.id(), device.key()));
+        if (known.filter(found -> found.getAccountId().equals(device.accountId())).isPresent()) {
+            known.get().seen(clock.millis());
+        }
+        else if (device.role() == Role.MAC || own.filter(accountId -> accountId.toString().equals(device.accountId())).isPresent()) {
+            remember(device.id(), device.key(), device.accountId(), device.role() == Role.MAC ? device.id().toString() : latestNote(device.id()).orElseThrow().getMacId());
+        }
+    }
+
+    /** The phones that came by this ID, each by its key and with the account that's its own. */
+    @Transactional(readOnly = true)
+    public Map<ECPublicKey, String> phones(UUID phoneId)
+    {
+        return knownDevices.findByDeviceId(phoneId.toString()).stream()
+                .filter(KnownDeviceEntity::isPhone)
+                .collect(toImmutableMap(phone -> pairingKey(phone.getPublicKey()), KnownDeviceEntity::getAccountId));
+    }
+
+    /**
+     * What a phone still hears of its own account's book while it isn't in: all until somebody was taken off last, such as its only Mac, whoever put it
+     * out before that. Not who came in since. Nothing, though there was something, when the next change is no longer kept.
+     */
+    @Transactional(readOnly = true)
+    public Changes changesOutside(String accountId, UUID book, long after)
+    {
+        long last = changes.lastGoing(accountId, book.toString()).orElse(0L);
+        List<SignedPayload> next = changes(accountId, book, after).changes();
+        List<SignedPayload> heard = next.subList(0, Math.clamp(last - after, 0, next.size()));
+        return new Changes(book, after, next.isEmpty() ? Math.max(after, last) : after + heard.size(), heard);
     }
 
     @Transactional
@@ -1342,9 +1468,11 @@ public class Devices
     {
         List<String> phones = phones(account.getId());
         for (MacEntity mac : macs.findByAccountIdOrderByJoinedAt(account.getId())) {
-            remove(UUID.fromString(mac.getId()));
+            remove(UUID.fromString(mac.getId()), Optional.empty());
         }
         phones.forEach(this::forgetPhone);
+        // A phone that was away hears from its account's old book who was taken off there or left, and by that which of its Macs it goes along with.
+        changes.times(account.getId(), PageRequest.of(KEPT_CHANGES, 1)).forEach(time -> changes.deleteUntil(account.getId(), time));
         entries.deleteByAccount(account.getId());
     }
 

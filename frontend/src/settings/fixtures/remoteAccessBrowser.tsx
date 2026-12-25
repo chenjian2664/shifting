@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
+import type { RemoteDevice, RemoteServerStatus } from '@shifting/remote/contracts';
 import type { CompanionBridge, CompanionView } from '../../companion/contracts';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, changeInput, element, settle, until } from '../../fixtures/harness';
@@ -26,6 +27,8 @@ export async function run(): Promise<{ name: string }[]> {
   let receive: ((next: CompanionView) => void) | undefined;
   let approvals = 0;
   let revokes = 0;
+  let server: RemoteServerStatus | null = null;
+  const decided: string[] = [];
   const renames: string[] = [];
   let finishCheck: ((next: CompanionView) => void) | undefined;
   const publish = (change: Partial<CompanionView>) => { value = { ...value, ...change }; receive?.(value); return value; };
@@ -39,7 +42,7 @@ export async function run(): Promise<{ name: string }[]> {
     approveCompanion: async (invitationID, claimID) => {
       assert(invitationID === 'invitation' && claimID === 'claim', 'Approve keeps the displayed invitation and claim');
       approvals++;
-      return publish({ phones: [{ grantID: 'grant', name: 'My iPhone', pairedAt: Date.now(), reachedAt: null, linked: false, onServer: false }], pendingPhone: null, invitation: null });
+      return publish({ phones: [{ grantID: 'grant', phoneID: 'phone', name: 'My iPhone', pairedAt: Date.now(), reachedAt: null, linked: false, onServer: false }], pendingPhone: null, invitation: null });
     },
     revokeCompanion: async () => {
       revokes++;
@@ -49,7 +52,11 @@ export async function run(): Promise<{ name: string }[]> {
     openLocalNetworkPrivacy: async () => {},
     onCompanionChanged: callback => { receive = callback; return () => { receive = undefined; }; },
   };
-  window.bridge = bridge as Bridge;
+  const remote = { getRemoteServer: async () => server, computerName: async () => 'Studio Mac', decideRemoteDevice: async (deviceID: string, choice: string, _digits?: string, also: string[] = []) => {
+    decided.push([choice, deviceID, ...also].join(' '));
+    return server;
+  } };
+  window.bridge = { ...bridge, ...remote } as unknown as Bridge;
   const { root, dispose } = createFixtureRoot();
   const button = (text: string) => Array.from(document.querySelectorAll('button')).find(candidate => candidate.textContent === text);
   const toggle = () => document.querySelector<HTMLButtonElement>('[aria-label="Allow iPhone access"]');
@@ -117,13 +124,36 @@ export async function run(): Promise<{ name: string }[]> {
     await until(() => value.phones.length === 0 && button('Remove iPhone') === undefined, 'Remove iPhone takes the phone away');
     assert(Number(revokes) === 1, 'One confirmed Remove revokes once');
 
+    // In its person's account it goes from there: it would go on with the other Macs, and with what it let in.
+    const [studio, travel, lost, made] = ['16fd2706-8baf-433b-82eb-8c7fada847da', '0f8fad5b-d9cb-469f-a165-70867728950e', '7c9e6679-7425-40de-944b-e07fc1f90ae7', '7c9e6679-7425-40de-944b-e07fc1f90ae8'];
+    const device = (deviceID: string, name: string, kind: RemoteDevice['kind'], letInBy: string[]): RemoteDevice =>
+      ({ deviceID, name, kind, joinedAt: Date.now(), thisDevice: deviceID === studio, online: true, letInBy, counts: true });
+    const dialog = () => document.querySelector<HTMLElement>('dialog[open]')?.innerText.replace(/\s+/g, ' ') ?? '';
+    server = { host: 'shifting.example.com', email: 'jane@example.com', name: 'Studio Mac', joining: null, state: 'connecting' };
+    publish({ enabled: true, phones: [{ grantID: 'other', phoneID: lost, name: 'Lost iPhone', pairedAt: null, reachedAt: null, linked: false, onServer: false }] });
+    await until(() => button('Remove') !== undefined, 'Another one is listed');
+    button('Remove')?.click();
+    await until(() => dialog().includes('Your other Macs keep it, as this one can’t tell them now. Remove it on them too.'), 'Without its account it says that the others keep it');
+    button('Cancel')?.click();
+    await settle();
+    server = { ...server, state: 'connected', account: { email: 'jane@example.com', admin: false, waiting: [], hasBook: true,
+      devices: [device(studio, 'Studio Mac', 'mac', []), device(travel, 'Travel Mac', 'mac', [studio]), device(lost, 'iPhone', 'phone', [studio, travel]), device(made, 'iMac', 'mac', [lost])] } };
+    button('Remove')?.click();
+    await until(() => dialog().includes('Remove Lost iPhone?') && dialog().includes('Your other Macs shut it out once they’re online. It let this device in. Tick what you don’t know, to remove it too. iMac'),
+      'In the account it goes from every Mac, and asks about what it let in');
+    document.querySelector<HTMLInputElement>('dialog[open] input[type="checkbox"]')?.click();
+    await settle();
+    button('Remove iPhone')?.click();
+    await until(() => decided.join() === `remove ${lost} ${made}` && dialog() === '', 'The account hears it');
+    assert(Number(revokes) === 1, 'Its pairing ends by what the account says then');
+
     button('Check connection')?.click();
     await until(() => finishCheck !== undefined, 'Connection check is in flight');
     assert(toggle()?.disabled === false, 'An enabled Mac can still be disabled while checking');
     toggle()?.click();
     await until(() => !value.enabled && value.phones.length === 0, 'Disable removes local authority');
     finishCheck?.(value);
-    return [{ name: 'Explicit pairing approval' }, { name: 'Rename with access on' }, { name: 'Name a paired phone' }, { name: 'Disable during a pending check' }];
+    return [{ name: 'Explicit pairing approval' }, { name: 'Rename with access on' }, { name: 'Name a paired phone' }, { name: 'Take a lost phone off the account' }, { name: 'Disable during a pending check' }];
   }
   finally { dispose(); }
 }

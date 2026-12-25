@@ -132,8 +132,8 @@ export function SignOutDialog({ service, name, account, busy, onSignOut, onClose
   service: string; name: string; account?: RemoteAccount; busy: boolean; onSignOut: () => void; onClose: () => void;
 }) {
   const { Dialog } = useRemoteHost();
-  // Its own phones leave with it, and a task host has nothing to approve on.
-  const others = account?.devices.filter(device => !device.thisDevice && device.kind !== 'host' && !(device.kind === 'phone' && device.approvedBy === name)) ?? [];
+  // Its own phones leave with it, a task host has nothing to approve on, and one the server doesn't list isn't there.
+  const others = account?.devices.filter(device => !device.thisDevice && device.hidden !== true && device.kind !== 'host' && !(device.kind === 'phone' && device.approvedBy === name)) ?? [];
   return <Dialog title={`Sign out of ${service}?`} confirmLabel="Sign out" confirmDisabled={busy} onCancel={onClose} onConfirm={onSignOut}>
     <p className="remote-text">{name} leaves your account. Your iPhones keep reaching it through iCloud.</p>
     <p className="remote-text remote-quiet">Your account stays. To come back, sign in{others.length === 0 ? ''

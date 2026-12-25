@@ -215,7 +215,7 @@ struct CompanionSyncServiceTests {
     #expect(servers.all.count == 1)
   }
 
-  /// A Mac names its Remote server in its own signed note; a note another key signed, or none, names nothing.
+  /// A Mac names its Remote server in its own signed note. One that another key signed names nothing, and takes nothing away either.
   @Test func aRefreshTakesTheServerAMacNamesOnlyFromItsOwnKey() async throws {
     let f = try SyncFixture()
     defer { f.clean() }
@@ -233,12 +233,16 @@ struct CompanionSyncServiceTests {
     try await name(address, signer: f.mac)
     await service.refresh(store: store)
     #expect(service.serverAddresses == [f.mac.id: address])
-    try await name(address, signer: DeviceIdentity())
+    try await name(ServerAddress(macID: f.mac.id, host: "a.example.net", pin: nil, issuedAt: f.now + 1, expiresAt: f.now + 86_400_000), signer: DeviceIdentity())
     await service.refresh(store: store)
-    #expect(service.serverAddresses.isEmpty)
+    #expect(service.serverAddresses == [f.mac.id: address])
     await f.cloud.remove(CloudDocument.key(.remoteServer, id: f.mac.id))
-    try await name(address, signer: f.mac)
     await service.refresh(store: store)
+    #expect(service.serverAddresses == [f.mac.id: address])
+    let next = ServerAddress(macID: f.mac.id, host: "cloud.example.com", pin: nil, issuedAt: f.now + 1, expiresAt: f.now + 86_400_000)
+    try await name(next, signer: f.mac)
+    await service.refresh(store: store)
+    #expect(service.serverAddresses == [f.mac.id: next])
     service.forget(f.mac.id, store: store)
     #expect(service.serverAddresses.isEmpty)
   }
@@ -1524,6 +1528,117 @@ struct CompanionSyncServiceTests {
     try service.adoptLinkSnapshot(status(2, at: fixture.now + 3), from: host.id, store: store)
     #expect(service.snapshots[host.id]?.source.revision == 4)
     #expect(service.paired.first { $0.id == host.id }?.sources?.source.revision == 4)
+  }
+
+  /// A paired Mac is in another account, and the person pairs the two again, as the notice says: that goes at once, not with the app's next round.
+  @Test func aMacThatIsPairedAgainIsFollowedAtOnce() async throws {
+    let fixture = try SyncFixture()
+    defer { fixture.clean() }
+    let service = fixture.service(), store = fixture.store(), memo = MemoKeeper(), old = DeviceIdentity()
+    try await fixture.publish(claim: fixture.pair(service, store: store))
+    await service.refresh(store: store)
+    await service.startLink(store: store)
+    var book = try AccountBook(first: .init(id: old.id, name: "Old Mac", publicKey: old.publicIdentity.publicKey, kind: .mac))
+    try book.follow(book.change(.letIn(.init(id: fixture.phone.id, name: "iPhone", publicKey: fixture.phone.publicIdentity.publicKey, kind: .phone)), by: old))
+    memo.change { ring in
+      ring.own = fixture.phone.id
+      ring.begin(book.forAnother, by: old.id, in: old.id)
+      ring.home = .init(host: "cloud.example.com", pin: nil, account: UUID())
+    }
+    service.server.start([fixture.mac.id: .init(macID: fixture.mac.id, host: "a.example.net", pin: nil, issuedAt: fixture.now, expiresAt: fixture.now + 86_400_000)],
+                         grants: service.paired.map(\.grant), phone: fixture.phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
+    defer { service.server.stop() }
+    #expect(service.message.map(SyncNotice.init) == .moved(mac: "Test Mac"))
+
+    let again = try PairingInvitation.create(mac: fixture.mac.publicIdentity, name: "Test Mac", accountScope: fixture.scope, now: fixture.now)
+    try await fixture.cloud.offer(again, mac: fixture.mac)
+    #expect(await service.pair(code: "123456", macID: fixture.mac.id, phoneName: "Test iPhone", store: store))
+    try await fixture.grant(claim: PairingClaimPayload.decode(#require(service.pending.first).claim.payload))
+    await service.refresh(store: store)
+    #expect(memo.ring.waits(for: fixture.mac.id) && service.message == nil)
+  }
+
+  /// Another of the person's devices took a paired Mac off their account, as one does with a stolen one: this iPhone reads nothing from it any
+  /// more and sends it nothing, whatever that Mac still says in iCloud, and says so.
+  @Test func aMacTakenOffTheAccountIsNoLongerUsed() async throws {
+    let fixture = try SyncFixture()
+    defer { fixture.clean() }
+    let service = fixture.service()
+    let store = fixture.store()
+    try await fixture.publish(claim: fixture.pair(service, store: store))
+    await service.refresh(store: store)
+    let host = try fixture.addHost()
+    let again = fixture.service()
+    await again.refresh(store: store)
+    #expect(again.activeGrant(fixture.mac.id) != nil && again.activeGrant(host.id) != nil)
+    again.endPairings(with: [UUID()], store: store)
+    #expect(again.activeGrant(fixture.mac.id) != nil && again.message == nil)
+    // One that's in another account by now stays paired, and that's said for as long as it's so.
+    again.note(moved: [fixture.mac.id])
+    #expect(again.message.map(SyncNotice.init) == .moved(mac: "Test Mac") && SyncNotice.moved(mac: "Test Mac").title == "Test Mac is in another account")
+    await again.refresh(store: store)
+    #expect(again.message.map(SyncNotice.init) == .moved(mac: "Test Mac") && again.activeGrant(fixture.mac.id) != nil)
+    // Put away it stays so, also when the app opens again, for as long as nothing changes.
+    let note = try #require(again.message)
+    again.close(note)
+    #expect(again.message == nil)
+    let opened = fixture.service()
+    opened.note(moved: [fixture.mac.id])
+    #expect(opened.message == nil)
+    for service in [opened, again] {
+      service.note(moved: [])
+    }
+    again.note(moved: [fixture.mac.id])
+    #expect(again.message == note)
+    // One that missed too much says that instead, and not only once.
+    again.note(moved: [fixture.mac.id], needsPairing: true)
+    #expect(again.message.map(SyncNotice.init) == .missed && SyncNotice.missed.title == "Pair this iPhone again")
+    again.close(CompanionSyncService.missed)
+    #expect(again.message == CompanionSyncService.missed)
+    again.note(moved: [])
+    #expect(again.message == nil)
+    // One that's put away keeps no other back, whichever was paired first.
+    again.note(moved: [fixture.mac.id, host.id])
+    for name in ["Test Mac", "Cloud host"] {
+      #expect(again.message.map(SyncNotice.init) == .moved(mac: name))
+      try again.close(#require(again.message))
+    }
+    #expect(again.message == nil)
+    again.note(moved: [])
+    again.endPairings(with: [fixture.mac.id, host.id], store: store)
+    #expect(again.activeGrant(fixture.mac.id) == nil && again.activeGrant(host.id) == nil && again.snapshots.isEmpty)
+    #expect(again.message.map(SyncNotice.init) == .takenOff(mac: "Test Mac") && SyncNotice.takenOff(mac: "Test Mac").title == "No longer paired with Test Mac")
+    // It stays so when the app opens again, though that Mac still says that the pairing holds.
+    let later = fixture.service()
+    await later.refresh(store: store)
+    #expect(later.activeGrant(fixture.mac.id) == nil && later.paired.allSatisfy { $0.grant.status == .revoked })
+  }
+
+  /// Whoever has a Mac that was taken off the account can hand over a key of its own under any ID: it never takes a paired Mac's place.
+  @Test func aHostsGrantNeverReplacesAMac() async throws {
+    let fixture = try SyncFixture()
+    defer { fixture.clean() }
+    let service = fixture.service()
+    let store = fixture.store()
+    try await fixture.publish(claim: fixture.pair(service, store: store))
+    await service.refresh(store: store)
+    let mac = try #require(service.activeGrant(fixture.mac.id))
+    func hand(_ id: UUID, _ key: DeviceIdentity) throws -> PairingGrant {
+      let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: id, accountScope: PairingAccount.scope(hostID: id), macName: "Cloud host",
+                                   macPublicKey: key.publicIdentity.publicKey, phoneID: fixture.phone.id, phoneName: "Test iPhone",
+                                   phonePublicKey: fixture.phone.publicIdentity.publicKey, issuedAt: fixture.now, expiresAt: fixture.now + 86_400_000,
+                                   revision: 1, status: .active)
+      service.adoptHost(grant, at: ServerAddress(macID: id, host: "shifting.example.com", pin: nil, issuedAt: fixture.now, expiresAt: fixture.now + 86_400_000))
+      return grant
+    }
+    _ = try hand(fixture.mac.id, DeviceIdentity())
+    #expect(service.paired.map(\.grant) == [mac] && service.serverAddresses[fixture.mac.id] == nil)
+    // A new host joins, and its next grant takes the place of the one before, but not one by another key.
+    let host = DeviceIdentity()
+    _ = try hand(host.id, host)
+    let next = try hand(host.id, host)
+    _ = try hand(host.id, DeviceIdentity())
+    #expect(service.paired.map(\.grant) == [mac, next])
   }
 
   /// The first time this iPhone has a Cloud host it asks once, and Not now keeps iCloud here without choosing for the account. In server

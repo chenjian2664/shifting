@@ -13,7 +13,6 @@
  */
 package io.github.shiftinglabs.shifting.remote.server.entity;
 
-import io.github.shiftinglabs.shifting.remote.protocol.SignedPayload;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -46,32 +45,29 @@ public class RemovalEntity
     @Column(name = "removed_at", nullable = false)
     private long removedAt;
 
-    /** What the device that took it off signed; null when an admin did, or a device that signs none. */
+    /** The account's own device that took it off; none when an admin's or a command did. */
     @Getter(AccessLevel.NONE)
-    private byte[] payload;
-
-    @Getter(AccessLevel.NONE)
-    private byte[] signature;
+    @Column(name = "removed_by")
+    private String removedBy;
 
     protected RemovalEntity() {}
 
-    public RemovalEntity(String accountId, UUID deviceId, long removedAt, Optional<SignedPayload> signed)
+    public RemovalEntity(String accountId, UUID deviceId, long removedAt, Optional<UUID> removedBy)
     {
         this.id = id(accountId, deviceId.toString());
         this.accountId = accountId;
         this.deviceId = deviceId.toString();
         this.removedAt = removedAt;
-        this.payload = signed.map(SignedPayload::payload).orElse(null);
-        this.signature = signed.map(SignedPayload::signature).orElse(null);
+        this.removedBy = removedBy.map(UUID::toString).orElse(null);
+    }
+
+    public Optional<UUID> getRemovedBy()
+    {
+        return Optional.ofNullable(removedBy).map(UUID::fromString);
     }
 
     public static String id(String accountId, String deviceId)
     {
         return accountId + "/" + deviceId;
-    }
-
-    public Optional<SignedPayload> signed()
-    {
-        return Optional.ofNullable(payload).map(removal -> new SignedPayload(removal, signature));
     }
 }

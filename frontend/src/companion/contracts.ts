@@ -28,7 +28,7 @@ export type CompanionView = {
   pendingPhone: { invitationID: string; claimID: string; name: string; fingerprint: string; expiresAt: number } | null;
   /** Active phones: the name this Mac gave each, else its own; when each was paired and last reached this Mac, where known;
    * and whether it is on the Wi-Fi link or this Mac's Remote server now. */
-  phones: { grantID: string; name: string; pairedAt: number | null; reachedAt: number | null; linked: boolean; onServer: boolean }[];
+  phones: { grantID: string; phoneID: string; name: string; pairedAt: number | null; reachedAt: number | null; linked: boolean; onServer: boolean }[];
   /** macOS seems to keep Local Network off for Shifting, so phones reach this Mac only through iCloud. */
   localNetworkDenied: boolean;
   lastSyncedAt: number | null;

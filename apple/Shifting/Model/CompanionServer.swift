@@ -34,9 +34,18 @@ final class CompanionServer {
   @ObservationIgnored var onPresence: (([UUID: ServerFrame.Presence]) -> Void)?
   /// A server restarted and lost what waited for this phone, so the app reads iCloud again.
   @ObservationIgnored var onLost: (() -> Void)?
-  /// A task host of this phone's account handed it a grant that checked out against the account's list, with the server to reach
+  /// A task host of this phone's account handed it a grant that checked out against the account's book, with the server to reach
   /// the host on.
   @ObservationIgnored var onHostGrant: ((PairingGrant, ServerAddress) -> Void)?
+  /// Another of this person's devices took these computers off the account: this phone's pairing with them is over.
+  @ObservationIgnored var onEnded: ((Set<UUID>) -> Void)?
+  /// Macs that were in this phone's account and are in another one by now: it goes along with one only once its person pairs the two again. And whether it
+  /// has to be paired again with any of its Macs, as it missed too much to know who's in its account. None and false once that's over.
+  @ObservationIgnored var onMoved: ((_ macs: Set<UUID>, _ needsPairing: Bool) -> Void)?
+  @ObservationIgnored private var moved: (macs: Set<UUID>, needsPairing: Bool) = ([], false)
+  /// The account that this phone goes by as its connections were placed, and whether it couldn't get there the last time.
+  @ObservationIgnored private var home: MemoRing.Home?
+  @ObservationIgnored private var isFailing = false
 
   /// A device asking to join this phone's account, on the server where it asks: the six digits once compared, and whether the
   /// device's own person said they match, before this phone may approve it.
@@ -53,8 +62,8 @@ final class CompanionServer {
     let full: Int?
   }
 
-  /// The server chat runs on: the first one a paired Mac names that has chat, whether chat is on or not. It stays while the app is
-  /// closed.
+  /// The server chat runs on, with the memo: the one this phone's account is on, whether it has chat or not; and while it's in none, the first that a
+  /// paired Mac names and that has it. It stays while the app is closed.
   // ponytail: one server's chat; a choice once someone's Macs use two that have it.
   private(set) var chatServer: String?
   /// The servers without chat, as each said when this iPhone was last there.
@@ -70,8 +79,9 @@ final class CompanionServer {
   }
 
   private func pickChatServer() {
-    let named = addresses.keys.sorted()
-    let first = named.first { !chatless.contains($0) } ?? named.first
+    // Whoever has one of its Macs can name a server of their own, and have that one say that it has chat.
+    let isSettled = started?.memo?.ring.known != nil
+    let first = isSettled ? named.first : named.first { !chatless.contains($0) } ?? named.first
     guard first != chatServer else { return }
     chatServer = first
     chatAccount = first.flatMap { links[$0] }?.currentAccount
@@ -120,8 +130,9 @@ final class CompanionServer {
   private(set) var asking: [Asking] = []
   /// While one of them has no digits yet, looks again.
   @ObservationIgnored private var lookingAgain: Task<Void, Never>?
-  /// Each server's address as the paired Macs name it, for a host found there.
+  /// Each server's address as the paired Macs name it, for a host found there, and all of them, the one to go by first.
   @ObservationIgnored private var addresses: [String: ServerAddress] = [:]
+  @ObservationIgnored private var named: [String] = []
   @ObservationIgnored private var presence: [String: [UUID: ServerFrame.Presence]] = [:]
   @ObservationIgnored private var links: [String: ServerLink] = [:]
   @ObservationIgnored private var reach: [String: Set<UUID>] = [:]
@@ -202,8 +213,8 @@ final class CompanionServer {
   /// When each Mac last left this phone's reach through its server: it was there until then.
   @ObservationIgnored private(set) var leftAt: [UUID: Date] = [:]
   @ObservationIgnored private let clock: @MainActor () -> Date
-  /// Who this phone is, its sealing keys and its memo's, from the last start while the app is open; nil once it stops.
-  @ObservationIgnored private var started: (phone: DeviceIdentity, sealing: [SealingKeyPair], memo: MemoKeeper?)?
+  /// What the last start had, while the app is open: where the Macs' servers are, who this phone is, its sealing keys and its memo's.
+  @ObservationIgnored private var started: (addresses: [UUID: ServerAddress], grants: [PairingGrant], phone: DeviceIdentity, sealing: [SealingKeyPair], memo: MemoKeeper?)?
 
   init(socket: @escaping @Sendable (URL, String?) -> any ServerSocket = { WebSocketTaskSocket(url: $0, pin: $1) },
        clock: @escaping @MainActor () -> Date = { .now })
@@ -212,31 +223,82 @@ final class CompanionServer {
     self.clock = clock
   }
 
-  /// Connects to the servers the paired Macs name, or follows a change in which Macs or servers there are. An app with chat brings its
-  /// person's memo.
-  func start(_ addresses: [UUID: ServerAddress], grants: [PairingGrant], phone: DeviceIdentity, sealing: [SealingKeyPair], memo: MemoKeeper? = nil) {
-    started = (phone, sealing, memo)
-    var peers: [String: (address: ServerAddress, macs: [ServerLink.Peer])] = [:]
-    for grant in grants where grant.status == .active && grant.phoneID == phone.id {
-      guard let address = addresses[grant.macID] else { continue }
-      let peer = ServerLink.Peer(id: grant.macID, name: grant.macName, publicKey: grant.macPublicKey, grants: [grant.grantID], expiresAt: grant.expiresAt,
-                                 isHost: grant.isHost)
-      peers[Self.key(address), default: (address, [])].macs.append(peer)
+  /// The paired Macs in the order in which they have a say about where a server is. One that its person just paired this phone with goes first, until
+  /// it said who's in its account; then those in the account that this phone has. One that was taken off has no say, but for the place this phone goes
+  /// by already, as it may be let in again. Otherwise the one that was paired last goes first.
+  private static func order(_ paired: [(grant: PairingGrant, address: ServerAddress)], by ring: MemoRing?) -> [(grant: PairingGrant, address: ServerAddress)] {
+    func rank(_ one: (grant: PairingGrant, address: ServerAddress)) -> Int? {
+      guard let ring else { return 0 }
+      let isHere = ring.home.map { isSame(address(of: $0), one.address) } == true && ring.account == one.address.root?.id
+      if ring.ended.contains(one.grant.macID) {
+        return isHere ? 4 : nil
+      }
+      return ring.waits(for: one.grant.macID) ? 0 : !ring.lets(one.grant.macID) ? 3 : isHere ? 1 : 2
     }
-    // The account's first device, as a paired Mac's signed address names it: what a host's grant is checked against.
-    let roots = Dictionary(addresses.values.compactMap { address in address.root.map { (Self.key(address), $0) } }, uniquingKeysWith: { first, _ in first })
-    self.addresses = peers.mapValues(\.address)
-    macServers = Dictionary(peers.flatMap { key, server in server.macs.map { ($0.id, key) } }, uniquingKeysWith: { $1 })
-    for (key, link) in links where peers[key] == nil {
-      link.stop()
-      links[key] = nil
-      reach[key] = nil
-      connected[key] = nil
-      if presence.removeValue(forKey: key) != nil {
-        publishPresence()
+    return paired.compactMap { one in rank(one).map { (one, $0) } }.sorted { ($0.1, -$0.0.grant.issuedAt) < ($1.1, -$1.0.grant.issuedAt) }.map(\.0)
+  }
+
+  /// Where a Mac's server is: what that Mac said last. iCloud may have an older note of it or none, as any device that's signed in there can put one
+  /// back or take one away, a stolen one too, and lead this phone to a server of its own that way; and that its server turns this phone away such a one
+  /// can bring about as well. So the Mac's last word holds until it's over, while its account has it. One that left its server says so by a note that
+  /// was over at once.
+  func address(of mac: UUID, noted: ServerAddress?, last: ServerAddress?) -> ServerAddress? {
+    let isLast = last.map { last in noted.map { $0.issuedAt < last.issuedAt } ?? true } ?? false
+    let said = isLast && started?.memo?.ring.lets(mac) ?? true ? last : noted
+    return said.flatMap { $0.expiresAt > Int64(clock().timeIntervalSince1970 * 1000) ? $0 : nil }
+  }
+
+  /// Connects to the servers the paired Macs name, or follows a change in which Macs or servers there are. `memo` is its person's, with what
+  /// this phone knows of their account. What it knows of an account on another server is told anew each time the app opens.
+  // ponytail: a task host on such a server waits until one of its Macs is on to say who's in; keep each account's book once somebody has one there.
+  func start(_ addresses: [UUID: ServerAddress], grants: [PairingGrant], phone: DeviceIdentity, sealing: [SealingKeyPair], memo: MemoKeeper? = nil) {
+    started = (addresses, grants, phone, sealing, memo)
+    let active = grants.filter { $0.status == .active && $0.phoneID == phone.id }
+    let macs = Dictionary(active.filter { !$0.isHost }.map { ($0.macID, MemoRing.Pairing(key: $0.macPublicKey, ids: [$0.grantID])) }, uniquingKeysWith: { $1 })
+    memo?.change { $0.pair(withMacs: macs, now: Int64(clock().timeIntervalSince1970 * 1000)) }
+    let ring = memo?.ring
+    let paired = Self.order(active.compactMap { grant in addresses[grant.macID].map { (grant, $0) } }, by: ring)
+    // One connection for each server, however its Macs write its key: the server would end the first one when a second comes by this phone's ID. Where
+    // its account is, this phone knows the address itself, as whoever has one of its Macs could name that server in a way that leads nowhere. And it
+    // stays there without any of them, to hear who is taken off. Only its person can say otherwise, once it can't get there any more, by pairing it again
+    // with a Mac that names this very server in another way: as one with another kind of certificate by now.
+    let isNew = paired.first.map { ring?.waits(for: $0.grant.macID) == true } == true
+    if self.home != ring?.home {
+      (self.home, isFailing) = (ring?.home, false)
+    }
+    let known = active.isEmpty ? nil : ring?.home.map(Self.address(of:)), first = paired.first?.address
+    let home = known.flatMap { home in isNew && isFailing && first.map { Self.isSame($0, home) && ($0.pin == nil) != (home.pin == nil) } == true ? nil : home }
+    var servers = [home].compactMap(\.self)
+    let keys = paired.map { one in
+      if let known = servers.first(where: { Self.isSame($0, one.address) }) {
+        return Self.key(known)
+      }
+      servers.append(one.address)
+      return Self.key(one.address)
+    }
+    named = ((isNew ? Array(keys.prefix(1)) : []) + servers.map(Self.key)).reduce(into: []) { keys, key in
+      if !keys.contains(key) {
+        keys.append(key)
       }
     }
+    var peers: [String: (address: ServerAddress, macs: [ServerLink.Peer])] = [:]
+    if let home {
+      peers[Self.key(home)] = (home, [])
+    }
+    for (key, one) in zip(keys, paired) {
+      peers[key, default: (one.address, [])].macs.append(Self.peer(one.grant))
+    }
+    // The account's first device, as a paired Mac's signed address names it: what a host's grant is checked against.
+    let roots = Dictionary(zip(keys, paired).compactMap { key, one in one.address.root.map { (key, $0) } }, uniquingKeysWith: { first, _ in first })
+    self.addresses = peers.mapValues(\.address)
+    macServers = Dictionary(peers.flatMap { key, server in server.macs.map { ($0.id, key) } }, uniquingKeysWith: { $1 })
+    links.keys.filter { peers[$0] == nil }.forEach(drop)
+    let before = chatServer
     pickChatServer()
+    if chatServer != before {
+      // The memo goes along, which a connection has from its start.
+      [before, chatServer].compactMap(\.self).forEach(drop)
+    }
     let renewed = sealing.first?.createdAt != sealingCreatedAt
     sealingCreatedAt = sealing.first?.createdAt
     // A device asking to join shows it as the one comparing digits: the name this phone paired with, as the account's list has it.
@@ -246,12 +308,13 @@ final class CompanionServer {
         if renewed {
           link.update(sealing: sealing)
         }
-        link.trust(server.macs)
+        link.trust(server.macs, paired: active.map(Self.peer))
         roots[key].map(link.update(root:))
         continue
       }
       let link = ServerLink(host: server.address.host, name: name, identity: phone, isMac: false, sealing: sealing, pin: server.address.pin, root: roots[key],
-                            chat: chat && key == chatServer, memo: memo, socket: socket,
+                            chat: chat && key == chatServer, memo: key == chatServer ? memo : nil, socket: socket,
+                            onInput: { [weak self] in Self.main { self?.hearEnded(key) } },
                             onState: { [weak self] state in Self.main { self?.changed(key, state: state) } },
                             onMessage: { [weak self] mac, message in Self.main { self?.received(message, from: mac) } },
                             onReach: { [weak self] macs in Self.main { self?.reached(key, macs) } },
@@ -269,7 +332,7 @@ final class CompanionServer {
                                 }
                               }
                             })
-      link.trust(server.macs)
+      link.trust(server.macs, paired: active.map(Self.peer))
       link.update(pushToken: pushToken)
       for following in activities.values where macServers[following.mac] == key {
         following.token.map(link.update(activityToken:))
@@ -279,15 +342,80 @@ final class CompanionServer {
       connected[key] = false
     }
     placeChat()
+    lookForMoved()
   }
 
-  /// The app left the foreground: every server connection closes until it's back.
+  private func lookForMoved() {
+    guard let started, let memo = started.memo else { return }
+    let link = memo.ring.home.flatMap { links[Self.key(Self.address(of: $0))] }, wasFailing = isFailing
+    switch link?.currentState {
+    case .wrongKey?, .connecting(nextTry: .some)?: isFailing = true
+    case .connected?: isFailing = false
+    // On its way there again.
+    default: break
+    }
+    if isFailing, !wasFailing {
+      // A Mac that its person just paired it with may name that server in another way.
+      return start(started.addresses, grants: started.grants, phone: started.phone, sealing: started.sealing, memo: memo)
+    }
+    // Read before the ring is changed: the connection reads that one while it has its own turn.
+    let ring = memo.ring, account = link?.currentAccount
+    let away = ring.home.map { home in
+      macServers.keys.filter { mac in started.addresses[mac].map { isAway(mac, at: $0, from: home, account: account) ?? ring.away.contains(mac) } ?? false }
+    }
+    memo.change { $0.away = Set(away ?? []) }
+    let now = (memo.ring.moved, memo.ring.needsPairing)
+    if now != moved {
+      moved = now
+      onMoved?(now.0, now.1)
+    }
+  }
+
+  /// Whether a Mac is in another account than this phone: it names another server; or this very one in another way, once this phone can't get there by its
+  /// own; or another account there, which its server has to say too, as the Mac may just have said so before it came. Nil while that one says nothing.
+  private func isAway(_ mac: UUID, at address: ServerAddress, from home: MemoRing.Home, account: ServerAccount?) -> Bool? {
+    let own = Self.address(of: home)
+    guard Self.isSame(address, own), !isFailing || (address.pin == nil) == (own.pin == nil) else { return true }
+    guard address.account ?? home.account != home.account else { return false }
+    return account.map { $0.id != home.account || !$0.devices.contains { $0.deviceID == mac } }
+  }
+
+  private static func address(of home: MemoRing.Home) -> ServerAddress {
+    ServerAddress(macID: home.account, host: home.host, pin: home.pin, issuedAt: 0, expiresAt: .max)
+  }
+
+  private static func peer(_ grant: PairingGrant) -> ServerLink.Peer {
+    .init(id: grant.macID, name: grant.macName, publicKey: grant.macPublicKey, grants: [grant.grantID], expiresAt: grant.expiresAt, isHost: grant.isHost)
+  }
+
+  private func hearEnded(_ key: String) {
+    if let ended = links[key]?.endedMacs, !ended.isEmpty {
+      onEnded?(ended)
+    }
+    if let started, let memo = started.memo, memo.ring.home != home {
+      // It goes by another account now, or its server has another key: the connections follow at once.
+      start(started.addresses, grants: started.grants, phone: started.phone, sealing: started.sealing, memo: memo)
+    } else {
+      lookForMoved()
+    }
+  }
+
+  private func drop(_ key: String) {
+    links.removeValue(forKey: key)?.stop()
+    reach[key] = nil
+    connected[key] = nil
+    if presence.removeValue(forKey: key) != nil {
+      publishPresence()
+    }
+  }
+
   /// A refresh read where the Macs' servers are now: while the app is open, they're followed at once, not at the next start.
   func follow(_ addresses: [UUID: ServerAddress], grants: [PairingGrant]) {
     guard let started else { return }
     start(addresses, grants: grants, phone: started.phone, sealing: started.sealing, memo: started.memo)
   }
 
+  /// The app left the foreground: every server connection closes until it's back.
   func stop() {
     started = nil
     for link in links.values {
@@ -311,6 +439,11 @@ final class CompanionServer {
     for id in posts.keys {
       finish(id, taken: false)
     }
+  }
+
+  /// Whether this phone is connected to the server that this Mac names.
+  func isConnected(to macID: UUID) -> Bool {
+    macServers[macID].map { connected[$0] == true } ?? false
   }
 
   /// Sends a frame to a Mac reachable through its server, answered or not; false when it isn't reachable.
@@ -354,6 +487,7 @@ final class CompanionServer {
 
   private func changed(_ key: String, state: ServerLink.State) {
     guard links[key] != nil else { return }
+    defer { lookForMoved() }
     connected[key] = if case .connected = state {
       true
     } else {
@@ -366,8 +500,8 @@ final class CompanionServer {
     if let link = links[key], let account = link.currentAccount {
       if chatless.contains(key) == link.hasChat {
         chatless.formSymmetricDifference([key])
-        pickChatServer()
-        placeChat()
+        started.map { start($0.addresses, grants: $0.grants, phone: $0.phone, sealing: $0.sealing, memo: $0.memo) }
+        guard links[key] === link else { return }
       }
       if key == chatServer, account != chatAccount {
         chatAccount = account
@@ -414,12 +548,11 @@ final class CompanionServer {
     links[device.server]?.decide(device.id, .decline) ?? false
   }
 
-  /// A host's grant, taken only when the host is in the account's list, checked back to the first device a paired Mac names, and
-  /// the grant is this host's for this phone.
+  /// A host's grant, taken only when the account's book has it as a host, and the grant is this host's for this phone.
   private func granted(_ key: String, host: UUID, signed: SignedPayload) {
     guard let link = links[key], let phone = started?.phone, let root = link.currentRoot, let address = addresses[key] else { return }
     let now = Int64(clock().timeIntervalSince1970 * 1000)
-    guard let member = link.currentMembers[host], member.kind != .phone,
+    guard let member = link.currentMembers[host]?.device, member.kind == .host,
           let hostIdentity = try? DevicePublicIdentity(id: host, publicKey: member.publicKey),
           let grant = try? signed.verifiedGrant(mac: hostIdentity, phone: phone.publicIdentity, accountScope: PairingAccount.scope(hostID: host), now: now)
     else { return }
@@ -499,8 +632,19 @@ final class CompanionServer {
     return true
   }
 
-  /// The address as people share it, which also tells servers apart.
+  /// What tells servers apart: all of its key, as whoever has one of this phone's Macs could name the same server by a key that only begins like it.
   static func key(_ address: ServerAddress) -> String {
+    [address.host, address.pin].compactMap(\.self).joined(separator: " · ")
+  }
+
+  /// Whether two addresses can be one server's: a Mac may name only the first characters of its key, or none for a public certificate.
+  private static func isSame(_ one: ServerAddress, _ other: ServerAddress) -> Bool {
+    guard one.host == other.host, let pin = one.pin, let otherPin = other.pin else { return one.host == other.host }
+    return pin.hasPrefix(otherPin) || otherPin.hasPrefix(pin)
+  }
+
+  /// The address as people share it.
+  static func name(_ address: ServerAddress) -> String {
     address.pin.map { "\(address.host) · \($0.prefix(4))-\($0.dropFirst(4).prefix(4))" } ?? address.host
   }
 

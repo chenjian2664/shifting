@@ -283,8 +283,8 @@ actor CompanionTransport {
       case let .serverConfirm(digits):
         guard server.confirm(digits: digits) else { throw HelperError.invalidRequest }
         response.server = server.status()
-      case let .serverDecide(deviceID, choice, digits):
-        guard server.decide(deviceID, choice, digits: digits) else { throw HelperError.invalidRequest }
+      case let .serverDecide(deviceID, choice, digits, also):
+        guard server.decide(deviceID, choice, digits: digits, also: also) else { throw HelperError.invalidRequest }
         response.server = server.status()
       case let .serverManage(action, email, github):
         guard server.manage(action, email: email, github: github) else { throw HelperError.invalidRequest }
@@ -601,7 +601,8 @@ actor CompanionTransport {
 
   /// Tells this Mac's phones its server once the server has let it in, with the account's newest choice of flow, renewing the note
   /// halfway through its life or when the choice changes, and takes it back when the Mac leaves, is turned away, or has no phone to
-  /// tell. A link that hasn't started yet changes nothing.
+  /// tell: with a note that's over at once, as its phones go by what this Mac said last. Any device that's signed in to this iCloud could take the
+  /// document away. A link that hasn't started yet changes nothing.
   private func shareServer(_ settings: ServerPath.Settings?, flow: AccountFlow?, identity: DeviceIdentity, scope: String, cloud: CloudKitConnection) async throws {
     let key = CloudDocument.key(.remoteServer, id: identity.id)
     var wanted = settings.flatMap { $0.join == nil ? $0 : nil }
@@ -612,19 +613,34 @@ actor CompanionTransport {
     }
     let now = milliseconds()
     if let wanted {
-      if case let .address(shared) = sharedServer, shared.host == wanted.host, shared.pin == wanted.pin, shared.root == wanted.root, shared.flow == flow,
-         shared.expiresAt - now > ServerAddress.maximumLifetime / 2
+      if case let .address(shared) = sharedServer, shared.host == wanted.host, shared.pin == wanted.pin, shared.root == wanted.root, shared.account == wanted.account,
+         shared.flow == flow, shared.expiresAt - now > ServerAddress.maximumLifetime / 2
       {
         return
       }
-      let note = ServerAddress(macID: identity.id, host: wanted.host, pin: wanted.pin, root: wanted.root, flow: flow, issuedAt: now,
+      let note = ServerAddress(macID: identity.id, host: wanted.host, pin: wanted.pin, root: wanted.root, account: wanted.account, flow: flow, issuedAt: now,
                                expiresAt: now + ServerAddress.maximumLifetime)
-      try await cloud.putDocument(CloudDocument(key: key, kind: .remoteServer, macID: identity.id, expiresAt: date(note.expiresAt),
-                                                payload: note.signed(by: identity).encoded()), accountScope: scope)
+      try await put(note)
       sharedServer = .address(note)
     } else if sharedServer != .none {
-      try await cloud.removeDocument(key, macID: identity.id, accountScope: scope)
+      var isThere = sharedServer != .unknown
+      if !isThere {
+        isThere = try await isNamed()
+      }
+      if isThere {
+        try await put(ServerAddress(macID: identity.id, host: "none", pin: nil, issuedAt: now, expiresAt: now + 1))
+      }
       sharedServer = .none
+    }
+    /// iCloud still names a server, from before this Mac started.
+    func isNamed() async throws -> Bool {
+      guard let document = try await cloud.document(for: key, macID: identity.id, accountScope: scope), let signed = try? SignedPayload.decode(document.payload),
+            let note = try? ServerAddress.open(signed, macPublicKey: identity.publicIdentity.publicKey) else { return false }
+      return note.expiresAt > now
+    }
+    func put(_ note: ServerAddress) async throws {
+      try await cloud.putDocument(CloudDocument(key: key, kind: .remoteServer, macID: identity.id, expiresAt: date(now + ServerAddress.maximumLifetime),
+                                                payload: note.signed(by: identity).encoded()), accountScope: scope)
     }
   }
 

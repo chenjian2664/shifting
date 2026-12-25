@@ -163,8 +163,8 @@ actor HostTransport {
       case let .serverConfirm(digits):
         guard server.confirm(digits: digits) else { throw HelperError.invalidRequest }
         response.server = server.status()
-      case let .serverDecide(deviceID, choice, digits):
-        guard server.decide(deviceID, choice, digits: digits) else { throw HelperError.invalidRequest }
+      case let .serverDecide(deviceID, choice, digits, also):
+        guard server.decide(deviceID, choice, digits: digits, also: also) else { throw HelperError.invalidRequest }
         response.server = server.status()
       case let .serverManage(action, email, github):
         guard server.manage(action, email: email, github: github) else { throw HelperError.invalidRequest }
@@ -217,23 +217,21 @@ actor HostTransport {
   /// Keeps the server path running, trusting the phones the active grants name, and hands each its grant.
   private func serve(_ grants: [PairingGrant], identity: DeviceIdentity) async {
     server.trust(grants, now: milliseconds())
-    guard server.settings != nil, let keys = try? await identities.sealingKeys() else { return }
-    server.serve(identity: identity, keys: keys)
+    // Without what it knows of its account, which it keeps beside its keys, it counts nobody.
+    guard server.settings != nil, let keys = try? await identities.sealingKeys(), let memo = try? await identities.memo() else { return }
+    server.serve(identity: identity, keys: keys, memo: memo)
     handOut(grants, identity: identity)
   }
 
-  /// The phones of this host's account, as its list says once checked back to the account's first device. The host's own notes don't
-  /// count: they follow from this, so a phone its Macs took back leaves the host too.
+  /// The phones of this host's account, as its book says, so one that its Macs took back leaves the host too; nil while it doesn't know.
   private func accountPhones() -> [HelperAccountPhone]? {
-    guard let link = server.link, let root = link.currentRoot, let account = link.currentAccount else { return nil }
-    let others = account.entries.filter { (try? PairingCodec.decode(ServerMember.self, from: $0.payload))?.macID != link.deviceID }
-    return AccountList.verify(rootID: root.id, rootKey: root.publicKey, entries: others, now: milliseconds()).values
-      .filter { $0.kind == .phone }.sorted { $0.id.uuidString < $1.id.uuidString }
+    guard let link = server.link, link.currentAccount != nil, let book = link.currentBook else { return nil }
+    return book.members.map(\.device).filter { $0.kind == .phone }.sorted { $0.id.uuidString < $1.id.uuidString }
       .map { HelperAccountPhone(phoneID: $0.id, phoneName: $0.name, phonePublicKey: $0.publicKey) }
   }
 
   /// Hands each phone its grant, signed, when it comes online and whenever the grant's lease renews: a phone of the account has no
-  /// pairing to get one from. The phone checks it against its account's list before it trusts this host. The latest status follows,
+  /// pairing to get one from. The phone checks it against its account's book before it trusts this host. The latest status follows,
   /// so the phone shows this host without waiting for its next change.
   private func handOut(_ grants: [PairingGrant], identity: DeviceIdentity) {
     guard let link = server.link else { return }

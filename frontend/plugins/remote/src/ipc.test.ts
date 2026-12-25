@@ -173,6 +173,8 @@ it('passes each server operation to the helper as it expects', async () => {
   expect(helper).toHaveBeenLastCalledWith('serverDecide', { deviceID: DEVICE, choice: 'approve', digits: '482913' });
   await bridge.decideRemoteDevice(DEVICE.toLowerCase(), 'remove');
   expect(helper).toHaveBeenLastCalledWith('serverDecide', { deviceID: DEVICE.toLowerCase(), choice: 'remove' });
+  await bridge.decideRemoteDevice(DEVICE, 'remove', undefined, [DEVICE.toLowerCase()]);
+  expect(helper).toHaveBeenLastCalledWith('serverDecide', { deviceID: DEVICE, choice: 'remove', also: [DEVICE.toLowerCase()] });
   for (const action of ['invite', 'uninvite', 'admin', 'member', 'remove'] as const) {
     await bridge.manageRemotePerson(action, 'jane@example.com');
     expect(helper).toHaveBeenLastCalledWith('serverManage', { action, email: 'jane@example.com' });
@@ -214,6 +216,9 @@ it('refuses anything else before it reaches the helper', async () => {
   // An approval says the digits, and nothing else does.
   for (const digits of [undefined, '48291', '482 913', 482913 as never]) await refused(bridge.decideRemoteDevice(DEVICE, 'approve', digits), digits);
   await refused(bridge.decideRemoteDevice(DEVICE, 'remove', '482913'), 'remove with digits');
+  // Only with one that's removed do others go, and not without end.
+  await refused(bridge.decideRemoteDevice(DEVICE, 'decline', undefined, [DEVICE]), 'decline with others');
+  for (const also of [['not-a-device'], DEVICE as never, Array.from({ length: 65 }, () => DEVICE)]) await refused(bridge.decideRemoteDevice(DEVICE, 'remove', undefined, also), also);
   for (const choice of ['ban', ['approve'], undefined]) await refused(bridge.decideRemoteDevice(DEVICE, choice as never), choice);
   for (const action of ['ban', ['invite'], undefined]) await refused(bridge.manageRemotePerson(action as never, 'jane@example.com'), action);
   for (const email of ['jane', '', ['jane@example.com']]) await refused(bridge.manageRemotePerson('invite', email as never), email);

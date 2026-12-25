@@ -53,6 +53,10 @@ import static java.util.Objects.requireNonNull;
         @JsonSubTypes.Type(value = ServerFrame.Exchange.class, name = "exchange"),
         @JsonSubTypes.Type(value = ServerFrame.Account.class, name = "account"),
         @JsonSubTypes.Type(value = ServerFrame.Decide.class, name = "decide"),
+        @JsonSubTypes.Type(value = ServerFrame.Change.class, name = "change"),
+        @JsonSubTypes.Type(value = ServerFrame.ChangesAsked.class, name = "changesAsked"),
+        @JsonSubTypes.Type(value = ServerFrame.Paired.class, name = "paired"),
+        @JsonSubTypes.Type(value = ServerFrame.Changes.class, name = "changes"),
         @JsonSubTypes.Type(value = ServerFrame.People.class, name = "people"),
         @JsonSubTypes.Type(value = ServerFrame.Manage.class, name = "manage"),
         @JsonSubTypes.Type(value = ServerFrame.Invited.class, name = "invited"),
@@ -82,8 +86,8 @@ public sealed interface ServerFrame
 {
     int PROTOCOL = 1;
     int MAX_ENVELOPE_BYTES = 4 * 1024 * 1024;
-    /** An exchange's document at most: an approval's steps and a phone's grant are a few hundred bytes. */
-    int MAX_EXCHANGE_BYTES = 16 * 1024;
+    /** An exchange's document at most: the book of an account with all the devices it can have, as one that's let in hears it. */
+    int MAX_EXCHANGE_BYTES = 24 * 1024;
     /** A setup line's or an invite's code. */
     Pattern JOIN_CODE = Pattern.compile("[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}");
     /** 32 bytes in base64url. */
@@ -264,15 +268,17 @@ public sealed interface ServerFrame
     }
 
     /**
-     * Server to each device of an account, on connecting and whenever it changes: the account's email, who its person is on GitHub, and
+     * Server to each device of an account, on connecting and whenever it changes: the account's ID, which stays, and its email, which may change,
+     * who its person is on GitHub, and
      * whether it's an admin's, its first device, the devices asking to join it, its devices, the signed entries that let them in,
-     * approvals and the notes that let phones in, the devices removed from it and when, in the same order, those removals that one of its
-     * devices signed, and where anyone may sign up, how many devices it can have at most. A Mac ends its pairing with a phone one of them
-     * took off, unless that's newer. {@code invitedBy} is whose invite code made the account, until the two meet in chat.
+     * approvals and the notes that let phones in, the devices removed from it and when, in the same order, and where anyone may sign up,
+     * how many devices it can have at most. {@code removedBy} is which of its own devices took each of the removed off, none when an admin's did.
+     * {@code invitedBy} is whose invite code made the account, until the two meet in chat.
      * {@code connectsGitHub} for someone signed in with Google while nobody has said who they are on GitHub: GitHub can, on the server's page.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Account(
+            UUID id,
             String email,
             Optional<GitHubUser> github,
             boolean admin,
@@ -282,7 +288,7 @@ public sealed interface ServerFrame
             List<SignedPayload> entries,
             List<UUID> removed,
             List<Long> removedAt,
-            List<SignedPayload> removals,
+            List<Optional<UUID>> removedBy,
             OptionalInt mostDevices,
             Optional<GitHubUser> invitedBy,
             boolean connectsGitHub)
@@ -290,6 +296,7 @@ public sealed interface ServerFrame
     {
         public Account
         {
+            requireNonNull(id, "id is null");
             checkEmail(email);
             requireNonNull(github, "github is null");
             requireNonNull(rootId, "rootId is null");
@@ -298,12 +305,12 @@ public sealed interface ServerFrame
             entries = ImmutableList.copyOf(entries);
             removed = ImmutableList.copyOf(removed);
             removedAt = ImmutableList.copyOf(removedAt);
-            removals = ImmutableList.copyOf(removals);
+            removedBy = ImmutableList.copyOf(removedBy);
             requireNonNull(mostDevices, "mostDevices is null");
             requireNonNull(invitedBy, "invitedBy is null");
             checkArgument(github.isEmpty() || !connectsGitHub, "This person has a GitHub user already");
             checkArgument(waiting.size() <= 16 && devices.size() <= 64 && entries.size() <= 128 && removed.size() <= 64, "Too many devices");
-            checkArgument(removedAt.size() == removed.size() && removals.size() <= removed.size(), "Each removed device has its time, and its removal at most once");
+            checkArgument(removedAt.size() == removed.size() && removedBy.size() == removed.size(), "Each removed device has its time");
         }
 
         /** A device asking to join, the key it asked with, and the address it asked from. */
@@ -346,23 +353,18 @@ public sealed interface ServerFrame
 
     /**
      * Device to server: approve a device asking to join its account, with the {@link AccountEntry} that lets it in, or decline it;
-     * or remove one of its account's devices, with the {@link AccountRemoval} it signed, which only a server with {@link #REMOVALS} takes. An
-     * admin may remove anyone's.
+     * or remove one of its account's devices. An admin may remove anyone's.
      */
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
     record Decide(@JsonProperty("deviceID") UUID deviceId, Choice choice, Optional<SignedPayload> entry)
             implements ServerFrame
     {
-        /** The feature a welcome names once the server keeps what a device signed as it took another off. */
-        public static final String REMOVALS = "removals";
-
         public Decide
         {
             requireNonNull(deviceId, "deviceId is null");
             requireNonNull(choice, "choice is null");
             requireNonNull(entry, "entry is null");
-            checkArgument(entry.isPresent() || choice != Choice.APPROVE, "An approval carries an entry");
-            checkArgument(entry.isEmpty() || choice != Choice.DECLINE, "Declining carries no entry");
+            checkArgument(entry.isPresent() == (choice == Choice.APPROVE), "An approval carries an entry, and nothing else does");
         }
 
         public enum Choice
@@ -370,6 +372,67 @@ public sealed interface ServerFrame
             @JsonProperty("approve") APPROVE,
             @JsonProperty("decline") DECLINE,
             @JsonProperty("remove") REMOVE
+        }
+    }
+
+    /**
+     * Device to server: a change of its account's book, for this place in it, which says who's in the account and is signed by the device that made
+     * it. The server takes it when it's the next one, and hands it to every device of the account, the one it's from too; one that another came
+     * before is dropped. It never reads what a change says: only the devices know who may say what, so nobody else has to be trusted with that.
+     */
+    record Change(UUID book, long number, SignedPayload signed)
+            implements ServerFrame
+    {
+        /** The feature a welcome names once the server keeps the accounts' books. */
+        public static final String FEATURE = "book";
+
+        public Change
+        {
+            requireNonNull(book, "book is null");
+            checkArgument(number > 0, "Invalid number of a change");
+            requireNonNull(signed, "signed is null");
+        }
+    }
+
+    /**
+     * Phone to server: its person paired it with this Mac just now. A phone is in one account at a time, and no other one's Mac takes it from there unless the
+     * phone says this itself. The Mac hears its account anew, and notes each of its phones that it doesn't find in there.
+     */
+    record Paired(@JsonProperty("deviceID") UUID deviceId)
+            implements ServerFrame
+    {
+        public Paired
+        {
+            requireNonNull(deviceId, "deviceId is null");
+        }
+    }
+
+    /** Device to server: what the book of its account has after that many changes. */
+    record ChangesAsked(UUID book, long after)
+            implements ServerFrame
+    {
+        public ChangesAsked
+        {
+            requireNonNull(book, "book is null");
+            checkArgument(after >= 0, "Invalid number of changes");
+        }
+    }
+
+    /**
+     * Server to that device: the next changes after those, at most {@link #MOST}, and how many the book has in all, 0 when the server knows
+     * nothing of it. None come when the server no longer keeps the next one.
+     */
+    record Changes(UUID book, long after, long last, List<SignedPayload> changes)
+            implements ServerFrame
+    {
+        public static final int MOST = 50;
+
+        public Changes
+        {
+            requireNonNull(book, "book is null");
+            checkArgument(after >= 0 && last >= 0, "Invalid number of changes");
+            changes = ImmutableList.copyOf(changes);
+            checkArgument(changes.size() <= MOST, "Too many changes");
         }
     }
 

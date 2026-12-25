@@ -2,7 +2,7 @@
   "admin" : false,
   "features" : [
     "chat",
-    "removals"
+    "book"
   ],
   "keys" : [
     {

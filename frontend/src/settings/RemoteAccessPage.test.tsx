@@ -20,7 +20,7 @@ import { RemoteAccessContents } from './RemoteAccessPage';
 const base: CompanionView = { enabled: false, availability: 'disabled', macName: null, invitation: null, pendingPhone: null,
   phones: [], localNetworkDenied: false, lastSyncedAt: null, contentBytes: null, message: null };
 function render(value: Partial<CompanionView>, now = 100, lidClosed: LidClosedStatus | null = null, busy = false) {
-  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} busy={busy} name="Office Mac" setName={() => {}} copied={false} now={now}
+  return renderToStaticMarkup(<RemoteAccessContents value={{ ...base, ...value }} failed={() => {}} busy={busy} name="Office Mac" setName={() => {}} copied={false} now={now}
     act={() => {}} renamePhone={() => {}} copy={() => {}} openLocalNetwork={() => {}} lidClosed={lidClosed} />);
 }
 
@@ -67,10 +67,10 @@ it('requires separate explicit approval and hides expired invitations and claims
 it('shows each phone on the Wi-Fi link, on the server or when it last reached this Mac, and the Mac\'s Local Network', () => {
   const now = Date.UTC(2026, 10, 25, 12);
   const phones: CompanionView['phones'] = [
-    { grantID: 'a', name: 'Work iPhone', pairedAt: Date.UTC(2026, 10, 2, 12), reachedAt: now, linked: true, onServer: true },
-    { grantID: 'b', name: 'Personal iPhone 16 Pro Max (kept in the car)', pairedAt: null, reachedAt: now - 3 * 60_000, linked: false, onServer: false },
-    { grantID: 'c', name: 'Spare iPhone', pairedAt: null, reachedAt: null, linked: false, onServer: false },
-    { grantID: 'd', name: 'Travel iPhone', pairedAt: null, reachedAt: now, linked: false, onServer: true },
+    { grantID: 'a', phoneID: 'a', name: 'Work iPhone', pairedAt: Date.UTC(2026, 10, 2, 12), reachedAt: now, linked: true, onServer: true },
+    { grantID: 'b', phoneID: 'b', name: 'Personal iPhone 16 Pro Max (kept in the car)', pairedAt: null, reachedAt: now - 3 * 60_000, linked: false, onServer: false },
+    { grantID: 'c', phoneID: 'c', name: 'Spare iPhone', pairedAt: null, reachedAt: null, linked: false, onServer: false },
+    { grantID: 'd', phoneID: 'd', name: 'Travel iPhone', pairedAt: null, reachedAt: now, linked: false, onServer: true },
   ];
   const html = render({ enabled: true, phones }, now);
   expect(html).toContain('Connected over Wi-Fi now');
@@ -89,7 +89,7 @@ it('shows each phone on the Wi-Fi link, on the server or when it last reached th
 it('says what iPhone access shares, the iCloud connection and the synced storage, and removes a phone in red', () => {
   const now = Date.UTC(2026, 10, 25, 12);
   const html = render({ enabled: true, lastSyncedAt: now, contentBytes: 38_200_000,
-    phones: [{ grantID: 'a', name: 'Work iPhone', pairedAt: null, reachedAt: null, linked: false, onServer: false }] }, now);
+    phones: [{ grantID: 'a', phoneID: 'a', name: 'Work iPhone', pairedAt: null, reachedAt: null, linked: false, onServer: false }] }, now);
   expect(html).toContain('Paired iPhones can see and answer this Mac’s work.');
   expect(html).toContain('Connected · last sync');
   expect(html).toContain('38 MB in iCloud');

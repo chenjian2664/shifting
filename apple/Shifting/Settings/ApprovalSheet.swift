@@ -13,15 +13,24 @@
  */
 import SwiftUI
 
-/// A device asking to join this phone's account, as a sheet over whatever is open: its six digits, and Approve once the device's own
-/// person said they match; or why it can't be let in. A phone is everyone's backup: it approves a new Mac when no other is at hand.
+/// A device asking to join this phone's account, as a sheet over whatever is open: its six digits, which stay until this phone's person goes on with
+/// Approve, then a field for the ones the device shows; or why it can't be let in. A phone is everyone's backup: it approves a new Mac when no
+/// other is at hand.
 struct ApprovalSheet: View {
   let device: CompanionServer.Asking
   /// With the digits the other device shows; false when they aren't its.
   let approve: (String) -> Bool
   let decline: () -> Void
   @State private var typed = ""
-  @State private var isWrong = false
+  /// The digits its person compared: with others, as after a break, they compare again.
+  @State private var compared: String?
+  @State private var problem: String?
+  @FocusState private var isTyping: Bool
+
+  /// That the digits match is only the server's word until then: one that put a device of its own between the two would say so before anyone looked.
+  private var types: Bool {
+    device.confirmed && device.digits != nil && compared == device.digits
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
@@ -39,15 +48,16 @@ struct ApprovalSheet: View {
       }
       if device.full == nil {
         Group {
-          if device.confirmed {
+          if types {
             // Read from the other screen, never from this one: the server could have put a device of its own between the two.
             TextField("000 000", text: $typed).keyboardType(.numberPad).multilineTextAlignment(.center)
               .slateText(SlateText(size: 28, line: 36, weight: .semibold, tracking: 120, mono: true, relativeTo: .title))
               .accessibilityLabel("The digits \(device.name) shows")
+              .focused($isTyping).onAppear { isTyping = true }
               .onChange(of: typed) { _, now in
                 typed = String(now.filter { ("0" ... "9").contains($0) }.prefix(6))
                 if !now.isEmpty {
-                  isWrong = false
+                  problem = nil
                 }
               }
           } else if let digits = device.digits {
@@ -64,12 +74,17 @@ struct ApprovalSheet: View {
       }
       Text(explanation).slateText(.muted).foregroundStyle(Slate.foreground).fixedSize(horizontal: false, vertical: true)
       Button("Approve") {
+        guard types else {
+          compared = device.digits
+          return
+        }
         if !approve(typed) {
-          isWrong = true
+          problem = typed == device.digits ? "This iPhone can’t let it in now. Approve it on one of your Macs."
+            : "These aren’t the right digits. Look at \(device.name) again, and decline it if it really shows these."
           typed = ""
         }
       }
-      .buttonStyle(SlateButtonStyle(wide: true)).disabled(device.full != nil || !device.confirmed || typed.count < 6)
+      .buttonStyle(SlateButtonStyle(wide: true)).disabled(device.full != nil || !device.confirmed || types && typed.count < 6)
       Button("Decline", action: decline).buttonStyle(SlateButtonStyle(kind: .outline, wide: true))
       Spacer(minLength: 0)
     }
@@ -84,11 +99,12 @@ struct ApprovalSheet: View {
     if let full = device.full {
       return "Your account has \(full) devices, the most it can have. Remove one in Shifting’s settings on a Mac to let this one in."
     }
-    if isWrong {
-      return "These aren’t the right digits. Look at \(device.name) again, and decline it if it really shows these."
+    if let problem {
+      return problem
     }
     return (device.kind == .client ? "A client: it can do everything on your own server that your Macs can. " : "")
-      + (device.confirmed ? "Type the digits \(device.name) shows. " : "Choose They match on \(device.name) if it shows the same digits. ")
+      + (types ? "Type the digits \(device.name) shows. " : device.confirmed ? "Approve it if \(device.name) shows the same digits. "
+        : "Choose They match on \(device.name) if it shows the same digits. ")
       + "Once in, it reaches every computer in your account."
   }
 

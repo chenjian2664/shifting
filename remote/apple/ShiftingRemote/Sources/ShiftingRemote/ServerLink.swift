@@ -73,8 +73,8 @@ public final class ServerLink: @unchecked Sendable {
     case ask(email: String, name: String, again: Bool, code: String? = nil)
   }
 
-  /// The account's first device, which every entry in its list leads back to, as this device learned it where the server couldn't
-  /// change it: itself, joining with a code, or from the device that approved it.
+  /// The account's first device, as this device learned it where the server couldn't change it: itself, joining with a code, or from the
+  /// device that approved it. The entries that this one signs name it.
   public struct Root: Codable, Equatable, Sendable {
     public let id: UUID
     public let publicKey: Data
@@ -98,6 +98,13 @@ public final class ServerLink: @unchecked Sendable {
     var confirmed = false
     /// What the device asking to join is, as this one knows it: the digits depend on that.
     var kind: ServerAccount.Device.Kind?
+    /// What stands for this comparison, once both nonces are in.
+    var comparison: Data?
+
+    /// The other one, as a device that asks to join.
+    var device: AccountChange.Device {
+      .init(id: other, name: otherName, publicKey: otherKey, kind: kind ?? .mac)
+    }
   }
 
   /// Bad hello, not let in, connected elsewhere, suspended, update needed, asked too often.
@@ -105,6 +112,8 @@ public final class ServerLink: @unchecked Sendable {
   /// How many comparisons this device takes part in within a day, asking to join or in: each is one more guess for a server in the
   /// middle, which can break one off once it knows the digits.
   private static let mostComparisons = 30
+  /// How many of them at once: any two digits that show at the same time are a chance that they match.
+  private static let mostAtOnce = 3
 
   public let host: String
   /// This device's name, as a device asking to join hears it when this one starts comparing digits.
@@ -129,7 +138,7 @@ public final class ServerLink: @unchecked Sendable {
   private let onAlertKinds: @Sendable ([SignedPayload]) -> Void
   /// On a Mac: every Live Activity following its tasks as its phone signed it, after each change, for keeping across restarts.
   private let onFollows: @Sendable ([SignedPayload]) -> Void
-  /// On a phone: a task host of its account handed it a grant, which it checks against the account's list.
+  /// On a phone: a task host of its account handed it a grant, which it checks against the account's book.
   private let onGrant: @Sendable (UUID, SignedPayload) -> Void
   private let queue = DispatchQueue(label: "io.github.shifting-labs.shifting.remote.server")
   private var join: Join?
@@ -143,8 +152,8 @@ public final class ServerLink: @unchecked Sendable {
   private var request: ServerFrame.Request?
   /// The invite this device made last, whose code only this answer held.
   private var invited: (email: String, code: String, expiresAt: Int64)?
-  /// While asking to join: the comparisons the account's devices started, one with each, kept when the connection breaks and over
-  /// a restart. While in: the comparisons this device started, by the device asking.
+  /// While asking to join, and until this device knows the account's first one: the comparisons the account's devices started, one with
+  /// each, kept when the connection breaks and over a restart. While in: the comparisons this device started, by the device asking.
   private var asked: [Comparing] = []
   private var comparing: [UUID: Comparing] = [:]
   private var comparedAt: [Date] = []
@@ -157,19 +166,38 @@ public final class ServerLink: @unchecked Sendable {
   private var ping: DispatchSourceTimer?
   /// Nothing came from the server since the last ping.
   private var silent = false
+  /// Whom this device is paired with, and those of them that it exchanges envelopes with: none that was taken off the account, and no host that
+  /// the account's book doesn't have.
+  private var trusted: [UUID: Peer] = [:]
   private var peers: [UUID: Peer] = [:]
+  /// On a phone: each Mac that its person paired it with, on this server or not, by its key and its pairings.
+  private var macs: [UUID: MemoRing.Pairing] = [:]
   /// Whom to trust was said; until then a computer takes nobody's note back.
   private var knowsPeers = false
   private var notes: [UUID: SignedPayload] = [:]
   private var peerKeys: [UUID: P256.KeyAgreement.PublicKey] = [:]
   private var membersSentAt: [UUID: Date] = [:]
-  /// Phones this connection revoked, and phones it let back in after the removal at that time, so each is said once.
+  /// Phones this connection revoked, and phones it let back in after the server said they were removed at that time, so each is said once.
   private var revoked: Set<UUID> = []
   private var readmitted: [UUID: Int64] = [:]
-  /// Phones this computer's person took off the account here, and when.
-  private var removedHere: [UUID: Int64] = [:]
-  /// The server keeps a removal as the device that took one off signed it.
-  private var takesRemovals = false
+  /// How often this connection put one back of itself: whoever takes one off again and again would otherwise use up what this computer may say there.
+  private var putBacks = 0
+  private static let mostPutBacks = 20
+  /// Those that this connection told the server once more to take off.
+  private var retold: Set<UUID> = []
+  /// The server keeps the account's book, and this device has all of it that the server has, so its own changes fit.
+  private var keepsBook = false
+  private var isCurrent = false
+  /// The change of its own that this device waits for, by its number.
+  private var sent: Int?
+  /// The book as this device follows it on its way out: whoever used this link may already begin another account.
+  private var leaving: AccountBook?
+  /// Devices its person let in, until the book has them.
+  private var approving: [UUID: Comparing] = [:]
+  /// The comparison by which a device that lets this one in told it who's in the account, as the server could say that again later; and the
+  /// account's first device alone, as one tells it that knows of no book.
+  private var toldBy: Data?
+  private var toldRoot: Root?
   private var inbox = LinkInbox()
   /// Envelopes sent and not yet delivered, oldest first. They outlast a connection, so after a new run, whose server lost what
   /// waited, they go again.
@@ -199,11 +227,11 @@ public final class ServerLink: @unchecked Sendable {
   private var endedActivities: Set<UUID> = []
   /// On a Mac: the Live Activities its phones started for its tasks, by activity, and as each phone signed it.
   private var follows: [UUID: (follow: ActivityFollow, signed: SignedPayload)] = [:]
-  /// The account's devices as its checked list says.
-  private var members: [UUID: AccountList.Member] = [:]
-  /// On a computer: the account's other computers, Macs and task hosts, as that list says. They may send it backend calls
-  /// and their answers, and nothing else this way.
-  private var computers: [UUID: AccountList.Member] = [:]
+  /// The account's devices as its book says; nobody's while this device has none, whatever the server lists.
+  private var members: [UUID: AccountBook.Member] = [:]
+  /// On a computer: the account's other computers, Macs and task hosts. They may send it backend calls and their answers, and nothing else
+  /// this way.
+  private var computers: [UUID: AccountBook.Member] = [:]
   /// Pieces of backend calls that arrived, checked, until the host part takes them; and pieces of answers, until the computer that
   /// called takes them. Each in the order it came.
   private var calls: [BackendCall] = []
@@ -226,11 +254,17 @@ public final class ServerLink: @unchecked Sendable {
   private var chatSpoken = false
   /// Chat frames wait to be taken, or chat connected or dropped, or the memo's keys changed.
   private let onChat: @Sendable () -> Void
-  /// What this device knows of its person's memo; nil on one with no memo, as a task host, which others may run.
-  private let memo: MemoKeeper?
+  /// What this device knows of its person's account and memo itself, whatever the server says.
+  private let keeper: MemoKeeper
+  /// It has a memo to share, as a task host, which others may run, hasn't.
+  private let hasMemo: Bool
   /// What each of the person's other devices was last told about the memo, whether the server has that, and until when it waits there: for
   /// ever once it has come.
   private var memoTold: [UUID: (word: MemoKeys, envelope: UUID, isTaken: Bool, until: Int64)] = [:]
+  /// What goes along when this phone asks one of its Macs who's in, another one after each book that it took; and, on a Mac, what each phone asked
+  /// with last. A book counts only with it, as whoever runs the server could hand out one from an earlier time again.
+  private var question = UUID()
+  private var questions: [UUID: UUID] = [:]
 
   /// One call's side of the server's mailbox: its pieces not delivered yet, and the pieces waiting for room behind them.
   private struct Flow {
@@ -251,6 +285,12 @@ public final class ServerLink: @unchecked Sendable {
   /// How long a piece may wait for room: a computer that takes nothing for this long is gone, and a task host's part can't hold its
   /// helper's request open for longer than its helper's answers may take.
   static let roomWait: TimeInterval = 20
+  /// Notes of devices that this one doesn't know yet, and changes in one frame: more than an account has, and as many as a server sends.
+  private static let mostNotes = 64
+  private static let mostChanges = 50
+  /// How long a change of this device's may take to come back from the server.
+  private static let changeWait: TimeInterval = 10
+  private static let leaveWait: TimeInterval = 3
 
   public init(host: String, name: String = "", kind: ServerAccount.Device.Kind = .mac, endpoint: URL? = nil, identity: DeviceIdentity, isMac: Bool, sealing: [SealingKeyPair], join: Join? = nil,
               asked: [Comparing] = [], pin: String? = nil, root: Root? = nil, chat: Bool = false, memo: MemoKeeper? = nil, pingInterval: TimeInterval = 25,
@@ -276,7 +316,8 @@ public final class ServerLink: @unchecked Sendable {
     self.pin = pin
     self.root = root
     self.chat = chat
-    self.memo = memo
+    keeper = memo ?? MemoKeeper()
+    hasMemo = memo != nil && kind != .host
     self.pingInterval = pingInterval
     socketFor = socket
     self.onInput = onInput
@@ -290,6 +331,12 @@ public final class ServerLink: @unchecked Sendable {
     self.onGrant = onGrant
     self.onCalls = onCalls
     self.onChat = onChat
+    keeper.change { ring in
+      ring.own = identity.id
+      if case .ask(_, _, true, _) = join {
+        ring.ask()
+      }
+    }
   }
 
   public func start() {
@@ -405,9 +452,32 @@ public final class ServerLink: @unchecked Sendable {
     queue.sync { root }
   }
 
-  /// The account's devices as its list says, checked back to the first one.
-  public var currentMembers: [UUID: AccountList.Member] {
+  /// The account's devices as its book says; none while this device has no book.
+  public var currentMembers: [UUID: AccountBook.Member] {
     queue.sync { members }
+  }
+
+  /// The server keeps the account's book, so what one device changes reaches the others.
+  public var hasBook: Bool {
+    queue.sync { keepsBook }
+  }
+
+  /// What this device knows of who's in has a gap that nobody fills any more, so it has to be let in anew.
+  public var missesChanges: Bool {
+    ring.isCutOff
+  }
+
+  /// Who's in the account as this device knows it, whatever the server lists; nil while nobody told it.
+  public var currentBook: AccountBook? {
+    queue.sync { ring.book }
+  }
+
+  /// The account's devices that know it as this one does, or didn't say yet.
+  public var currentFellows: Set<UUID> {
+    queue.sync {
+      let ring = ring
+      return Set(ring.book?.members.map(\.id).filter { ring.counts($0) && !ring.disagrees($0) } ?? [])
+    }
   }
 
   /// On a phone: the account's first device, as its Mac's signed address names it.
@@ -443,6 +513,7 @@ public final class ServerLink: @unchecked Sendable {
       guard case .waiting = state, same.count == 1, let index = same.first else { return false }
       if !asked[index].confirmed {
         asked[index].confirmed = true
+        keeper.change { $0.confirm(asked[index].other) }
         write(.confirmed, to: asked[index].other)
         onState(state)
       }
@@ -529,9 +600,9 @@ public final class ServerLink: @unchecked Sendable {
   }
 
   /// Starts the account this device waits to join over with this device alone; false, waiting on as before, when the server didn't
-  /// let it in.
+  /// let it in. When its answer got lost, the next one says which it was.
   public func startOver(answerWithin: TimeInterval = 10) async -> Bool {
-    let started = await change(.startOver, answerWithin: answerWithin) { [self] in
+    await change(.startOver, answerWithin: answerWithin) { [self] in
       startsOver = if case .waiting = state {
         request?.devices != nil
       } else {
@@ -539,10 +610,6 @@ public final class ServerLink: @unchecked Sendable {
       }
       return startsOver
     }
-    if !started {
-      queue.async { [self] in startsOver = false }
-    }
-    return started
   }
 
   /// Says GitHub named this Mac's person, with the code its page handed over and the secret this Mac asked with: who they are there
@@ -577,9 +644,28 @@ public final class ServerLink: @unchecked Sendable {
     }
   }
 
-  /// Stops asking, or leaves the server, which then forgets this Mac; then stops.
+  /// Stops asking, or leaves the server, which then forgets this Mac; then stops. The account's book says so first: that the server no longer
+  /// lists it would change nothing for the others. A server that doesn't pass that on is left all the same.
   public func leave() {
-    queue.async { [self] in stop(saying: .leave, if: isJoined) }
+    queue.async { [self] in
+      leaving = isCurrent ? ring.book : nil
+      sayLast()
+      queue.asyncAfter(deadline: .now() + Self.leaveWait) { [self] in
+        if leaving != nil {
+          leaving = nil
+          sayLast()
+        }
+      }
+    }
+  }
+
+  /// That this device is out, again when another's change came first, until the book has it; then it's gone.
+  private func sayLast() {
+    guard let book = leaving, book.member(identity.id) != nil, let last = try? book.change(.takeOff([identity.id]), by: identity) else {
+      leaving = nil
+      return stop(saying: .leave, if: isJoined)
+    }
+    write(.change(book: book.id, number: book.number + 1, change: last))
   }
 
   /// The Mac is going to sleep: the server hears so, and shows its phones it's asleep rather than away, before the connection
@@ -596,11 +682,11 @@ public final class ServerLink: @unchecked Sendable {
   public func compare(_ asking: UUID, answerWithin: TimeInterval = 5) -> Bool {
     queue.sync {
       guard isConnected, let waiting = account?.waiting.first(where: { $0.deviceID == asking }),
-            let publicKey = try? identity.publicIdentity.publicKey else { return false }
+            (try? DevicePublicIdentity(id: asking, publicKey: waiting.publicKey)) != nil, let publicKey = try? identity.publicIdentity.publicKey else { return false }
       if let started = comparing[asking], started.digits != nil || started.startedAt.timeIntervalSinceNow > -answerWithin {
         return true
       }
-      guard mayCompare else { return false }
+      guard mayCompare, comparing[asking] != nil || comparing.count < Self.mostAtOnce else { return false }
       comparing[asking] = Comparing(other: asking, otherKey: waiting.publicKey, otherName: waiting.name, nonce: ApprovalStep.nonce(), kind: waiting.kind)
       write(.start(publicKey: publicKey, name: name), to: asking)
       return true
@@ -616,67 +702,89 @@ public final class ServerLink: @unchecked Sendable {
     }
   }
 
-  /// Lets a device asking to join this device's account in, once its person typed the digits it shows here: it hears the account's
-  /// first device, and the server gets the entry this device signs for it. False until the asking device's person said the digits
-  /// match, and for any others. That they match comes through the server, which could say so of a device of its own, as could the
-  /// digits shown here after the first comparison: only the ones read from the asking device's screen tell.
+  /// Lets a device asking to join this device's account in, once its person typed the digits it shows here. False until the asking device's
+  /// person said the digits match, and for any others. That they match comes through the server, which could say so of a device of its own, as
+  /// could the digits shown here after the first comparison: only the ones read from the asking device's screen tell. The account's book has
+  /// the device first, so that what it's told then is the account it's in.
   public func approve(_ asking: UUID, digits: String) -> Bool {
     queue.sync {
-      guard isConnected, let root, let compared = comparing[asking], compared.digits == digits, compared.confirmed,
+      guard isConnected, let compared = comparing[asking], compared.digits == digits, compared.confirmed,
             let waiting = account?.waiting.first(where: { $0.deviceID == asking }), waiting.publicKey == compared.otherKey else { return false }
-      let ring = memo?.ring
-      // A phone counts by its Mac's note, not as one of the computers.
-      let known = (ring?.known(in: root.id) ?? []) + (isMac ? [identity.id] : [])
-      let kind = compared.kind ?? waiting.kind
-      let approvedAt = Self.milliseconds()
-      guard let word = try? AccountRoot(rootID: root.id, publicKey: root.publicKey, deviceID: asking, out: (ring?.out(in: root.id) ?? []).suffix(64).map(\.id),
-                                        known: known).signed(by: identity),
-        let document = try? ApprovalStep.approved(word).document(),
-        let entry = try? AccountEntry(rootID: root.id, deviceID: asking, name: waiting.name, publicKey: waiting.publicKey,
-                                      approvedBy: identity.id, approvedAt: approvedAt, kind: kind).signed(by: identity) else { return false }
-      // The word first, so it's there before the server welcomes the device.
-      write(.exchange(deviceID: asking, document: document))
-      write(.decide(deviceID: asking, choice: .approve, entry: entry))
-      // Its person was shown a Cloud host, so it's none of those that get the memo's keys, whatever the server calls it next.
-      if kind == .host {
-        memo?.change { $0.letIn(asking, since: approvedAt, isHost: true, by: identity.id, in: root.id) }
+      guard keepsBook, let book = ring.book else {
+        // Where the server keeps none, the list is all there is. Whoever has a book needs a server that does, and an iPhone that its Mac hasn't told
+        // it yet would leave the new one out of it.
+        return !keepsBook && ring.book == nil && letIn(compared)
       }
-      comparing[asking] = nil
+      // One is in the book already when the connection broke before the server heard that it may come in.
+      guard isInBook, book.has(compared.device) || book.takes(compared.device, by: identity.id) else { return false }
+      approving[asking] = compared
+      keeper.change { $0.letIn(compared.device) }
+      advance()
       return true
     }
   }
 
-  /// Turns down a device asking to join, or removes a device: one of this account's, or anyone's from an admin's device. This Mac
-  /// ends its own pairing with a phone right then, and the others do once they see that this device signed it. False unless connected.
-  public func decide(_ deviceID: UUID, _ choice: ServerFrame.Choice) -> Bool {
-    queue.sync {
-      guard isConnected, choice != .approve else { return false }
-      let now = Self.milliseconds()
-      let removal = choice == .remove && takesRemovals ? root.flatMap {
-        try? AccountRemoval(rootID: $0.id, deviceID: deviceID, removedBy: identity.id, removedAt: now).signed(by: identity)
-      } : nil
-      write(.decide(deviceID: deviceID, choice: choice, entry: removal))
-      comparing[deviceID] = nil
-      if choice == .remove, let root {
-        if peers[deviceID] != nil {
-          removedHere[deviceID] = now
-          onInput()
-        }
-        change { $0.takeOff(deviceID, in: root.id) }
-        shareMemo()
-      }
-      return true
-    }
-  }
-
-  /// A change to the memo's ring. Whom the account's list counts depends on who's out, so it's checked again when that changed.
-  @discardableResult private func change(_ edit: (inout MemoRing) -> Void) -> Bool {
-    guard let memo, let root else { return false }
-    let out = memo.ring.out(in: root.id)
-    memo.change(edit)
-    guard memo.ring.out(in: root.id) != out else { return false }
-    countComputers()
+  /// The server gets the entry this device signs for one that it compared digits with, which hears the account first: so it's there before the
+  /// server welcomes the device.
+  private func letIn(_ one: Comparing) -> Bool {
+    guard let root, let comparison = one.comparison, tell(one.other, by: comparison),
+          let entry = try? AccountEntry(rootID: root.id, deviceID: one.other, name: one.otherName, publicKey: one.otherKey, approvedBy: identity.id,
+                                        approvedAt: Self.milliseconds(), kind: one.device.kind).signed(by: identity) else { return false }
+    write(.decide(deviceID: one.other, choice: .approve, entry: entry))
+    // Only now: with a comparison begun anew before that, as an app does while digits are missing, the other one would forget the one it goes by.
+    comparing[one.other] = nil
+    keeper.change { $0.answer(one.other, comparison: comparison) }
     return true
+  }
+
+  /// Tells a device that this one let in who's in the account, and its first device, which an app from before the book goes by.
+  private func tell(_ other: UUID, by comparison: Data) -> Bool {
+    guard let root, let word = try? ApprovalStep.approved(AccountRoot(rootID: root.id, publicKey: root.publicKey, deviceID: other).signed(by: identity)).document() else { return false }
+    if let book = ring.book {
+      guard isInBook, book.member(other) != nil, let all = try? ApprovalStep.book(ToldBook(deviceID: other, comparison: comparison, root: root, book: book).signed(by: identity)).document(),
+            all.count <= ServerFrame.maximumExchangeBytes else { return false }
+      write(.exchange(deviceID: other, document: all))
+    }
+    write(.exchange(deviceID: other, document: word))
+    return true
+  }
+
+  /// Turns down a device asking to join, or removes a device: one of this account's, or anyone's from an admin's device, and with it others
+  /// that came in by it. For this device they're out right then, whenever the book has it; so is a phone's pairing with this Mac, and the other
+  /// Macs end theirs once they see that a device of the account did this. False unless connected, and while this device isn't in the account's
+  /// book: the server alone would hear of it.
+  public func decide(_ deviceID: UUID, _ choice: ServerFrame.Choice, also others: [UUID] = []) -> Bool {
+    queue.sync {
+      let all = [deviceID] + others
+      // An admin may remove someone else's too, which this account's book has nothing to do with.
+      let own = all.filter { id in account?.devices.contains { $0.deviceID == id } == true || ring.book?.member(id) != nil }
+      guard isConnected, choice != .approve, choice != .remove || own.isEmpty || !keepsBook || isInBook else { return false }
+      comparing[deviceID] = nil
+      if choice == .remove, !own.isEmpty {
+        // The book first: what only the server took off, the others put back.
+        amend { $0.takeOff(own) }
+        advance()
+      }
+      all.forEach { write(.decide(deviceID: $0, choice: choice, entry: nil)) }
+      moved()
+      return true
+    }
+  }
+
+  private var ring: MemoRing {
+    keeper.ring
+  }
+
+  /// The window hears each time that another key seals, or none: until then it goes on with the one that whoever was just taken off may have.
+  private func amend(_ edit: (inout MemoRing) -> Void) {
+    let (seals, book) = (ring.seals, ring.known?.id)
+    keeper.change(edit)
+    if ring.known?.id != book {
+      (isCurrent, sent) = (false, nil)
+    }
+    if chat, ring.seals != seals {
+      onChat()
+    }
   }
 
   /// An admin invites someone, naming who they are on GitHub, or cancels their invite; says who someone with an account is on
@@ -699,39 +807,89 @@ public final class ServerLink: @unchecked Sendable {
   }
 
   /// The devices this one may exchange envelopes with now. A Mac's member notes follow: new phones get one, and phones that left
-  /// are revoked.
-  public func trust(_ current: [Peer]) {
+  /// are revoked. A phone says every Mac that it's `paired` with, as some may be on another server.
+  public func trust(_ current: [Peer], paired: [Peer]? = nil) {
     queue.async { [self] in
-      peers = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+      let before = trusted
+      trusted = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+      macs = Dictionary((paired ?? current).filter { !$0.isHost }.map { ($0.id, .init(key: $0.publicKey, ids: $0.grants)) }, uniquingKeysWith: { $1 })
       knowsPeers = true
-      peerKeys = peerKeys.filter { peers[$0.key] != nil || computers[$0.key] != nil }
-      for id in notes.keys {
-        verifyNote(of: id)
+      // One that was paired anew is told all of it once more, as it may have been in another account since.
+      for (id, peer) in trusted where before[id].map({ $0.grants != peer.grants }) ?? false {
+        memoTold[id] = nil
       }
+      // First which of them are over.
+      pair()
       sendMembers()
-      updateReach()
-      shareMemo()
+      sayPaired()
+      moved()
     }
   }
 
-  /// On a computer: the trusted phones someone took off the account, and when. The app ends its pairing with each that one of the
-  /// person's own devices took off, unless it paired that phone again since.
+  /// On a phone: the server has it in one account at a time, and takes another one's note of it only once the phone itself says that its person paired
+  /// the two.
+  private func sayPaired() {
+    guard !isMac, keepsBook, isConnected else { return }
+    let ring = ring
+    for mac in trusted.keys where ring.waits(for: mac) {
+      write(.paired(deviceID: mac))
+    }
+  }
+
+  /// A Mac's phones are in its person's account; a phone hears of that from the Macs it's paired with.
+  private func pair() {
+    guard knowsPeers else { return }
+    let phones = trusted.values.sorted { $0.id.uuidString < $1.id.uuidString }.map { (AccountChange.Device(id: $0.id, name: $0.name, publicKey: $0.publicKey, kind: .phone), $0.grants) }
+    amend { ring in
+      if isMac {
+        ring.pair(with: phones)
+      } else {
+        ring.pair(withMacs: macs, now: Self.milliseconds())
+      }
+    }
+  }
+
+  /// Whom this device is paired with, but for those that the account's book says are out, and the hosts that it doesn't have.
+  private func sift() {
+    let ring = ring, ended = ring.ended
+    peers = trusted.filter { id, peer in
+      !ended.contains(id) && (!peer.isHost || ring.book?.member(id).map { $0.device.kind == .host && $0.device.publicKey == peer.publicKey } == true)
+    }
+  }
+
+  /// On a phone: those of its Macs that another device took off the account since it was paired with them, and its task hosts that the account's
+  /// book doesn't have. The app ends its pairing with each.
+  public var endedMacs: Set<UUID> {
+    queue.sync { endedPeers() }
+  }
+
+  private func endedPeers() -> Set<UUID> {
+    let ring = ring
+    // What a server tells beside the one with this phone's own account is about Macs there: a stolen one can tell anything on a server of its own.
+    let ended = hasMemo ? ring.ended : ring.ended.filter { trusted[$0] != nil }
+    return isMac ? [] : ended.union(ring.book == nil ? [] : trusted.values.filter { $0.isHost && peers[$0.id] == nil }.map(\.id))
+  }
+
+  /// On a computer: the trusted phones that one of the person's own devices took off the account, each with its pairings from before that, which
+  /// the app ends; and those that only the server says were removed, with when.
   public var removedPhones: [HelperRemovedPhone] {
     queue.sync { removedPeers() }
   }
 
-  /// Lets a phone back in that was paired again after it was taken off the account: the server takes a new note for one only from a
-  /// computer that revoked it first.
+  /// Lets a phone back in that was paired again after the server says that it was removed. False for one that was taken off by the account's book and
+  /// not paired again since, whatever the app went by.
   public func readmit(_ phone: UUID) -> Bool {
-    queue.sync {
-      guard isConnected, let removal = removedPeers().first(where: { $0.phoneID == phone }) else { return false }
-      readmitted[phone] = removal.removedAt
-      removedHere[phone] = nil
-      write(.revoke(phoneID: phone))
-      membersSentAt[phone] = nil
-      sendMembers()
-      return true
-    }
+    queue.sync { putBack(phone) }
+  }
+
+  /// The server takes a new note for a phone that was removed only from a computer that revoked it first.
+  private func putBack(_ phone: UUID) -> Bool {
+    guard isConnected, trusted[phone] != nil, !ring.ended.contains(phone), let removedAt = removedByServer[phone], readmitted[phone] != removedAt else { return false }
+    readmitted[phone] = removedAt
+    write(.revoke(phoneID: phone))
+    membersSentAt[phone] = nil
+    sendMembers()
+    return true
   }
 
   /// This device's sealing keys after a weekly renewal; peers get the new one's note.
@@ -765,43 +923,49 @@ public final class ServerLink: @unchecked Sendable {
     queue.sync {
       let taken = Data(chatLines.prefix(budget))
       chatLines = Data(chatLines.dropFirst(taken.count))
-      let chatState: HelperChat.State = !chat ? .off : isConnected ? chatSpoken ? .connected : .unsupported
+      let chatState: HelperChat.State = !chat ? .off : isConnected && !isAway ? chatSpoken ? .connected : .unsupported
         : state == .refused(ServerFrame.CloseCode.suspended.rawValue) ? .suspended : .connecting
       return (HelperChat(state: chatState, run: chatRun, frames: taken, memo: chatMemo), !chatLines.isEmpty)
     }
   }
 
+  /// On a phone: the account it goes by, as this server knows it. Another one isn't told of it.
+  private var home: ServerHello.Home? {
+    let ring = ring
+    guard !isMac, let home = ring.home, home.host == host, let book = ring.known else { return nil }
+    return .init(account: home.account, book: book.id, number: book.number)
+  }
+
+  /// On a phone: the server has let it into another account than the one its book is of, or hasn't said into which. Whoever has one of its Macs can
+  /// bring that about, so what its person writes doesn't go there.
+  private var isAway: Bool {
+    guard !isMac, let home = ring.home else { return false }
+    return account.map { $0.id.map { $0 != home.account } ?? false } ?? true
+  }
+
   private var chatMemo: HelperChat.Memo? {
-    guard chat, let ring = memo?.ring else { return nil }
+    let ring = ring
+    guard chat, hasMemo, ring.seals != nil, !isAway else { return nil }
     return .init(keys: ring.keys.map(\.key), devices: (account?.devices ?? []).compactMap { device in
       guard device.deviceID != identity.id else { return .init(name: device.name, kind: device.kind, thisDevice: true, hasKeys: true) }
-      guard let root, device.kind != .host, device.kind == .phone || !ring.isOut(device.deviceID, in: root.id) else { return nil }
-      return .init(name: device.name, kind: device.kind, thisDevice: false,
-                   hasKeys: trustedKey(of: device.deviceID) == nil ? nil : ring.hasAll(device.deviceID, in: root.id))
+      guard ring.lets(device.deviceID) else { return nil }
+      return .init(name: device.name, kind: device.kind, thisDevice: false, hasKeys: trustedKey(of: device.deviceID) == nil ? nil : ring.hasAll(device.deviceID))
     })
   }
 
-  /// Follows which devices of the account may have the memo's keys, and tells each what this one knows of the memo. Once is enough: a
-  /// connection that broke before the server had it says it again, and so does one that waited for its device for too long.
+  /// Tells each device that may have the memo's keys what this one knows of the account, and of the memo if it has one. Once is enough: a connection
+  /// that broke before the server had it says it again, and so does one that waited for its device for too long. A phone asks each of its Macs whose
+  /// book it would go by now, as that one may have told it before.
   private func shareMemo() {
-    guard isConnected, let memo, let root, let account else { return }
+    let ring = ring
+    guard isConnected, isInBook || !isMac, let account else { return }
     let now = Self.milliseconds()
-    let kinds = Dictionary(account.devices.map { ($0.deviceID, $0.kind) }, uniquingKeysWith: { $1 })
-    func follow() -> Bool {
-      let computers = members.filter { $0.value.kind != .phone && $0.key != identity.id }.compactMapValues { member in
-        kinds[member.id].map { (since: member.since, isHost: member.kind == .host || $0 == .host || peers[member.id]?.isHost == true, by: member.approvedBy) }
-      }
-      let phones = isMac && knowsPeers ? Set(peers.keys).subtracting(removedPeers().map(\.phoneID)) : nil
-      let gone = Set(signedRemovals().keys)
-      return change { $0.follow(computers: computers, phones: phones, gone: gone, in: root.id, now: now) }
-    }
-    if follow() {
-      _ = follow()
-    }
-    let ring = memo.ring
-    for id in peerKeys.keys where ring.lets(id, in: root.id) {
-      let word = MemoKeys(from: identity.id, to: id, keys: ring.keys, out: ring.out(in: root.id), known: ring.known(in: root.id))
-      if let told = memoTold[id], told.word == word, told.until > now {
+    let listed = Set(account.devices.map(\.deviceID))
+    for id in peerKeys.keys where listed.contains(id) {
+      let asks = !isMac && peers[id]?.isHost == false && ring.wouldGoAlong(with: id)
+      guard asks || isInBook && ring.lets(id), let word = asks ? .asking(from: identity.id, to: id, question: question)
+        : ring.word(for: id, from: identity.id, withKeys: hasMemo, question: questions[id]) else { continue }
+      if let told = memoTold[id], told.word.says(word), told.until > now {
         continue
       }
       guard let signed = try? word.signed(by: identity), let envelope = post(.memoKeys(signed), to: id) else { continue }
@@ -809,13 +973,47 @@ public final class ServerLink: @unchecked Sendable {
     }
   }
 
-  /// Another device's word about the memo counts when that device may have its keys, and signed it. The others hear what's new, and so does
+  /// Another device's word about the memo counts when that device is in the account, and signed it. The others hear what's new, and so does
   /// the one it came from: this one has its keys now.
   private func take(memoKeys signed: SignedPayload, from other: UUID) {
-    guard let memo, let root, memo.ring.lets(other, in: root.id), let publicKey = trustedKey(of: other),
+    guard let publicKey = trustedKey(of: other), let from = try? DevicePublicIdentity(id: other, publicKey: publicKey), let own = try? identity.publicIdentity,
           let word = try? MemoKeys.open(signed, from: other, to: identity.id, publicKey: publicKey) else { return }
-    change { $0.take(word, in: root.id, now: Self.milliseconds()) }
-    shareMemo()
+    if word.asks {
+      // It's told what this one knows once more, all of it.
+      keeper.change { $0.forget(other) }
+      (memoTold[other], questions[other]) = (nil, word.question)
+      return shareMemo()
+    }
+    let isAnswer = word.whole != nil && word.question == question
+    let first = !isMac && peers[other]?.isHost == false && isAnswer ? root?.id : nil, (before, home) = (ring.known?.id, ring.home), wasNew = hasMemo && ring.waits(for: other)
+    amend { $0.take(word, from: from, own: own, root: first, withKeys: hasMemo, now: Self.milliseconds()) }
+    // A phone's account is where it took the book. Or, by the same book, where the Mac is that its person just paired it with: the server may have
+    // another name by now.
+    if !isMac, ring.known?.id != before || wasNew && !ring.waits(for: other) && ring.known?.id == word.book {
+      keeper.change { $0.home = account?.id.map { .init(host: host, pin: pin, account: $0) } }
+    }
+    if !isMac, ring.known?.id != before || ring.home != home {
+      question = UUID()
+      if ring.home != nil {
+        // It tells the server at once which account is its own, as it may be put out before it comes again.
+        moved()
+        drop()
+        let current = generation
+        queue.async { [weak self] in
+          if let self, current == generation {
+            connect()
+          }
+        }
+        return
+      }
+    } else if !isMac, !isAnswer, ring.wouldGoAlong(with: other) {
+      // It's no answer, as from a Mac that started again meanwhile, so this phone asks once more.
+      memoTold[other] = nil
+    }
+    if word.book == ring.book?.id, word.number > ring.book?.number ?? 0 || !isCurrent {
+      askChanges()
+    }
+    moved()
     if chat {
       onChat()
     }
@@ -824,7 +1022,7 @@ public final class ServerLink: @unchecked Sendable {
   /// Sends one chat frame as the window wrote it; false while chat isn't connected, and for anything that isn't chat.
   public func send(chat text: String) -> Bool {
     queue.sync {
-      guard chat, chatSpoken, isConnected, Self.isChat(text) else { return false }
+      guard chat, chatSpoken, isConnected, !isAway, Self.isChat(text) else { return false }
       write(text)
       return true
     }
@@ -976,7 +1174,7 @@ public final class ServerLink: @unchecked Sendable {
     queue.sync { inbox.drainWatches() }
   }
 
-  /// The account's other computers this one may send backend calls or answers to, as its checked list says.
+  /// The account's other computers this one may send backend calls or answers to, as its book says.
   public var currentComputers: Set<UUID> {
     queue.sync { Set(computers.keys) }
   }
@@ -1128,7 +1326,9 @@ public final class ServerLink: @unchecked Sendable {
       }
       if let frame = try? JSONDecoder().decode(ServerFrame.self, from: Data(text.utf8)) {
         if frame == .unknown("chat") {
-          keep(chat: text)
+          if !isAway {
+            keep(chat: text)
+          }
         } else {
           handle(frame)
         }
@@ -1153,9 +1353,16 @@ public final class ServerLink: @unchecked Sendable {
   }
 
   private func handle(_ frame: ServerFrame) {
+    if let book = leaving {
+      if case let .change(book.id, number, signed) = frame, number == book.number + 1 {
+        leaving?.follow(signed)
+        sayLast()
+      }
+      return
+    }
     switch frame {
     case let .challenge(nonce):
-      guard let hello = try? ServerHello(server: host, deviceID: identity.id, nonce: nonce, features: chat ? ["chat"] : []).signed(by: identity),
+      guard let hello = try? ServerHello(server: host, deviceID: identity.id, nonce: nonce, features: chat ? ["chat"] : [], home: home).signed(by: identity),
             let publicKey = try? identity.publicIdentity.publicKey else { return }
       switch join {
       case let .code(code, name): write(.join(code: code, name: name, kind: kind, publicKey: publicKey, hello: hello))
@@ -1176,12 +1383,13 @@ public final class ServerLink: @unchecked Sendable {
       naming.flatMap { outcomes.removeValue(forKey: $0) }?(true)
     case let .request(request):
       self.request = request
+      startsOver = false
       if request.state != .waiting {
         set(.answered(request.state))
       } else if let expiresAt = request.expiresAt {
         set(.waiting(expiresAt: expiresAt))
         // Said as the connection broke, it may not have come through.
-        asked.filter(\.confirmed).forEach { write(.confirmed, to: $0.other) }
+        sayConfirmed()
       }
     case let .exchange(from, document):
       if let step = ApprovalStep.read(document) {
@@ -1191,29 +1399,72 @@ public final class ServerLink: @unchecked Sendable {
       }
     case let .account(current):
       // Whoever knows a phone could write a note for it, and so take it into an account of theirs: only one by a computer it trusts
-      // counts. The server has the right one once that computer connects, so the phone tries again, as seldom as it ever does.
-      guard isMac || current.entries.contains(where: letsIn) else {
+      // counts. The server has the right one once that computer connects, so the phone tries again, as seldom as it ever does. In its own
+      // account it stays whoever let it in: it wouldn't hear who is taken off otherwise.
+      let isOwn = ring.home.map { $0.host == host && $0.account == current.id } == true
+      guard isMac || isOwn || current.entries.contains(where: letsIn) else {
         drop()
         attempts = 6
         retry()
         return
       }
-      account = current
-      // The account's first device, as it joined with a code or just started the account over, trusts itself; one that another device let
-      // in knows better, whatever the server says.
-      if current.rootID == identity.id, root == nil || startsOver, let publicKey = try? identity.publicIdentity.publicKey {
-        root = Root(id: identity.id, publicKey: publicKey)
+      // Or for a computer that's in no account any more: what its person then writes would be from whoever did.
+      guard !isMac || !current.devices.contains(where: { $0.deviceID == identity.id && $0.kind == .phone }) else {
+        drop()
+        set(.refused(ServerFrame.CloseCode.notAdmitted.rawValue))
+        return
       }
-      startsOver = false
+      let (before, wasAway) = (account?.id, isAway)
+      account = current
+      if before != nil, current.id != before {
+        // Its account's changes come from there alone.
+        (isCurrent, sent) = (false, nil)
+        askChanges()
+      }
+      if chat, isAway != wasAway {
+        onChat()
+      }
+      // The server keeps books since not long ago: the account's first device begins its own.
+      if isMac, keepsBook, root?.id == identity.id, ring.book == nil {
+        beginBook()
+      }
       // A comparison with a device no longer waiting ends.
       comparing = comparing.filter { pair in current.waiting.contains { $0.deviceID == pair.key } }
-      countComputers()
-      sendMembers()
-      shareMemo()
-      if !removedPeers().isEmpty {
-        onInput()
+      // A phone that the list doesn't have was in another account as this Mac noted it, and may not be any more. Not one that was taken off, but that
+      // this Mac put it back.
+      let putBack = readmitted.filter { $0.value == removedByServer[$0.key] }
+      membersSentAt = membersSentAt.filter { phone, _ in
+        current.removed.contains(phone) && putBack[phone] == nil || current.devices.contains { $0.deviceID == phone }
       }
+      sendMembers()
+      moved()
       onState(state)
+    case let .change(id, number, signed):
+      guard number > 0, id == ring.known?.id else { break }
+      amend { $0.follow([signed], after: number - 1) }
+      // Some before it didn't come.
+      if let book = ring.known, number > book.number {
+        askChanges()
+      }
+      moved()
+    case let .changes(id, after, last, changes):
+      guard last >= 0, changes.count <= Self.mostChanges, let before = ring.known, id == before.id else { break }
+      amend {
+        $0.follow(changes, after: after)
+        $0.isCutOff = changes.isEmpty && after == $0.known?.number && last > after
+      }
+      guard let book = ring.known else { break }
+      // In another account than its own a phone has nothing to say of its book, and hears only until somebody was taken off last.
+      isCurrent = last <= book.number && !isAway
+      if last < book.number, isInBook, !isAway {
+        // A server that was set back to an earlier time has what it lost from here.
+        for (index, one) in book.recent.enumerated() where book.number - book.recent.count + index >= last {
+          write(.change(book: id, number: book.number - book.recent.count + index + 1, change: one))
+        }
+      } else if !isCurrent, book.number > before.number {
+        askChanges()
+      }
+      moved()
     case let .people(current):
       people = current
       onState(state)
@@ -1223,12 +1474,12 @@ public final class ServerLink: @unchecked Sendable {
     case let .welcome(_, features, run, keys, peers, admin):
       lostRun = self.run.map { $0 != run } ?? false
       self.run = run
-      join = nil
-      asked = []
       attempts = 0
       presence = Dictionary(peers.map { ($0.deviceID, $0) }, uniquingKeysWith: { $1 })
       chatSpoken = features.contains("chat")
-      takesRemovals = features.contains("removals")
+      keepsBook = features.contains("book")
+      welcomed()
+      (isCurrent, sent) = (false, nil)
       chatLines = Data()
       chatRun = UUID()
       set(.connected(admin: admin))
@@ -1237,14 +1488,19 @@ public final class ServerLink: @unchecked Sendable {
       membersSentAt.removeAll()
       revoked.removeAll()
       readmitted.removeAll()
+      putBacks = 0
+      retold.removeAll()
       sendKey()
       sendMembers()
+      sayPaired()
       pushToken.map { write(.pushToken($0)) }
       activityTokens.values.forEach { write(.activityToken($0)) }
       endedActivities.forEach { write(.activityEnded(activityID: $0)) }
       endedActivities.removeAll()
       memoTold = memoTold.filter(\.value.isTaken)
+      askChanges()
       shareMemo()
+      sayConfirmed()
       startPing()
     case let .key(signed):
       take(note: signed)
@@ -1255,6 +1511,9 @@ public final class ServerLink: @unchecked Sendable {
       presence[current.deviceID] = current
       updateReach()
       shareMemo()
+      if current.state == .connected {
+        sayConfirmed()
+      }
     // What waited has come; after a restart nothing did: what this device sent goes again, and the app starts over from iCloud.
     case .caughtUp:
       if lostRun {
@@ -1290,6 +1549,41 @@ public final class ServerLink: @unchecked Sendable {
     }
   }
 
+  /// Who's in the account that this device was let in to. With a code, or as it starts the account over, it's the first one, and trusts itself; one
+  /// that another device let in heard it from that one, whatever the server says.
+  private func welcomed() {
+    var isFirst = startsOver
+    if case .code = join {
+      isFirst = true
+    }
+    (join, startsOver) = (nil, false)
+    if isFirst, let publicKey = try? identity.publicIdentity.publicKey {
+      root = Root(id: identity.id, publicKey: publicKey)
+      if isMac, keepsBook {
+        beginBook()
+      }
+    } else if root == nil, !keepsBook, ring.book == nil {
+      root = toldRoot
+    }
+    toldRoot = nil
+    if !isUntold {
+      asked = []
+    }
+  }
+
+  private func beginBook() {
+    guard let publicKey = try? identity.publicIdentity.publicKey else { return }
+    amend { $0.begin(AccountBook(first: .init(id: identity.id, name: name, publicKey: publicKey, kind: kind), gone: $0.knownGone)) }
+    if isConnected {
+      askChanges()
+    }
+  }
+
+  /// It was let in, or is about to be, and nobody told it who else is: the device that let it in does, once both are on.
+  private var isUntold: Bool {
+    root == nil || isMac && keepsBook && ring.book == nil
+  }
+
   /// One step of comparing digits: as the device asking, with the device of the account that started; as a device of the account,
   /// with a device it started comparing with.
   private func take(_ step: ApprovalStep, from other: UUID) {
@@ -1303,6 +1597,9 @@ public final class ServerLink: @unchecked Sendable {
       if let index = asked.firstIndex(where: { $0.other == other }) {
         asked[index] = started
       } else {
+        if asked.count >= Self.mostAtOnce, let oldest = asked.firstIndex(where: { !$0.confirmed }) {
+          asked.remove(at: oldest)
+        }
         asked.append(started)
       }
       write(.commit(ApprovalStep.commitment(askerNonce: started.nonce, askerKey: publicKey, approverKey: otherKey)), to: other)
@@ -1318,6 +1615,7 @@ public final class ServerLink: @unchecked Sendable {
       let started = asked[index]
       asked[index].digits = ApprovalStep.digits(approverNonce: approverNonce, askerNonce: started.nonce, approverKey: started.otherKey, askerKey: publicKey,
                                                 askerKind: started.kind ?? kind)
+      asked[index].comparison = ApprovalStep.comparison(approverNonce: approverNonce, askerNonce: started.nonce)
       write(.reveal(started.nonce), to: other)
       onState(state)
     case let .reveal(askerNonce):
@@ -1326,20 +1624,39 @@ public final class ServerLink: @unchecked Sendable {
             ApprovalStep.commitment(askerNonce: askerNonce, askerKey: started.otherKey, approverKey: publicKey) == commitment else { return }
       started.digits = ApprovalStep.digits(approverNonce: started.nonce, askerNonce: askerNonce, approverKey: publicKey, askerKey: started.otherKey,
                                            askerKind: started.kind ?? .mac)
+      started.comparison = ApprovalStep.comparison(approverNonce: started.nonce, askerNonce: askerNonce)
       comparing[other] = started
       onState(state)
     case .confirmed:
+      // Already let in, but the word that names the account's first device didn't reach it.
+      if comparing[other] == nil, let comparison = ring.answered[other] {
+        _ = tell(other, by: comparison)
+      }
       guard var started = comparing[other], started.digits != nil, !started.confirmed else { return }
       started.confirmed = true
       comparing[other] = started
       onState(state)
     // Only after this device's person said the digits match: a server in the middle can't put it into an account of its making.
+    case let .book(signed):
+      guard let started = asked.first(where: { $0.other == other }), started.confirmed, let comparison = started.comparison,
+            comparison != toldBy, let own = try? identity.publicIdentity, let approver = try? DevicePublicIdentity(id: other, publicKey: started.otherKey),
+            let told = ToldBook.open(signed, own: own, approver: approver, comparison: comparison) else { return }
+      toldBy = comparison
+      amend { $0.begin(told.book, by: other, in: told.root.id) }
+      learn(told.root)
+    // It's all there is where the server keeps no book, which its welcome says.
     case let .approved(word):
       guard let started = asked.first(where: { $0.other == other }), started.confirmed,
-            let told = try? AccountRoot.open(word, approverKey: started.otherKey), told.deviceID == identity.id else { return }
-      memo?.change { $0.start(out: told.out ?? [], known: told.known ?? [], in: told.rootID, now: Self.milliseconds()) }
-      learn(Root(id: told.rootID, publicKey: told.publicKey))
+            let root = try? AccountRoot.open(word, approverKey: started.otherKey), root.deviceID == identity.id else { return }
+      toldRoot = Root(id: root.rootID, publicKey: root.publicKey)
     }
+  }
+
+  /// Its person said the digits match: said as the connection broke, it may not have come through, and nor may the answer, who's in the
+  /// account. That one comes again until this device has it.
+  private func sayConfirmed() {
+    if case .waiting = state {} else if !isUntold { return }
+    asked.filter(\.confirmed).forEach { write(.confirmed, to: $0.other) }
   }
 
   private var mayCompare: Bool {
@@ -1353,24 +1670,103 @@ public final class ServerLink: @unchecked Sendable {
   /// The owner keeps it, with the join, once it hears the state changed.
   private func learn(_ known: Root) {
     root = known
-    countComputers()
-    shareMemo()
+    if !isMac {
+      // Whatever a Mac told it of the account before it knew this was lost on it, so it asks once more.
+      memoTold = [:]
+    }
+    if isConnected {
+      asked = []
+      askChanges()
+    }
+    moved()
     onState(state)
   }
 
-  /// The account's checked list, once this device knows its first one, and, on a computer, its fellow computers from it; their notes are
-  /// checked again, since a key note that came first waited for them.
-  private func countComputers() {
-    guard let root, let account else { return }
-    members = AccountList.verify(rootID: root.id, rootKey: root.publicKey, entries: account.entries, now: Self.milliseconds(), ring: memo?.ring)
-    guard isMac else { return }
-    computers = members.filter { $0.value.kind != .phone && $0.key != identity.id }
+  private var isInBook: Bool {
+    ring.book?.member(identity.id) != nil
+  }
+
+  /// Also those of a book that may let this device in again only.
+  private func askChanges() {
+    guard isConnected, keepsBook, let book = ring.known else { return }
+    write(.changesAsked(book: book.id, after: book.number))
+  }
+
+  /// The account's book went on, or this device's person wants something of it: who's in is counted anew, and the others hear what's new.
+  private func moved() {
+    pair()
+    advance()
+    sift()
+    countMembers()
+    shareMemo()
+    rightTheList()
+    // On a phone: which of its Macs were taken off, or are in another account by now.
+    if !isMac || !removedPeers().isEmpty {
+      onInput()
+    }
+  }
+
+  /// Who's in says the book, and the server's list follows it. A phone of this computer's that one of the account's devices took off goes back on it when
+  /// the book says that this was before the two were paired again, or once that device is out itself: a stolen one does that on the server alone, to keep
+  /// the phone from its person. Until then it stays off, as an app from before the book can't do it otherwise. Whoever was taken off goes from the list,
+  /// once more if the one that did that was cut off before the server heard: it would get its person's chats. But not a phone that this computer is
+  /// just letting in again, or that one has whose app is from before the book.
+  private func rightTheList() {
+    guard isMac, isCurrent, isInBook, let account, let book = ring.book else { return }
+    for case let (phone, by?) in zip(account.removed, account.removedBy ?? []) where !book.gone.filter({ $0 == phone || $0 == by }).isEmpty {
+      if ring.isPaired(with: phone), book.member(phone)?.by.contains(identity.id) == true, putBacks < Self.mostPutBacks, putBack(phone) {
+        putBacks += 1
+      }
+    }
+    let kept = Set(account.entries.compactMap { try? PairingCodec.decode(ServerMember.self, from: $0.payload) }.filter { book.member($0.macID) == nil }.map(\.phoneID))
+    for one in account.devices where book.gone.contains(one.deviceID) && book.member(one.deviceID) == nil && !kept.contains(one.deviceID) && !ring.isPaired(with: one.deviceID)
+      && !retold.contains(one.deviceID)
+    {
+      retold.insert(one.deviceID)
+      write(.decide(deviceID: one.deviceID, choice: .remove, entry: nil))
+    }
+  }
+
+  /// Makes the next change that this device's person wants, one after the other. Another device's may come first: then it's made again, to come
+  /// after that one.
+  private func advance() {
+    if let number = sent, let book = ring.book, book.number >= number {
+      sent = nil
+    }
+    for one in approving.values where ring.book?.has(one.device) == true {
+      approving[one.other] = nil
+      _ = letIn(one)
+    }
+    approving = approving.filter { ring.steps.contains(.letIn($0.value.device)) }
+    guard sent == nil, isConnected, isCurrent, isInBook, let book = ring.book, let step = ring.steps.first, let signed = try? book.change(step, by: identity) else { return }
+    let number = book.number + 1
+    sent = number
+    write(.change(book: book.id, number: number, change: signed))
+    let current = generation
+    queue.asyncAfter(deadline: .now() + Self.changeWait) { [weak self] in
+      guard let self, current == generation, sent == number else { return }
+      sent = nil
+      isCurrent = false
+      askChanges()
+    }
+  }
+
+  /// The account's devices, by its book and nothing else, and, on a computer, its fellow computers from it. Their notes are checked again, since
+  /// a key note that came first waited for them.
+  private func countMembers() {
+    let ring = ring
+    members = Dictionary(uniqueKeysWithValues: (ring.book?.members ?? []).filter { ring.counts($0.id) || $0.id == identity.id }.map { ($0.id, $0) })
+    if isMac {
+      computers = members.filter { $0.value.device.kind != .phone && $0.key != identity.id }
+    }
+    peerKeys = peerKeys.filter { trustedKey(of: $0.key) != nil }
     notes.keys.forEach(verifyNote(of:))
+    updateReach()
   }
 
   /// The key a device's notes and pieces are checked against: a trusted peer's, or, on a computer, a fellow computer's.
   private func trustedKey(of id: UUID) -> Data? {
-    peers[id]?.publicKey ?? computers[id]?.publicKey
+    peers[id]?.publicKey ?? computers[id]?.device.publicKey
   }
 
   private func open(_ envelope: ServerFrame.Envelope) {
@@ -1418,8 +1814,8 @@ public final class ServerLink: @unchecked Sendable {
 
   /// A fellow computer's call piece waits for the host part when it checks out against that computer's key and names both; past
   /// what may wait, it's dropped, and the host part fails its call at the gap.
-  private func take(call signed: SignedPayload, from computer: AccountList.Member) {
-    guard let piece = try? BackendCall.open(signed, publicKey: computer.publicKey), piece.from == computer.id, piece.to == identity.id else { return }
+  private func take(call signed: SignedPayload, from computer: AccountBook.Member) {
+    guard let piece = try? BackendCall.open(signed, publicKey: computer.device.publicKey), piece.from == computer.id, piece.to == identity.id else { return }
     let size = piece.body?.count ?? 0
     guard callBytes + size <= Self.mostCallBytes, calls.count < 1024 else { return }
     calls.append(piece)
@@ -1429,8 +1825,8 @@ public final class ServerLink: @unchecked Sendable {
 
   /// A fellow computer's answer piece waits for whoever called, when it checks out against that computer's key and names both; past
   /// what may wait, it's dropped, and the caller fails its call at the gap.
-  private func take(answer signed: SignedPayload, from computer: AccountList.Member) {
-    guard let piece = try? BackendAnswer.open(signed, publicKey: computer.publicKey), piece.from == computer.id, piece.to == identity.id else { return }
+  private func take(answer signed: SignedPayload, from computer: AccountBook.Member) {
+    guard let piece = try? BackendAnswer.open(signed, publicKey: computer.device.publicKey), piece.from == computer.id, piece.to == identity.id else { return }
     let size = piece.body?.count ?? 0
     guard answerBytes + size <= Self.mostCallBytes, answers.count < 1024 else { return }
     answers.append(piece)
@@ -1464,15 +1860,18 @@ public final class ServerLink: @unchecked Sendable {
   /// devices not trusted yet wait until they are.
   private func take(note signed: SignedPayload) {
     guard let claimed = try? PairingCodec.decode(SealingKey.self, from: signed.payload), claimed.deviceID != identity.id else { return }
-    if let key = trustedKey(of: claimed.deviceID), (try? SealingKey.open(signed, publicKey: key)) == nil {
-      return
+    if let key = trustedKey(of: claimed.deviceID) {
+      guard (try? SealingKey.open(signed, publicKey: key)) != nil else { return }
+    } else if notes[claimed.deviceID] == nil, notes.count >= Self.mostNotes {
+      guard let other = notes.keys.first(where: { trustedKey(of: $0) == nil }) else { return }
+      notes[other] = nil
     }
     notes[claimed.deviceID] = signed
     verifyNote(of: claimed.deviceID)
   }
 
   /// A peer's sealing key counts only once its note checks out against the pairing key its grant names, and a fellow computer's
-  /// against the key the account's list names.
+  /// against the key that the account's book names.
   private func verifyNote(of id: UUID) {
     guard let key = trustedKey(of: id), let signed = notes[id], let note = try? SealingKey.open(signed, publicKey: key),
           note.expiresAt > Self.milliseconds(), let key = try? P256.KeyAgreement.PublicKey(derRepresentation: note.key)
@@ -1512,7 +1911,9 @@ public final class ServerLink: @unchecked Sendable {
   private func sendMembers() {
     guard isMac, isConnected, knowsPeers else { return }
     let now = Date.now
-    for (id, peer) in peers where membersSentAt[id].map({ now.timeIntervalSince($0) >= 86400 }) ?? true {
+    let ended = ring.ended
+    // One that was taken off gets none, until it's paired again.
+    for (id, peer) in trusted where !ended.contains(id) && membersSentAt[id].map({ now.timeIntervalSince($0) >= 86400 }) ?? true {
       let issuedAt = Self.milliseconds()
       guard let note = try? ServerMember(macID: identity.id, phoneID: id, phoneName: peer.name, phonePublicKey: peer.publicKey, issuedAt: issuedAt,
                                          expiresAt: min(peer.expiresAt, issuedAt + ServerMember.maximumLifetime)).signed(by: identity) else { continue }
@@ -1521,7 +1922,7 @@ public final class ServerLink: @unchecked Sendable {
       revoked.remove(id)
     }
     let written = (account?.entries ?? []).compactMap { try? PairingCodec.decode(ServerMember.self, from: $0.payload) }.filter { $0.macID == identity.id }
-    for id in Set(membersSentAt.keys).union(written.map(\.phoneID)) where peers[id] == nil && !revoked.contains(id) {
+    for id in Set(membersSentAt.keys).union(written.map(\.phoneID)) where trusted[id] == nil && !revoked.contains(id) {
       write(.revoke(phoneID: id))
       revoked.insert(id)
       membersSentAt[id] = nil
@@ -1530,28 +1931,26 @@ public final class ServerLink: @unchecked Sendable {
 
   /// Whether an entry of an account's list is the note by which a computer this phone trusts lets it in.
   private func letsIn(_ entry: SignedPayload) -> Bool {
-    guard let note = try? PairingCodec.decode(ServerMember.self, from: entry.payload), note.phoneID == identity.id, let mac = peers[note.macID] else { return false }
+    guard let note = try? PairingCodec.decode(ServerMember.self, from: entry.payload), note.phoneID == identity.id, let mac = trusted[note.macID] else { return false }
     return (try? ServerMember.open(entry, macPublicKey: mac.publicKey)) != nil
-  }
-
-  /// Who was taken off the account, and when, as one of its devices signed it that's still in it.
-  private func signedRemovals() -> [UUID: Int64] {
-    guard let root else { return [:] }
-    let now = Self.milliseconds()
-    let removals = (account?.removals ?? []).compactMap { AccountRemoval.open($0, rootID: root.id, members: members) }
-      .filter { memo?.ring.isOut($0.removedBy, in: root.id) != true }
-    return Dictionary(removals.map { ($0.deviceID, min($0.removedAt, now)) }, uniquingKeysWith: max)
   }
 
   /// The server's word alone ends no pairing: whoever runs it could end them all, for good.
   private func removedPeers() -> [HelperRemovedPhone] {
     guard isMac else { return [] }
-    let ours = signedRemovals().merging(removedHere, uniquingKeysWith: max)
-    let said = Dictionary(zip(account?.removed ?? [], account?.removedAt ?? []), uniquingKeysWith: max)
-    return peers.keys.sorted { $0.uuidString < $1.uuidString }.compactMap { phone in
-      guard let removedAt = ours[phone] ?? said[phone], readmitted[phone] != removedAt else { return nil }
-      return HelperRemovedPhone(phoneID: phone, removedAt: removedAt, signed: ours[phone] != nil)
+    let (ring, byServer) = (ring, removedByServer)
+    return trusted.keys.sorted { $0.uuidString < $1.uuidString }.compactMap { phone in
+      let over = ring.pairingsOver(with: phone)
+      if !over.isEmpty {
+        return HelperRemovedPhone(phoneID: phone, pairings: over.sorted { $0.uuidString < $1.uuidString })
+      }
+      guard let removedAt = byServer[phone], readmitted[phone] != removedAt else { return nil }
+      return HelperRemovedPhone(phoneID: phone, removedAt: removedAt)
     }
+  }
+
+  private var removedByServer: [UUID: Int64] {
+    Dictionary(zip(account?.removed ?? [], account?.removedAt ?? []), uniquingKeysWith: max)
   }
 
   private func write(_ frame: ServerFrame) {
@@ -1619,6 +2018,12 @@ public final class ServerLink: @unchecked Sendable {
     account = nil
     people = nil
     comparing = [:]
+    // The one asking waits on, and its person compares digits again.
+    let unsaid = approving.values.map { AccountChange.Step.letIn($0.device) }
+    if !unsaid.isEmpty {
+      keeper.change { ring in unsaid.forEach { ring.finish($0) } }
+    }
+    (approving, isCurrent, sent) = ([:], false, nil)
     presence = [:]
     let waiting = outcomes.values
     outcomes = [:]
@@ -1632,6 +2037,10 @@ public final class ServerLink: @unchecked Sendable {
 
   /// Again after 0.5, 1, 2, 4… seconds, at most 30, with jitter.
   private func retry() {
+    guard leaving == nil else {
+      leaving = nil
+      return set(.stopped)
+    }
     let delay = min(30, 0.5 * pow(2, Double(attempts))) * Double.random(in: 0.8 ... 1.2)
     set(.connecting(nextTry: .now + delay))
     attempts += 1

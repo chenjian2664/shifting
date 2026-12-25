@@ -38,7 +38,7 @@ function bridge(signedIn: boolean): Bridge {
     getModelSettings: async () => ({ agents: [], apiKeys: [], keyProviders: [],
       providers: signedIn ? [provider('claude', 'Claude', 'READY'), provider('codex', 'Codex', 'READY')] : [] }),
     readCompanion: async () => ({ macName: 'Studio', phones: signedIn
-      ? [{ grantID: 'g', name: 'Alex’s iPhone', pairedAt: null, reachedAt: Date.now() - 120_000, linked: true, onServer: false }] : [] }),
+      ? [{ grantID: 'g', phoneID: 'g', name: 'Alex’s iPhone', pairedAt: null, reachedAt: Date.now() - 120_000, linked: true, onServer: false }] : [] }),
     openInAppBrowser: async (url: string) => { opened.push(url); },
   } as unknown as Bridge;
 }

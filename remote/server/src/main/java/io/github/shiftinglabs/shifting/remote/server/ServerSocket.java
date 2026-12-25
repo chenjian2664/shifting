@@ -17,6 +17,8 @@ import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.json.JsonWriteFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectWriter;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -36,6 +38,9 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Ask;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Asleep;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.CaughtUp;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Challenge;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Changes;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ChangesAsked;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Check;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.CloseCode;
@@ -54,6 +59,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Key;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Leave;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Manage;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Member;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Paired;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.People;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Presence;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushFailed;
@@ -72,6 +78,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.SignedPayload;
 import io.github.shiftinglabs.shifting.remote.server.Devices.Admitted;
 import io.github.shiftinglabs.shifting.remote.server.Devices.Joining;
 import io.github.shiftinglabs.shifting.remote.server.Devices.Role;
+import io.github.shiftinglabs.shifting.remote.server.Devices.Wish;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
 import io.github.shiftinglabs.shifting.support.JsonContracts;
 import jakarta.websocket.CloseReason;
@@ -159,6 +166,8 @@ public class ServerSocket
     private static final int DELIVERIES = 10_000;
     /** Characters that may wait to go out to one device; past them it isn't reading. Its envelopes wait in its mailbox, all but the one that's on its way. */
     private static final int MOST_UNSENT = 8 * 1024 * 1024;
+    /** Pages of a book's changes for a phone that isn't let in any more: far more than come while its app is closed. */
+    private static final int MOST_PAGES = 20;
     /** The same for everyone's, at a byte each an eighth of the memory: past that, a device may have only a few waiting. */
     static final long MOST_UNSENT_IN_ALL = Runtime.getRuntime().maxMemory() / 8;
     static final int FEW_UNSENT = 256 * 1024;
@@ -224,6 +233,8 @@ public class ServerSocket
     private final Object presenceLock = new Object();
     /** One per recipient, held while an envelope for it is kept, so one sent twice at once is kept once. ponytail: never dropped, a few bytes a device. */
     private final Map<UUID, Object> mailLocks = Maps.newConcurrentMap();
+    /** Held while an account's book gets its next change, and its devices hear of it, so they hear all in order. */
+    private final Object bookLock = new Object();
     /**
      * Held while a chat frame changes what's kept, so two messages to a conversation never take one number. ponytail: one lock for
      * every person's chat; per-conversation locks if a server gets busy.
@@ -234,6 +245,8 @@ public class ServerSocket
      * a limit beside the others. ponytail: never dropped, a few bytes a person.
      */
     private final Map<String, Object> turns = Maps.newConcurrentMap();
+    /** Which Mac a phone's person paired it with just now, by the phone's ID: it says so each time it comes, until it goes by that Mac's account. */
+    private final Cache<UUID, Wish> wishes = CacheBuilder.newBuilder().expireAfterWrite(Duration.ofHours(1)).maximumSize(10_000).build();
 
     public ServerSocket(RemoteServerProperties properties, Devices devices, Chats chats, FilePasses passes, Presences presences, Mailboxes mailboxes, Pushes pushes,
             DailyCounts counts, Limits limits, Clock clock)
@@ -248,7 +261,7 @@ public class ServerSocket
         this.counts = requireNonNull(counts, "counts is null");
         this.limits = requireNonNull(limits, "limits is null");
         this.clock = requireNonNull(clock, "clock is null");
-        this.features = properties.anyoneMaySignUp() ? ImmutableList.of(Decide.REMOVALS) : ImmutableList.of(ChatFrame.FEATURE, Decide.REMOVALS);
+        this.features = properties.anyoneMaySignUp() ? ImmutableList.of(Change.FEATURE) : ImmutableList.of(ChatFrame.FEATURE, Change.FEATURE);
         this.startedAt = clock.millis();
     }
 
@@ -308,6 +321,8 @@ public class ServerSocket
         private final Set<UUID> unpaired = Sets.newConcurrentHashSet();
         /** Its hello listed chat, so it hears its person's chat. */
         private volatile boolean chat;
+        /** A phone's own account, while it's let in to another one. */
+        private volatile ServerHello.Home outside;
         /** What it last asked to catch up on in chat, which takes the place of what it asked before. */
         private final AtomicReference<CatchingUp> catchingUp = new AtomicReference<>();
         /** Its account, for an admin's device the people, and its person's chat, as it last heard them, so it hears only changes. */
@@ -542,6 +557,10 @@ public class ServerSocket
             previous = admitted.put(device.id(), connection);
             present(device.id(), Presence.State.CONNECTED);
         }
+        // Its own account first: it goes along to this one only when it's done with that.
+        if (connection.outside != null) {
+            tellOutside(connection, device.id(), connection.outside);
+        }
         // Its account before what waited, so it knows its devices when their envelopes come.
         refresh(connection, devices::account, devices::people);
         if (previous != null && previous != connection) {
@@ -559,7 +578,10 @@ public class ServerSocket
     {
         // Which device it claims to be decides the key its signature must check against.
         UUID claimed = parse(signed.payload()).deviceId();
-        Optional<Admitted> device = devices.admitted(claimed);
+        // Somebody else may have had a phone noted by this ID meanwhile.
+        Map<ECPublicKey, String> phones = devices.phones(claimed);
+        Optional<ECPublicKey> phone = phones.keySet().stream().filter(key -> isBy(signed, key)).findAny();
+        Optional<Admitted> device = devices.admitted(claimed).filter(found -> phone.isEmpty() || phone.get().equals(found.key()));
         if (device.isEmpty()) {
             Optional<Admitted> suspended = devices.suspended(claimed);
             if (suspended.isPresent()) {
@@ -572,11 +594,53 @@ public class ServerSocket
                 check(connection, open(signed, joining.get().key()));
                 send(connection, joining.get().request());
             }
+            if (phone.isPresent()) {
+                ServerHello hello = open(signed, phone.get());
+                check(connection, hello);
+                hello.home().filter(home -> home.account().toString().equals(phones.get(phone.get()))).ifPresent(home -> tellOutside(connection, claimed, home));
+            }
             throw new Refused(CloseCode.NOT_ADMITTED);
         }
-        check(connection, open(signed, device.get().key()));
+        ServerHello hello = open(signed, device.get().key());
+        check(connection, hello);
         known(connection, claimed);
+        devices.seen(device.get(), hello.home().map(ServerHello.Home::account));
+        hello.home().filter(home -> !home.account().toString().equals(device.get().accountId()) && home.account().toString().equals(phones.get(device.get().key())))
+                .ifPresent(home -> {
+                    connection.outside = home;
+                    // Whoever brought it here isn't to ring it.
+                    connection.chat = false;
+                });
         return device.get();
+    }
+
+    private static boolean isBy(SignedPayload signed, ECPublicKey key)
+    {
+        try {
+            ServerHello.open(signed, key);
+            return true;
+        }
+        catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    /**
+     * A phone that isn't in its own account hears why, by that one's book: such as that its only Mac was taken off. So many pages at once: what's left
+     * comes when it does again.
+     */
+    private void tellOutside(Connection connection, UUID phoneId, ServerHello.Home home)
+    {
+        long after = home.number();
+        for (int page = 0; page < MOST_PAGES; page++) {
+            Changes changes = devices.changesOutside(home.account().toString(), home.book(), after);
+            String text = text(changes);
+            if (changes.last() == after || !limits.mayReadBook(phoneId, text.length())) {
+                return;
+            }
+            send(connection, text);
+            after = changes.last();
+        }
     }
 
     /** This connection proved which device it is. One the server knows counts against that device's limits, no more against its address's. */
@@ -607,7 +671,9 @@ public class ServerSocket
     {
         ServerHello hello = open(ask.hello(), pairingKey(ask.publicKey()));
         check(connection, hello);
-        Optional<Admitted> known = devices.admitted(hello.deviceId());
+        // Whoever noted this very computer as a phone of theirs has no say about it.
+        Optional<Admitted> known = devices.admitted(hello.deviceId())
+                .filter(device -> device.role() == Role.MAC || !device.key().equals(pairingKey(ask.publicKey())));
         if (known.isPresent()) {
             // A device approved while it wasn't connected.
             if (isComputer(known.get(), ask.publicKey())) {
@@ -728,12 +794,9 @@ public class ServerSocket
         // receipts, nearly all that comes, go by what the last tick found instead, as asking the database for each costs most of what
         // passing one on does: they change nothing here, and their recipient trusts only what it can open.
         if (!(frame instanceof Envelope || frame instanceof Received)) {
-            Optional<Admitted> current = devices.admitted(connection.device.id());
-            if (current.isEmpty()) {
-                cutOff(connection);
+            if (current(connection).isEmpty()) {
                 return;
             }
-            connection.device = current.get();
             // Each of the rest changes what's kept about the person, but for these, of which two have limits of their own.
             if (!(frame instanceof Chat || frame instanceof ActivityUpdate || frame instanceof Exchange) && !limits.mayChange(connection.device)) {
                 throw new Refused(CloseReason.CloseCodes.TRY_AGAIN_LATER);
@@ -759,12 +822,22 @@ public class ServerSocket
             }
             case Exchange exchange -> exchange(sender, exchange);
             case ConnectGitHub connect when sender.role() == Role.MAC && !sender.isHost() -> connectGitHub(connection, sender, connect);
+            case Change change when !sender.isHost() -> change(sender, change);
+            case ChangesAsked asked -> {
+                ServerHello.Home outside = connection.outside;
+                String changes = text(outside == null ? devices.changes(sender.accountId(), asked.book(), asked.after())
+                        : devices.changesOutside(outside.account().toString(), asked.book(), asked.after()));
+                if (limits.mayReadBook(sender.id(), changes.length())) {
+                    send(connection, changes);
+                }
+            }
             case Leave ignored when sender.role() == Role.MAC -> leave(connection, sender);
             // Another device let it in just before it could start over.
             case StartOver ignored -> {}
             case DeleteAccount ignored when sender.role() == Role.MAC && !sender.isHost() -> deleteAccount(connection, sender);
             case Asleep ignored when sender.role() == Role.MAC -> asleep(connection, sender);
             case Key key -> key(sender, key);
+            case Paired paired when sender.role() == Role.PHONE -> paired(sender, paired.deviceId());
             case PushToken token when sender.role() == Role.PHONE -> devices.savePushToken(sender.id(), token, connection.chat);
             case ActivityToken token when sender.role() == Role.PHONE -> devices.saveActivityToken(sender.id(), token);
             case ActivityEnded ended when sender.role() == Role.PHONE -> devices.endActivity(sender.id(), ended.activityId());
@@ -774,6 +847,26 @@ public class ServerSocket
             case Envelope envelope -> envelope(connection, sender, envelope);
             case Received received -> received(sender, received);
             default -> throw new Refused(CloseCode.BAD_FRAME);
+        }
+    }
+
+    /** Its person wants this phone, by its key, in the account of a Mac that they just paired it with, as that Mac is in it now. */
+    private void paired(Admitted phone, UUID macId)
+    {
+        Optional<String> account = devices.admitted(macId).filter(mac -> mac.role() == Role.MAC).map(Admitted::accountId).filter(id -> !id.equals(phone.accountId()));
+        if (account.isEmpty()) {
+            // It's there, or nobody knows where that is.
+            wishes.invalidate(phone.id());
+            return;
+        }
+        wishes.put(phone.id(), new Wish(phone.key(), macId, account.get()));
+        Connection mac = admitted.get(macId);
+        if (mac != null && limits.mayTellPaired(macId)) {
+            // The next tick tells it once more what it heard last.
+            synchronized (mac.heard) {
+                mac.heard.remove(Account.class);
+            }
+            changed.add(account.get());
         }
     }
 
@@ -793,9 +886,13 @@ public class ServerSocket
         if (!note.macId().equals(mac.id()) || note.expiresAt() <= clock.millis()) {
             throw new Refused(CloseCode.BAD_FRAME);
         }
+        Optional<Wish> wish = Optional.ofNullable(wishes.getIfPresent(note.phoneId())).filter(found -> found.phoneKey().equals(pairingKey(note.phonePublicKey())));
         // A note for a phone removed from the Mac's account is dropped; the Mac hears of the removal with its account.
-        if (devices.saveMember(note, member.signed(), connection.unpaired.contains(note.phoneId()))) {
-            changed.add(mac.accountId());
+        Set<String> accounts = devices.saveMember(note, member.signed(), connection.unpaired.contains(note.phoneId()), wish);
+        changed.addAll(accounts);
+        if (accounts.size() > 1) {
+            // Its own account took it back from another one's, or its person paired it with a Mac of this one: it comes again, and has all of it anew.
+            Optional.ofNullable(admitted.get(note.phoneId())).ifPresent(phone -> close(phone, CloseReason.CloseCodes.TRY_AGAIN_LATER));
         }
     }
 
@@ -815,7 +912,7 @@ public class ServerSocket
             case APPROVE -> devices.approve(sender, decide.deviceId(), decide.entry().orElseThrow());
             case DECLINE -> devices.decline(sender, decide.deviceId());
             case REMOVE -> {
-                devices.remove(sender, decide.deviceId(), decide.entry());
+                devices.remove(sender, decide.deviceId());
                 if (sender.admin()) {
                     // It may have been someone else's.
                     passedAt = 0;
@@ -1023,7 +1120,8 @@ public class ServerSocket
     {
         Connection waiting = asking.get(exchange.deviceId());
         if (waiting != null) {
-            if (devices.askingFor(exchange.deviceId()).filter(sender.accountId()::equals).isPresent()) {
+            // A task host lets nobody in, and a device takes part in only so many comparisons: others may run the host.
+            if (!sender.isHost() && devices.askingFor(exchange.deviceId()).filter(sender.accountId()::equals).isPresent()) {
                 send(waiting, new Exchange(sender.id(), exchange.document()));
             }
             return;
@@ -1031,6 +1129,26 @@ public class ServerSocket
         Connection to = admitted.get(exchange.deviceId());
         if (to != null && to.device.accountId().equals(sender.accountId())) {
             send(to, new Exchange(sender.id(), exchange.document()));
+        }
+    }
+
+    /** The next change of the account's book goes to all of its devices. The one it's from hears that way that it was taken. */
+    private void change(Admitted sender, Change change)
+    {
+        if (!limits.mayChangeBook(sender)) {
+            return;
+        }
+        synchronized (bookLock) {
+            if (devices.change(sender.accountId(), change)) {
+                String text = text(change);
+                admitted.values().stream().filter(connection -> connection.device.accountId().equals(sender.accountId())).forEach(connection -> send(connection, text));
+                // Its phones that are in another account hear of somebody going as they come again.
+                if (!devices.changesOutside(sender.accountId(), change.book(), change.number() - 1).changes().isEmpty()) {
+                    admitted.values().stream()
+                            .filter(connection -> connection.outside != null && connection.outside.account().toString().equals(sender.accountId()))
+                            .forEach(connection -> close(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER));
+                }
+            }
         }
     }
 
@@ -1227,6 +1345,26 @@ public class ServerSocket
         close(connection, CloseCode.NOT_ADMITTED);
     }
 
+    /**
+     * A connected device as it's let in now; empty once that ends its connection. One that's in another account by now, or whose ID is another key's,
+     * comes again: it said for this one who it is.
+     */
+    private Optional<Admitted> current(Connection connection)
+    {
+        Admitted before = connection.device;
+        Optional<Admitted> now = devices.admitted(before.id());
+        if (now.isEmpty()) {
+            cutOff(connection);
+            return now;
+        }
+        if (!now.get().accountId().equals(before.accountId()) || !now.get().key().equals(before.key())) {
+            close(connection, CloseReason.CloseCodes.TRY_AGAIN_LATER);
+            return Optional.empty();
+        }
+        connection.device = now.get();
+        return now;
+    }
+
     /** Brings these connected devices up to date, reading each account and the people once. */
     private void refresh(Predicate<Admitted> concerned)
     {
@@ -1256,13 +1394,11 @@ public class ServerSocket
     {
         Optional<Admitted> device;
         synchronized (connection.joining) {
-            device = devices.admitted(connection.device.id());
+            device = current(connection);
             if (device.isEmpty()) {
-                cutOff(connection);
                 return;
             }
         }
-        connection.device = device.get();
         accounts.apply(device.get().accountId()).ifPresent(account -> {
             connection.peers = account.devices().stream().map(Account.Device::deviceId).filter(id -> !id.equals(device.get().id())).collect(toImmutableSet());
             tell(connection, account);

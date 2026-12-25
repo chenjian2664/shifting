@@ -1256,7 +1256,7 @@ it('shows which phone is on the link or the server and when each last reached th
   let reply: object = { linkedPhones: [phoneID.toUpperCase()], reachedPhones: [], localNetworkDenied: true };
   helper.request.mockImplementation(async operation => operation === 'synchronize' ? { id, status: 'ok', requests: [], contentBytes: 0, ...reply } : { id, status: 'ok' });
   await host.start();
-  expect(view()?.phones).toEqual([{ grantID, name: 'My iPhone', pairedAt: 1_700_000_000_000, reachedAt: 1_800_000_000_000, linked: true, onServer: false }]);
+  expect(view()?.phones).toEqual([{ grantID, phoneID, name: 'My iPhone', pairedAt: 1_700_000_000_000, reachedAt: 1_800_000_000_000, linked: true, onServer: false }]);
   expect(view()?.localNetworkDenied).toBe(true);
   expect(backend).toHaveBeenCalledWith('/phones/reached', { grantID, reachedAt: 1_800_000_000_000 });
   backend.mockClear();
@@ -1276,17 +1276,18 @@ it('shows which phone is on the link or the server and when each last reached th
 });
 
 it.each([
-  ['loses this Mac too', 1_700_000_000_000, true, { ends: true, letIn: false }], ['with no pairing time known loses it as well', null, true, { ends: true, letIn: false }],
-  ['paired again since is let back in on the server', 1_700_000_000_002, true, { ends: false, letIn: true }],
+  // Whenever this Mac's clock says that it was paired: that one was there before.
+  ['loses this Mac too', 1_900_000_000_000, { pairings: [grantID.toUpperCase()] }, { ends: true, letIn: false }],
+  ['keeps a pairing made since', 1_700_000_000_000, { pairings: ['0f8fad5b-d9cb-469f-a165-70867728950e'] }, { ends: false, letIn: false }],
   // Whoever runs the server could otherwise end every pairing for good.
-  ['on the server’s word alone stays paired', 1_700_000_000_000, false, { ends: false, letIn: false }],
-  ['on its word alone and paired again since is let back in too', 1_700_000_000_002, false, { ends: false, letIn: true }],
-])('a phone taken off the server account %s', async (_words, pairedAt, signed, { ends, letIn }) => {
+  ['on the server’s word alone stays paired', 1_700_000_000_000, { pairings: [], removedAt: 1_700_000_000_001 }, { ends: false, letIn: false }],
+  ['on its word alone and paired again since is let back in', 1_700_000_000_002, { pairings: [], removedAt: 1_700_000_000_001 }, { ends: false, letIn: true }],
+])('a phone taken off the server account %s', async (_words, pairedAt, said, { ends, letIn }) => {
   vi.useFakeTimers({ now: 1_800_000_000_000 });
   const { host, helper, backend, view } = commandFixture();
   const normal = backend.getMockImplementation();
   if (!normal) throw new Error('Missing backend fixture.');
-  let removed: object[] = [{ phoneID: phoneID.toUpperCase(), removedAt: 1_700_000_000_001, signed }];
+  let removed: object[] = [{ phoneID: phoneID.toUpperCase(), ...said }];
   backend.mockImplementation(async (path, body) => {
     if (path === '/revoke') removed = [];
     return path === '/phones' ? [{ grantID, pairedAt, reachedAt: null }]
@@ -1301,6 +1302,11 @@ it.each([
   expect(backend.mock.calls.filter(([path]) => path === '/revoke')).toEqual(ends ? [['/revoke', { grantID }]] : []);
   expect(helper.request.mock.calls.filter(([operation]) => operation === 'serverDecide')).toEqual(letIn ? [['serverDecide', { deviceID: phoneID, choice: 'readmit' }]] : []);
   expect(view()?.phones).toHaveLength(ends ? 0 : 1);
+  // Said again with every answer for weeks, it's looked at once.
+  const looks = () => backend.mock.calls.filter(([path]) => path === '/phones').length, before = looks(), answers = helper.request.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(looks() - before).toBeLessThanOrEqual(1);
+  expect(helper.request.mock.calls.length).toBeGreaterThan(answers + 10);
 });
 
 it('names a paired phone on this Mac, showing that name in place of the one in its grant', async () => {

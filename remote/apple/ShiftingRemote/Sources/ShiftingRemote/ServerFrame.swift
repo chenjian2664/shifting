@@ -50,6 +50,16 @@ public enum ServerFrame: Equatable, Sendable {
   case exchange(deviceID: UUID, document: Data)
   /// Server to each device of an account, on connecting and whenever it changes.
   case account(ServerAccount)
+  /// Device to server: an `AccountChange` it signed, for this place in its account's book. The server takes it when it's the next one, and
+  /// hands it to each device of the account, this one too.
+  case change(book: UUID, number: Int, change: SignedChange)
+  /// Device to server: what the book has after that many changes.
+  case changesAsked(book: UUID, after: Int)
+  /// Server to that device: the next ones after that, some at a time, and how many there are in all. None when there are more but the server no
+  /// longer keeps the next.
+  case changes(book: UUID, after: Int, last: Int, changes: [SignedChange])
+  /// Phone to server: its person paired it with this Mac just now, so that one's account may take it from the one it's in. The Mac notes it once more.
+  case paired(deviceID: UUID)
   /// Device to server: approve a device asking to join its account, with the `AccountEntry` that lets it in, or decline it; or
   /// remove one of its account's devices. An admin may remove anyone's.
   case decide(deviceID: UUID, choice: Choice, entry: SignedPayload?)
@@ -110,8 +120,8 @@ public enum ServerFrame: Equatable, Sendable {
 
   public static let protocolVersion = 1
   public static let maximumEnvelopeBytes = 4 * 1024 * 1024
-  /// An exchange's document at most: an approval's steps and a phone's grant are a few hundred bytes.
-  public static let maximumExchangeBytes = 16 * 1024
+  /// An exchange's document at most: the book of an account with all the devices it can have, as one that's let in hears it.
+  public static let maximumExchangeBytes = 24 * 1024
 
   /// What one device sealed for another; the server reads only this header. While it waits for its recipient, a newer envelope
   /// from the same sender with the same `collapse` key replaces it, as a Mac's status does.
@@ -249,7 +259,7 @@ public enum ServerFrame: Equatable, Sendable {
 extension ServerFrame: Codable {
   private enum Field: String, CodingKey {
     case type, nonce, signed, code, email, name, kind, publicKey, hello, again, features, run, keys, peers, admin, deviceID, document, choice, entry, action,
-         github, phoneID, id, from, to, expiresAt, wake, sealed, activityID, secret
+         github, phoneID, id, from, to, expiresAt, wake, sealed, activityID, secret, book, number, after, last, changes
     case protocolVersion = "protocol"
   }
 
@@ -277,6 +287,14 @@ extension ServerFrame: Codable {
     case "accountDeleted": self = .accountDeleted
     case "exchange": self = try .exchange(deviceID: values.decode(UUID.self, forKey: .deviceID), document: values.decode(Data.self, forKey: .document))
     case "account": self = try .account(ServerAccount(from: decoder))
+    case "change":
+      self = try .change(book: values.decode(UUID.self, forKey: .book), number: values.decode(Int.self, forKey: .number),
+                         change: values.decode(SignedChange.self, forKey: .signed))
+    case "paired": self = try .paired(deviceID: values.decode(UUID.self, forKey: .deviceID))
+    case "changesAsked": self = try .changesAsked(book: values.decode(UUID.self, forKey: .book), after: values.decode(Int.self, forKey: .after))
+    case "changes":
+      self = try .changes(book: values.decode(UUID.self, forKey: .book), after: values.decode(Int.self, forKey: .after),
+                          last: values.decode(Int.self, forKey: .last), changes: values.decode([SignedChange].self, forKey: .changes))
     case "decide":
       self = try .decide(deviceID: values.decode(UUID.self, forKey: .deviceID), choice: values.decode(Choice.self, forKey: .choice),
                          entry: values.decodeIfPresent(SignedPayload.self, forKey: .entry))
@@ -350,8 +368,7 @@ extension ServerFrame: Codable {
       try values.encode("request", forKey: .type)
       try request.encode(to: encoder)
     case .startOver: try values.encode("startOver", forKey: .type)
-    case .leave:
-      try values.encode("leave", forKey: .type)
+    case .leave: try values.encode("leave", forKey: .type)
     case .deleteAccount: try values.encode("deleteAccount", forKey: .type)
     case .accountDeleted: try values.encode("accountDeleted", forKey: .type)
     case let .exchange(deviceID, document):
@@ -361,6 +378,24 @@ extension ServerFrame: Codable {
     case let .account(account):
       try values.encode("account", forKey: .type)
       try account.encode(to: encoder)
+    case let .change(book, number, signed):
+      try values.encode("change", forKey: .type)
+      try values.encode(book, forKey: .book)
+      try values.encode(number, forKey: .number)
+      try values.encode(signed, forKey: .signed)
+    case let .changesAsked(book, after):
+      try values.encode("changesAsked", forKey: .type)
+      try values.encode(book, forKey: .book)
+      try values.encode(after, forKey: .after)
+    case let .changes(book, after, last, changes):
+      try values.encode("changes", forKey: .type)
+      try values.encode(book, forKey: .book)
+      try values.encode(after, forKey: .after)
+      try values.encode(last, forKey: .last)
+      try values.encode(changes, forKey: .changes)
+    case let .paired(deviceID):
+      try values.encode("paired", forKey: .type)
+      try values.encode(deviceID, forKey: .deviceID)
     case let .decide(deviceID, choice, entry):
       try values.encode("decide", forKey: .type)
       try values.encode(deviceID, forKey: .deviceID)

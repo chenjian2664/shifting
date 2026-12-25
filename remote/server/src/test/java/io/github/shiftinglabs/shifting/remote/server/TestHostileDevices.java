@@ -21,14 +21,19 @@ import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ActivityToken;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Changes;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ChangesAsked;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.DeleteAccount;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Envelope;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Hello;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Leave;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Manage;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Paired;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushToken;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Revoke;
@@ -40,10 +45,13 @@ import io.github.shiftinglabs.shifting.remote.server.SignInProvider.SignedIn;
 import io.github.shiftinglabs.shifting.remote.server.TestServerSocket.TestClock;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
 import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
+import io.github.shiftinglabs.shifting.remote.server.entity.BookChangeEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.MacEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.RemovalEntity;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.ActivityTokenRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.BookChangeRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.KnownDeviceRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.MacRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.MemberRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.PushTokenRepository;
@@ -59,9 +67,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.Limit;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -101,6 +112,7 @@ class TestHostileDevices
 {
     private static final String JANE = "jane@example.com";
     private static final String SAM = "sam@example.com";
+    private static final String KIM = "kim@example.com";
     private static final Path DATA = folder();
 
     @LocalServerPort
@@ -116,6 +128,10 @@ class TestHostileDevices
     @Autowired
     private RemovalRepository removals;
     @Autowired
+    private KnownDeviceRepository knownDevices;
+    @Autowired
+    private BookChangeRepository changes;
+    @Autowired
     private SealingKeyRepository sealingKeys;
     @Autowired
     private PushTokenRepository pushTokens;
@@ -129,6 +145,8 @@ class TestHostileDevices
     private EntityManagerFactory entities;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactions;
     @Autowired
     private TestClock clock;
 
@@ -235,7 +253,7 @@ class TestHostileDevices
         notesBriefly(sam, janesPhone);
         assertThat(devices.join(jane.id, jane.keys.getPublic().getEncoded(), devices.setupCode(), "Studio Mac", Account.Device.Kind.MAC)).isPresent();
         SignedPayload note = jane.member(janesPhone, clock.millis()).signed();
-        assertThat(devices.saveMember(ServerMember.open(note, (ECPublicKey) jane.keys.getPublic()), note, false)).isTrue();
+        assertThat(devices.saveMember(ServerMember.open(note, (ECPublicKey) jane.keys.getPublic()), note, false, Optional.empty())).isNotEmpty();
 
         devices.tidy();
         assertThat(devices.removePerson(SAM)).isPresent();
@@ -279,12 +297,591 @@ class TestHostileDevices
         assertThat(devices.admitted(jane.id)).isPresent();
     }
 
+    @Test
+    void anAccountKeepsOnlySoManyIds()
+            throws Exception
+    {
+        TestDevice sam = member(SAM, false, new TestDevice());
+        String account = devices.admitted(sam.id).orElseThrow().accountId();
+        while (knownDevices.countByAccountId(account) < Devices.MOST_KNOWN) {
+            // Whoever has one of its Macs leaves room for the others'.
+            TestDevice mac = nextMac(account);
+            for (int index = 0; index < Devices.MOST_KNOWN_BY_ONE; index++) {
+                assertThat(notesBriefly(mac, new TestDevice())).isTrue();
+            }
+            assertThat(knownDevices.countByMacId(mac.id.toString())).isLessThanOrEqualTo(Devices.MOST_KNOWN_BY_ONE);
+            devices.leave(mac.id);
+        }
+        assertThat(notesBriefly(nextMac(account), new TestDevice())).isTrue();
+        assertThat(knownDevices.countByAccountId(account)).isEqualTo(Devices.MOST_KNOWN);
+
+        // Those of another account that a phone moves to count there.
+        TestDevice jane = member(JANE, false, new TestDevice());
+        String janes = devices.admitted(jane.id).orElseThrow().accountId();
+        TestDevice phone = phoneOf(jane);
+        phone.at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port).greet(TestServerSocket.HOST);
+        jane.send(new Revoke(phone.id));
+        await(() -> devices.admitted(phone.id).isEmpty());
+        assertThat(notesNow(sam, phone)).isTrue();
+        devices.seen(new Devices.Admitted(phone.id, Devices.Role.PHONE, (ECPublicKey) phone.keys.getPublic(), account, false, false), Optional.of(UUID.fromString(account)));
+        assertThat(knownDevices.countByAccountId(account)).isEqualTo(Devices.MOST_KNOWN);
+        assertThat(devices.phones(phone.id).values()).containsExactly(janes);
+
+        assertThat(devices.removePerson(SAM)).isPresent();
+        assertThat(knownDevices.countByAccountId(account)).isZero();
+        clock.advance(Duration.ofMillis(Devices.KNOWN_KEPT + 1));
+        devices.tidy();
+        assertThat(knownDevices.count()).isZero();
+    }
+
+    /** Whoever has a stolen Mac of someone's, and an account of their own. */
+    @Test
+    void nobodyComesByAPhonesIdWithAnotherKey()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        String janes = devices.admitted(jane.id).orElseThrow().accountId();
+        TestDevice stolen = nextMac(janes);
+        TestDevice sam = member(SAM, false, new TestDevice());
+        TestDevice phone = phoneOf(jane);
+        for (int round = 0; round < 2; round++) {
+            stolen.send(new Decide(phone.id, Decide.Choice.REMOVE, Optional.empty()));
+            await(() -> devices.admitted(phone.id).isEmpty());
+            for (TestDevice mac : ImmutableList.of(sam, stolen)) {
+                TestDevice fake = phone.impostor();
+                assertThat(notesNow(mac, fake)).isFalse();
+                fake.connect(port).send(new Hello(fake.hello(TestServerSocket.HOST)));
+                assertThat(fake.closeCode()).isEqualTo(4403);
+            }
+            assertThat(notesNow(jane, phone)).isTrue();
+            // Also one that never came yet has its ID for itself.
+            phone.twin().connect(port).greet(TestServerSocket.HOST);
+        }
+
+        // Where the stolen one said first which key an ID has, it's right no longer than it's in.
+        TestDevice next = new TestDevice();
+        TestDevice before = next.impostor();
+        assertThat(notesNow(stolen, before)).isTrue();
+        before.speaksChat().connect(port).greet(TestServerSocket.HOST);
+        before.send(new PushToken(new byte[] {1, 2, 3}, "io.github.shifting-labs.shifting.iphone", PushToken.Environment.PRODUCTION));
+        await(() -> devices.pushToken(next.id).isPresent());
+        assertThat(notesNow(jane, next)).isFalse();
+        assertThat(notesNow(sam, next)).isFalse();
+        assertThat(devices.remove(devices.admitted(jane.id).orElseThrow(), stolen.id)).isTrue();
+        assertThat(notesNow(sam, next)).isFalse();
+        assertThat(notesNow(jane, next)).isTrue();
+        // Nor does anything go on to where that one was.
+        assertThat(devices.pushToken(next.id)).isEmpty();
+        next.connect(port).greet(TestServerSocket.HOST);
+        // From then on that's what hers says.
+        TestDevice other = nextMac(janes);
+        for (TestDevice one : ImmutableList.of(phone, next)) {
+            assertThat(notesNow(other, one.impostor())).isFalse();
+        }
+        assertThat(notesNow(other, phone)).isTrue();
+        assertThat(devices.remove(devices.admitted(other.id).orElseThrow(), jane.id)).isTrue();
+        assertThat(notesNow(other, phone)).isTrue();
+        assertThat(notesNow(nextMac(janes), phone.impostor())).isFalse();
+    }
+
+    /** One person has two accounts, or gives an iPhone to somebody else. */
+    @Test
+    void aPhoneMovesToTheAccountThatItSaysIsItsOwn()
+            throws Exception
+    {
+        TestDevice sam = member(SAM, false, new TestDevice());
+        TestDevice jane = member(JANE, false, new TestDevice());
+        String janes = devices.admitted(jane.id).orElseThrow().accountId();
+        TestDevice phone = phoneOf(sam);
+        assertThat(notesNow(jane, phone)).isFalse();
+        devices.revoke(sam.id, phone.id);
+        assertThat(notesNow(jane, phone)).isTrue();
+        // Until it says so it's still his.
+        phone.connect(port).greet(TestServerSocket.HOST);
+        assertThat(notesNow(sam, phone)).isTrue();
+        devices.revoke(sam.id, phone.id);
+        assertThat(notesNow(jane, phone)).isTrue();
+        phone.twin().at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port).greet(TestServerSocket.HOST);
+        assertThat(notesNow(sam, phone)).isFalse();
+        assertThat(devices.phones(phone.id).values()).containsExactly(janes);
+        devices.revoke(jane.id, phone.id);
+        assertThat(notesNow(sam, phone)).isTrue();
+        assertThat(notesNow(jane, phone)).isTrue();
+    }
+
+    /** Its person has two accounts here and pairs their iPhone with a Mac of the other one: the iPhone's own word counts, and for that Mac alone. */
+    @Test
+    void aPhoneGoesWhereItsPersonPairedIt()
+            throws Exception
+    {
+        TestDevice sam = member(SAM, false, new TestDevice());
+        TestDevice jane = member(JANE, false, new TestDevice());
+        TestDevice kim = member(KIM, false, new TestDevice());
+        String janes = devices.admitted(jane.id).orElseThrow().accountId();
+        TestDevice phone = phoneOf(sam);
+        String sams = devices.admitted(sam.id).orElseThrow().accountId();
+        UUID book = UUID.randomUUID();
+        phone.at(UUID.fromString(sams), book, 0).connect(port).greet(TestServerSocket.HOST);
+        // Nobody says that for it, not even by its ID.
+        TestDevice fake = phone.impostor();
+        fake.connect(port).send(new Hello(fake.hello(TestServerSocket.HOST)));
+        assertThat(fake.closeCode()).isEqualTo(4401);
+        jane.send(jane.member(phone, clock.millis()));
+        long before = accountsHeard(jane);
+        phone.send(new Paired(jane.id));
+        // That Mac hears its account anew, and notes whom it doesn't find there.
+        await(() -> accountsHeard(jane) > before);
+        kim.send(kim.member(phone, clock.millis()));
+        jane.send(jane.member(fake, clock.millis()));
+        jane.send(new ChangesAsked(UUID.randomUUID(), 0));
+        assertThat(jane.next()).isInstanceOf(Changes.class);
+        assertThat(devices.admitted(phone.id).orElseThrow().accountId()).isNotEqualTo(janes);
+        jane.send(jane.member(phone, clock.millis()));
+        assertThat(phone.closeCode()).isEqualTo(1013);
+        assertThat(devices.admitted(phone.id).orElseThrow().accountId()).isEqualTo(janes);
+        // Until it goes by that account itself it hears who was taken off in the other, whose Macs don't get it back meanwhile.
+        sam.send(sam.member(phone, clock.millis()));
+        sam.send(new ChangesAsked(UUID.randomUUID(), 0));
+        assertThat(sam.next()).isInstanceOf(Changes.class);
+        assertThat(devices.change(sams, TestDevice.going(book, 1))).isTrue();
+        TestDevice between = phone.twin().at(UUID.fromString(sams), book, 0).connect(port);
+        between.greet(TestServerSocket.HOST);
+        await(() -> ImmutableList.copyOf(between.log).stream().anyMatch(frame -> frame instanceof Changes changes && changes.last() == 1));
+        assertThat(devices.admitted(phone.id).orElseThrow().accountId()).isEqualTo(janes);
+        assertThat(devices.phones(phone.id).values()).containsExactly(sams);
+        phone.twin().at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port).greet(TestServerSocket.HOST);
+        assertThat(devices.phones(phone.id).values()).containsExactly(janes);
+        // It's hers from now on.
+        assertThat(notesNow(sam, phone)).isFalse();
+        // Whoever knows a Mac's ID may say so for a phone of theirs, but not make that Mac read its account without end.
+        TestDevice stranger = phoneOf(sam);
+        stranger.connect(port).greet(TestServerSocket.HOST);
+        // From the beginning of a minute on, as they're counted by it.
+        clock.advance(Duration.ofMillis(60_000 - clock.millis() % 60_000));
+        long most = accountsHeard(kim) + Limits.PAIRED_A_MINUTE;
+        while (accountsHeard(kim) < most) {
+            long heard = accountsHeard(kim);
+            stranger.send(new Paired(kim.id));
+            await(() -> accountsHeard(kim) > heard);
+        }
+        stranger.send(new Paired(kim.id));
+        handled(stranger);
+        assertThat(kim.poll(300)).isNull();
+        assertThat(accountsHeard(kim)).isEqualTo(most);
+        jane.send(new Paired(sam.id));
+        assertThat(jane.closeCode()).isEqualTo(4400);
+    }
+
+    /** She paired it with a Mac just now that's out of her account by the next minute, as it was stolen, or signed out: nobody gets the iPhone with it. */
+    @Test
+    void aMacTakesNoPhoneAlongToAnotherAccount()
+            throws Exception
+    {
+        for (boolean isStolen : new boolean[] {true, false}) {
+            empty();
+            TestDevice studio = member(JANE, false, new TestDevice());
+            String janes = accountOf(studio);
+            TestDevice travel = nextMac(janes);
+            TestDevice phone = phoneOf(studio);
+            notes(travel, phone);
+            phone.at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port).greet(TestServerSocket.HOST);
+            phone.send(new Paired(travel.id));
+            handled(phone);
+            if (isStolen) {
+                studio.send(new Decide(travel.id, Decide.Choice.REMOVE, Optional.empty()));
+            }
+            else {
+                travel.send(new Leave());
+            }
+            await(() -> devices.admitted(travel.id).isEmpty());
+            TestDevice elsewhere = travel.twin().connect(port);
+            elsewhere.join(signInCode(travel, SAM), TestServerSocket.HOST);
+            notes(elsewhere, phone);
+            assertThat(accountOf(phone)).as("stolen: " + isStolen).isEqualTo(janes).isNotEqualTo(accountOf(elsewhere));
+        }
+    }
+
+    /** She paired it with Mini, which sleeps. A stolen Mac takes the iPhone off the list, and the thief's account notes it: once that Mac is out, hers has it back. */
+    @Test
+    void aPhoneComesBackThoughItWaitsForAMac()
+            throws Exception
+    {
+        TestDevice studio = member(JANE, false, new TestDevice());
+        String janes = accountOf(studio);
+        TestDevice mini = nextMac(janes);
+        TestDevice stolen = nextMac(janes);
+        TestDevice phone = phoneOf(studio);
+        TestDevice old = member(KIM, false, new TestDevice());
+        phone.at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port).greet(TestServerSocket.HOST);
+        // One in another account that it was paired with before is over with the next pairing.
+        phone.send(new Paired(old.id));
+        phone.send(new Paired(mini.id));
+        handled(phone);
+        mini.close();
+        stolen.send(new Decide(phone.id, Decide.Choice.REMOVE, Optional.empty()));
+        await(() -> devices.admitted(phone.id).isEmpty());
+        TestDevice thiefs = member(SAM, false, new TestDevice());
+        notes(thiefs, phone);
+        assertThat(accountOf(phone)).isEqualTo(accountOf(thiefs));
+        TestDevice again = phone.twin().at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port);
+        again.greet(TestServerSocket.HOST);
+        again.send(new Paired(mini.id));
+        handled(again);
+        notes(old, phone);
+        assertThat(accountOf(phone)).isEqualTo(accountOf(thiefs));
+        studio.send(new Decide(stolen.id, Decide.Choice.REMOVE, Optional.empty()));
+        await(() -> devices.admitted(stolen.id).isEmpty());
+        studio.send(new Revoke(phone.id));
+        notes(studio, phone);
+        assertThat(accountOf(phone)).isEqualTo(janes);
+    }
+
+    /** The thief has both of an iPhone's Macs, of which one is taken off first. */
+    @Test
+    void aPhoneHearsOfItsLastMacThoughThatOneNamedAnotherByItsId()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        String janes = devices.admitted(jane.id).orElseThrow().accountId();
+        UUID own = UUID.fromString(janes);
+        UUID book = UUID.randomUUID();
+        TestDevice travel = nextMac(janes);
+        TestDevice old = nextMac(janes);
+        TestDevice phone = phoneOf(travel);
+        assertThat(notesNow(old, phone)).isTrue();
+        assertThat(devices.change(janes, TestDevice.going(book, 1))).isTrue();
+        assertThat(devices.remove(devices.admitted(jane.id).orElseThrow(), travel.id)).isTrue();
+        TestDevice fake = phone.impostor();
+        assertThat(notesNow(old, fake)).isTrue();
+        fake.connect(port).greet(TestServerSocket.HOST);
+        for (int number = 1; number <= 2; number++) {
+            TestDevice again = phone.twin().at(own, book, number - 1).connect(port);
+            again.send(new Hello(again.hello(TestServerSocket.HOST)));
+            assertThat(((Changes) again.next()).last()).isEqualTo(number);
+            assertThat(again.closeCode()).isEqualTo(4403);
+            devices.change(janes, TestDevice.going(book, 2));
+            devices.remove(devices.admitted(jane.id).orElseThrow(), old.id);
+        }
+    }
+
+    @Test
+    void aMacsIdIsItsOwnWhileItIsOut()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        TestDevice sam = member(SAM, false, new TestDevice());
+        jane.send(new Leave());
+        assertThat(jane.closeCode()).isEqualTo(1000);
+        TestDevice fake = jane.impostor();
+        for (int time = 0; time < 2; time++) {
+            assertThat(notesNow(sam, fake)).isFalse();
+            // Its key is no secret either.
+            assertThat(notesNow(sam, jane)).isFalse();
+            assertThat(joins(fake)).isFalse();
+            assertThat(joins(jane)).isTrue();
+            // An admin takes it off, or a command does.
+            assertThat(devices.remove(jane.id)).isTrue();
+            assertThat(joins(jane)).isTrue();
+            devices.leave(jane.id);
+        }
+        // From when it was last here.
+        assertThat(joins(jane)).isTrue();
+        clock.advance(Duration.ofMillis(Devices.KNOWN_KEPT / 2));
+        jane.twin().connect(port).greet(TestServerSocket.HOST);
+        devices.leave(jane.id);
+        clock.advance(Duration.ofMillis(Devices.KNOWN_KEPT - 60_000));
+        devices.tidy();
+        assertThat(joins(fake)).isFalse();
+        clock.advance(Duration.ofMinutes(2));
+        devices.tidy();
+        assertThat(notesNow(sam, fake)).isTrue();
+        // Somebody has it now, until an admin sees that and takes it off.
+        assertThat(joins(jane)).isFalse();
+        assertThat(devices.remove(jane.id)).isTrue();
+        // Also when they took the note back, so that it's on nobody's list.
+        assertThat(devices.remove(devices.admitted(sam.id).orElseThrow(), jane.id)).isFalse();
+        assertThat(notesNow(sam, fake)).isTrue();
+        devices.revoke(sam.id, jane.id);
+        assertThat(joins(jane)).isFalse();
+        assertThat(devices.remove(devices.admitted(member("root@example.com", true, new TestDevice()).id).orElseThrow(), jane.id)).isTrue();
+        // With its own key that's no matter: it shows itself that it has that.
+        TestDevice next = new TestDevice();
+        for (TestDevice mac : ImmutableList.of(jane, next)) {
+            assertThat(notesNow(sam, mac)).isTrue();
+            assertThat(joins(mac)).isTrue();
+        }
+    }
+
+    /** Nobody else's phone can be this Mac: it shows itself that it has the key. */
+    @Test
+    void aMacThatSomebodyNotedAsAPhoneAsksToJoinAllTheSame()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        TestDevice sam = member(SAM, false, new TestDevice());
+        TestDevice travel = new TestDevice();
+        assertThat(notesNow(sam, travel)).isTrue();
+        travel.connect(port).asks(JANE, signInCode(travel, JANE), TestServerSocket.HOST);
+        assertThat(((Request) travel.next()).state()).isEqualTo(Request.State.WAITING);
+        assertThat(notesNow(sam, travel)).isFalse();
+        jane.send(jane.approve(travel, TestDevice.name(JANE), jane.id, clock.millis()));
+        await(() -> devices.admitted(travel.id).filter(device -> device.role() == Devices.Role.MAC).isPresent());
+
+        // With another key it's somebody else's.
+        TestDevice other = new TestDevice();
+        assertThat(notesNow(sam, other.impostor())).isTrue();
+        other.connect(port).asks(JANE, signInCode(other, JANE), TestServerSocket.HOST);
+        assertThat(other.closeCode()).isEqualTo(4403);
+    }
+
+    /** Its Mac left for another account and noted it there, all within a moment; or the ID is another key's by now. */
+    @Test
+    void aPhoneThatIsSomebodyElsesByNowComesAgain()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        String janes = devices.admitted(jane.id).orElseThrow().accountId();
+        TestDevice stolen = nextMac(janes);
+        TestDevice sam = member(SAM, false, new TestDevice());
+        TestDevice phone = phoneOf(stolen).at(UUID.fromString(janes), UUID.randomUUID(), 0).connect(port);
+        phone.greet(TestServerSocket.HOST);
+        assertThat(leavesAndNotes(stolen, sam, phone)).isTrue();
+        phone.send(new ChangesAsked(UUID.randomUUID(), 0));
+        assertThat(phone.closeCode()).isEqualTo(1013);
+
+        TestDevice travel = nextMac(janes);
+        TestDevice next = new TestDevice();
+        TestDevice fake = next.impostor();
+        assertThat(notesNow(travel, fake)).isTrue();
+        fake.connect(port).greet(TestServerSocket.HOST);
+        assertThat(leavesAndNotes(travel, jane, next)).isTrue();
+        fake.send(new ChangesAsked(UUID.randomUUID(), 0));
+        assertThat(fake.closeCode()).isEqualTo(1013);
+    }
+
+    /** One Mac is gone and another one has noted a phone before the server looks again. */
+    private boolean leavesAndNotes(TestDevice leaving, TestDevice noting, TestDevice phone)
+            throws Exception
+    {
+        SignedPayload note = noting.member(phone, clock.millis()).signed();
+        return new TransactionTemplate(transactions).execute(ignored -> {
+            devices.leave(leaving.id);
+            return !devices.saveMember(ServerMember.open(note, (ECPublicKey) noting.keys.getPublic()), note, true, Optional.empty()).isEmpty();
+        });
+    }
+
+    @Test
+    void aPhoneStaysItsAccountsWhileOneOfItsMacsNotesIt()
+            throws Exception
+    {
+        TestDevice work = member(JANE, false, new TestDevice());
+        TestDevice home = member(SAM, false, new TestDevice());
+        TestDevice phone = phoneOf(work);
+        for (int days = 0; days < 100; days += 25) {
+            clock.advance(Duration.ofDays(25));
+            assertThat(notesNow(work, phone)).isTrue();
+            devices.tidy();
+        }
+        devices.revoke(work.id, phone.id);
+        assertThat(notesNow(home, phone)).isTrue();
+        assertThat(notesNow(work, phone)).isTrue();
+    }
+
+    private boolean joins(TestDevice computer)
+            throws Exception
+    {
+        return devices.join(computer.id, computer.keys.getPublic().getEncoded(), devices.setupCode(), "Studio Mac", Account.Device.Kind.MAC).isPresent();
+    }
+
+    /** Whoever put an iPhone out, however long before its Mac was taken off, and whoever has it by then: it hears that. */
+    @Test
+    void aPhoneOutsideItsAccountHearsWhoWasTakenOff()
+            throws Exception
+    {
+        for (String way : ImmutableList.of("nothing", "its note was taken back once", "its note ran out once", "its Mac put it out", "its Mac left",
+                "another account has it", "its other Mac is in another account", "the server no longer keeps what comes next")) {
+            clock.ahead.set(0);
+            empty();
+            TestDevice jane = member(JANE, false, new TestDevice());
+            String janes = devices.admitted(jane.id).orElseThrow().accountId();
+            UUID own = UUID.fromString(janes);
+            UUID book = UUID.randomUUID();
+            TestDevice travel = nextMac(janes);
+            TestDevice phone = phoneOf(travel);
+            phone.at(own, book, 0).connect(port).greet(TestServerSocket.HOST);
+            phone.close();
+            switch (way) {
+                case "its note was taken back once" -> {
+                    devices.revoke(travel.id, phone.id);
+                    devices.tidy();
+                    assertThat(notesNow(travel, phone)).isTrue();
+                }
+                case "its note ran out once" -> {
+                    clock.advance(Duration.ofDays(2));
+                    devices.tidy();
+                    assertThat(devices.admitted(phone.id)).isEmpty();
+                    assertThat(notesNow(travel, phone)).isTrue();
+                }
+                case "its Mac put it out" -> assertThat(devices.remove(devices.admitted(travel.id).orElseThrow(), phone.id)).isTrue();
+                case "its Mac left" -> devices.leave(travel.id);
+                default -> {}
+            }
+            clock.advance(Duration.ofHours(3));
+            devices.tidy();
+            TestDevice studio = jane.twin().connect(port);
+            studio.greet(TestServerSocket.HOST);
+            TestDevice outside = phone.twin();
+            boolean isElsewhere = way.startsWith("another account") || way.startsWith("its other Mac");
+            assertThat(devices.change(janes, TestDevice.change(book, 1))).isTrue();
+            if (isElsewhere) {
+                devices.leave(travel.id);
+                TestDevice sam = member(SAM, false, new TestDevice());
+                assertThat(notesNow(sam, phone)).isTrue();
+                outside.speaksChat().at(own, book, 0).connect(port).greet(TestServerSocket.HOST);
+                // Nobody there rings it.
+                outside.send(new PushToken(new byte[] {1, 2, 3}, "io.github.shifting-labs.shifting.iphone", PushToken.Environment.PRODUCTION));
+                await(() -> devices.pushToken(phone.id).isPresent());
+                assertThat(devices.chatPushTokens(devices.admitted(sam.id).orElseThrow().accountId())).isEmpty();
+                // Nobody went yet.
+                outside.send(new ChangesAsked(book, 1));
+                assertThat(outside.next()).isEqualTo(new Changes(book, 1, 1, ImmutableList.of()));
+            }
+            // Jane takes that Mac off on her other one, and lets one in after that.
+            Change gone = TestDevice.going(book, 2);
+            studio.send(gone);
+            studio.send(new Decide(travel.id, Decide.Choice.REMOVE, Optional.empty()));
+            studio.send(TestDevice.change(book, 3));
+            if (isElsewhere) {
+                assertThat(outside.closeCode()).isEqualTo(1013);
+            }
+            await(() -> devices.changes(janes, book, 0).last() == 3 && devices.admitted(travel.id).isEmpty());
+            boolean isKept = !way.startsWith("the server no longer");
+            if (!isKept) {
+                changes.deleteAll(changes.findByAccountIdAndBookAndNumberGreaterThanOrderByNumber(janes, book.toString(), 0, Limit.of(1)));
+            }
+
+            TestDevice again = phone.twin().at(own, book, 0).connect(port);
+            again.send(new Hello(again.hello(TestServerSocket.HOST)));
+            if (isElsewhere) {
+                assertThat(again.next()).isInstanceOf(Welcome.class);
+            }
+            assertThat(again.next()).as(way).isInstanceOfSatisfying(Changes.class, heard -> {
+                assertThat(heard.last()).isEqualTo(2);
+                if (isKept) {
+                    assertThat(heard.changes()).hasSize(2).last().usingRecursiveComparison().isEqualTo(gone.signed());
+                }
+                else {
+                    // Then it knows that it missed something.
+                    assertThat(heard.changes()).isEmpty();
+                }
+            });
+            if (isElsewhere) {
+                // Before it hears which account this is.
+                assertThat(ImmutableList.copyOf(again.log).stream().filter(frame -> frame instanceof Changes || frame instanceof Account).findFirst())
+                        .containsInstanceOf(Changes.class);
+            }
+            else {
+                assertThat(again.closeCode()).isEqualTo(4403);
+            }
+        }
+    }
+
+    @Test
+    void whoeverWasTakenOffHearsOfNobodyWhoComesLater()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        String janes = devices.admitted(jane.id).orElseThrow().accountId();
+        UUID own = UUID.fromString(janes);
+        UUID book = UUID.randomUUID();
+        TestDevice stolen = phoneOf(jane);
+        stolen.at(own, book, 0).connect(port).greet(TestServerSocket.HOST);
+        TestDevice mac = nextMac(janes);
+        assertThat(devices.change(janes, TestDevice.going(book, 1))).isTrue();
+        assertThat(devices.remove(devices.admitted(jane.id).orElseThrow(), stolen.id)).isTrue();
+        assertThat(devices.remove(devices.admitted(jane.id).orElseThrow(), mac.id)).isTrue();
+        for (int number = 2; number <= 5; number++) {
+            assertThat(devices.change(janes, TestDevice.change(book, number))).isTrue();
+        }
+        // Nor by an account of the thief's own; and one that was never in hears nothing at all.
+        TestDevice sam = member(SAM, false, new TestDevice());
+        for (TestDevice one : ImmutableList.of(stolen, new TestDevice(), mac)) {
+            for (boolean isNoted : new boolean[] {false, true, false}) {
+                if (isNoted) {
+                    assertThat(notesNow(sam, one)).isEqualTo(one != mac);
+                }
+                else {
+                    devices.revoke(sam.id, one.id);
+                }
+                for (long after : new long[] {0, 1}) {
+                    TestDevice again = one.twin().at(own, book, after).connect(port);
+                    again.send(new Hello(again.hello(TestServerSocket.HOST)));
+                    if (devices.admitted(one.id).isPresent()) {
+                        UUID last = UUID.randomUUID();
+                        again.send(new ChangesAsked(book, after));
+                        again.send(new ChangesAsked(last, 0));
+                        await(() -> ImmutableList.copyOf(again.log).stream().anyMatch(frame -> frame instanceof Changes changes && changes.book().equals(last)));
+                    }
+                    else {
+                        assertThat(again.closeCode()).isIn(4401, 4403);
+                    }
+                    // The one change by which it went itself.
+                    assertThat(ImmutableList.copyOf(again.log).stream().filter(Changes.class::isInstance).mapToInt(changes -> ((Changes) changes).changes().size()).sum())
+                            .isLessThanOrEqualTo(one == stolen && after == 0 ? 2 : 0);
+                }
+            }
+        }
+    }
+
+    private String accountOf(TestDevice device)
+    {
+        return devices.admitted(device.id).orElseThrow().accountId();
+    }
+
+    /** A Mac's own note, as it comes over its connection, once the server is done with it. */
+    private void notes(TestDevice mac, TestDevice phone)
+            throws Exception
+    {
+        mac.send(mac.member(phone, clock.millis()));
+        handled(mac);
+    }
+
+    private static void handled(TestDevice device)
+            throws Exception
+    {
+        UUID asked = UUID.randomUUID();
+        device.send(new ChangesAsked(asked, 0));
+        await(() -> ImmutableList.copyOf(device.log).stream().anyMatch(frame -> frame instanceof Changes changes && changes.book().equals(asked)));
+    }
+
+    private static long accountsHeard(TestDevice device)
+    {
+        return ImmutableList.copyOf(device.log).stream().filter(Account.class::isInstance).count();
+    }
+
+    /** A Mac's note for a phone, and whether the server took it. */
+    private boolean notesNow(TestDevice mac, TestDevice phone)
+            throws Exception
+    {
+        SignedPayload note = mac.member(phone, clock.millis()).signed();
+        return !devices.saveMember(ServerMember.open(note, (ECPublicKey) mac.keys.getPublic()), note, true, Optional.empty()).isEmpty();
+    }
+
+    private TestDevice nextMac(String accountId)
+            throws Exception
+    {
+        TestDevice mac = new TestDevice();
+        macs.save(new MacEntity(mac.id, mac.keys.getPublic().getEncoded(), "Travel Mac", Account.Device.Kind.MAC, accountId, clock.millis()));
+        mac.connect(port).greet(TestServerSocket.HOST);
+        return mac;
+    }
+
     /** A Mac's note for a phone, which runs out as soon as the server has it. */
     private boolean notesBriefly(TestDevice mac, TestDevice phone)
             throws Exception
     {
         SignedPayload note = mac.member(phone, clock.millis() - 86_400_000).signed();
-        return devices.saveMember(ServerMember.open(note, (ECPublicKey) mac.keys.getPublic()), note, false);
+        return !devices.saveMember(ServerMember.open(note, (ECPublicKey) mac.keys.getPublic()), note, false, Optional.empty()).isEmpty();
     }
 
     @Test
@@ -371,6 +968,54 @@ class TestHostileDevices
         admin.send(new Manage(Manage.Action.REMOVE, JANE, Optional.empty()));
         assertThat(jane.closeCode()).isEqualTo(4403);
         assertThat(sam.closeCode()).isEqualTo(1013);
+    }
+
+    /** Whoever has one of a person's devices makes changes of their book without end, and books of their own. */
+    @Test
+    void nobodyKeepsAPersonsOtherDevicesFromTheirBook()
+            throws Exception
+    {
+        TestDevice thief = member(JANE, false, new TestDevice());
+        TestDevice phone = phoneOf(thief).connect(port);
+        phone.greet(TestServerSocket.HOST);
+        UUID book = UUID.randomUUID();
+        for (int number = 1; number <= Limits.BOOK_CHANGES_AN_HOUR + 1; number++) {
+            thief.send(TestDevice.change(book, number));
+        }
+        for (int number = 1; number <= Limits.BOOK_CHANGES_AN_HOUR; number++) {
+            assertThat(((Change) phone.next()).number()).isEqualTo(number);
+        }
+        // What's more is dropped, which the other device's isn't.
+        phone.send(TestDevice.change(book, Limits.BOOK_CHANGES_AN_HOUR + 1));
+        assertThat(((Change) phone.next()).number()).isEqualTo(Limits.BOOK_CHANGES_AN_HOUR + 1);
+        assertThat(changes.count()).isEqualTo(Limits.BOOK_CHANGES_AN_HOUR + 1);
+        // One that read too much of it today reads no more, unlike the other.
+        while (thief.poll(0) != null) {
+            // What it heard of its own changes.
+        }
+        assertThat(limits.mayReadBook(thief.id, (int) Limits.BOOK_BYTES_A_DAY)).isTrue();
+        for (TestDevice device : ImmutableList.of(thief, phone)) {
+            device.send(new ChangesAsked(book, 0));
+        }
+        assertThat(((Changes) phone.next()).changes()).hasSize(Changes.MOST);
+        assertThat(thief.poll(300)).isNull();
+
+        // With no more room, those of the book that was begun last go.
+        String account = devices.admitted(thief.id).orElseThrow().accountId();
+        changes.saveAllAndFlush(IntStream.range(Limits.BOOK_CHANGES_AN_HOUR + 1, Devices.MOST_CHANGES)
+                .mapToObj(number -> new BookChangeEntity(account, TestDevice.change(new UUID(0, number), 1), clock.millis() + number)).toList());
+        for (int index = 0; index < 3; index++) {
+            assertThat(devices.change(account, TestDevice.change(UUID.randomUUID(), 1))).isTrue();
+            assertThat(changes.count()).isEqualTo(Devices.MOST_CHANGES);
+        }
+        assertThat(devices.changes(account, book, 0).changes()).hasSize(Changes.MOST);
+        // Of the person's own, when there are no others, the oldest.
+        changes.deleteAll();
+        changes.saveAllAndFlush(IntStream.rangeClosed(1, Devices.MOST_CHANGES)
+                .mapToObj(number -> new BookChangeEntity(account, TestDevice.change(book, number), clock.millis())).toList());
+        assertThat(devices.change(account, TestDevice.change(book, Devices.MOST_CHANGES + 1))).isTrue();
+        assertThat(devices.changes(account, book, 0)).isEqualTo(new Changes(book, 0, Devices.MOST_CHANGES + 1, ImmutableList.of()));
+        assertThat(devices.changes(account, book, 1).changes()).hasSize(Changes.MOST);
     }
 
     @Test

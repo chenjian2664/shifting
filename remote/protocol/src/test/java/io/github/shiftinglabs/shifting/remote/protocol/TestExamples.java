@@ -19,6 +19,9 @@ import com.google.common.collect.ImmutableList;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Ask;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Challenge;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Change;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Changes;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ChangesAsked;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Exchange;
@@ -27,6 +30,7 @@ import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Join;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Key;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Manage;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Member;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Paired;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Presence;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Welcome;
@@ -63,7 +67,7 @@ class TestExamples
         try (Stream<Path> listed = Files.list(EXAMPLES)) {
             files = listed.filter(Files::isRegularFile).filter(path -> !path.getFileName().toString().equals("devices.json")).collect(toImmutableList());
         }
-        assertThat(files).hasSize(38);
+        assertThat(files).hasSize(42);
         for (Path file : files) {
             ServerFrame frame = frame(file);
             JsonNode written = MAPPER.readTree(MAPPER.writerFor(ServerFrame.class).writeValueAsBytes(frame));
@@ -89,7 +93,7 @@ class TestExamples
             assertThat(MAPPER.readTree(MAPPER.writerFor(ServerFrame.class).writeValueAsBytes(MAPPER.readValue(written.toString(), ServerFrame.class))))
                     .isEqualTo(written);
         }
-        assertThat(((Welcome) frame(EXAMPLES.resolve("welcome.json"))).features()).containsExactly(ChatFrame.FEATURE, Decide.REMOVALS);
+        assertThat(((Welcome) frame(EXAMPLES.resolve("welcome.json"))).features()).containsExactly(ChatFrame.FEATURE, Change.FEATURE);
     }
 
     @Test
@@ -244,11 +248,15 @@ class TestExamples
         assertThatThrownBy(() -> AccountEntry.open(decide.entry().orElseThrow(), pairingKey(travelKeyBytes))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> AccountEntry.open(member, macKey)).isInstanceOf(IllegalArgumentException.class);
         assertThat(entry.kind()).isEmpty();
-        // Someone else signed the removal in the Studio Mac's name, which no key of the account's opens.
-        assertThat(account.removals()).singleElement().satisfies(removal -> {
-            assertThat(MAPPER.readValue(removal.payload(), AccountRemoval.class).deviceId()).isEqualTo(account.removed().getFirst());
-            assertThatThrownBy(() -> AccountRemoval.open(removal, macKey)).isInstanceOf(IllegalArgumentException.class);
-        });
+        // A change of the account's book is passed on as it came: what it says, and whether its device signed it, is for the devices.
+        Change change = (Change) frame(EXAMPLES.resolve("change.json"));
+        ChangesAsked asked = (ChangesAsked) frame(EXAMPLES.resolve("changesAsked.json"));
+        assertThat(((Paired) frame(EXAMPLES.resolve("paired.json"))).deviceId()).isEqualTo(UUID.fromString("551473EB-4F3D-41B0-BA1A-E5CCB2A5D649"));
+        Changes changes = (Changes) frame(EXAMPLES.resolve("changes.json"));
+        assertThat(List.of(change.number(), changes.last())).containsOnly(1L);
+        assertThat(List.of(asked.after(), changes.after())).containsOnly(0L);
+        assertThat(List.of(asked.book(), changes.book())).containsOnly(change.book());
+        assertThat(changes.changes()).singleElement().satisfies(signed -> assertThat(signed.payload()).isEqualTo(change.signed().payload()));
         // A signature for one purpose never passes for another.
         assertThatThrownBy(() -> ServerHello.open(member, macKey)).isInstanceOf(IllegalArgumentException.class);
 
@@ -273,10 +281,11 @@ class TestExamples
         assertThat(MAPPER.readValue(host, AccountEntry.class).kind()).contains(Account.Device.Kind.HOST);
         assertThat(MAPPER.writeValueAsString(MAPPER.readValue(entry, AccountEntry.class))).doesNotContain("kind");
         assertThatThrownBy(() -> MAPPER.readValue(host.replace("\"host\"", "\"mac\""), AccountEntry.class)).isInstanceOf(IOException.class);
-        // An approval always comes with its entry, and a removal may come with the word on it.
+        // An approval always comes with its entry, and nothing else does.
         assertThatThrownBy(() -> new Decide(decide.deviceId(), Decide.Choice.APPROVE, Optional.empty())).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Decide(decide.deviceId(), Decide.Choice.DECLINE, decide.entry())).isInstanceOf(IllegalArgumentException.class);
-        assertThat(new Decide(decide.deviceId(), Decide.Choice.REMOVE, decide.entry()).entry()).isPresent();
+        for (Decide.Choice choice : List.of(Decide.Choice.DECLINE, Decide.Choice.REMOVE)) {
+            assertThatThrownBy(() -> new Decide(decide.deviceId(), choice, decide.entry())).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test
@@ -305,6 +314,10 @@ class TestExamples
         String ask = Files.readString(EXAMPLES.resolve("ask.json"));
         assertThatThrownBy(() -> MAPPER.readValue(ask.replace("admin@example.com", "admin.example.com"), ServerFrame.class))
                 .isInstanceOf(IOException.class);
+        String change = Files.readString(EXAMPLES.resolve("change.json"));
+        assertThatThrownBy(() -> MAPPER.readValue(change.replace("\"number\" : 1", "\"number\" : 0"), ServerFrame.class)).isInstanceOf(IOException.class);
+        String changesAsked = Files.readString(EXAMPLES.resolve("changesAsked.json"));
+        assertThatThrownBy(() -> MAPPER.readValue(changesAsked.replace("\"after\" : 0", "\"after\" : -1"), ServerFrame.class)).isInstanceOf(IOException.class);
         String manage = Files.readString(EXAMPLES.resolve("manage.json"));
         assertThatThrownBy(() -> MAPPER.readValue(manage.replace("\"invite\"", "\"promote\""), ServerFrame.class)).isInstanceOf(IOException.class);
         // Only an invite or a GitHub change names a GitHub user, by a username GitHub would take.

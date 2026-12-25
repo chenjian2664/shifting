@@ -36,7 +36,7 @@ const READS = {
     provider('claude-account-2', 'Claude · Repo', 'READY', 'ws-1'),
   ],
   agents: [{ type: 'REVIEW', configId: 'claude-account-1' }],
-  companion: { macName: 'Studio', phones: [{ grantID: 'g1', name: 'Alex’s iPhone', pairedAt: null, reachedAt: NOW - 2 * 60_000, linked: true, onServer: false }] },
+  companion: { macName: 'Studio', phones: [{ grantID: 'g1', phoneID: 'g1', name: 'Alex’s iPhone', pairedAt: null, reachedAt: NOW - 2 * 60_000, linked: true, onServer: false }] },
 } as unknown as ProfileReads;
 
 const PROFILE = { login: 'owner', name: 'Alex Rivera', avatarUrl: 'https://avatars.example.com/u/1', htmlUrl: 'https://github.com/owner' } as UserProfileDto;

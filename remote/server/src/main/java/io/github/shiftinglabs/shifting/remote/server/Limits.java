@@ -60,6 +60,12 @@ public class Limits
     static final int TURNED_DOWN_AN_HOUR = 10;
     /** Approvals, removals, keys, tokens and the like from one device. */
     static final int CHANGES_A_MINUTE = 300;
+    /** How often a Mac hears its account anew because some phone says that it was paired with it: once is enough for each of its own. */
+    static final int PAIRED_A_MINUTE = 12;
+    /** Changes of its account's book from one device: with those it says again to a server that was set back, more than a person ever makes. */
+    static final int BOOK_CHANGES_AN_HOUR = 100;
+    /** What a device may read of its account's book: a dozen times all that the server keeps of a person's, or twice of one that's full of the largest changes. */
+    static final long BOOK_BYTES_A_DAY = 50L * 1024 * 1024;
     /** What a person's devices together may do in chat, each far past what a person does. */
     static final int CHAT_WRITES_A_MINUTE = 120;
     static final int CHAT_WRITES_A_DAY = 5_000;
@@ -103,6 +109,9 @@ public class Limits
     private final Tally signIns = new Tally(Duration.ofHours(1));
     private final Tally turnedDown = new Tally(Duration.ofHours(1));
     private final Tally changes = new Tally(Duration.ofMinutes(1));
+    private final Tally paired = new Tally(Duration.ofMinutes(1));
+    private final Tally bookChanges = new Tally(Duration.ofHours(1));
+    private final Tally bookBytes = new Tally(Duration.ofDays(1));
     private final Tally chatWrites = new Tally(Duration.ofMinutes(1));
     private final Tally chatWritesToday = new Tally(Duration.ofDays(1));
     private final Tally chatLookups = new Tally(Duration.ofMinutes(1));
@@ -205,6 +214,24 @@ public class Limits
     public boolean mayChange(Admitted device)
     {
         return changes.add(device.id().toString(), 1) <= CHANGES_A_MINUTE;
+    }
+
+    /** Counts a phone that says it was paired with this Mac, as any may who knows its ID; false when there are too many. */
+    public boolean mayTellPaired(UUID macId)
+    {
+        return paired.add(macId.toString(), 1) <= PAIRED_A_MINUTE;
+    }
+
+    /** Counts a change of an account's book; false when a device makes too many, which it says again later. */
+    public boolean mayChangeBook(Admitted device)
+    {
+        return within(bookChanges, device.id().toString(), 1, BOOK_CHANGES_AN_HOUR, "changes its account's book too often");
+    }
+
+    /** Counts what a device reads of its account's book; false when it's too much for a day. */
+    public boolean mayReadBook(UUID deviceId, int size)
+    {
+        return within(bookBytes, deviceId.toString(), size, BOOK_BYTES_A_DAY, "reads its account's book too often");
     }
 
     /**

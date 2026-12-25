@@ -206,6 +206,9 @@ final class Chats {
         state.memoDevices = given.devices
       }
       memo.take(given.keys, state.memo).map(apply)
+    } else if link == .connected {
+      // It has none that may lock anything now: whoever was just taken off could have the ones from before.
+      _ = memo.take([], state.memo)
     }
     for line in chat.frames.split(separator: UInt8(ascii: "\n")) {
       ChatFrame.read(line).map { apply(memo.opened($0)) }

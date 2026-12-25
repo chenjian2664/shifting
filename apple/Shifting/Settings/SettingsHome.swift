@@ -344,7 +344,10 @@ private struct MacPage: View {
       }
       GroupedSection {
         Button {
-          overlays.alert(String(localized: "Forget \(mac.name) on this iPhone?"), message: String(localized: "Pair again with a new code."), actions: [
+          // In an account it goes on with the others.
+          let message = sync.serverAddresses[macID] == nil ? String(localized: "Pair again with a new code.")
+            : String(localized: "Pair again with a new code. If it’s lost, remove it in Shifting’s settings on another Mac too: here only this iPhone forgets it.")
+          overlays.alert(String(localized: "Forget \(mac.name) on this iPhone?"), message: message, actions: [
             .init(title: String(localized: "Forget"), destructive: true) {
               if !store.isPreview {
                 sync.forget(macID, store: store)

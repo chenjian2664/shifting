@@ -229,6 +229,8 @@ export class CompanionHost {
   private activityTimer?: ReturnType<typeof setTimeout>;
   private serverPhones = new Set<string>();
   private endingRemoved = false;
+  /** What only the server says of a removed phone, with the pairings there were as this looked at it: the helper says it again with each answer. */
+  private readonly lookedAt = new Set<string>();
   private phones = new Map<string, { name: string | null; pairedAt: number | null; reachedAt: number | null }>();
   private localNetworkDenied = false;
   /** The status iCloud and the link last got, as JSON, and when iCloud last got one. */
@@ -688,21 +690,25 @@ export class CompanionHost {
   }
 
   /**
-   * Phones someone took off this Mac's server account, as one does with a lost phone: each loses this Mac too, on every path, once one of
-   * the account's own devices signed that. The server's word alone only counts for one that was paired again since, which it then lets back in.
+   * Phones someone took off this Mac's server account, as one does with a lost phone: each loses this Mac too, on every path, by the pairings it
+   * had when one of the account's own devices signed that. The server's word alone only counts for one that was paired again since, which it then
+   * lets back in.
    */
-  private async endRemoved(removed: { phoneID: string; removedAt: number; signed: boolean }[]): Promise<void> {
+  private async endRemoved(removed: { phoneID: string; pairings: string[]; removedAt?: number }[]): Promise<void> {
     if (this.endingRemoved) return;
     this.endingRemoved = true;
     try {
+      const grants = (phoneID: string) => (this.state?.grants ?? []).filter(grant => grant.status === 'active' && grant.phoneID.toLowerCase() === phoneID);
+      for (const { phoneID, pairings } of removed) for (const { grantID } of grants(phoneID)) if (pairings.includes(grantID.toLowerCase())) await this.revoke(grantID);
+      const word = (phoneID: string, removedAt: number) => [phoneID, removedAt, ...grants(phoneID).map(({ grantID }) => grantID)].join(' ');
+      const unread = removed.filter(({ phoneID, removedAt }) => removedAt !== undefined && !this.lookedAt.has(word(phoneID, removedAt)));
+      if (unread.length === 0) return;
       // Read anew, so a pairing this window hasn't seen yet doesn't count as an old one.
       const phones = await this.host.backend('/phones');
       const pairedAt = new Map((Array.isArray(phones) ? phones : []).map(phone => [companionID(object(phone).grantID), Number(object(phone).pairedAt)]));
-      for (const { phoneID, removedAt, signed } of removed) {
-        const grants = (this.state?.grants ?? []).filter(grant => grant.status === 'active' && grant.phoneID.toLowerCase() === phoneID);
-        const newer = grants.filter(grant => (pairedAt.get(grant.grantID.toLowerCase()) ?? 0) > removedAt);
-        if (signed) for (const grant of grants) if (!newer.includes(grant)) await this.revoke(grant.grantID);
-        if (newer.length > 0) await this.host.helper.request('serverDecide', { deviceID: phoneID, choice: 'readmit' });
+      for (const { phoneID, removedAt = Infinity } of unread) {
+        if (grants(phoneID).some(({ grantID }) => (pairedAt.get(grantID.toLowerCase()) ?? 0) > removedAt)) await this.host.helper.request('serverDecide', { deviceID: phoneID, choice: 'readmit' });
+        else if (grants(phoneID).every(({ grantID }) => pairedAt.has(grantID.toLowerCase()))) this.lookedAt.add(word(phoneID, removedAt));
       }
     }
     catch { /* the helper says it again with its next answer */ }
@@ -712,7 +718,9 @@ export class CompanionHost {
   private presence(reply: { linkedPhones?: unknown; reachedPhones?: unknown; serverPhones?: unknown; removedPhones?: unknown; watchedReads?: unknown;
     activityFollows?: unknown; localNetworkDenied?: unknown }): void {
     if (Array.isArray(reply.removedPhones) && reply.removedPhones.length > 0) {
-      void this.endRemoved(reply.removedPhones.slice(0, 64).map(object).map(phone => ({ phoneID: companionID(phone.phoneID), removedAt: Number(phone.removedAt), signed: phone.signed === true })));
+      void this.endRemoved(reply.removedPhones.slice(0, 64).map(object).map(phone => ({
+        phoneID: companionID(phone.phoneID), pairings: Array.isArray(phone.pairings) ? phone.pairings.map(companionID) : [], ...phone.removedAt === undefined ? {} : { removedAt: Number(phone.removedAt) },
+      })));
     }
     if (reply.watchedReads !== undefined) {
       try { this.watching(watchedReads(reply.watchedReads)); }
@@ -761,7 +769,7 @@ export class CompanionHost {
   }
 
   private phoneRows(): CompanionView['phones'] {
-    return (this.state?.grants ?? []).filter(grant => grant.status === 'active').map(grant => ({ grantID: grant.grantID,
+    return (this.state?.grants ?? []).filter(grant => grant.status === 'active').map(grant => ({ grantID: grant.grantID, phoneID: grant.phoneID.toLowerCase(),
       name: this.phones.get(grant.grantID)?.name ?? grant.phoneName,
       pairedAt: this.phones.get(grant.grantID)?.pairedAt ?? null, reachedAt: this.phones.get(grant.grantID)?.reachedAt ?? null,
       linked: this.linkedPhones.has(grant.phoneID.toLowerCase()), onServer: this.serverPhones.has(grant.phoneID.toLowerCase()) }));

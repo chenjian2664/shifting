@@ -13,10 +13,12 @@
  */
 package io.github.shiftinglabs.shifting.remote.protocol;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.security.interfaces.ECPublicKey;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -25,8 +27,23 @@ import static io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.checkF
 import static java.util.Objects.requireNonNull;
 
 /** What a device signs to prove itself to its server: the server's name and challenge, so a hello can't be replayed elsewhere. */
-public record ServerHello(int version, String server, @JsonProperty("deviceID") UUID deviceId, byte[] nonce, int protocol, List<String> features)
+@JsonInclude(JsonInclude.Include.NON_ABSENT)
+public record ServerHello(int version, String server, @JsonProperty("deviceID") UUID deviceId, byte[] nonce, int protocol, List<String> features, Optional<Home> home)
 {
+    /**
+     * The account that a phone takes for its own, by the ID this server gave it, and how far it knows that account's book. The account's Macs may
+     * take it back from another one's, and it hears what comes next in the book though it isn't let in any more.
+     */
+    public record Home(UUID account, UUID book, long number)
+    {
+        public Home
+        {
+            requireNonNull(account, "account is null");
+            requireNonNull(book, "book is null");
+            checkArgument(number >= 0, "Invalid number of changes");
+        }
+    }
+
     public static final String PURPOSE = "serverHello";
     private static final Pattern HOST = Pattern.compile("[a-z0-9.-]{1,253}(:[0-9]{1,5})?");
 
@@ -38,6 +55,7 @@ public record ServerHello(int version, String server, @JsonProperty("deviceID") 
         checkArgument(nonce != null && nonce.length == 32, "A hello signs a 32-byte nonce");
         checkArgument(protocol >= 1, "Invalid protocol version");
         features = checkFeatures(features);
+        requireNonNull(home, "home is null");
     }
 
     public static ServerHello open(SignedPayload signed, ECPublicKey key)

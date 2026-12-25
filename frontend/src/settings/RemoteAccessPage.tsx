@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { LostPhone } from '@shifting/remote/renderer';
+import type { RemoteServerStatus } from '@shifting/remote/contracts';
+import { LostPhone, RemoteHostProvider, RemoveDevice, mayRemove } from '@shifting/remote/renderer';
 import { Button } from '@shifting/ui/slate';
 import { Cloud, LoaderCircle, Server, Smartphone, TriangleAlert, Wifi } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -20,6 +21,7 @@ import { errorMessage } from '../errorMessage';
 import { useLidClosed } from './LidClosedCard';
 import { lidClosedStopsPhones, type LidClosedStatus } from './lidClosedModel';
 import { Dialog, SettingsCard, SettingsRow, Toggle } from './primitives';
+import { remoteHost } from './RemoteServerPage';
 import { settingsRoute } from './routes';
 
 /** "just now", "3 min ago", "2 h ago", or the day after a day. */
@@ -57,11 +59,30 @@ function PhoneName({ phone, busy, rename }: { phone: CompanionView['phones'][num
     onBlur={save} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) save(); }} />;
 }
 
+/**
+ * Asks before an iPhone goes. Where it's in its person's account it goes from there, and so from each of their Macs: a lost one would go on with the others,
+ * and get all that they lock.
+ */
+function RemovePhone({ phone, revoke, failed, close }: { phone: CompanionView['phones'][number]; revoke(): void; failed(problem: string): void; close(): void }) {
+  const [server, setServer] = useState<RemoteServerStatus | null>();
+  useEffect(() => { void window.bridge.getRemoteServer().then(setServer, () => setServer(null)); }, []);
+  const account = server?.account, device = account?.devices.find(({ deviceID }) => deviceID.toLowerCase() === phone.phoneID);
+  if (account !== undefined && device !== undefined && mayRemove(account)) return <RemoteHostProvider host={remoteHost()}>
+    <RemoveDevice device={{ ...device, name: phone.name }} account={account} busy={false} onClose={close} act={{ decide: (deviceID, choice, digits, also) =>
+      window.bridge.decideRemoteDevice(deviceID, choice, digits, also).then(() => true, failure => { failed(errorMessage(failure)); return false; }) }} />
+  </RemoteHostProvider>;
+  return <Dialog title={`Remove ${phone.name}?`} confirmLabel="Remove iPhone" danger confirmDisabled={server === undefined} onCancel={close} onConfirm={() => { revoke(); close(); }}>
+    <p className="remote-text">It stops seeing and answering this Mac’s work at once. To use it again, pair it with a new code.</p>
+    {(device !== undefined || (server?.joining ?? null) === null && server?.state === 'connecting') && <p className="remote-text">Your other Macs keep it, as this one can’t tell them now. Remove it on them too.</p>}
+    <LostPhone />
+  </Dialog>;
+}
+
 type CompanionAction = 'enable' | 'disable' | 'rename' | 'check' | 'invite' | 'approve' | 'revoke';
 
-export function RemoteAccessContents({ value, busy, name, setName, copied, now, act, renamePhone, copy, openLocalNetwork, lidClosed = null }: {
+export function RemoteAccessContents({ value, busy, name, setName, copied, now, act, failed, renamePhone, copy, openLocalNetwork, lidClosed = null }: {
   value: CompanionView; busy: boolean; name: string; setName(name: string): void; copied: boolean; now: number;
-  act(action: CompanionAction, id?: string): void; renamePhone(grantID: string, name: string): void; copy(): void; openLocalNetwork(): void;
+  act(action: CompanionAction, id?: string): void; failed(problem: string): void; renamePhone(grantID: string, name: string): void; copy(): void; openLocalNetwork(): void;
   /** The Lid closed setting, read with the page; its row shows only while it keeps phones from reaching this Mac. */
   lidClosed?: LidClosedStatus | null;
 }) {
@@ -142,14 +163,7 @@ export function RemoteAccessContents({ value, busy, name, setName, copied, now, 
         </div>
       </div>)}
     </SettingsCard>
-    {removing !== null && <Dialog title={`Remove ${removing.name}?`} confirmLabel="Remove iPhone" danger confirmDisabled={busy}
-      onCancel={() => setRemoving(null)} onConfirm={() => {
-        act('revoke', removing.grantID);
-        setRemoving(null);
-      }}>
-      <p className="remote-text">It stops seeing and answering this Mac’s work at once. To use it again, pair it with a new code.</p>
-      <LostPhone />
-    </Dialog>}
+    {removing !== null && <RemovePhone phone={removing} revoke={() => act('revoke', removing.grantID)} failed={failed} close={() => setRemoving(null)} />}
   </div>;
 }
 
@@ -196,7 +210,7 @@ export default function RemoteAccessPage() {
   };
   return <>{error !== null && <div className="setw-error" role="alert">{error}</div>}
     {value === null ? <div className="setw-row-empty">Loading iPhone access…</div> : <RemoteAccessContents value={value} busy={busy} name={name} setName={setName}
-      copied={copied} now={now} act={act} renamePhone={renamePhone} lidClosed={lidClosed} openLocalNetwork={() => void window.bridge.openLocalNetworkPrivacy().catch(failure => setError(errorMessage(failure)))} copy={() => {
+      copied={copied} now={now} act={act} failed={setError} renamePhone={renamePhone} lidClosed={lidClosed} openLocalNetwork={() => void window.bridge.openLocalNetworkPrivacy().catch(failure => setError(errorMessage(failure)))} copy={() => {
         if (value.invitation !== null) void navigator.clipboard.writeText(value.invitation.code).then(() => setCopied(true)).catch(failure => setError(errorMessage(failure)));
       }} />}
   </>;
