@@ -254,22 +254,24 @@ these rows and links with the rest.
 `look_up` is the one tool that opens what a task's work touches and shows what that
 links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
 task's own host, `Tickets` for the connected Jira sites, `OwnItems` for the tasks,
-work items and Epics of the same workspace, `Pages` for the web pages and Slack
-messages the user attached, read back from the message that brought them, and `Mails`
-for the email that the work came from, with the answers to it. A reader
-knows a thing's usual name, who may read it and its saved line for a list. Of an issue
-or a request it gives the saved copy while the host is not known to have more. A
-ticket is read from Jira in a turn the user starts, and as it is saved in any other.
-When a read fails, an old copy comes with its age and the reason. A name only picks a
-connected service and a thing there, so no address in a text is ever requested, and an
-issue that was moved is not followed. An answer names the first links of each kind:
-what the service says, what the text names, and what is saved in both directions. Then
-comes a page of the text between two marks that no text can imitate, and what people
-said stands indented under who said it. What could not be read is said in the first
-line. What is saved counts for a task when its own account read it, or when everyone
-can read it, and a model account that belongs to another repository gets only the
-latter. On GitLab a saved copy counts only for its own account, and not at all in a
-public project, since it may hold notes for members only.
+work items and Epics of the same workspace, `SlackMessages` for a thread in Slack by
+the link to any of its messages and for the last messages of a channel, `Pages` for
+the web pages the user attached and the Slack messages of a card, read back from the
+message that brought them, and `Mails` for the email that the work came from, with
+the answers to it. A reader knows a thing's usual name, who may read it and its saved
+line for a list. Of an issue or a request it gives the saved copy while the host is
+not known to have more. A ticket is read from Jira, and a thread from Slack, in a turn
+the user starts, and as it is saved in any other. When a read fails, an old copy comes
+with its age and the reason. A name only picks a connected service and a thing there,
+so no address in a text is ever requested, and an issue that was moved is not
+followed. An answer names the first links of each kind: what the service says, what
+the text names, and what is saved in both directions. Then comes a page of the text
+between two marks that no text can imitate, and what people said stands indented under
+who said it. What could not be read is said in the first line. What is saved counts
+for a task when its own account read it, or when everyone can read it, and a model
+account that belongs to another repository gets only the latter. On GitLab a saved
+copy counts only for its own account, and not at all in a public project, since it may
+hold notes for members only.
 
 Every agent starts from the same list. `StartList` puts it before the user's message
 in a task's first turn, and again once the provider has shortened the conversation; in
@@ -286,11 +288,14 @@ characters: it is what the next round goes on from, and a public pull request do
 say why it was made so. Any other earlier task is a line with the beginning of its
 last answer, and so is this one for a repair. The readers and rules of `look_up`
 decide what stands there. The first turn reads side by side for at most five seconds
-in all; what is late, and every later turn, is told as it is saved. A start that makes
-a new task from a ticket first reads what was said on it, for at most five seconds and
-before it holds the ticket; what is late is saved after the start. The list then takes
-the saved copy. The list never fails a turn. What was told is saved on the turn as
-`TurnStart`, which is how the next turn knows that the conversation still has it.
+in all; what is late, and every later turn, is told as it is saved. Slack is not asked
+for the list at all: a thread stands there with who wrote it while a copy is kept or
+once a task of the repository read it, else by its link alone, which is no failure. A
+start that makes a new task from a ticket first reads what was said on it, for at most
+five seconds and before it holds the ticket; what is late is saved after the start.
+The list then takes the saved copy. The list never fails a turn. What was told is
+saved on the turn as `TurnStart`, which is how the next turn knows that the
+conversation still has it.
 
 With a message of the user's, the agent also hears of new comments on the tickets that
 the task came from, read or was given by name, one line for each: "DEMO-7 has 2 new
@@ -312,31 +317,32 @@ repositories, or the chosen ones. Without a line every repository may use it. Fo
 address the line of the Jira site it is on decides, else that of the closest domain
 above it; a website above a connected Jira site cannot be limited, since the site has
 its own line. A line for all repositories also makes a website's pages public; what is
-on a Jira site stays private. Readers ask before any cache and before anything is
-read, so a changed limit holds from the next read, and a closed thing keeps only the
-name that a text already has. A start on a ticket, an attached page and a picked item
-are refused with the reason, whichever way the message comes, and one that waits in
-line pauses. What a task wrote is as closed as what it came from, what the user named
-in it or sent along, what its agent opened, and what it was told in others' words:
-what was asked and answered in an earlier task, the answer of one it asked, a request
-from another repository, a memory, a work item that an agent wrote, the tasks whose
-change it reviews, the reviewers of its own change, the Assistant's notes, or what Ask
-answered with all that its conversation had read. `HeldSources` tells that from saved
-links. Whenever such words reach a task, the sites they may retell are saved with that
-task, whoever may use them then, so a later limit finds them and deleting the other
-task opens nothing. A title in a list does not count. A memory is as closed as the
-task that wrote its words last, and the reason of a report on it as the task that gave
-it. A work item is as closed as the task that wrote it, deleted or not, until the user
-changes it. What the Assistant writes is as closed as everything its conversation was
-handed, asked about or heard from. The Assistant's notes and questions then stay out
-of the task it starts, and a CI repair gets only the words of the development task
-that are surely the user's. Work that a task hands to such a repository waits on its
-card until the user has read the request and sent it, which makes it their own text. A
-list of limits that cannot be read closes every source. Settings can then only read it
-again or, once confirmed, delete it unread; no single line can be changed. A task host
-that does not know limits yet answers 404 and has none; after any other failure a page
-stays out. Settings name the open tasks that have something of a source already,
-because that stays in their conversations.
+on a Jira site stays private, and so does a thread that was read in Slack, which
+follows the line of Slack's website otherwise. Readers ask before any cache and before
+anything is read, so a changed limit holds from the next read, and a closed thing
+keeps only the name that a text already has. A start on a ticket, an attached page and
+a picked item are refused with the reason, whichever way the message comes, and one
+that waits in line pauses. What a task wrote is as closed as what it came from, what
+the user named in it or sent along, what its agent opened, and what it was told in
+others' words: what was asked and answered in an earlier task, the answer of one it
+asked, a request from another repository, a memory, a work item that an agent wrote,
+the tasks whose change it reviews, the reviewers of its own change, the Assistant's
+notes, or what Ask answered with all that its conversation had read. `HeldSources`
+tells that from saved links. Whenever such words reach a task, the sites they may
+retell are saved with that task, whoever may use them then, so a later limit finds
+them and deleting the other task opens nothing. A title in a list does not count. A
+memory is as closed as the task that wrote its words last, and the reason of a report
+on it as the task that gave it. A work item is as closed as the task that wrote it,
+deleted or not, until the user changes it. What the Assistant writes is as closed as
+everything its conversation was handed, asked about or heard from. The Assistant's
+notes and questions then stay out of the task it starts, and a CI repair gets only the
+words of the development task that are surely the user's. Work that a task hands to
+such a repository waits on its card until the user has read the request and sent it,
+which makes it their own text. A list of limits that cannot be read closes every
+source. Settings can then only read it again or, once confirmed, delete it unread; no
+single line can be changed. A task host that does not know limits yet answers 404 and
+has none; after any other failure a page stays out. Settings name the open tasks that
+have something of a source already, because that stays in their conversations.
 
 Answering a root agent's question retires its provisional question in the
 same transaction while preserving the delivery hold. Home and the task
@@ -1661,6 +1667,26 @@ Reads come from a fixed list of methods, and a scheduled check waits after
 Slack's `ratelimited`. Pictures load from `files.slack.com` with the page's
 session cookies, without the token. Signing out happens in Slack's page.
 
+The backend cannot reach Slack, so it asks the window. `SlackWindow` holds what it
+asks for in memory: a thread, the last 50 messages of a channel, the channels the user
+is in, or one post. While there is a Slack page, main polls
+`/api/slack/group/requests`, which the backend answers once there is something new, or
+after 25 seconds. Main does each request once, in a page that is signed in to that
+workspace, and says what became of it. A window that did not poll for 40 seconds
+counts as closed. A read waits at most ten seconds and a post thirty, at most 32
+requests wait at once, and closing the app ends them all. The window of a remote
+host's client does not poll, since the host has its own.
+
+What goes wrong is one of three things, each a `SlackFailure` with a sentence for the
+user. Slack could not be reached, because the window is closed or no page is signed in
+there: nothing happened. Slack refused, and the sentence has its reason in everyday
+words: nothing happened. Or nobody heard an answer, and then a post may be there. A
+post goes to the window once: the newest poll gets it, and no later one does. When
+that answer to the poll is lost, nobody posts it, and it ends as one without an
+answer. The page posts nothing after the backend stopped waiting, so a message that
+the user sends again cannot meet a late first one. After Slack's `ratelimited`, reads
+that the backend asks for are refused for ten minutes, too.
+
 The backend keeps what needs the user by each workspace's rules: a mention of the user
 or of their user groups, which come from Slack; DMs and multi-person DMs by their
 rule; others' replies in the user's threads; and each channel's rule: every message,
@@ -1811,13 +1837,15 @@ public issue or pull request, and in a public GitLab project everything that peo
 wrote there, since a saved note need not say that it is for members only. The command
 line and the MCP servers a user picks are not asked: the agent's orders tell it to
 stay with public repositories there. In `look_up` a private thing leads on: what it
-links to opens too, and a ticket that was opened once stays open to the task. What
-Shifting's own texts name waits for the user, since an agent's answer or a stranger's
-issue title may stand in a task, a work item or an Epic. So does what an email names,
-for anyone can send one, what an issue names that only members see, for anyone can
-file one, and what the user tied to work that everyone may read. A repository counts
-as public when the one it pushes to or the one its pull requests go to is public. The
-host's answer is kept on the repository's row
+links to opens too, and a ticket or a thread in Slack that was opened once stays open
+to the task. A link to any message of a thread names the thread, as its card does. A
+Slack channel needs more, in a private repository too: the user has to name it in a
+message of the task itself. What Shifting's own texts name waits for the user, since
+an agent's answer or a stranger's issue title may stand in a task, a work item or an
+Epic. So does what an email names, for anyone can send one, what an issue names that
+only members see, for anyone can file one, and what the user tied to work that
+everyone may read. A repository counts as public when the one it pushes to or the one
+its pull requests go to is public. The host's answer is kept on the repository's row
 with every read of it; without one, a task's own repository counts as public and any
 other as private. What was saved before a rename still has the old name. A name that no
 repository has any more means those that had it, so a pick, an issue that was opened and

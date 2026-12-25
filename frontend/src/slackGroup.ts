@@ -33,6 +33,16 @@ const FIRST_LOOK_S = 24 * 60 * 60;
 /** After Slack says to slow down, a workspace waits this long. */
 const BACK_OFF_MS = 10 * 60_000;
 const HISTORY_PAGE = 100;
+/** How many of a channel's last messages the backend gets when it asks for them. */
+const LAST_MESSAGES = 50;
+/** People looked up at once, so the names of a busy thread are here before the backend stops waiting. */
+const NAMES_AT_ONCE = 10;
+/** After the backend did not answer, it is asked again this much later. */
+const ASK_AGAIN_MS = 5_000;
+/** Slack's own words for a page that is not signed in to the workspace. */
+const SIGNED_OUT = new Set(['not_signed_in', 'not_authed', 'invalid_auth', 'token_revoked', 'token_expired', 'account_inactive']);
+/** With these Slack says no, and may have done it all the same. */
+const PERHAPS_DONE = new Set(['fatal_error', 'internal_error']);
 
 export type SlackEvent = Record<string, unknown> & { type: 'message'; channel: string };
 type Answer = Record<string, unknown> & { ok?: boolean; error?: string };
@@ -60,15 +70,47 @@ export type GroupEvent = {
   text?: string;
   structure?: string;
 };
+/** One thing the backend asks of a Slack page. After `expiresAt` nobody waits for it any more. */
+export type SlackRequest = { id: string; team: string; expiresAt: number } & (
+  | { action: 'THREAD'; channel: string; ts: string }
+  | { action: 'HISTORY'; channel: string }
+  | { action: 'CHANNELS' }
+  | { action: 'POST'; channel: string; ts: string | null; text: string });
+/** Why nothing came of it: no page could ask Slack, Slack said no, or nobody knows, and then a post may have landed. */
+export type SlackFailure = 'UNREACHABLE' | 'REFUSED' | 'NO_ANSWER';
+/** What became of a request, with Slack's own word for a no. */
+export type SlackAnswer = {
+  failure?: SlackFailure;
+  reason?: string;
+  thread?: GroupThread;
+  channels?: { id: string; name: string; private: boolean }[];
+  posted?: { permalink: string; ts: string };
+};
 type Backend = {
   plan: () => Promise<ReadingPlan>;
   events: (team: string, userId: string, events: GroupEvent[]) => Promise<void>;
   checked: (team: string) => Promise<void>;
   workspaces: (workspaces: (Workspace & { live: boolean; mentions: { id: string; handle: string }[] })[]) => Promise<void>;
+  /** What the backend asks for, once that is more than it was at version `after`. */
+  requests: (after: number) => Promise<{ version: number; requests: SlackRequest[] }>;
+  answer: (id: string, answer: SlackAnswer) => Promise<void>;
 };
 type Page = { contents: WebContents; groupId: string };
-/** A thread read from a group's page: its first message, then each reply, with Slack's structure. */
-export type GroupThread = { channelId: string; posts: { ts: string; authorId: string; authorName: string; text: string; blocks: string | null }[] };
+/** A thread read from a group's page: its first message, then each reply, with Slack's structure. A channel's last messages have the same shape. */
+export type GroupThread = { channelId: string; channelName: string | null; posts: { ts: string; authorId: string; authorName: string; text: string; blocks: string | null }[] };
+
+/** Something Slack did not do, in words for the user. */
+export class SlackError extends Error {
+  constructor(message: string, readonly failure: SlackFailure, readonly reason?: string) { super(message); }
+}
+
+/** What an answer without `ok` means; none at all came when it is null. */
+function slackError(answer: Answer | null, message: string): SlackError {
+  const reason = typeof answer?.error === 'string' ? answer.error : '';
+  if (SIGNED_OUT.has(reason)) return new SlackError(message, 'UNREACHABLE', reason);
+  // What stands between Slack and the page answers with an HTTP error too, after Slack may have done it.
+  return answer?.ok !== false || PERHAPS_DONE.has(reason) || reason.startsWith('http_5') ? new SlackError(message, 'NO_ANSWER') : new SlackError(message, 'REFUSED', reason);
+}
 
 /** The message events in one frame of Slack's live stream; anything else in it is left out. */
 export function frameMessages(payload: string): SlackEvent[] {
@@ -81,17 +123,23 @@ export function frameMessages(payload: string): SlackEvent[] {
 
 /**
  * A call made inside Slack's page, to the page's own origin: a call to the workspace's own host is refused by the browser
- * after Slack has run it, so a second address would run a call twice. Only Slack's answer comes back.
+ * after Slack has run it, so a second address would run a call twice. Only Slack's answer comes back. Status 429 is how Slack
+ * says to slow down.
+ *
+ * @param until when it must have been made, or else is not made at all
  */
-export function pageCall(team: string, method: string, params: Record<string, string | number | boolean>): string {
+export function pageCall(team: string, method: string, params: Record<string, string | number | boolean>, until?: number): string {
   return `(async () => {
+  const left = ${until === undefined ? 'null' : `${until} - Date.now()`};
+  if (left !== null && left <= 0) return null;
   const team = (JSON.parse(localStorage.getItem('localConfig_v2') || '{}').teams || {})[${JSON.stringify(team)}];
   if (!team || !team.token) return { ok: false, error: 'not_signed_in' };
   const form = new FormData();
   form.append('token', team.token);
   for (const [key, value] of Object.entries(${JSON.stringify(params)})) form.append(key, String(value));
-  const response = await fetch('https://app.slack.com/api/' + ${JSON.stringify(method)}, { method: 'POST', body: form, credentials: 'include' });
-  return response.ok ? response.json() : { ok: false, error: 'http_' + response.status };
+  const response = await fetch('https://app.slack.com/api/' + ${JSON.stringify(method)}, { method: 'POST', body: form, credentials: 'include',
+    ...(left === null ? {} : { signal: AbortSignal.timeout(left) }) });
+  return response.ok ? response.json() : { ok: false, error: response.status === 429 ? 'ratelimited' : 'http_' + response.status };
 })()`;
 }
 
@@ -133,6 +181,10 @@ function structure(message: Record<string, unknown>): string | undefined {
   const parts = Object.fromEntries(['blocks', 'files', 'attachments', 'mention_names'].filter(key => message[key] !== undefined)
     .map(key => [key === 'mention_names' ? 'names' : key, message[key]]));
   return Object.keys(parts).length > 0 ? JSON.stringify(parts) : undefined;
+}
+
+function messagesOf(answer: Answer): Record<string, unknown>[] {
+  return Array.isArray(answer.messages) ? answer.messages as Record<string, unknown>[] : [];
 }
 
 /** The people a message mentions, in its words and its structure. */
@@ -192,6 +244,10 @@ export class SlackGroupReader {
   /** Who the user is in each signed-in workspace, as the pages last said. */
   private readonly known = new Map<string, Workspace>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private following = false;
+  /** Every request that was begun, so that none is done twice. */
+  // ponytail: kept until the app quits; one id for each request.
+  private readonly begun = new Set<string>();
 
   constructor(private readonly backend: Backend, private readonly cursorsFile: () => string,
     private readonly now: () => number = Date.now, private readonly jitter: () => number = Math.random) {}
@@ -199,6 +255,43 @@ export class SlackGroupReader {
   start(): void {
     this.timer ??= setInterval(() => void this.tick().catch(error => console.warn('Unable to check Slack', error)), TICK_MS);
     this.timer.unref?.();
+    void this.follow();
+  }
+
+  /**
+   * While there is a Slack page, asks the backend what it wants of Slack, which it cannot reach itself, does each thing once and says what became
+   * of it. The backend holds its answer until there is something, so what it asks for is done at once.
+   */
+  private async follow(): Promise<void> {
+    if (this.following) return;
+    this.following = true;
+    let version = -1;
+    while (this.timer !== null && this.pages.size > 0) {
+      try {
+        const asked = await this.backend.requests(version);
+        version = asked.version;
+        for (const request of asked.requests.filter(({ id }) => !this.begun.has(id))) {
+          this.begun.add(request.id);
+          void this.answer(request);
+        }
+      }
+      catch { await new Promise<void>(resolve => { setTimeout(resolve, ASK_AGAIN_MS).unref?.(); }); }
+    }
+    this.following = false;
+  }
+
+  private async answer(request: SlackRequest): Promise<void> {
+    const answer = await this.serve(request).catch((error: unknown): SlackAnswer =>
+      error instanceof SlackError ? { failure: error.failure, ...(error.reason === undefined ? {} : { reason: error.reason }) } : { failure: 'NO_ANSWER' });
+    await this.backend.answer(request.id, answer).catch(error => console.warn('Unable to hand over what Slack answered', error));
+  }
+
+  private async serve(request: SlackRequest): Promise<SlackAnswer> {
+    const { team } = request;
+    if (request.action === 'POST') return { posted: await this.post(team, request.channel, request.ts, request.text, request.expiresAt) };
+    if ((this.pausedUntil.get(team) ?? 0) > this.now()) throw new SlackError('Slack asked to wait.', 'REFUSED', 'ratelimited');
+    if (request.action === 'CHANNELS') return { channels: await this.channels(team) };
+    return { thread: request.action === 'THREAD' ? await this.thread(team, request.channel, request.ts) : await this.history(team, request.channel) };
   }
 
   dispose(): void {
@@ -236,6 +329,7 @@ export class SlackGroupReader {
     const page = { contents, groupId };
     this.pages.set(contents.id, page);
     contents.once('destroyed', () => this.pages.delete(contents.id));
+    if (this.timer !== null) void this.follow();
     if (setIcon) this.watchIcon(page, setIcon);
     const listen = () => {
       if (contents.isDestroyed() || contents.debugger.isAttached()) return;
@@ -283,20 +377,41 @@ export class SlackGroupReader {
 
   /** A thread, read through a page signed in to its workspace; Shifting's other features read it from the backend next. */
   async thread(team: string, channel: string, ts: string): Promise<GroupThread> {
-    const page = await this.pageFor(team);
-    if (!page) throw new Error('Open a Slack page first.');
     // Slack's most at once: it lists the oldest first, so a smaller page of a long thread leaves out its newest messages.
-    const answer = await this.call(page, team, 'conversations.replies', { channel, ts, limit: 1000 });
-    if (!answer) throw new Error('Slack didn\'t return the thread. Try again.');
+    const { page, answer } = await this.asked(team, 'conversations.replies', { channel, ts, limit: 1000 }, 'Slack didn\'t return the thread. Try again.');
+    return this.told(page, team, channel, messagesOf(answer));
+  }
+
+  /** The last messages of a channel, oldest first, without the answers in their threads. */
+  private async history(team: string, channel: string): Promise<GroupThread> {
+    const { page, answer } = await this.asked(team, 'conversations.history', { channel, limit: LAST_MESSAGES }, 'Slack didn\'t return the messages. Try again.');
+    return this.told(page, team, channel, messagesOf(answer).reverse());
+  }
+
+  /** What Slack answers to a read that somebody waits for. */
+  private async asked(team: string, method: string, params: Record<string, string | number | boolean>, message: string): Promise<{ page: Page; answer: Answer }> {
+    const page = await this.pageFor(team);
+    if (!page) throw new SlackError('Open a Slack page first.', 'UNREACHABLE');
+    const answer = await this.ask(page, team, method, params);
+    if (!answer?.ok) throw slackError(answer, message);
+    return { page, answer };
+  }
+
+  /** Messages that someone wrote, with the people and the conversation named. */
+  private async told(page: Page, team: string, channel: string, messages: Record<string, unknown>[]): Promise<GroupThread> {
+    const written = messages.filter(message => typeof message.ts === 'string' && WRITTEN.has(message.subtype as string | undefined));
+    const people = [...new Set(written.flatMap(message => [...(typeof message.user === 'string' ? [message.user] : []), ...mentionedUsers(message)]))];
+    for (let from = 0; from < people.length; from += NAMES_AT_ONCE) {
+      await Promise.all(people.slice(from, from + NAMES_AT_ONCE).map(user => this.userName(page, team, user)));
+    }
     const posts = [];
-    for (const message of Array.isArray(answer.messages) ? answer.messages as Record<string, unknown>[] : []) {
-      if (typeof message.ts !== 'string' || !WRITTEN.has(message.subtype as string | undefined)) continue;
+    for (const message of written) {
       const user = typeof message.user === 'string' ? message.user : null;
       const bot = (message.bot_profile as { name?: string } | undefined)?.name ?? (typeof message.username === 'string' ? message.username : null);
-      posts.push({ ts: message.ts, authorId: user ?? String(message.bot_id ?? ''), authorName: user ? await this.userName(page, team, user) : bot ?? 'Slack',
+      posts.push({ ts: String(message.ts), authorId: user ?? String(message.bot_id ?? ''), authorName: user ? await this.userName(page, team, user) : bot ?? 'Slack',
         text: typeof message.text === 'string' ? message.text : '', blocks: structure({ ...message, ...await this.mentionNames(page, team, message) }) ?? null });
     }
-    return { channelId: channel, posts };
+    return { channelId: channel, channelName: (await this.conversation(page, team, channel))?.name ?? null, posts };
   }
 
   /** A picture or file from a message, opened with the group's own sign-in; Slack's token stays in its page. */
@@ -315,16 +430,18 @@ export class SlackGroupReader {
   }
 
   /**
-   * Posts the user's words as them, once, on their click. A post whose answer is lost may still have landed, as Slack runs a call
-   * the browser refuses to answer, so it is never sent again here: the user checks Slack first.
+   * Posts the user's words as them, once, on their click or when a step they planned is due. A post whose answer is lost may still have
+   * landed, as Slack runs a call the browser refuses to answer, so it is never sent again here: the user checks Slack first.
+   *
+   * @param until when nobody waits for it any more; it does not go out after that, for whoever asked has said that nobody knows about it
    */
-  async post(team: string, channel: string, threadTs: string | null, text: string): Promise<{ permalink: string; ts: string }> {
+  async post(team: string, channel: string, threadTs: string | null, text: string, until?: number): Promise<{ permalink: string; ts: string }> {
     const page = await this.pageFor(team);
-    if (!page) throw new Error('Open a Slack page first.');
+    if (!page) throw new SlackError('Open a Slack page first.', 'UNREACHABLE');
     const params = { channel, text, ...(threadTs === null ? {} : { thread_ts: threadTs }) };
-    const answer = await page.contents.executeJavaScript(pageCall(team, 'chat.postMessage', params)).catch(() => null) as Answer | null;
+    const answer = await page.contents.executeJavaScript(pageCall(team, 'chat.postMessage', params, until)).catch(() => null) as Answer | null;
     if (!answer?.ok || typeof answer.ts !== 'string') {
-      throw new Error(answer?.error === 'not_signed_in' ? 'Sign in to this workspace in its Slack page first.'
+      throw slackError(answer, answer?.error === 'not_signed_in' ? 'Sign in to this workspace in its Slack page first.'
         : 'Slack didn\'t confirm the message. Check Slack before you send it again.');
     }
     const posted = typeof answer.channel === 'string' ? answer.channel : channel;
@@ -357,10 +474,8 @@ export class SlackGroupReader {
 
   /** The channels the user is in, for the group's settings, by name. */
   async channels(team: string): Promise<{ id: string; name: string; private: boolean }[]> {
-    const page = await this.pageFor(team);
-    if (!page) throw new Error('Open a Slack page first.');
-    const answer = await this.call(page, team, 'users.conversations', { types: 'public_channel,private_channel', exclude_archived: true, limit: 1000 });
-    if (!answer) throw new Error('Slack didn\'t list the channels. Try again.');
+    const { answer } = await this.asked(team, 'users.conversations', { types: 'public_channel,private_channel', exclude_archived: true, limit: 1000 },
+      'Slack didn\'t list the channels. Try again.');
     return (Array.isArray(answer.channels) ? answer.channels as { id: string; name?: string; is_private?: boolean }[] : [])
       .map(channel => ({ id: channel.id, name: channel.name ?? channel.id, private: channel.is_private === true }))
       .sort((left, right) => left.name.localeCompare(right.name));
@@ -442,12 +557,17 @@ export class SlackGroupReader {
   }
 
   private async call(page: Page, team: string, method: string, params: Record<string, string | number | boolean>): Promise<Answer | null> {
+    const answer = await this.ask(page, team, method, params);
+    return answer?.ok ? answer : null;
+  }
+
+  /** What Slack says, also when that is no; null when nothing came. */
+  private async ask(page: Page, team: string, method: string, params: Record<string, string | number | boolean>): Promise<Answer | null> {
     if (!READS.has(method)) throw new Error(`Shifting doesn't call ${method}.`);
     // A page between two of its own loads has no answer to give; the next check asks again.
     const answer = await page.contents.executeJavaScript(pageCall(team, method, params)).catch(() => null) as Answer | null;
-    if (answer?.ok) return answer;
     if (answer?.error === 'ratelimited') this.pausedUntil.set(team, this.now() + BACK_OFF_MS);
-    return null;
+    return answer;
   }
 
   private async mentionNames(page: Page, team: string, message: Record<string, unknown>): Promise<{ mention_names?: Record<string, string> }> {

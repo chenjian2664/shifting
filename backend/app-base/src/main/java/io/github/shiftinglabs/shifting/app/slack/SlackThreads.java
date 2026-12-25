@@ -46,7 +46,8 @@ public class SlackThreads
     private final Clock clock;
     private final Map<String, Read> given = new ConcurrentHashMap<>();
 
-    private record Read(Instant at, SlackThread thread) {}
+    /** A thread as it was at that time. */
+    public record Read(Instant at, SlackThread thread) {}
 
     public SlackThreads(SlackMessageStore messages, SlackCards cards, Clock clock)
     {
@@ -77,14 +78,13 @@ public class SlackThreads
         // Slack's ts are all ten digits, a dot and six, so text order is time order.
         Map<String, SlackThread.Post> posts = new TreeMap<>();
         Stream.concat(thread.posts().stream(), onHome.stream().flatMap(found -> found.posts().stream())).forEach(post -> posts.put(post.ts(), post));
-        return new SlackThread(thread.channelId(), ImmutableList.copyOf(posts.values()));
+        return new SlackThread(thread.channelId(), thread.channelName(), ImmutableList.copyOf(posts.values()));
     }
 
     /** Keeps a Slack group's thread as the desktop read it from the group's page. */
     public void given(String team, SlackThread thread, String threadTs)
     {
-        checkArgument(GROUP_TEAM.matcher(team).matches(), "Unknown Slack workspace");
-        checkArgument(thread.channelId().matches("[A-Z0-9]{1,32}") && threadTs.matches("\\d{1,16}\\.\\d{1,8}"), "Unknown Slack thread");
+        check(team, Optional.of(thread.channelId()), Optional.of(threadTs));
         Instant now = clock.instant();
         given.values().removeIf(old -> old.at().isBefore(now.minus(KEPT)));
         given.put(team + ":" + thread.channelId() + ":" + threadTs, new Read(now, thread));
@@ -93,12 +93,22 @@ public class SlackThreads
     /** The thread in one Slack group's workspace, as the desktop last handed it over. */
     public SlackThread read(String team, String channelId, String threadTs)
     {
+        return kept(team, channelId, threadTs).map(Read::thread)
+                .orElseThrow(() -> new AgentUnavailableException("Open the card again so Shifting reads its thread from its Slack page"));
+    }
+
+    /** The same, while the copy is kept. */
+    public Optional<Read> kept(String team, String channelId, String threadTs)
+    {
+        check(team, Optional.of(channelId), Optional.of(threadTs));
+        return Optional.ofNullable(given.get(team + ":" + channelId + ":" + threadTs)).filter(read -> !read.at().isBefore(clock.instant().minus(KEPT)));
+    }
+
+    /** Refuses what is none of Slack's ids. */
+    static void check(String team, Optional<String> channelId, Optional<String> threadTs)
+    {
         checkArgument(GROUP_TEAM.matcher(team).matches(), "Unknown Slack workspace");
-        checkArgument(channelId.matches("[A-Z0-9]{1,32}") && threadTs.matches("\\d{1,16}\\.\\d{1,8}"), "Unknown Slack thread");
-        Read read = given.get(team + ":" + channelId + ":" + threadTs);
-        if (read == null || read.at().isBefore(clock.instant().minus(KEPT))) {
-            throw new AgentUnavailableException("Open the card again so Shifting reads its thread from its Slack page");
-        }
-        return read.thread();
+        checkArgument(channelId.filter(id -> !id.matches("[A-Z0-9]{1,32}")).isEmpty() && threadTs.filter(ts -> !ts.matches("\\d{1,16}\\.\\d{1,8}")).isEmpty(),
+                "Unknown Slack thread");
     }
 }

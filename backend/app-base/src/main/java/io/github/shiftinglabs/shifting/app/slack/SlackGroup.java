@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.JsonSettings;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
 import io.github.shiftinglabs.shifting.core.domain.SlackMessage;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.core.store.SlackMessageStore;
@@ -189,6 +190,12 @@ public class SlackGroup
     public List<Workspace> workspaces()
     {
         return ImmutableList.copyOf(JsonSettings.read(settings, JSON, WORKSPACES_KEY, Workspace[].class, new Workspace[0]));
+    }
+
+    /** The one of them whose links have this host, such as {@code demo.slack.com}. */
+    public Optional<Workspace> at(String host)
+    {
+        return workspaces().stream().filter(workspace -> SourceAccess.host(workspace.url()).filter(host::equals).isPresent()).findFirst();
     }
 
     /** The workspaces the group's Slack is signed in to now, as the desktop found them. */

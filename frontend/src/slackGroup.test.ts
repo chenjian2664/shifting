@@ -17,7 +17,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { WebContents } from 'electron';
-import { conversationAddress, fillSlackBox, frameMessages, groupEvent, pageCall, SlackGroupReader, type GroupEvent, type ReadingPlan, type SlackEvent } from './slackGroup';
+import {
+  conversationAddress, fillSlackBox, frameMessages, groupEvent, pageCall, SlackGroupReader, type GroupEvent, type ReadingPlan, type SlackAnswer, type SlackEvent, type SlackRequest,
+} from './slackGroup';
 
 vi.mock('electron', () => ({}));
 
@@ -31,6 +33,9 @@ let checked: string[];
 let reported: unknown[];
 let plan: ReadingPlan;
 let now: number;
+/** Every poll of the window that the backend holds, with the version it names. */
+let polls: { after: number; hand: (asked: { version: number; requests: SlackRequest[] }) => void; fail: (error: Error) => void }[];
+let answered: Record<string, SlackAnswer>;
 
 /** A Slack page: it answers the calls Shifting makes inside it from `answers`, by method. */
 function slackPage(url = 'https://app.slack.com/client/T1/C1') {
@@ -56,6 +61,8 @@ function reader() {
     events: async (team, userId, events) => { sent.push({ team, userId, events }); },
     checked: async team => { checked.push(team); },
     workspaces: async workspaces => { reported.push(workspaces); },
+    requests: after => new Promise((hand, fail) => { polls.push({ after, hand, fail }); }),
+    answer: async (id, answer) => { answered[id] = answer; },
   }, () => path.join(directory, 'reads.json'), () => now, () => 0.5);
 }
 
@@ -65,6 +72,8 @@ beforeEach(() => {
   sent = [];
   checked = [];
   reported = [];
+  polls = [];
+  answered = {};
   now = NOW;
   plan = { quiet: false, workspaces: [], channels: [], threads: [] };
   answers = {
@@ -231,7 +240,7 @@ it('reads a card\'s thread in the page, with Slack\'s structure, its people name
     { ts: '1797079001.000001', subtype: 'channel_join', user: 'U4', text: 'joined' },
     { ts: '1797079002.000001', bot_id: 'B1', bot_profile: { name: 'CI' }, text: 'Build passed' },
     { ts: '1797079003.000001', subtype: 'file_share', user: 'U3', text: 'See the log', files: [{ name: 'build.log' }], attachments: [{ title: 'Builds' }] }] });
-  expect(await group.thread('T1', 'C1', '1797079000.000001')).toEqual({ channelId: 'C1', posts: [
+  expect(await group.thread('T1', 'C1', '1797079000.000001')).toEqual({ channelId: 'C1', channelName: '#room-C1', posts: [
     { ts: '1797079000.000001', authorId: 'U3', authorName: 'Person U3', text: '<@U5> is the build green?',
       blocks: '{"blocks":[{"type":"rich_text","elements":[{"type":"user","user_id":"U5"}]}],"names":{"U5":"Person U5"}}' },
     { ts: '1797079002.000001', authorId: 'B1', authorName: 'CI', text: 'Build passed', blocks: null },
@@ -300,8 +309,156 @@ it('opens a conversation at its address and types the words into Slack\'s own bo
 });
 
 it('stays idle without a Slack group', async () => {
-  await reader().tick();
-  expect([calls, reported, sent]).toEqual([[], [], []]);
+  const group = reader();
+  await group.tick();
+  group.start();
+  expect([calls, reported, sent, polls]).toEqual([[], [], [], []]);
+  group.dispose();
+});
+
+/** The window with a Slack page, and the backend's word for what it wants of it. */
+async function asking(...requests: SlackRequest[]) {
+  const group = reader();
+  const page = slackPage();
+  group.watch(page as unknown as WebContents, 'g');
+  group.start();
+  expect(polls.map(poll => poll.after)).toEqual([-1]);
+  polls[0].hand({ version: 1, requests });
+  await vi.waitFor(() => expect(Object.keys(answered)).toHaveLength(requests.length));
+  return { group, page };
+}
+const until = NOW + 30_000;
+
+it('does what the backend asks of Slack in the page, each thing once, and says what became of it', async () => {
+  answers['conversations.replies'] = () => ({ ok: true, messages: [{ ts: '1797079000.000001', user: 'U3', text: 'Uploads fail' }] });
+  answers['conversations.history'] = () => ({ ok: true, messages: [{ ts: '1797079003.000001', user: 'U4', text: 'Fixed' }, { ts: '1797079002.000001', subtype: 'channel_join', user: 'U4' },
+    { ts: '1797079001.000001', user: 'U3', text: 'Uploads fail' }] });
+  answers['users.conversations'] = () => ({ ok: true, channels: [{ id: 'C2', name: 'release', is_private: true }] });
+  answers['chat.postMessage'] = () => ({ ok: true, channel: 'C1', ts: '1797080001.000100' });
+  const requests: SlackRequest[] = [{ id: 'thread', action: 'THREAD', team: 'T1', channel: 'C1', ts: '1797079000.000001', expiresAt: until },
+    { id: 'history', action: 'HISTORY', team: 'T1', channel: 'C1', expiresAt: until }, { id: 'channels', action: 'CHANNELS', team: 'T1', expiresAt: until },
+    { id: 'post', action: 'POST', team: 'T1', channel: 'C1', ts: null, text: 'It is merged', expiresAt: until }];
+  const { group, page } = await asking(...requests);
+
+  const post = (ts: string, user: string, text: string) => ({ ts, authorId: user, authorName: `Person ${user}`, text, blocks: null });
+  expect(answered).toEqual({
+    thread: { thread: { channelId: 'C1', channelName: '#room-C1', posts: [post('1797079000.000001', 'U3', 'Uploads fail')] } },
+    // Slack lists the newest first.
+    history: { thread: { channelId: 'C1', channelName: '#room-C1', posts: [post('1797079001.000001', 'U3', 'Uploads fail'), post('1797079003.000001', 'U4', 'Fixed')] } },
+    channels: { channels: [{ id: 'C2', name: 'release', private: true }] },
+    post: { posted: { permalink: 'https://acme.slack.com/archives/C1/p1797080001000100', ts: '1797080001.000100' } },
+  });
+  expect(calls.find(call => call.method === 'conversations.history')?.params).toEqual({ channel: 'C1', limit: 50 });
+  // Nobody posts after the backend stopped waiting.
+  expect(page.executeJavaScript.mock.calls.map(([code]) => code).filter(code => code.includes(`${until} - Date.now()`)).map(code => /chat\.postMessage/.test(code))).toEqual([true]);
+
+  // The backend can hold the same requests still when it is asked again, and even hand over a message twice.
+  const done = calls.length;
+  await vi.waitFor(() => expect(polls.map(poll => poll.after)).toEqual([-1, 1]));
+  polls[1].hand({ version: 2, requests });
+  await vi.waitFor(() => expect(polls.map(poll => poll.after)).toEqual([-1, 1, 2]));
+  expect(calls).toHaveLength(done);
+  group.dispose();
+});
+
+it.each<[string, unknown, SlackAnswer]>([
+  ['Slack said no', { ok: false, error: 'is_archived' }, { failure: 'REFUSED', reason: 'is_archived' }],
+  ['the page is signed out', { ok: false, error: 'invalid_auth' }, { failure: 'UNREACHABLE', reason: 'invalid_auth' }],
+  ['the answer got lost', new Error('Failed to fetch'), { failure: 'NO_ANSWER' }],
+  ['the page answered too late', null, { failure: 'NO_ANSWER' }],
+  ['Slack broke off', { ok: false, error: 'fatal_error' }, { failure: 'NO_ANSWER' }],
+  ['something on the way broke off', { ok: false, error: 'http_502' }, { failure: 'NO_ANSWER' }],
+  ['Slack took it without its time', { ok: true }, { failure: 'NO_ANSWER' }],
+])('tells the backend apart what became of a message: %s', async (_name, slack, answer) => {
+  answers['chat.postMessage'] = () => { if (slack instanceof Error) throw slack; return slack; };
+  const { group } = await asking({ id: 'post', action: 'POST', team: 'T1', channel: 'C1', ts: null, text: 'It is merged', expiresAt: until });
+
+  expect(answered).toEqual({ post: answer });
+  expect(calls.filter(call => call.method === 'chat.postMessage')).toHaveLength(1);
+  group.dispose();
+});
+
+it('tells the backend why a read came to nothing, and asks Slack for nothing more after "slow down"', async () => {
+  answers['conversations.replies'] = ({ ts }) => ts === '1797079000.000001' ? { ok: false, error: 'thread_not_found' } : { ok: false, error: 'ratelimited' };
+  answers['chat.postMessage'] = () => ({ ok: true, channel: 'C1', ts: '1797080001.000100' });
+  const { group } = await asking({ id: 'gone', action: 'THREAD', team: 'T1', channel: 'C1', ts: '1797079000.000001', expiresAt: until },
+    { id: 'elsewhere', action: 'CHANNELS', team: 'T3', expiresAt: until }, { id: 'slow', action: 'THREAD', team: 'T1', channel: 'C1', ts: '1797079009.000001', expiresAt: until });
+  expect(answered).toEqual({ gone: { failure: 'REFUSED', reason: 'thread_not_found' }, elsewhere: { failure: 'UNREACHABLE' }, slow: { failure: 'REFUSED', reason: 'ratelimited' } });
+
+  const before = calls.length;
+  await vi.waitFor(() => expect(polls).toHaveLength(2));
+  polls[1].hand({ version: 2, requests: [{ id: 'next', action: 'HISTORY', team: 'T1', channel: 'C1', expiresAt: until },
+    { id: 'post', action: 'POST', team: 'T1', channel: 'C1', ts: null, text: 'It is merged', expiresAt: until }] });
+  await vi.waitFor(() => expect(answered).toMatchObject({ next: { failure: 'REFUSED', reason: 'ratelimited' }, post: { posted: { ts: '1797080001.000100' } } }));
+  expect(calls.slice(before).map(call => call.method)).toEqual(['chat.postMessage']);
+  group.dispose();
+});
+
+it('asks the backend only while there is a Slack page, and again a little later when it did not answer', async () => {
+  vi.useFakeTimers();
+  try {
+    const group = reader();
+    group.start();
+    expect(polls).toEqual([]);
+    const page = slackPage();
+    group.watch(page as unknown as WebContents, 'g');
+    group.watch(slackPage() as unknown as WebContents, 'g');
+    expect(polls.map(poll => poll.after)).toEqual([-1]);
+    polls[0].hand({ version: 7, requests: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    polls[1].fail(new Error('fetch failed'));
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(polls).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(polls.map(poll => poll.after)).toEqual([-1, 7, 7]);
+    group.dispose();
+    polls[2].hand({ version: 8, requests: [] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(polls).toHaveLength(3);
+  }
+  finally { vi.useRealTimers(); }
+});
+
+it('stops asking once the last Slack page closed, and starts anew with the next one', async () => {
+  const { group, page } = await asking();
+  await vi.waitFor(() => expect(polls).toHaveLength(2));
+  page.emit('destroyed');
+  polls[1].hand({ version: 1, requests: [] });
+  await new Promise(resolve => setImmediate(resolve));
+  expect(polls).toHaveLength(2);
+  group.watch(slackPage() as unknown as WebContents, 'g');
+  expect(polls.map(poll => poll.after)).toEqual([-1, 1, -1]);
+  group.dispose();
+});
+
+it('looks up the people of a long thread side by side, but not all at once', async () => {
+  const group = reader();
+  group.watch(slackPage() as unknown as WebContents, 'g');
+  let asked = 0;
+  let most = 0;
+  answers['users.info'] = async ({ user }) => {
+    most = Math.max(most, ++asked);
+    await new Promise(resolve => setImmediate(resolve));
+    asked--;
+    return { ok: true, user: { real_name: `Person ${String(user)}` } };
+  };
+  answers['conversations.replies'] = () => ({ ok: true, messages: Array.from({ length: 25 }, (_, index) => ({ ts: `17970790${10 + index}.000001`, user: `U${index}`, text: 'Same here' })) });
+  expect((await group.thread('T1', 'C1', '1797079010.000001')).posts.map(post => post.authorName)).toEqual(Array.from({ length: 25 }, (_, index) => `Person U${index}`));
+  expect(most).toBe(10);
+});
+
+it('makes no call after its time, gives up on one that takes longer, and knows Slack\'s "slow down"', async () => {
+  const fetched = vi.fn(async (_url: string, _init: { signal?: AbortSignal }) => ({ ok: false, status: 429, json: async () => ({}) }));
+  const inPage = (code: string) => new Function('localStorage', 'fetch', `return ${code}`)(
+    { getItem: () => JSON.stringify({ teams: { T1: { token: 'made-up' } } }) }, fetched) as Promise<unknown>;
+
+  expect(await inPage(pageCall('T1', 'chat.postMessage', { channel: 'C1' }, Date.now() - 1))).toBeNull();
+  expect(fetched).not.toHaveBeenCalled();
+  expect(await inPage(pageCall('T1', 'chat.postMessage', { channel: 'C1' }, Date.now() + 30_000))).toEqual({ ok: false, error: 'ratelimited' });
+  expect(fetched.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  fetched.mockResolvedValueOnce({ ok: false, status: 502, json: async () => ({}) });
+  expect(await inPage(pageCall('T1', 'users.info', { user: 'U1' }))).toEqual({ ok: false, error: 'http_502' });
+  expect(fetched.mock.calls[1][1].signal).toBeUndefined();
 });
 
 it('checks a workspace without a live page on its schedule, skips quiet hours, waits after "slow down", and reports who the user is', async () => {

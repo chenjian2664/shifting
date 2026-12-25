@@ -63,12 +63,18 @@ public final class SlackPrompt
      */
     public static String message(SlackThread.Post post, int limit)
     {
+        return clip(post.authorName(), NAME) + ": " + words(post, limit);
+    }
+
+    /** The same without the sender's name. */
+    public static String words(SlackThread.Post post, int limit)
+    {
         SlackStructure structure = post.structure();
         Stream<SlackStructure.File> files = Stream.concat(structure.files().stream(), structure.attachments().stream().flatMap(attachment -> attachment.files().stream()));
         String below = plain(Stream.concat(files.map(SlackPrompt::file), structure.attachments().stream().map(SlackPrompt::preview))
                 .filter(line -> !line.isBlank()).collect(joining("\n")), structure.names());
         String words = ellipsize(plain(post.text(), structure.names()), limit - Math.min(below.length(), limit / 2));
-        return clip(post.authorName(), NAME) + ": " + Stream.of(words, ellipsize(below, limit - words.length())).filter(part -> !part.isEmpty()).collect(joining("\n  "));
+        return Stream.of(words, ellipsize(below, limit - words.length())).filter(part -> !part.isEmpty()).collect(joining("\n  "));
     }
 
     /** What a file is called, its kind and its address, since only a page that is signed in to Slack opens it. */

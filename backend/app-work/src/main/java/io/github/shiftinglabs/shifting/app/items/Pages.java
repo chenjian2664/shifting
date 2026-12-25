@@ -22,6 +22,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.TaskFiles;
 import io.github.shiftinglabs.shifting.app.agent.runtime.TaskRequests;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -43,7 +44,7 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FRO
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static java.util.Objects.requireNonNull;
 
-/** Web pages and Slack messages, as the task that the user gave them to holds them. Nobody is asked for them again. */
+/** Web pages and the Slack messages of a card, as the task that the user gave them to holds them. Nobody is asked for them again. */
 @Component
 class Pages
         implements ItemReader
@@ -72,10 +73,10 @@ class Pages
         return given(viewer, asked).isEmpty() ? Optional.empty() : Optional.of(asked);
     }
 
-    /** The tasks of the repository that got it from the user, oldest first. */
+    /** The tasks of the repository that got it from the user, oldest first. A card brings its messages along, and the name of a thread does not. */
     private List<WorkLink> given(Viewer viewer, String name)
     {
-        return key(name).stream().flatMap(key -> links.to(key).stream()).filter(link -> (link.kind() == CAME_FROM || link.kind() == NAMED)
+        return key(name).stream().flatMap(key -> links.to(key).stream()).filter(link -> (link.kind() == CAME_FROM || link.kind() == NAMED && WorkLink.isPage(link.to()))
                 && WorkLink.taskId(link.from()).isPresent() && link.workspaceId().equals(viewer.workspaceId())).collect(toImmutableList());
     }
 
@@ -195,8 +196,11 @@ class Pages
     {
         String said = messages.stream().map(SLACK_MESSAGES::matcher).filter(Matcher::find).map(found -> found.group(1)).findFirst()
                 .orElseThrow(() -> new ItemUnavailableException("no longer kept"));
-        return new Item(link.to(), ref(viewer, name, link, ""), "read " + time(link.at()), true, started, Optional.empty(), ImmutableList.of(), said, ImmutableList.of(),
-                ImmutableList.of(), ImmutableList.of());
+        // A card can also stand for a day of a channel, of which its address is only the first message.
+        List<String> now = link.address().flatMap(SlackAddress::of).filter(thread -> thread.card().equals(name)).map(SlackAddress::link).stream()
+                .map(thread -> "The thread as it is now opens at " + thread).collect(toImmutableList());
+        return new Item(link.to(), ref(viewer, name, link, ""), "read " + time(link.at()), true, started, Optional.empty(), now, said, ImmutableList.of(), ImmutableList.of(),
+                ImmutableList.of());
     }
 
     private List<String> messages(AgentTask holder)

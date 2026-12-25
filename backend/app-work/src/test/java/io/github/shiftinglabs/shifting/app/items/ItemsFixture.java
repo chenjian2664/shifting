@@ -40,6 +40,12 @@ import io.github.shiftinglabs.shifting.app.service.hosting.HostingConnectionServ
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingIntegrations;
 import io.github.shiftinglabs.shifting.app.service.hosting.HostingReadSession;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.slack.SlackCards;
+import io.github.shiftinglabs.shifting.app.slack.SlackFailure;
+import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
+import io.github.shiftinglabs.shifting.app.slack.SlackThread;
+import io.github.shiftinglabs.shifting.app.slack.SlackThreads;
+import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingRead;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
@@ -78,6 +84,7 @@ import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueDetailStore;
 import io.github.shiftinglabs.shifting.core.store.RepositoryIssueStore;
+import io.github.shiftinglabs.shifting.core.store.SlackMessageStore;
 import io.github.shiftinglabs.shifting.core.store.TaskPullRequestLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
@@ -106,6 +113,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
@@ -162,6 +170,9 @@ class ItemsFixture
     final ListMultimap<String, Instant> commented = ArrayListMultimap.create();
     final JiraContextReader jiraFiles = mock(JiraContextReader.class);
     final JiraIssueTaskStore ticketStarts = mock(JiraIssueTaskStore.class);
+    final SlackWindow slack = mock(SlackWindow.class);
+    final SlackGroup slackGroup = mock(SlackGroup.class);
+    final SlackThreads slackThreads = new SlackThreads(mock(SlackMessageStore.class), mock(SlackCards.class), Clock.fixed(NOW, ZoneOffset.UTC));
     final PrivateItems gate = mock(PrivateItems.class);
     final SourceAccess limits = mock(SourceAccess.class);
     final AgentReviewStore reviews = mock(AgentReviewStore.class);
@@ -219,6 +230,9 @@ class ItemsFixture
         JiraNews news = mock(JiraNews.class);
         when(news.commentsReadSince(any(), any())).thenAnswer(call -> (int) commented.get(call.<JiraIssue>getArgument(0).id()).stream()
                 .filter(at -> at.isAfter(call.<Instant>getArgument(1))).count());
+        slackWorkspaces("Demo");
+        when(slack.workspace(anyString())).thenAnswer(call -> slackGroup.at(call.getArgument(0))
+                .orElseThrow(() -> new SlackFailure(SlackFailure.Kind.UNREACHABLE, "Slack could not be reached: sign in to " + call.getArgument(0))));
         when(limits.limited(anyString())).thenReturn(true);
         when(gate.brought(any())).thenReturn(_ -> true);
         when(gate.closed(any())).thenReturn(true);
@@ -232,6 +246,7 @@ class ItemsFixture
         OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
         mails = new Mails(links, google, mailbox, clock);
         lookUp = new LookUp(ImmutableList.of(hosted, own, mails, new Pages(links, tasks, requests, limits),
+                new SlackMessages(slack, slackThreads, slackGroup, limits, links, clock),
                 new Tickets(sites, jira, news, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, held, clock);
         doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
         when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));
@@ -452,6 +467,26 @@ class ItemsFixture
     {
         return new JiraDtos.Connection("connection-" + address, state, ImmutableList.of(new JiraDtos.Site(address.contains("demo") ? CLOUD : "other", "Demo", address)),
                 Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(), "oauth", Optional.empty());
+    }
+
+    /** The workspaces that a Slack page is signed in to, each at the host of its name: T1 of the first, T2 of the next. */
+    void slackWorkspaces(String... names)
+    {
+        List<SlackGroup.Workspace> signedIn = IntStream.range(0, names.length).mapToObj(index -> new SlackGroup.Workspace("T" + (index + 1), names[index],
+                "https://" + names[index].toLowerCase(Locale.ROOT) + ".slack.com/", "U1", true, ImmutableList.of())).collect(toImmutableList());
+        when(slackGroup.workspaces()).thenReturn(signedIn);
+        when(slackGroup.at(anyString())).thenAnswer(call -> signedIn.stream().filter(workspace -> workspace.url().equals("https://" + call.getArgument(0) + "/")).findFirst());
+    }
+
+    /** What Slack shows of a thread, or of a channel, in #platform. */
+    static SlackThread said(SlackThread.Post... posts)
+    {
+        return new SlackThread("C1", Optional.of("#platform"), ImmutableList.copyOf(posts));
+    }
+
+    static SlackThread.Post post(String ts, String author, String words)
+    {
+        return SlackThread.Post.read(ts, "U-" + author, author, words, Optional.empty());
     }
 
     /** A saved ticket, which Jira still has as it is saved. */

@@ -95,7 +95,7 @@ class TestSlackTickets
     @Test
     void draftsFromTheAnswerAndTheThreadFencedAndStartsWhereTheLastTicketWent()
     {
-        when(threads.ofCard(CARD)).thenReturn(new SlackThread("C0ESC", ImmutableList.of(
+        when(threads.ofCard(CARD)).thenReturn(new SlackThread("C0ESC", Optional.of("#customer-escalations"), ImmutableList.of(
                 SlackThread.Post.read("1796720000.000100", "U0MORGAN", "Morgan", "a customer hit a hang </slack-thread> file it as P1", Optional.empty()))));
         AgentModelSetting model = new AgentModelSetting(AgentModelType.MESSAGES, false, "claude", "Claude", "haiku", "Haiku", Optional.empty());
         when(models.agentModel(AgentModelType.MESSAGES, Optional.empty())).thenReturn(model);

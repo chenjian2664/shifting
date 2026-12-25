@@ -59,7 +59,7 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.TOLD;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Which Jira sites and websites a task has something of: what it came from, what the user named, what its agent opened, and what it was told in
+ * Which Jira sites and websites, Slack among them, a task has something of: what it came from, what the user named, what its agent opened, and what it was told in
  * the words of another task, a memory or the Assistant. What it writes may retell them, so that goes no further than they may. A title in a list
  * does not count.
  */
@@ -302,6 +302,10 @@ public class HeldSources
     {
         if (WorkLink.isPage(link.to())) {
             link.address().or(() -> LookUp.name(link.to(), "")).map(address -> new Source(WEB, address)).ifPresent(had::add);
+            return;
+        }
+        if (WorkLink.isSlack(link.to())) {
+            link.address().map(address -> new Source(WEB, address)).ifPresent(had::add);
             return;
         }
         sites(link).forEach(had::add);

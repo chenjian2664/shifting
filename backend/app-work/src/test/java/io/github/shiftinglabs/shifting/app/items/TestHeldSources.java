@@ -120,6 +120,13 @@ class TestHeldSources
         items.kept.add(link(fixing, NAMED, WorkLink.page("https://wiki.demo.example/a"), "Limits", "https://wiki.demo.example/a"));
         assertThat(held.refusal("ws2", fix)).contains("closed too");
         assertThat(held.openTasks(WIKI)).containsExactly(fix);
+        // Slack is a website, too.
+        items.kept.removeLast();
+        items.kept.add(link(fixing, READ, WorkLink.slack("slack:C1:1797079000.000001"), "ben in #platform", "https://demo.slack.com/archives/C1/p1797079000000001"));
+        assertThat(held.refusal("ws2", fix)).isEmpty();
+        when(access.pageRefusal("ws2", "https://demo.slack.com/archives/C1/p1797079000000001")).thenReturn(Optional.of("closed as well"));
+        assertThat(held.refusal("ws2", fix)).contains("closed as well");
+        assertThat(held.openTasks(new SourceLimit(WEB, "slack.com", "slack.com", false, ImmutableList.of("ws1")))).containsExactly(fix);
         // A page on a Jira site's own address follows the site.
         items.kept.add(link(fixing, NAMED, WorkLink.page("https://demo.atlassian.net/wiki/a"), "Limits", "https://demo.atlassian.net/wiki/a"));
         assertThat(held.openTasks(SITE)).containsExactly(fix);

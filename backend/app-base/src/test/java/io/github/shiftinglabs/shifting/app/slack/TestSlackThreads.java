@@ -45,7 +45,8 @@ class TestSlackThreads
     @Test
     void readsASlackGroupsThreadFromTheCopyTheDesktopGave()
     {
-        SlackThread thread = new SlackThread("C0RELEASE", ImmutableList.of(SlackThread.Post.read("1796724964.417239", "U1", "Ada", "Is the build green?", Optional.empty())));
+        SlackThread thread = new SlackThread("C0RELEASE", Optional.of("#release"),
+                ImmutableList.of(SlackThread.Post.read("1796724964.417239", "U1", "Ada", "Is the build green?", Optional.empty())));
         when(messages.serverId("C0RELEASE")).thenReturn(Optional.of("T0ACME"));
 
         assertThatThrownBy(() -> threads.read("C0RELEASE", "1796724964.417239")).hasMessageContaining("Open the card again");
@@ -61,7 +62,7 @@ class TestSlackThreads
     void whatReachedTheCardSinceItsThreadWasReadJoinsTheThread()
     {
         when(messages.serverId("C0RELEASE")).thenReturn(Optional.of("T0ACME"));
-        threads.given("T0ACME", new SlackThread("C0RELEASE", ImmutableList.of(
+        threads.given("T0ACME", new SlackThread("C0RELEASE", Optional.of("#release"), ImmutableList.of(
                 SlackThread.Post.read("1796724964.417239", "U1", "Ana", "Is the build green?", Optional.empty()),
                 SlackThread.Post.read("1796725000.000100", "U2", "Ben", "Which one?", Optional.empty()),
                 SlackThread.Post.read("1796725100.000100", "U1", "Ana", "The one for 4.11", Optional.empty()))), "1796724964.417239");
@@ -83,7 +84,8 @@ class TestSlackThreads
         when(cards.cards()).thenReturn(ImmutableList.of(card("slack:C0RELEASE:catchup", SlackMessage.Kind.CATCHUP, post)));
 
         assertThat(threads.ofCard("slack:C0RELEASE:catchup"))
-                .isEqualTo(new SlackThread("C0RELEASE", ImmutableList.of(SlackThread.Post.read("1796724964.417239", "U1", "Ana", "Why does UPDATE fail?", Optional.empty()))));
+                .isEqualTo(new SlackThread("C0RELEASE", Optional.of("#release"),
+                        ImmutableList.of(SlackThread.Post.read("1796724964.417239", "U1", "Ana", "Why does UPDATE fail?", Optional.empty()))));
         assertThatThrownBy(() -> threads.ofCard("slack:C0OTHER:catchup")).hasMessageContaining("not on Home");
         assertThatThrownBy(() -> threads.ofCard("pr:acme/engine#12")).hasMessageContaining("not a Slack card");
     }

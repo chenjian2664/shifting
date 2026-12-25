@@ -30,6 +30,8 @@ import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.memory.MemoryAccess;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
+import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceHostingService;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceRelationships;
@@ -132,6 +134,7 @@ public class PrivateItems
     private final RepositoryIssueStore issues;
     private final JiraConnections connections;
     private final JiraClient jira;
+    private final SlackGroup slack;
     private final SourceAccess access;
     private final HeldSources held;
     /** Tasks whose latest turn started with something private, so it cannot publish by itself. */
@@ -142,7 +145,7 @@ public class PrivateItems
     public PrivateItems(AgentTaskStore tasks, AgentReviewStore reviews, AgentApprovalStore approvals, TaskRequests requests, WorkOrigins origins, WorkItemStore workItems,
             RelatedWorkspaceWork splits, TaskPullRequestOwnership ownership, TaskPullRequestLinkStore linked, WorkLinkStore links, WorkspaceStore workspaces,
             WorkspaceRelationships relationships, WorkspaceHostingService hosting, HostingIdentityStore identities, RepositoryIssueStore issues, JiraConnections connections,
-            JiraClient jira, SourceAccess access, HeldSources held)
+            JiraClient jira, SlackGroup slack, SourceAccess access, HeldSources held)
     {
         this.tasks = requireNonNull(tasks, "tasks is null");
         this.reviews = requireNonNull(reviews, "reviews is null");
@@ -161,6 +164,7 @@ public class PrivateItems
         this.issues = requireNonNull(issues, "issues is null");
         this.connections = requireNonNull(connections, "connections is null");
         this.jira = requireNonNull(jira, "jira is null");
+        this.slack = requireNonNull(slack, "slack is null");
         this.access = requireNonNull(access, "access is null");
         this.held = requireNonNull(held, "held is null");
     }
@@ -322,7 +326,7 @@ public class PrivateItems
 
     /**
      * Whether something private that goes by any of these names was brought to the task: the user named it there or in a task this one came from,
-     * the work came from it, or the task's agent opened the ticket before. Always true for a task whose repository is not public.
+     * the work came from it, or the task's agent opened the ticket or the thread before. Always true for a task whose repository is not public.
      */
     public Predicate<Collection<String>> brought(AgentTask task)
     {
@@ -341,7 +345,7 @@ public class PrivateItems
         }
         Set<String> known = Stream.of(line.from().stream().flatMap(PrivateItems::names), downstream.stream(),
                         // Anything else may have been open to everyone when it was read, and private since.
-                        read(task.id().toString()).filter(link -> link.to().startsWith("JIRA:")).flatMap(PrivateItems::names),
+                        read(task.id().toString()).filter(link -> neverPublic(link.to())).flatMap(PrivateItems::names),
                         Stream.concat(line.tasks().stream(), started.stream()).filter(each -> !each.id().equals(task.id()))
                                 .flatMap(each -> Stream.concat(Stream.of(WorkLink.task(each.id().toString())), each.workspaceId().stream().map(this::repository))),
                         linked.list(task.id().toString()).stream().map(TaskPullRequestLink::repo))
@@ -349,6 +353,12 @@ public class PrivateItems
                 .map(name -> name.toLowerCase(Locale.ROOT))
                 .collect(toImmutableSet());
         return names -> names.stream().anyMatch(name -> known.contains(name.toLowerCase(Locale.ROOT)) || words.stream().anyMatch(said -> UserWords.brings(said, name)));
+    }
+
+    /** Whether the user named it in a message of this very task, or in an answer on one of its cards. */
+    boolean named(AgentTask task, String name)
+    {
+        return words(task, messages(task).orElse(ImmutableList.of())).stream().anyMatch(said -> UserWords.brings(said, name));
     }
 
     /** The other workspaces a task's message may tell about: in a public repository only public ones, and those that were brought in. */
@@ -416,11 +426,17 @@ public class PrivateItems
         return links.from(WorkLink.task(taskId)).stream().filter(link -> link.kind() == READ);
     }
 
+    /** A ticket, something in Slack or an email, which was never open to everyone. */
+    private static boolean neverPublic(String key)
+    {
+        return key.startsWith("JIRA:") || WorkLink.isSlack(key) || key.startsWith("MAIL:");
+    }
+
     /** Whether not everyone reads what the agent opened. While the repository was private it could walk to any ticket, issue or pull request. */
     private boolean readPrivate(AgentTask task, WorkLink link)
     {
         String key = link.to();
-        return key.startsWith("JIRA:") || key.startsWith("MAIL:") || WorkLink.repositoryId(key).isPresent() && privateKey(task, key)
+        return neverPublic(key) || WorkLink.repositoryId(key).isPresent() && privateKey(task, key)
                 || key.startsWith("ISSUE:") && (privateKey(task, key) || !isPublic(task, HostedItems.Named.of(LookUp.name(key, link.title()).orElseThrow()).path()));
     }
 
@@ -538,7 +554,7 @@ public class PrivateItems
     {
         return Stream.concat(messages.stream().map(message -> message.message().words()),
                 approvals.listResolved(task.id()).stream().flatMap(approval -> approval.decision().stream()).flatMap(decision -> decision.answers().values().stream()))
-                .collect(toImmutableList());
+                .map(SlackAddress::toThreads).collect(toImmutableList());
     }
 
     /** Whether the task's messages bring something private. What a task without a log was told can no longer be known. */
@@ -670,6 +686,8 @@ public class PrivateItems
         Predicate<String> named = name -> messages.stream().anyMatch(words -> UserWords.brings(words, name));
         // Only of the few that are named it matters whether they are public.
         return !JiraTicketReference.linked(connections, said).isEmpty() || JiraTicketReference.named(connections, jira, said).stream().anyMatch(named)
+                // Nothing opens in a workspace that no page is signed in to, such as one that a public project invites everybody to.
+                || SlackAddress.in(said).stream().filter(address -> slack.at(address.host()).isPresent()).map(SlackAddress::link).anyMatch(named)
                 || workspaces.findAll().stream().filter(other -> named.test(other.monitoredRepository().fullName()) && !own(task, other.monitoredRepository().fullName()))
                         .anyMatch(other -> hosting.visibility(other.id()) != PUBLIC);
     }

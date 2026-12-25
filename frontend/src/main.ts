@@ -59,7 +59,7 @@ import type { RemoteServerStatus } from '@shifting/remote/contracts';
 import { CloudHostWindows } from './cloudHostWindow';
 import { HostStatus } from './hostStatus';
 import { pageTeam } from './browserGroups';
-import { conversationAddress, fillSlackBox, SlackGroupReader, type ReadingPlan } from './slackGroup';
+import { conversationAddress, fillSlackBox, SlackGroupReader, type ReadingPlan, type SlackRequest } from './slackGroup';
 import { BrowserTabs, browserPreferences, limitBrowserPermissions, pictureLine, refusePageCalls, registerBrowserTabIpc, textLine, titleBySite, turnOnPasskeys, userActivation } from './browserTabs';
 import { openInOtherBrowser, openOutside, otherBrowsers } from './otherBrowsers';
 import { registerFocusBreakBackground } from './focusBreakBackground';
@@ -497,6 +497,8 @@ const slackGroup = new SlackGroupReader({
   },
   checked: async team => { await backendJson(`${backendBase()}/api/slack/group/checked`, jsonPost({ team })); },
   workspaces: async workspaces => { await backendJson(`${backendBase()}/api/slack/group/workspaces`, jsonPost({ workspaces })); },
+  requests: after => backendJson<{ version: number; requests: SlackRequest[] }>(`${backendBase()}/api/slack/group/requests?after=${after}`),
+  answer: async (id, answer) => { await backendJson(`${backendBase()}/api/slack/group/requests/${encodeURIComponent(id)}`, jsonPost(answer)); },
 }, () => path.join(app.getPath('userData'), 'slack-group-reads.json'));
 browserTabs.watchLivePages((contents, groupId, setIcon) => slackGroup.watch(contents, groupId, setIcon));
 

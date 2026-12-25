@@ -37,6 +37,7 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
     private static final String TASK = "TASK:";
     private static final String PULL_REQUEST = "PULL:";
     private static final String PAGE = "PAGE:";
+    private static final String SLACK = "SLACK:";
     private static final String SITE = "SITE:";
     private static final int KEY_LIMIT = 1024;
 
@@ -128,9 +129,15 @@ public record WorkLink(String from, Kind kind, String to, String workspaceId, In
         return "WORK:" + itemId;
     }
 
+    /** A thread in Slack, by the key of its card on Home, or a whole channel. */
     public static String slack(String card)
     {
-        return "SLACK:" + card;
+        return SLACK + card;
+    }
+
+    public static boolean isSlack(String key)
+    {
+        return key.startsWith(SLACK);
     }
 
     /** An email with the answers to it: by its thread, and by Shifting's own id of the account's sign-in, which does not tell the address. */

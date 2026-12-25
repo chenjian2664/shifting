@@ -66,6 +66,10 @@ class TestWorkRefs
         String gmail = "https://mail.google.com/mail/?authuser=ana%40demo.example#all/t1";
         assertThat(to(WorkLink.mail("p1", "t1"), "Uploads fail", gmail)).isEqualTo(ref(WorkRef.MAIL, "mail:p1:t1", "Uploads fail", gmail));
         assertThat(to(WorkLink.mail("p1", "t1"), "mail:p1:t1 Uploads fail", gmail)).isEqualTo(ref(WorkRef.MAIL, "mail:p1:t1", "Uploads fail", gmail));
+        String thread = "https://demo.slack.com/archives/C1/p1797079000000001";
+        assertThat(to(WorkLink.slack("slack:C1:1797079000.000001"), thread + " ben in #platform", thread)).isEqualTo(ref(WorkRef.SLACK, "ben in #platform", "", thread));
+        assertThat(to(WorkLink.slack("slack:C9"), "#uploads #uploads in Demo", "https://demo.slack.com/archives/C9"))
+                .isEqualTo(ref(WorkRef.SLACK, "#uploads in Demo", "", "https://demo.slack.com/archives/C9"));
         String page = "https://wiki.demo.example/upload-limits";
         assertThat(to(WorkLink.page(page), "Upload limits", page)).isEqualTo(ref(WorkRef.PAGE, page, "Upload limits", page));
         assertThat(to(WorkLink.page(page), page + " Upload limits", page)).isEqualTo(ref(WorkRef.PAGE, page, "Upload limits", page));
@@ -97,6 +101,10 @@ class TestWorkRefs
         assertThat(unread("group/sub/project!9 no answer").kind()).isEqualTo(WorkRef.PULL_REQUEST);
         assertThat(unread("task:5f1c no longer kept").kind()).isEqualTo(WorkRef.TASK);
         assertThat(unread("mail:p1:t1 Google sign-in ended").kind()).isEqualTo(WorkRef.MAIL);
+        assertThat(unread("#uploads private").kind()).isEqualTo(WorkRef.SLACK);
+        String thread = "https://demo.slack.com/archives/C1/p1797079000000001";
+        assertThat(unread(thread + " Slack could not be reached: open Shifting's window"))
+                .isEqualTo(new WorkRef(WorkRef.SLACK, thread, "", "Slack could not be reached: open Shifting's window", "", Optional.of(thread), NONE));
         assertThat(unread("https://wiki.demo.example/limits-2026#4 not a page Shifting can open"))
                 .isEqualTo(new WorkRef(WorkRef.PAGE, "https://wiki.demo.example/limits-2026#4", "", "not a page Shifting can open", "",
                         Optional.of("https://wiki.demo.example/limits-2026#4"), NONE));

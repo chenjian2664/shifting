@@ -15,15 +15,18 @@ package io.github.shiftinglabs.shifting.app.web;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.app.slack.SlackFailure;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup;
 import io.github.shiftinglabs.shifting.app.slack.SlackThread;
 import io.github.shiftinglabs.shifting.app.slack.SlackThreads;
+import io.github.shiftinglabs.shifting.app.slack.SlackWindow;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -33,18 +36,20 @@ import java.util.Optional;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
-/** What the desktop reads from a Slack group's pages, and the group's settings. */
+/** What the desktop reads from a Slack group's pages, what the backend asks of them, and the group's settings. */
 @RestController
 @RequestMapping("/api/slack/group")
 public class SlackGroupController
 {
     private final SlackGroup group;
     private final SlackThreads threads;
+    private final SlackWindow window;
 
-    public SlackGroupController(SlackGroup group, SlackThreads threads)
+    public SlackGroupController(SlackGroup group, SlackThreads threads, SlackWindow window)
     {
         this.group = requireNonNull(group, "group is null");
         this.threads = requireNonNull(threads, "threads is null");
+        this.window = requireNonNull(window, "window is null");
     }
 
     /** What the desktop reads next. */
@@ -79,8 +84,29 @@ public class SlackGroupController
     @PostMapping("/thread")
     public void thread(@RequestBody ThreadRequest request)
     {
-        threads.given(request.team(), new SlackThread(request.channelId(), request.posts().stream()
-                .map(post -> SlackThread.Post.read(post.ts(), post.authorId(), post.authorName(), post.text(), post.blocks())).collect(toImmutableList())), request.threadTs());
+        threads.given(request.team(), thread(request.channelId(), request.channelName(), request.posts()), request.threadTs());
+    }
+
+    private static SlackThread thread(String channelId, Optional<String> channelName, List<ThreadPost> posts)
+    {
+        return new SlackThread(channelId, channelName, posts.stream()
+                .map(post -> SlackThread.Post.read(post.ts(), post.authorId(), post.authorName(), post.text(), post.blocks())).collect(toImmutableList()));
+    }
+
+    /** What the backend asks of a Slack page. The answer waits until there is something the desktop did not hear of yet. */
+    @GetMapping("/requests")
+    public SlackWindow.Snapshot requests(@RequestParam(defaultValue = "-1") long after)
+            throws InterruptedException
+    {
+        return window.poll(after);
+    }
+
+    /** What became of one of these in the page. */
+    @PostMapping("/requests/{id}")
+    public void answer(@PathVariable String id, @RequestBody AnswerRequest answer)
+    {
+        window.complete(id, new SlackWindow.Answer(answer.failure(), answer.reason(), answer.thread().map(read -> thread(read.channelId(), read.channelName(), read.posts())),
+                answer.channels(), answer.posted()));
     }
 
     @GetMapping("/settings")
@@ -129,7 +155,7 @@ public class SlackGroupController
      */
     public record ThreadPost(String ts, String authorId, String authorName, String text, Optional<String> blocks) {}
 
-    public record ThreadRequest(String team, String channelId, String threadTs, List<ThreadPost> posts)
+    public record ThreadRequest(String team, String channelId, Optional<String> channelName, String threadTs, List<ThreadPost> posts)
     {
         public ThreadRequest
         {
@@ -139,6 +165,24 @@ public class SlackGroupController
             posts = ImmutableList.copyOf(requireNonNull(posts, "posts is null"));
         }
     }
+
+    public record ThreadRead(String channelId, Optional<String> channelName, List<ThreadPost> posts)
+    {
+        public ThreadRead
+        {
+            requireNonNull(channelId, "channelId is null");
+            posts = ImmutableList.copyOf(posts);
+        }
+    }
+
+    /**
+     * What became of a request: why it was not done, or what it was for.
+     *
+     * @param reason Slack's own word for its no
+     * @param thread a thread, or the last messages of a channel
+     */
+    public record AnswerRequest(Optional<SlackFailure.Kind> failure, Optional<String> reason, Optional<ThreadRead> thread, Optional<List<SlackWindow.Channel>> channels,
+            Optional<SlackWindow.Posted> posted) {}
 
     public record SettingsRequest(Optional<Integer> everyMinutes, Optional<SlackGroup.Reach> dms, Optional<SlackGroup.Reach> mpims,
             Optional<Map<String, SlackGroup.ChannelRule>> channels) {}

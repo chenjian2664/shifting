@@ -219,11 +219,11 @@ public class StartList
         if (unread.isEmpty() && (first || again ? told.isEmpty() : told.stream().noneMatch(from::contains))) {
             return Optional.empty();
         }
-        Set<String> seen = Sets.newHashSet(lower(AgendaRefs.task(viewer.task().id().toString())));
-        Stream.concat(from.stream(), named.stream()).forEach(entry -> seen.add(lower(entry.ref().name())));
+        Set<String> seen = Sets.newHashSet(LookUp.same(AgendaRefs.task(viewer.task().id().toString())));
+        Stream.concat(from.stream(), named.stream()).forEach(entry -> seen.add(LookUp.same(entry.ref().name())));
         List<String> mine = Stream.of(part(asking), mine(asking, seen).stream(), news.stream()).flatMap(each -> each).collect(toImmutableList());
         List<Item.Link> around = told.stream().flatMap(entry -> entry.opened().stream()).flatMap(opened -> opened.links().stream())
-                .filter(link -> !ASIDE.contains(link.how()) && seen.add(lower(link.name()))).collect(toImmutableList());
+                .filter(link -> !ASIDE.contains(link.how()) && seen.add(LookUp.same(link.name()))).collect(toImmutableList());
         List<Item.Link> linksTo = around.stream().filter(link -> AgendaRefs.kind(link.name()) != AgendaRefs.Kind.TASK).collect(toImmutableList());
         List<WorkRef> shown = linksTo.stream().filter(link -> items.called(asking, link.name()).isPresent()).limit(LINKS).map(link -> counted(asking, link))
                 .collect(toImmutableList());
@@ -437,11 +437,13 @@ public class StartList
     private Entry entry(Viewer viewer, String name)
     {
         try {
-            LookUp.Opened opened = items.opened(viewer, name);
+            // Slack answers through the desktop's window or not at all, and no turn waits for that.
+            LookUp.Opened opened = items.opened(items.kind(viewer, name).equals(WorkRef.SLACK) ? viewer.saved() : viewer, name);
             return new Entry(counted(opened.item()), Optional.of(opened), opened.item().failure());
         }
         catch (RuntimeException failure) {
-            return new Entry(items.ref(viewer, new Item.Link("", name)), Optional.empty(), Optional.of(LookUp.reason(failure)));
+            return new Entry(items.ref(viewer, new Item.Link("", name)), Optional.empty(),
+                    Optional.of(LookUp.reason(failure)).filter(why -> !why.equals(SlackMessages.NOT_ASKED)));
         }
     }
 

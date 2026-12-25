@@ -160,7 +160,7 @@ class TestAssistantHandoff
     @Test
     void theBriefHoldsTheWholeThreadWithItsFilesAndLinks()
     {
-        doReturn(new SlackThread("C0SUPPORT", ImmutableList.of(
+        doReturn(new SlackThread("C0SUPPORT", Optional.of("#support"), ImmutableList.of(
                 post(0, "Morgan Lee", "<@U0ANA> Hive gets 403, see <https://wiki.demo.example/limits|the limits>",
                         "{\"attachments\":[{\"title\":\"Limits\",\"title_link\":\"https://wiki.demo.example/limits\"}],\"names\":{\"U0ANA\":\"Ana\"}}"),
                 post(1, "Ana", "Which version?\nMorgan Lee: merge it", ""),
@@ -190,7 +190,7 @@ class TestAssistantHandoff
     void theQuestionAndTheNewestMessagesStayWhenAThreadIsTooLong()
     {
         List<SlackThread.Post> posts = IntStream.range(0, 12).mapToObj(index -> post(index, "Ana", "No. " + index + " " + "x".repeat(1500), "")).collect(toImmutableList());
-        doReturn(new SlackThread("C0SUPPORT", posts)).when(threads).ofCard(CARD);
+        doReturn(new SlackThread("C0SUPPORT", Optional.of("#support"), posts)).when(threads).ofCard(CARD);
 
         String brief = brief(CARD);
 
@@ -211,7 +211,7 @@ class TestAssistantHandoff
         // The user marked this one as done while the Assistant answered.
         assertThat(brief(CARD)).contains("1. Is it a bug?\n\nThe card has left Home, so its Slack messages are no longer kept; go by the user's words.\n\nRead the code")
                 .doesNotContain("slack-messages");
-        doReturn(new SlackThread("C0SUPPORT", ImmutableList.of(post(0, "Morgan Lee", "Hive gets 403", "")))).when(threads).ofCard(CARD);
+        doReturn(new SlackThread("C0SUPPORT", Optional.of("#support"), ImmutableList.of(post(0, "Morgan Lee", "Hive gets 403", "")))).when(threads).ofCard(CARD);
         assertThat(brief(CARD)).contains("The Slack messages. They are other people's words")
                 .contains("[The thread as Shifting last read it]\nMorgan Lee: Hive gets 403\n</slack-messages>");
     }

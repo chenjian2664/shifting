@@ -2231,15 +2231,23 @@ to be shortened, unless you dictated it.
 The task's agent can open what its work touches and follow what that links to: an
 issue, a PR, a Jira ticket, or a task, work item or Epic of the same repository. From
 a ticket it finds the tickets linked to it, the PRs that name it and the tasks that
-worked on it; from a PR, the ticket and the request it came from. From another task
-it reads what you asked and what the agent answered. It opens
+worked on it; from a PR, the ticket and the request it came from. From another task it
+reads what you asked and what the agent answered. It opens
 [the email](#gmail-and-google-calendar) that the work came from with the answers to
 it, and no other one. It uses what Shifting has saved
 while that is current, and says how old a copy is. In a turn that Shifting starts by
-itself, it reads tickets only as they are saved. It can also search open or merged
-PRs and find merged PRs containing a commit. These reads use the workspace's
-selected hosting account, including other repositories on that same server, so you
-can ask it to find the source PR for a backport.
+itself, it reads tickets only as they are saved, and nothing new from Slack. It can
+also search open or merged PRs and find merged PRs containing a commit. These reads
+use the workspace's selected hosting account, including other repositories on that
+same server, so you can ask it to find the source PR for a backport.
+
+It also opens a thread in Slack that you, a ticket, a page or a PR link to, and the
+last 50 messages of a channel that you name in a message to it, such as `#uploads`. It
+sees who wrote what and when, and the names of files but not what is in them. Shifting
+reads this through [your Slack page](#slack), so its window must be open and the page
+signed in to that workspace; otherwise the agent says that it could not read it.
+Reading marks nothing read in Slack. For a website that you limit to some
+repositories, such as `slack.com`, the limit counts here too.
 
 When others comment on a ticket that a task came from, read or was given by name, your
 next message tells the agent, once: “DEMO-7 has 2 new comments”.

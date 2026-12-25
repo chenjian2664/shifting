@@ -26,6 +26,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.composer.ComposerItems;
 import io.github.shiftinglabs.shifting.app.service.epic.EpicSources;
+import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
@@ -198,7 +199,7 @@ public class LookUp
     /** Whether a page is an issue, a request or a ticket, which says more than the page's text. */
     boolean moreThanAPage(Viewer viewer, String address)
     {
-        return found(viewer, address).filter(found -> !(found.reader() instanceof Pages)).isPresent();
+        return found(viewer, address).filter(found -> !(found.reader() instanceof Pages || found.reader() instanceof SlackMessages)).isPresent();
     }
 
     /** Saves what a thing is to the task. The task itself is left out: its agent repeats its name, and the user may quote that. */
@@ -449,10 +450,10 @@ public class LookUp
         List<String> text = names(viewer, String.join("\n", item.ref().title(), String.join("\n", item.facts()), item.text()), item.home());
         List<String> comments = names(viewer, String.join("\n", item.comments()), item.home());
         // Neither the thing itself nor the task that asks is news.
-        Set<String> seen = Sets.newHashSet(lower(item.name()), lower(AgendaRefs.task(viewer.task().id().toString())));
+        Set<String> seen = Sets.newHashSet(same(item.name()), same(AgendaRefs.task(viewer.task().id().toString())));
         List<Item.Link> all = Stream.of(before, by, made, item.links().stream(), after, opened, text.stream().map(name -> new Item.Link(TEXT_NAMES, name)),
                         comments.stream().map(name -> new Item.Link(COMMENTS_NAME, name)))
-                .flatMap(each -> each).map(link -> usual(viewer, link)).filter(link -> !link.name().isBlank() && !origins.deleted(link.name()) && seen.add(lower(link.name())))
+                .flatMap(each -> each).map(link -> usual(viewer, link)).filter(link -> !link.name().isBlank() && !origins.deleted(link.name()) && seen.add(same(link.name())))
                 .collect(toImmutableList());
         // The task's own list opens nothing: it may have read a thing while everyone could.
         if (item.restricted() && !own) {
@@ -461,10 +462,10 @@ public class LookUp
             all.stream().filter(link -> !kept || !link.how().equals(TEXT_NAMES) && !link.how().equals(COMMENTS_NAME))
                     .forEach(link -> reached.getUnchecked(viewer.task().id()).add(lower(link.name())));
         }
-        Set<String> read = Stream.concat(text.stream(), comments.stream()).map(LookUp::lower).collect(toImmutableSet());
-        List<Item.Link> shown = all.stream().filter(link -> own || read.contains(lower(link.name())) || !hidden(viewer, link))
+        Set<String> read = Stream.concat(text.stream(), comments.stream()).map(LookUp::same).collect(toImmutableSet());
+        List<Item.Link> shown = all.stream().filter(link -> own || read.contains(same(link.name())) || !hidden(viewer, link))
                 // What an answer names matters to it, also when its agent opened that.
-                .map(link -> link.how().equals(OPENED) && read.contains(lower(link.name())) ? new Item.Link(TEXT_NAMES, link.name(), link.told()) : link)
+                .map(link -> link.how().equals(OPENED) && read.contains(same(link.name())) ? new Item.Link(TEXT_NAMES, link.name(), link.told()) : link)
                 .collect(toImmutableList());
         return new Links(shown, all.size() - shown.size());
     }
@@ -514,7 +515,7 @@ public class LookUp
             return quoted(title);
         }
         String name = named.orElseThrow();
-        if ((key.startsWith("SLACK:") || key.startsWith("MAIL:")) && called(viewer, name).isEmpty()) {
+        if ((WorkLink.isSlack(key) || key.startsWith("MAIL:")) && called(viewer, name).isEmpty()) {
             return quoted(title);
         }
         // A saved ticket goes by the key it has now.
@@ -528,8 +529,8 @@ public class LookUp
     }
 
     /**
-     * What a saved link's other thing is called without looking: Shifting's own, a Slack message and an email by its id, a page by its address,
-     * and an issue, a ticket or a request as its title begins. Empty for one that nothing opens.
+     * What a saved link's other thing is called without looking: Shifting's own, a Slack card and an email by its id, a page by its address, and
+     * an issue, a ticket, a request or whatever was read in Slack as its title begins. Empty for one that nothing opens.
      */
     static Optional<String> name(String key, String title)
     {
@@ -540,7 +541,7 @@ public class LookUp
             case "WORK:" -> Optional.of(AgendaRefs.work(id));
             case "EPIC:" -> Optional.of(AgendaRefs.epic(id));
             case "JIRA:", "ISSUE:", "PULL:" -> Optional.of(first(title));
-            case "SLACK:" -> Optional.of(id);
+            case "SLACK:" -> Optional.of(first(title)).filter(SlackMessages::isName).or(() -> Optional.of(id));
             case "MAIL:" -> Optional.of("mail:" + id);
             case "PAGE:" -> Optional.of(id).filter(address -> address.startsWith("http"));
             default -> Optional.empty();
@@ -555,6 +556,12 @@ public class LookUp
     private static String lower(String name)
     {
         return name.toLowerCase(Locale.ROOT);
+    }
+
+    /** By this a list knows one thing that has two names: a thread in Slack goes by its link, and by the card that was handed over. */
+    static String same(String name)
+    {
+        return lower(SlackAddress.of(name).map(SlackAddress::card).orElse(name));
     }
 
     private static String page(String what, String text, int offset)

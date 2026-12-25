@@ -197,7 +197,12 @@ public class SlackCards
     /** The key of the card a message would head; a channel's catch-up has one key, so Done holds until its next messages. */
     private static String key(SlackMessage message)
     {
-        return "slack:" + message.channelId() + ":" + (message.kind() == SlackMessage.Kind.CATCHUP ? "catchup" : message.threadRoot());
+        return key(message.channelId(), message.kind() == SlackMessage.Kind.CATCHUP ? "catchup" : message.threadRoot());
+    }
+
+    static String key(String channelId, String threadTs)
+    {
+        return "slack:" + channelId + ":" + threadTs;
     }
 
     /** Done holds until a message the reader finds after it. */
@@ -217,7 +222,8 @@ public class SlackCards
         }
     }
 
-    private static Instant sentAt(String ts)
+    /** The time that Slack's id of a message is. */
+    static Instant sentAt(String ts)
     {
         BigDecimal seconds = new BigDecimal(ts);
         return Instant.ofEpochSecond(seconds.longValue(), seconds.remainder(BigDecimal.ONE).movePointRight(9).longValue());
