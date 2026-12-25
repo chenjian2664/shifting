@@ -30,18 +30,41 @@ type Props = {
 /** After the pointer or the keyboard has left it, a toast stays at least this long. */
 const AFTER_MS = 2000;
 
+/** The dialogs that are open over the window, the one on top last. */
+const dialogs: HTMLElement[] = [];
+
 /** The one place toasts stand, so a second one goes above the first instead of over it. */
 export function toastStack(): HTMLElement {
   // Inside the app's window it leaves the page beside it alone.
-  const host = document.querySelector('.browser-workspace') ?? document.body;
-  const found = host.querySelector<HTMLElement>(':scope > .sh-toasts');
-  if (found !== null) return found;
-  const made = document.createElement('div');
-  made.className = 'sh-toasts';
+  const dialog = dialogs.at(-1), host = dialog ?? document.querySelector('.browser-workspace') ?? document.body;
+  const stack = document.querySelector<HTMLElement>('.sh-toasts') ?? document.createElement('div');
+  if (stack.parentElement === host) return stack;
+  // It may stand at the head of the window, and does so in its new place too.
+  stack.classList.add('sh-toasts');
   // Screen readers follow a region that was there before its words.
-  made.ariaLive = 'polite';
-  host.append(made);
-  return made;
+  stack.ariaLive = 'polite';
+  // A press on a button here leaves the keyboard where it is, as in words being typed.
+  stack.onmousedown = event => { if (event.target instanceof Element && event.target.closest('button') !== null) event.preventDefault(); };
+  // What stands there already does not arrive again.
+  for (const toast of stack.children) toast.setAttribute('data-turned', '');
+  host.append(stack);
+  stack.popover = dialog === undefined ? null : 'manual';
+  if (dialog !== undefined) stack.showPopover();
+  return stack;
+}
+
+/** Nothing but a dialog can be reached while it is open over the window, so the toasts stand in it, until the returned function takes them out again. */
+export function toastsIn(dialog: HTMLElement): () => void {
+  // One that is opened with another one in it lies under that.
+  const inner = dialogs.findIndex(each => dialog.contains(each));
+  dialogs.splice(inner < 0 ? dialogs.length : inner, 0, dialog);
+  const move = () => { if (document.querySelector('.sh-toasts') !== null) toastStack(); };
+  move();
+  return () => {
+    if (!dialogs.includes(dialog)) return;
+    dialogs.splice(dialogs.indexOf(dialog), 1);
+    move();
+  };
 }
 
 /** Stands the toasts where they all show: at the foot of the window, above a composer there, or at its head when a view of macOS's lies at the foot. */

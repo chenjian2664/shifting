@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { giveTo, spendKey } from '@shifting/ui/usePopoverDismiss';
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { toastsIn } from './Toast';
 
 /** Whether a field takes words now, which a choice, a file and one that is off or only shows something don't. */
 const takesWords = (field: Element): boolean => field.matches('input:read-write, textarea:read-write');
@@ -28,7 +29,9 @@ function firstWords(dialog: HTMLElement): HTMLElement | undefined {
  * the keyboard back to what opened it. `open` keeps one closed while something else lies over it.
  */
 export function useModalDialog(start?: RefObject<HTMLElement | null>, open = true) {
-  const dialogRef = useRef<HTMLDialogElement>(null), opener = useRef<Element | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null), opener = useRef<Element | null>(null), toastsOut = useRef(() => {});
+  // Before the dialog is taken off the page, or the toasts would go with it.
+  useLayoutEffect(() => () => toastsOut.current(), []);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!open || dialog === null) return undefined;
@@ -38,6 +41,7 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     const outer = dialog.parentElement?.closest('dialog');
     if (outer?.open === false) outer.showModal();
     dialog.showModal();
+    toastsOut.current = toastsIn(dialog);
     const words = firstWords(dialog);
     (words ?? start?.current)?.focus();
     // What is there already is replaced by typing.
@@ -53,6 +57,7 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     dialog.addEventListener('cancel', keep, true);
     return () => {
       dialog.removeEventListener('cancel', keep, true);
+      toastsOut.current();
       dialog.close();
       if (opener.current instanceof HTMLElement && opener.current.isConnected) giveTo(opener.current, dialog);
     };

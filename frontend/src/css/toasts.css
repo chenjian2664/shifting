@@ -2,15 +2,20 @@
 .sh-toasts {
   position: fixed;
   z-index: 1200;
-  right: var(--page-beside-width, 0px);
-  bottom: 26px;
-  left: 0;
+  inset: auto var(--page-beside-width, 0px) 26px 0;
   display: flex;
   flex-direction: column-reverse;
   align-items: center;
   gap: var(--space-2);
   /* macOS draws the app's alerts over the window's lower right corner, 340 px wide. A narrow window's toasts, 480 px at most, stand further left. */
-  padding-right: clamp(0px, 1208px - 100vw - var(--page-beside-width, 0px), 340px);
+  padding: 0 clamp(0px, 1208px - 100vw - var(--page-beside-width, 0px), 340px) 0 0;
+  /* In a dialog they are a popover, which the browser gives a box of its own. */
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  overflow: visible;
+  background: none;
   pointer-events: none;
 }
 

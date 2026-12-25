@@ -46,7 +46,7 @@ testBrowserScenarios([{
   fixture: { prefix: 'shifting-dialogs-', entry: 'src/fixtures/dialogsBrowser.tsx', global: 'Dialogs', styles: true, width: 900, height: 700, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
 }, {
   name: 'stacks the toasts, holds them under the hand and keeps them in sight',
-  expected: 8,
+  expected: 9,
   timeout: 90_000,
   fixture: { prefix: 'shifting-toasts-', entry: 'src/fixtures/toastsBrowser.tsx', global: 'Toasts', styles: true, width: 1000, height: 700, preload: PRELOAD, setup: SETUP, timeoutMs: 60_000 },
 }, {

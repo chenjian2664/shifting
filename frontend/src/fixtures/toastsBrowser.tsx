@@ -14,8 +14,10 @@
 import { watchSoft } from '@shifting/ui/soft';
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ConfirmDialog } from '../ConfirmDialog';
 import Said, { copied, say } from '../said';
 import Toast from '../Toast';
+import { useModalDialog } from '../useModalDialog';
 import type { ScenarioResult } from './browserFixture';
 import { assert, button, element, runScenarios, until } from './harness';
 import '../index.css';
@@ -50,6 +52,8 @@ function Own({ text, ...rest }: { text: string; onUndo?: () => void; actionLabel
   const [there, setThere] = useState(true);
   return there && <Toast text={text} onDismiss={() => setThere(false)} {...rest} />;
 }
+
+function Sheet() { return <dialog ref={useModalDialog()} data-soft="sheet" className="pr-sheet-overlay"><section className="pr-review-sheet"><button type="button">Close</button></section></dialog>; }
 
 const scenarios: Record<string, () => Promise<void>> = {
   async 'comes up in the middle, where it stays'() {
@@ -137,16 +141,57 @@ const scenarios: Record<string, () => Promise<void>> = {
     show(<><div className="agt-bottom" style={{ position: 'fixed', left: 40, right: 40, bottom: 0 }}><button type="button">Changes</button><div className="agt-compose" style={{ height: 90 }} /></div><Own key="chips" text="Archived" /></>);
     await until(() => words().join() === 'Archived', 'A task');
     assert((await box()).bottom <= button('Changes').getBoundingClientRect().top, 'and above the chips over it');
-    show(<><div data-native-view="" style={{ position: 'fixed', inset: '44px 0 0' }} /><Own key="high" text="Link copied" /></>);
+    const page = <div data-native-view="" style={{ position: 'fixed', inset: '44px 0 0' }} />, said = <Own key="high" text="Link copied" />;
+    show(<>{page}{said}</>);
     await until(() => words().join() === 'Link copied', 'A web page over the app');
     const high = await box();
     assert(high.top >= 0 && high.bottom <= 44, `It stands over the web page’s bar, where it shows: ${JSON.stringify(high)}`);
+    show(<>{page}{said}<Sheet /></>);
+    await until(() => toasts()[0].closest('dialog:modal') !== null, 'A dialog opens over both');
+    show(<>{page}{said}</>);
+    await until(() => toasts()[0].closest('dialog') === null, 'and closes again');
+    assert((await box()).top === high.top, `The web page has not taken its place: ${JSON.stringify(await box())}`);
     show(<Own key="low" text="Saved" />);
     await until(() => words().join() === 'Saved', 'Another page');
     assert((await box()).bottom > 600, 'Back at the foot without one');
     element('.browser-workspace').style.setProperty('--page-beside-width', '500px');
     assert((await box()).right < 500, 'Beside a web page it stays with the app');
     element('.browser-workspace').style.removeProperty('--page-beside-width');
+  },
+  async 'stays in reach over a dialog'() {
+    let undone = 0;
+    const undo = <Own key="undo" text="Archived" onUndo={() => undone++} />;
+    const ask = (title: string, more?: ReactNode) => <ConfirmDialog key={title} title={title} confirmLabel="Delete" onConfirm={() => {}} onCancel={() => {}}><p>It goes for good.</p>{more}</ConfirmDialog>;
+    show(<>{undo}</>);
+    await until(() => toasts().length === 1, 'It is there');
+    const [toast] = toasts(), { left, top } = await settled(toast);
+    /** It is the same toast in the same place, and a press on its button gets there. */
+    const inReach = (when: string) => {
+      const { x, y, width, height } = button('Undo').getBoundingClientRect(), now = toast.getBoundingClientRect(), hit = document.elementFromPoint(x + width / 2, y + height / 2);
+      assert(toasts()[0] === toast && now.left === left && now.top === top && toast.getAnimations().length === 0, `${when} it stands where it stood: ${now.left} ${now.top}, not ${left} ${top}`);
+      assert(hit === button('Undo') && toast.closest('[data-leaving]') === null, `${when} its button can be pressed, not ${hit?.className}`);
+    };
+    const open = (count: number, why: string) => until(() => document.querySelectorAll('dialog:modal').length === count, why);
+    show(<>{undo}{ask('Delete a task?')}</>); await open(1, 'A dialog opens over it');
+    inReach('Over a dialog');
+    say('Link copied'); await until(() => words().join() === 'Archived,Link copied', 'What is said meanwhile stands there too');
+    show(<>{undo}{ask('Delete a task?', ask('Really?'))}</>); await open(2, 'Another dialog opens on that one');
+    inReach('Over two');
+    show(<>{undo}</>); await open(0, 'Both close');
+    inReach('Back in the window');
+    // A sheet, whose own parts come in from the side.
+    show(<>{undo}<Sheet /></>); await open(1, 'A sheet opens over it');
+    inReach('Over a sheet');
+    // Two that come at once, as they do from under something else: the inner one is on top.
+    show(<>{undo}{ask('Delete a branch?', ask('For good?'))}</>); await open(2, 'Both at once');
+    inReach('Over both');
+    show(<>{undo}{ask('Delete a branch?')}</>); await open(1, 'The one on top closes');
+    inReach('Over the one that is left');
+    await until(() => document.querySelector('[data-leaving]') === null, 'and has left');
+    const cancel = button('Cancel', element('dialog:modal')), { x, y } = button('Undo').getBoundingClientRect();
+    cancel.focus();
+    await window.movePointer(x + 5, y + 5); await window.pressPointer();
+    assert(undone === 1 && document.activeElement === cancel, `and a press takes it back, with the keyboard where it was: ${undone}, ${document.activeElement?.tagName}`);
   },
   async 'says the last thing once'() {
     const written: string[] = [], real = Object.getOwnPropertyDescriptor(Navigator.prototype, 'clipboard');
