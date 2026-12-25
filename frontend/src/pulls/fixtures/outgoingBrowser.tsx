@@ -481,6 +481,23 @@ export const run = () => runScenarios([
       if (view === 'Overview') page.dispose();
     }
   }],
+  ['A thread resolved right after a reply opens again when the reply was not taken', async () => {
+    await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
+    const answer = async () => {
+      need<HTMLButtonElement>('.lrc__ask').click(); await settle();
+      const sending = hold(); await type(need('textarea[aria-label="Reply to review thread"]'), 'Done'); textButton('Reply', need('.is-composing')).click(); await waits(20);
+      gate = null; textButton('Cancel', need('.is-composing')).click(); await settle();
+      textButton('Resolve', need('.lrc')).click(); await waits(20);
+      said = []; github.refuses = 'You are offline.'; sending.resolve(); await waits(20); github.refuses = null;
+    };
+    const stands = () => `${shown('.lrc .pr-outgoing') === undefined ? 'out of sight' : 'in sight'}, ${said.join() || 'nothing said'}`, wanted = `in sight, Couldn’t send your reply on #${number}. You are offline.`;
+    await answer();
+    assert(stands() === wanted, `In the conversation: ${stands()}`);
+    textButton('Edit', need('.lrc')).click(); await settle(); textButton('Cancel', need('.is-composing')).click(); await settle(); textButton('Unresolve', need('.lrc')).click(); await waits(20);
+    await show('Changes'); await until(() => shown('.is-review-thread') !== undefined, 'The thread must stand in the code');
+    await answer();
+    assert(stands() === wanted, `In the code: ${stands()}`);
+  }],
   ['A thread resolved right after a reply does not come back with the reply’s answer', async () => {
     await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
     await show('Changes');

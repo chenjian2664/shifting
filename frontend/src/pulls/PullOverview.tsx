@@ -52,7 +52,7 @@ import { LabelBadge } from './PullMetadata';
 import { ReactionPicker, Reactions, useReactionAction, type ReactionAction } from './PullReactions';
 import { useOpened } from './useOpened';
 import { mergePullRequestWriteDetail, updatePullReactionDetail, type PullDetailUpdater } from './pullDetail';
-import { type Activity, type Outgoing, outgoingActivity, OutgoingMark, reviewsOf, send, unconfirmedComments, useOutgoing } from './outgoing';
+import { type Activity, failedIn, type Outgoing, outgoingActivity, OutgoingMark, reviewsOf, send, unconfirmedComments, useOutgoing } from './outgoing';
 import PullHistory from './PullHistory';
 import { hiddenThreadCount, PrivateThreadControls, PrivateThreadForward, privateThreadKey, PrivateThreadTab, withMention, type PrivateThreads } from './PrivateThread';
 import type { PrivateThreadsChoice } from './PullRequestHeader';
@@ -594,13 +594,16 @@ export function updateReviewThreadResolution(
   };
 }
 
-const replyKey = (thread: Activity) => `remote:${thread.remoteId}:body`;
+const replyKey = (thread: Pick<Activity, 'remoteId'>) => `remote:${thread.remoteId}:body`;
 const editKey = (target: PullCommentTarget, comment: Pick<PullTimelineCommentDto, 'remoteId'>) => `${target}:${comment.remoteId}:edit`;
 
-/** Whether a reply to a thread, or an edit of one of its comments, is being written: then nobody else's resolving it takes the words away. */
-export function isWrittenIn(drafts: DraftStorage | null, thread: Activity): boolean {
-  const has = (key: string) => { const words = drafts?.read(key); return typeof words === 'string' && words.trim() !== ''; };
-  return has(replyKey(thread)) || thread.payload.comments.some(comment => has(editKey('review_comment', comment)));
+/** Whether a reply to a thread, or an edit of one of its comments, is being written or was not taken: then resolving it does not take the words away. */
+export function isWrittenIn(drafts: DraftStorage | null, { remoteId, payload: { comments } }: Activity): boolean {
+  if (drafts === null) return false;
+  const has = (key: string) => { const words = drafts.read(key); return typeof words === 'string' && words.trim() !== ''; };
+  const isOf = (id: number) => comments.some(comment => comment.remoteId === id);
+  return has(replyKey({ remoteId })) || comments.some(comment => has(editKey('review_comment', comment)))
+    || failedIn(drafts, to => to.kind === 'reply' ? isOf(to.thread) : to.kind === 'edit' && to.target === 'review_comment' && isOf(to.commentId));
 }
 
 /** Why threads were not resolved. On a diff a thread leaves the page as it is resolved, so the card that comes back is another one, which still has to say it. */

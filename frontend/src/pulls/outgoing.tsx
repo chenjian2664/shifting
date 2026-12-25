@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { CircleAlert } from 'lucide-react';
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, useWaiting } from '@shifting/ui/slate';
 import { errorMessage } from '../errorMessage';
@@ -59,7 +59,7 @@ const on = (page: DraftStorage) => (page.read(KEY) ?? NONE) as readonly Outgoing
 /** Every page that words were sent to, with the turn that the next ones wait for. */
 const turns = new Map<DraftStorage, Promise<unknown>>();
 /** Each mark on the page, and the words it stands on. */
-const marks = new Map<object, number>();
+const marks = new Map<HTMLElement, number>();
 const WORDS = { comment: 'comment', line: 'comment', reply: 'reply', edit: 'edited comment', review: 'review' };
 let last = 0;
 
@@ -104,8 +104,8 @@ export function send(subject: Subject, { there, ...words }: Pick<Outgoing, 'to' 
         }
         const error = errorMessage(failure);
         set({ state: 'failed', error });
-        // Behind another view or on a page that was left they say it to nobody.
-        if (![...marks.values()].includes(id)) say(`Couldn’t send your ${WORDS[words.to.kind]} on #${subject.number}. ${error}`);
+        // Behind another view, in a thread that is folded or on a page that was left they say it to nobody.
+        if (![...marks].some(([mark, each]) => each === id && mark.checkVisibility())) say(`Couldn’t send your ${WORDS[words.to.kind]} on #${subject.number}. ${error}`);
         return false;
       }
     });
@@ -140,6 +140,9 @@ export function useOutgoing(subject: Subject, is: (to: Destination) => boolean, 
 
 /** How many words the host has not taken yet, on any page. */
 export const unsentCount = (): number => [...turns.keys()].flatMap(on).filter(each => each.state !== 'sent').length;
+
+/** Whether words that the host did not take stand in such a place. */
+export const failedIn = (page: DraftStorage, is: (to: Destination) => boolean): boolean => on(page).some(each => each.state === 'failed' && is(each.to));
 
 /** What was written into the conversation of this page and is not known to have arrived. */
 export const unconfirmedComments = (subject: Subject): string[] => on(wordsOf(subject))
@@ -183,17 +186,19 @@ export function OutgoingMark({ outgoing: { id, to, state, error, body, again, dr
   /** Takes the words back into the box they came from; without it that box is not on this page. `blocked` says why it cannot now. */
   edit?: { take: (words: string, to: Destination) => void; blocked?: string | null };
 }) {
-  const waits = useWaiting(state === 'sending');
+  const waits = useWaiting(state === 'sending'), failed = state === 'failed';
+  const mark = useRef<HTMLTimeElement>(null);
   useEffect(() => {
-    const mark = {};
-    marks.set(mark, id);
-    return () => { marks.delete(mark); };
-  }, [id]);
-  if (state !== 'failed') return <time role="status">{state === 'sent' ? relativeTime(Date.now()) : waits ? 'Sending…' : ''}</time>;
+    const stands = mark.current;
+    if (stands === null) return undefined;
+    marks.set(stands, id);
+    return () => { marks.delete(stands); };
+  }, [id, failed]);
+  if (!failed) return <time ref={mark} role="status">{state === 'sent' ? relativeTime(Date.now()) : waits ? 'Sending…' : ''}</time>;
   // The press leaves the keyboard in the box, where the next words may be half written.
   const keepKeyboard = { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() };
   return <>
-    <span className="pr-outgoing" role="alert" title={error ?? undefined}><CircleAlert size={14} aria-hidden="true" />Not sent</span>
+    <span ref={mark} className="pr-outgoing" role="alert" title={error ?? undefined}><CircleAlert size={14} aria-hidden="true" />Not sent</span>
     <span className="pr-outgoing__why" title={error ?? undefined}>{error}</span>
     <span className="pr-outgoing__acts">
       {edit !== undefined && <Button variant="ghost" size="xs" type="button" {...keepKeyboard} disabled={edit.blocked != null} title={edit.blocked ?? 'Put the words back in the box'}
