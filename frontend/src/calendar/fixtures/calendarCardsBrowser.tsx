@@ -443,6 +443,47 @@ async function makesNoRoomForAnother(): Promise<void> {
   finally { window.removeEventListener('shifting:said', hear); page.dispose(); }
 }
 
+async function namesTheCalendarItGoesTo(): Promise<void> {
+  const page = await open();
+  const list = () => element<HTMLSelectElement>('select[aria-label="Calendar"]', page.form() ?? document);
+  const { getGoogleStatus, getCalendarSources, createGoogleEvent } = window.bridge;
+  const sent: string[] = [];
+  window.bridge.createGoogleEvent = async (profile, draft) => { sent.push(`${profile} ${draft.calendarId} ${draft.title}`); await createGoogleEvent(profile, draft); };
+  try {
+    const reading = Promise.withResolvers<void>();
+    window.bridge.getCalendarSources = async () => {
+      await reading.promise;
+      const now = await getCalendarSources();
+      return { ...now, accounts: now.accounts.map(each => ({ ...each, calendars: [{ ...each.calendars[0], key: 'a1|family', id: 'family', name: 'Family', primary: false }, ...each.calendars] })) };
+    };
+    await page.goAndComeBack();
+    await page.press(button('Event', page.host));
+    changeInput(field(page.form(), 'Title'), 'Plan the release');
+    reading.resolve();
+    await until(() => list().options.length === 2, 'The calendars are read after the form was opened');
+    assert(list().selectedOptions[0].text === 'You · you@example.com', `It goes to the account’s own calendar and says so: ${list().selectedOptions[0].text}`);
+
+    // Its account is taken out of Settings, and another one is there.
+    await page.goAndComeBack(async () => {
+      window.bridge.getGoogleStatus = async () => { const now = await getGoogleStatus(); return { ...now, accounts: now.accounts.map(each => ({ ...each, profile: 'p2', accountId: 'a2', email: 'dana@example.com' })) }; };
+      window.bridge.getCalendarSources = async () => {
+        const now = await getCalendarSources();
+        return { ...now, accounts: now.accounts.map(each => ({ ...each, accountId: 'a2', email: 'dana@example.com', calendars: each.calendars.map(calendar => ({ ...calendar, key: 'a2|dana', id: 'dana', name: 'Dana' })) })) };
+      };
+    });
+    await until(() => list().options.length === 2 && list().selectedOptions[0].text === 'Choose a calendar', `The form names no calendar that the event would not go to: ${list().selectedOptions[0]?.text}`);
+    assert(button('Review', page.host).disabled, 'and waits for one');
+    list().value = 'p2|dana';
+    list().dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    await page.press(button('Review', page.host));
+    await page.press(button('Save', page.host));
+    await until(() => page.form() === null, 'With one chosen it can be saved');
+    assert(sent.join() === 'p2 dana Plan the release', `There, with its words: ${sent.join()}`);
+  }
+  finally { page.dispose(); }
+}
+
 async function catchesUpWithItsEvent(): Promise<void> {
   const page = await open();
   const updates: string[] = [];
@@ -608,6 +649,7 @@ const unsent = (conversation: string) => new Map(JSON.parse(window.localStorage.
 export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
     ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent],
-    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['makes no room for another event', makesNoRoomForAnother], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['keeps a half-written reminder the same way', keepsAReminderWhileAway], ['gives back words the Assistant did not take', givesTheWordsBack],
+    ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['makes no room for another event', makesNoRoomForAnother],
+    ['names the calendar an event goes to', namesTheCalendarItGoesTo], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['keeps a half-written reminder the same way', keepsAReminderWhileAway], ['gives back words the Assistant did not take', givesTheWordsBack],
     ['keeps words with the conversation they are for', keepsWordsWithTheirConversation]]);
 }

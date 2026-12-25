@@ -271,9 +271,13 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
   useEffect(() => () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus(); }, [opener]);
   const { form, editing } = dialog;
   const set = (change: Partial<Form>) => onChange({ ...dialog, form: { ...form, ...change } });
-  const valid = form.title.trim().length > 0 && (form.allDay || form.endTime > form.startTime);
   const owner = accounts.find(account => account.profile === form.profile);
-  const calendarName = (calendars[form.profile] ?? []).find(calendar => calendar.id === form.calendarId)?.name ?? form.calendarId;
+  // Opened before the calendars were read, it goes to the account's own one, which Google also knows as primary.
+  const goesTo = (calendars[form.profile] ?? []).find(calendar => calendar.id === form.calendarId || calendar.primary && form.calendarId === 'primary');
+  // Its account can have been removed while it waited. The list would show the first calendar there is, which the event would not go to.
+  const ownerless = editing === null && owner === undefined && accounts.length > 0;
+  const valid = form.title.trim().length > 0 && (form.allDay || form.endTime > form.startTime) && !ownerless;
+  const calendarName = goesTo?.name ?? form.calendarId;
   const title = dialog.review ? (editing ? 'Review the change' : 'Review the new event') : editing ? 'Edit event' : 'New event';
   const { start, end } = draftOf(form);
   const preview: GoogleEvent = { id: '', calendarId: form.calendarId, title: form.title, allDay: form.allDay, myReply: null, mine: true, start, end };
@@ -310,8 +314,9 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
           <label className="gw-check"><input type="checkbox" checked={form.allDay} onChange={change => set({ allDay: change.target.checked })} />All day</label>
         </div>
         <label className="gw-label"><span>Calendar</span>
-          <select className="gw-input" aria-label="Calendar" value={`${form.profile}|${form.calendarId}`} disabled={editing !== null}
+          <select className="gw-input" aria-label="Calendar" value={`${form.profile}|${goesTo?.id ?? form.calendarId}`} disabled={editing !== null}
             onChange={change => { const [profile, ...rest] = change.target.value.split('|'); set({ profile, calendarId: rest.join('|') }); }}>
+            {ownerless && <option value={`${form.profile}|${form.calendarId}`} disabled>Choose a calendar</option>}
             {accounts.map(account => (calendars[account.profile] ?? []).map(calendar => <option key={`${account.profile}|${calendar.id}`} value={`${account.profile}|${calendar.id}`}>
               {calendar.name} · {account.email}</option>))}
           </select></label>
