@@ -64,7 +64,7 @@ export default function GroupDetails({ group, you, admin, onClose }: { group: Ch
       </section>
     </div>
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
-    <AskedDialog asked={asked} act={act} onClose={() => setAsked(null)} />
+    <AskedDialog asked={asked} onClose={() => setAsked(null)} />
     {adding && <AddPeople group={group} onClose={() => setAdding(false)} />}
   </aside>;
 }

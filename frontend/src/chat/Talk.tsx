@@ -398,7 +398,7 @@ export function Talk({ name, conversation, githubID, topicID, early = false, und
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
     {reacting !== null && <ReactionMenu anchor={reacting.anchor} mine={reacting.message.reactions.find(each => each.people.some(someone => someone.id === you.id))?.emoji}
       onPick={(emoji, on) => void act({ kind: 'react', id: reacting.message.id, emoji, on })} onClose={() => setReacting(null)} />}
-    <AskedDialog asked={asked} act={act} onClose={() => setAsked(null)} />
+    <AskedDialog asked={asked} onClose={() => setAsked(null)} />
     {viewing !== null && <PictureViewer start={viewing} onClose={() => setViewing(null)} />}
     {sentOpen && <SentFiles onClose={() => { setSentOpen(false); setTroubles([]); }} />}
     {reporting !== null && <ReportDialog reported={{ person: reporting.from, message: reporting }} onClose={() => setReporting(null)} />}

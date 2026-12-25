@@ -90,7 +90,7 @@ export default function Requests() {
       </PersonCard>
     </aside>}
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
-    <AskedDialog asked={asked} act={act} onClose={() => setAsked(null)} />
+    <AskedDialog asked={asked} onClose={() => setAsked(null)} />
     {reported !== null && <ReportDialog reported={reported} onClose={() => setReported(null)} />}
   </>;
 }

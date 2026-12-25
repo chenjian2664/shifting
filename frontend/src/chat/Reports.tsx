@@ -101,7 +101,7 @@ export default function Reports() {
         <Button type="button" variant="outline" size="sm" onClick={() => openProfile(chosen.about.login)}><ExternalLink size={14} aria-hidden="true" />Open GitHub profile</Button>
       </PersonCard>
     </aside>}
-    <AskedDialog asked={asked} act={act} onClose={() => setAsked(null)} />
+    <AskedDialog asked={asked} onClose={() => setAsked(null)} />
   </>;
 }
 

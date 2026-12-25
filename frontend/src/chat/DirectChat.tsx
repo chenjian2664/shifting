@@ -75,7 +75,7 @@ export default function DirectChat({ githubID }: { githubID: number }) {
         : conversation?.status === 'request' ? <div className="chat-note chat-note--row"><span>{login} isn’t a friend. They don’t know you’ve seen this until you accept.</span><RequestButtons id={conversation.id} act={act} /></div>
           : conversation?.status === 'waiting' ? <p className="chat-note">You can write more once {login} accepts your message.</p> : undefined} />
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
-    <AskedDialog asked={asked} act={act} onClose={() => setAsked(null)} />
+    <AskedDialog asked={asked} onClose={() => setAsked(null)} />
     {reporting && <ReportDialog reported={{ person: who.github }} onClose={() => setReporting(false)} />}
   </ChatPane>
   {side === 'search' && conversation !== undefined ? <SearchPanel within={conversation.id} onClose={() => setSide(null)} />

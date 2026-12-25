@@ -184,6 +184,30 @@ async function keepsAnEdit(): Promise<void> {
   answer = Promise.resolve();
 }
 
+async function keepsAQuestionUntilItIsDone(): Promise<void> {
+  await go(`#/chats/${KIM.id}`);
+  const question = () => document.querySelector<HTMLDialogElement>('dialog:modal');
+  let server = Promise.withResolvers<void>();
+  answer = server.promise;
+  row(2).querySelector<HTMLButtonElement>('[aria-label="More"]')?.click();
+  await until(() => document.querySelector('.work-menu') !== null, 'Its menu opens');
+  [...document.querySelectorAll<HTMLElement>('.work-menu [role="menuitem"]')].find(item => item.textContent === 'Delete')?.click();
+  await until(() => question()?.textContent?.includes('Delete this message?') === true, 'It asks first');
+  textButton('Delete', question() ?? document).click();
+  await settle();
+  assert(question()?.ariaBusy === 'true', 'The question stays while the message is on its way out');
+  server.reject(new Error('Chat isn’t connected now.'));
+  await until(() => question()?.querySelector('[role="alert"]')?.textContent === 'Chat isn’t connected now.', 'and says there why it could not go');
+  assert(document.querySelector('.chat-foot .chat-error') === null, 'and nowhere else');
+  server = Promise.withResolvers<void>();
+  answer = server.promise;
+  textButton('Delete', question() ?? document).click();
+  server.resolve();
+  await until(() => question() === null, 'Once it is done, it closes');
+  assert(did.filter(action => action.kind === 'delete').length === 2, 'Each press asked once');
+  answer = Promise.resolve();
+}
+
 async function takesADiscardBack(): Promise<void> {
   const timers = controlTimers(5000);
   const status = () => row(9).querySelector('.slate-msg-status')?.textContent ?? null;
@@ -234,6 +258,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['So does a group', opensAGroupEarly],
     ['A message that didn’t leave comes back above the next one', givesBackWhatDidNotLeave],
     ['An edit stays open until it’s saved', keepsAnEdit],
+    ['A question stays until what it asks is done', keepsAQuestionUntilItIsDone],
     ['A discarded message can be taken back', takesADiscardBack],
   ]);
 }

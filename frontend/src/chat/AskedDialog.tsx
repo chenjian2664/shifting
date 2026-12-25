@@ -13,11 +13,17 @@
  */
 import type { ChatAction } from '@shifting/remote/contracts';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { useAsyncAction } from '../useAsyncAction';
 
 export type Asked = { title: string; body: string; confirm: string; action: ChatAction };
 
-/** Asks before doing what can't be taken back with one click. */
-export function AskedDialog({ asked, act, onClose }: { asked: Asked | null; act: (action: ChatAction) => Promise<boolean>; onClose: () => void }) {
-  return asked !== null && <ConfirmDialog title={asked.title} confirmLabel={asked.confirm} destructive onCancel={onClose}
-    onConfirm={() => { onClose(); void act(asked.action); }}>{asked.body}</ConfirmDialog>;
+/** Asks before doing what can't be taken back with one click, and stays until it is done. */
+export function AskedDialog({ asked, onClose }: { asked: Asked | null; onClose: () => void }) {
+  return asked !== null && <Question asked={asked} onClose={onClose} />;
+}
+
+function Question({ asked: { title, body, confirm, action }, onClose }: { asked: Asked; onClose: () => void }) {
+  const { busy, error, run } = useAsyncAction();
+  return <ConfirmDialog title={title} confirmLabel={confirm} destructive pending={busy} error={error} onCancel={onClose}
+    onConfirm={() => void run(() => window.bridge.chat(action).then(onClose))}>{body}</ConfirmDialog>;
 }

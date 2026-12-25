@@ -50,6 +50,6 @@ export default function SentFiles({ onClose }: { onClose: () => void }) {
       </div>)}
       {list !== undefined && list.files.length < list.count && <WaitButton variant="ghost" size="sm" onClick={() => ask(list.page + 1)}>Show more</WaitButton>}
     </div>
-    <AskedDialog asked={deleting && { title: `Delete ${deleting.file.name}?`, body: deleting.conversation === memo ? 'It goes from all your devices.' : 'It goes for everyone you sent it to.', confirm: 'Delete', action: { kind: 'dropFile', id: deleting.file.id } }} act={act} onClose={() => setDeleting(null)} />
+    <AskedDialog asked={deleting && { title: `Delete ${deleting.file.name}?`, body: deleting.conversation === memo ? 'It goes from all your devices.' : 'It goes for everyone you sent it to.', confirm: 'Delete', action: { kind: 'dropFile', id: deleting.file.id } }} onClose={() => setDeleting(null)} />
   </dialog>;
 }

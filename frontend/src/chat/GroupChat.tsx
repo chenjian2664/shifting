@@ -98,7 +98,7 @@ export default function GroupChat({ topicID }: { topicID: string }) {
       empty={coming ?? (general ? 'No messages yet.' : 'No messages about this yet.')} placeholder={`Message ${general ? group.name : topicAbout(name)?.short ?? name}`}
       onThread={id => { const thread = find(id); if (thread !== undefined) setSide({ topic: topic.id, thread, from: side === 'search' ? side : opened?.from ?? null }); }} />
     <RowMenu menu={menu} onClose={() => setMenu(null)} />
-    <AskedDialog asked={asked} act={act} onClose={() => setAsked(null)} />
+    <AskedDialog asked={asked} onClose={() => setAsked(null)} />
     {renaming !== null && <RenameField title={renaming.name} label={renaming.label} anchor={renaming.anchor} onClose={() => setRenaming(null)}
       onRename={next => { const words = cleaned(next); if (words !== '') void act({ kind: 'rename', id: renaming.id, name: words }); }} />}
     {starting && <NewTopic group={group} onClose={() => setStarting(false)} />}
