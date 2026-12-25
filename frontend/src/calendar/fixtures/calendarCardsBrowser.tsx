@@ -508,6 +508,31 @@ async function catchesUpWithItsEvent(): Promise<void> {
   finally { page.dispose(); }
 }
 
+async function leavesAnEventItsDays(): Promise<void> {
+  const page = await open();
+  const later = (days: number) => { const day = new Date(); day.setDate(day.getDate() + days); return isoDay(day); };
+  const night = new Date(`${later(1)}T01:30`).toISOString();
+  const updates: string[] = [];
+  const { readGoogleEvent } = window.bridge;
+  window.bridge.updateGoogleEvent = async (_profile, _id, draft) => { updates.push(`${draft.title} ${draft.start} ${draft.end}`); };
+  try {
+    for (const [start, end, ends] of [[TODAY, later(3)], [at('22:00'), night], [at('22:00'), night, '23:30']]) {
+      window.bridge.readGoogleEvent = async (...which) => { const now = await readGoogleEvent(...which); return { ...now, event: { ...now.event, start, end, allDay: start === TODAY } }; };
+      await page.press(page.on('Planning'));
+      await until(() => page.host.querySelector('[aria-label="Edit event"]') !== null, 'An event that ends on another day than it starts');
+      await page.press(button('Edit event', page.host));
+      changeInput(field(page.form(), 'Title'), 'Offsite');
+      if (ends !== undefined) changeInput(element<HTMLInputElement>('#gw-event-end', page.host), ends);
+      await settle();
+      await page.press(button('Review', page.host));
+      await page.press(button('Save', page.host));
+      await until(() => page.form() === null, 'It is saved');
+      assert(updates.at(-1) === `Offsite ${start} ${ends === undefined ? end : at(ends)}`, `with no other end than it had or was given: ${updates.at(-1)}`);
+    }
+  }
+  finally { page.dispose(); }
+}
+
 async function givesTheWordsBack(): Promise<void> {
   const page = await open({ assistantOn: true });
   const box = () => element<HTMLTextAreaElement>('textarea[aria-label="Ask the Assistant"]', page.host);
@@ -650,6 +675,6 @@ export function run(): Promise<{ name: string; error?: string }[]> {
   return runScenarios([['lets go of a card with Escape or a press beside it', letsGoOfACard], ['moves a card with the grid', followsTheGrid], ['holds a card that asks or sends', holdsAQuestion],
     ['keeps the words of a reminder', keepsTheWordsOfAReminder], ['keeps the words of an event', keepsTheWordsOfAnEvent],
     ['keeps a half-written event while another page is open', keepsAnEventWhileAway], ['makes no room for another event', makesNoRoomForAnother],
-    ['names the calendar an event goes to', namesTheCalendarItGoesTo], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['keeps a half-written reminder the same way', keepsAReminderWhileAway], ['gives back words the Assistant did not take', givesTheWordsBack],
+    ['names the calendar an event goes to', namesTheCalendarItGoesTo], ['takes along what changed on its event meanwhile', catchesUpWithItsEvent], ['leaves an event its days', leavesAnEventItsDays], ['keeps a half-written reminder the same way', keepsAReminderWhileAway], ['gives back words the Assistant did not take', givesTheWordsBack],
     ['keeps words with the conversation they are for', keepsWordsWithTheirConversation]]);
 }

@@ -16,7 +16,7 @@ import { Button, Failure, Loading, Textarea } from '@shifting/ui/slate';
 import { AlignLeft, Check, CircleHelp, Clock, Mail, MapPin, Pencil, Sparkle, SquareArrowOutUpRight, Trash2, Users, Video, X, XCircle } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, useRef, type FormEvent, type KeyboardEvent, useSyncExternalStore } from 'react';
 import type { GoogleAccount, GoogleCalendar, GoogleEvent, GoogleEventDetail, GoogleEventDraft, GoogleReply } from '../contracts';
-import { clockOf, instant, isoDay, shiftDay, when } from './calendarFormat';
+import { clockOf, instant, isoDay, parseDay, shiftDay, when } from './calendarFormat';
 import { useGoogleHost } from './host';
 import { People } from './MailComposer';
 import PersonMark from './PersonMark';
@@ -30,8 +30,12 @@ export type EventItem = { profile: string; event: GoogleEvent; color: string; ca
  * card asks, whether that is on its way to Google, and why Google refused it.
  */
 type Open = EventItem & { from: HTMLElement; detail: GoogleEventDetail | null; error: string | null; review: Review; writing: boolean; writeError: string | null };
-type Form = { profile: string; calendarId: string; title: string; day: string; startTime: string; endTime: string; allDay: boolean; guests: string[]; description: string;
-  meet: boolean };
+/**
+ * The form asks for the first day alone. One that goes on for days ends as many `days` after it as before, and one that goes past midnight,
+ * `overnight`, on the next day for as long as it ends at an earlier hour than it starts.
+ */
+type Form = { profile: string; calendarId: string; title: string; day: string; days: number; overnight: boolean; startTime: string; endTime: string; allDay: boolean; guests: string[];
+  description: string; meet: boolean };
 /** `opened` is the form as it opened. `saved` runs once Google took a new event the dialog was opened with, such as one the Assistant offered. */
 type Dialog = { form: Form; opened: Form; editing: GoogleEvent | null; review: boolean; saving: boolean; error: string | null; saved?: () => void };
 
@@ -42,11 +46,16 @@ type Review = { kind: 'reply'; reply: Exclude<GoogleReply, 'NEEDS_ACTION'> } | {
 export const errorText = (cause: unknown, fallback: string) => cause instanceof Error ? cause.message : fallback;
 const draftOf = (form: Form): GoogleEventDraft => ({
   calendarId: form.calendarId, title: form.title.trim(), description: form.description, allDay: form.allDay, attendees: form.guests, meet: form.meet,
-  start: form.allDay ? form.day : instant(form.day, form.startTime), end: form.allDay ? shiftDay(form.day, 1) : instant(form.day, form.endTime),
+  start: form.allDay ? form.day : instant(form.day, form.startTime),
+  end: form.allDay ? shiftDay(form.day, form.days + 1) : instant(shiftDay(form.day, form.overnight && form.endTime <= form.startTime ? 1 : form.days), form.endTime),
 });
+const daysOf = ({ start, end, allDay }: Pick<GoogleEvent, 'start' | 'end' | 'allDay'>) => {
+  const [day, last] = allDay ? [start, shiftDay(end, -1)] : [isoDay(new Date(start)), isoDay(new Date(end))];
+  const days = Math.round((parseDay(last).getTime() - parseDay(day).getTime()) / 86_400_000), overnight = !allDay && days === 1 && clockOf(end) <= clockOf(start);
+  return { day, days: overnight ? 0 : days, overnight };
+};
 const editForm = (item: GoogleEventDetail, profile: string): Form => ({
-  profile, calendarId: item.event.calendarId, title: item.event.title, description: item.description,
-  day: item.event.allDay ? item.event.start : isoDay(new Date(item.event.start)), allDay: item.event.allDay,
+  profile, calendarId: item.event.calendarId, title: item.event.title, description: item.description, ...daysOf(item.event), allDay: item.event.allDay,
   startTime: item.event.allDay ? '09:00' : clockOf(item.event.start), endTime: item.event.allDay ? '10:00' : clockOf(item.event.end),
   guests: item.attendees.filter(person => !person.self).map(person => person.email), meet: false,
 });
@@ -116,7 +125,7 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
   const newForm = (): Form => {
     const account = accounts[0];
     const primary = (calendars[account?.profile ?? ''] ?? []).find(calendar => calendar.primary);
-    return { profile: account?.profile ?? '', calendarId: primary?.id ?? 'primary', title: '', day, startTime: '14:00', endTime: '14:45',
+    return { profile: account?.profile ?? '', calendarId: primary?.id ?? 'primary', title: '', day, days: 0, overnight: false, startTime: '14:00', endTime: '14:45',
       allDay: false, guests: [], description: '', meet: false };
   };
   const save = async () => {
@@ -140,7 +149,7 @@ export function useEventLayer({ accounts, calendars, span, day, covered, onChang
   const create = () => { close(); openForm(newForm()); };
   const createFrom = (fill: EventFill, saved: () => void) => {
     close();
-    return openForm({ profile: fill.profile, calendarId: fill.calendarId, title: fill.title, day: isoDay(new Date(fill.start)), startTime: clockOf(fill.start),
+    return openForm({ profile: fill.profile, calendarId: fill.calendarId, title: fill.title, ...daysOf({ ...fill, allDay: false }), startTime: clockOf(fill.start),
       endTime: clockOf(fill.end), allDay: false, guests: fill.guests, description: fill.description, meet: fill.meet }, null, saved);
   };
 
@@ -276,7 +285,7 @@ function EventDialog({ dialog, accounts, calendars, onChange, onSave, onClose }:
   const goesTo = (calendars[form.profile] ?? []).find(calendar => calendar.id === form.calendarId || calendar.primary && form.calendarId === 'primary');
   // Its account can have been removed while it waited. The list would show the first calendar there is, which the event would not go to.
   const ownerless = editing === null && owner === undefined && accounts.length > 0;
-  const valid = form.title.trim().length > 0 && (form.allDay || form.endTime > form.startTime) && !ownerless;
+  const valid = form.title.trim().length > 0 && (form.allDay || form.overnight || form.days > 0 || form.endTime > form.startTime) && !ownerless;
   const calendarName = goesTo?.name ?? form.calendarId;
   const title = dialog.review ? (editing ? 'Review the change' : 'Review the new event') : editing ? 'Edit event' : 'New event';
   const { start, end } = draftOf(form);
