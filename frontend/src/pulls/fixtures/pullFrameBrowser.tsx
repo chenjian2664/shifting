@@ -21,6 +21,7 @@ import Said from '../../said';
 import type { Bridge, PullRequestDetailDto } from '../../types';
 import { reviewDraftFixture } from '../agent-review/fixtures/review';
 import { remotePullRequest } from '../model';
+import { PullColumns, usePullDetails } from '../PullDetails';
 import PullsScreen from '../PullsScreen';
 import { prDetail, timelineActivity } from './pullRequest';
 import '../../index.css';
@@ -76,6 +77,7 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
       world.monitored = monitored ? [...world.monitored, id] : world.monitored.filter(each => each !== id);
       return rowOf(found(id));
     },
+    rerunFailedPrChecks: async () => {},
     getPrCheckLog: (_repo, _number, job) => ask('log', job, () => job in world.logs ? { text: world.logs[job], unavailableReason: null } : { text: '', unavailableReason: 'There is no log before the job ends' }),
     fetchMergeMode: async () => ({ mergeQueue: false }),
     fetchLocalMerge: async () => null,
@@ -610,7 +612,9 @@ const job = (id: number, name: string, category: Check['category']): Check => ({
 const checks = () => [...page.host.querySelectorAll<HTMLElement>('.merge-check[data-row]')];
 const check = (name: string) => { const found = checks().find(each => each.querySelector('.merge-check__name')?.textContent === name); assert(found !== undefined, `Missing check ${name}`); return found; };
 const names = () => checks().map(each => each.querySelector('.merge-check__name')?.textContent).join(' ');
+const panel = () => page.host.querySelector<HTMLElement>('.pull-columns__aside:not([data-leaving])');
 const toggleDetails = () => element<HTMLButtonElement>('.work-head__details button', page.host);
+const touch = (target: Element) => { for (const does of ['pointerdown', 'pointerup'] as const) target.dispatchEvent(new PointerEvent(does, { bubbles: true, cancelable: true })); if (target instanceof HTMLElement) press(target); };
 
 export const details = () => runScenarios([
   ['A check whose log is open keeps it when it ends, and goes to its place once it is closed', async () => {
@@ -634,5 +638,79 @@ export const details = () => runScenarios([
     await until(() => names() === 'build docs e2e lint unit', `Closed, it goes to its place: ${names()}`);
     element<HTMLButtonElement>('[aria-label="Show log"]', check('unit')).click(); await settle();
     assert(asked('log') === 2 && check('unit').querySelector('pre') !== null, 'Its log is not read again for that');
+  }],
+  ['A log that is read stays when its check is run again', async () => {
+    const run = [job(1, 'lint', 'failing'), job(2, 'build', 'successful'), job(3, 'docs', 'successful')];
+    start([detailOf(1, 'First one', { checkRuns: run })]); await openList();
+    world.logs[1] = '[ERROR] A line is too long';
+    press(toggleDetails()); await until(() => checks().length === 3, 'The checks stand beside the page');
+    element<HTMLButtonElement>('[aria-label="Show log"]', check('lint')).click();
+    await until(() => check('lint').querySelector('pre')?.textContent === world.logs[1], 'One that failed says why');
+    const row = check('lint'), again = [job(4, 'lint', 'pending'), ...run.slice(1)];
+    element<HTMLButtonElement>('[aria-label="Run the failed checks again"]', panel() ?? document).click(); await settle();
+    happens(1, { checkRuns: again }); await until(() => panel()?.querySelector('.pull-details__track > .is-pending') !== null, 'The page knows of the new run'); await settle();
+    assert(names() === 'lint build docs' && check('lint') === row && row.querySelector('pre') !== null, `It is still there: ${names()}`);
+    element<HTMLButtonElement>('[aria-label="Hide log"]', row).click();
+    await until(() => check('lint') !== row && check('lint').classList.contains('is-pending') && names() === 'lint build docs', `Closed, it gives its place to the new run: ${names()}`);
+    const waits = check('lint');
+    element<HTMLButtonElement>('[aria-label="Show log"]', waits).click(); await until(() => waits.querySelector('[role="alert"]') !== null, 'While that runs there is no log');
+    happens(1, { checkRuns: [job(5, 'lint', 'pending'), ...run.slice(1)] });
+    await until(() => !waits.isConnected && check('lint').querySelector('.merge-check__log') === null, 'So nothing is lost when that is run again, and the next takes its place at once');
+  }],
+  ['Details over the page go with a press beside them, which still does what it is for, or with Escape', async () => {
+    start(); await openList();
+    assert(panel() === null, 'Without room beside the page they stay away');
+    const open = async () => { press(toggleDetails()); await until(() => panel() !== null, 'Their button brings them'); };
+    await open();
+    assert(panel()?.classList.contains('is-over') === true && panel()?.getAnimations().length === 2, 'over the page, from its side');
+    const inside = element('[aria-label="Add labels"]', panel() ?? document), picking = () => inside.ariaExpanded === 'true';
+    touch(inside); await settle(); await settle();
+    assert(panel() !== null && picking(), 'A press in them stays there');
+    const { scrollWidth, clientWidth } = element('.pull-details', panel() ?? document);
+    assert(scrollWidth === clientWidth, `and what it opens fits into them: ${scrollWidth} against ${clientWidth}`);
+    inside.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(panel() !== null && !picking(), 'Escape closes the menu in them first');
+    toggleDetails().focus();
+    toggleDetails().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); await settle();
+    assert(panel() === null && document.activeElement === toggleDetails(), 'and then them');
+    await open(); touch(toggleDetails()); await settle(); await settle();
+    assert(panel() === null, 'Their button puts them away and does not bring them back');
+    await open();
+    const picker = () => panel()?.querySelector('.pr-people-picker') ?? null;
+    touch(element('[aria-label="Add labels"]', panel() ?? document)); await until(() => picker() !== null, 'With a list open in them');
+    touch(shown('.pr-composer textarea')); await settle(); await settle();
+    assert(panel() !== null && picker() === null, 'a press on the page puts the list away alone');
+    touch(shown('.pr-composer textarea')); await settle(); await settle();
+    assert(panel() === null && document.activeElement === shown('.pr-composer textarea'), 'The next one puts them away and lands where it was meant to');
+  }],
+  ['Beside the page they stay, and the line that is read keeps its place when they come and go', async () => {
+    start(); setCached(ATTENTION_SEED.prs, [remotePullRequest(world.details[0], 'jordan')]);
+    flushSync(() => page.root.render(<PullsScreen initialPr={{ repo: 'owner/repo', number: 1 }} onClose={() => {}} />));
+    await until(() => reads('First one') && panel() !== null, 'With room they stand beside the page');
+    assert(!panel()?.classList.contains('is-over'), 'not over it');
+    touch(shown('.pr-composer textarea')); await settle(); await settle();
+    assert(panel() !== null, 'where a press on the page leaves them');
+    const scroller = shown('.review-comment-scroll');
+    scroller.scrollTop = 500; await settle();
+    const line = [...scroller.querySelectorAll('.pr-timeline p')].find(each => each.getBoundingClientRect().top > scroller.getBoundingClientRect().top + 5);
+    const top = () => Math.round(line?.getBoundingClientRect().top ?? 0), before = top();
+    press(toggleDetails()); await until(() => panel() === null, 'Put away'); await settle(); await settle();
+    assert(Math.abs(top() - before) <= 1, `the page is wider, and the line is where it was: ${top()} against ${before}`);
+    press(toggleDetails()); await until(() => panel() !== null, 'Back'); await settle(); await settle();
+    assert(Math.abs(top() - before) <= 1, `it is there as well: ${top()} against ${before}`);
+  }],
+  ['A new width draws the page again only where they gain or lose their room', async () => {
+    const drawn: boolean[] = [];
+    function Page() {
+      const details = usePullDetails('overview', 'page');
+      drawn.push(details.over);
+      return <PullColumns details={details} aside="Details">The page</PullColumns>;
+    }
+    page = createFixtureRoot();
+    page.host.style.width = '1250px';
+    flushSync(() => page.root.render(<Page />)); await settle();
+    const at = async (width: number) => { drawn.length = 0; page.host.style.width = `${width}px`; await settle(); return `${width}: ${drawn.join()}`; };
+    const widths = [await at(1240), await at(1100), await at(900), await at(880), await at(1000)].join(' | ');
+    assert(widths === '1240:  | 1100:  | 900: true | 880:  | 1000: false', widths);
   }],
 ], () => page.dispose());

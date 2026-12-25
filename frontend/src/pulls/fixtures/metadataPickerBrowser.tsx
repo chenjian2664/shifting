@@ -56,7 +56,7 @@ function mount(failReviewerCall = 0, holdWrites = false, stubs: Partial<Bridge> 
   const apply: PullDetailUpdater = (repo, number, update) => {
     if (repo === detail.repo && number === detail.number) { detail = update(detail); render(); }
   };
-  const render = () => flushSync(() => root.render(<PullDetails pr={pr({})} detail={detail} over={false} work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }}
+  const render = () => flushSync(() => root.render(<PullDetails pr={pr({})} detail={detail} work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }}
     onRefresh={async () => {}} onDetailUpdate={apply} />));
   render();
   const search = (kind: Kind) => element<HTMLInputElement>(`[aria-label="Search ${kind}"]`, host);

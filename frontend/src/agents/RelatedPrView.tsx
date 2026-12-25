@@ -38,7 +38,7 @@ export default function RelatedPrView({ repo, number, work }: {
   return <div className="rel-view" onScrollCapture={onScrollCapture}>
     <PullRequestHeader pr={pr} detail={detail} workspaceId={workspaceId} beside compact={scrolled} details={details} actions={<DetailsButton shown={details.shown} onToggle={details.onToggle} />} refreshing={loading} onRefresh={refresh} onDetailUpdate={update}
       act={<MergeButton pr={pr} detail={detail} onRefresh={refresh} onDetailUpdate={update} />} />
-    <PullColumns details={details} aside={<PullDetails pr={pr} detail={detail} work={work} over={details.over} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
+    <PullColumns details={details} aside={<PullDetails pr={pr} detail={detail} work={work} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
       onRefresh={refresh} onDetailUpdate={update} />}>
       <div className="pull-detail__body"><PullOverview pr={pr} detail={detail} contributorsWorkspaceId={workspaceId} onRefresh={refresh}
         onDetailUpdate={update} onDetailChange={replace} /></div>

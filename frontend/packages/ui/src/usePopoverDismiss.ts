@@ -17,6 +17,8 @@ import { useCallback, useRef } from 'react';
 const layers: HTMLElement[] = [];
 /** What each of them was opened from. */
 const openers = new WeakMap<HTMLElement, Element | null>();
+/** What was open as a press began: one that closes is gone before the next hears of the same press. */
+const during = new WeakMap<PointerEvent, HTMLElement[]>();
 /** What the last one to close gave the keyboard back to. */
 let gaveTo: Element | null = null;
 /**
@@ -70,7 +72,9 @@ export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClos
   if (!open.current && typeof document !== 'undefined') had.current = document.activeElement;
   return useCallback((host: T) => {
     const press = (event: PointerEvent) => {
-      const target = event.target as Node, button = opener.current, over = layers.slice(layers.indexOf(host) + 1);
+      const all = during.get(event) ?? [...layers];
+      during.set(event, all);
+      const target = event.target as Node, button = opener.current, over = all.slice(all.indexOf(host) + 1);
       const inside = [withTrigger ? host.parentElement : host, ...over].some(each => each?.contains(target));
       // The button that says it has this open closes it with the click that follows.
       if (inside || button?.ariaExpanded === 'true' && button.contains(target)) return;
@@ -106,7 +110,9 @@ export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClos
     if (button !== null) hangFrom(host, button);
     openers.set(host, opener.current);
     open.current = true;
-    layers.push(host);
+    // One that becomes a popover only now, as details without room beside their page, lies under what is open in it.
+    const within = layers.findIndex(each => host.contains(each));
+    layers.splice(within === -1 ? layers.length : within, 0, host);
     window.addEventListener('pointerdown', press, true);
     document.addEventListener('keydown', escape);
     return () => {
@@ -115,8 +121,9 @@ export function usePopoverDismiss<T extends HTMLElement = HTMLDivElement>(onClos
       layers.splice(layers.indexOf(host), 1);
       open.current = false;
       giveBack();
-      // React puts the focus back where it was if that is still on the page, as in a popover that is only hidden while it is closed.
-      queueMicrotask(giveBack);
+      // React puts the focus back where it was if that is still on the page, as in a popover that is only hidden while it is closed. One that
+      // stays in sight, as details with room beside their page again, keeps it.
+      queueMicrotask(() => { if (!host.checkVisibility()) giveBack(); });
     };
   }, [withTrigger]);
 }

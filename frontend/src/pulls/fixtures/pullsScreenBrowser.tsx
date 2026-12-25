@@ -1935,7 +1935,7 @@ export async function runPullRequestEpic(): Promise<string> {
   window.addEventListener(ZOOM_REFERENCE, onZoom);
   try {
     host.style.width = '320px';
-    flushSync(() => root.render(<PullDetails pr={pr({ repo: 'owner/repo', number: 7, origin: 'AUTHORED' })} detail={detail} workspaceId="workspace" over={false}
+    flushSync(() => root.render(<PullDetails pr={pr({ repo: 'owner/repo', number: 7, origin: 'AUTHORED' })} detail={detail} workspaceId="workspace"
       work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />));
     await until(() => host.querySelector('[title^="Open Epic"]') !== null, 'The Epic of the PR\'s task is found');
     const epic = fixtureElement<HTMLButtonElement>('[title^="Open Epic"]', host);
@@ -1974,7 +1974,7 @@ export async function runTicketNews(): Promise<string> {
   const task: AgentTaskDto = { ...previewTask('workspace', 'task'), issueSource: null, jiraSource: { connectionId: 'removed', cloudId: 'cloud', issueId: '7', key: 'DEMO-7',
     title: 'Uploads fail over 10 MB', body: '', updatedAt: '2026-12-23T09:00:00Z', url: 'https://demo.atlassian.net/browse/DEMO-7', initialTurnId: null, instructions: 'Fix it' } };
   const render = (covered: boolean) => flushSync(() => root.render(<LayerCovered.Provider value={covered}>
-    <PullDetails pr={pr({ repo: 'owner/repo', number: 7, origin: 'AUTHORED' })} detail={prDetail({ repo: 'owner/repo', number: 7, author: 'viewer' })} workspaceId="workspace" over={false}
+    <PullDetails pr={pr({ repo: 'owner/repo', number: 7, origin: 'AUTHORED' })} detail={prDetail({ repo: 'owner/repo', number: 7, author: 'viewer' })} workspaceId="workspace"
       work={{ tasks: [], start: [], task, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />
   </LayerCovered.Provider>));
   const row = () => host.querySelector<HTMLButtonElement>('[aria-label="Linked issues"] .pull-details__row');
@@ -2163,7 +2163,7 @@ export async function runAskBarRoom(): Promise<string> {
     await settle(); await settle();
     assert(details() === null, 'A narrow page keeps its whole width');
     await toggle();
-    assert(details()?.classList.contains('is-over') === true && (details()?.getBoundingClientRect().left ?? 0) < cards().right, 'Asked for, they lie over the cards');
+    assert(details()?.closest('.is-over') !== null && (details()?.getBoundingClientRect().left ?? 0) < cards().right, 'Asked for, they lie over the cards');
     await toggle();
     content.style.width = '1400px';
     await settle(); await settle();

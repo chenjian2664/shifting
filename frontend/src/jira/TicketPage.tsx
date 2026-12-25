@@ -166,7 +166,7 @@ export default function TicketPage({ location, start = false, draft, replaces, s
       {(detail === null || error !== said) && <JiraUnread ticket={ticket} />}
       {titleError !== undefined && <div className="pull-detail__error" role="alert">Jira kept the old title. {titleError}</div>}
       {workShown && <div className="pull-detail__body">{epic.content}</div>}
-      <PullColumns details={details} hidden={workShown} aside={<TicketDetails issue={issue} detail={detail} at={at} lookedAt={lookedAt} over={details.over} onWorkspace={() => setAssigning(true)} />}>
+      <PullColumns details={details} hidden={workShown} aside={<TicketDetails issue={issue} detail={detail} at={at} lookedAt={lookedAt} onWorkspace={() => setAssigning(true)} />}>
         <div className="pull-detail__body"><div className="pr-overview issue-overview ticket-page__body">
           <div className="work-heading" ref={setHeading} />
           <article className="pr-card" aria-label="Description">
@@ -207,10 +207,10 @@ function WorkOnIt({ link, ended, onOpen }: { link: { workspaceId: string; taskId
 }
 
 /** Every field, then what cannot change, beside the page as an issue's details are. */
-function TicketDetails({ issue, detail, at, lookedAt, over, onWorkspace }: { issue: JiraIssue; detail: JiraIssueDetail | null; at: JiraLocation; lookedAt: string | null; over: boolean; onWorkspace: () => void }) {
+function TicketDetails({ issue, detail, at, lookedAt, onWorkspace }: { issue: JiraIssue; detail: JiraIssueDetail | null; at: JiraLocation; lookedAt: string | null; onWorkspace: () => void }) {
   const created = detail?.fieldValues.find(field => field.id === 'created')?.value;
   const origin = URL.parse(issue.url)?.origin;
-  return <aside className={`pull-details ticket-page__details${over ? ' is-over' : ''}`} aria-label="Details">
+  return <aside className="pull-details ticket-page__details" aria-label="Details">
     <DetailSection title="Fields">
       <JiraFields whole at={at} issue={issue} lookedAt={lookedAt} />
       {detail !== null && <div className="ticket-page__facts">

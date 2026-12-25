@@ -1316,7 +1316,7 @@ describe('PullOverview', () => {
     value.assignees = names;
     value.labels = names.map(name => ({ name: `label-${name}`, color: 'd4c5f9' }));
 
-    const html = renderToStaticMarkup(<PullDetails pr={pullRequest()} detail={value} over={false} work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }}
+    const html = renderToStaticMarkup(<PullDetails pr={pullRequest()} detail={value} work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }}
       onRefresh={async () => {}} onDetailUpdate={() => {}} />);
     const part = (name: string) => html.slice(html.indexOf(`aria-label="${name}"`)).split('</section>')[0];
     const reviewers = part('Reviewers');

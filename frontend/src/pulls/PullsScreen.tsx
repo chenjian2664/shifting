@@ -1278,7 +1278,7 @@ function PullsContent({
               <span className="work-head__repo">{initialPr.repo.slice(initialPr.repo.lastIndexOf('/') + 1)}</span><span className="work-head__number">#{initialPr.number}</span></span></span>
             <div className="work-head__tools">{reviewWorkspace !== undefined ? reviewWorkspace.actions : singlePullRequest && !asPage && <ZoomActions {...zoom} label="pull request details" className="work-head__action" />}</div>
           </div><PullRequestViews tab={agentView ? null : detailTab} changes="files" onTab={setDetailTab} /></header>}
-          <PullColumns details={details} aside={<DetailsSkeleton lines={lines} over={details.over} />}>
+          <PullColumns details={details} aside={<DetailsSkeleton lines={lines} />}>
             <DetailSkeleton pr={null} lines={lines} overview={detailTab === 'overview'} onRetry={async () => openLinkAgain()}>
               {link.error !== null && <Unread title="Couldn’t load this pull request" why={link.error} onRetry={openLinkAgain} />}
             </DetailSkeleton>
@@ -1305,7 +1305,7 @@ function PullsContent({
           {detailTab === 'files' && <ChangesTools onToolbar={setChangesToolbar} />}
           {reviewWorkspace !== undefined && <div className="agt-panel__scroll" ref={setAgentBodyTarget} hidden={!agentView} />}
           {detail !== null && pendingReview.error !== null && <Unread line title="Couldn’t load all of this pull request" why={pendingReview.error} onRetry={pendingReview.refresh} />}
-          <PullColumns details={details} hidden={agentView} aside={detail === null ? <DetailsSkeleton lines={lines} over={details.over} /> : <PullDetails key={detail.id} pr={selectedPr} detail={detail} work={work} over={details.over}
+          <PullColumns details={details} hidden={agentView} aside={detail === null ? <DetailsSkeleton lines={lines} /> : <PullDetails key={detail.id} pr={selectedPr} detail={detail} work={work}
             contributorsWorkspaceId={scopedWorkspaceId} workspaceId={workspaceId} onRefresh={refresh} onDetailUpdate={updateSelectedDetail} />}>
           {detail === null ? (
             <DetailSkeleton pr={selectedPr} lines={lines} overview={detailTab === 'overview'} onHeading={beside || detailTab !== 'overview' ? undefined : setHeading} onRetry={refreshDetail}>

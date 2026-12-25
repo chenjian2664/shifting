@@ -126,7 +126,7 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
   const value = prDetail({ repo: 'owner/repo', number: 40, title: 'Read the upload limit from the settings', htmlUrl: ADDRESS, ...detail });
   const row = pr({ repo: 'owner/repo', number: 40, title: value.title ?? undefined, htmlUrl: ADDRESS, state: value.state });
   /** Draws it again, as a newer read of the pull request does. */
-  const draw = (newer: Partial<PullRequestDetailDto> = {}) => flushSync(() => fixture.root.render(<PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }} over={false}
+  const draw = (newer: Partial<PullRequestDetailDto> = {}) => flushSync(() => fixture.root.render(<PullDetails pr={{ ...row, state: newer.state ?? row.state }} detail={{ ...value, ...newer }}
     workspaceId="workspace" work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />));
   draw();
   const section = () => fixture.host.querySelector<HTMLElement>('section:is([aria-label="When it merges"], [aria-label="After the merge"])');

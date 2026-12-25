@@ -428,7 +428,7 @@ export default function TaskSidePanel({
     </>,
     actions: beside ? undefined : actions }) ?? views;
   const changesRow = <ChangesTools onToolbar={setChangesToolbar}>{!reviewReady && authored && submitReview}</ChangesTools>;
-  const aside = pullRequest !== null && detail !== null && <PullDetails pr={pullRequest} detail={detail} work={work} over={details.over} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
+  const aside = pullRequest !== null && detail !== null && <PullDetails pr={pullRequest} detail={detail} work={work} contributorsWorkspaceId={workspaceId} workspaceId={workspaceId}
     onRefresh={pullRequestDetail.refresh} onDetailUpdate={pullRequestDetail.update} />;
   // In its own header, a page of the pull request's shows its details; a page without them shows their button in the strip alone.
   const frame = { width, details: utility === null ? details : { ...details, shown: false }, onScrollCapture };

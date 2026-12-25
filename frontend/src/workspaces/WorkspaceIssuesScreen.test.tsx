@@ -134,7 +134,7 @@ describe('WorkspaceIssuesScreen', () => {
   it('lists in its details who the issue is for and what it is tied to', () => {
     const progress = { name: 'In progress', category: 'started' };
     const html = renderToStaticMarkup(<IssueDetails issue={issue} repository="owner/repo" workspaceId="workspace-1" readOnly={false} metadata={metadata} participants={issueParticipants(issue, timeline)}
-      issueType={{ current: 'Task', available: ['Task', 'Bug'] }} over={false} work={{ tasks: [], start: [] }} onMetadataChange={async () => {}} onTypeChange={async () => {}} onLinked={() => {}}
+      issueType={{ current: 'Task', available: ['Task', 'Bug'] }} work={{ tasks: [], start: [] }} onMetadataChange={async () => {}} onTypeChange={async () => {}} onLinked={() => {}}
       standing={{ status: progress, choices: [], milestone: '1.8', parent: null,
         children: [{ repository: 'owner/repo', number: 9, title: 'A part of it', url: 'https://github.com/owner/repo/issues/9', status: progress }],
         pullRequests: [{ repository: 'owner/repo', number: 12, title: 'The fix', url: 'https://github.com/owner/repo/pull/12', state: 'draft' }] }} />);

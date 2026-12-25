@@ -142,7 +142,7 @@ export function useIssueMetadata({ issue, repository, workspaceId, readOnly, met
 }
 
 /** An issue's details, beside its page as a pull request's are: who it is for, its task, and what it is tied to. */
-export default function IssueDetails({ issue, repository, workspaceId, readOnly, standing, participants, metadata, issueType, work, over, onMetadataChange, onTypeChange, onLinked }: {
+export default function IssueDetails({ issue, repository, workspaceId, readOnly, standing, participants, metadata, issueType, work, onMetadataChange, onTypeChange, onLinked }: {
   issue: Issue;
   repository: string;
   workspaceId: string;
@@ -153,7 +153,6 @@ export default function IssueDetails({ issue, repository, workspaceId, readOnly,
   metadata: RepositoryMetadataDto | null;
   issueType: WorkspaceIssueTypeDto | null;
   work: Pick<PullWork, 'tasks' | 'start' | 'notes'>;
-  over: boolean;
   onMetadataChange: (assignees: string[], labels: string[]) => Promise<void>;
   onTypeChange: (type: string | null) => Promise<void>;
   /** After a pull request is linked, so the issue is read again. */
@@ -161,7 +160,7 @@ export default function IssueDetails({ issue, repository, workspaceId, readOnly,
 }): React.JSX.Element {
   const people = useIssueMetadata({ issue, repository, workspaceId, readOnly, metadata, onChange: onMetadataChange });
   const tied = useIssueWork(workspaceId, repository, issue);
-  return <aside className={`pull-details${over ? ' is-over' : ''}`} aria-label="Details">
+  return <aside className="pull-details" aria-label="Details">
     {people.assignees}
     <DetailSection title="Participants" count={participants.length > 0 ? String(participants.length) : undefined}>
       {participants.length === 0 ? <DetailNone /> : <div className="pull-details__faces">{participants.map(person => <UserAvatar key={person.login} login={person.login} avatarUrl={person.avatarUrl} size={24} />)}</div>}

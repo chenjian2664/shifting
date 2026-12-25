@@ -15,8 +15,12 @@
 .pull-columns { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; }
 .pull-columns[hidden] { display: none; }
 .pull-columns__page { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
+.pull-columns__aside { display: flex; max-width: 100%; flex: none; }
+/* Without room beside the page it comes in over it from the side, and goes as every popover does. */
+.pull-columns__aside.is-over { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; box-shadow: var(--shadow-lg); transition: opacity var(--fade-in), translate var(--motion-base); }
+.pull-columns__aside.is-over:not([data-leaving]) { animation: none; }
+@starting-style { .pull-columns__aside.is-over { opacity: 0; translate: 16px 0; } }
 .pull-details { width: 320px; flex: none; box-sizing: border-box; overflow-y: auto; padding: var(--space-3) var(--space-4) var(--space-6); border-left: var(--divider-width) solid var(--border); background: var(--background); color: var(--foreground); font-size: var(--ui-font-size); line-height: 20px; }
-.pull-details.is-over { position: absolute; z-index: 5; top: 0; right: 0; bottom: 0; max-width: 100%; box-shadow: var(--shadow-lg); }
 .pull-details > :where(:not(:first-child)) { margin-top: var(--space-6); }
 .pull-details__picker { position: relative; }
 .pull-details__picker > .slate-menu.pr-people-picker { top: 32px; right: 0; left: auto; width: 100%; }
@@ -79,11 +83,11 @@ button.pull-details__row:disabled { opacity: .5; cursor: default; }
 .pull-details__labels [data-slot="label-chip"] { height: 24px; }
 
 /* The checks: how they stand as one line, then each of them. */
+.pull-details__checks { position: relative; }
 .pull-details__track { display: flex; height: 3px; gap: var(--space-0-5); margin-bottom: var(--space-2); overflow: hidden; border-radius: 2px; }
 .pull-details__track > i { background: var(--success); }
 .pull-details__track > i.is-pending { background: var(--warning); }
 .pull-details__track > i.is-failed { background: var(--destructive); }
-.pull-details__checks { position: relative; }
 .pull-details .merge-check__row { position: relative; height: 32px; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--ui-font-size); }
 .pull-details .merge-check__row:hover { background: var(--hover); }
 .pull-details .merge-check__row > .host-mark { flex: none; }

@@ -534,7 +534,7 @@ export default function WorkspaceIssuesScreen({ workspaceId, repository, initial
             <EpicWork epic={epic} workspaceId={workspaceId} repository={repository} work={work} onShowSource={() => setWorkFor(null)} />
           </div>}
           <PullColumns details={details} hidden={workShown} aside={<IssueDetails key={selected.id} issue={selected} repository={repository} workspaceId={workspaceId} readOnly={readOnly} standing={standing}
-            participants={participants} metadata={metadata} issueType={issueType} over={details.over}
+            participants={participants} metadata={metadata} issueType={issueType}
             work={{ tasks: taskRow === null || link === null ? [] : [{ ...taskRow, end: link.ended && task !== null ? <TaskEnd task={task} /> : undefined, open: false,
               onOpen: () => { bringIssue(repository, selected.number); openTask(link); } }],
               start: canStart ? [{ id: 'development', label: 'Start development', icon: <CodeXml aria-hidden="true" />, hint: '', run: () => setStartingIssue(selected) }] : [] }}

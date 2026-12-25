@@ -119,6 +119,14 @@ function Hidden() {
     <div ref={open ? dismiss : undefined} className="test-hidden" data-soft="popover" hidden={!open}><button type="button">In the box</button></div></span>;
 }
 
+let makeRoom = (_there: boolean) => {};
+/** Lies over the page only without room beside it, as a pull request's details do. */
+function Beside({ onClose }: { onClose: () => void }) {
+  const [room, setRoom] = useState(true), dismiss = usePopoverDismiss(onClose);
+  makeRoom = setRoom;
+  return <div ref={room ? undefined : dismiss} className="test-card" data-soft={room ? undefined : 'popover'} style={{ position: 'fixed', top: 300, left: 300 }}><Opener name="Its list">{shut => <Finder onClose={shut} />}</Opener></div>;
+}
+
 let answer = () => {}, redraw = () => {};
 /** Its button is off while a choice is sent, and a choice that fails opens it again, as a reaction does. */
 function Sends() {
@@ -172,6 +180,7 @@ function Page() {
     <Opener name="Unread">{close => <Unread onClose={close} />}</Opener>
     <Opener name="Ticks">{close => <Ticks onClose={close} />}</Opener>
     <Opener name="Holds">{close => <Card onClose={close}><Opener name="Its menu">{shut => <InPlace onClose={shut} />}</Opener><Opener name="Its other">{shut => <InPortal onClose={shut} />}</Opener></Card>}</Opener>
+    <Opener name="Beside">{close => <Beside onClose={close} />}</Opener>
     <Opener name="Plan">{close => <Plan onClose={close} />}</Opener>
     <Opener name="Steps">{close => <Steps onClose={close} />}</Opener>
     <Chain />
@@ -346,6 +355,23 @@ export async function run(): Promise<ScenarioResult[]> {
       await press(beside);
       assert(document.querySelector('.test-card:not([data-leaving])') === null && document.querySelector('.find-bar') !== null, 'Find stays, and the box goes all the same');
       await key('Escape');
+      heard.length = 0;
+    }],
+    ['a list in a box that comes to lie over the page, or beside it again', async () => {
+      const box = () => document.querySelector('.test-card:not([data-leaving])'), away = { Escape: () => key('Escape'), 'A press beside it': () => press(element('.test-scrim')) };
+      const openList = async () => { await press(named('Its list')); await until(() => live().length === 1, 'The list is open'); };
+      for (const [name, leave] of Object.entries(away)) {
+        await press(named('Beside')); await openList();
+        makeRoom(false); await settle();
+        await leave();
+        assert(live().length === 0 && box() !== null, `${name} closes the list alone`);
+        await leave();
+        assert(box() === null, 'and the box the next time');
+      }
+      await press(named('Beside')); makeRoom(false); await settle(); await openList();
+      makeRoom(true); await settle();
+      assert(document.activeElement === element('.test-menu input'), `Beside the page again, the list still has the keyboard: ${document.activeElement?.outerHTML.slice(0, 80)}`);
+      await key('Escape'); await press(named('Beside'));
       heard.length = 0;
     }],
     ['a press beside the card it is in', async () => {

@@ -77,8 +77,8 @@ export default function DetailSkeleton({ pr, lines, overview = true, onHeading, 
 }
 
 /** The place of the details while there is nothing to put in them, so the page beside them keeps its width when they land. */
-export function DetailsSkeleton({ lines, over }: { lines: boolean; over: boolean }) {
-  return <aside className={`pull-details${over ? ' is-over' : ''}`} aria-hidden="true">
+export function DetailsSkeleton({ lines }: { lines: boolean }) {
+  return <aside className="pull-details" aria-hidden="true">
     {lines && ['72%', '58%', '64%'].map(width => <div className="pull-wait pull-wait__details" key={width}><Bar width="32%" /><Bar width={width} /></div>)}
   </aside>;
 }

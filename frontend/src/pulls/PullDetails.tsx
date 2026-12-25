@@ -15,8 +15,9 @@ import { CircleCheck, CircleDot, CodeXml, Eye, ListChecks, Plus, X, type LucideI
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Button, WorkStatus, WORK_INPUT_ICONS, type WorkStatusValue } from '@shifting/ui/slate';
-import { relativeTime } from '@shifting/ui/relativeTime';
 import { plural } from '@shifting/ui/displayText';
+import { relativeTime } from '@shifting/ui/relativeTime';
+import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { taskInputs, ticketInput, type WorkInput } from '../agents/lineage';
 import { LinkPrInput, RELATION_LINES, sameRelated, type useRelatedPullRequests } from '../agents/RelatedPullRequests';
 import { errorMessage } from '../errorMessage';
@@ -101,24 +102,32 @@ export function usePullDetails(view: HeaderTab | null, page: string) {
   }, [columns]);
   const room = width >= (view === 'files' || view === 'changes' || view === 'code' ? ROOM.code : ROOM.reading);
   const shown = choice?.key === key ? choice.shown : room && view === 'overview';
-  return { columns: setColumns, shown, over: !room, onToggle: () => setChoice({ key, shown: !shown }) };
+  return { columns: setColumns, shown, over: !room, onToggle: () => setChoice({ key, shown: !shown }), onClose: () => setChoice({ key, shown: false }) };
 }
 
-/** A pull request's page, with its details standing beside it or laid over it. */
+/** A pull request's page, with its details standing beside it or laid over it, where Escape or a press on the page puts them away. */
 export function PullColumns({ details, aside, hidden = false, children }: { details: ReturnType<typeof usePullDetails>; aside: ReactNode; hidden?: boolean; children: ReactNode }) {
-  return <div className="pull-columns" ref={details.columns} hidden={hidden}>
+  const { columns, shown, over, onClose } = details;
+  const dismiss = usePopoverDismiss(event => {
+    if (event instanceof KeyboardEvent) return onClose();
+    // Their own button puts them away with the click that follows. Everything else gets its click first: without them their counts join the
+    // page's first line, which can move what was pressed.
+    if (event.target instanceof Element && event.target.closest('.work-head__details')) return false;
+    const press = new AbortController();
+    for (const end of ['pointerup', 'pointercancel']) window.addEventListener(end, () => { press.abort(); window.setTimeout(onClose); }, { signal: press.signal });
+    return false;
+  });
+  return <div className="pull-columns" ref={columns} hidden={hidden}>
     <div className="pull-columns__page">{children}</div>
-    {details.shown && aside}
+    {shown && <div className={`pull-columns__aside${over ? ' is-over' : ''}`} ref={over ? dismiss : undefined} data-soft={over ? 'popover' : undefined}>{aside}</div>}
   </div>;
 }
 
 /** A pull request's details, beside its page: who reviews it, its checks, its tasks, and what it is linked to. */
-export default function PullDetails({ pr, detail, work, over, contributorsWorkspaceId, workspaceId, onRefresh, onDetailUpdate }: {
+export default function PullDetails({ pr, detail, work, contributorsWorkspaceId, workspaceId, onRefresh, onDetailUpdate }: {
   pr: PullRequestDto;
   detail: PullRequestDetailDto;
   work: PullWork;
-  /** Laid over the page, which has no room beside it. */
-  over: boolean;
   contributorsWorkspaceId?: string;
   /** The workspace watching the pull request's repository, whose work may name it. */
   workspaceId?: string;
@@ -132,7 +141,7 @@ export default function PullDetails({ pr, detail, work, over, contributorsWorksp
   const epic = usePullRequestEpic(authored ? workspaceId : undefined, detail.repo, detail.number);
   const progress = epic === null ? null : summarize({ items: epic.work });
   const { value: tickets } = usePolled(`${workspaceId ?? ''}#${detail.number}`, async opens => workspaceId === undefined ? NO_TICKETS : window.bridge.getPullTicketNews(workspaceId, detail.number, !opens));
-  return <aside className={`pull-details${over ? ' is-over' : ''}`} aria-label="Details">
+  return <aside className="pull-details" aria-label="Details">
     {people.reviewers}
     <PullChecks key={`${detail.repo}#${detail.number}`} pr={pr} detail={detail} onRefresh={onRefresh} />
     <Tasks work={work} />
