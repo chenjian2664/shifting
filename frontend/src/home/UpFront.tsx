@@ -42,6 +42,7 @@ import { useNow } from '../useNow';
 import { isOwnWork, type WorkItem } from './work';
 import type { AttentionItem } from './attention';
 import { isUnderLayer, useAsk, useCardAsk } from './askInCard';
+import { askDraft } from './askTarget';
 import { plainLine, renderMarkdown } from '../agents/markdown';
 import { answeredIn, requireThreadSeen, threadOfComment, threadOfWords, threadSeen, threadStart, useStoredActivity, type StoredThread } from './storedThreads';
 import { AI_DRAFT, YOU, dropWords, keepWords, useCommentWords } from './commentWords';
@@ -532,9 +533,11 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const covers = useRef<ReadonlyMap<string, string[]>>(new Map());
   const hold = useCallback<Hold>((key, words, subject, run) => {
     if (busyOf(key) !== null) return;
-    moveAsk({ type: 'resolve', key });
+    // A private question half written in one of its threads keeps that open, unless the card is only put off and has it again when it is back.
+    const half = askId?.startsWith(`${key}${OPEN_THREAD}`) === true ? askDraft(askId).text.trim() : '';
+    if (half === '' || words.returns === true) moveAsk({ type: 'resolve', key });
     holdLogged(key, words, { ...subject, covers: covers.current.get(key) }, run);
-  }, [moveAsk, busyOf]);
+  }, [askId, moveAsk, busyOf]);
   // What the user asks about, or holds words for, stays on screen.
   const engaged = askId ?? writing;
   const asking = engaged?.startsWith('pick:') === true;
@@ -610,6 +613,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const decisionHolds = holds.filter(each => !each.key.startsWith('pick:'));
   // A part of a card, such as a comment being posted, holds under its card's key and its own name.
   const isPartOf = (card: QueueCard, key: string) => key.startsWith(`${card.key}:`);
+  const isAbout = (card: QueueCard, key: string) => key === card.key || isPartOf(card, key);
   // A card whose action failed leads with the reason, unless the user is asking about another, or asked for one from an alert or a toast. One that
   // leads already stays, so its reason can be read; a toast says the next.
   const failures = decisionHolds.filter(each => each.phase === 'failed'), failure = failures.at(-1);
@@ -640,6 +644,9 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       const own = holds.filter(({ key }) => holdKeysOf(card).includes(key)), held = own.find(isActing) ?? own.find(({ phase }) => phase === 'done');
       return held && actingOf(held)?.phase;
     },
+    isAsked: card => askId !== null && isAbout(card, askId),
+    // One put off is back with its words by itself.
+    isWritten: card => writing !== null && isAbout(card, writing) && holds.find(each => each.key === card.key)?.returns !== true,
   });
   // What the card that is about to go was drawn from: a read that came since says nothing of it any more.
   const reads = useRef({ today, attention, reviews: reviews.asked });
@@ -672,9 +679,9 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     setPassed([]);
     pick('decide');
   };
-  // Where the card on screen stands among the decisions; an FYI card says how many are left to read instead.
+  // Where the card on screen stands among the decisions, a done one nowhere; an FYI card says how many are left to read instead.
   const before = ordered === natural ? 0 : passed.filter(key => natural.some(card => contains(card, key) && !isFyi(card))).length;
-  const position = queue[0] === undefined || (count === 1 && fyi === 0) ? null : isFyi(queue[0]) ? `${fyi} to read` : count === 0 ? null : `${Math.min(before + 1, count)} of ${count}`;
+  const position = staying || queue[0] === undefined || (count === 1 && fyi === 0) ? null : isFyi(queue[0]) ? `${fyi} to read` : count === 0 ? null : `${Math.min(before + 1, count)} of ${count}`;
   const clock = Date.now();
   // What still waits here needs the user, so the Assistant's line does not say it needed nothing.
   const carded = new Set(natural.flatMap(requestsOf).flatMap(source => 'notice' in source ? [source.notice.taskId] : []));
@@ -734,10 +741,10 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
       setState(current => ({ ...current, settling: false }));
       return;
     }
-    if (decisionInProgress) return;
+    if (decisionInProgress || staying) return;
     const timer = window.setTimeout(() => setState(current => ({ ...current, settling: false, tab: current.tab === 'decide' ? null : current.tab })), 1400);
     return () => window.clearTimeout(timer);
-  }, [state.settling, count, decisionInProgress]);
+  }, [state.settling, count, decisionInProgress, staying]);
   // Decide picked by hand, or by an alert or a "to read" line, has nothing to release it once it empties some other way than the
   // user's last answer here (answered elsewhere, closed by the reads, taken by an agent), so an empty Decide hands over to Today too. With
   // something the Assistant handled to look at, it stays.
