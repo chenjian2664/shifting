@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { VoiceState } from '../dictation/contracts';
 import { downloadProgress, FeatureCard, voiceFooter, voiceSwitchDisabled } from './FeaturesPage';
 
-const agent = vi.hoisted(() => ({ loading: false, development: false }));
+const agent = vi.hoisted(() => ({ settings: {} as object | null, loading: false, development: false, refresh: async () => {} }));
 vi.mock('../agents/availability', () => ({ useAgentAvailability: () => agent }));
 
 function card(on: boolean) {
@@ -34,6 +34,16 @@ describe('FeatureCard', () => {
     agent.development = true;
     expect(card(false)).not.toContain('disabled=""');
     expect(card(false)).not.toContain('Models</a>');
+  });
+
+  it('asks for no model before the agents were read, and says when they could not be', () => {
+    Object.assign(agent, { settings: null, loading: true, development: false });
+    expect(card(false)).not.toMatch(/Models<\/a>|Couldn’t load/);
+    agent.loading = false;
+    expect(card(false)).toContain('Couldn’t load your agents');
+    expect(card(false)).not.toContain('Models</a>');
+    expect(card(true)).not.toContain('Couldn’t load');
+    agent.settings = {};
   });
 
   it('shows its own settings only while on', () => {

@@ -128,12 +128,15 @@ export async function run() {
         getDefaultBrowser: { isDefault: true, canSet: true }, getDownloadSettings: { folder: '/Users/someone/Downloads', ask: false }, getDefaultPageZoom: 1, getPageSleep: 60, getCloseUnusedPages: true,
         getInAppBrowserState: { tabs: [], activeTabId: null, spaces: [], linksSpace: null }, listPasswords: { logins: [], never: [], trusted: [], offers: true },
         getPasswordCheckUp: { marks: {}, leaksCheckedAt: null }, listSiteSettings: [], getSourceLimits: [], listBookmarks: { items: [], lastFolder: null },
+        getDevelopmentAutomation: { level: 'MERGE', ciLaneId: 'claude' }, refreshModelSettings: { agents: [], providers: [], apiKeys: [], keyProviders: [], checkedAt: null },
       };
       let failing = '';
       Object.defineProperty(window, 'bridge', { configurable: true, value: new Proxy({}, { get: (_, name: string) => name.startsWith('on') ? () => () => {}
         : async () => { if (name === failing || !(name in held)) throw new Error(`${name} did not answer`); return held[name]; } }) });
       for (const [section, call, title, shows] of [
         ['features', 'checkVoice', 'Couldn’t check this Mac', 'No microphone found'],
+        ['workflow', 'refreshModelSettings', 'Couldn’t load your agents', 'This agent does not support CI Autofix.'],
+        ['workflow', 'getAppPreferences', 'Couldn’t load the auto-merge delay', 'Time to stop an eligible merge.'],
         ['gitlab', 'listHostingAccounts', 'Couldn’t load your GitLab accounts', 'Browser sign-in'],
         ['ws-account', 'getWorkspaceHosting', 'Couldn’t load this workspace’s account', 'The token is stored encrypted on this Mac.'],
         ['ws-account', 'listHostingAccounts', 'Couldn’t load GitHub accounts', 'The token is stored encrypted on this Mac.'],

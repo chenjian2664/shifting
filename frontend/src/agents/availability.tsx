@@ -11,8 +11,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Failure } from '@shifting/ui/slate';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { sameJson } from '../dataCache';
+import { errorMessage } from '../errorMessage';
 import { providerAvailable } from '../settings/model';
 import { settingsRoute } from '../settings/routes';
 import type { AgentModelType, ModelProviderDto, ModelSettingsDto } from '../types';
@@ -37,18 +39,21 @@ export function agentAvailability(settings: ModelSettingsDto | null, workspaceId
   };
 }
 
-type Catalog = { settings: ModelSettingsDto | null; loading: boolean };
+/** What a scope can use, and why its last read failed; what was known before stays. */
+type Catalog = { settings: ModelSettingsDto | null; loading: boolean; error: string | null };
 type AvailabilityContext = {
   catalogs: ReadonlyMap<string, Catalog>;
   load: (workspaceId?: string, probe?: boolean) => Promise<void>;
 };
 const Context = createContext<AvailabilityContext | null>(null);
-const LOADING: Catalog = { settings: null, loading: true };
+const LOADING: Catalog = { settings: null, loading: true, error: null };
 
 /** The catalogs with one scope's answer; an answer that says what is already known keeps the same map, so no consumer re-renders. */
-function loaded(catalogs: ReadonlyMap<string, Catalog>, key: string, settings: ModelSettingsDto | null): ReadonlyMap<string, Catalog> {
+function loaded(catalogs: ReadonlyMap<string, Catalog>, key: string, answer: ModelSettingsDto | null, error: string | null = null): ReadonlyMap<string, Catalog> {
   const known = catalogs.get(key);
-  return known !== undefined && !known.loading && sameJson(known.settings, settings) ? catalogs : new Map(catalogs).set(key, { settings, loading: false });
+  const settings = answer ?? known?.settings ?? null;
+  return known !== undefined && !known.loading && known.error === error && sameJson(known.settings, settings) ? catalogs
+    : new Map(catalogs).set(key, { settings, loading: false, error });
 }
 
 /** One shared catalog per scope. Focus reads cached readiness; explicit setup owns expensive CLI checks. */
@@ -70,8 +75,8 @@ export function AgentAvailabilityProvider({ children }: { children: ReactNode })
         // A check that failed, as a slow CLI at startup does, would otherwise block starts until Settings checks again.
         // The backend checks at most every five minutes; missing or signed-out providers still wait for setup.
         if (!probe && mounted.current && settings.providers.some(provider => provider.readiness === 'TEMPORARILY_UNAVAILABLE')) void load(workspaceId, true);
-      }).catch(() => {
-        if (mounted.current) setCatalogs(previous => loaded(previous, key, null));
+      }).catch((failure: unknown) => {
+        if (mounted.current) setCatalogs(previous => loaded(previous, key, null, errorMessage(failure)));
       }).finally(() => { pending.current.delete(requestKey); });
     pending.current.set(requestKey, request);
     return request;
@@ -106,10 +111,14 @@ export function useAgentAvailability(workspaceId?: string) {
   useEffect(() => { if (load !== undefined) void load(workspaceId); }, [load, workspaceId]);
   const refresh = useCallback(async () => { await load?.(workspaceId); }, [load, workspaceId]);
   // Standalone surfaces are also embedded without the app shell, including existing task previews.
-  if (context === null) return { settings: null, loading: false, any: true, development: true, review: true, refresh };
+  if (context === null) return { settings: null, loading: false, error: null, any: true, development: true, review: true, refresh };
   return { ...catalog, ...agentAvailability(catalog.settings, workspaceId), refresh };
 }
 
+/** Stands where agent work would start without an agent for it: the way to connect one, or why the agents could not be read. Nothing until that is known. */
 export function AgentSetupNotice({ workspaceId }: { workspaceId?: string }) {
+  const { settings, loading, error, refresh } = useAgentAvailability(workspaceId);
+  if (loading) return null;
+  if (settings === null && error !== null) return <Failure line className="p-0" title="Couldn’t load your agents" why={error} onRetry={refresh} />;
   return <p className="agt-muted">Connect an agent in <a href={settingsRoute(workspaceId === undefined ? 'models' : 'ws-agents', workspaceId)}>Settings</a> to start agent work.</p>;
 }

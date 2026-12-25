@@ -52,16 +52,19 @@ export function FeatureCard({ section, title, subtitle, unread, on, onChange, ch
   children: ReactNode;
 }) {
   const agent = useAgentAvailability();
+  // Whether there is one is known only once the agents were read.
+  const unknown = agent.settings === null && !agent.development;
   return <>
     <div className="setw-section">
       <span className="setw-section-title">{section}</span>
       <span className="setw-section-note">runs on your Development agent</span>
     </div>
-    <SettingsCard footer={agent.loading || agent.development ? undefined
+    <SettingsCard footer={unknown || agent.development ? undefined
       : <div className="setw-foot-row"><span>Choose an available global Development model in <a href={settingsRoute('models')}>Models</a>.</span></div>}>
       {unread ?? <SettingsRow title={title} subtitle={subtitle}>
         <Toggle label={title} on={on} disabled={!on && !agent.development} onChange={onChange} />
       </SettingsRow>}
+      {unknown && !agent.loading && !on && <Failure line title="Couldn’t load your agents" why={agent.error} onRetry={agent.refresh} />}
       {on && children}
     </SettingsCard>
   </>;

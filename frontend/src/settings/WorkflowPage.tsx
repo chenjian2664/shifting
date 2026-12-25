@@ -16,7 +16,7 @@ import { AUTOMATION_STEPS, includesLevel, levelIndex } from '../agents/developme
 import { AutomationSlider, CiProviderRow } from '../agents/AutomationControl';
 import { SelectPill, SettingsCard, SettingsRow, useSetting } from './primitives';
 import { Unread } from './Unread';
-import type { SettingsGroup } from './saves';
+import type { Known, SettingsGroup } from './saves';
 
 const MERGE_DELAYS = [0, 10, 30, 60, 120, 1440];
 
@@ -49,7 +49,7 @@ function LevelSlider({ value, onChange }: LevelProps) {
 export default function WorkflowPage({ automation, preferences, providers }: {
   automation: SettingsGroup<DevelopmentAutomationDto>;
   preferences: SettingsGroup<AppPreferencesDto>;
-  providers: ModelProviderDto[];
+  providers: Known<ModelProviderDto[]>;
 }) {
   const { value, change } = automation;
   const mergeDelay = preferences.value?.autoMergeDelayMinutes;
@@ -58,13 +58,14 @@ export default function WorkflowPage({ automation, preferences, providers }: {
     {value === null ? <Unread {...automation} what="your automation" /> : <>
       <SettingsCard>
         <AutomationLevelRow value={value.level} onChange={level => change({ level })} />
-        {includesLevel(value.level, 'CI_FIX') && <CiProviderRow value={value.ciLaneId} providers={providers} onChange={ciLaneId => change({ ciLaneId })} />}
-        {includesLevel(value.level, 'MERGE') && mergeDelay !== undefined && <SettingsRow title="Auto-merge delay"
+        {includesLevel(value.level, 'CI_FIX') && (providers.value === null ? <Unread {...providers} what="your agents" line />
+          : <CiProviderRow value={value.ciLaneId} providers={providers.value} onChange={ciLaneId => change({ ciLaneId })} />)}
+        {includesLevel(value.level, 'MERGE') && (mergeDelay === undefined ? <Unread {...preferences} what="the auto-merge delay" line /> : <SettingsRow title="Auto-merge delay"
           subtitle="Time to stop an eligible merge. Also applies to merges already waiting.">
           <SelectPill quiet ariaLabel="Auto-merge delay" value={String(mergeDelay)} label={delayLabel(mergeDelay)}
             options={MERGE_DELAYS.map(minutes => ({ value: String(minutes), label: delayLabel(minutes) }))}
             onSelect={minutes => preferences.change({ autoMergeDelayMinutes: Number(minutes) })} />
-        </SettingsRow>}
+        </SettingsRow>)}
       </SettingsCard>
       <p className="setw-footnote">Each step includes the ones before it. You can override this default before a new task starts.</p>
       {includesLevel(value.level, 'CI_FIX') && <p className="setw-footnote">CI monitoring has no time limit. It allows up to 3 repairs per run and 3 reruns per revision.</p>}

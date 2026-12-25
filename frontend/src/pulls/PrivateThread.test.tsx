@@ -148,7 +148,8 @@ describe('private thread surfaces', () => {
     expect(html).toContain('Local · 2 replies');
     expect(html).toContain('I will rename it.');
     expect(html).toContain('Use draft');
-    expect(html).toContain('Connect an agent');
+    // Nothing is said about agents before they are read.
+    expect(html).not.toContain('Connect an agent');
   });
 
   it('shows a prepared reply as a private draft that can be used after the task stops', () => {

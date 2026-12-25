@@ -316,7 +316,8 @@ export default function SettingsWindow({ section, workspace, workspaces = NO_WOR
             />
           ) : null)}
           {section === 'features' && <FeaturesPage preferences={preferences} />}
-          {section === 'workflow' && <WorkflowPage automation={automation} preferences={preferences} providers={modelsScope === modelWorkspaceId ? models?.providers ?? [] : []} />}
+          {section === 'workflow' && <WorkflowPage automation={automation} preferences={preferences}
+            providers={{ value: modelsScope === modelWorkspaceId ? models?.providers ?? null : null, error: unchecked?.why ?? null, read: () => loadModels(true) }} />}
           {section === 'mcp' && <McpServersPage workspaces={workspaces} currentWorkspaceId={workspace?.id} />}
           {section === 'rules' && (
             <RulesPage

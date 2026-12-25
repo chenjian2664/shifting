@@ -89,12 +89,15 @@ async function workspaceComposers() {
   };
   const repository = 'group/subgroup/repository';
   const server = { provider: 'GITLAB' as const, webBaseUrl: 'https://gitlab.example.com', apiBaseUrl: 'https://gitlab.example.com/api/v4' };
+  const composers = () => host.querySelectorAll('textarea[aria-label="Describe a task"]').length;
   const notices = () => [...host.querySelectorAll<HTMLAnchorElement>('.agt-dock a')].filter(link => link.getAttribute('href') === settingsRoute('ws-agents', 'work'));
   try {
-    flushSync(() => root.render(<AgentAvailabilityProvider><PullRequestWorkspaceProvider workspaceId="work" server={server} repository={repository}>
+    const app = (key: string) => flushSync(() => root.render(<AgentAvailabilityProvider key={key}><PullRequestWorkspaceProvider workspaceId="work" server={server} repository={repository}>
       <AgentHomeView {...composer} repository={repository} tasks={[]} onOpenTask={() => {}} onOpenReview={() => {}} onShowAll={() => {}} />
       <AgentTaskList {...composer} repository={repository} tasks={[]} loading={false} error={null} onOpenTask={() => {}} />
     </PullRequestWorkspaceProvider></AgentAvailabilityProvider>));
+    app('first');
+    assert(notices().length === 0, 'Nothing is said about agents before they are read');
     await settle();
     assert(notices().length === 2 && host.querySelector('textarea') === null, 'Home and Tasks explain agent setup and link to this workspace settings');
     assert(host.querySelector('.agt-start') === null, 'Unavailable agents do not offer task suggestions');
@@ -103,13 +106,23 @@ async function workspaceComposers() {
       capabilities: { ...NO_AGENT_CAPABILITIES, permissionPolicies: ['AUTO'] }, models: [{ id: 'sol', name: 'Sol', description: '', efforts: [] }] }] };
     window.dispatchEvent(new Event('shifting:models-changed'));
     await settle();
-    assert(host.querySelectorAll('textarea[aria-label="Describe a task"]').length === 2 && notices().length === 0,
+    assert(composers() === 2 && notices().length === 0,
       'Both composers appear once the workspace has a usable agent');
 
     fail = true;
     window.dispatchEvent(new Event('focus'));
     await settle();
-    assert(notices().length === 2 && host.querySelector('textarea') === null, 'A catalog failure leaves an actionable setup link instead of an empty dock');
+    assert(composers() === 2 && host.querySelector('[role="alert"]') === null, 'A later read that fails leaves the composers as they are, without a word');
+
+    app('second');
+    await settle();
+    const failures = [...host.querySelectorAll<HTMLElement>('.agt-dock [role="alert"]')];
+    assert(failures.length === 2 && notices().length === 0 && failures.every(each => each.textContent === 'Couldn’t load your agentsUnavailableTry again'),
+      `Agents that could not be read are not called missing: ${host.querySelector('.agt-dock')?.textContent}`);
+    fail = false;
+    button('Try again', failures[0]).click();
+    await settle();
+    assert(composers() === 2 && host.querySelector('[role="alert"]') === null, 'One Try again brings both composers back');
   }
   finally { dispose(); }
 }
