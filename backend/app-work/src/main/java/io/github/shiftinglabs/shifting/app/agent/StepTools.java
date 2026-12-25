@@ -107,6 +107,8 @@ public class StepTools
     static final String TOOL_NAME = "pull_request_steps";
     private static final int MAXIMUM_NAME = 512;
     private static final int MAXIMUM_WORD = 100;
+    /** So many new tickets and tasks one sentence makes by itself. "Create a ticket" asks for one, and nobody can tell from it for how many at most. */
+    private static final int OF_ONE_SENTENCE = 3;
     private static final String INSTRUCTION = """
             Use pull_request_steps when the user says what should happen once this task's own pull request opens or merges, such as "when this is merged, set DEMO-7 to Done and
             start on the limit by plan". It only saves that: Shifting does each step once when the moment comes, also long after this conversation. What should happen now goes
@@ -441,7 +443,7 @@ public class StepTools
         Predicate<String> deed = sentence -> kind == Kind.NEXT_TASK && when == When.MERGES || kind.saidIn(sentence, plan.called());
         Optional<String> doubt = how == How.ASK_FIRST ? Optional.empty() : notTheirs(task, turn, said).or(() -> offered(task, turn, said.orElseThrow()))
                 .or(() -> goes.map(old -> newcomer(task, turn, said.orElseThrow(), plan.targets().stream().filter(target -> !goesTo(old, target)).collect(toImmutableList())))
-                        .orElseGet(() -> unmeant(task, turn, when, said.orElseThrow(), deed, plan.targets())));
+                        .orElseGet(() -> unmeant(task, turn, when, said.orElseThrow(), deed, plan.targets()).or(() -> many(task, turn, said.orElseThrow(), action))));
         boolean byItself = how == How.BY_ITSELF && doubt.isEmpty();
         Optional<String> typed = said.filter(words -> wrote(task, turn, words));
         // Nobody has to prove that they want to be asked, once there is something to ask them about.
@@ -670,6 +672,21 @@ public class StepTools
     private Optional<String> offered(AgentTask task, TurnId turn, String said)
     {
         return words.offered(task.id(), words.sentences(task.id(), turn, said)) ? Optional.of("the user only clicked on an answer that was written for them") : Optional.empty();
+    }
+
+    /** Why there are enough new tickets and tasks that go by themselves on the same sentence. */
+    private Optional<String> many(AgentTask task, TurnId turn, String said, StepAction action)
+    {
+        List<String> sentences = words.sentences(task.id(), turn, said);
+        return isNewWork(action) && steps.getObject().listByTask(task.id().toString()).stream()
+                .filter(step -> isNewWork(step.action()) && step.state() != State.IDEA && step.turnId().equals(Optional.of(turn.toString())))
+                .filter(step -> step.said().stream().flatMap(other -> words.sentences(task.id(), turn, other).stream()).anyMatch(sentences::contains)).count() >= OF_ONE_SENTENCE
+                ? Optional.of(OF_ONE_SENTENCE + " new tickets or tasks go by themselves on that sentence already") : Optional.empty();
+    }
+
+    private static boolean isNewWork(StepAction action)
+    {
+        return action instanceof NewTicket || action instanceof NextTask;
     }
 
     /** Whether the user typed this in the turn that they started, whether or not it is surely their own. */

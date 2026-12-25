@@ -642,6 +642,26 @@ class TestStepTools
     }
 
     @Test
+    void oneSentenceMakesThreeNewTicketsAndTasksAtMost()
+            throws Exception
+    {
+        String sentence = "When this is merged, create a ticket in DEMO and start on the limit by plan.";
+        String another = "When this is merged, create a ticket in DEMO for the docs, too.";
+        says(typed(sentence + " " + another));
+        ImmutableMap.Builder<String, Object> ticket = ImmutableMap.<String, Object>builder().put("do", "new_ticket").put("type", "Task").put("project", "DEMO").put("text", "Text");
+        plan("merges", sentence, BY_PLAN);
+        for (String title : ImmutableList.of("First", "Second")) {
+            assertThat(plan("merges", sentence, ticket.put("title", title).buildKeepingLast()).path("note").asText()).as(title).startsWith("Planned.");
+        }
+        assertThat(why(sentence, ticket.put("title", "Third").buildKeepingLast())).contains("3 new tickets or tasks go by themselves on that sentence already");
+        assertThat(why("start on the limit by plan", ImmutableMap.of("do", "next_task", "title", "Another", "text", "Text"))).as("a part of it").contains("3 new tickets or tasks");
+        assertThat(plan("merges", sentence, ticket.put("title", "Second").put("text", "Other words").buildKeepingLast()).path("note").asText()).as("no new one")
+                .startsWith("Planned.");
+        assertThat(plan("merges", another, ticket.put("title", "Docs").buildKeepingLast()).path("note").asText()).as("another sentence").startsWith("Planned.");
+        assertThat(planned()).extracting(PullRequestStep::state).containsExactly(State.PLANNED, State.PLANNED, State.PLANNED, State.IDEA, State.IDEA, State.PLANNED);
+    }
+
+    @Test
     void theUsersYesToAnIdeaStandsWhileTheyPutItsWordsRight()
             throws Exception
     {

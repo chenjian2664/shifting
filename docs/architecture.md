@@ -1785,7 +1785,8 @@ quotation marks or in code is nobody's words, and names nobody, and so is what l
 pasted: a line of a chat behind its writer or time, all behind the head of an email or
 of a comment on a page, all above a signature, and the acceptance criteria of a
 ticket. Whatever fails a check asks first. So does a plan whose moment has passed,
-because nobody could look at it before it goes out.
+because nobody could look at it before it goes out, and each new ticket or task after
+the third that one sentence brings.
 
 A step that asks first waits for the user's click, which they can give at once. When
 the user wants it, as they do when they typed the words behind it in that turn, pasted
