@@ -17,13 +17,13 @@ import { AgentTaskBody } from '../../agents/AgentTaskBody';
 import { previewTask, TASK_BODY_NOOPS } from '../../agents/fixtures/previewBridge';
 import { initialAgentTaskState } from '../../agents/model';
 import type { PanelTab } from '../../agents/TaskSidePanel';
-import { assert, button, changeInput, controlTimers, element, runScenarios, settle, textButton, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, headerChoice, runScenarios, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { HISTORY_CHANGED } from '../../home/timelineEvent';
 import type { Bridge, DiffCommitDto, DiffFileDto, PullRequestDetailDto } from '../../types';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
 import { remotePullRequest } from '../model';
-import PullsScreen from '../PullsScreen';
+import PullsScreen, { SubmitReviewButton } from '../PullsScreen';
 import { usePullRequestChanges } from '../usePullRequestChanges';
 import { reviewDraftFixture } from '../agent-review/fixtures/review';
 import { prDetail, timelineActivity, timelineComment } from './pullRequest';
@@ -36,8 +36,8 @@ const fileOf = (filename: string): DiffFileDto => ({ filename, status: 'added', 
   patch: `@@ -0,0 +1,60 @@\n${Array.from({ length: 60 }, (_, line) => `+line ${line + 1} of ${filename}`).join('\n')}` });
 const commits: DiffCommitDto[] = [{ sha: 'head', parentSha: 'base', message: 'All of it', author: 'dana-park', authoredAt: AT }];
 const comment = (remoteId: number, actor: string, body: string) => timelineActivity({ actor, eventType: 'commented', timestamp: AT, body, remoteId }, { htmlUrl: `https://github.com/owner/repo/pull/7#issuecomment-${remoteId}` });
-const detailOf = (number: number, title: string): PullRequestDetailDto => prDetail({
-  id: number, repo: 'owner/repo', number, title, htmlUrl: `https://github.com/owner/repo/pull/${number}`, author: 'dana-park', body: `About ${title}.`, updatedAt: `2026-10-0${number}T00:00:00Z`,
+const detailOf = (number: number, title: string, author: string): PullRequestDetailDto => prDetail({
+  id: number, repo: 'owner/repo', number, title, htmlUrl: `https://github.com/owner/repo/pull/${number}`, author, body: `About ${title}.`, updatedAt: `2026-10-0${number}T00:00:00Z`,
   changedFiles: 3, additions: 180, viewerCanWrite: true, reviewers: [{ login: 'jordan', avatarUrl: null, state: 'PENDING' }],
   recentActivity: [comment(number * 100, 'jordan', 'My own words.'),
     timelineActivity({ remoteId: number * 100 + 1 }, { path: filenames[0], line: 5, originalLine: 5, side: 'RIGHT', resolved: false, comments: [timelineComment({ remoteId: number * 100 + 2, body: 'Is this line needed?' })] }),
@@ -51,8 +51,8 @@ let page: ReturnType<typeof createFixtureRoot>;
 let number = 0;
 
 /** A pull request of its own for each scenario: what is written on one stays until the app quits. */
-function world(files = filenames.map(fileOf)): PullRequestDetailDto[] {
-  details = [detailOf(++number, `Pull request ${number}`), detailOf(++number, `Pull request ${number}`)];
+function world(files = filenames.map(fileOf), author = 'dana-park'): PullRequestDetailDto[] {
+  details = [detailOf(++number, `Pull request ${number}`, author), detailOf(++number, `Pull request ${number}`, author)];
   reads = [];
   const found = (wanted: number) => details.find(detail => detail.number === wanted) ?? details[0];
   const bridge = {
@@ -60,7 +60,7 @@ function world(files = filenames.map(fileOf)): PullRequestDetailDto[] {
     getWorkspaceHostingViewer: async () => 'jordan',
     fetchWorkspaceHostingAttention: async () => ({ login: 'jordan', pullRequests: [] }),
     fetchAttentionPrs: async () => ({ etag: null, prs: [] }),
-    fetchPrs: async () => ({ pullRequests: details.map(detail => ({ ...remotePullRequest(detail, 'jordan'), origin: 'REVIEW_REQUESTED' as const })), page: 0, pageSize: 50, totalPullRequests: 2, openPullRequests: 2, hasMore: false }),
+    fetchPrs: async () => ({ pullRequests: details.map(detail => ({ ...remotePullRequest(detail, 'jordan'), origin: author === 'jordan' ? 'AUTHORED' as const : 'REVIEW_REQUESTED' as const })), page: 0, pageSize: 50, totalPullRequests: 2, openPullRequests: 2, hasMore: false }),
     onPullRequestsSynced: () => () => {},
     listWorkspaces: async () => [],
     findAgentReview: async () => null,
@@ -70,6 +70,7 @@ function world(files = filenames.map(fileOf)): PullRequestDetailDto[] {
     listLocalReviewComments: async () => [],
     getRelatedPullRequests: async () => [],
     getReviewDraft: async (repo, wanted) => reviewDraftFixture({ repo, number: wanted, version: 0 }),
+    saveReviewDraft: async (repo, wanted, version, body, event) => { reads.push(`save ${wanted} ${body}`); return reviewDraftFixture({ repo, number: wanted, version: version + 1, body, event }); },
     fetchPullRequestDetailByRef: async (_repo, wanted) => found(wanted),
     refreshPullRequestDetailByRef: async (_repo, wanted) => ({ full: true as const, detail: found(wanted), status: null }),
     refreshAllPullRequestDetailByRef: async (_repo, wanted) => found(wanted),
@@ -95,8 +96,8 @@ const scroller = (view: 'Overview' | 'Changes') => shown(view === 'Overview' ? '
 const scrollTo = async (view: 'Overview' | 'Changes', top: number) => { scroller(view).scrollTop = top; for (let frame = 0; frame < 4; frame++) await settle(); };
 const box = () => shown<HTMLTextAreaElement>('textarea[aria-label="Add a comment"]');
 
-async function openPage(files?: DiffFileDto[]): Promise<void> {
-  world(files);
+async function openPage(files?: DiffFileDto[], author?: string): Promise<void> {
+  world(files, author);
   flushSync(() => page.root.render(<PullsScreen />));
   await openPull(0);
 }
@@ -251,6 +252,24 @@ export const run = () => runScenarios([
     for (const cancel of page.host.querySelectorAll<HTMLElement>('.is-review-composer')) button('Cancel', cancel).click();
     await settle();
     assert(page.host.querySelector('.is-review-composer') === null, 'Cancel lets them go');
+  }],
+  ['A review being written goes with its own pull request when another is chosen', async () => {
+    await openPage(undefined, 'jordan');
+    // Both are known by now, so the page shows the one chosen at once.
+    await openPull(1); await openPull(0);
+    (await headerChoice('Submit review', page.host)).click(); await settle();
+    changeInput(shown<HTMLTextAreaElement>('textarea[aria-label="Review comment"]'), 'About the first.'); await settle();
+    reads = [];
+    await openPull(1);
+    assert(page.host.querySelector('.pr-review-sheet') === null && reads.join() === `save ${details[0].number} About the first.`,
+      `Its words must be kept for it, and not go over to the other one: ${page.host.querySelector('#pr-review-title')?.textContent ?? 'closed'}, ${reads.join() || 'nothing saved'}`);
+    // Beside a task the button stays while the pull request changes.
+    const beside = (detail: PullRequestDetailDto) => flushSync(() => page.root.render(<SubmitReviewButton pr={remotePullRequest(detail, 'sam-reyes')} detail={detail} pendingComments={[]} onReviewSubmitted={() => {}} />));
+    beside(details[0]); shown<HTMLButtonElement>('.submit-review').click(); await settle();
+    changeInput(shown<HTMLTextAreaElement>('textarea[aria-label="Review comment"]'), 'More about it.'); await settle();
+    reads = [];
+    beside(details[1]); await settle();
+    assert(page.host.querySelector('.pr-review-sheet') === null && reads.join() === `save ${details[0].number} More about it.`, `So must they beside a task: ${reads.join() || 'nothing saved'}`);
   }],
   ['Lines chosen with the button still down when another view comes stay chosen, and no longer follow the pointer', async () => {
     await openPage();

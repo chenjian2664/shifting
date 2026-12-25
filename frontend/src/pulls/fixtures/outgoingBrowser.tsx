@@ -16,6 +16,8 @@ import { arrived, assert, button, changeInput, headerChoice, press, runScenarios
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, DiffCommitDto, DiffFileDto, InlineReviewCommentDto, PullRequestDetailDto, WorkspaceIssueTimelineEventDto } from '../../types';
 import { IssueOverview } from '../../workspaces/WorkspaceIssuesScreen';
+import { KeptPage } from '../../Zoom';
+import type { ReviewDraftDto } from '../agent-review/contracts';
 import { reviewDraftFixture } from '../agent-review/fixtures/review';
 import { remotePullRequest } from '../model';
 import PullsScreen from '../PullsScreen';
@@ -38,6 +40,8 @@ let github: { activity: Entry[]; calls: string[]; refuses: string | null; files:
 let login = 'jordan';
 /** What the rows of the server that is asked begin after: two servers can have a repository of the same name. */
 let rows = 0;
+/** The review that is being written, as it is saved. */
+let review: Pick<ReviewDraftDto, 'version' | 'body' | 'event'>;
 let gate: ReturnType<typeof Promise.withResolvers<void>> | null = null;
 let page: ReturnType<typeof createFixtureRoot>;
 let number = 100, ids = 900;
@@ -63,6 +67,7 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): 
   said = [];
   gate = null;
   rows = 0;
+  review = { version: 0, body: '', event: 'COMMENT' };
   github = { activity, calls: [], refuses: null, files: [fileOf(...lines(1))], commits: [commit('one', 'base')], additions: 30,
     reviewed: (body, state) => timelineActivity({ actor: 'jordan', eventType: 'reviewed', timestamp: AT, body, remoteId: ids++ }, { state }), ...over };
   const bridge = {
@@ -77,11 +82,16 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}): 
     findPullRequestTask: async () => null,
     listAgentReviews: async () => [],
     listLocalReviewComments: async () => [],
-    getReviewDraft: async (repo, wanted) => reviewDraftFixture({ repo, number: wanted, version: 0 }),
-    saveReviewDraft: async (repo, wanted, version, body, event) => reviewDraftFixture({ repo, number: wanted, version: version + 1, body, event }),
+    getReviewDraft: async (repo, wanted) => reviewDraftFixture({ repo, number: wanted, ...review }),
+    saveReviewDraft: async (repo, wanted, version, body, event) => {
+      if (version !== review.version) throw new Error('Your pending review changed in another window; reload it');
+      review = { version: version + 1, body, event };
+      return reviewDraftFixture({ repo, number: wanted, ...review });
+    },
     submitReviewDraft: async (repo, wanted, version, body, event) => {
       await write(`review ${event} ${body}`, () => { github.activity = [...github.activity, github.reviewed(body, event === 'APPROVE' ? 'APPROVED' : 'COMMENTED')]; });
-      return reviewDraftFixture({ repo, number: wanted, version: version + 1 });
+      review = { version: version + 1, body: '', event: 'COMMENT' };
+      return reviewDraftFixture({ repo, number: wanted, ...review });
     },
     fetchPullRequestDetailByRef: async () => detail(),
     refreshPullRequestDetailByRef: async () => ({ full: true as const, detail: detail(), status: null }),
@@ -486,6 +496,36 @@ export const run = () => runScenarios([
     github.refuses = null; answer = hold(); answer.resolve();
     textButton('Approve', sheet()).click(); await waits(50);
     assert(shown('.pr-review-sheet') === undefined && cards().length === 1 && says(cards()[0]).includes('approved these changes') && !says(cards()[0]).includes('Sending…'), `Taken, the sheet must close: ${cards().map(says).join(' | ')}`);
+  }],
+  ['A review half written is there again after its page was left, and one let go or sent is not', async () => {
+    await open();
+    const field = () => need<HTMLTextAreaElement>('textarea[aria-label="Review comment"]'), submit = async () => { need<HTMLButtonElement>('.submit-review').click(); await settle(); };
+    const choices = () => [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    const leave = async () => { flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle(); await look(); };
+    await submit();
+    await type(field(), 'Two things first:'); choices()[2].click(); await settle();
+    await leave(); await submit();
+    assert(field().value === 'Two things first:' && choices()[2].checked, `Its words and its verdict must be there: ${field().value}, ${choices().map(each => each.checked).join()}`);
+    assert(document.activeElement === field() && field().selectionStart === 17, `With the caret behind them: ${field().selectionStart}`);
+    await type(field(), 'Never mind. '); textButton('Request changes', need('.pr-review-sheet')).click(); await waits(20);
+    assert(wrote().join() === 'review REQUEST_CHANGES Never mind.' && review.body === '', `Once it is sent nothing may be kept: ${review.body}`);
+    await leave(); await submit();
+    assert(field().value === '', `So it starts empty: ${field().value}`);
+  }],
+  ['A review half written is kept when its page goes behind another one, and goes on when that comes back', async () => {
+    await open();
+    const draw = async (there: boolean) => { flushSync(() => page.root.render(<KeptPage shown={there}><PullsScreen initialPr={{ repo: 'owner/repo', number }} onClose={() => {}} /></KeptPage>)); await waits(20); };
+    const field = () => need<HTMLTextAreaElement>('dialog:modal textarea[aria-label="Review comment"]');
+    await draw(true); await until(() => shown('.submit-review') !== undefined, 'The page must show');
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    await type(field(), 'Two things first:');
+    await draw(false);
+    assert(document.querySelector('dialog:modal') === null && review.body === 'Two things first:', `Its words must be kept, and nothing lie over the other page: ${review.body}`);
+    await draw(true);
+    assert(field().value === 'Two things first:' && document.activeElement === field(), 'It must come back as it was left');
+    [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')][2].click(); await settle();
+    textButton('Request changes', need('.pr-review-sheet')).click(); await waits(20);
+    assert(wrote().join() === 'review REQUEST_CHANGES Two things first:' && !said.some(each => each.startsWith('Couldn’t')), `And go out: ${wrote().join() || 'nothing sent'} | ${said.join()}`);
   }],
   ['A review that was not sent says so also when its page was left', async () => {
     await open();

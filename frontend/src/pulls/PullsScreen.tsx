@@ -1655,6 +1655,21 @@ export function ReviewDialog({
     if (incoming && saved && incoming.version >= saved.version && incoming.body === saved.body && incoming.event === saved.event) savedDraft.current = incoming;
   }, [draft, authored]);
 
+  /** Closes it once its words are saved, sent, or let go on purpose. */
+  const finish = useCallback(() => { savedDraft.current = null; onClose(); }, [onClose]);
+  // The window's own keys can leave its page while it is open. What is written is saved then as Close saves it.
+  const leave = useRef(() => {});
+  leave.current = () => {
+    const saved = savedDraft.current;
+    if (saved === null || inFlight.current || reviewSend !== null || (body === saved.body && event === saved.event)) return;
+    // A page that is only hidden comes back with this sheet, which goes on from what was saved here.
+    inFlight.current = true;
+    bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event)
+      .then(kept => { savedDraft.current = kept; }, (failure: unknown) => say(`Couldn’t save your review of #${detail.number}. ${errorMessage(failure)}`))
+      .finally(() => { inFlight.current = false; });
+  };
+  useEffect(() => () => leave.current(), []);
+
   const close = useCallback(async () => {
     if (inFlight.current) return;
     if (commentEdit !== null) {
@@ -1680,9 +1695,9 @@ export function ReviewDialog({
     setUnsavedClose(false);
     setError(null);
     try {
-      savedDraft.current = await bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event);
+      await bridge.saveReviewDraft(detail.repo, detail.number, saved.version, body, event);
       reloadReview();
-      onClose();
+      finish();
     }
     catch (value) {
       failed(value);
@@ -1693,7 +1708,7 @@ export function ReviewDialog({
       inFlight.current = false;
       setSaving(null);
     }
-  }, [commentEdit, reviewSend, body, event, draft, refreshDraft, reloadReview, onClose, bridge, detail.repo, detail.number, failed, setError]);
+  }, [commentEdit, reviewSend, body, event, draft, refreshDraft, reloadReview, onClose, finish, bridge, detail.repo, detail.number, failed, setError]);
 
   const writeDraft = useCallback(async (what: string, write: (loaded: ReviewDraftDto) => Promise<void>) => {
     if (draft === null || inFlight.current) return;
@@ -1807,7 +1822,7 @@ export function ReviewDialog({
       // The draft answers with itself alone; the stored detail already carries the new review.
       void bridge.fetchPullRequestDetailByRef(detail.repo, detail.number)
         .then(reviewed => onReviewSubmitted(reviewed, event), () => {});
-      onClose();
+      finish();
       // In a run the next pull request is the answer.
       if (run) run.onSubmitted(event);
       else say(`${event === 'APPROVE' ? 'Approved' : event === 'REQUEST_CHANGES' ? 'Changes requested on' : 'Review posted on'} #${detail.number}`);
@@ -1843,7 +1858,7 @@ export function ReviewDialog({
         {hasOutgoing && !unconfirmed && <span className="pr-review-sheet__count" role="status">
           {outgoing.length} pending {outgoing.length === 1 ? 'comment' : 'comments'}
         </span>}
-        {unsavedClose && <button className="pr-review-sheet__discard" type="button" disabled={busy} onClick={() => { reloadReview(); onClose(); }}>Close without saving</button>}
+        {unsavedClose && <button className="pr-review-sheet__discard" type="button" disabled={busy} onClick={() => { reloadReview(); finish(); }}>Close without saving</button>}
         <Button variant="ghost" type="button" pending={saving === 'close'} disabled={saving !== 'close' && busy} onClick={() => { void close(); }}>Close</Button>
         <Button className="is-primary" type="button" pending={submitting}
           disabled={!submitting && (busy || unconfirmed || commentEdit !== null || (bodyRequired && !body.trim()))}

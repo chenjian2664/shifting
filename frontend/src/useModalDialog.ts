@@ -45,8 +45,9 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     toastsOut.current = toastsIn(dialog);
     const words = firstWords(dialog);
     (left.current?.isConnected ? left.current : words ?? start?.current)?.focus();
-    // What is there already is replaced by typing, but not what was written here before.
+    // What is there already is replaced by typing, and several lines are written on from their end. Back from under something else, both are as they were.
     if (!again && words instanceof HTMLInputElement) words.select();
+    else if (!again && words instanceof HTMLTextAreaElement) words.setSelectionRange(words.value.length, words.value.length);
     // Its owner alone takes a dialog away. On an Escape soon after another the browser would, whatever the owner answers, so just then it may not.
     // Held down, it answers this dialog alone, not the card behind it too. Heard first, since the owner may take the dialog away at once.
     const closedBy = dialog.getAttribute('closedby');

@@ -15,7 +15,7 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'shows how the words you send are doing, in Chromium',
-  expected: 23,
+  expected: 25,
   timeout: 40_000,
   fixture: { prefix: 'shifting-outgoing-', entry: 'src/pulls/fixtures/outgoingBrowser.tsx', global: 'OutgoingTests', styles: true, width: 1300, height: 760,
     body: `
