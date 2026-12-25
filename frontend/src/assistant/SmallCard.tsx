@@ -67,11 +67,11 @@ export function useNoticeHold(notice: AppNotice): { held: Held | undefined; scop
 export const HeldDone = ({ held }: { held: Held }) =>
   <div className="small-card" role="status"><p className="small-card__line"><Check aria-hidden="true" />{held.done}</p></div>;
 
-/** Draws a notice's card small. */
+/** Draws a notice's card small. The next notice in its place starts anew: what was picked and written for one question answers no other. */
 export function SmallCard({ notice, place, children }: { notice: AppNotice; place: 'panel' | 'corner'; children: ReactNode }) {
   const { held, scope } = useNoticeHold(notice);
   if (held?.phase === 'done') return <HeldDone held={held} />;
-  return <HoldContext.Provider value={{ ...scope, small: place }}>{children}</HoldContext.Provider>;
+  return <HoldContext.Provider key={notice.id} value={{ ...scope, small: place }}>{children}</HoldContext.Provider>;
 }
 
 /** Says that the details show this notice's question, so the task's own card sends the user there instead of asking twice. */

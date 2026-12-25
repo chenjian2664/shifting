@@ -465,6 +465,13 @@ async function handsTheWordsOver(): Promise<void> {
     await until(() => view.card()?.textContent?.includes('Keep the old name') === true, 'The task asks');
     assert(view.boxes().length === 1 && view.boxes()[0].value === '' && document.activeElement !== view.boxes()[0], 'Its answer starts empty, without the caret');
     assert(unsent() === 'Not sent: Now name it in the log, please', `The other words wait beside it: ${unsent()}`);
+    type('Yes, one more');
+    await view.now([{ ...TASK, status: 'WAITING' }], [{ ...QUESTION, id: 'question:turn-8', message: 'Which name should it get?' }]);
+    await until(() => view.card()?.textContent?.includes('Which name should it get?') === true, 'Answered elsewhere, the task asks the next thing at once');
+    assert(view.boxes()[0].value === '', `Whose answer starts empty too: ${view.boxes()[0].value}`);
+    await view.now([{ ...TASK, status: 'WAITING' }], [QUESTION]);
+    assert(view.boxes()[0].value === 'Yes, one more', `Words stay with the question they answer: ${view.boxes()[0].value}`);
+    type('');
 
     view.page().focus();
     await view.now([TASK]);
