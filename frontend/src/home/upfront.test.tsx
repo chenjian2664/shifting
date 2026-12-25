@@ -18,6 +18,7 @@ import { Choices, HoldStatus } from '../assistant/Cards';
 import type { WaitingCard } from '../assistant/model';
 import type { ResultDigest } from '../assistant/results';
 import type { AppNotice } from '../notices/contracts';
+import { waitingStep, waitingSteps } from '../pulls/fixtures/waitingSteps';
 import { Delivered, FailedChecks, MergeFacts } from './HomeCard';
 import { handoffChip } from './SlackHandoffTalk';
 import { BACK_MS, HOLD_MS, HoldContext, LINGER_MS, holdState, shownHolds, undoSeconds, type Held } from './hold';
@@ -163,6 +164,13 @@ describe('The whole queue', () => {
     const queue = upFrontQueue([decision('question', 2), result('fyi', 1, 'fyi')], [], [], null, [], [{ ...close, links: [], contextLinks: [], history: [], blockedBy: [] }]);
     expect(keys(queue)).toEqual(['question', 'close:work-1', 'fyi']);
     expect(queue.filter(card => !isFyi(card))).toHaveLength(2);
+  });
+
+  it('queues planned steps that did not go by themselves beside the closes, one card for each pull request', () => {
+    const steps = (key: string) => ({ ...waitingSteps(waitingStep(), waitingStep({ id: 'second' })), key });
+    const queue = upFrontQueue([decision('question', 2), result('fyi', 1, 'fyi')], [ask(12, 'work', 'merge', null)], [], null, [], [], [steps('PULL:8:40'), steps('PULL:8:41')]);
+    expect(keys(queue)).toEqual(['question', 'steps:PULL:8:40', 'steps:PULL:8:41', 'wait:pr:owner/repo#12', 'fyi']);
+    expect(queue.filter(card => !isFyi(card))).toHaveLength(4);
   });
 
   const merged = (lead: string | null, rest: Partial<PullDecisionDto> = {}): PullDecisionDto => ({ pull: 'owner/repo#34', lead, covered: [], held: [], covers: [], fixing: null, also: null,

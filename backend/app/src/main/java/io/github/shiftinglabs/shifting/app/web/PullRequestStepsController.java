@@ -97,6 +97,13 @@ public class PullRequestStepsController
         steps.send(id, revision);
     }
 
+    /** The user looked, and what nobody knew of is there. */
+    @PostMapping("/steps/{id}/found")
+    public void found(@PathVariable String workspaceId, @PathVariable String id, @RequestParam long revision)
+    {
+        steps.found(id, revision);
+    }
+
     @DeleteMapping("/steps/{id}")
     public void leaveOut(@PathVariable String workspaceId, @PathVariable String id, @RequestParam long revision)
     {

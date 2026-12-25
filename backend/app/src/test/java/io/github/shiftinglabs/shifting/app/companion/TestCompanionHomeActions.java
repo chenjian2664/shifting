@@ -46,6 +46,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantFindings;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantService;
 import io.github.shiftinglabs.shifting.app.calendar.ReminderService;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Act;
+import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.AnswerStep;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Card;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.CloseWork;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Decide;
@@ -75,6 +76,7 @@ import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
 import io.github.shiftinglabs.shifting.app.review.ReviewFindingService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.steps.WaitingSteps;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemCloser;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceException;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
@@ -143,8 +145,9 @@ class TestCompanionHomeActions
     private final ItemTaskStarter starts = mock(ItemTaskStarter.class);
     private final ReminderService reminders = mock(ReminderService.class);
     private final WorkItemCloser closer = mock(WorkItemCloser.class);
+    private final WaitingSteps steps = mock(WaitingSteps.class);
     private final CompanionHomeActions actions = new CompanionHomeActions(home, approvals, decisions, tasks, turns, agenda, starts,
-            reviews, reviewFindings, mock(ReviewFixService.class), findings, pulls, log, threads, assistant, fixes, reminders, closer, Clock.fixed(NOW, ZoneOffset.UTC));
+            reviews, reviewFindings, mock(ReviewFixService.class), findings, pulls, log, threads, assistant, fixes, reminders, closer, steps, Clock.fixed(NOW, ZoneOffset.UTC));
     private final AtomicInteger authorized = new AtomicInteger();
     private final AtomicReference<ContinueTask> sent = new AtomicReference<>();
     private final Function<ContinueTask, CompanionOutcome> words = input -> {
@@ -175,6 +178,26 @@ class TestCompanionHomeActions
         run("close:work", "later", Optional.empty());
         verify(closer).dismiss("workspace", "work");
         assertThat(authorized).hasValue(2);
+    }
+
+    @Test
+    void sendsAPlannedStepOrLeavesItOutAndSaysWhyItCannotGo()
+    {
+        String card = "step:" + TASK + ":4";
+        offers(card, option("send", new AnswerStep("workspace", TASK, 4, true)), option("leave", new AnswerStep("workspace", TASK, 4, false)));
+        when(home.logged(card)).thenReturn(Optional.of(new CompanionHomeReader.Logged("Tell ana in #uploads that it merged?", "owner/repo#58", ImmutableList.of("send", "leave"))));
+        assertThat(run(card, "send", Optional.empty()).result()).isEqualTo(new CompanionRequest.Result("homeAction", card, Optional.of("workspace")));
+        verify(steps).send(TASK, 4);
+        run(card, "leave", Optional.empty());
+        verify(steps).leaveOut(TASK, 4);
+        ArgumentCaptor<HomeDecision> logged = ArgumentCaptor.forClass(HomeDecision.class);
+        verify(log, Mockito.times(2)).record(logged.capture());
+        assertThat(logged.getAllValues()).extracting(HomeDecision::tone).containsExactly("success", "neutral");
+
+        when(steps.send(TASK, 4)).thenThrow(new IllegalArgumentException("Open Slack first"));
+        assertThatThrownBy(() -> run(card, "send", Optional.empty())).isInstanceOf(CompanionRefused.class).hasMessage("Open Slack first");
+        assertThatThrownBy(() -> run(card, "send", Optional.of("Other words"))).hasMessage("That option takes no words");
+        assertThat(authorized).hasValue(3);
     }
 
     @Test

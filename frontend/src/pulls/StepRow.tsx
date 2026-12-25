@@ -14,7 +14,7 @@
 import { JiraIcon } from '@shifting/jira/renderer';
 import { Button, RowLink } from '@shifting/ui/slate';
 import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, LoaderCircle, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import BotFace from '../BotFace';
 import { SHOW_GROUP_PAGE } from '../browserGroups';
 import { openWebLink, zoomReference } from '../githubReference';
@@ -67,26 +67,24 @@ type LineProps = {
   /** The one thing that it waits for. */
   act?: { label: string; run: () => void };
   onLeaveOut?: () => void;
-  /** An agent's idea: both answers show under it. */
-  idea?: boolean;
+  /** The other answer, when both show under it. */
+  other?: { label: string; run: () => void };
   busy?: boolean;
   /** Why the last answer did nothing. */
   error?: string | null;
 };
 
-export function StepLine({ icon, name, says, title, tone, onOpen, act, onLeaveOut, idea = false, busy = false, error = null }: LineProps) {
+export function StepLine({ icon, name, says, title, tone, onOpen, act, other, onLeaveOut, busy = false, error = null }: LineProps) {
   const button = act !== undefined && <Button variant="outline" size="xs" type="button" className="pull-step__act" disabled={busy} onClick={act.run}>{act.label}</Button>;
   return <>
-    <div className={`pull-details__linked pull-step${idea ? ' is-idea' : ''}`}>
+    <div className={`pull-details__linked pull-step${other === undefined ? '' : ' is-asking'}`}>
       <RowLink onSelect={onOpen} className="pull-details__row is-tall" title={title}>
         <span className={`pull-details__state${tone === undefined ? '' : ` is-${tone}`}`}>{icon}</span>
         <span className="pull-details__name">{name}{says !== null && <small>{says}</small>}</span>
       </RowLink>
-      {idea ? <span className="pull-step__answers">{button}<Button variant="ghost" size="xs" type="button" disabled={busy} onClick={onLeaveOut}>Leave out</Button></span> : <>
-        {button}
-        {onLeaveOut !== undefined && <button type="button" className="pull-details__again" title="Leave this out" aria-label={`Leave out: ${name}`} disabled={busy} onClick={onLeaveOut}>
-          <X aria-hidden="true" /></button>}
-      </>}
+      {other === undefined ? button : <span className="pull-step__answers">{button}<Button variant="ghost" size="xs" type="button" disabled={busy} onClick={other.run}>{other.label}</Button></span>}
+      {onLeaveOut !== undefined && <button type="button" className="pull-details__again" title="Leave this out" aria-label={`Leave out: ${name}`} disabled={busy} onClick={onLeaveOut}>
+        <X aria-hidden="true" /></button>}
     </div>
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
   </>;
@@ -126,8 +124,10 @@ function useAnswers({ onEdit, onChanged }: Changeable) {
 export function StepRow({ pull, tickets, step, spelled, ...row }: Changeable & { pull: StepPull; tickets: StepTicket[]; step: PullStep; /** Says what a task is asked. */ spelled?: boolean }) {
   const { workspaceId, editing } = row;
   const { busy, error, edit, cancel, open, answer } = useAnswers(row);
+  /** The attempt that the user has looked for. */
+  const [looked, setLooked] = useState(-1);
   const { action, state, detail, result } = step;
-  const say = (what: 'accept' | 'send' | 'leave-out', revision = step.revision) => window.bridge.answerPullStep(workspaceId, step.id, revision, what);
+  const say = (what: Parameters<typeof window.bridge.answerPullStep>[3], revision = step.revision) => window.bridge.answerPullStep(workspaceId, step.id, revision, what);
   if (editing) {
     const save = (moment: StepMoment, next: StepAction) => answer(async () => {
       const { revision } = await window.bridge.changePullStep(workspaceId, step.id, { revision: step.revision, moment, action: next });
@@ -141,8 +141,8 @@ export function StepRow({ pull, tickets, step, spelled, ...row }: Changeable & {
   const change = { ...shared, onOpen: edit, onLeaveOut: answer(() => say('leave-out')) };
   const send = (label: string) => ({ label, run: answer(() => say('send')) });
   switch (state) {
-    case 'IDEA': return <StepLine {...change} idea icon={<BotFace who="dev" size={16} />} name={`${words.will}?`} says={`${says} · from ${step.agent === null ? 'an agent' : laneLabel(step.agent)}`}
-      act={{ label: 'Add', run: answer(() => say('accept')) }} />;
+    case 'IDEA': return <StepLine {...shared} onOpen={edit} icon={<BotFace who="dev" size={16} />} name={`${words.will}?`} says={`${says} · from ${step.agent === null ? 'an agent' : laneLabel(step.agent)}`}
+      act={{ label: 'Add', run: answer(() => say('accept')) }} other={{ label: 'Leave out', run: change.onLeaveOut }} />;
     case 'PLANNED': return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={words.will} says={step.waitsFor ?? says} />;
     case 'STARTED': return <StepLine {...shared} icon={working} name={words.will} says="Doing it now" />;
     case 'ASKS': return <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${words.will}?`} says={detail} act={send('Send')} />;
@@ -151,7 +151,9 @@ export function StepRow({ pull, tickets, step, spelled, ...row }: Changeable & {
     case 'FAILED': return <StepLine {...change} {...warning} name={words.not} says={detail} act={send('Try again')} />;
     case 'UNSURE': {
       const place = result === null ? placeOf(action) : () => openResult(result, workspaceId);
-      return <StepLine {...change} {...warning} icon={<CircleQuestionMark aria-hidden="true" />} name={words.maybe} says={detail} act={place === undefined ? send('Try again') : { label: 'Look', run: open(place) }} />;
+      const maybe = { ...change, ...warning, icon: <CircleQuestionMark aria-hidden="true" />, name: words.maybe, says: detail };
+      if (place !== undefined && looked !== step.revision) return <StepLine {...maybe} act={{ label: 'Look', run: open(async () => { await place(); setLooked(step.revision); }) }} />;
+      return <StepLine {...maybe} act={{ label: 'It is there', run: answer(() => say('found')) }} other={{ label: 'Try again', run: answer(() => say('send')) }} />;
     }
     case 'LEFT_OUT': return <StepLine {...shared} icon={<CircleSlash aria-hidden="true" />} name={`Left out: ${words.will}`} says={detail} />;
   }

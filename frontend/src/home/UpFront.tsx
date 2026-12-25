@@ -77,6 +77,8 @@ import { SlackDecideCard, slackKind, slackVerdict } from './SlackDecideCard';
 import { handoffBack, handoffChip, handoffLive } from './SlackHandoffTalk';
 import { useSlackCards } from './useSlackCards';
 import { CloseDecideCard, closeVerb, useReadyToClose } from './CloseDecideCard';
+import { StepsDecideCard, stepAsk, useWaitingSteps } from './StepsDecideCard';
+import type { WaitingSteps } from '../pulls/stepContracts';
 import type { WorkItemDto } from '../workitems/contracts';
 import { openTarget, pullTask, usePickStep } from './TodayList';
 import { QueueHold } from './QueueHold';
@@ -154,8 +156,11 @@ export type SlackQueueCard = { key: string; at: number; slack: SlackCardDto };
 /** Work whose issue or ticket waits on the user to close it, as its close rule asks. */
 export type CloseQueueCard = { key: string; at: number; close: WorkItemDto };
 
-/** Anything Decide queues: an agent's card, an agenda item, a Slack conversation, or a close. */
-type Source = (WaitingCard | AgendaCard | SlackQueueCard | CloseQueueCard) & Trigger;
+/** The planned steps of one pull request that wait for the user's click. */
+export type StepsQueueCard = { key: string; at: number; planned: WaitingSteps };
+
+/** Anything Decide queues: an agent's card, an agenda item, a Slack conversation, a close, or planned steps. */
+type Source = (WaitingCard | AgendaCard | SlackQueueCard | CloseQueueCard | StepsQueueCard) & Trigger;
 export type QueueCard = Source & { sources?: Source[];
   /** The requests on its pull request that it stands for, or that wait behind it, and what its answer settles. */
   behind?: Source[]; merged?: PullDecisionDto };
@@ -166,9 +171,11 @@ export const isSlackCard = (card: QueueCard): card is SlackQueueCard => 'slack' 
 
 export const isCloseCard = (card: QueueCard): card is CloseQueueCard => 'close' in card;
 
+export const isStepsCard = (card: QueueCard): card is StepsQueueCard => 'planned' in card;
+
 /** One live ask keeps the whole card in Decide, even when the user selects its FYI result. */
 function sourceFyi(card: Source): boolean {
-  return !isAgendaCard(card) && !isSlackCard(card) && !isCloseCard(card) && decideGroup(card) === 'fyi';
+  return !isAgendaCard(card) && !isSlackCard(card) && !isCloseCard(card) && !isStepsCard(card) && decideGroup(card) === 'fyi';
 }
 
 export const sourcesOf = (card: QueueCard): Source[] => card.sources ?? [card];
@@ -185,7 +192,8 @@ function behindLeads(decisions: readonly PullDecisionDto[], live: ReadonlySet<st
 
 /** Queue live work once, with the request of each pull request that `decisions` lets through. What the user is asking about (`asking`) always shows. */
 export function upFrontQueue(cards: WaitingCard[], waiting: WaitingDto[], decisions: readonly PullDecisionDto[] = [], asking: string | null = null,
-  slack: readonly SlackCardDto[] = [], closing: readonly WorkItemDto[] = [], links = linkedPulls(cards, [], []), reads: Record<string, EventReadDto> = {}): QueueCard[] {
+  slack: readonly SlackCardDto[] = [], closing: readonly WorkItemDto[] = [], planned: readonly WaitingSteps[] = [], links = linkedPulls(cards, [], []),
+  reads: Record<string, EventReadDto> = {}): QueueCard[] {
   const agents = decideQueue(cards).map(card => ({ ...card, event: 'notice' in card ? noticeEvent(card.notice, links) : undefined }));
   const items = waiting.map(entry => {
     const card: AgendaCard = { key: `wait:${entry.item.ref}`, group: entry.group, at: entry.item.at === null ? Number.MAX_SAFE_INTEGER : Date.parse(entry.item.at), entry };
@@ -198,10 +206,12 @@ export function upFrontQueue(cards: WaitingCard[], waiting: WaitingDto[], decisi
     ...slack.filter(card => !handoffBack(card.handoff)).map(card => ({ key: card.key, at: slackSince(card), slack: card }))];
   // A close the user asked to decide is a next step: after people and agents, before the user's own pull requests.
   const closes: CloseQueueCard[] = closing.map(work => ({ key: `close:${work.id}`, at: Date.parse(work.updatedAt), close: work }));
+  // So is a step that did not go by itself, and people may still wait for what it says.
+  const steps: StepsQueueCard[] = planned.map(work => ({ key: `steps:${work.key}`, at: Date.parse(work.steps[0].updatedAt), planned: work }));
   // Nothing waits for what Shifting asks about a rule, so it comes after everything that does.
   const aboutRule = (card: WaitingCard) => 'notice' in card && card.notice.id.startsWith(RULE_NOTICE);
-  const ordered = [...back, ...people.sort((left, right) => left.at - right.at), ...agents.filter(card => !isFyi(card) && !aboutRule(card)), ...closes, ...open('work'),
-    ...agents.filter(aboutRule), ...agents.filter(isFyi)];
+  const ordered = [...back, ...people.sort((left, right) => left.at - right.at), ...agents.filter(card => !isFyi(card) && !aboutRule(card)), ...steps, ...closes,
+    ...open('work'), ...agents.filter(aboutRule), ...agents.filter(isFyi)];
   const groups = new Map<string, Source[]>();
   for (const source of ordered) {
     const key = workKey(source);
@@ -519,6 +529,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   const waiting = today.agenda?.waiting ?? NO_WAITING;
   const slackCards = useSlackCards();
   const closing = useReadyToClose();
+  const planned = useWaitingSteps();
   const reviews = useReviews({ agenda: today.agenda, prs, cards, tasks, viewer: login });
   const reminder = useReminder(reviews.asked);
   const decide = useMemo(() => withoutReviews(cards, waiting, reviews.asked, reminder), [cards, waiting, reviews.asked, reminder]);
@@ -543,7 +554,7 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
     (notices ?? NO_NOTICES).map(notice => notice.id), waiting.map(({ item }) => [item.ref, item.action, item.at, item.status]), today.agenda?.heldNotices,
     tasks.filter(task => task.pullRequestNumber !== null).map(task => [task.id, task.status]),
   ]));
-  const all = upFrontQueue(decide.cards, decide.waiting, decisions, engaged, slackCards, closing, links, today.agenda?.reads);
+  const all = upFrontQueue(decide.cards, decide.waiting, decisions, engaged, slackCards, closing, planned, links, today.agenda?.reads);
   // A newer turn or an active agent may already have displaced a result from the live controls.
   const observations = (notices ?? NO_NOTICES).flatMap(notice => noticeEvent(notice, links) ?? []);
   const agendaEvents = all.flatMap(requestsOf).flatMap(source => isAgendaCard(source) ? source.event ?? [] : []);
@@ -790,7 +801,8 @@ export default function UpFront({ notices, today, recap, rate, work, attention =
   }
   useEffect(() => { failureSeen.current = failureId; }, [failureId]);
   const [, second] = queue;
-  const next = tab === 'decide' && second !== undefined && (isAgendaCard(second) || isSlackCard(second) || isCloseCard(second) || 'notice' in second) ? second : undefined;
+  const next = tab === 'decide' && second !== undefined
+    && (isAgendaCard(second) || isSlackCard(second) || isCloseCard(second) || isStepsCard(second) || 'notice' in second) ? second : undefined;
   // A Slack card reads its thread when it comes up; reading the next one now has it ready by then.
   const nextThread = next !== undefined && isSlackCard(next) && next.slack.channelName !== 'DM' ? `${next.slack.channelId} ${next.slack.threadTs} ${next.slack.serverId}` : null;
   useEffect(() => {
@@ -902,6 +914,7 @@ function cardVerdict(card: QueueCard): string {
   if (isAgendaCard(card)) return card.entry.item.title;
   if (isSlackCard(card)) return slackVerdict(card.slack);
   if (isCloseCard(card)) return closeVerb(card.close);
+  if (isStepsCard(card)) return card.planned.steps[0].question;
   if (!('notice' in card)) return card.task.title;
   const { notice } = card;
   if (notice.starters !== undefined) return starterQuestion(notice.starters);
@@ -1004,6 +1017,7 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
       : <CaughtUp openPicks={openPicks} onTab={onTab} />;
   }
   if (isCloseCard(first)) return <CloseDecideCard key={first.key} work={first.close} />;
+  if (isStepsCard(first)) return <StepsDecideCard key={first.key} work={first.planned} />;
   if (isAgendaCard(first)) {
     return <QueueItemCard key={`${workKey(first)}:${first.key}`} card={first} today={today} now={now} hold={onHoldItem} onPart={onPart} failed={failedOf(first.key)} acting={acting(first.key)}
       attention={attention} review={reviews.find(({ ref }) => ref === first.entry.item.ref)} />;
@@ -1021,8 +1035,11 @@ function Decide({ queue, now, settling, failedOf, acting, onHold, onPart, onHold
     acting={acting(first.key)} /> : null;
 }
 
+/** Anything the queue can show next: all but a running task. */
+type NextCard = NoticeItem | AgendaCard | SlackQueueCard | CloseQueueCard | StepsQueueCard;
+
 /** The next decision, one bordered row above the card: what it is, its title, where it stands, and a click steps to it. */
-function UpNext({ card, position, onClick }: { card: NoticeItem | AgendaCard | SlackQueueCard | CloseQueueCard; position: string | null; onClick: () => void }) {
+function UpNext({ card, position, onClick }: { card: NextCard; position: string | null; onClick: () => void }) {
   const kind = peekKind(card);
   const Icon = kind.icon;
   return (
@@ -1038,8 +1055,9 @@ function UpNext({ card, position, onClick }: { card: NoticeItem | AgendaCard | S
 }
 
 /** The next decision's kind, as its card names it. */
-function peekKind(card: NoticeItem | AgendaCard | SlackQueueCard | CloseQueueCard): CardKind {
+function peekKind(card: NextCard): CardKind {
   if (isCloseCard(card)) return card.close.closing?.stage === 'FAILED' ? { label: 'Close failed', icon: CircleX } : { label: 'Ready to close', icon: CircleCheck };
+  if (isStepsCard(card)) return { label: 'Planned step', icon: stepAsk(card.planned.steps[0]).icon };
   if (isAgendaCard(card)) {
     const { label, icon } = queueKind(card);
     return { label, icon };

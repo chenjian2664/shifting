@@ -118,6 +118,18 @@ class TestMcpServerRegistry
     }
 
     @Test
+    void aTaskCannotWriteInSlackPastShifting()
+    {
+        String slack = registry.save(Optional.empty(), new McpServerConfig("Slack", Transport.HTTP, "https://mcp.slack.com/mcp", ImmutableList.of(), Auth.NONE, Optional.empty(),
+                Optional.empty(), true, ImmutableList.of()), Optional.empty(), Optional.empty()).stream().filter(server -> server.name().equals("Slack")).findFirst().orElseThrow().id();
+        registry.save(Optional.empty(), granted("Everywhere", true, ImmutableList.of()), Optional.empty(), Optional.empty());
+
+        assertThat(registry.sessionServers("repo", ImmutableList.of(slack, id("Everywhere")))).extracting(server -> ((McpServer.Remote) server).deniedTools())
+                .containsExactlyInAnyOrder(ImmutableList.of("slack_send_message", "slack_schedule_message"), ImmutableList.of());
+        assertThat(((McpServer.Remote) registry.definition(slack)).deniedTools()).isEmpty();
+    }
+
+    @Test
     void givesATaskOnlyTheSelectedServersItsRepositoryMayUse()
     {
         registry.save(Optional.empty(), granted("Everywhere", true, ImmutableList.of()), Optional.empty(), Optional.empty());

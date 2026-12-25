@@ -75,8 +75,8 @@ export type StepBridge = {
   getTaskSteps: (workspaceId: string, taskId: string) => Promise<PullStep[]>;
   addPullStep: (workspaceId: string, number: number, step: { moment: StepMoment; action: StepAction }) => Promise<PullStep>;
   changePullStep: (workspaceId: string, id: string, step: { revision: number; moment: StepMoment; action: StepAction }) => Promise<PullStep>;
-  /** Adds an agent's idea, sends what waits for the user, or leaves a step out. */
-  answerPullStep: (workspaceId: string, id: string, revision: number, answer: 'accept' | 'send' | 'leave-out') => Promise<void>;
+  /** Adds an agent's idea, sends what waits for the user, says that an unsure one is there, or leaves a step out. */
+  answerPullStep: (workspaceId: string, id: string, revision: number, answer: 'accept' | 'send' | 'found' | 'leave-out') => Promise<void>;
   setPullTicketRule: (workspaceId: string, number: number, ticket: { kind: StepTicket['kind']; key: string; revision: number }, rule: CloseRule | null) => Promise<void>;
   /** Drops the comment that a task's start chose for the pull request's end, or posts it again after it failed. */
   answerPullComment: (workspaceId: string, number: number, workItemId: string, taskId: string, answer: 'drop' | 'again') => Promise<void>;

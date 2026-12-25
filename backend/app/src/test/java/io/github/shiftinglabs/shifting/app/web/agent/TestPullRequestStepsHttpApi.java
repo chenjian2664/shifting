@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.web.agent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Streams;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
@@ -23,7 +24,10 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.core.domain.FetchedPullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -39,6 +43,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,9 +53,13 @@ class TestPullRequestStepsHttpApi
         extends AbstractTestAgentHttpApi
 {
     private static final Map<String, Object> TASK = task("Let each plan have its own limit.");
+    private static final String WAITING = "/api/pull-request-steps/waiting";
 
     @Autowired
     private WorkLinkStore links;
+
+    @Autowired
+    private PullRequestStepStore stepRows;
 
     @Autowired
     private AgentTaskStore taskRows;
@@ -90,6 +99,35 @@ class TestPullRequestStepsHttpApi
     }
 
     @Test
+    void aStepThatFailedAsksOnHomeAndOneClickDoesIt()
+            throws Exception
+    {
+        saveListed(REPOSITORY, ImmutableList.of(pull("merged", Instant.now().minus(Duration.ofDays(3)))));
+        String failed = failed();
+        String unwanted = failed();
+        JsonNode asks = waiting(get(WAITING)).orElseThrow();
+        assertThat(asks.path("repository").asText()).isEqualTo(REPOSITORY);
+        assertThat(asks.path("number").asInt()).isEqualTo(40);
+        assertThat(asks.path("taskId").isNull()).isTrue();
+        assertThat(asks.path("title").asText()).isEqualTo("Read the limit from the settings");
+        assertThat(asks.path("steps")).hasSize(2);
+        JsonNode first = asks.at("/steps/0");
+        assertThat(first.path("question").asText()).isEqualTo("Start “Limit by plan”?");
+        assertThat(first.path("words").asText()).isEqualTo("Let each plan have its own limit.");
+        assertThat(first.path("button").asText()).isEqualTo("Try again");
+        assertThat(first.at("/step/action/kind").asText()).isEqualTo("TASK");
+        assertThat(first.at("/step/detail").asText()).isEqualTo("No model is ready");
+        assertThat(Instant.parse(first.path("since").asText())).isBefore(Instant.now().minus(Duration.ofDays(2)));
+
+        assertThat(answer(HttpMethod.POST, failed + "/send?revision=7").getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(waiting(answer(HttpMethod.DELETE, unwanted + "?revision=0")).orElseThrow().path("steps")).hasSize(1);
+        assertThat(waiting(answer(HttpMethod.POST, failed + "/send?revision=0"))).isEmpty();
+        await().atMost(Duration.ofSeconds(20)).untilAsserted(() -> assertThat(stepRows.find(failed)).map(PullRequestStep::state).contains(PullRequestStep.State.DONE));
+        assertThat(tasksOfWorkspace()).hasSize(1);
+        assertThat(waiting(get(WAITING))).isEmpty();
+    }
+
+    @Test
     void whatTheUserLeavesOutStartsNothing()
             throws Exception
     {
@@ -109,6 +147,33 @@ class TestPullRequestStepsHttpApi
         ResponseEntity<JsonNode> refused = send(HttpMethod.POST, "/pull-requests/40/steps",
                 ImmutableMap.of("moment", "MERGED", "action", ImmutableMap.of("kind", "TASK", "title", " ", "text", "x")));
         assertThat(refused.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    private String failed()
+    {
+        String id = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        StepAction next = new StepAction.NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("codex"), Optional.of("test-model"), Optional.of("high"));
+        stepRows.insertIfAbsent(new PullRequestStep(id, workspaceId, Optional.of(pullKey()), Optional.empty(), Optional.empty(), PullRequestStep.Moment.MERGED, next,
+                PullRequestStep.Author.USER, Optional.empty(), PullRequestStep.State.FAILED, Optional.empty(), 1, Optional.of("No model is ready"), Optional.empty(), 0, now, now));
+        return id;
+    }
+
+    private String pullKey()
+    {
+        return WorkLink.pullRequest(workspaces.findHostingRepositoryId(workspaceId).orElseThrow(), 40);
+    }
+
+    /** What waits for this test's pull request. The others of this class share the database. */
+    private Optional<JsonNode> waiting(ResponseEntity<JsonNode> response)
+    {
+        assertThat(response.getStatusCode()).as("%s", response.getBody()).isEqualTo(HttpStatus.OK);
+        return Streams.stream(response.getBody()).filter(waiting -> waiting.path("key").asText().equals(pullKey())).findFirst();
+    }
+
+    private ResponseEntity<JsonNode> answer(HttpMethod method, String path)
+    {
+        return rest.exchange(url(WAITING + "/" + path), method, new HttpEntity<>(headers()), JsonNode.class);
     }
 
     private void look()

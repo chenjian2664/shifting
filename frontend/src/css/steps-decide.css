@@ -1,0 +1,10 @@
+/*
+ * Planned steps that wait in Decide, one under the other. Under each question stand its words, why it asks and its buttons, in line with the
+ * question's text. The first question is the head's, so the head draws no rule under it.
+ */
+.steps-decide > .decision-card__head { padding-bottom: 0; border-bottom: 0; }
+.steps-decide__step { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); }
+.steps-decide__step + .steps-decide__step { margin-top: var(--space-4); }
+.steps-decide__body { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); padding-left: calc(16px + var(--space-2-5)); }
+.steps-decide__words { overflow-wrap: anywhere; white-space: pre-wrap; }
+.steps-decide__why { margin: 0; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; }

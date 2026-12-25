@@ -338,7 +338,7 @@ public class CompanionHomeReader
 
         // The phone orders Decide itself. Here the agents' cards come first, then people, the user's own work and news, so the byte budget
         // trims news, then the user's work, before anything an agent waits on.
-        List<Card> cards = Stream.of(agents, needs, queueCards.closing(), waiting).flatMap(List::stream).filter(visible).filter(card -> displayable(card.id()))
+        List<Card> cards = Stream.of(agents, needs, queueCards.steps(), queueCards.closing(), waiting).flatMap(List::stream).filter(visible).filter(card -> displayable(card.id()))
                 .sorted(Comparator.comparingInt(card -> (card.kind().equals("fyi") ? 2 : 0) + (queued.contains(card.id()) ? 1 : 0))).collect(toImmutableList());
         return new Queue(cards, keys, working, stuck);
     }

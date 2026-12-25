@@ -278,6 +278,20 @@ class TestPullRequestSteps
     }
 
     @Test
+    void whatNobodyKnewOfIsDoneOnceTheUserFoundIt()
+    {
+        ticket.answer = _ -> Outcome.unsure("Jira did not answer");
+        steps.add("workspace", 40, Moment.NOW, COMMENT);
+        assertThatThrownBy(() -> steps.found(only().id(), only().revision())).hasMessage("Nobody has to look for this step");
+        look();
+        assertThat(only().state()).isEqualTo(State.UNSURE);
+
+        assertThat(steps.found(only().id(), only().revision()).state()).isEqualTo(State.DONE);
+        look();
+        assertThat(ticket.ran).hasSize(1);
+    }
+
+    @Test
     void whatTheUserLeavesOutIsGone()
     {
         PullRequestStep planned = steps.add("workspace", 40, Moment.MERGED, COMMENT);

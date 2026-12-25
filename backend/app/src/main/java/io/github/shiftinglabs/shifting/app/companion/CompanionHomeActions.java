@@ -38,6 +38,7 @@ import io.github.shiftinglabs.shifting.app.assistant.AssistantFindings;
 import io.github.shiftinglabs.shifting.app.assistant.AssistantService;
 import io.github.shiftinglabs.shifting.app.calendar.ReminderService;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Act;
+import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.AnswerStep;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Ask;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.AskFinding;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.CloseWork;
@@ -73,6 +74,7 @@ import io.github.shiftinglabs.shifting.app.review.AgentReviewService;
 import io.github.shiftinglabs.shifting.app.review.ReviewFindingService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRead;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.steps.WaitingSteps;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemCloser;
 import io.github.shiftinglabs.shifting.core.domain.AgendaDay;
 import io.github.shiftinglabs.shifting.core.domain.CompanionRequest;
@@ -115,7 +117,7 @@ public class CompanionHomeActions
     private static final Duration RESTART_WAIT = Duration.ofMinutes(10);
     private static final Duration RESTART_POLL = Duration.ofSeconds(1);
     // Options that set something aside rather than act, which the log draws in grey.
-    private static final Set<String> QUIET = ImmutableSet.of("dismiss", "tomorrow", "less", "keep", "stop");
+    private static final Set<String> QUIET = ImmutableSet.of("dismiss", "tomorrow", "less", "keep", "stop", "leave");
     private static final String PICK = "pick:";
     // A reminder's alert names `reminder:<id>:<the time it is for>`, and offers Done and Snooze.
     private static final String REMINDER = "reminder:";
@@ -140,12 +142,13 @@ public class CompanionHomeActions
     private final AssistantService assistant;
     private final QueueFixes fixes;
     private final ReminderService reminders;
+    private final WaitingSteps steps;
     private final Clock clock;
 
     public CompanionHomeActions(CompanionHomeReader home, AgentApprovalStore approvals, AgentApprovalService decisions, AgentTaskStore tasks, AgentTurnService turns,
             AgendaService agenda, ItemTaskStarter starts, AgentReviewService reviews, ReviewFindingService reviewFindings, ReviewFixService reviewFixes,
             AssistantFindings findings, PullRequestService pulls, HomeDecisions decided, CardThreads threads, AssistantService assistant, QueueFixes fixes,
-            ReminderService reminders, WorkItemCloser closer, Clock clock)
+            ReminderService reminders, WorkItemCloser closer, WaitingSteps steps, Clock clock)
     {
         this.closer = requireNonNull(closer, "closer is null");
         this.home = requireNonNull(home, "home is null");
@@ -165,6 +168,7 @@ public class CompanionHomeActions
         this.assistant = requireNonNull(assistant, "assistant is null");
         this.fixes = requireNonNull(fixes, "fixes is null");
         this.reminders = requireNonNull(reminders, "reminders is null");
+        this.steps = requireNonNull(steps, "steps is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -213,6 +217,7 @@ public class CompanionHomeActions
             case Findings value -> postOrFix(value, key, authorize);
             case ResolveFinding value -> resolveFinding(value, authorize);
             case CloseWork value -> closeWork(value, authorize);
+            case AnswerStep value -> answerStep(value, authorize);
         }
         // Rating the day, and asking or resolving a finding, decide nothing the log keeps.
         if (!(act instanceof Rate || act instanceof AskFinding || act instanceof ResolveFinding)) {
@@ -395,6 +400,13 @@ public class CompanionHomeActions
         authorize.run();
         answered(() -> work.close() ? closer.close(work.workspaceId(), work.workItemId()) : closer.dismiss(work.workspaceId(), work.workItemId()),
                 work.close() ? "It couldn't be closed; see the work item" : "That work item changed; read it again");
+    }
+
+    private void answerStep(AnswerStep answer, Runnable authorize)
+    {
+        authorize.run();
+        answered(() -> answer.send() ? steps.send(answer.stepId(), answer.revision()) : steps.leaveOut(answer.stepId(), answer.revision()),
+                "That can't be done from here; see its card on the Mac");
     }
 
     /**

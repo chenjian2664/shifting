@@ -18,6 +18,7 @@ import type { MacNow, MacSort } from './resources/thisMac';
 import type * as agentContracts from './agents/contracts';
 import type { ArtifactBridge } from './artifacts/contracts';
 import type { GuideBridge } from './pulls/guide/contracts';
+import type { StepBridge as WaitingStepBridge } from './pulls/stepContracts';
 import type { FocusBreakBackground } from './focus/contracts';
 import type { VoiceBridge } from './dictation/contracts';
 import type { CompanionBridge } from './companion/contracts';
@@ -2980,7 +2981,7 @@ export type PartName = 'engine' | 'editor' | 'codex';
 export type PartProgress = { name: PartName; state: 'downloading' | 'checking' | 'ready' | 'failed'; received: number; total: number; error?: string };
 /** A part for Settings: whether it's here at this version, the space it takes, and a download in progress. */
 export type PartInfo = { name: PartName; ready: boolean; installed: number | null; progress: PartProgress | null };
-export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & GoogleBridge & RemoteBridge & ArtifactBridge & GuideBridge & VoiceBridge & CompanionBridge & {
+export type Bridge = WorkItemBridge & StepBridge & WaitingStepBridge & MessageBridge & JiraBridge & GoogleBridge & RemoteBridge & ArtifactBridge & GuideBridge & VoiceBridge & CompanionBridge & {
   /** A window onto a Cloud host: it has no backend, editor, terminal or iPhone access of its own. */
   client: boolean;
   /** The host whose window this is: its name and the server it's on. */

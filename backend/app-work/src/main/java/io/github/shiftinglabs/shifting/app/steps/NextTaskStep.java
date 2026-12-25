@@ -32,10 +32,10 @@ import io.github.shiftinglabs.shifting.app.service.settings.AppSettingsService;
 import io.github.shiftinglabs.shifting.app.service.settings.ModelSettingsService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
-import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import org.springframework.stereotype.Component;
 
 import java.util.Optional;

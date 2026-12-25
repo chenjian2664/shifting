@@ -365,15 +365,15 @@ class CompanionHomeTaskCards
         }
         // The Assistant's own pick for this card goes first.
         pick.filter(found -> found.pick() == DelegatedPick.Pick.ALLOW).ifPresent(_ -> recommend(options, "allowOnce"));
-        List<String> context = sends ? sentWords(detail)
+        List<String> context = sends ? sentWords(detail, "There is more. Read all of it in the conversation before you allow it.")
                 : Stream.of(why.filter(value -> !verdict.contains(lowerFirst(stripped(value)))), Optional.of(card.title()).filter(title -> !title.equals(verdict)))
                 .flatMap(Optional::stream).toList();
         return card(id, "approval", subject, taskId, approval.request().requestedAt(), verdict).deadline(Optional.of(approval.request().expiresAt().toEpochMilli()))
                 .command(command).facts(facts).options(options).context(context).build();
     }
 
-    /** What a card would send, in as many context lines as it takes; words past the last one are named as left out, never dropped silently. */
-    private static List<String> sentWords(String detail)
+    /** What a card would send, in as many context lines as it takes. Words that do not fit are never dropped silently: {@code more} says so. */
+    static List<String> sentWords(String detail, String more)
     {
         ImmutableList.Builder<String> lines = ImmutableList.builder();
         String rest = detail.strip();
@@ -386,7 +386,7 @@ class CompanionHomeTaskCards
             lines.add(piece);
             rest = rest.substring(piece.length()).strip();
         }
-        return rest.isEmpty() ? lines.build() : lines.add("There is more. Read all of it in the conversation before you allow it.").build();
+        return rest.isEmpty() ? lines.build() : lines.add(more).build();
     }
 
     /** A question a task asks mid-turn: one question's offered answers, one tap each, or the user's own words. */

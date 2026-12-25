@@ -1250,6 +1250,21 @@ request that closes without a merge leaves its steps out, and one that takes ano
 place takes them along. Steps outlive the task they were planned in, and go when
 their repository does.
 
+A planned step of a pull request (`PullRequestStep`) that did not go by itself waits
+for the user's click: words to people more than a day after their moment, a step that
+failed, and one whose answer got lost, so that it may have happened. `WaitingSteps`
+turns each into a question that its button answers, with the words that go out to the
+letter. Home has one Decide card for each pull request, beside those for a ticket to
+close; the phone has one for each step, since a card there holds three buttons. An
+answer names the step's revision, so it counts only for what the user saw. A step that
+something holds back, such as a closed Slack page, is refused with the reason and
+keeps its card, or the user would take it for sent. After a click, Home reads the
+steps again within seconds, so one that failed once more is back with its reason.
+The phone gets a step as a `question`, a kind of card its app has always known. What
+may have happened already has to be looked for first, and of all such places the phone
+opens only a ticket, so there it shows only a comment on a ticket; the rest wait on
+the Mac.
+
 Context links are separate, non-owning references stored with a local work item.
 They preserve the target identity and title, resolve source identities to retained
 local items within the same workspace, and remain removable when a cached target

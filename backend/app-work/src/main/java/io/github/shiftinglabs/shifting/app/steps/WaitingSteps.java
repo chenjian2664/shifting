@@ -1,0 +1,156 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.steps;
+
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.Multimaps;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
+import org.springframework.stereotype.Service;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static java.util.Objects.requireNonNull;
+
+/**
+ * The steps that wait for the user's click after their moment, each as a question that its button answers. The Mac's Home and the phone take the
+ * words from here, so both ask the same.
+ */
+@Service
+public class WaitingSteps
+{
+    /**
+     * What waits for one pull request.
+     *
+     * @param key the pull request's, or the task's while it has none
+     * @param repository the pull request's; empty, like its number, while the task has none
+     * @param taskId the task that has no pull request yet
+     */
+    public record Waiting(String key, String workspaceId, Optional<String> repository, Optional<Integer> number, Optional<String> taskId, String title, List<Asked> steps) {}
+
+    /**
+     * @param words all that goes out, to the letter
+     * @param button the answer that does it
+     * @param since when its moment was
+     */
+    public record Asked(PullRequestStep step, String question, String words, String button, Optional<Instant> since) {}
+
+    private final PullRequestSteps steps;
+    private final AgentTaskStore tasks;
+
+    public WaitingSteps(PullRequestSteps steps, AgentTaskStore tasks)
+    {
+        this.steps = requireNonNull(steps, "steps is null");
+        this.tasks = requireNonNull(tasks, "tasks is null");
+    }
+
+    public List<Waiting> list()
+    {
+        return Multimaps.index(steps.waiting(), step -> step.pullRequest().or(step::taskId).orElseThrow()).asMap().entrySet().stream()
+                .map(group -> waiting(group.getKey(), ImmutableList.copyOf(group.getValue()))).collect(toImmutableList());
+    }
+
+    /** The user's click on what still waits. What cannot go out right now is refused with the reason, or they would take it for sent. */
+    public List<Waiting> send(String id, long revision)
+    {
+        StepAction action = steps.require(id).action();
+        steps.work(action).waitsFor(action).ifPresent(reason -> {
+            throw new IllegalArgumentException(reason);
+        });
+        steps.send(id, revision);
+        return list();
+    }
+
+    public List<Waiting> leaveOut(String id, long revision)
+    {
+        steps.leaveOut(id, revision);
+        return list();
+    }
+
+    private Waiting waiting(String key, List<PullRequestStep> waiting)
+    {
+        PullRequestStep first = waiting.getFirst();
+        Optional<PullRequest> pull = steps.pullRequest(first);
+        Optional<AgentTask> task = pull.isPresent() ? Optional.empty() : first.taskId().flatMap(id -> tasks.find(TaskId.valueOf(id)));
+        return new Waiting(key, first.workspaceId(), pull.map(PullRequest::repo), pull.map(PullRequest::number), task.map(found -> found.id().toString()),
+                pull.map(PullRequest::title).or(() -> task.map(AgentTask::title)).orElse("A task that is gone"),
+                waiting.stream().map(step -> asked(step, pull)).collect(toImmutableList()));
+    }
+
+    private static Asked asked(PullRequestStep step, Optional<PullRequest> pull)
+    {
+        return new Asked(step, question(step), words(PullRequestSteps.addressed(step, pull)), button(step), PullRequestSteps.moment(step, pull));
+    }
+
+    private static String question(PullRequestStep step)
+    {
+        String what = switch (step.moment()) {
+            case MERGED -> " that it merged?";
+            case OPENED -> " that it opened?";
+            case NOW -> "?";
+        };
+        return switch (step.action()) {
+            case SlackMessage message -> "Tell " + message.to() + what;
+            case Email mail -> "Email " + people(mail) + what;
+            case TicketComment comment -> "Comment on " + comment.key() + "?";
+            case NewTicket ticket -> "Create a ticket in " + ticket.project() + ticket.relates().map(key -> " that relates to " + key).orElse("") + "?";
+            case NextTask task -> "Start “" + task.title() + "”?";
+        };
+    }
+
+    private static String people(Email mail)
+    {
+        int more = mail.to().size() + mail.cc().size() - 1;
+        return mail.to().getFirst() + (more == 0 ? "" : " and " + more + " more");
+    }
+
+    private static String words(StepAction action)
+    {
+        return switch (action) {
+            case SlackMessage message -> message.text();
+            case TicketComment comment -> comment.text();
+            case NextTask task -> task.text();
+            case NewTicket ticket -> ticket.title() + (ticket.body().isBlank() ? "" : "\n\n" + ticket.body());
+            case Email mail -> "From: " + mail.from() + "\nTo: " + String.join(", ", mail.to()) + (mail.cc().isEmpty() ? "" : "\nCc: " + String.join(", ", mail.cc()))
+                    + "\nSubject: " + mail.subject() + "\n\n" + mail.body();
+        };
+    }
+
+    private static String button(PullRequestStep step)
+    {
+        if (step.state() == State.FAILED) {
+            return "Try again";
+        }
+        String does = switch (step.action()) {
+            case SlackMessage _, Email _ -> "Send";
+            case TicketComment _ -> "Comment";
+            case NewTicket _ -> "Create";
+            case NextTask _ -> "Start";
+        };
+        return step.state() == State.UNSURE ? does + " again" : does;
+    }
+}

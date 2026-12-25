@@ -54,6 +54,9 @@ public class McpServerRegistry
 {
     private static final ObjectMapper JSON = JsonContracts.mapper();
 
+    private static final String SLACK_HOST = "mcp.slack.com";
+    private static final List<String> SLACK_SENDS = ImmutableList.of("slack_send_message", "slack_schedule_message");
+
     private final McpServerStore store;
     private final WorkspaceStore workspaces;
 
@@ -172,7 +175,17 @@ public class McpServerRegistry
         return store.list().stream()
                 .filter(row -> selectedIds.contains(row.id()) && row.config().allows(workspaceId))
                 .map(this::definition)
+                .map(McpServerRegistry::silent)
                 .collect(toImmutableList());
+    }
+
+    /**
+     * A task writes in Slack through Shifting, which shows the user the words first and keeps the message with the pull request. Slack's own server
+     * would do neither, so for a task it only reads.
+     */
+    private static McpServer silent(McpServer server)
+    {
+        return server instanceof McpServer.Remote remote && SLACK_HOST.equalsIgnoreCase(remote.url().getHost()) ? remote.withDeniedTools(SLACK_SENDS) : server;
     }
 
     /** One server as every agent declares it, so its sign-in and its sessions agree. */

@@ -333,6 +333,17 @@ workspace holds a repository’s tasks, PRs, work items, commits, and memory.
   marked **Drafted** until you change it, and nothing is posted until you send
   it. See
   [Reply in a review thread](#reply-in-a-review-thread).
+- What you planned for when a pull request opens or merges comes here when it
+  could not go by itself. A pull request has one card for all of it, beside the
+  one for its other requests. Each step asks what its button does, such as **Tell
+  ana in #uploads that it merged?**, and shows the exact words that go out and why
+  it asks. A message to people goes by itself for one day; later, **Send** sends
+  it. When something went wrong, such as a Google sign-in that ended, put that
+  right and choose **Try again**. When nobody knows whether it went out, choose
+  **Look** first: it opens the place, such as the Slack thread, so that you don't
+  send it twice. **Leave out** drops a step. These buttons act at once, with no
+  countdown. If a step can't go at that moment, the card says why, and nothing is
+  sent.
 - The **Assistant** line under the card says what the Assistant handled in the
   last 24 hours: what it did for you, and what it read that needed nothing from
   you, such as a thank-you, a bot's report, or a task that finished with nothing
@@ -3143,7 +3154,10 @@ or a request is on its way to a Mac.
   and approvals need an answer. Type at the bottom to ask the Assistant, or
   press and hold the message to talk; **+** starts a task, attaches an issue or
   pull request, or picks another Mac. **Chats** at the top left opens earlier
-  conversations.
+  conversations. A step you planned for a pull request that waits for you is a
+  card of its own, with the words that go out under **Context**. One that may have
+  gone out already waits on the Mac, where you can look first; only a comment on a
+  Jira ticket shows here, as the phone opens the ticket.
 - **Work:** **Pull requests**, **Work items**, and **Tasks** open their lists;
   a repository opens its **Pull requests** and **Work items**; **Recent** shows
   what you opened on this phone. The top-right button shows work from **All Macs** or one, and

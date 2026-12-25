@@ -41,6 +41,7 @@ import io.github.shiftinglabs.shifting.app.agenda.AgendaView;
 import io.github.shiftinglabs.shifting.app.agent.RunningTask;
 import io.github.shiftinglabs.shifting.app.agent.RunningTaskReader;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Anchor;
+import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.AnswerStep;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Card;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Decide;
 import io.github.shiftinglabs.shifting.app.companion.CompanionHomeContract.Fact;
@@ -79,6 +80,9 @@ import io.github.shiftinglabs.shifting.app.notices.TaskWatchdog;
 import io.github.shiftinglabs.shifting.app.service.credentials.CredentialService;
 import io.github.shiftinglabs.shifting.app.service.pr.AttentionPullRequest;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestService;
+import io.github.shiftinglabs.shifting.app.steps.WaitingSteps;
+import io.github.shiftinglabs.shifting.app.steps.WaitingSteps.Asked;
+import io.github.shiftinglabs.shifting.app.steps.WaitingSteps.Waiting;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemState;
 import io.github.shiftinglabs.shifting.app.workitem.GoalItemView;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemCloser;
@@ -104,7 +108,10 @@ import io.github.shiftinglabs.shifting.core.domain.PrCommitLine;
 import io.github.shiftinglabs.shifting.core.domain.PrRawDetail;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestDetail;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
@@ -202,6 +209,7 @@ class TestCompanionHomeReader
     private final Settings settings = new Settings();
     private final HomeNotices home = new HomeNotices(notices, settings, Clock.fixed(NOW, ZoneOffset.UTC));
     private final WorkItemCloser closer = mock(WorkItemCloser.class);
+    private final WaitingSteps steps = mock(WaitingSteps.class);
     private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
     private final CompanionHomeSubjects subjects = new CompanionHomeSubjects(tasks, issueTasks, jiraTasks, reviewStore, workItems, pullRequests, details, workspaces, identities);
@@ -209,7 +217,7 @@ class TestCompanionHomeReader
             taskReader, pullService, pullRequests, credentials, MAPPER, clock);
     private final CompanionHomeReader reader = new CompanionHomeReader(agenda, recaps, log, threads, home, running,
             new PullDecisions(agenda, home, running, digests, tasks, turns, ownership, reviewStore), subjects, taskCards,
-            new CompanionHomeQueueCards(subjects, pullService, issueTasks, closer, credentials), MAPPER, clock);
+            new CompanionHomeQueueCards(subjects, pullService, issueTasks, closer, steps, credentials), MAPPER, clock);
     private final AgentTurn turn = mock(AgentTurn.class, withSettings().mockMaker(MockMakers.INLINE));
 
     @BeforeEach
@@ -249,6 +257,64 @@ class TestCompanionHomeReader
         });
         assertThat(card.options()).extracting(Option::label).containsExactly("Move to Done", "Not now");
         assertThat(reader.offered("close:work")).hasValueSatisfying(options -> assertThat(options).extracting(Option::id).contains("close", "later"));
+    }
+
+    @Test
+    void aPlannedStepThatWaitsAsksOnACardOfItsOwn()
+    {
+        PullRequest merged = stored(58, false, "clean");
+        when(pullRequests.findIdByRepoAndNumber("owner/repo", 58)).thenReturn(Optional.of(merged.id()));
+        when(pullRequests.findById(merged.id())).thenReturn(Optional.of(merged));
+        Instant since = NOW.minus(Duration.ofDays(3));
+        StepAction tell = new StepAction.SlackMessage("T1", "C1", Optional.empty(), "ana in #uploads", "An upload over the limit says why now.");
+        StepAction comment = new StepAction.TicketComment("connection", "cloud", "10042", "DEMO-7", "Merged.");
+        String question = "Tell ana in #uploads that it merged?";
+        // Two workspaces can watch one repository. Each step goes by the one it was planned in.
+        when(steps.list()).thenReturn(ImmutableList.of(new Waiting("PULL:8:58", "another", Optional.of("owner/repo"), Optional.of(58), Optional.empty(), merged.title(),
+                ImmutableList.of(new Asked(step(FIRST, tell, State.ASKS, Optional.empty()), question, "An upload over the limit says why now.", "Send", Optional.of(since)),
+                        new Asked(step(SECOND, tell, State.FAILED, Optional.of("Slack refused it: the channel is archived")), question, "Now ".repeat(2000), "Try again",
+                                Optional.of(since)),
+                        new Asked(step(TASK, comment, State.UNSURE, Optional.of("Jira did not answer, so it may be there already")), "Comment on DEMO-7?", "Merged.",
+                                "Comment again", Optional.of(since)),
+                        new Asked(step(TURN, tell, State.UNSURE, Optional.of("Slack did not answer")), question, "Now.", "Send again", Optional.of(since))))));
+
+        List<Card> cards = reader.home().cards();
+        // Slack does not open on the phone, so nobody could look there first.
+        assertThat(cards).extracting(Card::id).containsExactly("step:" + FIRST + ":4", "step:" + SECOND + ":4", "step:" + TASK + ":4");
+        assertThat(cards).extracting(Card::kind).containsOnly("question");
+        assertThat(cards).allSatisfy(card -> assertThat(card.taskId().isEmpty() && card.deadline().isEmpty() && card.dismiss().isEmpty()).isTrue());
+
+        Card late = cards.getFirst();
+        assertThat(late.subject().ref()).isEqualTo("owner/repo#58");
+        assertThat(late.subject().title()).contains(merged.title());
+        assertThat(late.verdict()).isEqualTo(question);
+        assertThat(late.context()).containsExactly("An upload over the limit says why now.");
+        assertThat(late.since()).contains(since.toEpochMilli());
+        assertThat(late.facts()).isEmpty();
+        assertThat(late.options()).extracting(Option::label).containsExactly("Send", "Leave out");
+
+        Card failed = cards.get(1);
+        assertThat(failed.facts()).extracting(Fact::text).containsExactly("Slack refused it: the channel is archived");
+        assertThat(failed.since()).contains(NOW.toEpochMilli());
+        assertThat(failed.context()).hasSize(6).last().isEqualTo("There is more. Read all of it on the Mac before you send it.");
+        assertThat(failed.options()).extracting(Option::label).containsExactly("Try again", "Leave out");
+
+        Card unsure = cards.getLast();
+        assertThat(unsure.subject().kind()).isEqualTo("jira");
+        assertThat(unsure.subject().ticket()).contains(new Ticket("cloud", "10042"));
+        assertThat(unsure.links()).extracting(Subject::ref).containsExactly("owner/repo#58");
+        assertThat(unsure.options()).extracting(Option::label, Option::opens).containsExactly(tuple("Look", true), tuple("Comment again", false), tuple("Leave out", false));
+
+        assertThat(reader.offered(late.id())).hasValueSatisfying(options -> assertThat(options).filteredOn(option -> option.id().equals("send")).extracting(Option::act)
+                .containsExactly(Optional.of(new AnswerStep("workspace", FIRST, 4, true))));
+        // What the phone showed before the step changed is not on offer any more.
+        assertThat(reader.offered("step:" + FIRST + ":3")).isEmpty();
+    }
+
+    private static PullRequestStep step(String id, StepAction action, State state, Optional<String> detail)
+    {
+        return new PullRequestStep(id, "workspace", Optional.of("PULL:8:58"), Optional.empty(), Optional.empty(), PullRequestStep.Moment.MERGED, action,
+                PullRequestStep.Author.USER, Optional.empty(), state, Optional.empty(), 1, detail, Optional.empty(), 4, NOW.minusSeconds(600), NOW);
     }
 
     @Test

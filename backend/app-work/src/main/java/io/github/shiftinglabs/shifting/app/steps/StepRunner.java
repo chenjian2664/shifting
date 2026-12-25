@@ -190,7 +190,7 @@ public class StepRunner
 
     private Outcome run(StepWork work, PullRequestStep step, Optional<PullRequest> pull)
     {
-        StepAction action = pull.map(PullRequest::htmlUrl).map(step.action()::withPullRequest).orElse(step.action());
+        StepAction action = PullRequestSteps.addressed(step, pull);
         if (!action.equals(action.withPullRequest(""))) {
             return Outcome.failed("Its words name the pull request, and there is none yet");
         }

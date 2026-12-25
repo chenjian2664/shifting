@@ -94,6 +94,12 @@ public class PullRequestSteps
         return pullRequest.mergedAt() != null || "merged".equalsIgnoreCase(pullRequest.state());
     }
 
+    /** What a step does, with the address of its pull request in the words. What the user is shown before they send it is what goes out. */
+    static StepAction addressed(PullRequestStep step, Optional<PullRequest> pullRequest)
+    {
+        return pullRequest.map(PullRequest::htmlUrl).map(step.action()::withPullRequest).orElse(step.action());
+    }
+
     StepWork work(StepAction action)
     {
         return Optional.ofNullable(works.get(action.getClass())).orElseThrow(() -> new IllegalArgumentException("Shifting cannot do this step here"));
@@ -182,6 +188,12 @@ public class PullRequestSteps
         return moment == Moment.OPENED && pull.isPresent() || moment == Moment.MERGED && pull.filter(PullRequestSteps::merged).isPresent() ? Moment.NOW : moment;
     }
 
+    /** The pull request of a step as it was last read; empty while its task has none. */
+    Optional<PullRequest> pullRequest(PullRequestStep step)
+    {
+        return step.pullRequest().flatMap(this::find);
+    }
+
     private Optional<PullRequest> find(String key)
     {
         return pullRequests.findByHostingRepository(WorkLink.repositoryId(key).orElseThrow(), WorkLink.pullRequestNumber(key).orElseThrow());
@@ -212,6 +224,14 @@ public class PullRequestSteps
     {
         PullRequestStep step = require(id, revision);
         return save(step, step.release(clock.instant()));
+    }
+
+    /** The user looked, and what nobody knew of is there. */
+    public PullRequestStep found(String id, long revision)
+    {
+        PullRequestStep step = require(id, revision);
+        checkArgument(step.state() == State.UNSURE, "Nobody has to look for this step");
+        return save(step, step.in(State.DONE, Optional.empty(), clock.instant()));
     }
 
     /** The user does not want it. */

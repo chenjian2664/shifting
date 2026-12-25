@@ -21,7 +21,7 @@ import type { SlackCardDto, SlackReplyInput, SlackThreadDto, SlackTicketCreatedD
 import { errorMessage } from '../errorMessage';
 import { SlackMessage, slackStructure } from '../slack/SlackMessage';
 import { slackPieces } from '../slack/slackText';
-import { SHOW_GROUP_PAGE } from '../browserGroups';
+import { showInSlack } from '../slack/showInSlack';
 import { useCardThread } from './askInCard';
 import { SourceIcon } from '../cards/Card';
 import { AiSummary, DecisionHead, FailTile, PersonName, waited, type CardKind } from './HomeCard';
@@ -374,12 +374,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     catch (failure) { setNote({ error: true, words: errorMessage(failure) }); }
     finally { setPolishing(null); }
   };
-  /** The conversation in the Slack group's page, beside the app. */
-  const openInSlack = async () => {
-    const tabId = await window.bridge.openSlackInGroup(card.serverId, card.channelId, flat ? null : card.threadTs);
-    window.dispatchEvent(new CustomEvent(SHOW_GROUP_PAGE, { detail: tabId }));
-    return tabId;
-  };
+  const openInSlack = () => showInSlack(card.serverId, card.channelId, flat ? null : card.threadTs);
   const sendWords = () => { if (assistant) void ask(words); else send(); };
   const openHere = () => { void openInSlack().catch(failure => setNote({ error: true, words: errorMessage(failure) })); };
   const putInSlack = async () => {

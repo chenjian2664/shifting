@@ -81,7 +81,7 @@ function fakeSteps(kept: PullSteps, stubs: Partial<Bridge>) {
     },
     answerPullStep: async (_workspace: string, id: string, revision: number, said: string) => {
       calls.push([said]);
-      replaced(id, revision, each => said === 'leave-out' ? [] : [{ ...each, state: 'PLANNED', detail: null }]);
+      replaced(id, revision, each => said === 'leave-out' ? [] : [{ ...each, state: said === 'found' ? 'DONE' : 'PLANNED', detail: null }]);
     },
     setPullTicketRule: async (_workspace: string, _number: number, { key }: { key: string }, set: CloseRule | null) => {
       calls.push(['rule', key, set]);
@@ -208,6 +208,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           await settle();
           button('Look', host).click();
           await until(() => calls.length === 2, 'Look opens the thread');
+          await until(() => [...host.querySelectorAll('button')].some(each => each.textContent === 'It is there'), 'After a look the user can say what they found');
+          button('It is there', host).click();
+          await until(() => rows().filter(row => row.startsWith('Told ana')).length === 2, 'What was found is done');
+          assert(calls.pop()?.[0] === 'found', 'The step is kept as found');
           assert(JSON.stringify(calls[1]) === JSON.stringify(['slack', 'T1', 'C1', '1766600000.000100']), `The thread: ${JSON.stringify(calls[1])}`);
           await settle();
           button('Send', host).click();
@@ -366,7 +370,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         const right = host.getBoundingClientRect().right;
         const wide = [...section()?.querySelectorAll('*') ?? []].filter(node => node.getBoundingClientRect().right > right + 0.5);
         assert(wide.length === 0, `Nothing leaves the panel at ${right}: ${wide.map(node => `${node.className} ${node.getBoundingClientRect().right} ${node.textContent?.slice(0, 30)}`).join(', ')}`);
-        for (const act of host.querySelectorAll<HTMLElement>('.pull-step:not(.is-idea) > .pull-step__act')) {
+        for (const act of host.querySelectorAll<HTMLElement>('.pull-step:not(.is-asking) > .pull-step__act')) {
           const words = act.parentElement?.querySelector('.pull-details__name')?.getBoundingClientRect();
           assert(words !== undefined && words.right <= act.getBoundingClientRect().left, 'A button stands beside the words, not over them');
         }
