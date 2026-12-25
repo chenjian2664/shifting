@@ -857,6 +857,15 @@ export async function slowWork() {
     assert(priority().value === 'NORMAL' && element('.pull-detail__error').textContent === REFUSED && document.activeElement === priority(), 'One that was refused goes back');
     await choose('LOW'); asked[9].answer.resolve(); await settle(); await settle();
     assert(priority().value === 'LOW' && document.querySelector('.pull-detail__error') === null, 'and the next one holds');
+
+    // Work that was created is there, also when the list can't be read again right away.
+    rows().find(row => row.textContent?.includes('Name the note'))?.click(); await settle();
+    const as = element<HTMLSelectElement>('.new-work [aria-label="Create as"]');
+    as.value = 'LOCAL'; as.dispatchEvent(new Event('change', { bubbles: true })); await settle();
+    press(button('Save work item')); await settle();
+    window.bridge.listEveryWorkItem = async () => { throw new Error(REFUSED); };
+    asked[10].answer.resolve(); await settle(); await settle();
+    assert(document.querySelector('.new-work') === null && rows().every(row => !row.textContent?.includes('Draft')), `Created is not called refused: ${document.querySelector('.new-work__refused')?.textContent}`);
     return true;
   }
   finally { visible(); clock.restore(); root.unmount(); host.remove(); }

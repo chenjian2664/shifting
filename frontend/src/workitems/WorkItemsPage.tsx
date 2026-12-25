@@ -420,7 +420,8 @@ export default function WorkItemsPage({ workspace, jira, issueNumber = null, onS
           ? <NewWork key={openedDraft.id} draft={openedDraft} workspaces={workspaces} epics={epics} jiraConnected={jiraConnected} onBack={() => setPane(null)}
             onClose={kept => { setPane(kept === null ? null : { kind: 'row', id: kept }); newButton.current?.focus(); }}
             onCreated={async id => {
-              await reload();
+              // The work is there, also when the list can't be read again now.
+              await reload().catch(() => {});
               setPane(now => now?.kind === 'new' && now.id === openedDraft.id ? { kind: 'row', id } : now);
             }} />
           : pane?.kind === 'issue'
