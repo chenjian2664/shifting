@@ -14,6 +14,7 @@
 import { Spinner, useWaiting } from '@shifting/ui/slate';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Sparkle, Undo2 } from 'lucide-react';
+import { writesElsewhere } from './MarkdownEditor';
 
 type BetterWordsButtonProps = {
   text: string;
@@ -115,7 +116,12 @@ export default function BetterWordsButton({
       if (replacementText === normalizeTextareaText(requestedText)) return;
       const textarea = textareaRef.current;
       if (textarea !== requestedTextarea || textarea.value !== normalizeTextareaText(requestedText)) return;
-      if (!replaceTextareaText(textarea, replacementText)) {
+      if (writesElsewhere(textarea)) {
+        // Typed in, so that they can be undone, they would take the caret and the page away from there. Discard still brings the old ones back.
+        textarea.setRangeText(replacementText, 0, textarea.value.length, 'end');
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      else if (!replaceTextareaText(textarea, replacementText)) {
         throw new Error('Could not replace the comment text.');
       }
       replacementSeen.current = false;

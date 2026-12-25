@@ -458,6 +458,22 @@ export const run = () => runScenarios([
     need<HTMLButtonElement>('.lrc__ask').click(); await settle();
     await quote('.lrc-message', () => need('textarea[aria-label="Reply to review thread"]'), 'Half\n\n> Is this needed?\n\n');
   }],
+  ['Better words come in where they were asked for, and leave the caret where you write by now', async () => {
+    await open([thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' }), ...Array.from({ length: 12 }, (_, index) => comment(index + 1, 'dana-park', `Comment ${index}.`))]);
+    const better = Promise.withResolvers<string>();
+    Object.assign(window.bridge, { betterWords: () => better.promise });
+    await type(box(), 'looks good to me i think');
+    button('Better words', need('.pr-composer')).click(); await settle();
+    need<HTMLButtonElement>('.lrc__ask').click(); await settle();
+    const reply = need<HTMLTextAreaElement>('textarea[aria-label="Reply to review thread"]');
+    await type(reply, 'It is, becau'); reply.setSelectionRange(6, 6); reply.scrollIntoView({ block: 'center' }); await settle();
+    const at = topOf(reply);
+    better.resolve('Looks good to me.'); await waits(20);
+    assert(box().value === 'Looks good to me.' && document.activeElement === reply && reply.selectionStart === 6, `${box().value} | the caret is in ${document.activeElement?.ariaLabel} at ${reply.selectionStart}`);
+    assert(Math.abs(topOf(reply) - at) <= 1, `And the page stays: ${topOf(reply)} against ${at}`);
+    button('Discard', need('.pr-composer')).click(); await settle();
+    assert(box().value === 'looks good to me i think', `Discard must bring the old ones back: ${box().value}`);
+  }],
   ['A reaction counts at once, and its button neither goes pale nor loses the keyboard', async () => {
     await open([timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: 'Done', remoteId: 1 }, { reactions: [{ content: '+1', count: 2, viewerHasReacted: false }] })]);
     const answer = hold(), chip = need<HTMLButtonElement>('.pr-reaction'), more = need<HTMLButtonElement>('.pr-comment-card .pr-card__menu .pr-reaction-picker__trigger');
