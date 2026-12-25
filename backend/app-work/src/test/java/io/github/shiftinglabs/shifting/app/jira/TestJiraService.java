@@ -212,6 +212,8 @@ class TestJiraService
                 ]}
                 """)).when(remote).request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001/transitions"), eq("GET"), any());
         assertThatThrownBy(() -> jira.closeWork(source, Optional.empty(), Optional.empty(), "close-operation-0001")).hasMessageContaining("Move ENG-7 to Done in Jira");
+        assertThatThrownBy(() -> jira.closeWork(source, Optional.of("in progress"), Optional.of("The pull request merged"), "close-operation-0001"))
+                .hasMessageContaining("in progress is not a done status in Jira");
         verify(remote, never()).request(anyString(), anyString(), anyString(), eq("POST"), any());
         doAnswer(ignored -> {
             JsonNode done = ticket();

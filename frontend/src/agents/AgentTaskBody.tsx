@@ -431,7 +431,7 @@ export function AgentTaskBody({
     showPullRequest();
   };
   const status = runtimeStatus(state);
-  const planned = usePlannedSteps(state.task, status === 'running');
+  const { planned, reload: reloadPlanned } = usePlannedSteps(state.task, status === 'running');
   const keyLane = isDeepSeekKeyLane(state.task?.laneId ?? '');
   const automationActive = state.task?.developmentContinuationUnfinished === true;
   const [mcpOpen, setMcpOpen] = useState(false);
@@ -604,7 +604,7 @@ export function AgentTaskBody({
           .map(work => <LinkedWorkCard key={`${work.createdAt}:${work.targetWorkspaceId}`} work={work} />)}
           {backports.chains.filter(view => view.chain.requestingTaskId === state.task?.id && view.chain.acceptances[0]?.turnId === turnId)
             .map(view => <BackportChainCard key={view.chain.id} view={view} />)}
-          {state.task !== null && <PlannedSteps task={state.task} pull={taskPr} steps={planned.steps.filter(step => step.turnId === turnId)} onChanged={planned.reload} />}</>}
+          {state.task !== null && <PlannedSteps task={state.task} pull={taskPr} planned={planned} turnId={turnId} onChanged={reloadPlanned} />}</>}
         turns={turns} repository={repository} durableTurns={state.turns} durableTurnsLoading={durableTurnsLoading} models={models} now={now} scroll={scroll} workspaceId={state.task?.workspaceId} asking={asking}
         localReview={localReview} onOpenReview={onOpenReview} issueSource={state.task?.issueSource} jiraSource={state.task?.jiraSource} workItem={workItem}
         planTurnId={plan.length > 0 ? planTurnId : null} discussions={discussions?.discussions} discussionBusy={discussions?.busy} onSelectPassage={onSelectPassage} onOpenDiscussion={onOpenDiscussion}

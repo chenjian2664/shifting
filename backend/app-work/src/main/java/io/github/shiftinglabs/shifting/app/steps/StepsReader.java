@@ -40,12 +40,21 @@ public class StepsReader
     public record View(List<TicketSteps.Ticket> tickets, List<Planned> steps, List<Waiting> waiting) {}
 
     /**
+     * A step as it stands now.
+     *
      * @param waitsFor what holds it back although its moment has come
      * @param agent the agent account whose task planned it
      */
     public record Planned(PullRequestStep step, Optional<String> waitsFor, Optional<String> agent) {}
 
     public record Waiting(String workspaceId, String taskId, String title) {}
+
+    /**
+     * What a task planned for its pull request, each at the turn that did.
+     *
+     * @param tickets those that its merge sets to a status, or closes
+     */
+    public record InTask(List<Planned> steps, List<TicketSteps.Ruled> tickets) {}
 
     private final TicketSteps tickets;
     private final PullRequestSteps steps;
@@ -67,10 +76,10 @@ public class StepsReader
         return new View(tickets.list(workspaceId, number), steps.list(workspaceId, number).stream().map(this::read).collect(toImmutableList()), waiting(workspaceId, number));
     }
 
-    /** The steps that a task planned, for the turns of its conversation. */
-    public List<Planned> ofTask(String taskId)
+    public InTask ofTask(String taskId)
     {
-        return steps.listByTask(taskId).stream().map(this::read).collect(toImmutableList());
+        return new InTask(steps.listByTask(taskId).stream().map(this::read).collect(toImmutableList()),
+                tasks.find(TaskId.valueOf(taskId)).filter(task -> task.workspaceId().isPresent()).map(tickets::ruledInTurns).orElse(ImmutableList.of()));
     }
 
     public Planned read(PullRequestStep step)

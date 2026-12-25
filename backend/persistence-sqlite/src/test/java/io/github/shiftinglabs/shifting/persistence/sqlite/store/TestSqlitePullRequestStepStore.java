@@ -90,6 +90,16 @@ class TestSqlitePullRequestStepStore
         assertThat(begun.attempt()).isEqualTo(1);
     }
 
+    @Test
+    void aChangeSavesWhoseWordsItHoldsAndTheSentenceThatAskedForIt()
+    {
+        PullRequestStep idea = step("a", TASK).toBuilder().author(Author.AGENT).state(State.IDEA).turnId(Optional.of("turn-1")).build();
+        store.insertIfAbsent(idea);
+        PullRequestStep planned = idea.toBuilder().author(Author.USER).state(State.PLANNED).turnId(Optional.of("turn-2")).said(Optional.of("then start on it")).build();
+        assertThat(store.update(idea, planned)).isTrue();
+        assertThat(store.find("a")).contains(planned.toBuilder().revision(1).build());
+    }
+
     @ParameterizedTest
     @EnumSource(State.class)
     void onlyWhatWasNotBegunGoesAlongToAnotherPullRequest(State state)

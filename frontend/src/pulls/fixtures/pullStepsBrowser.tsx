@@ -67,7 +67,12 @@ function fakeSteps(kept: PullSteps, stubs: Partial<Bridge>) {
     openSlackInGroup: async (...place: unknown[]) => { calls.push(['slack', ...place]); return 'tab'; },
     getPullSteps: async () => structuredClone(current),
     getPullMessages: async () => [],
-    getTaskSteps: async () => structuredClone(current.steps),
+    getTaskSteps: async () => structuredClone({ steps: current.steps, tickets: current.tickets.map(each => ({ turnId: 'turn-1', ticket: each })) }),
+    setWorkItemCloseRule: async (...told: unknown[]) => {
+      calls.push(['work-rule', ...told]);
+      current = { ...current, tickets: [] };
+      return undefined as never;
+    },
     addPullStep: async (_workspace: string, _number: number, added: { moment: StepMoment; action: StepAction }) => {
       calls.push(['add', added.moment, added.action]);
       const made = step(added.action, { moment: added.moment });
@@ -122,13 +127,13 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
 
 function Turn({ pull }: { pull: PullRequestDto | null }) {
   const [task] = useState(() => ({ id: 'task-1', workspaceId: 'workspace', title: 'Read the upload limit' }) as AgentTaskDto);
-  const { steps, reload } = usePlannedSteps(task, false);
-  return <PlannedSteps task={task} pull={pull} steps={steps} onChanged={reload} />;
+  const { planned, reload } = usePlannedSteps(task, false);
+  return <PlannedSteps task={task} pull={pull} planned={planned} turnId="turn-1" onChanged={reload} />;
 }
 
 /** What a turn of a task shows under its answer. */
-export function showTurn(kept: PullStep[], pull: PullRequestDto | null) {
-  const { calls, restore } = fakeSteps({ tickets: [], steps: kept, waiting: [] }, {});
+export function showTurn(kept: PullStep[], pull: PullRequestDto | null, tickets: StepTicket[] = []) {
+  const { calls, restore } = fakeSteps({ tickets, steps: kept.map(each => ({ ...each, turnId: 'turn-1' })), waiting: [] }, {});
   const fixture = createFixtureRoot();
   fixture.host.style.width = '760px';
   flushSync(() => fixture.root.render(<Turn pull={pull} />));
@@ -329,22 +334,27 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       finally { shown.dispose(); }
     }],
     ['a turn shows what it planned, to change or undo it, also before there is a pull request', async () => {
-      const turn = showTurn([step(SLACK), step(NEXT), step(MAIL, { moment: 'OPENED' })], null);
+      const turn = showTurn([step(SLACK), step(NEXT), step(MAIL, { moment: 'OPENED' })], null, [ticket()]);
       try {
-        await until(() => turn.rows().length === 3, 'The steps show');
+        await until(() => turn.rows().length === 4, 'The steps show');
         const heads = () => [...turn.host.querySelectorAll('.planned-steps > header')].map(head => [...head.children].map(part => part.textContent).filter(Boolean).join(' | '));
-        assert(JSON.stringify(heads()) === JSON.stringify(['When it merges | 2 steps · Slack as you', 'When the pull request opens | 1 step · email as you']), `The heads: ${heads().join('\n')}`);
-        assert(turn.rows()[0].endsWith('says why now: {pull request}”'), `No address is there yet: ${turn.rows()[0]}`);
-        assert(turn.rows()[1] === 'Start “Limit by plan” | “Read the limit from the plan.” · Codex', `The task’s words: ${turn.rows()[1]}`);
+        assert(JSON.stringify(heads()) === JSON.stringify(['When it merges | 3 steps · Slack and Jira as you', 'When the pull request opens | 1 step · email as you']), `The heads: ${heads().join('\n')}`);
+        assert(turn.rows()[0].startsWith('Set DEMO-7 to Done, with a comment'), `The ticket’s rule: ${turn.rows()[0]}`);
+        assert(turn.rows()[1].endsWith('says why now: {pull request}”'), `No address is there yet: ${turn.rows()[1]}`);
+        assert(turn.rows()[2] === 'Start “Limit by plan” | “Read the limit from the plan.” · Codex', `The task’s words: ${turn.rows()[2]}`);
         button('Change', turn.host).click();
-        await until(() => turn.host.querySelector('textarea') !== null, 'The first opens');
+        await until(() => turn.host.querySelector('.pull-step__form') !== null, 'The first opens');
+        button('Cancel', turn.host).click();
+        await settle();
+        [...turn.host.querySelectorAll<HTMLButtonElement>('.pull-details__row')][1].click();
+        await until(() => turn.host.querySelector('textarea') !== null, 'Any other opens with a click');
         changeInput(element<HTMLTextAreaElement>('textarea', turn.host), 'The limit is read from the settings.');
         await settle();
         button('Save', turn.host).click();
-        await until(() => turn.rows()[0] === 'Tell ana in #uploads | “The limit is read from the settings.”', 'The new words show');
+        await until(() => turn.rows()[1] === 'Tell ana in #uploads | “The limit is read from the settings.”', 'The new words show');
         button('Undo', turn.host).click();
         await until(() => turn.rows().length === 1, 'What the merge would do is gone');
-        assert(JSON.stringify(turn.calls.map(([what]) => what)) === JSON.stringify(['change', 'leave-out', 'leave-out']), `What was said: ${JSON.stringify(turn.calls)}`);
+        assert(JSON.stringify(turn.calls.map(([what]) => what)) === JSON.stringify(['change', 'work-rule', 'leave-out', 'leave-out']), `What was said: ${JSON.stringify(turn.calls)}`);
       }
       finally { turn.dispose(); }
       const after = showTurn([step(SLACK, { state: 'DONE' }), step(NEXT, { state: 'FAILED', detail: 'The agent is not signed in' })], pr({ number: 40, state: 'merged', htmlUrl: ADDRESS }));

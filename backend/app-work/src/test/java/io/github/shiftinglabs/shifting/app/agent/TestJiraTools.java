@@ -32,6 +32,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
 import io.github.shiftinglabs.shifting.agent.core.TitleSource;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
@@ -117,7 +118,8 @@ class TestJiraTools
     private final JiraClient jira = mock(JiraClient.class);
     private final JiraConnections connections = mock(JiraConnections.class);
     private final ObjectMapper mapper = new ObjectMapper();
-    private final TaskTurnWords words = new TaskTurnWords(turns, logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
+    private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), sources,
+            mock(PullRequestTaskStore.class));
     private final PrivateItems privateItems = mock(PrivateItems.class);
     private final SourceAccess access = mock(SourceAccess.class);
     private final HeldSources held = mock(HeldSources.class);

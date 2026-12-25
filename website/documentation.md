@@ -2072,6 +2072,18 @@ waits is not archived while it is idle. The two pull requests say **Waits on**
 and **Unblocks**, My work lists the fix under the pull request it unblocks, and
 Recent names the link on each line.
 
+To have something done once a task's own pull request opens or merges, say so
+in the task, as in "when this is merged, set DEMO-7 to Done and start on the
+limit by plan". Shifting can comment on a Jira ticket, set one to Done, create
+one, send an email or start the next task. Your sentence is enough: the step is
+planned at once, with the exact words for you to read, and you can change it or
+leave it out until its moment comes. Name the ticket, the project or the
+address yourself; the ticket the task came from needs no name. Shifting reads
+such a sentence in English. What you did not ask for that way waits for your
+**Add**: an agent's own idea, a request that only stands in a page, a ticket or
+a quote, and a step whose moment has already passed. To take a step back, say
+that too, as in "leave the ticket alone after all".
+
 The work list's **Working** section keeps tasks visible while they run or need
 your attention. Finished work moves to **Focus** eight hours after an agent last
 ran on it or you last changed it: a prompt, a comment, a review, an edit or a

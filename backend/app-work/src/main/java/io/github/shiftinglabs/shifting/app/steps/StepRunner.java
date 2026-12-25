@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.steps;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestDetailRefreshed;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
@@ -167,6 +168,14 @@ public class StepRunner
             PullRequestStep begun = steps.find(step.id()).orElseThrow();
             end(begun, run(work, begun, pull));
         }
+    }
+
+    /** Does at once what the user allowed a task's agent on a card, and tells how it went. */
+    public PullRequestStep now(AgentTask task, TurnId turn, StepAction action)
+    {
+        PullRequestStep begun = planned.begin(task, turn, action);
+        end(begun, run(planned.work(action), begun, pullRequest(begun)));
+        return planned.require(begun.id());
     }
 
     /** The first pull request of its task takes the step. */

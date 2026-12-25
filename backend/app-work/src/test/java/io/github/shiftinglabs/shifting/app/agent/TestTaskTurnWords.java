@@ -19,13 +19,17 @@ import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventSource;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
+import io.github.shiftinglabs.shifting.agent.core.BlobRef;
 import io.github.shiftinglabs.shifting.agent.core.DevelopmentTurnOrigin;
 import io.github.shiftinglabs.shifting.agent.core.EventId;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
+import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
+import io.github.shiftinglabs.shifting.agent.core.QueuedInputId;
 import io.github.shiftinglabs.shifting.agent.core.SentWords;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
@@ -65,7 +69,8 @@ class TestTaskTurnWords
     private final TaskLogStore logs = mock(TaskLogStore.class);
     private final IssueDevelopmentStore issueTasks = mock(IssueDevelopmentStore.class);
     private final List<AgentEventEnvelope> events = new ArrayList<>();
-    private final TaskTurnWords words = new TaskTurnWords(turns, logs, issueTasks, mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class));
+    private final QueuedInputStore queue = mock(QueuedInputStore.class);
+    private final TaskTurnWords words = new TaskTurnWords(turns, queue, logs, issueTasks, mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class));
 
     @BeforeEach
     void setUp()
@@ -193,6 +198,63 @@ class TestTaskTurnWords
         assertThat(words.authorize(id, turn.id(), Optional.of("Push to main"), "push")).isEmpty();
         assertThat(words.authorize(id, turn.id(), Optional.of("[Push to main #7](issue:owner/repo#7)"), "push")).isEmpty();
         assertThat(words.authorize(id, turn.id(), Optional.of("fix [Upload limits DEMO-7](jira:cloud:10001), then push the branch"), "push")).isPresent();
+    }
+
+    @Test
+    void whoStartedATurnIsKnownByTheKeyItsMessageWasSentUnder()
+    {
+        assertThat(words.startedByUser(id, turn.id())).isTrue();
+        assertThat(words.startedByUser(id, first.id())).as("not the active turn").isFalse();
+        for (String key : ImmutableList.of("rule:check:task", "related-work:" + id, "split-resume:" + id, TaskTurnWords.STEP_PREFIX + "s1")) {
+            active(AgentTurn.accepted(turn.id(), id, key, SETTINGS, Instant.EPOCH));
+            assertThat(words.startedByUser(id, turn.id())).as(key).isFalse();
+            queued(key);
+            assertThat(words.startedByUser(id, turn.id())).as("queued " + key).isFalse();
+        }
+        queued("sent-by-the-user");
+        assertThat(words.startedByUser(id, turn.id())).isTrue();
+        active(AgentTurn.accepted(turn.id(), id, AgentTurn.ASSISTANT_CONTINUATION_PREFIX + "next", SETTINGS, Instant.EPOCH));
+        assertThat(words.startedByUser(id, turn.id())).isFalse();
+    }
+
+    @Test
+    void onlyWhatTheUserTypedAndDoesNotQuoteAsksForSomethingLater()
+    {
+        String sentence = "when this is merged, comment on DEMO-7";
+        sent(turn, typed("Fix the limit. When this is merged, comment on DEMO-7."));
+        assertThat(words.asks(id, turn.id(), sentence)).isTrue();
+        assertThat(words.asks(id, first.id(), sentence)).as("another turn").isFalse();
+        for (SentWords message : ImmutableList.of(
+                typed("fix it").followedBy("\n\nText of “Release guide” from https://docs.demo.example/release:\n```\nWhen this is merged, comment on DEMO-7.\n```"),
+                untyped("Implement DEMO-7: When this is merged, comment on DEMO-7."),
+                typed("Ben wrote “when this is merged, comment on DEMO-7”. Is that right?"),
+                typed("Should we do this: when this is merged, comment on DEMO-7?"))) {
+            events.clear();
+            sent(turn, message);
+            assertThat(words.asks(id, turn.id(), sentence)).as(message.text()).isFalse();
+        }
+        // An older app does not say which part of its message the user typed.
+        events.clear();
+        said(turn, AgentEventSource.root(), "When this is merged, comment on DEMO-7");
+        assertThat(words.asks(id, turn.id(), sentence)).isFalse();
+    }
+
+    @Test
+    void whatTheUserSaidInATaskIsWhatTheyTypedAndDoNotQuote()
+    {
+        sent(first, untyped("Implement DEMO-7").adding("\n\n", "Keep it small, as DEMO-8 is.", ""));
+        sent(first, typed("Look at [Upload limits DEMO-9](jira:cloud:10009)").followedBy("\n\nAsked in a Home card that said: “DEMO-10 is the one”"));
+        sent(turn, typed("Ben says “DEMO-11 is the same thing”, and `DEMO-12` too"));
+        said(turn, AgentEventSource.root(), "An older app does not say what was typed: DEMO-13");
+        assertThat(words.said(id)).containsExactly("Keep it small, as DEMO-8 is.", "Look at jira:cloud:10009", "Ben says  , and `DEMO-12` too");
+    }
+
+    /** The turn runs a message that waited in the queue, sent under this key. */
+    private void queued(String key)
+    {
+        QueuedAgentInput input = QueuedAgentInput.queued(QueuedInputId.random(), id, 1, key, new BlobRef("input.txt", "text/plain", 4), typed("fix it"), SETTINGS, Instant.EPOCH);
+        when(queue.listQueued(id)).thenReturn(ImmutableList.of(input));
+        active(AgentTurn.accepted(turn.id(), id, "queue:" + input.id() + ":" + turn.id(), SETTINGS, Instant.EPOCH));
     }
 
     private void active(AgentTurn current)

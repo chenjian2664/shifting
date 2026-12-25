@@ -32,7 +32,6 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -66,17 +65,17 @@ class SlackMessages
     private final SlackGroup group;
     private final SourceAccess access;
     private final WorkLinkStore links;
+    private final SlackPlaces places;
     private final Clock clock;
 
-    private record Channel(Workspace workspace, String id) {}
-
-    SlackMessages(SlackWindow window, SlackThreads threads, SlackGroup group, SourceAccess access, WorkLinkStore links, Clock clock)
+    SlackMessages(SlackWindow window, SlackThreads threads, SlackGroup group, SourceAccess access, WorkLinkStore links, SlackPlaces places, Clock clock)
     {
         this.window = requireNonNull(window, "window is null");
         this.threads = requireNonNull(threads, "threads is null");
         this.group = requireNonNull(group, "group is null");
         this.access = requireNonNull(access, "access is null");
         this.links = requireNonNull(links, "links is null");
+        this.places = requireNonNull(places, "places is null");
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -142,8 +141,13 @@ class SlackMessages
     private static WorkRef ref(SlackAddress address, SlackThread thread)
     {
         int answers = thread.posts().size() - 1;
-        return ref(address, clip(thread.posts().getFirst().authorName(), NAME) + " in " + thread.channelName().orElse("Slack"),
-                answers == 0 ? "" : answers + (answers == 1 ? " answer" : " answers"));
+        return ref(address, called(thread), answers == 0 ? "" : answers + (answers == 1 ? " answer" : " answers"));
+    }
+
+    /** People know a thread by who began it. */
+    static String called(SlackThread thread)
+    {
+        return clip(thread.posts().getFirst().authorName(), NAME) + " in " + thread.channelName().orElse("Slack");
     }
 
     private static WorkRef ref(SlackAddress address, String title, String facts)
@@ -187,7 +191,7 @@ class SlackMessages
 
     private Item channel(Viewer viewer, String name)
     {
-        List<Workspace> open = open(viewer);
+        List<Workspace> open = places.open(viewer.workspaceId());
         viewer.check(name, ImmutableList.of(name));
         if (!viewer.gate().named(viewer.task(), name)) {
             ItemUnavailableException.refuse(name + " opens only when the user names it in a message of this task. If you need it, end the turn with a question that offers “Open "
@@ -196,53 +200,12 @@ class SlackMessages
         if (viewer.local() || !viewer.attended()) {
             ItemUnavailableException.refuse("Shifting asks Slack only in a turn the user starts");
         }
-        Channel channel = find(name, open);
-        String address = channel.workspace().url().replaceFirst("/?$", "/archives/" + channel.id());
+        SlackPlaces.Place channel = places.channel(name, open);
+        String address = channel.workspace().url().replaceFirst("/?$", "/archives/" + channel.channel());
         WorkRef ref = new WorkRef(WorkRef.SLACK, name, name + " in " + channel.workspace().name(), "", "", Optional.of(address), Optional.empty());
-        return item("slack:" + channel.id(), ref, "read now",
+        return item("slack:" + channel.channel(), ref, "read now",
                 ImmutableList.of(NOTICE, "Its last messages, without the answers in their threads. The thread of one opens at " + address + "/ and the number behind its time"),
-                window.history(channel.workspace().team(), channel.id()));
-    }
-
-    /** The signed-in workspaces that the user does not keep out of the task's repository. */
-    private List<Workspace> open(Viewer viewer)
-    {
-        List<Workspace> signedIn = group.workspaces();
-        if (signedIn.isEmpty()) {
-            ItemUnavailableException.refuse(SlackWindow.NO_PAGE);
-        }
-        List<Workspace> open = signedIn.stream().filter(workspace -> access.pageRefusal(viewer.workspaceId(), workspace.url()).isEmpty()).collect(toImmutableList());
-        if (open.isEmpty()) {
-            ItemUnavailableException.refuse(NOT_ALLOWED);
-        }
-        return open;
-    }
-
-    /** The one channel with this name that the user is in. */
-    private Channel find(String name, List<Workspace> workspaces)
-    {
-        List<Channel> found = new ArrayList<>();
-        Optional<SlackFailure> silent = Optional.empty();
-        for (Workspace workspace : workspaces) {
-            try {
-                window.channels(workspace.team()).stream().filter(channel -> name.equals("#" + channel.name())).findFirst()
-                        .ifPresent(channel -> found.add(new Channel(workspace, channel.id())));
-            }
-            catch (SlackFailure failure) {
-                silent = Optional.of(failure);
-            }
-        }
-        if (found.size() > 1) {
-            ItemUnavailableException.refuse("more than one Slack workspace has it: " + found.stream().map(channel -> channel.workspace().name()).collect(joining(", "))
-                    + ". The link to one of its messages tells which one is meant");
-        }
-        if (found.isEmpty()) {
-            silent.ifPresent(failure -> {
-                throw failure;
-            });
-            ItemUnavailableException.refuse("the user is in no Slack channel with this name");
-        }
-        return found.getFirst();
+                window.history(channel.workspace().team(), channel.channel()));
     }
 
     /** What it links to opens like what a ticket links to. */

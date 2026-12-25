@@ -99,8 +99,8 @@ class TestSessionTools
     private static final AgentPermissionScope OWN_TASK = new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, false);
     private static final AgentPermissionScope REVIEW = new AgentPermissionScope(AgentPermissionPolicy.AUTO, SessionAccess.FULL, true).withReadOnlySubagents(true);
     private static final List<String> WRITES_AS_THE_USER = ImmutableList.of("read_task_jira", "transition_task_jira", "comment_task_jira", "send_email",
-            "replace_task_pull_request", "push_task_branch", "close_task_pull_request", "reply_task_pull_request_threads", "create_issue", "create_task_pull_request",
-            "update_task_pull_request_description", "update_task_pull_request_title", "set_task_pull_request_labels", "mark_task_pull_request_ready",
+            "pull_request_steps", "replace_task_pull_request", "push_task_branch", "close_task_pull_request", "reply_task_pull_request_threads", "create_issue",
+            "create_task_pull_request", "update_task_pull_request_description", "update_task_pull_request_title", "set_task_pull_request_labels", "mark_task_pull_request_ready",
             "mark_task_pull_request_draft", "request_task_pull_request_reviewers", "comment_task_pull_request");
     private static final List<String> OWN_WORK = ImmutableList.of("look_up +helpers", "report_development_result +helpers", "rename_task +helpers",
             "create_draft_pull_request +helpers", "related_workspace_work");
@@ -215,6 +215,8 @@ class TestSessionTools
         AgentReviewStore reviews = mock(AgentReviewStore.class);
         Tool context = Tool.withSchema("review_get_context", "Read the review", "{}", _ -> "").forSubagents();
         Tool finish = Tool.withSchema("review_finish", "Finish the review", "{}", _ -> "");
+        JiraTools jira = new JiraTools(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
+                mock(TaskTurnWords.class), nothingClosed(), mock(), mapper);
         return TaskToolCatalog.builder()
                 .reviews(_ -> Optional.of(new ReviewBridge(ImmutableList.of(context, finish), "Review privately")))
                 .issueBound(_ -> false)
@@ -232,9 +234,10 @@ class TestSessionTools
                         new LookUpTools(tasks, turns, workspaces, mock(HostingIntegrations.class), nothingClosed(), mock(), mock(), mock(), mapper, Clock.systemUTC()),
                         new DevelopmentTools(tasks, turns, reviews, provider(naming), mock()),
                         new RelatedWorkTools(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()),
-                        new JiraTools(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
-                                mock(TaskTurnWords.class), nothingClosed(), mock(), mapper),
+                        jira,
                         new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class)),
+                        new StepTools(provider(publications), turns, mock(TaskTurnWords.class), jira, mock(JiraConnections.class), google, mock(), mock(), mock(), nothingClosed(),
+                                mock(), mock(), mapper),
                         new ReplacementTools(provider(replacements), turns),
                         new PullRequestTools(provider(publications), turns)))
                 .build();

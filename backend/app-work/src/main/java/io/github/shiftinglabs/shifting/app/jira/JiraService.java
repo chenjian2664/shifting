@@ -164,7 +164,7 @@ public class JiraService
 
     /**
      * Moves a ticket into its workflow's done status for its finished work, after the comment if there is one. The status named wins among done
-     * statuses; with none named there must be exactly one. A ticket already done is left as it is.
+     * statuses; with none named there must be exactly one. A ticket already done is left as it is. A named status that is not a done one stops it.
      */
     public JiraIssue closeWork(JiraIssueSource source, Optional<String> status, Optional<String> comment, String operationId)
     {
@@ -172,6 +172,9 @@ public class JiraService
             JiraDtos.Detail detail = fresh(source, detail(source.connectionId(), source.cloudId(), source.issueId(), true));
             if ("done".equalsIgnoreCase(detail.issue().status().category())) {
                 return detail.issue();
+            }
+            if (status.isPresent()) {
+                requireDone(detail, status.orElseThrow());
             }
             if (comment.isPresent()) {
                 // A comment changes the ticket too, and only the ticket as it was read last can move.
@@ -193,6 +196,16 @@ public class JiraService
             }
             return moved.issue();
         });
+    }
+
+    /** Stops when the ticket's workflow has the status, but not as a done one. Closing takes only those, and would choose another without a word. */
+    public static void requireDone(JiraDtos.Detail detail, String status)
+    {
+        JiraIssue issue = detail.issue();
+        if (Stream.concat(Stream.of(issue.status()), detail.transitions().stream().map(JiraDtos.Transition::to))
+                .anyMatch(known -> known.name().equalsIgnoreCase(status) && !"done".equalsIgnoreCase(known.category()))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, status + " is not a done status in Jira. Name one that is, or move " + issue.key() + " there yourself.");
+        }
     }
 
     private static JiraDtos.Detail fresh(JiraIssueSource source, JiraDtos.Detail detail)

@@ -1,0 +1,212 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.agent;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
+import io.github.shiftinglabs.shifting.app.items.SlackPlaces.Place;
+import io.github.shiftinglabs.shifting.app.items.SlackPlaces;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
+import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
+import io.github.shiftinglabs.shifting.app.steps.StepRunner;
+import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** The part of the tool that writes in Slack, and what it does at once. */
+class TestStepToolsInSlack
+{
+    private static final Instant NOW = Instant.parse("2026-12-20T12:00:00Z");
+    private static final Workspace DEMO = new Workspace("T1", "Demo", "https://demo.slack.com/", "U1", true, ImmutableList.of());
+    private static final String THREAD = "https://demo.slack.com/archives/C1/p1766600000000100";
+    private static final String CARD = "slack:C1:1766600000.000100";
+    private static final String SENTENCE = "When this is merged, tell ana in the thread that it works.";
+    private static final SlackMessage ANSWER = new SlackMessage("T1", "C1", Optional.of("1766600000.000100"), "ana in #uploads", "It works with 20 MB now.");
+
+    private final TaskId id = TaskId.random();
+    private final AgentTask task = created(id, Optional.of("workspace"), true, "Read the limit", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
+            Path.of("/tmp/task"), AgentPermissionPolicy.AUTO, NOW);
+    private final AgentTurn turn = AgentTurn.accepted(TurnId.random(), id, "first", new AgentTurnSettings(Optional.of("model"), Optional.empty(), AgentPermissionPolicy.AUTO,
+            Duration.ofMinutes(10), ImmutableList.of(), Optional.empty(), Optional.empty()), NOW);
+    private final TaskPublicationService publications = mock(TaskPublicationService.class);
+    private final AgentTurnStore turns = mock(AgentTurnStore.class);
+    private final TaskTurnWords words = mock(TaskTurnWords.class);
+    private final PullRequestSteps steps = mock(PullRequestSteps.class);
+    private final StepRunner runner = mock(StepRunner.class);
+    private final SlackPlaces places = mock(SlackPlaces.class);
+    private final WorkOrigins origins = mock(WorkOrigins.class);
+    private final PrivateItems privateItems = mock(PrivateItems.class);
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final StepTools feature = new StepTools(provider(publications), turns, words, mock(JiraTools.class), mock(), mock(GoogleWorkspace.class), provider(steps),
+            provider(mock(TicketSteps.class)), provider(origins), provider(privateItems), provider(places), provider(runner), mapper);
+    private final List<String> asked = new ArrayList<>();
+    private ProviderApprovalDecision decision = ProviderApprovalDecision.allow();
+
+    @BeforeEach
+    void setUp()
+    {
+        when(publications.offered(id)).thenReturn(Optional.of(task));
+        when(publications.eligible(id)).thenReturn(Optional.of(task));
+        when(turns.findActive(id)).thenReturn(Optional.of(turn));
+        when(words.startedByUser(any(), any())).thenReturn(true);
+        when(words.asks(any(), any(), anyString())).thenReturn(true);
+        when(words.said(any())).thenReturn(ImmutableList.of(SENTENCE));
+        when(privateItems.closed(any())).thenReturn(true);
+        when(origins.of(any(), any())).thenReturn(ImmutableList.of());
+        when(places.thread("workspace", SlackAddress.of(THREAD).orElseThrow())).thenReturn(new Place(DEMO, "C1", Optional.of("1766600000.000100"), "ana in #uploads"));
+        when(places.channel("workspace", "#uploads")).thenReturn(new Place(DEMO, "C1", Optional.empty(), "#uploads"));
+        when(places.workspace("T1")).thenReturn("Demo");
+        when(steps.ready(any(), any())).thenAnswer(call -> call.getArgument(1));
+        when(steps.add(any(), any(), any(), any(), any())).thenAnswer(call -> step(call.getArgument(3),
+                call.<Optional<String>>getArgument(4).isPresent() ? State.PLANNED : State.IDEA, Optional.empty()));
+    }
+
+    @Test
+    void theThreadThatTheWorkCameFromIsAnsweredOnceThePullRequestMerges()
+            throws Exception
+    {
+        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
+                WorkLink.slack(CARD), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
+
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", SENTENCE)).path("note").asText()).startsWith("Planned.");
+        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(SENTENCE));
+    }
+
+    @Test
+    void aThreadOrAChannelCountsOnlyWhenTheUserNamedIt()
+            throws Exception
+    {
+        SlackMessage inChannel = new SlackMessage("T1", "C1", Optional.empty(), "#uploads", ANSWER.text());
+        String sentence = "Once it is merged, post in #uploads that it works.";
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "uploads", "words", sentence)).path("note").asText())
+                .startsWith("Saved as an idea only, because the user did not name #uploads");
+        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.empty());
+
+        when(words.said(any())).thenReturn(ImmutableList.of(sentence));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#uploads", "words", sentence)).path("note").asText()).startsWith("Planned.");
+        verify(steps).add(task, turn.id(), Moment.MERGED, inChannel, Optional.of(sentence));
+
+        // The user pasted the link to an answer in the thread.
+        String answer = "https://demo.slack.com/archives/C1/p1766610000000200?thread_ts=1766600000.000100&cid=C1";
+        String linked = "When it is merged, reply in the thread " + answer;
+        when(words.said(any())).thenReturn(ImmutableList.of(linked));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", answer, "words", linked)).path("note").asText()).startsWith("Planned.");
+        verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(linked));
+
+        assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text()))).hasMessageContaining("did not come from a thread in Slack");
+    }
+
+    @Test
+    void whatGoesOutNowIsShownToTheLetterFirst()
+            throws Exception
+    {
+        Map<String, Object> message = ImmutableMap.of("text", ANSWER.text(), "channel", THREAD);
+        when(runner.now(task, turn.id(), ANSWER)).thenReturn(step(ANSWER, State.DONE, Optional.of(THREAD)));
+        assertThat(text("now", message)).isEqualTo("Done. It is at " + THREAD + ". Tell the user in one line.");
+        assertThat(asked).containsExactly("Write in Slack|ana in #uploads · Demo\n\nIt works with 20 MB now.");
+
+        when(runner.now(task, turn.id(), ANSWER)).thenReturn(step(ANSWER, State.UNSURE, Optional.empty()));
+        assertThat(text("now", message)).contains("Nobody knows whether it went out", "Do not do it again");
+
+        decision = ProviderApprovalDecision.deny();
+        clearInvocations(runner);
+        assertThat(text("now", message)).isEqualTo("Not approved. Nothing was posted. Do not retry without a new user request.");
+        verify(runner, never()).now(any(), any(), any());
+    }
+
+    @Test
+    void whatCannotGoOutNowIsSaidBeforeTheUserIsAsked()
+    {
+        when(steps.ready(eq(task), any())).thenThrow(new IllegalStateException("Waits until Shifting’s window is open"));
+
+        assertThatThrownBy(() -> text("now", ImmutableMap.of("text", ANSWER.text(), "channel", THREAD))).hasMessageContaining("window is open");
+        assertThat(asked).isEmpty();
+        assertThatThrownBy(() -> tool(ImmutableMap.of("operation", "plan", "when", "now", "do", "next_task", "title", "Limit by plan", "text", "Go on")))
+                .hasMessageContaining("Only slack and new_ticket are done now here");
+    }
+
+    private JsonNode call(String when, Map<String, Object> what)
+            throws Exception
+    {
+        return mapper.readTree(text(when, what));
+    }
+
+    private String text(String when, Map<String, Object> what)
+            throws Exception
+    {
+        return tool(ImmutableMap.<String, Object>builder().put("operation", "plan").put("when", when).put("do", "slack").putAll(what).buildOrThrow());
+    }
+
+    private String tool(Map<String, Object> input)
+            throws Exception
+    {
+        return tools(feature, attended(id, (request, _) -> {
+            asked.add(request.title() + "|" + request.detail());
+            return CompletableFuture.completedFuture(decision);
+        })).get(StepTools.TOOL_NAME).call(mapper.writeValueAsString(input));
+    }
+
+    private static PullRequestStep step(StepAction action, State state, Optional<String> result)
+    {
+        return new PullRequestStep("step-1", "workspace", Optional.of("PULL:1:40"), Optional.empty(), Optional.empty(), Moment.MERGED, action, Author.AGENT, Optional.empty(),
+                state, Optional.empty(), 1, Optional.empty(), result, 1, NOW, NOW);
+    }
+}

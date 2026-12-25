@@ -16,6 +16,7 @@ package io.github.shiftinglabs.shifting.app.web;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestMessages;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.app.steps.StepsReader;
+import io.github.shiftinglabs.shifting.app.steps.StepsReader.InTask;
 import io.github.shiftinglabs.shifting.app.steps.StepsReader.Planned;
 import io.github.shiftinglabs.shifting.app.steps.StepsReader.View;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
@@ -75,7 +76,7 @@ public class PullRequestStepsController
     }
 
     @GetMapping("/tasks/{taskId}/steps")
-    public List<Planned> ofTask(@PathVariable String workspaceId, @PathVariable String taskId)
+    public InTask ofTask(@PathVariable String workspaceId, @PathVariable String taskId)
     {
         return reader.ofTask(taskId);
     }

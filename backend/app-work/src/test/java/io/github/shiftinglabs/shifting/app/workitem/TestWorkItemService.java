@@ -436,11 +436,11 @@ class TestWorkItemService
         WorkItemLink ticket = ticket();
         pull("org/repo#40", GoalItemState.WORKING);
         CloseRule rule = new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true);
-        WorkItemView made = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule);
+        WorkItemView made = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule, Optional.empty());
         assertThat(made.title()).isEqualTo("Timestamp filter fails");
         assertThat(made.links()).extracting(GoalItemView::key).containsExactly(ticket.reference().key(), "org/repo#40");
         assertThat(made.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#40.");
-        assertThat(service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule)).as("The same again changes nothing").isEqualTo(made);
+        assertThat(service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#40", rule, Optional.empty())).as("The same again changes nothing").isEqualTo(made);
 
         pull("org/repo#40", GoalItemState.MERGED);
         service.receipt("workspace", made.id(), "merged:org/repo#40", "Pull request #40 merged");
@@ -448,10 +448,26 @@ class TestWorkItemService
         assertThat(find(made.id()).state()).isEqualTo(WorkItem.State.DONE);
 
         pull("org/repo#41", GoalItemState.WORKING);
-        WorkItemView again = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#41", rule);
+        WorkItemView again = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#41", rule, Optional.empty());
         assertThat(again.id()).isEqualTo(made.id());
         assertThat(again.state()).isEqualTo(WorkItem.State.WORKING);
         assertThat(again.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#41.");
+    }
+
+    @Test
+    void aTaskGivesItsTicketARuleUnlessItIsTheWorkOfAnother()
+    {
+        WorkItemLink ticket = ticket();
+        task("Fix the filter", GoalItemState.IDLE);
+        CloseRule rule = new CloseRule(CloseRule.Mode.AUTO, Optional.of("Done"), false);
+        WorkItemView made = service.closeWith("workspace", ticket, GoalItemKind.TASK, TASK_KEY, rule, Optional.empty());
+        assertThat(made.links()).extracting(GoalItemView::key).containsExactly(ticket.reference().key(), TASK_KEY);
+        assertThat(made.closing()).map(WorkItemClosing::detail).contains("Waiting until the work is done.");
+
+        WorkItemLink other = GoalReferenceReader.jiraLink(new JiraIssueSource("connection", "cloud", "11", "DEMO-413", "https://example.atlassian.net/browse/DEMO-413",
+                "Another ticket", "", NOW), NOW);
+        assertThatThrownBy(() -> service.closeWith("workspace", other, GoalItemKind.TASK, TASK_KEY, rule, Optional.empty()))
+                .hasMessageContaining("This task is the work of Timestamp filter fails. Link its pull request instead.");
     }
 
     @Test

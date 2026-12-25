@@ -41,6 +41,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
@@ -115,6 +116,12 @@ public class PullRequestSteps
                 .sorted(comparing(PullRequestStep::createdAt).thenComparing(PullRequestStep::id)).collect(toImmutableList());
     }
 
+    /** The steps of a task's pull request, or those planned in the task while it has none. */
+    public List<PullRequestStep> list(AgentTask task)
+    {
+        return ownership.linkedPullRequest(task).map(pull -> list(task.workspaceId().orElseThrow(), pull.number())).orElseGet(() -> listByTask(task.id().toString()));
+    }
+
     /** The steps planned in a task, which its conversation shows at the turn that planned them. */
     public List<PullRequestStep> listByTask(String taskId)
     {
@@ -140,7 +147,9 @@ public class PullRequestSteps
     }
 
     /**
-     * A task's agent plans a step. Asked for twice in one turn, it is one step.
+     * A task's agent plans a step. The same step again while it is still to come is no second one, and the user's sentence turns an idea into a
+     * plan. One whose moment has passed would be done before anybody could look at it, so it is an idea, too. An idea that was left out does not
+     * come back by itself.
      *
      * @param said the user's sentence that asks for it; without one it is only an idea
      */
@@ -149,15 +158,55 @@ public class PullRequestSteps
         String workspaceId = task.workspaceId().orElseThrow();
         String taskId = task.id().toString();
         StepAction checked = work(action).check(workspaceId, action);
-        List<PullRequestStep> before = steps.listByTask(taskId);
-        checkArgument(before.stream().filter(step -> OPEN.contains(step.state())).count() < MOST, "A task plans at most %s steps", MOST);
-        checkArgument(said.isPresent() || before.stream().filter(step -> step.state() == State.IDEA).count() < IDEAS, "%s ideas already wait for the user", IDEAS);
         Optional<String> key = key(task, workspaceId);
+        Moment due = key.map(pull -> stillToCome(moment, pull)).orElse(moment);
+        State state = said.isPresent() && due == moment ? State.PLANNED : State.IDEA;
         Instant now = clock.instant();
-        PullRequestStep step = new PullRequestStep(stableId(taskId + "\n" + turn + "\n" + moment + "\n" + checked).toString(), workspaceId, key, Optional.of(taskId),
-                Optional.of(turn.toString()), key.map(pull -> stillToCome(moment, pull)).orElse(moment), checked, Author.AGENT, said, said.isPresent() ? State.PLANNED : State.IDEA,
-                Optional.empty(), 0, Optional.empty(), Optional.empty(), 0, now, now);
+        List<PullRequestStep> before = steps.listByTask(taskId);
+        List<PullRequestStep> same = before.stream().filter(step -> step.moment() == due && step.action().equals(checked)).collect(toImmutableList());
+        Optional<PullRequestStep> open = same.stream().filter(step -> OPEN.contains(step.state())).findFirst();
+        if (open.isPresent()) {
+            PullRequestStep step = open.orElseThrow();
+            boolean askedNow = step.state() == State.IDEA && state == State.PLANNED;
+            return askedNow ? save(step, step.in(state, Optional.empty(), now).toBuilder().turnId(Optional.of(turn.toString())).said(said).build()) : step;
+        }
+        long left = same.stream().filter(step -> step.state() == State.LEFT_OUT).count();
+        checkArgument(said.isPresent() || left == 0, "This was left out before, so only the user's own words bring it back");
+        checkArgument(before.stream().filter(step -> OPEN.contains(step.state())).count() < MOST, "A task plans at most %s steps", MOST);
+        checkArgument(state == State.PLANNED || before.stream().filter(step -> step.state() == State.IDEA).count() < IDEAS, "%s ideas already wait for the user", IDEAS);
+        // Two calls at once make one step, too.
+        String id = stableId(taskId + "\n" + turn + "\n" + due + "\n" + checked + "\n" + left).toString();
+        PullRequestStep step = new PullRequestStep(id, workspaceId, key, Optional.of(taskId), Optional.of(turn.toString()), due, checked, Author.AGENT,
+                said.filter(_ -> state == State.PLANNED), state, Optional.empty(), 0, Optional.empty(), Optional.empty(), 0, now, now);
         return plan(step);
+    }
+
+    /**
+     * What an agent wants to do at once, as the user sees it on a card: with the pull request's address in its words. What cannot be done now is
+     * refused before they are asked.
+     */
+    public StepAction ready(AgentTask task, StepAction action)
+    {
+        StepAction checked = work(action).check(task.workspaceId().orElseThrow(), action);
+        StepAction ready = ownership.linkedPullRequest(task).map(PullRequest::htmlUrl).map(checked::withPullRequest).orElse(checked);
+        checkArgument(ready.equals(ready.withPullRequest("")), "There is no pull request yet whose address could stand in these words");
+        work(ready).waitsFor(ready).ifPresent(reason -> {
+            throw new IllegalStateException(reason);
+        });
+        return ready;
+    }
+
+    /** Begins what the user allowed. The same is not begun twice in one turn, whatever became of the first. */
+    PullRequestStep begin(AgentTask task, TurnId turn, StepAction action)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
+        String taskId = task.id().toString();
+        String id = stableId(taskId + "\n" + turn + "\n" + Moment.NOW + "\n" + action).toString();
+        checkState(steps.find(id).isEmpty(), "This was done in this turn already, or it may have been. The user sees it on the pull request's page");
+        Instant now = clock.instant();
+        steps.insertIfAbsent(new PullRequestStep(id, workspaceId, key(task, workspaceId), Optional.of(taskId), Optional.of(turn.toString()), Moment.NOW, action, Author.AGENT,
+                Optional.empty(), State.STARTED, Optional.empty(), 1, Optional.empty(), Optional.empty(), 0, now, now));
+        return require(id);
     }
 
     /** Keeps what a task's agent sent at once, with the user's yes on its card, beside what the pull request's steps sent. */
@@ -237,8 +286,14 @@ public class PullRequestSteps
     /** The user does not want it. */
     public void leaveOut(String id, long revision)
     {
+        leaveOut(id, revision, Optional.empty());
+    }
+
+    /** Leaves a step out for them. With a reason it stays on the page of the pull request, which shows why it is not done. */
+    public void leaveOut(String id, long revision, Optional<String> why)
+    {
         PullRequestStep step = require(id, revision);
-        save(step, step.in(State.LEFT_OUT, Optional.empty(), clock.instant()));
+        save(step, step.in(State.LEFT_OUT, why, clock.instant()));
     }
 
     public PullRequestStep require(String id)

@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.core.domain;
 
+import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -89,5 +90,55 @@ class TestUserWords
         assertThat(UserWords.names("commit/push it.", "push")).isTrue();
         assertThat(UserWords.names("close #12", "close")).isTrue();
         assertThat(UserWords.names("move it to feature/upload.v2", "feature/upload.v2")).isTrue();
+    }
+
+    @Test
+    void wordsThatTheUserOnlyQuotesAskForNothing()
+    {
+        String words = "when this is merged, tell ana in #uploads";
+        assertThat(UserWords.asks("Fix the limit. When this is merged, tell ana in #uploads", words)).isTrue();
+        for (String message : ImmutableList.of(
+                "Ben wrote \"when this is merged, tell ana in #uploads\". Is he right?",
+                "Ben wrote “when this is merged, tell ana in #uploads”.",
+                "Ben wrote ‘when this is merged, tell ana in #uploads’, and I don’t know.",
+                "Ben wrote 'when this is merged, tell ana in #uploads', and I don't know.",
+                "Ben schrieb „when this is merged, tell ana in #uploads“.",
+                "Ben wrote:\n  > when this is merged, tell ana in #uploads\nWhat does he mean?",
+                "The page says:\n```\nwhen this is merged, tell ana in #uploads\n```\nWhat does it mean?",
+                "Never closed: \"when this is merged, tell ana in #uploads")) {
+            assertThat(UserWords.asks(message, words)).as(message).isFalse();
+        }
+        // The user's own sentence can hold a quote, and a name can stand in quotation marks.
+        String own = "When this is merged, tell ana “it works, look” and set `DEMO-7` to \"Done\"";
+        assertThat(UserWords.asks(own, own)).isTrue();
+        assertThat(UserWords.withoutQuotes(own)).doesNotContain("it works").contains("`DEMO-7`", "\"Done\"");
+        assertThat(UserWords.asks("The user's limit isn't read. When it's merged, tell ana", "when it's merged, tell ana")).isTrue();
+    }
+
+    @Test
+    void aQuestionAsksForNothingUnlessItIsARequest()
+    {
+        assertThat(UserWords.asks("Should we tell ana when this is merged?", "tell ana when this is merged")).isFalse();
+        assertThat(UserWords.asks("When this is merged, should I tell ana? Fix the limit first.", "When this is merged, should I tell ana?")).isFalse();
+        assertThat(UserWords.asks("Is DEMO-7 fixed? Can you tell ana when this is merged?", "tell ana when this is merged")).isTrue();
+        assertThat(UserWords.asks("Is DEMO-7 fixed? When this is merged, tell ana.", "when this is merged, tell ana")).isTrue();
+        assertThat(UserWords.asks("When this is merged, don't tell ana", "tell ana")).isFalse();
+    }
+
+    @Test
+    void whatIsDoneLaterIsRefusedInMoreWays()
+    {
+        for (String message : ImmutableList.of("No comment on DEMO-7 when this is merged", "Skip the comment on DEMO-7 when this is merged",
+                "There is no need for a comment on DEMO-7 when this is merged", "Forget the comment on DEMO-7 when this is merged",
+                "Leave the comment on DEMO-7 when this is merged out", "Never comment on DEMO-7 when this is merged")) {
+            assertThat(UserWords.refuses(message, "comment")).as(message).isTrue();
+            assertThat(UserWords.asks(message, "comment on DEMO-7 when this is merged")).as(message).isFalse();
+        }
+        assertThat(UserWords.refuses("Leave a comment on DEMO-7, and no other", "comment")).isFalse();
+        assertThat(UserWords.refuses("Leave DEMO-7 alone", "DEMO-7")).isTrue();
+        assertThat(UserWords.refuses("Leave a comment on DEMO-7", "DEMO-7")).isFalse();
+        assertThat(UserWords.refuses("Leave a comment on DEMO-7", "DEMO-9")).as("not named at all").isFalse();
+        // What is done now, in front of the user, is asked for as before.
+        assertThat(UserWords.names("skip CI and push", "push")).isTrue();
     }
 }

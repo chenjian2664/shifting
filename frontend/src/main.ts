@@ -25,7 +25,7 @@ import type { TeamDirectory } from './teams/types';
 import { parseUnifiedWorkItem, parseWorkItemContextLink, type Publication, parseConcludedEpics, parseEpicDraftReply, parseEpicJoin, parseEpicRecord, type EpicDraftMessage, parseWorkItem, type CreateWorkItem, type WorkItemDecision, parseGoalItem, parseList, type GoalItemKind, type CloseRule,
   parseWorkDraftReply, type WorkDraftRequest } from './workitems/contracts';
 import { parsePullMessages } from './pulls/messages';
-import { parsePullStep, parsePullSteps, type StepBridge } from './pulls/steps';
+import { parsePullStep, parsePullSteps, parseTaskSteps, type StepBridge } from './pulls/steps';
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, screen, session, shell, systemPreferences } from 'electron';
 import fs from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
@@ -2899,7 +2899,7 @@ function registerIpc(): void {
     backendJson(`${backendBase()}/api/work-items/ready-to-close`).then(items => parseList(items, parseWorkItem, 'work items')));
   ipcMain.handle('pull-steps:get', (_event, workspaceId: string, number: number) => backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/steps`)).then(parsePullSteps));
   ipcMain.handle('pull-steps:task', (_event, workspaceId: string, taskId: string) =>
-    backendJson(workspaceUrl(workspaceId, `/tasks/${encodeURIComponent(taskId)}/steps`)).then(steps => parseList(steps, parsePullStep, 'planned steps')));
+    backendJson(workspaceUrl(workspaceId, `/tasks/${encodeURIComponent(taskId)}/steps`)).then(parseTaskSteps));
   ipcMain.handle('pull-steps:add', (_event, workspaceId: string, number: number, step: Parameters<StepBridge['addPullStep']>[2]) =>
     backendJson(workspaceUrl(workspaceId, `/pull-requests/${number}/steps`), jsonInit('POST', step)).then(parsePullStep));
   ipcMain.handle('pull-steps:change', (_event, workspaceId: string, id: string, step: Parameters<StepBridge['changePullStep']>[2]) =>

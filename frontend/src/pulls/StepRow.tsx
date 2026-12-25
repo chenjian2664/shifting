@@ -167,15 +167,16 @@ export const hasTicketStep = ({ closing, comment }: StepTicket): boolean => clos
 export const ticketDone = ({ closing, comment }: StepTicket): boolean => closing === null ? comment?.state === 'DONE' : closing.stage === 'CLOSED';
 
 /** What happens to a ticket or an issue: its close rule, or only the comment that the start of a task chose for the pull request's end. */
-export function TicketRow({ number, ended, ticket, ...row }: Changeable & { number: number; ended: boolean; ticket: StepTicket }) {
+export function TicketRow({ number, ended, ticket, ...row }: Changeable & { /** Null while there is no pull request. */ number: number | null; ended: boolean; ticket: StepTicket }) {
   const { workspaceId, editing } = row;
   const { busy, error, edit, cancel, open, answer } = useAnswers(row);
   const { closing, comment, workItemId, label, kind, url, status } = ticket;
-  const tell = (what: 'drop' | 'again') => window.bridge.answerPullComment(workspaceId, number, workItemId ?? '', comment?.taskId ?? '', what);
+  const tell = (what: 'drop' | 'again') => window.bridge.answerPullComment(workspaceId, number ?? 0, workItemId ?? '', comment?.taskId ?? '', what);
   const set = (rule: CloseRule | null) => answer(async () => {
     // Without a comment means neither the rule's nor the one that the start chose.
     if (comment?.state === 'PLANNED' && rule?.comment !== true) await tell('drop');
-    await window.bridge.setPullTicketRule(workspaceId, number, { kind, key: ticket.key, revision: ticket.revision }, rule);
+    if (number !== null) await window.bridge.setPullTicketRule(workspaceId, number, { kind, key: ticket.key, revision: ticket.revision }, rule);
+    else await window.bridge.setWorkItemCloseRule(workspaceId, workItemId ?? '', ticket.revision, rule);
   })();
   if (editing) return <TicketRuleForm ticket={ticket} number={number} busy={busy} error={error} onSave={set} onCancel={cancel} />;
   const icon = kind === 'JIRA' ? <JiraIcon size={16} aria-hidden="true" /> : <CircleDot aria-hidden="true" />;

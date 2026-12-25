@@ -316,9 +316,9 @@ class TestPullRequestSteps
         look();
         assertThat(ticket.ran).extracting(PullRequestStep::author).containsExactly(Author.AGENT);
         for (int i = 0; i < 5; i++) {
-            steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty());
+            steps.add(task, TurnId.random(), Moment.MERGED, comment("Idea " + i), Optional.empty());
         }
-        assertThatThrownBy(() -> steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty())).hasMessageContaining("5 ideas already wait");
+        assertThatThrownBy(() -> steps.add(task, TurnId.random(), Moment.MERGED, comment("One more"), Optional.empty())).hasMessageContaining("5 ideas already wait");
     }
 
     @Test
@@ -331,6 +331,59 @@ class TestPullRequestSteps
         assertThat(planned.pullRequest()).contains(PULL);
         assertThat(steps.add(task, turn, Moment.MERGED, COMMENT, Optional.of("when this is merged, comment on DEMO-7"))).isEqualTo(planned);
         assertThat(steps.listByTask(task.id().toString())).containsExactly(planned);
+    }
+
+    @Test
+    void theSameStepInALaterTurnIsNoSecondOneAndTheUsersSentenceMakesAPlanOfAnIdea()
+    {
+        AgentTask task = task(Optional.of(pull));
+        PullRequestStep idea = steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty());
+        TurnId later = TurnId.random();
+        PullRequestStep planned = steps.add(task, later, Moment.MERGED, COMMENT, Optional.of("yes, comment on DEMO-7 when this is merged"));
+        assertThat(planned.id()).isEqualTo(idea.id());
+        assertThat(planned.state()).isEqualTo(State.PLANNED);
+        assertThat(planned.said()).contains("yes, comment on DEMO-7 when this is merged");
+        assertThat(planned.turnId()).as("the turn that shows it now").contains(later.toString());
+        assertThat(steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty())).isEqualTo(planned);
+
+        merge(NOW);
+        look();
+        look();
+        assertThat(ticket.ran).hasSize(1);
+    }
+
+    @Test
+    void whatAnAgentPlansForAMomentThatHasPassedWaitsForTheUserToSeeIt()
+    {
+        AgentTask task = task(Optional.of(pull));
+        merge(NOW);
+        PullRequestStep idea = steps.add(task, TurnId.random(), Moment.MERGED, TELL_ANA, Optional.of("tell ana when this is merged"));
+        assertThat(idea.state()).isEqualTo(State.IDEA);
+        assertThat(idea.said()).isEmpty();
+        look();
+        assertThat(slack.ran).isEmpty();
+        steps.accept(idea.id(), idea.revision());
+        look();
+        assertThat(slack.ran).hasSize(1);
+    }
+
+    @Test
+    void whatIsLeftOutForTheUserSaysWhyAndCanBePlannedAgain()
+    {
+        AgentTask task = task(Optional.of(pull));
+        TurnId turn = TurnId.random();
+        PullRequestStep planned = steps.add(task, turn, Moment.MERGED, COMMENT, Optional.of("comment on DEMO-7 when this is merged"));
+        steps.leaveOut(planned.id(), planned.revision(), Optional.of("You said “leave DEMO-7 alone”"));
+        assertThat(only().state()).isEqualTo(State.LEFT_OUT);
+        assertThat(only().detail()).contains("You said “leave DEMO-7 alone”");
+
+        assertThatThrownBy(() -> steps.add(task, TurnId.random(), Moment.MERGED, COMMENT, Optional.empty())).as("as an idea").hasMessageContaining("left out before");
+        PullRequestStep again = steps.add(task, turn, Moment.MERGED, COMMENT, Optional.of("comment on DEMO-7 when this is merged"));
+        assertThat(again.state()).isEqualTo(State.PLANNED);
+        assertThat(again.id()).isNotEqualTo(planned.id());
+        assertThat(steps.list(task)).extracting(PullRequestStep::state).containsExactlyInAnyOrder(State.LEFT_OUT, State.PLANNED);
+        when(ownership.linkedPullRequest(task)).thenReturn(Optional.empty());
+        assertThat(steps.list(task)).as("a task without a pull request has its own").containsExactly(again);
     }
 
     @Test
@@ -377,6 +430,11 @@ class TestPullRequestSteps
         merge(NOW);
         runner.listsRefreshed(new PullRequestsRefreshed());
         verifyNoMoreInteractions(refresh);
+    }
+
+    private static TicketComment comment(String text)
+    {
+        return new TicketComment("connection", "cloud", "10042", "DEMO-7", text);
     }
 
     private void look()

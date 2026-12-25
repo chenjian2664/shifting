@@ -15,7 +15,12 @@ package io.github.shiftinglabs.shifting.app.steps;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
@@ -32,6 +37,7 @@ import io.github.shiftinglabs.shifting.core.domain.CloseRule;
 import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.GoalItemKind;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import io.github.shiftinglabs.shifting.core.domain.RepoRef;
 import io.github.shiftinglabs.shifting.core.domain.WorkItem;
@@ -46,11 +52,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -66,6 +74,7 @@ import static org.mockito.Mockito.withSettings;
 class TestTicketSteps
 {
     private static final Instant NOW = Instant.parse("2026-11-15T12:00:00Z");
+    private static final TurnId TURN = TurnId.random();
     private static final String TASK = TaskId.random().toString();
     private static final String URL = "https://github.com/owner/repo/pull/40";
     private static final CloseRule DONE = new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), true);
@@ -137,7 +146,7 @@ class TestTicketSteps
 
         when(jira.issue("connection", "cloud", "7")).thenReturn(issue);
         tickets.set("workspace", 40, GoalItemKind.JIRA, shown.key(), 0, Optional.of(DONE));
-        verify(work).closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "owner/repo#40", DONE);
+        verify(work).closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "owner/repo#40", DONE, Optional.empty());
 
         doThrow(new IllegalArgumentException("Your settings keep this site out of owner/repo")).when(jira).requireAllowed("workspace", "cloud");
         assertThatThrownBy(() -> tickets.set("workspace", 40, GoalItemKind.JIRA, shown.key(), 0, Optional.of(DONE))).hasMessageContaining("keep this site out");
@@ -150,8 +159,55 @@ class TestTicketSteps
         delivers(ImmutableList.of());
         tickets.set("workspace", 40, GoalItemKind.JIRA, ticket.reference().key(), 3, Optional.empty());
         verify(work).setCloseRule("workspace", "w1", 3, Optional.empty());
-        verify(work, never()).closeWith(anyString(), any(), any(), anyString(), any());
+        verify(work, never()).closeWith(anyString(), any(), any(), anyString(), any(), any());
         verify(jira, never()).requireAllowed(anyString(), anyString());
+    }
+
+    @Test
+    void theAgentOfATaskSetsTheRuleByItsPullRequestOrByTheTaskBeforeThereIsOne()
+    {
+        AgentTask task = created(TaskId.valueOf(TASK), Optional.of("workspace"), true, "Read the limit", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
+                Path.of("/tmp/task"), AgentPermissionPolicy.AUTO, NOW);
+        when(ownership.linkedPullRequest(task)).thenReturn(Optional.empty());
+        tickets.set(task, TURN, issue(), DONE);
+        verify(work).closeWith("workspace", ticket, GoalItemKind.TASK, TASK, DONE, Optional.of(TURN.toString()));
+
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.number()).thenReturn(40);
+        when(ownership.linkedPullRequest(task)).thenReturn(Optional.of(pull));
+        tickets.set(task, TURN, issue(), DONE);
+        verify(work).closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "owner/repo#40", DONE, Optional.of(TURN.toString()));
+
+        delivers(ImmutableList.of(event("turn:" + TURN + ":1", "Closes DEMO-7 by itself")));
+        assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> {
+            assertThat(ruled.turnId()).isEqualTo(TURN.toString());
+            assertThat(ruled.ticket().label()).isEqualTo("DEMO-7");
+        });
+        WorkItemView ruled = tickets.ruled(task).getFirst();
+        assertThat(tickets.ruled(task)).as("the work of both is one").hasSize(1);
+        when(ruled.workspaceId()).thenReturn("workspace");
+        tickets.drop(ruled);
+        verify(work).setCloseRule("workspace", "w1", 3, Optional.empty());
+    }
+
+    @Test
+    void aMergeSetsATicketOnlyToADoneStatus()
+    {
+        AgentTask task = created(TaskId.valueOf(TASK), Optional.of("workspace"), true, "Read the limit", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
+                Path.of("/tmp/task"), AgentPermissionPolicy.AUTO, NOW);
+        JiraIssue issue = issue();
+        when(ownership.linkedPullRequest(task)).thenReturn(Optional.empty());
+        when(jira.detail("connection", "cloud", "7", true)).thenReturn(JiraDtos.Detail.builder().issue(issue).transitions(ImmutableList.of(
+                new JiraDtos.Transition("41", "Test", new JiraDtos.Status("4", "In QA", "indeterminate"), ImmutableList.of()),
+                new JiraDtos.Transition("51", "Release", new JiraDtos.Status("5", "Released", "done"), ImmutableList.of()))).build());
+        for (String status : ImmutableList.of("in qa", "In Progress")) {
+            CloseRule rule = new CloseRule(CloseRule.Mode.AUTO, Optional.of(status), true);
+            assertThatThrownBy(() -> tickets.set(task, TURN, issue, rule)).hasMessageContaining(status + " is not a done status");
+        }
+        verify(work, never()).closeWith(anyString(), any(), any(), anyString(), any(), any());
+        CloseRule released = new CloseRule(CloseRule.Mode.AUTO, Optional.of("released"), true);
+        tickets.set(task, TURN, issue, released);
+        verify(work).closeWith("workspace", ticket, GoalItemKind.TASK, TASK, released, Optional.of(TURN.toString()));
     }
 
     private State comment()

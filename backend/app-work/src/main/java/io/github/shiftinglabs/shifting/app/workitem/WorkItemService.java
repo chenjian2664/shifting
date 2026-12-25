@@ -67,6 +67,8 @@ public class WorkItemService
 {
     /** History markers of the close rule: the rule set, and receipts of a close done, failed or put off. */
     static final String CLOSE_RULE = "CLOSE_RULE";
+    /** What the id of the event begins with when an agent set the rule on the user's words, before the turn. */
+    public static final String IN_TURN = "turn:";
     public static final String CLOSED = "closed:";
     static final String CLOSE_FAILED = "close-failed:";
     static final String CLOSE_DISMISSED = "close-dismissed:";
@@ -216,13 +218,19 @@ public class WorkItemService
                 return view(item);
             }
             requireRevision(item, expectedRevision);
-            // A pull request may cover several work items; a task is the work of one.
-            Optional<WorkItem> owner = kind == GoalItemKind.TASK ? items.findByIdentity(link.identity()).filter(other -> !other.id().equals(id)) : Optional.empty();
-            if (owner.isPresent()) {
-                throw conflict("This task is the work of " + owner.orElseThrow().title() + ". Link its pull request instead.");
-            }
+            requireFree(item, link);
             return view(saveLinks(item, item.epicId(), ImmutableList.of(link), "Linked " + linkName(link)));
         });
+    }
+
+    /** A pull request may cover several work items; a task is the work of one. */
+    private void requireFree(WorkItem item, WorkItemLink link)
+    {
+        if (link.reference().kind() == GoalItemKind.TASK) {
+            items.findByIdentity(link.identity()).filter(owner -> !owner.id().equals(item.id())).ifPresent(owner -> {
+                throw conflict("This task is the work of " + owner.title() + ". Link its pull request instead.");
+            });
+        }
     }
 
     /** Removes a linked pull request or task; the issue or ticket the work comes from stays. */
@@ -979,21 +987,23 @@ public class WorkItemService
      * open one; without any, new work takes both. Finished work opens again, because the merge is still to come.
      *
      * @param by a pull request or a task
+     * @param turnId the turn of a task in which an agent does it for the user
      */
-    public WorkItemView closeWith(String workspaceId, WorkItemLink source, GoalItemKind by, String key, CloseRule rule)
+    public WorkItemView closeWith(String workspaceId, WorkItemLink source, GoalItemKind by, String key, CloseRule rule, Optional<String> turnId)
     {
         requireLinkable(by);
         WorkItemLink delivers = references.requireLink(workspaceId, by, key);
         return unitOfWork.execute(() -> {
             WorkItem found = items.findByIdentity(source.identity()).orElseGet(() -> newLinked(workspaceId, source));
             requireItemWorkspace(found, workspaceId);
+            requireFree(found, delivers);
             WorkItem item = openedAgain(found);
             if (found.state() == WorkItem.State.DONE) {
                 Instant now = clock.instant();
                 item = item.revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", "REOPEN", "Opened again for " + linkName(delivers), now));
                 update(item, found.revision());
             }
-            return view(setCloseRule(saveLinks(item, item.epicId(), ImmutableList.of(delivers), "Linked " + linkName(delivers)), Optional.of(rule)));
+            return view(setCloseRule(saveLinks(item, item.epicId(), ImmutableList.of(delivers), "Linked " + linkName(delivers)), Optional.of(rule), turnId));
         });
     }
 
@@ -1005,11 +1015,11 @@ public class WorkItemService
             if (!item.closeRule().equals(rule)) {
                 requireRevision(item, expectedRevision);
             }
-            return view(setCloseRule(item, rule));
+            return view(setCloseRule(item, rule, Optional.empty()));
         });
     }
 
-    private WorkItem setCloseRule(WorkItem item, Optional<CloseRule> rule)
+    private WorkItem setCloseRule(WorkItem item, Optional<CloseRule> rule, Optional<String> turnId)
     {
         if (item.closeRule().equals(rule)) {
             return item;
@@ -1018,7 +1028,8 @@ public class WorkItemService
         String detail = rule.map(value -> value.mode() == CloseRule.Mode.AUTO ? "Closes " + label + " by itself once the work is done"
                 : "Asks before closing " + label + " once the work is done").orElse("No longer closes " + label);
         Instant now = clock.instant();
-        WorkItem next = item.withCloseRule(rule).revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", CLOSE_RULE, detail, now));
+        String operation = turnId.map(turn -> IN_TURN + turn + ":").orElse("") + UUID.randomUUID();
+        WorkItem next = item.withCloseRule(rule).revised(now, new WorkItemEvent(operation, "", CLOSE_RULE, detail, now));
         update(next, item.revision());
         return next;
     }

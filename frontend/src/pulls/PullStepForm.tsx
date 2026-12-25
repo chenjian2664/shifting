@@ -288,7 +288,7 @@ function TaskFields({ action, busy, workspaceId, onChange }: FieldsProps<'TASK'>
 }
 
 /** What happens to a ticket or an issue once the pull request delivers it. */
-export function TicketRuleForm({ ticket, number, busy, error, onSave, onCancel }: { ticket: StepTicket; number: number; busy: boolean; error: string | null; onSave: (rule: CloseRule) => void; onCancel: () => void }) {
+export function TicketRuleForm({ ticket, number, busy, error, onSave, onCancel }: { ticket: StepTicket; number: number | null; busy: boolean; error: string | null; onSave: (rule: CloseRule) => void; onCancel: () => void }) {
   const rule = ticket.closing?.rule;
   const [status, setStatus] = useState(rule?.status ?? '');
   const [comment, setComment] = useState(rule === undefined ? true : rule.comment || ticket.comment !== null);
@@ -298,7 +298,7 @@ export function TicketRuleForm({ ticket, number, busy, error, onSave, onCancel }
     if (!busy) onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false });
   }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); } }}>
     {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" disabled={busy} autoFocus onChange={event => setStatus(event.target.value)} /></Field>}
-    <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment that links #{number}</label>
+    <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment that links {number === null ? 'the pull request' : `#${number}`}</label>
     <SegmentedControl aria-label="How" className="pull-step__when" options={[{ value: 'AUTO', label: 'By itself' }, { value: 'ASK', label: 'Ask me first' }]} value={mode} onValueChange={setMode} />
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     <footer><Button size="sm" type="submit" disabled={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={onCancel}>Cancel</Button></footer>

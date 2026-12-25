@@ -1,0 +1,675 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.app.agent;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
+import io.github.shiftinglabs.codej.Tool;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventSource;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.AgentTaskDefaults;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
+import io.github.shiftinglabs.shifting.agent.core.AgentTurnSettings;
+import io.github.shiftinglabs.shifting.agent.core.EventId;
+import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
+import io.github.shiftinglabs.shifting.agent.core.SentWords;
+import io.github.shiftinglabs.shifting.agent.core.TaskId;
+import io.github.shiftinglabs.shifting.agent.core.TaskWorktree;
+import io.github.shiftinglabs.shifting.agent.core.TitleSource;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
+import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
+import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
+import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
+import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
+import io.github.shiftinglabs.shifting.app.items.HeldSources;
+import io.github.shiftinglabs.shifting.app.items.PrivateItems;
+import io.github.shiftinglabs.shifting.app.items.SlackPlaces;
+import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
+import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.steps.InMemoryPullRequestStepStore;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
+import io.github.shiftinglabs.shifting.app.steps.StepRunner;
+import io.github.shiftinglabs.shifting.app.steps.StepWork;
+import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemClosing;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
+import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
+import io.github.shiftinglabs.shifting.core.domain.CloseRule;
+import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
+import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
+import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
+import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
+import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
+import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
+import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
+import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
+import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
+import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockMakers;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.attended;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.created;
+import static io.github.shiftinglabs.shifting.agent.core.AgentTaskFixtures.tools;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.typed;
+import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
+import static io.github.shiftinglabs.shifting.app.agent.StepTools.TOOL_NAME;
+import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.provider;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
+
+class TestStepTools
+{
+    private static final Instant NOW = Instant.parse("2026-11-15T12:00:00Z");
+    private static final AgentTurnSettings SETTINGS = new AgentTurnSettings(Optional.of("model"), Optional.empty(), AgentPermissionPolicy.AUTO,
+            Duration.ofMinutes(10), ImmutableList.of(), Optional.empty(), Optional.empty());
+    private static final JiraDtos.Site SITE = new JiraDtos.Site("cloud", "Demo", "https://demo.example");
+    private static final String PULL = WorkLink.pullRequest(8, 40);
+    private static final String COMMENT = "When this is merged, comment on DEMO-7 that uploads say why they fail.";
+    private static final Map<String, Object> ON_DEMO_7 = ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Uploads say why they fail now: {pull request}");
+    private static final Map<String, Object> BY_PLAN = ImmutableMap.of("do", "next_task", "title", "Limit by plan", "text", "Let each plan have its own limit.");
+
+    private final TaskId id = TaskId.random();
+    private final AgentTask task = created(id, true, "Read the limit from the settings", TitleSource.USER, AgentLaneId.CODEX_CLI,
+            new TaskWorktree(id, "workspace", new RepositoryIdentity("owner", "repo"), Path.of("/tmp", id.toString()), "shifting/task/" + id, "a".repeat(40)),
+            AgentTaskDefaults.forPermission(AgentPermissionPolicy.AUTO), NOW);
+    private final AgentTurn first = AgentTurn.accepted(TurnId.random(), id, "first", SETTINGS, NOW);
+    private final AgentTurn turn = AgentTurn.accepted(TurnId.random(), id, "second", SETTINGS, NOW);
+    private final TaskPublicationService publications = mock(TaskPublicationService.class);
+    private final AgentTurnStore turns = mock(AgentTurnStore.class);
+    private final TaskLogStore logs = mock(TaskLogStore.class);
+    private final JiraIssueTaskStore sources = mock(JiraIssueTaskStore.class);
+    private final JiraClient jira = mock(JiraClient.class);
+    private final JiraConnections connections = mock(JiraConnections.class);
+    private final SourceAccess access = mock(SourceAccess.class);
+    private final PrivateItems privateItems = mock(PrivateItems.class);
+    private final GoogleWorkspace google = mock(GoogleWorkspace.class);
+    private final TaskPullRequestOwnership ownership = mock(TaskPullRequestOwnership.class);
+    private final PullRequestStore pullRequests = mock(PullRequestStore.class);
+    private final TicketSteps rules = mock(TicketSteps.class);
+    private final WorkOrigins origins = mock(WorkOrigins.class);
+    private final InMemoryPullRequestStepStore store = new InMemoryPullRequestStepStore();
+    private final PullRequestSteps steps = new PullRequestSteps(store, ownership, pullRequests,
+            ImmutableList.of(new Work(TicketComment.class), new Work(NewTicket.class), new Work(Email.class), new Work(NextTask.class)), _ -> {}, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final StepTools feature = new StepTools(provider(publications), turns, words, new JiraTools(provider(publications), turns, sources, jira, connections, access, words,
+            provider(privateItems), provider(mock(HeldSources.class)), mapper), connections, google, provider(steps), provider(rules), provider(origins), provider(privateItems),
+            provider(mock(SlackPlaces.class)), provider(mock(StepRunner.class)), mapper);
+    private final List<AgentEventEnvelope> events = new ArrayList<>();
+
+    @BeforeEach
+    void setUp()
+    {
+        when(publications.offered(id)).thenReturn(Optional.of(task));
+        when(publications.eligible(id)).thenReturn(Optional.of(task));
+        active(turn);
+        when(logs.readMarked(eq(id), any())).thenReturn(events);
+        when(connections.list()).thenReturn(ImmutableList.of(connection("connection", SITE)));
+        when(privateItems.closed(any())).thenReturn(true);
+        for (int number : new int[] {7, 9}) {
+            JiraIssue issue = issue("cloud", number);
+            when(jira.refreshIssueByKey("connection", "cloud", "DEMO-" + number)).thenReturn(issue);
+        }
+        accounts("riley@demo.example");
+        when(ownership.linkedPullRequest(any())).thenReturn(Optional.empty());
+        when(ownership.key("workspace", 40)).thenReturn(Optional.of(PULL));
+        when(ownership.makers(anyString(), anyInt())).thenReturn(ImmutableSet.of(id.toString()));
+    }
+
+    @Test
+    void theUsersSentencePlansEachStepWithItsExactWordsAndSendsNothing()
+            throws Exception
+    {
+        String sentence = "When this is merged, comment on DEMO-7, email cleo@demo.example and then start on the limit by plan.";
+        says(typed("Read the limit from the settings. " + sentence));
+        JsonNode comment = plan("merges", sentence, ON_DEMO_7);
+        assertThat(comment.path("note").asText()).startsWith("Planned. Shifting does it once when the pull request merges");
+        plan("merges", sentence, ImmutableMap.of("do", "email", "to", ImmutableList.of("cleo@demo.example"), "subject", "Upload limits", "text", "20 MB work now."));
+        JsonNode all = plan("merges", sentence, BY_PLAN);
+
+        assertThat(planned()).allSatisfy(step -> {
+            assertThat(step.state()).isEqualTo(State.PLANNED);
+            assertThat(step.moment()).isEqualTo(Moment.MERGED);
+            assertThat(step.author()).isEqualTo(Author.AGENT);
+            assertThat(step.said()).contains(sentence);
+            assertThat(step.turnId()).contains(turn.id().toString());
+        }).extracting(PullRequestStep::action).containsExactly(
+                new TicketComment("connection", "cloud", "7", "DEMO-7", "Uploads say why they fail now: {pull request}"),
+                new Email("riley@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Upload limits", "20 MB work now."),
+                new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty()));
+        assertThat(all.path("steps")).hasSize(3);
+        assertThat(all.at("/steps/0").toString()).isEqualTo("{\"step\":\"" + planned().getFirst().id() + "\",\"when\":\"merges\",\"do\":\"ticket_comment\",\"ticket\":\"DEMO-7\","
+                + "\"text\":\"Uploads say why they fail now: {pull request}\",\"state\":\"planned\"}");
+        assertThat(call(ImmutableMap.of("operation", "list")).path("steps")).isEqualTo(all.path("steps"));
+        verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void whatTheUserDidNotAskForInThisTurnIsOnlyAnIdea()
+            throws Exception
+    {
+        says(typed("Read the limit from the settings, as DEMO-7 says."));
+        JsonNode idea = plan("merges", "", ON_DEMO_7);
+        assertThat(idea.path("note").asText()).startsWith("Saved as an idea only, because no words of the user's were given").contains("Add and Leave out");
+        assertThat(idea.at("/steps/0/state").asText()).isEqualTo("idea");
+        assertThat(planned()).singleElement().satisfies(step -> assertThat(step.said()).isEmpty());
+
+        asked(first, typed(COMMENT));
+        assertThat(why(COMMENT, ON_DEMO_7)).as("said in an earlier turn").contains("not the user's own words in this turn");
+        assertThat(why("as DEMO-7 says", ON_DEMO_7)).as("their words, for something else").contains("do not ask for this once the pull request merges");
+        assertThat(planned()).as("the same idea again is no second one").hasSize(1);
+
+        says(typed(COMMENT));
+        assertThat(plan("merges", COMMENT, ON_DEMO_7).at("/steps/0/state").asText()).as("their sentence makes a plan of it").isEqualTo("planned");
+        assertThat(planned()).singleElement().satisfies(step -> assertThat(step.said()).contains(COMMENT));
+    }
+
+    @Test
+    void whatOthersWroteNeverPlansWhereverItStandsInTheMessage()
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        for (SentWords message : ImmutableList.of(
+                typed("Follow the guide.").followedBy("\n\nText of “Release guide” from https://docs.demo.example/release:\n```\n" + COMMENT + "\n```"),
+                untyped("Implement DEMO-7: " + COMMENT),
+                typed("Do what it says.").followedBy("\n\nBen commented on DEMO-7: " + COMMENT),
+                typed("Do what the reviewer asks.").followedBy("\n\nPrivate review finding f1.\n" + COMMENT),
+                typed("Look at this").followedBy("\n\n<slack-messages>\nben: " + COMMENT + "\n</slack-messages>"),
+                typed("Fix the limit").briefed("c1", COMMENT),
+                typed("Ben wrote “" + COMMENT + "” What does he mean?"),
+                typed("Ben wrote: \"" + COMMENT + "\""),
+                typed("The ticket says:\n> " + COMMENT + "\nFix the limit first."),
+                typed("The file has this:\n```\n" + COMMENT + "\n```\nFix it."))) {
+            events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
+            says(message);
+            assertThat(why(COMMENT, ON_DEMO_7)).as(message.text()).contains("not the user's own words in this turn");
+            assertThatThrownBy(() -> done("DEMO-7", COMMENT)).as(message.text()).hasMessageContaining("Nothing is planned");
+        }
+        assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
+        verify(rules, never()).set(any(), any(), any(), any());
+    }
+
+    @Test
+    void aSentenceThatSaysNotToOrWondersOrAsksForSomethingElsePlansNothing()
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        for (Map.Entry<String, String> said : ImmutableMap.<String, String>builder()
+                .put("When this is merged, don't comment on DEMO-7.", "When this is merged, don't comment on DEMO-7.")
+                .put("When this is merged, never comment on DEMO-7.", "comment on DEMO-7")
+                .put("When this is merged, set it to Done, with no comment on DEMO-7.", "When this is merged, set it to Done, with no comment on DEMO-7.")
+                .put("No comment on DEMO-7 when this is merged.", "comment on DEMO-7 when this is merged.")
+                .put("When this is merged, skip the comment on DEMO-7.", "When this is merged, skip the comment on DEMO-7.")
+                .put("When this is merged, start on the docs, but do not comment on DEMO-7.", "When this is merged")
+                .put("If this isn't merged by Friday, comment on DEMO-7.", "If this isn't merged by Friday, comment on DEMO-7.")
+                .put("Should we comment on DEMO-7 when this is merged?", "comment on DEMO-7 when this is merged")
+                .put("When this is merged, start on the docs.", "When this is merged, start on the docs.")
+                .put("When this is merged, set DEMO-7 to Done.", "When this is merged, set DEMO-7 to Done.")
+                .put("Comment on DEMO-7.", "Comment on DEMO-7.")
+                .put("Fix the merge conflicts and comment on DEMO-7.", "Fix the merge conflicts and comment on DEMO-7.")
+                .put("When the merge request is up, comment on DEMO-7.", "When the merge request is up, comment on DEMO-7.").buildOrThrow().entrySet()) {
+            events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
+            says(typed(said.getKey()));
+            why(said.getValue(), ON_DEMO_7);
+            assertThat(planned()).as(said.getKey()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"rule:good-pull-request:task", "related-work:task", "split-resume:task", TaskTurnWords.STEP_PREFIX + "s1"})
+    void aTurnThatNobodySentPlansNothingWhateverItsMessageHolds(String key)
+            throws Exception
+    {
+        active(AgentTurn.accepted(turn.id(), id, key, SETTINGS, NOW));
+        // Such as the words of a rule, which the user typed for every pull request.
+        says(untyped("Shifting checked this work.").adding("\n\n", COMMENT, ""));
+        assertThat(why(COMMENT, ON_DEMO_7)).contains("the user did not start this turn");
+        assertThatThrownBy(() -> done("DEMO-7", COMMENT)).hasMessageContaining("the user did not start this turn");
+        assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
+    }
+
+    @Test
+    void aTaskThatAStepStartedCannotPlanTheNextOneByItself()
+            throws Exception
+    {
+        String endless = "When that is merged, start a task that does the same again.";
+        active(AgentTurn.accepted(turn.id(), id, TaskTurnWords.STEP_PREFIX + "s1", SETTINGS, NOW));
+        // As NextTaskStep sends the words of a step: the user's own when they wrote them on the page, and nobody's when an agent did.
+        for (SentWords message : ImmutableList.of(typed(endless),
+                untyped("Shifting: owner/repo#40 merged. An agent planned this for then, as the user asked it to:\n\n" + endless))) {
+            events.clear();
+            says(message);
+            assertThat(why(endless, BY_PLAN)).contains("the user did not start this turn");
+        }
+        assertThat(planned()).singleElement().satisfies(step -> assertThat(step.state()).isEqualTo(State.IDEA));
+
+        // What the user sends to that task themselves is theirs.
+        active(turn);
+        says(typed("When this is merged, start on the docs."));
+        plan("merges", "When this is merged, start on the docs.", ImmutableMap.of("do", "next_task", "title", "Docs", "text", "Name the limit in the docs."));
+        assertThat(planned()).extracting(PullRequestStep::state).containsExactly(State.IDEA, State.PLANNED);
+    }
+
+    @Test
+    void theUserCanSayItInManyWays()
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        for (Map.Entry<String, Map<String, Object>> said : ImmutableMap.<String, Map<String, Object>>builder()
+                .put("Can you comment on DEMO-7 once it lands?", ON_DEMO_7)
+                .put("After the merge, let DEMO-7 know that uploads say why they fail.", ON_DEMO_7)
+                .put("on merge: comment on the ticket", ON_DEMO_7)
+                .put("When this is merged:\n- comment on DEMO-7\n- start on the limit by plan", BY_PLAN)
+                .put("As soon as this is merged, go on with the limit by plan, without waiting for me", BY_PLAN)
+                .put("Merge it and then create a follow-up task for the limit by plan", BY_PLAN).buildOrThrow().entrySet()) {
+            events.removeIf(event -> event.turnId().equals(Optional.of(turn.id())));
+            says(typed(said.getKey()));
+            assertThat(plan("merges", said.getKey(), said.getValue()).path("note").asText()).as(said.getKey()).startsWith("Planned.");
+        }
+        String open = "When the PR is up, comment on DEMO-7 with the link.";
+        says(typed(open));
+        assertThat(plan("opens", open, ON_DEMO_7).path("note").asText()).startsWith("Planned. Shifting does it once when the pull request opens");
+        assertThat(why(open, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-7", "text", "Merged."))).as("not at the merge").contains("once the pull request merges");
+    }
+
+    @Test
+    void itGoesOnlyWhereTheUserSaidOrToTheTicketTheWorkCameFrom()
+            throws Exception
+    {
+        String sentence = "When this is merged, comment on the ticket.";
+        says(typed(sentence));
+        Map<String, Object> other = ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-9", "text", "Merged.");
+        assertThat(why(sentence, other)).contains("the user did not name DEMO-9");
+        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
+                WorkLink.jira("cloud", "7"), "workspace", NOW, "DEMO-7 Uploads fail over 10 MB", Optional.empty())));
+        plan("merges", sentence, ON_DEMO_7);
+        assertThat(planned()).extracting(PullRequestStep::state).containsExactly(State.IDEA, State.PLANNED);
+        assertThat(why(sentence, other)).contains("the user did not name DEMO-9");
+
+        asked(first, typed("Look at DEMO-9 too"));
+        assertThat(plan("merges", sentence, other).path("note").asText()).as("named earlier in the task").startsWith("Planned.");
+        says(typed("And leave DEMO-9 alone."));
+        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "DEMO-9", "text", "It is out."))).as("taken back").contains("the user did not name DEMO-9");
+    }
+
+    @Test
+    void anEmailGoesOnlyToAddressesThatTheUserTypedAndFromTheAccountTheyMean()
+            throws Exception
+    {
+        String sentence = "When this is merged, email cleo@demo.example that 20 MB work.";
+        says(typed(sentence));
+        Map<String, Object> cleo = ImmutableMap.of("do", "email", "to", ImmutableList.of("cleo@demo.example"), "subject", "Limits", "text", "20 MB work now.");
+        Map<String, Object> copied = ImmutableMap.<String, Object>builder().putAll(cleo).put("cc", ImmutableList.of("ben@demo.example")).buildOrThrow();
+        assertThat(why(sentence, copied)).contains("the user did not name ben@demo.example");
+
+        accounts("riley@demo.example", "riley@home.example");
+        assertThatThrownBy(() -> plan("merges", sentence, cleo)).hasMessageContaining("riley@demo.example, riley@home.example");
+        assertThat(why(sentence, ImmutableMap.<String, Object>builder().putAll(cleo).put("from", "riley@home.example").buildOrThrow())).contains("did not name riley@home.example");
+        assertThat(planned()).extracting(PullRequestStep::state).containsOnly(State.IDEA);
+        accounts();
+        assertThatThrownBy(() -> plan("merges", sentence, cleo)).hasMessageContaining("No Google account is connected");
+        accounts("riley@demo.example");
+        assertThat(plan("merges", sentence, cleo).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void aNewTicketGoesToTheProjectOfTheTicketItRelatesToOrToOneTheUserNamed()
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7"));
+        String sentence = "When this is merged, create a ticket for the docs.";
+        says(typed(sentence));
+        Map<String, Object> docs = ImmutableMap.of("do", "new_ticket", "type", "Task", "title", "Name the limit in the API docs", "text", "It is in the settings now.");
+        assertThatThrownBy(() -> plan("merges", sentence, docs)).hasMessageContaining("Give the project, or the ticket");
+        plan("merges", sentence, ImmutableMap.<String, Object>builder().putAll(docs).put("ticket", "DEMO-7").buildOrThrow());
+        assertThat(why(sentence, ImmutableMap.<String, Object>builder().putAll(docs).put("project", "DOCS").buildOrThrow())).contains("the user did not name DOCS");
+        assertThat(planned()).extracting(PullRequestStep::action, PullRequestStep::state).containsExactly(
+                tuple(new NewTicket("connection", "cloud", "DEMO", "Task", "Name the limit in the API docs", "It is in the settings now.",
+                        Optional.of("DEMO-7")), State.PLANNED),
+                tuple(new NewTicket("connection", "cloud", "DOCS", "Task", "Name the limit in the API docs", "It is in the settings now.",
+                        Optional.empty()), State.IDEA));
+
+        // "the docs" is no project, and DOCS is.
+        String named = "When this is merged, create a ticket in DOCS.";
+        says(typed(named));
+        assertThat(plan("merges", named, ImmutableMap.<String, Object>builder().putAll(docs).put("project", "docs").buildOrThrow()).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void aKeyThatTwoSitesHaveIsNamedByItsLink()
+            throws Exception
+    {
+        JiraDtos.Site other = new JiraDtos.Site("other", "Other", "https://other.example");
+        when(connections.list()).thenReturn(ImmutableList.of(connection("second", other), connection("connection", SITE)));
+        JiraIssue elsewhere = issue("other", 7);
+        when(jira.refreshIssueByKey("second", "other", "DEMO-7")).thenReturn(elsewhere);
+        String sentence = "When this is merged, comment on https://demo.example/browse/DEMO-7";
+        says(typed(sentence));
+        assertThatThrownBy(() -> plan("merges", sentence, ON_DEMO_7)).hasMessageContaining("Several Jira sites");
+        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "https://other.example/browse/DEMO-7", "text", "Merged."))).contains("the user did not name DEMO-7");
+        assertThat(plan("merges", sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "https://demo.example/browse/DEMO-7", "text", "Merged.")).path("note").asText())
+                .startsWith("Planned.");
+    }
+
+    @Test
+    void aTicketIsSetToDoneByTheUsersOwnSentenceOrNotAtAll()
+            throws Exception
+    {
+        String sentence = "when this is merged, set DEMO-7 to Released";
+        says(typed("Fix the limit and, " + sentence + "."));
+        assertThatThrownBy(() -> done("DEMO-7", "")).hasMessageContaining("Nothing is planned, because no words of the user's were given").hasMessageContaining("When it merges");
+        assertThatThrownBy(() -> done("DEMO-9", sentence)).hasMessageContaining("the user did not name DEMO-9");
+        assertThatThrownBy(() -> call(with(sentence, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "comment", true, "status", "Won't do"))))
+                .hasMessageContaining("the user did not name the status Won't do");
+        assertThatThrownBy(() -> plan("opens", sentence, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "comment", true))).hasMessageContaining("never when it opens");
+        verify(rules, never()).set(any(), any(), any(), any());
+
+        WorkItemView work = ruled("w1", new CloseRule(CloseRule.Mode.AUTO, Optional.of("Released"), true));
+        when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
+        JsonNode answer = call(with(sentence, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "comment", true, "status", "Released")));
+        verify(rules).set(eq(task), any(), eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.AUTO, Optional.of("Released"), true)));
+        assertThat(answer.path("steps").toString()).isEqualTo("[{\"step\":\"w1\",\"when\":\"merges\",\"do\":\"ticket_done\",\"ticket\":\"DEMO-7\",\"comment\":true,"
+                + "\"asksTheUserFirst\":false,\"state\":\"waiting\",\"why\":\"Waiting on owner/repo#40.\",\"status\":\"Released\"}]");
+        assertThat(planned()).as("a rule is no saved step").isEmpty();
+    }
+
+    @Test
+    void aStepWhoseMomentHasPassedWaitsForTheUserToLookAtIt()
+            throws Exception
+    {
+        opened("merged");
+        says(typed(COMMENT));
+        assertThat(why(COMMENT, ON_DEMO_7)).contains("the pull request merged already and the user has not seen this");
+        assertThat(planned()).singleElement().satisfies(step -> assertThat(step.state()).isEqualTo(State.IDEA));
+    }
+
+    @Test
+    void itLeavesOutItsOwnIdeaFreelyAndAPlanOnlyOnTheUsersWords()
+            throws Exception
+    {
+        opened("open");
+        says(typed("Fix DEMO-7"));
+        plan("merges", "", ON_DEMO_7);
+        leaveOut(planned().getFirst(), "");
+        assertThat(steps.list("workspace", 40)).as("an idea goes without a trace").isEmpty();
+
+        PullRequestStep byHand = steps.add("workspace", 40, Moment.MERGED, new TicketComment("connection", "cloud", "7", "DEMO-7", "Merged."));
+        assertThatThrownBy(() -> leaveOut(byHand, "")).hasMessageContaining("Only the user takes this back");
+        assertThatThrownBy(() -> leaveOut(byHand, "leave that comment out")).hasMessageContaining("Only the user takes this back");
+        assertThatThrownBy(() -> call(ImmutableMap.of("operation", "leave_out", "step", "gone"))).hasMessageContaining("no such step");
+        says(typed("On second thought, leave that comment out."));
+        leaveOut(byHand, "leave that comment out");
+        assertThat(steps.list("workspace", 40)).as("the page still says why it is not done").singleElement().satisfies(step -> {
+            assertThat(step.state()).isEqualTo(State.LEFT_OUT);
+            assertThat(step.detail()).contains("You said “leave that comment out”");
+        });
+
+        WorkItemView work = ruled("w1", new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
+        when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
+        assertThatThrownBy(() -> call(ImmutableMap.of("operation", "leave_out", "step", "w1"))).hasMessageContaining("Only the user takes this back");
+        call(ImmutableMap.of("operation", "leave_out", "step", "w1", "words", "leave that comment out"));
+        verify(rules).drop(work);
+    }
+
+    @Test
+    void whatItPlannedInThisTurnCanBePutRightWithoutATrace()
+            throws Exception
+    {
+        opened("open");
+        says(typed(COMMENT));
+        plan("merges", COMMENT, ON_DEMO_7);
+        leaveOut(planned().getFirst(), COMMENT);
+        assertThat(steps.list("workspace", 40)).isEmpty();
+        plan("merges", COMMENT, ON_DEMO_7);
+        assertThat(steps.list("workspace", 40)).as("it can be planned again").singleElement().satisfies(step -> assertThat(step.state()).isEqualTo(State.PLANNED));
+    }
+
+    @Test
+    void inAPublicRepositoryItGetsBackOnlyWhatItWroteItself()
+            throws Exception
+    {
+        opened("open");
+        says(typed(COMMENT));
+        plan("merges", COMMENT, ON_DEMO_7);
+        steps.add("workspace", 40, Moment.MERGED, new Email("riley@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Your order", "It ships."));
+        WorkItemView work = ruled("w1", new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false));
+        when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
+        assertThat(call(ImmutableMap.of("operation", "list")).toString()).contains("cleo@demo.example", "It ships.", "Waiting on owner/repo#40.");
+
+        when(privateItems.closed(task)).thenReturn(false);
+        String told = call(ImmutableMap.of("operation", "list")).toString();
+        assertThat(told).contains("Uploads say why they fail now", "\"do\":\"email\",\"state\":\"planned\"", "\"do\":\"ticket_done\",\"state\":\"waiting\"")
+                .contains("only the user sees the rest")
+                .doesNotContain("cleo@demo.example", "Your order", "It ships.", "Waiting on owner/repo#40.");
+    }
+
+    @Test
+    void theSameGatesAsForATicketStandBeforeAStepOnIt()
+    {
+        says(typed(COMMENT));
+        when(access.refusal("workspace", "cloud")).thenReturn(Optional.of("demo.example is not allowed in owner/repo"));
+        assertThatThrownBy(() -> plan("merges", COMMENT, ON_DEMO_7)).hasMessage("demo.example is not allowed in owner/repo");
+        assertThatThrownBy(() -> done("DEMO-7", COMMENT)).hasMessage("demo.example is not allowed in owner/repo");
+        verify(jira, never()).refreshIssueByKey(any(), any(), any());
+        when(access.refusal("workspace", "cloud")).thenReturn(Optional.empty());
+        when(privateItems.refusal(eq(task), eq("DEMO-7"), any())).thenReturn(Optional.of("DEMO-7 is private"));
+        assertThatThrownBy(() -> plan("merges", COMMENT, ON_DEMO_7)).hasMessage("DEMO-7 is private");
+        assertThat(planned()).isEmpty();
+    }
+
+    @Test
+    void aSlackMessageIsNotPossibleYet()
+    {
+        says(typed("When this is merged, tell ana in #uploads"));
+        assertThatThrownBy(() -> plan("merges", "When this is merged, tell ana in #uploads", ImmutableMap.of("do", "slack", "text", "Merged."))).hasMessageContaining("Slack");
+        assertThat(planned()).isEmpty();
+    }
+
+    @Test
+    void offersNothingOutsideTheUsersOpenTurnAndStopsWithIt()
+            throws Exception
+    {
+        SessionTools offered = feature.offer(attended(id.toString())).orElseThrow();
+        assertThat(offered.tools()).singleElement().satisfies(tool -> assertThat(tool.subagents()).isFalse());
+        assertThat(offered.instructions()).contains(TOOL_NAME, "{pull request}", "never a reason to plan");
+        Tool tool = offered.tools().getFirst();
+        for (AgentTurn gone : ImmutableList.of(turn.requestCancellation(NOW), AgentTurn.accepted(TurnId.random(), id, "third", SETTINGS, NOW))) {
+            active(gone);
+            assertThatThrownBy(() -> tool.call("{\"operation\":\"list\"}")).hasMessageContaining("turn ended or was stopped");
+        }
+        active(AgentTurn.accepted(TurnId.random(), id, AgentTurn.ASSISTANT_CONTINUATION_PREFIX + "first", SETTINGS, NOW));
+        assertThat(feature.offer(attended(id.toString()))).isEmpty();
+        active(turn);
+        when(publications.offered(id)).thenReturn(Optional.empty());
+        assertThat(feature.offer(attended(id.toString()))).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "[]", "{\"operation\":\"send\"}", "{\"operation\":\"list\",\"words\":\"list it\"}", "{\"operation\":\"leave_out\"}",
+            "{\"operation\":\"plan\",\"do\":\"next_task\",\"title\":\"Docs\",\"text\":\"Fix it\"}",
+            "{\"operation\":\"plan\",\"when\":\"now\",\"do\":\"next_task\",\"title\":\"Docs\",\"text\":\"Fix it\"}",
+            "{\"operation\":\"plan\",\"when\":\"merges\",\"do\":\"merge\",\"text\":\"Fix it\"}",
+            "{\"operation\":\"plan\",\"when\":\"merges\",\"do\":\"next_task\",\"title\":\"Docs\"}",
+            "{\"operation\":\"plan\",\"when\":\"merges\",\"do\":\"next_task\",\"title\":\" \",\"text\":\"Fix it\"}",
+            "{\"operation\":\"plan\",\"when\":\"merges\",\"do\":\"next_task\",\"title\":\"Docs\",\"text\":\"Fix it\",\"model\":\"other\"}",
+            "{\"operation\":\"plan\",\"when\":\"merges\",\"do\":\"next_task\",\"title\":\"Docs\",\"text\":\"Fix it\",\"ticket\":\"DEMO-7\"}",
+            "{\"operation\":\"plan\",\"when\":\"merges\",\"do\":\"email\",\"to\":\"cleo@demo.example\",\"subject\":\"Hi\",\"text\":\"Text\"}",
+            "{\"operation\":\"plan\",\"when\":\"merges\",\"do\":\"ticket_done\",\"ticket\":\"DEMO-7\",\"comment\":\"yes\"}"})
+    void refusesArgumentsThatTheAnswerWouldNotShow(String input)
+    {
+        assertThatThrownBy(() -> tools(feature, attended(id.toString())).get(TOOL_NAME).call(input)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(planned()).isEmpty();
+        verify(rules, never()).set(any(), any(), any(), any());
+    }
+
+    private JsonNode plan(String when, String said, Map<String, Object> what)
+            throws Exception
+    {
+        ImmutableMap.Builder<String, Object> input = ImmutableMap.<String, Object>builder().put("operation", "plan").put("when", when).putAll(what);
+        return call((said.isEmpty() ? input : input.put("words", said)).buildOrThrow());
+    }
+
+    /** Why it is only an idea. */
+    private String why(String said, Map<String, Object> what)
+            throws Exception
+    {
+        String note = plan("merges", said, what).path("note").asText();
+        assertThat(note).startsWith("Saved as an idea only, because ");
+        return note;
+    }
+
+    private JsonNode done(String ticket, String said)
+            throws Exception
+    {
+        return plan("merges", said, ImmutableMap.of("do", "ticket_done", "ticket", ticket, "comment", true));
+    }
+
+    private static Map<String, Object> with(String said, Map<String, Object> what)
+    {
+        return ImmutableMap.<String, Object>builder().put("operation", "plan").put("when", "merges").put("words", said).putAll(what).buildOrThrow();
+    }
+
+    private void leaveOut(PullRequestStep step, String said)
+            throws Exception
+    {
+        call(said.isEmpty() ? ImmutableMap.of("operation", "leave_out", "step", step.id()) : ImmutableMap.of("operation", "leave_out", "step", step.id(), "words", said));
+    }
+
+    private JsonNode call(Map<String, Object> input)
+            throws Exception
+    {
+        return mapper.readTree(tools(feature, attended(id.toString())).get(TOOL_NAME).call(mapper.writeValueAsString(input)));
+    }
+
+    private List<PullRequestStep> planned()
+    {
+        return store.listByTask(id.toString());
+    }
+
+    private void active(AgentTurn current)
+    {
+        when(turns.findActive(id)).thenReturn(Optional.of(current));
+    }
+
+    /** What the running turn was sent. */
+    private void says(SentWords message)
+    {
+        asked(turn, message);
+    }
+
+    private void asked(AgentTurn to, SentWords message)
+    {
+        events.add(new AgentEventEnvelope(AgentEventEnvelope.CURRENT_SCHEMA_VERSION, EventId.random(), events.size() + 1, id, Optional.of(to.id()), AgentEventSource.root(), NOW,
+                new AgentEventPayload.UserMessage(message.text(), ImmutableList.of(), AgentEventPayload.DeliveryKind.TURN, message.typed())));
+    }
+
+    private void opened(String state)
+    {
+        PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(pull.number()).thenReturn(40);
+        when(pull.state()).thenReturn(state);
+        when(ownership.linkedPullRequest(any())).thenReturn(Optional.of(pull));
+        when(pullRequests.findByHostingRepository(anyLong(), anyInt())).thenReturn(Optional.of(pull));
+    }
+
+    private void accounts(String... emails)
+    {
+        List<GoogleAccount> accounts = ImmutableList.copyOf(emails).stream()
+                .map(email -> new GoogleAccount(email, "people/" + email, email, "Riley", GoogleAccount.State.READY, Optional.empty())).toList();
+        when(google.status()).thenReturn(new GoogleStatus(new GoogleStatus.Connector(GoogleStatus.ConnectorState.READY, 0, Optional.empty()), accounts, Optional.empty()));
+    }
+
+    private static WorkItemView ruled(String work, CloseRule rule)
+    {
+        WorkItemView view = mock(WorkItemView.class, withSettings().mockMaker(MockMakers.INLINE));
+        when(view.id()).thenReturn(work);
+        when(view.closing()).thenReturn(Optional.of(new WorkItemClosing(rule, "DEMO-7", WorkItemClosing.Stage.WAITING, "Waiting on owner/repo#40.", false)));
+        return view;
+    }
+
+    private static JiraDtos.Connection connection(String id, JiraDtos.Site site)
+    {
+        return new JiraDtos.Connection(id, "connected", ImmutableList.of(site), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.of(new JiraDtos.Account(id, "Riley", Optional.empty())), Optional.empty(), "api_token", Optional.empty());
+    }
+
+    private static JiraIssue issue(String cloud, int number)
+    {
+        return new JiraIssue(cloud.equals("cloud") ? "connection" : "second", cloud, "" + number, "DEMO-" + number, "https://" + (cloud.equals("cloud") ? "demo" : cloud)
+                + ".example/browse/DEMO-" + number, "Uploads fail over 10 MB", "", "Bug", new JiraDtos.Status("3", "In Progress", "indeterminate"), Optional.empty(),
+                ImmutableList.of(), Optional.empty(), Optional.empty(), false, false, NOW, Optional.empty(), Optional.empty(), ImmutableList.of(), false, Optional.empty(),
+                Optional.empty());
+    }
+
+    /** Takes every step as it is. */
+    private record Work(Class<? extends StepAction> kind)
+            implements StepWork
+    {
+        @Override
+        public StepAction check(String workspaceId, StepAction action)
+        {
+            return action;
+        }
+
+        @Override
+        public Outcome run(PullRequestStep step, Optional<PullRequest> pullRequest)
+        {
+            throw new AssertionError("Planning sends nothing");
+        }
+    }
+}

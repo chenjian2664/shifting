@@ -13,13 +13,17 @@
  */
 package io.github.shiftinglabs.shifting.app.agent;
 
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentEventEnvelope;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventPayload;
 import io.github.shiftinglabs.shifting.agent.core.AgentEventSource;
 import io.github.shiftinglabs.shifting.agent.core.AgentTurn;
 import io.github.shiftinglabs.shifting.agent.core.LogMark;
+import io.github.shiftinglabs.shifting.agent.core.QueuedAgentInput;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
+import io.github.shiftinglabs.shifting.agent.core.store.QueuedInputStore;
 import io.github.shiftinglabs.shifting.agent.core.store.TaskLogStore;
 import io.github.shiftinglabs.shifting.app.agent.runtime.ReviewFixTurns;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
@@ -29,10 +33,12 @@ import io.github.shiftinglabs.shifting.core.store.PullRequestTaskStore;
 import org.springframework.stereotype.Component;
 
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -43,15 +49,23 @@ import static java.util.Objects.requireNonNull;
 @Component
 public class TaskTurnWords
 {
+    /** The key of the turn that a planned step starts begins with this. */
+    public static final String STEP_PREFIX = "step:";
+    /** So do those of the turns that a rule, another task and a merge start. Some of their messages hold words that the user typed elsewhere. */
+    private static final List<String> STARTED_FOR_THE_USER = ImmutableList.of("rule:", "related-work:", "split-resume:", STEP_PREFIX);
+
     private final AgentTurnStore turns;
+    private final QueuedInputStore queue;
     private final TaskLogStore logs;
     private final IssueDevelopmentStore issueTasks;
     private final JiraIssueTaskStore jiraTasks;
     private final PullRequestTaskStore pullRequestTasks;
 
-    public TaskTurnWords(AgentTurnStore turns, TaskLogStore logs, IssueDevelopmentStore issueTasks, JiraIssueTaskStore jiraTasks, PullRequestTaskStore pullRequestTasks)
+    public TaskTurnWords(AgentTurnStore turns, QueuedInputStore queue, TaskLogStore logs, IssueDevelopmentStore issueTasks, JiraIssueTaskStore jiraTasks,
+            PullRequestTaskStore pullRequestTasks)
     {
         this.turns = requireNonNull(turns, "turns is null");
+        this.queue = requireNonNull(queue, "queue is null");
         this.logs = requireNonNull(logs, "logs is null");
         this.issueTasks = requireNonNull(issueTasks, "issueTasks is null");
         this.jiraTasks = requireNonNull(jiraTasks, "jiraTasks is null");
@@ -89,6 +103,38 @@ public class TaskTurnWords
                 && !turn.idempotencyKey().startsWith(AgentTurn.ASSISTANT_CONTINUATION_PREFIX);
     }
 
+    /**
+     * Whether it was the user who started the task's active turn. {@link #attended} is also true for a turn that a rule, another task, a merge or
+     * a planned step started, and at those nobody asks for anything.
+     */
+    public boolean startedByUser(TaskId taskId, TurnId turnId)
+    {
+        return turns.findActive(taskId).filter(active -> active.id().equals(turnId) && attended(active)).map(this::key)
+                .filter(key -> STARTED_FOR_THE_USER.stream().noneMatch(key::startsWith)).isPresent();
+    }
+
+    /** The key that the turn's message was sent under, which the queue replaces with its own. */
+    private String key(AgentTurn turn)
+    {
+        return queue.listQueued(turn.taskId()).stream().filter(input -> turn.idempotencyKey().startsWith("queue:" + input.id() + ":")).findFirst()
+                .map(QueuedAgentInput::idempotencyKey).orElse(turn.idempotencyKey());
+    }
+
+    /**
+     * Whether the words are what the user typed in that turn, not what they quote there, and ask for what they say. That is stricter than
+     * {@link #authorize}, for something that is done later, when nobody looks.
+     */
+    public boolean asks(TaskId taskId, TurnId turnId, String words)
+    {
+        return messages(taskId, turnId).filter(message -> message.typed().isPresent()).anyMatch(message -> UserWords.asks(message.words(), words));
+    }
+
+    /** What the user typed in the task so far, message by message, without what they quote there. */
+    public List<String> said(TaskId taskId)
+    {
+        return messages(taskId, _ -> true).filter(message -> message.typed().isPresent()).map(message -> UserWords.withoutQuotes(message.words())).collect(toImmutableList());
+    }
+
     /** Whether the text is part of a message the user sent in that turn, as a reply they dictated is. */
     public boolean typed(TaskId taskId, TurnId turnId, String text)
     {
@@ -97,8 +143,12 @@ public class TaskTurnWords
 
     private Stream<AgentEventPayload.UserMessage> messages(TaskId taskId, TurnId turnId)
     {
-        return logs.readMarked(taskId, EnumSet.of(LogMark.USER)).stream()
-                .filter(event -> event.turnId().filter(turnId::equals).isPresent() && event.source().equals(AgentEventSource.root()))
+        return messages(taskId, event -> event.turnId().filter(turnId::equals).isPresent());
+    }
+
+    private Stream<AgentEventPayload.UserMessage> messages(TaskId taskId, Predicate<AgentEventEnvelope> wanted)
+    {
+        return logs.readMarked(taskId, EnumSet.of(LogMark.USER)).stream().filter(event -> event.source().equals(AgentEventSource.root()) && wanted.test(event))
                 .flatMap(event -> event.payload() instanceof AgentEventPayload.UserMessage message ? Stream.of(message) : Stream.empty());
     }
 

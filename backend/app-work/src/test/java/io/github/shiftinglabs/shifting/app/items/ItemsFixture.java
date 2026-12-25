@@ -246,7 +246,7 @@ class ItemsFixture
         OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
         mails = new Mails(links, google, mailbox, clock);
         lookUp = new LookUp(ImmutableList.of(hosted, own, mails, new Pages(links, tasks, requests, limits),
-                new SlackMessages(slack, slackThreads, slackGroup, limits, links, clock),
+                new SlackMessages(slack, slackThreads, slackGroup, limits, links, new SlackPlaces(slack, slackThreads, slackGroup, limits), clock),
                 new Tickets(sites, jira, news, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, held, clock);
         doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
         when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));

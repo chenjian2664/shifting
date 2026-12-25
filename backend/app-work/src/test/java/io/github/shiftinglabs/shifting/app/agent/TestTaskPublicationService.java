@@ -684,7 +684,8 @@ class TestTaskPublicationService
         threads();
         TaskLogStore logs = mock(TaskLogStore.class);
         TaskPublicationService currentService = new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests,
-                refresh, new TaskTurnWords(turns, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class)), workItems, samples);
+                refresh, new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class)), workItems,
+                samples);
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         List<ThreadAnswer> both = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), true));
         List<ThreadAnswer> replyOnly = ImmutableList.of(new ThreadAnswer(101, Optional.of("Fixed."), false));
@@ -1047,7 +1048,7 @@ class TestTaskPublicationService
         when(turns.list(id)).thenReturn(ImmutableList.of(turn));
         userSaid(logs, message);
         return new TaskPublicationService(replacements, turns, queue, git, hosting, integrations, ownership, requests, refresh,
-                new TaskTurnWords(turns, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class)), workItems, samples);
+                new TaskTurnWords(turns, queue, logs, mock(IssueDevelopmentStore.class), mock(JiraIssueTaskStore.class), mock(PullRequestTaskStore.class)), workItems, samples);
     }
 
     private WorkspaceHostingRead issueRoute(HostingProvider provider, String path)

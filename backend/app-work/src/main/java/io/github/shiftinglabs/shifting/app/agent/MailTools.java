@@ -124,7 +124,7 @@ public class MailTools
         });
     }
 
-    private static List<String> addresses(JsonNode addresses)
+    static List<String> addresses(JsonNode addresses)
     {
         checkArgument(addresses.isArray() && addresses.size() <= MAXIMUM_RECIPIENTS && Streams.stream(addresses).allMatch(JsonNode::isTextual),
                 "List at most %s email addresses", MAXIMUM_RECIPIENTS);

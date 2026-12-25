@@ -107,7 +107,8 @@ public class PullRequestTools
             It goes to this workspace's repository, or to another one on the same server when repository gives its full path.
             To publish a saved LOCAL work item, pass only its id as workItemId instead: it becomes an issue in this workspace's
             repository and keeps its local history, so never create a second issue for it from its text. A private local item
-            needs neither words nor a card: save it with work_items CREATE. Creating Jira tickets stays the user's own action in Shifting.
+            needs neither words nor a card: save it with work_items CREATE. Creating a Jira ticket now stays the user's own action in Shifting;
+            pull_request_steps plans one for when the pull request opens or merges.
             Before calling, look for an existing issue when you can, answer the sections the repository's issue template asks
             for, and take out credentials, private repository names or links, customer names and local paths.
             One request in words creates one issue, when they ask to create, open, file, post, submit or publish it and name

@@ -252,15 +252,22 @@ public class JiraTools
             checkState(active.workspaceId().filter(workspace::equals).isPresent() && sources.findByTaskId(task.id().toString()).isEmpty(), "The task's Jira context changed");
         };
         requireCurrent.run();
+        JiraIssue issue = ticket(task, reference);
+        return new Ticket(task.id(), turn, issue.connectionId(), issue.cloudId(), issue.id(), Optional.of(issue), requireCurrent);
+    }
+
+    /** The ticket by its key or link as Jira has it now; refused when the user's limits, or a public repository, keep it from the task. */
+    JiraIssue ticket(AgentTask task, String reference)
+    {
         JiraTicketReference named = JiraTicketReference.resolve(connections, reference);
-        requireAllowed(workspace, named.cloudId());
+        requireAllowed(task.workspaceId().orElseThrow(), named.cloudId());
         JiraIssue issue = named.refresh(jira);
         String ref = AgendaRefs.jira(issue.cloudId(), issue.id());
         privateItems.getObject().refusal(task, issue.key(), ImmutableList.of(issue.key(), ref, WorkLink.jira(issue.cloudId(), issue.id()))).ifPresent(reason -> {
             throw new IllegalStateException(reason);
         });
         held.getObject().tell(task, held.getObject().sources(ref));
-        return new Ticket(task.id(), turn, issue.connectionId(), issue.cloudId(), issue.id(), Optional.of(issue), requireCurrent);
+        return issue;
     }
 
     private Ticket linked(TaskId task, TurnId turn, JiraIssueTask link)

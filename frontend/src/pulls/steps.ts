@@ -69,10 +69,12 @@ export type StepTicket = {
 /** All that a pull request's merge sets off: its tickets, its steps, and the tasks that wait for it. */
 export type PullSteps = { tickets: StepTicket[]; steps: PullStep[]; waiting: { workspaceId: string; taskId: string; title: string }[] };
 
+/** What a task planned for its pull request, also before there is one, each at the turn that did. */
+export type TaskSteps = { steps: PullStep[]; tickets: { turnId: string; ticket: StepTicket }[] };
+
 export type StepBridge = {
   getPullSteps: (workspaceId: string, number: number) => Promise<PullSteps>;
-  /** The steps that a task planned, also before it has a pull request. */
-  getTaskSteps: (workspaceId: string, taskId: string) => Promise<PullStep[]>;
+  getTaskSteps: (workspaceId: string, taskId: string) => Promise<TaskSteps>;
   addPullStep: (workspaceId: string, number: number, step: { moment: StepMoment; action: StepAction }) => Promise<PullStep>;
   changePullStep: (workspaceId: string, id: string, step: { revision: number; moment: StepMoment; action: StepAction }) => Promise<PullStep>;
   /** Adds an agent's idea, sends what waits for the user, says that an unsure one is there, or leaves a step out. */
@@ -129,6 +131,17 @@ export function parsePullSteps(value: unknown): PullSteps {
     waiting: list(steps.waiting, 'waiting tasks', value => {
       const task = object(value, 'waiting task');
       return { workspaceId: text(task.workspaceId, 'workspace'), taskId: text(task.taskId, 'task'), title: text(task.title, 'task title') };
+    }),
+  };
+}
+
+export function parseTaskSteps(value: unknown): TaskSteps {
+  const planned = object(value, 'steps of a task');
+  return {
+    steps: list(planned.steps, 'planned steps', parsePullStep),
+    tickets: list(planned.tickets, 'planned tickets', entry => {
+      const ruled = object(entry, 'planned ticket');
+      return { turnId: text(ruled.turnId, 'turn'), ticket: parseTicket(ruled.ticket) };
     }),
   };
 }

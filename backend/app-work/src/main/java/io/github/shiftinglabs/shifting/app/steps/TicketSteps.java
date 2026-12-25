@@ -14,6 +14,8 @@
 package io.github.shiftinglabs.shifting.app.steps;
 
 import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
+import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.jira.JiraService;
@@ -73,6 +75,9 @@ public class TicketSteps
     public record Ticket(GoalItemKind kind, String key, String label, String title, Optional<String> url, String status, Optional<String> workItemId, long revision,
             Optional<WorkItemClosing> closing, List<String> waitsFor, Optional<Instant> closedAt, Optional<EndComment> comment) {}
 
+    /** A ticket whose rule an agent set in this turn of its task. */
+    public record Ruled(String turnId, Ticket ticket) {}
+
     /** What became of a comment, in the words that steps have for it. */
     public record EndComment(String taskId, State state, Optional<String> detail) {}
 
@@ -103,16 +108,20 @@ public class TicketSteps
         Map<String, Ticket> tickets = new LinkedHashMap<>();
         for (WorkItemView view : work(workspaceId, number, pull).values()) {
             WorkItem item = work.requireItem(workspaceId, view.id());
-            source(item).flatMap(source -> view.links().stream().filter(link -> link.key().equals(source.reference().key())).findFirst()
-                            .map(link -> new Ticket(link.kind(), link.key(), link.label(), link.title(), link.url(), link.status(), Optional.of(view.id()), view.revision(),
-                                    view.closing(), others(view, pull), closedAt(item), endComment(item, view, pull))))
-                    .ifPresent(ticket -> tickets.put(source(item).orElseThrow().identity(), ticket));
+            ticket(view, item, Optional.of(pull)).ifPresent(ticket -> tickets.put(source(item).orElseThrow().identity(), ticket));
         }
         cameFrom(workspaceId, number).filter(ticket -> !tickets.containsKey(WorkLink.jira(ticket.cloudId(), ticket.id())))
                 .forEach(ticket -> tickets.put(WorkLink.jira(ticket.cloudId(), ticket.id()), new Ticket(GoalItemKind.JIRA,
                         GoalItem.jiraKey(ticket.connectionId(), ticket.cloudId(), ticket.id()), ticket.key(), ticket.title(), Optional.of(ticket.url()), ticket.status().name(),
                         Optional.empty(), 0, Optional.empty(), ImmutableList.of(), Optional.empty(), Optional.empty())));
         return ImmutableList.copyOf(tickets.values());
+    }
+
+    private Optional<Ticket> ticket(WorkItemView view, WorkItem item, Optional<String> pull)
+    {
+        return source(item).flatMap(source -> view.links().stream().filter(link -> link.key().equals(source.reference().key())).findFirst())
+                .map(link -> new Ticket(link.kind(), link.key(), link.label(), link.title(), link.url(), link.status(), Optional.of(view.id()), view.revision(), view.closing(),
+                        others(view, pull), closedAt(item), pull.flatMap(key -> endComment(item, view, key))));
     }
 
     /**
@@ -132,13 +141,64 @@ public class TicketSteps
             jira.requireAllowed(workspaceId, key.split(":", 3)[1]);
         }
         WorkItemLink source = ticket.workItemId().map(id -> source(work.requireItem(workspaceId, id)).orElseThrow()).orElseGet(() -> ticket(key));
-        work.closeWith(workspaceId, source, GoalItemKind.PULL_REQUEST, key(workspaceId, number), rule.orElseThrow());
+        work.closeWith(workspaceId, source, GoalItemKind.PULL_REQUEST, key(workspaceId, number), rule.orElseThrow(), Optional.empty());
+    }
+
+    /**
+     * Sets what happens to a ticket once the work of a task merges: by its pull request, or by the task while that is still to come.
+     *
+     * @param turnId the turn in which the user asked for it
+     * @return the work that has the ticket now
+     */
+    public WorkItemView set(AgentTask task, TurnId turnId, JiraIssue ticket, CloseRule rule)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
+        rule.status().ifPresent(status -> JiraService.requireDone(jira.detail(ticket.connectionId(), ticket.cloudId(), ticket.id(), true), status));
+        return ownership.linkedPullRequest(task)
+                .map(pull -> work.closeWith(workspaceId, link(ticket), GoalItemKind.PULL_REQUEST, key(workspaceId, pull.number()), rule, Optional.of(turnId.toString())))
+                .orElseGet(() -> work.closeWith(workspaceId, link(ticket), GoalItemKind.TASK, task.id().toString(), rule, Optional.of(turnId.toString())));
+    }
+
+    /** The work whose issue or ticket is closed when the pull request of a task merges, or the one that it will open. */
+    public List<WorkItemView> ruled(AgentTask task)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
+        Stream<WorkItemView> own = work.forTask(task.id().toString()).filter(item -> item.workspaceId().equals(workspaceId)).map(work::view).stream();
+        Stream<WorkItemView> linked = ownership.linkedPullRequest(task).stream()
+                .flatMap(pull -> work(workspaceId, pull.number(), key(workspaceId, pull.number())).values().stream());
+        return Stream.concat(own, linked).filter(item -> item.closing().isPresent())
+                .collect(toImmutableMap(WorkItemView::id, item -> item, (first, _) -> first)).values().asList();
+    }
+
+    /** The same for the conversation of the task, which shows a rule at the turn that set it. */
+    public List<Ruled> ruledInTurns(AgentTask task)
+    {
+        String workspaceId = task.workspaceId().orElseThrow();
+        Optional<String> pull = ownership.linkedPullRequest(task).map(found -> key(workspaceId, found.number()));
+        ImmutableList.Builder<Ruled> ruled = ImmutableList.builder();
+        for (WorkItemView view : ruled(task)) {
+            WorkItem item = work.requireItem(workspaceId, view.id());
+            Optional<String> turn = item.history().reversed().stream().map(WorkItemEvent::operationId).filter(id -> id.startsWith(WorkItemService.IN_TURN)).findFirst()
+                    .map(id -> id.split(":")[1]);
+            turn.flatMap(id -> ticket(view, item, pull).map(ticket -> new Ruled(id, ticket))).ifPresent(ruled::add);
+        }
+        return ruled.build();
+    }
+
+    /** Nothing happens to the issue or ticket of this work any more. */
+    public void drop(WorkItemView item)
+    {
+        work.setCloseRule(item.workspaceId(), item.id(), item.revision(), Optional.empty());
     }
 
     private WorkItemLink ticket(String key)
     {
         String[] parts = key.split(":", 3);
-        JiraIssue issue = jira.issue(parts[0], parts[1], parts[2]);
+        return link(jira.issue(parts[0], parts[1], parts[2]));
+    }
+
+    private WorkItemLink link(JiraIssue issue)
+    {
         return GoalReferenceReader.jiraLink(new JiraIssueSource(issue.connectionId(), issue.cloudId(), issue.id(), issue.key(), issue.url(), issue.title(), issue.body(),
                 issue.updatedAt()), clock.instant());
     }
@@ -183,10 +243,11 @@ public class TicketSteps
     }
 
     /** One of the same repository goes by its number. */
-    private static List<String> others(WorkItemView view, String pull)
+    private static List<String> others(WorkItemView view, Optional<String> pull)
     {
-        String repository = pull.substring(0, pull.lastIndexOf('#') + 1);
-        return view.links().stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.WORKING && !link.key().equalsIgnoreCase(pull))
+        String own = pull.orElse("#");
+        String repository = own.substring(0, own.lastIndexOf('#') + 1);
+        return view.links().stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST && link.state() == GoalItemState.WORKING && !link.key().equalsIgnoreCase(own))
                 .map(link -> link.key().startsWith(repository) ? link.label() : link.key()).collect(toImmutableList());
     }
 

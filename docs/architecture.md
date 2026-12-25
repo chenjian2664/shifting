@@ -1543,7 +1543,8 @@ the desktop or through a task's issue tool, binds a previewed revision to an exp
 provider destination before sending it. Its durable receipt links the remote identity
 to the existing item. A refusal, such as a repository with issues turned off, leaves
 the item local; an uncertain outcome blocks another create until the user reconciles
-the existing issue or ticket. Only the desktop publishes Jira tickets.
+the existing issue or ticket. Only the desktop publishes a Jira ticket at once; a step
+of a pull request creates one when its moment comes.
 
 Ask reads the ticket on its page live, with its comments and attachments, through the
 original connection; a development task reads tickets with `look_up`. Each read checks
@@ -1647,6 +1648,26 @@ recipients, subject and full text for a one-time approval that neither the
 user's words nor the Assistant can stand in for. After approval it checks the
 task, turn and account again and sends exactly what was shown. Its answer has the
 page on which the user opens the sent email.
+
+The agent of an attended development task can also plan what follows its pull
+request, through one tool that only saves: a ticket comment, a new ticket, an
+email or the next task for the moment the pull request opens or merges, and the
+close rule of a ticket for its merge. Only the user's own sentence in the
+running turn makes a plan. It counts when the user started the turn, not a rule,
+another task, a merge or an earlier step; when they typed the sentence there and
+do not quote it; when it names the moment and the deed, and neither says not to
+nor only asks; and when each ticket, project and address is one they typed in
+the task, or the ticket the work came from. Anything else is saved as an idea,
+which does nothing until the user adds it. So is a plan whose moment has passed,
+because nobody could look at it before it goes out. A close rule acts by itself,
+so without such a sentence it is refused.
+
+A task that a step started has no sentence of the user's until they write to it,
+so steps cannot start one another without end. The agent reads back each step
+with its exact words and state. In a public repository, a turn that can publish
+by itself gets back only the words its own agent wrote. The agent takes back its
+own ideas freely and a plan only on the user's words, which then stand beside
+the step as the reason.
 
 Home's Slack cards come from Slack pages. A Slack page is Slack's own web app,
 signed in as the user, so Shifting registers no Slack app. Main follows

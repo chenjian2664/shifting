@@ -26,7 +26,7 @@ import java.util.function.Predicate;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
-final class InMemoryPullRequestStepStore
+public final class InMemoryPullRequestStepStore
         implements PullRequestStepStore
 {
     private final Map<String, PullRequestStep> steps = new LinkedHashMap<>();

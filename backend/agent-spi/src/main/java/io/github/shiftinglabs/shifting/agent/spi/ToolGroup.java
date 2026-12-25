@@ -32,6 +32,7 @@ public enum ToolGroup
     RELATED_WORK(ToolGroup::ownWork),
     JIRA(ToolGroup::writesAsTheUser),
     MAIL(ToolGroup::writesAsTheUser),
+    STEPS(ToolGroup::writesAsTheUser),
     REPLACEMENT(ToolGroup::writesAsTheUser),
     PULL_REQUEST(ToolGroup::writesAsTheUser);
 

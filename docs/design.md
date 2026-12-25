@@ -224,7 +224,10 @@ a local item to GitHub, GitLab or Jira is a separate explicit action and preserv
 its local identity; delivering a pull request does not require publishing the item.
 A user can also ask a task to publish a local item as an issue, or to create an issue
 in its workspace's repository or another one on the same server. Without that
-request, the complete issue waits for their approval.
+request, the complete issue waits for their approval. What should follow a
+pull request can be planned in its task as well, such as a Jira ticket, a comment
+or the next task: on the user's words it is done once the pull request opens or
+merges, and an agent's own idea for it waits for them.
 
 Epics are Shifting's local planning groups. A user or agent can mark a local work
 item as an Epic and assign related work to it. A GitHub issue or Jira ticket can

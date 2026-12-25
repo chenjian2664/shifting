@@ -41,6 +41,7 @@ import org.springframework.stereotype.Component;
 import java.util.Optional;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static io.github.shiftinglabs.shifting.app.agent.TaskTurnWords.STEP_PREFIX;
 import static java.util.Objects.requireNonNull;
 
 /** Starts the task that goes on from a pull request, as the button "Start the next task" does. Its id comes from the step, so it starts once. */
@@ -48,8 +49,6 @@ import static java.util.Objects.requireNonNull;
 class NextTaskStep
         implements StepWork
 {
-    private static final String KEY = "step:";
-
     private final InteractiveAgentTaskCreator creator;
     private final AgentTurnService turnService;
     private final AgentTurnStore turns;
@@ -104,8 +103,8 @@ class NextTaskStep
         checkArgument(pullRequest.isPresent(), "The next task needs the pull request it goes on from");
         PullRequest pull = pullRequest.orElseThrow();
         String workspaceId = step.workspaceId();
-        TaskId id = ownership.startedId(KEY + step.id(), _ -> true);
-        String key = KEY + step.id();
+        String key = STEP_PREFIX + step.id();
+        TaskId id = ownership.startedId(key, _ -> true);
         if (turns.findByIdempotencyKey(id, key).isEmpty()) {
             AgentLaneId agent = new AgentLaneId(next.agent().orElseThrow());
             AgentTaskDefaults defaults = new AgentTaskDefaults(next.model(), next.effort(), AgentPermissionPolicy.AUTO)
