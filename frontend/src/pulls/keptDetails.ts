@@ -23,11 +23,11 @@ const memory = new WeakMap<Bridge, Map<string, Kept>>();
 const writable = new Map<string, boolean>();
 
 /** Keeps a value as the newest of the last few, and lets the oldest go. */
-export function keepLast<T>(kept: Map<string, T>, key: string, value: T): void {
+export function keepLast<T>(kept: Map<string, T>, key: string, value: T, few = KEPT): void {
   kept.delete(key);
   kept.set(key, value);
   const [oldest] = kept.keys();
-  if (kept.size > KEPT) kept.delete(oldest);
+  if (kept.size > few) kept.delete(oldest);
 }
 
 export function keptDetail(key: string): Kept | null {

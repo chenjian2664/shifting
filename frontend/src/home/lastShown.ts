@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { useEffect, useState } from 'react';
+import { keepLast } from '../pulls/keptDetails';
 
 /** What the details beside a list showed last, by what they are of. */
 const last = new Map<string, unknown>();
@@ -19,11 +20,7 @@ const last = new Map<string, unknown>();
 const KEPT = 30;
 
 /** Keeps what a read brought, also after the user has gone on, so they find it when they come back. */
-export function keepShown(name: string, value: unknown): void {
-  last.delete(name);
-  last.set(name, value);
-  for (const oldest of last.keys()) { if (last.size <= KEPT) break; last.delete(oldest); }
-}
+export const keepShown = (name: string, value: unknown): void => keepLast(last, name, value, KEPT);
 
 /** State that starts with what was shown last under this name, so coming back to it draws at once; the read behind it brings it up to date. */
 export function useLastShown<T>(name: string) {
