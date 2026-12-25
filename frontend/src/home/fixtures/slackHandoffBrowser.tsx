@@ -185,6 +185,49 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { fixture.dispose(); }
     }],
+    ['keeps what the box holds when something else was asked', async () => {
+      const calls: Calls = { asked: [], sent: [] };
+      stub(calls);
+      const { sendAssistantMessage } = window.bridge;
+      let taken = () => {}, refused = (_: Error) => {};
+      window.bridge.sendAssistantMessage = async (...args) => { await new Promise<void>((done, fail) => { taken = done; refused = fail; }); return sendAssistantMessage(...args); };
+      let fixture = show({ ...CARD, key: 'slack:C0ESC:1796720010.000100' });
+      const box = () => element<HTMLTextAreaElement>('textarea', fixture.host);
+      const goes = async () => { taken(); await until(() => calls.asked.length === 1, 'It goes'); calls.asked.length = 0; await settle(); await settle(); };
+      try {
+        await settle();
+        changeInput(box(), '@Assistant does it happen on 4.11?'); await settle();
+        button('Ask Assistant', fixture.host).click(); await settle();
+        changeInput(box(), 'Thanks, I am looking into it.'); await settle();
+        await goes();
+        assert(box().value === 'Thanks, I am looking into it.', `Words typed while a question goes out stay: ${box().value}`);
+
+        for (const [question, since, left] of [['Is it the retry?', 'Is it the retry? And on 4.10?', 'And on 4.10?'], ['Is it 4.1', 'Is it 4.10?', 'Is it 4.10?']]) {
+          changeInput(box(), question); await settle();
+          button('Ask Assistant', fixture.host).click(); await settle();
+          changeInput(box(), since); await settle();
+          await goes();
+          assert(box().value === left, `What went leaves the front of what was added to it, and nothing of another word: ${box().value}`);
+        }
+        changeInput(box(), 'Is it the retry?'); await settle();
+        button('Ask Assistant', fixture.host).click(); await settle();
+        changeInput(box(), 'Thanks, I am looking into it.'); await settle();
+        refused(new Error('The Assistant could not be reached.'));
+        await until(() => text(fixture.host).includes('could not be reached'), 'It is refused');
+        assert(box().value === 'Is it the retry?\n\nThanks, I am looking into it.', `Refused, the question is back above what was written over it: ${box().value}`);
+        fixture.dispose();
+
+        fixture = show({ ...CARD, key: 'slack:C0ESC:1796720011.000100', handoff: { ...HANDOFF, status: 'STOPPED', replied: true } });
+        await settle();
+        if (conversations(fixture.host)?.getAttribute('aria-expanded') !== 'true') conversations(fixture.host)?.click();
+        await settle();
+        changeInput(box(), 'More on Monday.'); await settle();
+        button('Continue', fixture.host).click(); await settle();
+        await goes();
+        assert(box().value === 'More on Monday.', `And so does a reply when Continue asks for more: ${box().value}`);
+      }
+      finally { fixture.dispose(); }
+    }],
     ['offers no second try of a failed reply while the box asks the Assistant', async () => {
       const calls: Calls = { asked: [], sent: [] };
       stub(calls);

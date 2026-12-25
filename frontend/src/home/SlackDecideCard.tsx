@@ -27,6 +27,7 @@ import { useCardThread } from './askInCard';
 import { SourceIcon } from '../cards/Card';
 import { AiSummary, DecisionHead, FailTile, PersonName, waited, type CardKind } from './HomeCard';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
+import { comeBack } from '../assistant/model';
 import { SnoozeMenu } from './AttentionList';
 import { markHandled, snoozeUntil, type HandledEntry } from './attention';
 import { useFold } from './foldState';
@@ -319,11 +320,19 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
       addressAssistant(false);
     }
   };
-  const ask = async (body: string) => {
-    if (await talk.send(body, body, [], card.key, [])) {
+  /** `own` are the words in the box, not those of Continue or Try again. */
+  const ask = async (body: string, own = false) => {
+    const taken = await talk.send(body, body, [], card.key, []);
+    // The box can hold other words by then: typed since, or a reply that stands there beside Continue and Try again.
+    const since = readReply().trimStart(), added = since.startsWith(body) ? since.slice(body.length) : '';
+    if (taken && since.trimEnd() === body) {
       type('');
       addressAssistant(false);
     }
+    // Asked again they would go out twice. Letters right behind them change their last word, so that is a question of its own.
+    else if (own && taken && /^\s/.test(added)) type(added.trimStart());
+    // Never into a reply, which someone else would read.
+    else if (own && !taken && toAssistant.has(card.key) && !since.includes(body)) type(comeBack(body, since));
   };
   const replyFromAnswer = async () => {
     setDrafting(true);
@@ -380,7 +389,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
     finally { setPolishing(null); }
   };
   const openInSlack = () => showInSlack(card.serverId, card.channelId, flat ? null : card.threadTs);
-  const sendWords = () => { if (assistant) void ask(words); else send(); };
+  const sendWords = () => { if (assistant) void ask(words, true); else send(); };
   const openHere = () => { void openInSlack().catch(failure => setNote({ error: true, words: errorMessage(failure) })); };
   const putInSlack = async () => {
     if (!isReply()) return;
