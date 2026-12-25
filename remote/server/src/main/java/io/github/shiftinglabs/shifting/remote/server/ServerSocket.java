@@ -287,6 +287,8 @@ public class ServerSocket
         /** The devices it may pass envelopes to, and {@link #device}, as the last tick after a change of its account found them. */
         private volatile Set<UUID> peers = ImmutableSet.of();
         private volatile UUID askingFor;
+        /** The key it asked with. */
+        private volatile byte[] askingKey;
         /** Runs what sends to it, in order; only {@link #send}, {@link #close} and its mailbox's envelopes go through here. */
         private final Executor outgoing = MoreExecutors.newSequentialExecutor(SENDERS);
         /** The characters waiting in {@link #outgoing}. */
@@ -608,7 +610,7 @@ public class ServerSocket
         Optional<Admitted> known = devices.admitted(hello.deviceId());
         if (known.isPresent()) {
             // A device approved while it wasn't connected.
-            if (known.get().role() == Role.MAC && Arrays.equals(known.get().key().getEncoded(), ask.publicKey())) {
+            if (isComputer(known.get(), ask.publicKey())) {
                 known(connection, hello.deviceId());
                 admit(connection, known.get());
                 return;
@@ -627,6 +629,7 @@ public class ServerSocket
             throw new Refused(CloseCode.NOT_ADMITTED);
         }
         known(connection, hello.deviceId());
+        connection.askingKey = ask.publicKey();
         connection.askingFor = hello.deviceId();
         Connection previous = asking.put(hello.deviceId(), connection);
         if (previous != null && previous != connection) {
@@ -635,6 +638,11 @@ public class ServerSocket
         devices.askingFor(hello.deviceId()).ifPresent(changed::add);
         // It may have been answered just before others could find it here.
         settle(connection);
+    }
+
+    private static boolean isComputer(Admitted device, byte[] publicKey)
+    {
+        return device.role() == Role.MAC && Arrays.equals(device.key().getEncoded(), publicKey);
     }
 
     /** A waiting device may only stop asking, start the account over, or pass a few documents to devices of the account it asks to join. */
@@ -646,7 +654,7 @@ public class ServerSocket
         switch (read(text, CloseCode.BAD_FRAME)) {
             case Leave ignored -> {
                 Optional<String> asked = devices.askingFor(connection.askingFor);
-                devices.leave(connection.askingFor);
+                devices.stopAsking(connection.askingFor, connection.askingKey);
                 close(connection, CloseReason.CloseCodes.NORMAL_CLOSURE);
                 asked.ifPresent(changed::add);
             }
@@ -685,7 +693,8 @@ public class ServerSocket
             }
             // Its request first: read after, one approved in between would look neither let in nor waiting.
             Optional<Request> request = devices.joining(macId).map(Joining::request);
-            Optional<Admitted> approved = devices.admitted(macId);
+            // By this ID there may be some account's phone, which nobody but that account's Mac answers for.
+            Optional<Admitted> approved = devices.admitted(macId).filter(device -> isComputer(device, connection.askingKey));
             if (approved.isPresent()) {
                 admit(connection, approved.get());
             }

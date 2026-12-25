@@ -30,7 +30,8 @@ import java.util.UUID;
 @Table(name = "waiting_envelope", indexes = {
         // With the size, so adding up what waits never reads the envelopes themselves.
         @Index(name = "waiting_envelope_order", columnList = "recipient, position, size"),
-        @Index(name = "waiting_envelope_collapse", columnList = "recipient, sender, collapse")})
+        @Index(name = "waiting_envelope_collapse", columnList = "recipient, sender, collapse"),
+        @Index(name = "waiting_envelope_sender", columnList = "sender")})
 @Getter
 public class WaitingEnvelopeEntity
 {

@@ -33,4 +33,9 @@ public interface PushTokenRepository
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM PushTokenEntity t WHERE t.expiresAt <= :now")
     int deleteExpired(long now);
+
+    /** Those of devices that are in no account any more. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM PushTokenEntity t WHERE t.phoneId NOT IN (SELECT m.id FROM MacEntity m) AND t.phoneId NOT IN (SELECT n.phoneId FROM MemberEntity n)")
+    int deleteLeft();
 }

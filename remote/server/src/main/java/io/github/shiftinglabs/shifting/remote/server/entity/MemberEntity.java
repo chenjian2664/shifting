@@ -26,7 +26,9 @@ import java.util.UUID;
 
 /** A Mac's note that lets one phone, by this name and pairing key, use the server until it expires, kept as the Mac signed it. */
 @Entity
-@Table(name = "member", indexes = @Index(name = "ix_member_phone", columnList = "phone_id"))
+@Table(name = "member", indexes = {
+        @Index(name = "ix_member_phone", columnList = "phone_id"),
+        @Index(name = "ix_member_mac", columnList = "mac_id")})
 @Getter
 public class MemberEntity
 {

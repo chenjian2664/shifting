@@ -20,24 +20,34 @@ import io.github.shiftinglabs.shifting.remote.protocol.ChatFrame.Report.Reason;
 import io.github.shiftinglabs.shifting.remote.protocol.GitHubUser;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Account;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ActivityToken;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Chat;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.ConnectGitHub;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Decide;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.DeleteAccount;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Envelope;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.GitHubConnected;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Leave;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Manage;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.PushToken;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Request;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Revoke;
 import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Taken;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerFrame.Welcome;
+import io.github.shiftinglabs.shifting.remote.protocol.ServerMember;
+import io.github.shiftinglabs.shifting.remote.protocol.SignedPayload;
+import io.github.shiftinglabs.shifting.remote.server.SignInProvider.SignedIn;
 import io.github.shiftinglabs.shifting.remote.server.TestServerSocket.TestClock;
 import io.github.shiftinglabs.shifting.remote.server.chat.Chats;
 import io.github.shiftinglabs.shifting.remote.server.entity.AccountEntity;
-import io.github.shiftinglabs.shifting.remote.server.entity.JoinRequestEntity;
 import io.github.shiftinglabs.shifting.remote.server.entity.MacEntity;
+import io.github.shiftinglabs.shifting.remote.server.entity.RemovalEntity;
 import io.github.shiftinglabs.shifting.remote.server.repository.AccountRepository;
-import io.github.shiftinglabs.shifting.remote.server.repository.JoinRequestRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.ActivityTokenRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.MacRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.MemberRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.PushTokenRepository;
+import io.github.shiftinglabs.shifting.remote.server.repository.RemovalRepository;
 import io.github.shiftinglabs.shifting.remote.server.repository.SealingKeyRepository;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
@@ -61,6 +71,7 @@ import java.lang.management.ManagementFactory;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.interfaces.ECPublicKey;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -101,9 +112,15 @@ class TestHostileDevices
     @Autowired
     private MacRepository macs;
     @Autowired
-    private JoinRequestRepository requests;
+    private MemberRepository members;
+    @Autowired
+    private RemovalRepository removals;
     @Autowired
     private SealingKeyRepository sealingKeys;
+    @Autowired
+    private PushTokenRepository pushTokens;
+    @Autowired
+    private ActivityTokenRepository activityTokens;
     @Autowired
     private Chats chats;
     @Autowired
@@ -190,6 +207,145 @@ class TestHostileDevices
     }
 
     @Test
+    void aMacNotesOnlySoManyPhones()
+            throws Exception
+    {
+        TestDevice sam = member(SAM, false, new TestDevice());
+        // Phones whose notes ran out are forgotten each minute.
+        assertThat(notesBriefly(sam, new TestDevice())).isTrue();
+        clock.advance(Duration.ofMinutes(2));
+        await(() -> members.count() == 0);
+        // Until then they're none of the account's devices, so how many there may be of those doesn't stop them. The server's next minute may come in between.
+        int noted = 0;
+        while (noted <= 2 * Devices.MOST_NOTED && notesBriefly(sam, new TestDevice())) {
+            noted++;
+        }
+        assertThat(noted).isBetween(Devices.MOST_NOTED, 2 * Devices.MOST_NOTED);
+    }
+
+    @Test
+    void aPhonesNoteTakesNoComputerAlong()
+            throws Exception
+    {
+        TestDevice sam = member(SAM, false, new TestDevice());
+        TestDevice jane = new TestDevice();
+        TestDevice janesPhone = new TestDevice();
+        // Sam knows the IDs of her Mac and her iPhone, and names them phones of his before they ever came.
+        notesBriefly(sam, jane);
+        notesBriefly(sam, janesPhone);
+        assertThat(devices.join(jane.id, jane.keys.getPublic().getEncoded(), devices.setupCode(), "Studio Mac", Account.Device.Kind.MAC)).isPresent();
+        SignedPayload note = jane.member(janesPhone, clock.millis()).signed();
+        assertThat(devices.saveMember(ServerMember.open(note, (ECPublicKey) jane.keys.getPublic()), note, false)).isTrue();
+
+        devices.tidy();
+        assertThat(devices.removePerson(SAM)).isPresent();
+        assertThat(devices.admitted(jane.id)).isPresent();
+        assertThat(devices.admitted(janesPhone.id)).isPresent();
+    }
+
+    @Test
+    void nothingStaysOfAPhoneOnceItsMacEndedThePairingOrLeft()
+            throws Exception
+    {
+        TestDevice sam = member(SAM, false, new TestDevice());
+        for (boolean isLeaving : new boolean[] {false, true}) {
+            TestDevice phone = phoneOf(sam);
+            phone.connect(port).greet(TestServerSocket.HOST);
+            phone.send(phone.sealingKey(clock.millis()));
+            PushToken token = new PushToken(new byte[] {1, 2, 3}, "io.github.shifting-labs.shifting.iphone", PushToken.Environment.PRODUCTION);
+            phone.send(token);
+            phone.send(new ActivityToken(UUID.randomUUID(), token.token(), token.topic(), token.environment()));
+            await(() -> sealingKeys.count() == 1 && pushTokens.count() == 1 && activityTokens.count() == 1);
+            sam.send(isLeaving ? new Leave() : new Revoke(phone.id));
+            await(() -> devices.admitted(phone.id).isEmpty());
+            devices.tidy();
+            assertThat(sealingKeys.count() + pushTokens.count() + activityTokens.count()).isZero();
+        }
+    }
+
+    @Test
+    void whoeverStopsAskingTakesNobodyElseOff()
+            throws Exception
+    {
+        // Sam asked by the ID of Jane's Mac before that one ever came.
+        TestDevice jane = new TestDevice();
+        TestDevice sam = jane.impostor().connect(port);
+        sam.asks(SAM, signInCode(sam, SAM), TestServerSocket.HOST);
+        assertThat(((Request) sam.next()).state()).isEqualTo(Request.State.WAITING);
+        jane.connect(port).join(devices.setupCode(), TestServerSocket.HOST);
+
+        sam.send(new Leave());
+        assertThat(sam.closeCode()).isEqualTo(1000);
+        assertThat(devices.admitted(jane.id)).isPresent();
+    }
+
+    /** A Mac's note for a phone, which runs out as soon as the server has it. */
+    private boolean notesBriefly(TestDevice mac, TestDevice phone)
+            throws Exception
+    {
+        SignedPayload note = mac.member(phone, clock.millis() - 86_400_000).signed();
+        return devices.saveMember(ServerMember.open(note, (ECPublicKey) mac.keys.getPublic()), note, false);
+    }
+
+    @Test
+    void nobodyAnswersForAnAccountAComputerDidntAsk()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        TestDevice sam = member(SAM, false, new TestDevice());
+        // Jane's next Mac waits for her others. Sam knows its ID, and its key too.
+        TestDevice next = new TestDevice();
+        next.connect(port).asks(JANE, signInCode(next, JANE), TestServerSocket.HOST);
+        assertThat(((Request) next.next()).state()).isEqualTo(Request.State.WAITING);
+        for (Decide.Choice choice : ImmutableList.of(Decide.Choice.DECLINE, Decide.Choice.REMOVE)) {
+            sam.send(sam.member(next, clock.millis()));
+            sam.send(new Decide(next.id, choice, Optional.empty()));
+        }
+        sam.send(new DeleteAccount());
+        assertThat(sam.closeCode()).isEqualTo(1000);
+
+        jane.send(jane.approve(next, TestDevice.name(JANE), jane.id, clock.millis()));
+        assertThat(next.next()).isInstanceOf(Welcome.class);
+        assertThat(devices.admitted(next.id).orElseThrow().accountId()).isEqualTo(devices.admitted(jane.id).orElseThrow().accountId());
+    }
+
+    @Test
+    void aRemovedPhoneCantTakeItsRemovalBack()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        TestDevice lost = phoneOf(jane);
+        jane.send(new Decide(lost.id, Decide.Choice.REMOVE, Optional.empty()));
+        jane.account(account -> account.removed().equals(ImmutableList.of(lost.id)));
+
+        // Whoever has it signs in as themself with its ID and key, and stops asking again.
+        TestDevice thief = lost.twin().connect(port);
+        thief.asks(SAM, signInCode(lost, SAM), TestServerSocket.HOST);
+        assertThat(((Request) thief.next()).state()).isEqualTo(Request.State.WAITING);
+        thief.send(new Leave());
+        assertThat(thief.closeCode()).isEqualTo(1000);
+
+        // Her Mac hasn't heard yet that it was taken off, and notes it once more.
+        jane.send(jane.member(lost, clock.millis()));
+        jane.send(jane.sealingKey(clock.millis()));
+        await(() -> sealingKeys.existsById(jane.id.toString()));
+        assertThat(devices.admitted(lost.id)).isEmpty();
+    }
+
+    @Test
+    void aSuspendedPersonsComputerStaysTheirs()
+            throws Exception
+    {
+        TestDevice jane = member(JANE, false, new TestDevice());
+        assertThat(devices.suspend(JANE)).isTrue();
+        TestDevice impostor = jane.impostor().connect(port);
+        impostor.asks(SAM, signInCode(impostor, SAM), TestServerSocket.HOST);
+        assertThat(impostor.closeCode()).isEqualTo(4403);
+        assertThat(devices.unsuspend(JANE)).isTrue();
+        assertThat(devices.admitted(jane.id)).isPresent();
+    }
+
+    @Test
     void oneAccountsTroubleKeepsNobodyElseFromTheirChanges()
             throws Exception
     {
@@ -205,12 +361,12 @@ class TestHostileDevices
             sam.send(new Decide(phone, Decide.Choice.REMOVE, Optional.empty()));
         }
         assertThat(sam.account(account -> account.removed().contains(phones.getLast())).removed()).hasSize(Devices.MOST_REMOVED);
-        assertThat(requests.count()).isEqualTo(Devices.MOST_REMOVED);
+        assertThat(removals.count()).isEqualTo(Devices.MOST_REMOVED);
 
         // One that couldn't be told all the same is cut off, and the others hear what's theirs.
-        byte[] key = sam.keys.getPublic().getEncoded();
+        String account = devices.admitted(sam.id).orElseThrow().accountId();
         for (int index = 0; index < 2; index++) {
-            requests.save(JoinRequestEntity.removed(UUID.randomUUID(), key, SAM, "iPhone", Account.Device.Kind.PHONE, clock.millis(), Optional.empty()));
+            removals.save(new RemovalEntity(account, UUID.randomUUID(), clock.millis(), Optional.empty()));
         }
         admin.send(new Manage(Manage.Action.REMOVE, JANE, Optional.empty()));
         assertThat(jane.closeCode()).isEqualTo(4403);
@@ -803,6 +959,16 @@ class TestHostileDevices
                 device.pinged();
             }
         }
+    }
+
+    /** What signing in with this email gives this device, without the pages. */
+    private String signInCode(TestDevice device, String email)
+    {
+        // Their account is one that this sign-in opened, or none yet.
+        SignedIn person = new SignedIn("google:" + email, email, Optional.empty());
+        String code = devices.makeInviteCodes(1, Optional.empty()).getFirst();
+        assertThat(devices.register(person, Optional.of(code))).isNotNull();
+        return ((Devices.Code) devices.signIn(person, Devices.keyHash(device.keys.getPublic().getEncoded()))).code();
     }
 
     private static void await(BooleanSupplier done)

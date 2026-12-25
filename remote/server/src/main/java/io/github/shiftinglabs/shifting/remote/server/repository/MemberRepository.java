@@ -14,6 +14,7 @@
 package io.github.shiftinglabs.shifting.remote.server.repository;
 
 import io.github.shiftinglabs.shifting.remote.server.entity.MemberEntity;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -28,7 +29,15 @@ public interface MemberRepository
 
     List<MemberEntity> findByMacIdInAndExpiresAtGreaterThan(Collection<String> macIds, long now);
 
-    List<MemberEntity> findByMacIdIn(Collection<String> macIds);
+    long countByMacId(String macId);
+
+    /** Every phone these computers noted, their notes run out or not. */
+    @Query("SELECT DISTINCT m.phoneId FROM MemberEntity m WHERE m.macId IN :macIds")
+    List<String> phonesOf(Collection<String> macIds);
+
+    /** Phones whose last note ran out. */
+    @Query("SELECT m.phoneId FROM MemberEntity m GROUP BY m.phoneId HAVING MAX(m.expiresAt) <= :now")
+    List<String> ended(long now, Limit limit);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM MemberEntity m WHERE m.macId = :deviceId OR m.phoneId = :deviceId")

@@ -644,7 +644,8 @@ class TestServerSocket
         long now = System.currentTimeMillis();
         TestDevice mac = admin();
         TestDevice phone = new TestDevice();
-        mac.send(mac.member(phone, now));
+        // Its Mac's note outlasts all of this: a phone without one is forgotten with its token.
+        mac.send(mac.member(phone, now, Duration.ofDays(20)));
         await(() -> devices.admitted(phone.id).isPresent());
         phone.connect(port).greet(HOST);
         phone.send(TOKEN);
@@ -675,7 +676,11 @@ class TestServerSocket
         devices.dropPushToken(phone.id, newer);
         assertThat(devices.pushToken(phone.id)).isEmpty();
 
-        // A removed phone's token goes with it.
+        // A removed phone's token goes with it. Its Mac's note ran out meanwhile, so it comes in anew first.
+        TestDevice back = mac.twin().connect(port);
+        back.greet(HOST);
+        back.send(back.member(phone, clock.millis()));
+        await(() -> devices.admitted(phone.id).isPresent());
         devices.savePushToken(phone.id, TOKEN, false);
         assertThat(devices.remove(phone.id)).isTrue();
         assertThat(pushTokens.count()).isZero();

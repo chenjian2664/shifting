@@ -49,6 +49,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
 import java.security.spec.ECGenParameterSpec;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -303,7 +304,13 @@ final class TestDevice
     Member member(TestDevice phone, long now)
             throws Exception
     {
-        ServerMember note = new ServerMember(1, id, phone.id, "iPhone", phone.keys.getPublic().getEncoded(), now, now + 86_400_000);
+        return member(phone, now, Duration.ofDays(1));
+    }
+
+    Member member(TestDevice phone, long now, Duration lifetime)
+            throws Exception
+    {
+        ServerMember note = new ServerMember(1, id, phone.id, "iPhone", phone.keys.getPublic().getEncoded(), now, now + lifetime.toMillis());
         return new Member(sign(ServerMember.PURPOSE, MAPPER.writeValueAsBytes(note)));
     }
 

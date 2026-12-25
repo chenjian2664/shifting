@@ -20,6 +20,7 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import lombok.Getter;
 
@@ -29,7 +30,7 @@ import static java.util.Objects.requireNonNull;
 
 /** How Apple reaches one Live Activity on a phone, as the phone last said. Never logged. */
 @Entity
-@Table(name = "activity_token")
+@Table(name = "activity_token", indexes = @Index(name = "ix_activity_token_phone", columnList = "phone_id"))
 @Getter
 public class ActivityTokenEntity
 {

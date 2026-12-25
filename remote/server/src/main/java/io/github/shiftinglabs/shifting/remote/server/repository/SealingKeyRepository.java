@@ -15,6 +15,8 @@ package io.github.shiftinglabs.shifting.remote.server.repository;
 
 import io.github.shiftinglabs.shifting.remote.server.entity.SealingKeyEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
 
 import java.util.Collection;
 import java.util.List;
@@ -23,4 +25,9 @@ public interface SealingKeyRepository
         extends JpaRepository<SealingKeyEntity, String>
 {
     List<SealingKeyEntity> findByDeviceIdInAndExpiresAtGreaterThan(Collection<String> deviceIds, long now);
+
+    /** Those of devices that are in no account any more. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM SealingKeyEntity k WHERE k.deviceId NOT IN (SELECT m.id FROM MacEntity m) AND k.deviceId NOT IN (SELECT n.phoneId FROM MemberEntity n)")
+    int deleteLeft();
 }

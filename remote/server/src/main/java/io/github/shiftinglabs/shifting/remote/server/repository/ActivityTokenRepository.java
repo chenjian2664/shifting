@@ -30,4 +30,9 @@ public interface ActivityTokenRepository
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("DELETE FROM ActivityTokenEntity t WHERE t.phoneId = :phoneId")
     int deleteByPhone(String phoneId);
+
+    /** Those of devices that are in no account any more. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM ActivityTokenEntity t WHERE t.phoneId NOT IN (SELECT m.id FROM MacEntity m) AND t.phoneId NOT IN (SELECT n.phoneId FROM MemberEntity n)")
+    int deleteLeft();
 }
