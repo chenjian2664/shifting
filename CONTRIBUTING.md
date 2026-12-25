@@ -602,6 +602,21 @@ and the Slate design system:
 - `@shifting/ui/slate` holds its components: shadcn/ui's, styled with Tailwind,
   and Slate's own. Use one before styling an element of your own, and write
   page layout in plain CSS.
+- What happens between two states has shared parts too, so every screen waits,
+  fails and moves alike. A button whose own action runs takes `pending` and
+  keeps its words, its size and the focus; `WaitButton` follows the promise its
+  click returns, and `SaveButton` also says on its settings row why a change was
+  not kept. A read that failed is a `Failure` with a way on, and nothing is
+  called empty before it was read. A failed read in the background stays silent
+  while there is something to show.
+- What opens and closes says so with `data-soft` and then moves by itself, a
+  menu hears the keyboard through `useMenu`, and a list whose rows change places
+  uses `useListMotion` and `useStillRows`. `say` tells in one line what the user
+  just did and can't see.
+- Times are tokens: `--motion-fast` for hover and whatever leaves,
+  `--motion-base` for what arrives, `--motion-move` for what crosses the window.
+  What a key opens or moves is there at once. With Reduce Motion nothing
+  travels; what only fades uses `--fade-in` and `--fade-out`, which stay.
 - The editor window loads the tokens but not Tailwind, whose class names could
   match VS Code's. A part it shares with other windows uses plain CSS.
 

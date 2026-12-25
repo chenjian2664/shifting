@@ -414,6 +414,12 @@ with clear next actions over exposing internal machinery to the user. The
 Assistant and the agents show a plain mark, and an agent its provider's logo.
 Only Chats draws a face, for a bot that has no picture on GitHub.
 
+The time between two states is part of the interface. Every press is answered at
+once. What the app already knows stands there while the rest is read, and a
+failure says what failed and how to go on. Words a person wrote stay until they
+were sent, and nothing moves under their hand. Motion shows where a thing came
+from and where it went; it never makes anyone wait.
+
 ### Keep the system proportionate
 
 Extend the current application and agent services when adding features. Introduce
