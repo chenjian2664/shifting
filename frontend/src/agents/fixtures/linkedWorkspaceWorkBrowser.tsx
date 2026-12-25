@@ -213,6 +213,19 @@ export async function run() {
     stop.click(); await settle();
     assert(view.reads.count > before, 'What it stopped is read again at once, so the card does not offer Stop for another five seconds');
     assert(JSON.stringify(view.stops) === JSON.stringify([['destination', 'iceberg'], ['destination', 'iceberg', 'expected-generation']]), 'Reuse version-guarded destination Stop');
+    // A look from before the Stop that is answered after the one it asks for comes too late.
+    const list = window.bridge.getLinkedWorkspaceWork, looks: ((links: LinkedWorkspaceWorkDto[]) => void)[] = [], live = () => view.host.querySelectorAll('.linked-card.is-live').length;
+    const running = await list('repository');
+    window.bridge.getLinkedWorkspaceWork = () => new Promise(resolve => { looks.push(resolve); });
+    window.dispatchEvent(new Event('shifting:linked-work-changed'));
+    stop.click(); await settle();
+    looks[1](running.map(work => work.state === 'RUNNING' ? { ...work, state: 'STOPPED' } : work)); await settle();
+    assert(live() === 0, `The stopped one should not run any more (${live()})`);
+    looks[0](running); await settle();
+    assert(live() === 0, `Nor again (${live()})`);
+    window.bridge.getLinkedWorkspaceWork = list;
+    window.dispatchEvent(new Event('shifting:linked-work-changed')); await settle();
+    view.stops.length = 0;
     view.host.style.width = '560px'; await settle();
     const wide = [...view.host.querySelectorAll<HTMLElement>('.linked-card')].filter(each => each.scrollWidth > each.clientWidth);
     assert(wide.length === 0, `No card scrolls sideways at 560px (${wide.length})`);

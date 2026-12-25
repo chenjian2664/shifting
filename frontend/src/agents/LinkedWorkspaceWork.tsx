@@ -63,14 +63,16 @@ export function useLinkedWorkspaceWork(workspaceId?: string, taskId?: string) {
   }, [workspaceId, taskId]);
   useEffect(() => {
     if (!workspaceId || covered) return;
-    let active = true;
+    let active = true, asked = 0, told = 0;
     let timer: ReturnType<typeof setTimeout>;
     const look = again.current = async () => {
+      // A card's own action asks at once, and the answer to an older look can come after that one's.
+      const number = ++asked, counts = () => active && number > told;
       try {
         const [next, request] = await Promise.all([window.bridge.getLinkedWorkspaceWork(workspaceId),
           taskId ? window.bridge.getRelatedWorkspaceRequest(workspaceId, taskId) : Promise.resolve(null)]);
-        if (active) { setLinks(next); setIncoming(request); setRead(true); setError(null); }
-      } catch (failure) { if (active) setError(errorMessage(failure)); }
+        if (counts()) { told = number; setLinks(next); setIncoming(request); setRead(true); setError(null); }
+      } catch (failure) { if (counts()) setError(errorMessage(failure)); }
       finally { if (active) { clearTimeout(timer); timer = setTimeout(poll, 5000); } }
     };
     const poll = () => { if (!document.hidden) void look(); else timer = setTimeout(poll, 5000); };
@@ -91,16 +93,17 @@ export function useLinkedWorkAcross(workspaceIds: readonly string[]): LinkedWork
   const [links, setLinks] = useState<LinkedWorkspaceWorkDto[]>([]);
   useEffect(() => {
     const ids = key === '' ? [] : key.split('\n');
-    let active = true;
+    let latest = 0;
     const read = async () => {
+      const number = ++latest;
       const lists = await Promise.all(ids.map(id => Promise.resolve().then(() => window.bridge.getLinkedWorkspaceWork(id))
         .catch((): LinkedWorkspaceWorkDto[] => [])));
-      if (active) setLinks(lists.flat());
+      if (number === latest) setLinks(lists.flat());
     };
     const refresh = () => { void read(); };
     refresh();
     window.addEventListener(LINKED_WORK_CHANGED, refresh);
-    return () => { active = false; window.removeEventListener(LINKED_WORK_CHANGED, refresh); };
+    return () => { latest = -1; window.removeEventListener(LINKED_WORK_CHANGED, refresh); };
   }, [key]);
   return links;
 }
