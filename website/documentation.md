@@ -1249,7 +1249,8 @@ that workspace.
 You can also say it in a task, as in “when this is merged, tell ana in the thread
 and set DEMO-7 to Done”. The steps then stand under the answer in their exact words,
 with **Change** and **Undo**. What you want to be asked about first, and an idea of
-the agent's own, waits for **Add** or **Leave out**.
+the agent's own, waits for **Add** or **Leave out**. Its row shows all that it writes,
+and an email names everybody who gets it, copies too.
 
 After the merge the list says what became of each step, and a click opens the
 message, the ticket or the task. A step that could not be done says why, with **Try

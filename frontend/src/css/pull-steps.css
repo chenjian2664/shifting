@@ -23,8 +23,9 @@
 .pull-step > .pull-step__act { order: 1; }
 .pull-step__answers { display: flex; gap: var(--space-1); margin: 0 0 var(--space-1-5) 24px; }
 .pull-step__answers > .pull-step__act { margin: 0; }
-/* Why something went wrong is read to its end. */
-.pull-step.is-told :is(.pull-details__name, .pull-details__name > small) { overflow-wrap: anywhere; white-space: normal; }
+/* Why something went wrong is read to its end, and so is who gets an email. */
+.pull-step:is(.is-told, .is-whole) .pull-details__name { overflow-wrap: anywhere; white-space: normal; }
+.pull-step.is-whole:not(.is-told) .pull-details__name > small { white-space: nowrap; }
 /* All that a step writes, under its row. */
 .pull-step__words { margin: calc(-1 * var(--space-1)) 0 var(--space-1-5) 24px; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .pull-step__says { max-height: 160px; margin: calc(-1 * var(--space-2)) 0 0 24px; overflow-y: auto; color: var(--muted-foreground); font-size: var(--font-size-sm); line-height: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }

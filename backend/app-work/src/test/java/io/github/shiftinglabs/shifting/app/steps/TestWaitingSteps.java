@@ -127,7 +127,8 @@ class TestWaitingSteps
         assertThat(asked(MAIL, State.ASKS)).extracting(Asked::question, Asked::words, Asked::button).containsExactly("Email cleo@demo.example that it merged?",
                 "From: ana@demo.example\nTo: cleo@demo.example\nSubject: Upload limits\n\nThey are in the settings now.", "Send");
         Email toMany = new Email("ana@demo.example", ImmutableList.of("cleo@demo.example", "dan@demo.example"), ImmutableList.of("ben@demo.example"), "Upload limits", "Done.");
-        assertThat(asked(toMany, State.FAILED)).extracting(Asked::question, Asked::words, Asked::button).containsExactly("Email cleo@demo.example and 2 more that it merged?",
+        assertThat(asked(toMany, State.FAILED)).extracting(Asked::question, Asked::words, Asked::button).containsExactly(
+                "Email cleo@demo.example and dan@demo.example (copy to ben@demo.example) that it merged?",
                 "From: ana@demo.example\nTo: cleo@demo.example, dan@demo.example\nCc: ben@demo.example\nSubject: Upload limits\n\nDone.", "Try again");
         assertThat(asked(COMMENT, State.UNSURE)).extracting(Asked::question, Asked::words, Asked::button).containsExactly("Comment on DEMO-7?", "Merged.", "Comment again");
         NewTicket ticket = new NewTicket("connection", "cloud", "DEMO", "10001", "Name the limit in the API docs", "See {pull request}", Optional.of("DEMO-7"));

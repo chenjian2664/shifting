@@ -32,6 +32,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
@@ -122,17 +123,11 @@ public class WaitingSteps
         };
         return switch (step.action()) {
             case SlackMessage message -> "Tell " + message.to() + what;
-            case Email mail -> "Email " + people(mail) + what;
+            case Email mail -> "Email " + Email.people(mail.to(), mail.cc(), UnaryOperator.identity()) + what;
             case TicketComment comment -> "Comment on " + comment.key() + "?";
             case NewTicket ticket -> "Create a ticket in " + ticket.project() + ticket.relates().map(key -> " that relates to " + key).orElse("") + "?";
             case NextTask task -> "Start “" + task.title() + "”?";
         };
-    }
-
-    private static String people(Email mail)
-    {
-        int more = mail.to().size() + mail.cc().size() - 1;
-        return mail.to().getFirst() + (more == 0 ? "" : " and " + more + " more");
     }
 
     private static String words(StepAction action)

@@ -81,6 +81,8 @@ type LineProps = {
   tone?: 'warning';
   /** What it says needs to be read to the end. */
   wraps?: boolean;
+  /** Its name alone does, such as everybody who gets an email. */
+  whole?: boolean;
   onOpen?: () => void;
   /** The one thing that it waits for. */
   act?: { label: string; run: () => void };
@@ -99,11 +101,11 @@ const WORDS = 8;
 /** The row under a button moves up once it is answered, so the second click of a double click must not answer the next one. */
 export const once = (run: () => void) => ({ detail }: MouseEvent): void => { if (detail < 2) run(); };
 
-export function StepLine({ icon, name, says, words, title, tone, wraps = tone !== undefined, onOpen, act, other, onLeaveOut, busy = false, error = null, line }: LineProps) {
+export function StepLine({ icon, name, says, words, title, tone, wraps = tone !== undefined, whole = false, onOpen, act, other, onLeaveOut, busy = false, error = null, line }: LineProps) {
   const button = act !== undefined && <Button variant="outline" size="xs" type="button" className="pull-step__act" disabled={busy} onClick={once(act.run)}>{act.label}</Button>;
   const all = words !== undefined && <TimelineQuote boxed={false} lines={WORDS} more="Show all that it writes" className="pull-step__words">{words}</TimelineQuote>;
   return <>
-    <div ref={line} className={`pull-details__linked pull-step${other === undefined ? '' : ' is-asking'}${wraps ? ' is-told' : ''}`}>
+    <div ref={line} className={`pull-details__linked pull-step${other === undefined ? '' : ' is-asking'}${wraps ? ' is-told' : ''}${whole ? ' is-whole' : ''}`}>
       <RowLink onSelect={onOpen} className="pull-details__row is-tall" title={title}>
         <span className={`pull-details__state${tone === undefined ? '' : ` is-${tone}`}`}>{icon}</span>
         <span className="pull-details__name">{name}{says !== null && <small>{says}</small>}</span>
@@ -189,8 +191,9 @@ const CHANGEABLE: ReadonlySet<PullStep['state']> = new Set(['IDEA', 'PLANNED', '
 
 /** One step: what it will do or what became of it. A click opens it to change it, or opens what it made. */
 export function StepRow({ pull, tickets, step, spelled = false, ...row }: Changeable & { pull: StepPull; tickets: StepTicket[]; step: PullStep }) {
-  const { shared, changing, edit, close, open, answer } = useAnswers(row);
+  const { shared: answers, changing, edit, close, open, answer } = useAnswers(row);
   const { workspaceId, action, state, moment, detail, result } = step;
+  const shared = { ...answers, whole: action.kind === 'EMAIL' };
   const say = (what: StepAnswer) => window.bridge.answerPullStep(workspaceId, step.id, step.revision, what);
   const send = answer(() => say('send'));
   const look = useLook(`${step.revision}`, placeOf(step), { open, found: answer(() => say('found')), again: send });
@@ -200,11 +203,11 @@ export function StepRow({ pull, tickets, step, spelled = false, ...row }: Change
   }
   const name = stepWords(action, result);
   const due = isDue(moment, pull);
-  // An idea that goes out with its yes is read before that, here too.
-  const full = spelled || state === 'IDEA' && due;
+  // The yes to an idea is for all that it writes, so nothing of that is cut off, here too.
+  const full = spelled || state === 'IDEA';
   const said = full ? null : stepSays(action, pull.address);
   // The part of the page is about the merge. Under an answer, those for the opening stand by themselves.
-  const opens = moment === 'OPENED' && !due && said !== null ? 'When it opens' : null;
+  const opens = moment === 'OPENED' && !due && !spelled ? 'When it opens' : null;
   const tell = (...parts: (string | null)[]) => parts.filter(part => part !== null).join(' · ') || null;
   const words = full ? stepQuote(action, pull.address) : undefined;
   const change = {

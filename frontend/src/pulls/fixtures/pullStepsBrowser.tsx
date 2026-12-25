@@ -195,8 +195,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     }, async ({ rows, section }) => {
       assert(JSON.stringify(rows()) === JSON.stringify([
         'Set DEMO-7 to Done, with a comment | In progress now', 'Close #31 | Asks you first', 'Set DEMO-9 to Done, with a comment | Waits for #41, owner/docs#5 too',
-        `Tell ana in #uploads | “An upload over the limit says why now: ${ADDRESS}”`, 'Email cleo and 1 more | “The demo works with 20 MB now.”', 'Start “Limit by plan” | Codex · goes on from here',
-        'Tell ana in #uploads | Waits for Shifting’s window', 'Create a ticket in DEMO? | “Name the limit in the API docs” · from Codex', 'Limit by plan | Goes on when it merges']), `The rows: ${rows().join('\n')}`);
+        `Tell ana in #uploads | “An upload over the limit says why now: ${ADDRESS}”`, 'Email cleo and ben@other.example | “The demo works with 20 MB now.”', 'Start “Limit by plan” | Codex · goes on from here',
+        'Tell ana in #uploads | Waits for Shifting’s window', 'Create a ticket in DEMO? | from Codex', 'Limit by plan | Goes on when it merges']), `The rows: ${rows().join('\n')}`);
       assert(section()?.querySelector('[title="Only you see this. Nothing of it is on GitHub."]') !== null, 'A lock says who sees it');
       assert(section()?.querySelector('.work-count') === null, 'Nothing is counted before the merge');
     })],
@@ -280,9 +280,18 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     })],
     ['what the user wants to see first says so, and an idea says whose it is', () => each({ ...none, steps: [step(MAIL, { state: 'IDEA', agent: 'codex', asked: true }), step(MAIL, { state: 'IDEA', agent: 'codex' }),
       step(MAIL, { state: 'IDEA', moment: 'OPENED', asked: true })] }, async ({ rows }) => {
-      const words = '“The demo works with 20 MB now.”';
-      assert(JSON.stringify(rows()) === JSON.stringify([`Email cleo? | Asks you first · ${words}`, `Email cleo? | ${words} · from Codex`, `Email cleo? | When it opens · Asks you first · ${words}`]), `The rows: ${rows().join('\n')}`);
+      assert(JSON.stringify(rows()) === JSON.stringify(['Email cleo? | Asks you first', 'Email cleo? | from Codex', 'Email cleo? | When it opens · Asks you first']), `The rows: ${rows().join('\n')}`);
     }, { draft: true })],
+    ['a mail names everybody who gets it, and an idea shows all that it writes', () => {
+      const mail: StepAction = { ...MAIL, cc: ['eve@other.example'], subject: 'Limits and the key', body: `${'The limit is in the settings now. '.repeat(8)}\n\nOur key is abc123.` };
+      return each({ ...none, steps: [step(mail), step({ ...mail, cc: ['dan@demo.example', 'eve@other.example'] }, { state: 'IDEA' })] }, async ({ host }) => {
+        const names = [...host.querySelectorAll<HTMLElement>('.pull-step .pull-details__name')];
+        assert(names.map(name => name.firstChild?.textContent).join('\n') === 'Email cleo (copy to eve@other.example)\nEmail cleo (copy to dan and eve@other.example)?', `Who gets it: ${names.map(name => name.textContent).join('\n')}`);
+        assert(names.every(name => name.scrollWidth <= name.clientWidth), 'No name is cut off');
+        const words = element<HTMLElement>('.pull-step .pull-step__words', host);
+        assert(words.textContent?.includes('Limits and the key\n\nThe limit') === true && words.textContent.includes('Our key is abc123.'), `What the yes is for: ${words.textContent}`);
+      });
+    }],
     ['an agent’s idea waits for Add or Leave out', () => each({ ...none, steps: [step(TICKET, { state: 'IDEA', agent: 'codex' }), step(MAIL, { state: 'IDEA' })] }, async ({ host, calls, rows }) => {
       button('Add', host).click();
       await until(() => rows().includes('Create a ticket in DEMO | “Name the limit in the API docs”'), 'The first is planned');

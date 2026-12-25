@@ -227,11 +227,11 @@ const PULL_REQUEST = '{pull request}';
 
 export const withAddress = (words: string, address: string): string => address === '' ? words : words.replaceAll(PULL_REQUEST, address);
 
-/** A colleague goes by name, anybody else by the whole address. */
+/** Twin of StepAction.Email.people: everybody who gets it, and who only gets a copy. A colleague goes by name, anybody else by the whole address. */
 function mailNames({ from, to, cc }: { from: string; to: string[]; cc: string[] }): string {
   const domain = from.slice(from.lastIndexOf('@'));
-  const [first, ...others] = [...to, ...cc];
-  return `${first.endsWith(domain) ? first.slice(0, -domain.length) : first}${others.length === 0 ? '' : ` and ${others.length} more`}`;
+  const names = (people: string[]) => new Intl.ListFormat('en-GB').format(people.map(person => person.endsWith(domain) ? person.slice(0, -domain.length) : person));
+  return `${names(to)}${cc.length === 0 ? '' : ` (copy to ${names(cc)})`}`;
 }
 
 /** What a step does, said before it is done, once it is, when it was not, and when nobody knows. */

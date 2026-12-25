@@ -113,6 +113,18 @@ public sealed interface StepAction
             checkText(body, "body", BODY);
         }
 
+        /** Everybody who gets it, each as {@code name} calls them, and who only gets a copy. "And 1 more" would hide who that is. */
+        public static String people(List<String> to, List<String> cc, UnaryOperator<String> name)
+        {
+            return listed(to, name) + (cc.isEmpty() ? "" : " (copy to " + listed(cc, name) + ")");
+        }
+
+        private static String listed(List<String> people, UnaryOperator<String> name)
+        {
+            List<String> names = people.stream().map(name).collect(toImmutableList());
+            return names.size() == 1 ? names.getFirst() : String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
+        }
+
         /** Nobody gets it twice, however their address was written. */
         private static List<String> once(List<String> addresses, List<String> already)
         {

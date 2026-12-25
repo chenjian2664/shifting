@@ -189,14 +189,14 @@ class TestPullRequestMessages
         when(steps.list("workspace", 40)).thenReturn(ImmutableList.of(
                 step(new SlackMessage("T1", "C1", Optional.of(FIRST), "ana in #uploads", "It works now: {pull request}"), State.DONE,
                         "https://demo.slack.com/archives/C1/p1766310000000200?thread_ts=" + FIRST, 10),
-                step(new Email("ana@demo.example", ImmutableList.of("cleo@demo.example", "ben@demo.example"), ImmutableList.of(), "Upload limits", "It works."), State.DONE,
+                step(new Email("ana@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of("ben@demo.example"), "Upload limits", "It works."), State.DONE,
                         ACCOUNT.threadPage("t1"), 20),
                 step(new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "Not yet"), State.PLANNED, "", 30),
                 step(new TicketComment("connection", "cloud", "7", "DEMO-7", "Merged"), State.DONE, "https://demo.example/browse/DEMO-7", 40)));
 
         assertThat(messages.list("workspace", 40, true)).extracting(Message::title, Message::who, message -> message.answers().size(), Message::conversation).containsExactly(
                 tuple("It works now: https://github.com/owner/repo/pull/40", "you in #uploads", 1, "SLACK:slack:C1:" + FIRST),
-                tuple("Upload limits", "you to cleo@demo.example and 1 more", 1, "MAIL:p1:t1"),
+                tuple("Upload limits", "you to cleo@demo.example (copy to ben@demo.example)", 1, "MAIL:p1:t1"),
                 // What she asked before the message went out by itself is still open.
                 tuple("Uploads fail", "ana in #uploads", 2, "SLACK:slack:C1:" + FIRST));
     }

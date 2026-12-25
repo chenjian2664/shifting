@@ -80,7 +80,7 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
     const anchor = event.currentTarget.getBoundingClientRect();
     void sendChoices().then(choices => setMenu({ anchor, choices: choices.length > 0 ? choices : [CONNECT] }));
   }} />}>
-    {value.map(message => <StepLine key={message.key} icon={ICONS[message.kind]} name={message.title} title={message.title} says={says(message, looked.get(message.conversation))} onOpen={() => { void run(() => open(message)); }} />)}
+    {value.map(message => <StepLine key={message.key} icon={ICONS[message.kind]} name={message.title} title={message.title} says={says(message, looked.get(message.conversation))} wraps={message.kind === 'mail' && message.how === 'SENT'} onOpen={() => { void run(() => open(message)); }} />)}
     {topics.map(topic => <StepLine key={topic.id} icon={<MessageSquare aria-hidden="true" />} name={placeOf(chat, topic)}
       says={calls(topic) > 0 ? plural(calls(topic), 'new message') : 'Chats'} onOpen={() => { window.location.hash = routeOf(topic); }} />)}
     {count === 0 && writing === null && <DetailNone />}

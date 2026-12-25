@@ -110,9 +110,6 @@ record Write(String sentence, Optional<WorkRef> thing, String words)
     private static WorkRef people(String from, List<String> to, List<String> cc, Optional<String> address)
     {
         String domain = from.substring(from.lastIndexOf('@'));
-        String first = to.getFirst();
-        int others = to.size() + cc.size() - 1;
-        String names = (first.endsWith(domain) ? first.substring(0, first.length() - domain.length()) : first) + (others == 0 ? "" : " and " + others + " more");
-        return thing(WorkRef.LINK, names, "", address);
+        return thing(WorkRef.LINK, Email.people(to, cc, person -> person.endsWith(domain) ? person.substring(0, person.length() - domain.length()) : person), "", address);
     }
 }

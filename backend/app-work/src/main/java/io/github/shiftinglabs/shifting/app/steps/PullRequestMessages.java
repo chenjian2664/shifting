@@ -55,6 +55,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -261,7 +262,7 @@ public class PullRequestMessages
                 Optional<GoogleAccount> account = google.status().accounts().stream().filter(found -> found.email().equalsIgnoreCase(mail.from())).findFirst();
                 Optional<String> thread = step.result().map(THREAD::matcher).filter(Matcher::find).map(found -> found.group(1));
                 Optional<Mail> read = account.flatMap(from -> thread.flatMap(id -> mail(from.profile(), id, mail.subject(), reading)));
-                String who = "you to " + mail.to().getFirst() + (mail.to().size() == 1 ? "" : " and " + (mail.to().size() - 1) + " more");
+                String who = "you to " + Email.people(mail.to(), mail.cc(), UnaryOperator.identity());
                 String conversation = account.flatMap(from -> thread.map(id -> WorkLink.mail(from.profile(), id))).orElse(step.id());
                 yield Optional.of(new Message(step.id(), conversation, WorkRef.MAIL, mail.subject(), who, How.SENT, step.updatedAt(), step.result(), Optional.empty(),
                         read.map(found -> news(found.said(), step.updatedAt())).orElse(ImmutableList.of())));
