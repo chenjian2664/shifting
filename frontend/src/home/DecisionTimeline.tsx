@@ -94,7 +94,7 @@ export type PinnedRequest = {
   open?: boolean;
 };
 
-export function DecisionTimeline({ selected, events, messages, now, request, talking = false }: {
+export function DecisionTimeline({ selected, events, messages, now, request, talking = false, done = false }: {
   selected: DecisionEventDto; events: DecisionEventDto[]; messages: ThreadMessage[];
   /** On a decision card, the item that waits on the user, which its history ends in. */
   now?: DecisionNow;
@@ -102,10 +102,12 @@ export function DecisionTimeline({ selected, events, messages, now, request, tal
   request?: PinnedRequest;
   /** The card's conversation shows in the card itself, so its messages stay out of the history while it does. */
   talking?: boolean;
+  /** Its action ran, and the card says so before it goes. What that added to the history would push those words away. */
+  done?: boolean;
 }) {
   const talk = conversation(selected, messages);
   const failed = useSaveEvents(talk);
-  const history = useHistory(selected);
+  const history = useHistory(selected, done);
   // Keyed by the work, not by its newest event: others writing on it must not take the box from the user who answers there.
   return <>
     <Timeline key={selected.work} event={selected} current={[...events, ...(talking ? [] : talk)]} now={now} request={request} talking={talking}
@@ -116,12 +118,14 @@ export function DecisionTimeline({ selected, events, messages, now, request, tal
 
 const NOTHING: StoredPull = { pull: null, activity: [] };
 
-function useHistory({ work, workspaceId }: DecisionEventDto) {
+/** What is stored of its history, read now and then, and no more while it is `still`. */
+function useHistory({ work, workspaceId }: DecisionEventDto, still = false) {
   const [saved, setSaved] = useState<TimelineEntry[] | null>(null);
   const [stored, setStored] = useState<StoredPull | null>(null);
   const [error, setError] = useState<string | null>(null);
   const read = useRef(async () => {});
   useEffect(() => {
+    if (still) return undefined;
     let live = true;
     const pull = pullTarget({ work, workspaceId });
     let request = 0;
@@ -140,7 +144,7 @@ function useHistory({ work, workspaceId }: DecisionEventDto) {
     };
     window.addEventListener(HISTORY_CHANGED, refresh);
     return () => { live = false; stop(); window.removeEventListener(HISTORY_CHANGED, refresh); };
-  }, [work, workspaceId]);
+  }, [work, workspaceId, still]);
   return { saved, stored: stored ?? NOTHING, unread: saved === null || stored === null ? error : null, read: () => read.current() };
 }
 

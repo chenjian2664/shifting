@@ -2774,7 +2774,9 @@ async function handsOneDecisionOver(): Promise<void> {
   const timers = controlTimers(HOLD_MS);
   let view = upFrontFixture({ question: false, waiting: [QUEUE_MENTION, QUEUE_MERGE] });
   const cleared: string[] = [];
-  window.bridge = { ...window.bridge, gotItPick: async (ref: string) => { cleared.push(ref); return AGENDA; } } as unknown as Bridge;
+  // What the action leaves in the history is stored once it ran.
+  const did = { taskId: null, id: 'reply', at: '2026-10-14T09:35:00Z', label: 'You replied', text: 'Yes, check them.' };
+  window.bridge = { ...window.bridge, gotItPick: async (ref: string) => { cleared.push(ref); return AGENDA; }, decisionTimeline: async () => cleared.length === 0 ? [] : [did] } as unknown as Bridge;
   const card = () => element<HTMLElement>('.upfront-pick', view.host, 'Decide has a card');
   const shown = () => card().getAttribute('aria-label');
   const stage = () => view.host.querySelector<HTMLElement>('.upfront__stack')?.dataset.stage;
@@ -2782,7 +2784,7 @@ async function handsOneDecisionOver(): Promise<void> {
   try {
     await until(() => view.host.querySelector('.upfront-pick') !== null && upNext(view.host) !== null, 'Two decisions wait');
     assert(shown() === first && stage() === undefined, `The first one is there at once: ${shown()} ${stage()}`);
-    const old = card(), words = old.querySelector('.decision-answer textarea')?.textContent;
+    const old = card(), words = old.querySelector('.decision-answer textarea')?.textContent, events = () => old.querySelectorAll('.decision-timeline > li').length, before = events();
     buttonIn(old, 'Dismiss')?.click();
     await settle();
     now += HOLD_MS;
@@ -2793,7 +2795,8 @@ async function handsOneDecisionOver(): Promise<void> {
     view.queue([QUEUE_MERGE]);
     await settle();
     assert(old.isConnected && old.querySelector('.decision-answer textarea')?.textContent === words, 'A read that no longer lists it changes nothing in it');
-    await until(() => shown() === second, 'Then the next one takes its place');
+    await until(() => shown() === second || events() !== before, 'Then the next one takes its place');
+    assert(shown() === second, `Nothing that comes in above its words pushes them away first: ${before} events, then ${events()}`);
     assert(!old.isConnected && stage() === 'arriving' && upNext(view.host) === null, `The row that named it closes: ${stage()}`);
     buttonIn(card(), 'Done')?.click();
     dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, cancelable: true }));
@@ -2808,10 +2811,10 @@ async function handsOneDecisionOver(): Promise<void> {
     // One that went by itself has nothing to say, and leaves as softly. Next card is there at once.
     view.queue([QUEUE_MENTION, QUEUE_MERGE, QUEUE_CHANGES]);
     await until(() => upNext(view.host) !== null, 'More wait');
-    const before = shown();
+    const last = shown();
     element<HTMLButtonElement>('[aria-label="Next card"]', view.host, 'The window has a next card').click();
     await settle();
-    assert(shown() !== before && stage() === undefined, `The next card is there at once and takes presses: ${shown()} ${stage()}`);
+    assert(shown() !== last && stage() === undefined, `The next card is there at once and takes presses: ${shown()} ${stage()}`);
     const gone = shown();
     view.queue([QUEUE_MENTION, QUEUE_MERGE, QUEUE_CHANGES].filter(each => each.item.title !== gone));
     await handedOver(view.host, () => shown() !== gone, 'One answered somewhere else makes way');

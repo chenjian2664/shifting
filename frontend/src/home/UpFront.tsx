@@ -1154,7 +1154,7 @@ function DecisionCard({ card, today, onHold, onPart, failed, acting }: {
       buttonClass="assistant-button" />,
     ask,
     timeline: event === undefined ? undefined : (now, request) => <DecisionTimeline selected={event} events={eventsOf(card)} messages={ask.messages}
-      now={now} request={request} talking={ask.active} />,
+      now={now} request={request} talking={ask.active} done={acting?.phase === 'done'} />,
     point: { kind: 'card', ref: onScreen, label: notice.pullRequestTitle ?? notice.title }, merged: card.merged,
   };
   return (
@@ -1673,7 +1673,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
         {item.target.kind === 'JIRA' && <TicketFolds item={item.ref} target={item.target} />}
         {ask.line}
         {card.event !== undefined
-          ? <DecisionTimeline selected={card.event} events={eventsOf(card)} messages={ask.messages} talking={ask.active}
+          ? <DecisionTimeline selected={card.event} events={eventsOf(card)} messages={ask.messages} talking={ask.active} done={acting?.phase === 'done'}
             request={{ own: ownEvent, shown, item: pinned, open: deskThread !== null }} />
           : <ActivitySection pinned={pinned(undefined)} />}
       </div>
