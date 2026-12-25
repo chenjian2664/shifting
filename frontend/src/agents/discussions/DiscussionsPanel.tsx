@@ -13,7 +13,7 @@
  */
 
 
-import { Button, Failure, Loading } from '@shifting/ui/slate';
+import { Button, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import React, { useEffect, useState } from 'react';
 import Composer from '../../Composer';
 import { useAsyncAction } from '../../useAsyncAction';
@@ -83,10 +83,7 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
 }): React.ReactElement {
   const [draft, setDraft] = useState('');
   const [replying, setReplying] = useState(false);
-  const [doing, setDoing] = useState<'ask' | 'retry' | 'settle' | null>(null);
   const { busy, error, setError, run } = useAsyncAction();
-  const act = (what: NonNullable<typeof doing>, action: () => Promise<void>) => { setDoing(what); void run(action); };
-  const retrying = busy && doing === 'retry', settling = busy && doing === 'settle';
   const readOnly = discussions.disabledReason;
   const pill = status(discussion);
   const label = discussionLabel(discussion, siblings);
@@ -99,7 +96,7 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
   const send = () => {
     const question = draft.trim();
     if (question === '' || busy || discussions.busy) return;
-    act('ask', async () => { await discussions.ask(discussion.id, question); reply(false); });
+    void run(async () => { await discussions.ask(discussion.id, question); reply(false); });
   };
 
   return (
@@ -156,8 +153,8 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
           {failure !== null && (
             <div className="agt-disc-fail" role="alert">
               <span>{failure.error ?? 'The answer was interrupted.'}</span>
-              <Button variant="outline" size="sm" type="button" pending={retrying} disabled={!retrying && (busy || readOnly !== null || discussions.busy)} title={blocked}
-                onClick={() => act('retry', () => discussions.retry(discussion.id, failure.id))}>Retry</Button>
+              <WaitButton variant="outline" size="sm" busy={busy} disabled={readOnly !== null || discussions.busy} title={blocked}
+                onClick={() => run(() => discussions.retry(discussion.id, failure.id))}>Retry</WaitButton>
             </div>
           )}
 
@@ -175,10 +172,10 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
             ) : (
               <div className="agt-disc-card__actions">
                 {!discussion.resolved && <Button variant="outline" size="sm" type="button" onClick={() => reply(true)}>Reply</Button>}
-                <Button variant="ghost" size="sm" type="button" pending={settling} disabled={busy && !settling}
-                  onClick={() => act('settle', () => discussions.resolve(discussion.id, !discussion.resolved, discussion.version))}>
+                <WaitButton variant="ghost" size="sm" busy={busy}
+                  onClick={() => run(() => discussions.resolve(discussion.id, !discussion.resolved, discussion.version))}>
                   {discussion.resolved ? 'Reopen' : 'Mark done'}
-                </Button>
+                </WaitButton>
                 <span className="agt-disc-card__spacer" />
                 {onJump !== undefined && (
                   <button className="agt-disc-card__jump" type="button" title="Show passage in transcript"

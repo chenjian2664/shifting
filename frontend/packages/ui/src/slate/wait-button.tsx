@@ -20,7 +20,7 @@ import { Button } from './button';
  */
 export function WaitButton({ busy = false, disabled = false, onClick, ...props }: Omit<ComponentProps<typeof Button>, 'pending' | 'onClick'> & { busy?: boolean; onClick: () => unknown }) {
   const [waits, setWaits] = useState(false);
-  return <Button type="button" {...props} pending={waits} disabled={!waits && (disabled || busy)} onClick={() => {
+  return <Button type="button" disabled={!waits && (disabled || busy)} {...props} pending={waits} onClick={() => {
     const done = onClick();
     if (!(done instanceof Promise)) return;
     setWaits(true);

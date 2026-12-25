@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, buttonVariants, Failure, Loading } from '@shifting/ui/slate';
+import { Button, buttonVariants, Failure, Loading, WaitButton } from '@shifting/ui/slate';
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useHoverPopover } from '../ReferenceCard';
 import { useAsyncAction } from '../useAsyncAction';
@@ -264,11 +264,7 @@ export function LinkedWorkCard({ work, source = false }: { work: LinkedWorkspace
 function SuggestedSplit({ work, head }: { work: LinkedWorkspaceWorkDto; head: ReactNode }) {
   const [reopened, setReopened] = useState(false);
   const { busy, error, run } = useAsyncAction();
-  const [declining, setDeclining] = useState(false);
-  const decline = () => {
-    setDeclining(true);
-    return run(async () => { await window.bridge.declineLinkedWork(work.sourceWorkspaceId, work.linkId); linkedWorkChanged(); }).finally(() => setDeclining(false));
-  };
+  const decline = () => run(async () => { await window.bridge.declineLinkedWork(work.sourceWorkspaceId, work.linkId); linkedWorkChanged(); });
   if (work.state === 'DECLINED' && !reopened) return <div className="linked-declined">
     <GitBranchPlus aria-hidden="true" />
     <span className="linked-declined__text" title={work.question}>Suggested task not started: {firstLine(work.question)}</span>
@@ -283,18 +279,17 @@ function SuggestedSplit({ work, head }: { work: LinkedWorkspaceWorkDto; head: Re
       <span className="linked-card__state"><GitBranchPlus aria-hidden="true" />Suggested task</span>
     </div>
     {!here && note}
-    <SplitChoice work={work} starting={busy && !declining} declining={declining} run={run} onDecline={work.state === 'SUGGESTED' ? () => void decline() : undefined} />
+    <SplitChoice work={work} busy={busy} run={run} onDecline={work.state === 'SUGGESTED' ? decline : undefined} />
     {here && note}
     {error && <div role="alert" className="linked-card__note">{error}</div>}
   </div>;
 }
 
-function SplitChoice({ work, starting, declining, run, onDecline }: {
+function SplitChoice({ work, busy, run, onDecline }: {
   work: LinkedWorkspaceWorkDto;
-  starting: boolean;
-  declining: boolean;
+  busy: boolean;
   run: (action: () => Promise<unknown>) => Promise<void>;
-  onDecline?: () => void;
+  onDecline?: () => Promise<void>;
 }) {
   const choice = useLaunchChoice(work.targetWorkspaceId);
   const [waits, setWaits] = useState(work.waits);
@@ -320,9 +315,9 @@ function SplitChoice({ work, starting, declining, run, onDecline }: {
     <div className="linked-card__actions">
       <button type="button" className="sh-quiet" aria-pressed={editing} onClick={() => setEditing(value => !value)}>{editing ? 'Done editing' : 'Edit request'}</button>
       <span className="linked-card__gap" />
-      {onDecline !== undefined && <Button variant="outline" size="sm" type="button" className="sh-btn" pending={declining} disabled={starting} onClick={onDecline}>Not now</Button>}
-      <Button size="sm" type="button" className="sh-btn is-primary" pending={starting} onClick={() => void start()}
-        disabled={declining || question.trim() === '' || !launchReady(choice.providers, choice.laneId, choice.model)}>Start task</Button>
+      {onDecline !== undefined && <WaitButton variant="outline" size="sm" className="sh-btn" busy={busy} onClick={onDecline}>Not now</WaitButton>}
+      <WaitButton size="sm" className="sh-btn is-primary" busy={busy} disabled={question.trim() === '' || !launchReady(choice.providers, choice.laneId, choice.model)}
+        onClick={start}>Start task</WaitButton>
     </div>
   </>;
 }

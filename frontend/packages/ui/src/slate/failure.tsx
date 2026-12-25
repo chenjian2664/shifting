@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { CloudOff, type LucideIcon } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { cn } from 'cn';
-import { Button } from './button';
+import { WaitButton } from './wait-button';
 import './failure.css';
 
 /** A read that failed: what could not be read, why, and one way on. Its button waits while it tries again. */
@@ -30,12 +30,10 @@ export function Failure({ title, why, onRetry, line = false, className, children
   /** Quieter ways on, such as Copy details. */
   children?: ReactNode;
 }) {
-  const [trying, setTrying] = useState(false);
-  const again = async () => { setTrying(true); try { await onRetry(); } catch { /* The next failure says so itself. */ } finally { setTrying(false); } };
   return <div className={cn('slate-state', line && 'is-line', className)} role="alert">
     <span className="slate-state__icon is-failed"><CloudOff size={line ? 14 : 16} aria-hidden="true" /></span>
     <div className="slate-state__words"><p className="slate-state__title">{title}</p>{why != null && why !== '' && <p className="slate-state__why">{why}</p>}</div>
-    <div className="slate-state__do"><Button type="button" variant="outline" size="sm" pending={trying} onClick={() => { void again(); }}>Try again</Button>{children}</div>
+    <div className="slate-state__do"><WaitButton variant="outline" size="sm" onClick={onRetry}>Try again</WaitButton>{children}</div>
   </div>;
 }
 

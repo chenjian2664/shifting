@@ -13,7 +13,7 @@
  */
 
 import { onePress, useLeave } from '@shifting/google/renderer';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
 import { AlarmClock, Bell, Check, Link2, Monitor, Repeat, Smartphone, Trash2, X } from 'lucide-react';
 import { useContext, useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { errorMessage } from '../errorMessage';
@@ -21,6 +21,7 @@ import { createListeners } from '../listeners';
 import { ringsAt } from '../notices/contracts';
 import { isoDay } from '../recent/model';
 import type { ReminderDraft, ReminderDto, ReminderRepeat } from '../types';
+import { useAsyncAction } from '../useAsyncAction';
 import { useModalDialog } from '../useModalDialog';
 import { LayerCovered } from '../Zoom';
 import { HOUR, clock24, hoursOf } from './day';
@@ -61,18 +62,12 @@ export function ReminderPopover({ reminder, from, now, onClose, onEdit, onChange
   reminder: ReminderDto; from: HTMLElement; now: Date; onClose: () => void; onEdit: () => void; onChanged: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
-  const [running, setRunning] = useState<'done' | 'snooze' | 'delete' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const run = (which: 'done' | 'snooze' | 'delete', action: Promise<unknown>) => {
-    setRunning(which);
-    setError(null);
-    action.then(() => { onChanged(); onClose(); }, (failure: unknown) => { setError(errorMessage(failure)); setRunning(null); });
-  };
-  const waits = (which: typeof running) => ({ pending: running === which, disabled: running !== null && running !== which });
+  const { busy, error, run } = useAsyncAction();
+  const act = (action: () => Promise<unknown>) => run(async () => { await action(); onChanged(); onClose(); });
   const repeat = REPEATS.find(each => each.repeat === reminder.repeat);
   const alarm = ALARMS.find(each => each.minutes === reminder.alarmMinutes);
   return (
-    <GridCard label={reminder.title} className=" cal-rempop" from={from} held={deleting} busy={running !== null} onClose={onClose}
+    <GridCard label={reminder.title} className=" cal-rempop" from={from} held={deleting} busy={busy} onClose={onClose}
       onEscape={deleting ? () => setDeleting(false) : onClose}>
       <div className="cal-rempop__title"><AlarmClock size={16} aria-hidden="true" /><span>{reminder.title}</span></div>
       <div className="cal-muted cal-small">
@@ -84,19 +79,19 @@ export function ReminderPopover({ reminder, from, now, onClose, onEdit, onChange
       {deleting ? (
         <div className="cal-rempop__actions">
           <span className="cal-small">Delete this reminder{reminder.repeat === 'NEVER' ? '' : ' and every time it repeats'}?</span>
-          <Button size="sm" variant="destructive" type="button" {...waits('delete')} onClick={() => run('delete', window.bridge.deleteReminder(reminder.id))}>Delete</Button>
-          <Button size="sm" variant="ghost" type="button" disabled={running !== null} onClick={() => setDeleting(false)}>Keep</Button>
+          <WaitButton size="sm" variant="destructive" busy={busy} onClick={() => act(() => window.bridge.deleteReminder(reminder.id))}>Delete</WaitButton>
+          <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => setDeleting(false)}>Keep</Button>
         </div>
       ) : (
         <div className="cal-rempop__actions">
           {reminder.doneAt === null ? (
-            <Button size="sm" type="button" {...waits('done')} onClick={() => run('done', window.bridge.reminderDone(reminder.id))}><Check size={14} aria-hidden="true" />Done</Button>
+            <WaitButton size="sm" busy={busy} onClick={() => act(() => window.bridge.reminderDone(reminder.id))}><Check size={14} aria-hidden="true" />Done</WaitButton>
           ) : <span className="cal-muted cal-small">Done</span>}
           {ringing(reminder, now) && (
-            <Button size="sm" variant="outline" type="button" {...waits('snooze')} onClick={() => run('snooze', window.bridge.snoozeReminder(reminder.id))}>Snooze 10 min</Button>
+            <WaitButton size="sm" variant="outline" busy={busy} onClick={() => act(() => window.bridge.snoozeReminder(reminder.id))}>Snooze 10 min</WaitButton>
           )}
-          <Button size="sm" variant="ghost" type="button" disabled={running !== null} onClick={onEdit}>Edit</Button>
-          <Button size="icon-sm" variant="ghost" type="button" className="cal-rempop__delete" disabled={running !== null} aria-label="Delete reminder" title="Delete reminder" onClick={() => setDeleting(true)}>
+          <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={onEdit}>Edit</Button>
+          <Button size="icon-sm" variant="ghost" type="button" className="cal-rempop__delete" disabled={busy} aria-label="Delete reminder" title="Delete reminder" onClick={() => setDeleting(true)}>
             <Trash2 aria-hidden="true" />
           </Button>
         </div>
