@@ -11,8 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { OPEN_NEW_TASK } from '../agents/preparedInput';
+import type { AppNavigationTarget } from '../appNavigation';
 import { JIRA_CHANGED, type JiraConnection } from '../jira/contracts';
-import type { RecentRowDto, WorkspaceDto } from '../types';
+import { pr } from '../pulls/fixtures/pullRequest';
+import type { PullRequestPageDto, RecentRowDto, WorkspaceDto } from '../types';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { assert, button, element, settle, until as waitFor, workRow } from './harness';
 import type { ScenarioResult } from './browserFixture';
@@ -33,7 +36,7 @@ function onScreen(): string {
   if (page !== undefined) return page.closest('[role="dialog"]')?.ariaLabel?.replace(/^Ticket.*/, 'a ticket') ?? '?';
   const frame = there('.app-content .ws-frame').at(-1);
   if (frame !== undefined) return frame.querySelector('.ws-bar__name > span:last-child')?.textContent ?? (frame.querySelector('[role="alert"]') === null ? 'an empty frame' : 'a failure');
-  return there('.rc-page').length > 0 ? 'Recent' : there('.app-content > *').map(part => part.className).join();
+  return there('.rc-page').length > 0 ? 'Recent' : there('.assistant-page__title').at(-1)?.textContent ?? there('.app-content > *').map(part => part.className).join();
 }
 /** Every page that could be seen, in order: asked with every frame and every look at the page. */
 let pages: string[] = [];
@@ -44,9 +47,11 @@ const route = (id: string, rest = '') => `#/workspaces/${id}${rest}`;
 
 /** A workspace's page and a ticket open with one change of the page, however long what they need takes. */
 export async function run(): Promise<ScenarioResult[]> {
-  const app = openWorkListApp();
+  let start = Promise.withResolvers<boolean>(), press: (target: AppNavigationTarget) => void = () => {};
+  const app = openWorkListApp({ hasPat: () => start.promise, onAppNavigation: listener => { press = listener; return () => {}; } });
   const passed: ScenarioResult[] = [];
-  const names: Record<string, string> = { two: 'contributor/two', three: 'contributor/three', four: 'contributor/four', five: 'contributor/five', six: 'contributor/six', [app.workspace.id]: app.workspace.name };
+  const names: Record<string, string> = { two: 'contributor/two', three: 'contributor/three', four: 'contributor/four', five: 'contributor/five', six: 'contributor/six', seven: 'contributor/seven',
+    eight: 'contributor/eight', nine: 'contributor/nine', ten: 'contributor/ten', [app.workspace.id]: app.workspace.name };
   /** The reads that wait, by workspace; the others are answered at once. */
   const waiting = new Map<string, PromiseWithResolvers<WorkspaceDto>>();
   const spaceOf = (id: string) => workspaceFixture({ id, name: names[id], monitoredRepo: names[id].split('/')[1] });
@@ -68,8 +73,15 @@ export async function run(): Promise<ScenarioResult[]> {
   const marked = () => [...document.querySelectorAll('.app-sidebar .slate-witem-main[aria-current]')].map(row => row.querySelector('.slate-witem-text')?.textContent).join();
   const go = (hash: string) => { window.location.hash = hash; };
   try {
-    await until(() => document.querySelector('section[aria-label="Pinned"]') !== null, 'The app opens');
+    start.reject(new Error('The service does not answer'));
+    await until(() => document.querySelector('.app-startup [role="alert"]')?.textContent === 'Couldn’t start ShiftingThe service does not answerTry again', 'A start that fails says why');
+    start = Promise.withResolvers();
+    button('Try again').click(); await settle();
+    assert(button('Try again').ariaBusy === 'true', 'Its button waits for the next try');
+    start.resolve(true);
+    await until(() => document.querySelector('section[aria-label="Pinned"]') !== null, 'and the app opens');
     watch();
+    passed.push({ name: 'the start' });
 
     app.openPin(7); await until(() => onScreen() === pull(7), 'A pull request is on screen');
     let answer = hold('two');
@@ -96,7 +108,7 @@ export async function run(): Promise<ScenarioResult[]> {
 
     // While its code is being copied, a workspace on screen asks every 1.5 seconds how far that is.
     let asks = 0;
-    const { getWorkspace } = app.stubs as { getWorkspace: (id: string) => Promise<WorkspaceDto> }, late = Promise.withResolvers<WorkspaceDto>();
+    const { getWorkspace } = app.stubs, late = Promise.withResolvers<WorkspaceDto>();
     Object.assign(app.stubs, { getWorkspace: (id: string) => { if (id !== app.workspace.id) return getWorkspace(id); asks++; return late.promise; } });
     await wait(1_500); await until(() => asks > 0, 'It asks');
     go(route('two')); await until(() => onScreen() === names.two, 'Another one opens before the answer');
@@ -125,10 +137,51 @@ export async function run(): Promise<ScenarioResult[]> {
     go(route('six')); await until(() => onScreen() === 'a failure', 'A workspace that cannot be read says so');
     assert(element('.app-content [role="alert"]').textContent === 'Couldn’t load this workspaceWorkspace not foundTry againAll workspaces', `in words: ${element('.app-content [role="alert"]').textContent}`);
     waiting.delete('six'); button('Try again').click(); await until(() => onScreen() === names.six, 'Another try brings it');
+    const { listWorkspaces } = app.stubs, picker = () => element('.app-sidebar__workspaces');
+    Object.assign(app.stubs, { listWorkspaces: () => Promise.reject(new Error('The service does not answer')) });
+    button(`${names.six}, switch workspace`).click();
+    await until(() => document.querySelector('.app-sidebar__workspaces [role="alert"]')?.textContent === 'Couldn’t load your workspacesThe service does not answerTry again',
+      'The list of workspaces says why the others are missing');
+    Object.assign(app.stubs, { listWorkspaces });
+    button('Try again', picker()).click();
+    await until(() => picker().querySelector('[role="alert"]') === null && picker().textContent?.includes(app.workspace.name) === true, 'and another try fills it');
+    button(`${names.six}, switch workspace`).click(); await settle();
     waiting.set('gone', failing); go(route('gone')); await until(() => onScreen() === 'a failure', 'One that is gone');
     button('All workspaces', element('.app-content [role="alert"]')).click(); await until(() => window.location.hash === '#/workspaces' && document.querySelector('.app-content .ws-frame') === null, 'leads to all the others');
     waiting.set('six', failing); go(route('six')); await until(() => onScreen() === 'a failure', 'One that was deleted there does not open from memory');
     passed.push({ name: 'a workspace that cannot be read' });
+
+    // Until the next page is there, the one on screen goes by its own address, and leaves the window's alone.
+    const talk = 'Why the mirror is slow', list = Promise.withResolvers<PullRequestPageDto>();
+    Object.assign(app.stubs, { fetchPrs: () => list.promise, onPullRequestsSynced: () => () => {}, listAssistantConversations: async () => [{ id: 'talk', title: talk, updatedAt: new Date().toISOString(), running: false }],
+      getAssistantConversation: async (id: string) => ({ id, assessing: 0, model: null, running: false, waiting: [], items: [], rows: {} }) });
+    go('#/assistant/talk'); await until(() => onScreen() === talk, 'A conversation is on screen');
+    answer = hold('seven'); from();
+    go(route('seven')); await wait(80); answer(); await until(() => onScreen() === names.seven, 'A workspace opens from it');
+    went(talk, names.seven);
+    go('#/pulls'); await settle();
+    answer = hold('eight');
+    go(route('eight')); await settle();
+    list.resolve({ pullRequests: [pr({ id: 7, number: 7, repo: app.repo, title: app.titles[7] })], page: 0, pageSize: 50, totalPullRequests: 1, openPullRequests: 1, hasMore: false }); await wait(60);
+    assert(window.location.hash === route('eight'), `A list that arrives now chooses no other page: ${window.location.hash}`);
+    answer(); await until(() => onScreen() === names.eight, 'and the workspace opens');
+    go('#/recent'); await until(() => onScreen() === 'Recent', 'A place');
+    answer = hold('nine'); from();
+    go(route('nine')); await settle(); button('Recent', element('.browser-rail__places')).click(); await settle();
+    assert(window.location.hash === '#/recent', `Its own icon calls the workspace off: ${window.location.hash}`);
+    answer(); await wait(60); went('Recent');
+    app.openPin(7); await until(() => onScreen() === pull(7), 'A pull request over it');
+    answer = hold('ten'); from();
+    const newTask = () => window.dispatchEvent(new CustomEvent(OPEN_NEW_TASK, { detail: 'ten' }));
+    newTask(); await settle(); newTask(); await wait(60); answer(); await until(() => onScreen() === names.ten, 'Asked for twice, it opens once');
+    went(pull(7), names.ten);
+    go('#/workspaces'); await until(() => document.querySelector('.app-content .ws-frame') === null, 'Every workspace is read anew');
+    app.openPin(7); await until(() => onScreen() === pull(7), 'A pull request again');
+    press('switch-task'); await until(() => document.querySelector('[aria-label^="Open task: "]') !== null, 'Every task is there to pick');
+    answer = hold(app.workspace.id); from();
+    element('[aria-label^="Open task: "]').click(); await wait(80); answer(); await until(() => onScreen() === app.workspace.name, 'A task opens from the overview');
+    went(pull(7), app.workspace.name);
+    passed.push({ name: 'the page on screen meanwhile' });
 
     app.openPin(7); await until(() => onScreen() === pull(7), 'A pull request is on screen again');
     const row = (title: string) => workRow(title, element('.app-sidebar'));

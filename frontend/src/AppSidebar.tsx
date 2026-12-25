@@ -11,16 +11,18 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Activity, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Activity, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Activity as ActivityIcon, Bot, ChevronLeft, ChevronRight, ChevronsUpDown, CircleUser, Cloud, Gauge, Globe, KeyRound, FolderGit2, Keyboard, ListChecks, MessageSquare, PanelLeft,
   ScrollText, Search, Settings, Plug, Server, Smartphone, Sparkle, Sun, Tags, ToggleRight, TriangleAlert, X,
 } from 'lucide-react';
+import { Failure } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import { JiraIcon } from '@shifting/jira/renderer';
 import { GoogleMark } from '@shifting/google/renderer';
 import { SlackMark } from './slack/SlackMark';
 import { cloudServer } from './cloudServer';
+import { errorMessage } from './errorMessage';
 import RepoAvatar, { HostMark, shortWorkspaceName } from './RepoAvatar';
 import type { RecentRowDto, WorkspaceDto } from './types';
 import {
@@ -248,12 +250,9 @@ export default function AppSidebar({
 function WorkspaceSwitcher({ workspace }: { workspace: WorkspaceDto }) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState<WorkspaceDto[] | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    window.bridge.listWorkspaces().then(list => { if (live) setAll(list); }).catch(() => { if (live) setAll(null); });
-    return () => { live = false; };
-  }, [open]);
+  const [unread, setUnread] = useState('');
+  const read = useCallback(() => window.bridge.listWorkspaces().then(setAll, (failure: unknown) => setUnread(errorMessage(failure))), []);
+  useEffect(() => { if (open) void read(); }, [open, read]);
   const menu = useMenu(() => setOpen(false), true);
   const go = (hash: string) => { setOpen(false); window.location.hash = hash; };
   return (
@@ -274,6 +273,7 @@ function WorkspaceSwitcher({ workspace }: { workspace: WorkspaceDto }) {
               <span className="slate-menu__label">{candidate.name}</span>
             </button>
           ))}
+          {all === null && unread !== '' && <Failure line title="Couldn’t load your workspaces" why={unread} onRetry={read} />}
           <button type="button" role="option" aria-selected={false} className="slate-menu__item" onClick={() => go('#/workspaces')}>
             <FolderGit2 aria-hidden="true" />
             <span className="slate-menu__label">All workspaces</span>

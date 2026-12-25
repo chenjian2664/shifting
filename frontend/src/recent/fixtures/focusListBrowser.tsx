@@ -22,7 +22,7 @@ import Said from '../../said';
 import { WorkList } from '../../WorkList';
 import { OPEN_AS_PAGE } from '../../workListOpening';
 import { workspaceFixture } from '../../workspaces/fixtures/workspace';
-import { assert, button, changeInput, element, press, runScenarios, settle, textButton, until, workChipName, workRow } from '../../fixtures/harness';
+import { assert, button, changeInput, element, press, runScenarios, settle, showPage, textButton, until, workChipName, workRow } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import '../../index.css';
 
@@ -177,6 +177,28 @@ async function quietUntilRead() {
     await until(() => empty() === 'No work yet.', 'Once both are read, an empty list says so');
   }
   finally { fixture.dispose(); }
+}
+
+async function failedRead() {
+  let fails = true, asked = 0;
+  bridge(async () => { asked++; if (fails) throw new Error('The service does not answer'); return page([row('a1', 1)]); });
+  const hidePage = showPage(), fixture = createFixtureRoot();
+  flushSync(() => fixture.root.render(sidebar()));
+  const failure = () => document.querySelector('.work-list [role="alert"]')?.textContent;
+  try {
+    await until(() => failure() === 'Couldn’t load your recent workThe service does not answerTry again', 'A first read that fails says so');
+    assert(document.querySelector('.slate-wnav-empty') === null, 'and the list is not called empty');
+    fails = false;
+    button('Try again').click();
+    await until(() => titles('Focus').join() === 'Row a1' && failure() === undefined, 'Another try fills the list');
+    fails = true;
+    const before = asked;
+    window.dispatchEvent(new Event('focus'));
+    await until(() => asked > before, 'Coming back to the window reads again');
+    await settle();
+    assert(titles('Focus').join() === 'Row a1' && failure() === undefined, 'What is there stays when that fails, without a word');
+  }
+  finally { fixture.dispose(); hidePage(); }
 }
 
 async function rowMenus() {
@@ -419,6 +441,7 @@ export const run = () => runScenarios([
   ['A workspace change reads its own items even while the window is hidden', hiddenScopeChange],
   ['The work list starts with its heading, and its filter narrows every section', filterAndRunning],
   ['The work list calls itself empty only once it was read', quietUntilRead],
+  ['A first read that fails says so and can be tried again; a later one is silent', failedRead],
   // Last: what it opens stays noted for the rest of the page's life.
   ['Focus reads the window, puts moved work first, keeps its last hours and tops what you just opened', windowAndLastHours],
 ]);

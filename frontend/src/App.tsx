@@ -426,7 +426,6 @@ function AppContent() {
   }, []);
 
   const initialize = useCallback(async () => {
-    setStartupError(null);
     try {
       const [hasPat, saved, accounts] = await Promise.all([
         window.bridge.hasPat(),
@@ -440,8 +439,9 @@ function AppContent() {
       setSetup(saved);
       setChatsFirst(chats);
       setStatus(chats ? 'ready' : saved.step !== 'COMPLETE' ? 'needs-setup' : connected ? 'ready' : 'needs-pat');
+      setStartupError(null);
     }
-    catch (failure) { setStartupError(failure instanceof Error ? failure.message : 'Unable to load setup.'); }
+    catch (failure) { setStartupError(errorMessage(failure)); }
   }, []);
 
   useEffect(() => { void initialize(); }, [initialize]);
@@ -1164,11 +1164,7 @@ function AppContent() {
     return (
       <div className="app-shell">
         <main className="app-content">
-          {startupError !== null ? <div className="app-startup">
-            <div className="setup-error" role="alert">{startupError}
-              <button className="sh-button" type="button" onClick={() => { void initialize(); }}>Try again</button>
-            </div>
-          </div>
+          {startupError !== null ? <div className="app-startup"><Failure title="Couldn’t start Shifting" why={startupError} onRetry={initialize} /></div>
             : status === 'checking' ? <div className="app-startup"><LogoLoading /></div> : <HostingOnboarding onSaved={() => { void initialize(); }} />}
         </main>
       </div>

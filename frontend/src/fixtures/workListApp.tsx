@@ -22,8 +22,8 @@ import type { Bridge, InAppBrowserState, InAppBrowserTab } from '../types';
 import { workspaceFixture } from '../workspaces/fixtures/workspace';
 import { element, workRow } from './harness';
 
-/** The whole app over a made-up backend, on Recent, with two pull requests and an issue pinned, three tasks at work and web pages to open. */
-export function openWorkListApp() {
+/** The whole app over a made-up backend, on Recent, with two pull requests and an issue pinned, three tasks at work and web pages to open. `answers` replaces some of the backend's. */
+export function openWorkListApp(answers: Partial<Bridge> = {}) {
   window.localStorage.clear();
   const workspace = workspaceFixture();
   const preview = createPreviewBridge(workspace.id);
@@ -104,6 +104,7 @@ export function openWorkListApp() {
     recordRecentTouch: async () => {},
     fetchGitHubIssuePreview: async () => ({ title: titles[9], body: '', author: 'carol', labels: [], updatedAt: '2026-09-21T00:00:00Z', state: 'open', pullRequest: false,
       htmlUrl: `https://github.com/${repo}/issues/9`, authorAvatarUrl: '' }),
+    ...answers,
   };
   // Anything else the App asks for on the way: listeners subscribe to nothing, reads fail as an offline backend's would.
   window.bridge = new Proxy(stubs, {

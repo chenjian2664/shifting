@@ -57,7 +57,7 @@ testBrowserScenarios([{
   fixture: { prefix: 'shifting-hover-cards-', entry: 'src/fixtures/hoverCardsBrowser.tsx', global: 'HoverCards', styles: true, width: 1000, height: 900, preload: PRELOAD, setup: SETUP, timeoutMs: 40_000 },
 }, {
   name: 'opens a workspace and a ticket with one change of the page',
-  expected: 6,
+  expected: 8,
   timeout: 60_000,
   fixture: { prefix: 'shifting-workspace-opening-', entry: 'src/fixtures/workspaceOpeningBrowser.tsx', global: 'WorkspaceOpening', styles: true, width: 1460, height: 900, timeoutMs: 40_000 },
 }]);

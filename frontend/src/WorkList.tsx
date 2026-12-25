@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { X } from 'lucide-react';
-import { WorkNav, type WorkInput, type WorkItemData, type WorkStatusValue, type WorkTask } from '@shifting/ui/slate';
+import { Failure, WorkNav, type WorkInput, type WorkItemData, type WorkStatusValue, type WorkTask } from '@shifting/ui/slate';
 import { useDeleteTask } from './agents/DeleteTasksDialog';
 import { markOpened, pinItems, pinOf, pullPin, refreshRunningTasks, renameTask, taskMenuItems, taskTarget, useAllRunningTasks, useOpenedTasks,
   useRunningTasks, useRunningTasksRead, workingMenuItems } from './agents/RunningTasks';
@@ -167,7 +167,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
   const runningIds = new Set([...listed.map(task => task.id), ...pins.flatMap(({ task }) => task ? [task.id] : [])]);
   const runningPulls = new Set(available.flatMap(task => task.pullRequestNumber !== null && runningIds.has(task.id)
     ? [pullKey(task.repository, task.pullRequestNumber, task.workspaceId), pullKey(task.repository, task.pullRequestNumber)] : []));
-  const focus = useFocusRows(workspace?.id ?? null, row => shownAbove(row, pinnedItems, runningIds, runningPulls));
+  const { rows: focus, unread, read } = useFocusRows(workspace?.id ?? null, row => shownAbove(row, pinnedItems, runningIds, runningPulls));
 
   const rows = new Map<string, Row>();
   const reads = new Map<string, { repo: string; number: number; workspaceId?: string }>();
@@ -366,6 +366,7 @@ export function WorkList({ workspace, shown = null, onOpenRecent }: {
         const row = event.currentTarget.parentElement?.firstElementChild;
         if (row instanceof HTMLElement) openMenu(item.id, row, event.currentTarget, true);
       }} />
+    {unread !== null && <Failure line title="Couldn’t load your recent work" why={unread} onRetry={read} />}
     {(error ?? deletion.error) !== null && <p role="alert" className="work-list__error">{error ?? deletion.error}</p>}
     {[...reads].map(([id, pull]) => <StoredPull key={id} id={id} {...pull} onRead={onRead} />)}
     {[...owners].map(owner => <OwnerAvatar key={owner} owner={owner} onRead={onAvatar} />)}

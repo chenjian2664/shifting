@@ -312,16 +312,7 @@
 }
 .rc-wrote__actions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-2) 0 0 calc(-1 * var(--space-2)); }
 
-.rc-foot {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-2-5) var(--space-6);
-  font-size: var(--font-size-sm);
-  color: var(--muted-foreground);
-}
-.rc-foot.is-end { padding-bottom: 0; }
+.rc-foot { padding: var(--space-4) var(--space-2-5) 0; font-size: var(--font-size-sm); color: var(--muted-foreground); text-align: center; }
 
 .rc-empty {
   display: flex;

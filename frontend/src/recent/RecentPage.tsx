@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { moveTab } from '../tabNavigation';
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading } from '@shifting/ui/slate';
 import { useMenu } from '@shifting/ui/useMenu';
 import { clock } from '@shifting/ui/displayText';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -142,7 +142,6 @@ export default function RecentPage({ active = true, onOpenRow }: {
     inFlight.current = true;
     setLoading(true);
     setRefreshing(quiet);
-    setError(null);
     try {
       const fetchDay = (cursor: string | null) => window.bridge.fetchRecent({
         from: window_.from,
@@ -174,6 +173,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
       setDays(previous => (reset ? nextDays : [...previous, ...nextDays]));
       oldestDay.current = last.day;
       loaded.current = true;
+      setError(null);
     }
     catch (failure) {
       // Nobody asked for a quiet read, and the rows it would have renewed are still there. The next visit reads again.
@@ -200,6 +200,7 @@ export default function RecentPage({ active = true, onOpenRow }: {
       setDays([]);
       setCursor(null);
       setEnded(false);
+      setError(null);
       loaded.current = false;
       oldestDay.current = null;
     }
@@ -329,11 +330,6 @@ export default function RecentPage({ active = true, onOpenRow }: {
       </header>
 
       <div className="rc-stream" ref={streamRef}>
-        {error && <div className="rc-empty" role="alert">
-          {error.message}{' '}
-          <Button variant="outline" size="sm" type="button" className="sh-button"
-            onClick={() => { void load(error.from, error.reset); }}>Retry</Button>
-        </div>}
         {days.map(group => {
           const { label, date } = dayParts(group.day, today);
           return (
@@ -356,6 +352,8 @@ export default function RecentPage({ active = true, onOpenRow }: {
             </section>
           );
         })}
+        {error && <Failure title={days.length === 0 ? 'Couldn’t load your recent work' : 'Couldn’t load earlier days'} why={error.message} line={days.length > 0}
+          onRetry={() => load(error.from, error.reset)} />}
         {(!loading || refreshing) && !error && days.length === 0 && (
           <div className="rc-empty" role="status">{type !== null || action !== '' || changedOnly || query !== '' || workspace !== '' ? <>
             Nothing matches these filters.
@@ -365,10 +363,9 @@ export default function RecentPage({ active = true, onOpenRow }: {
             }}>Clear filters</Button>
           </> : `No activity ${period}.`}</div>
         )}
-        {loading && !refreshing && (days.length === 0 ? <Loading className="text-center">Loading recent…</Loading>
-          : <div className="rc-foot" role="status"><Spinner size={12} />Loading earlier days…</div>)}
+        {loading && !refreshing && !error && <Loading className="text-center">{days.length === 0 ? 'Loading recent…' : 'Loading earlier days…'}</Loading>}
         {ended && days.length > 0 && (
-          <div className="rc-foot is-end">Recent keeps {retentionDays} days of history.</div>
+          <div className="rc-foot">Recent keeps {retentionDays} days of history.</div>
         )}
         {(!loading || refreshing) && <div className="rc-note"><a href="#/calendar">View earlier days and finished work in Calendar</a></div>}
       </div>

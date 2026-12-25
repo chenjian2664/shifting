@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Archive, Pin, SquareCheck, Trash2, X } from 'lucide-react';
 import { useAllRunningTasks } from '../agents/RunningTasks';
+import { errorMessage } from '../errorMessage';
 import { setPinned } from '../home/pinned';
 import type { JiraConnection } from '../jira/contracts';
 import type { RecentRowDto } from '../types';
@@ -30,17 +31,23 @@ const REFRESH_MS = 60_000;
 
 type Read = { workspaceId: string | null; rows: RecentRowDto[]; moved: Map<string, number>; days: number };
 
-/** The window's work, read day by day back to the window's start, with what others moved since you looked. */
-export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDto) => boolean): FocusRow[] | null {
+/**
+ * The window's work, read day by day back to the window's start, with what others moved since you looked; null until it was read. `unread` says why
+ * that failed, while there is nothing to show.
+ */
+export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDto) => boolean): { rows: FocusRow[] | null; unread: string | null; read: () => Promise<void> } {
   const tasks = useAllRunningTasks().filter(task => workspaceId === null || task.workspaceId === workspaceId);
   // Rows remember whose they are, so another workspace's never show while its own are read.
   const [read, setRead] = useState<Read | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const again = useRef(async () => {});
   const [, setOpens] = useState(0);
   // An item others moved counts from when the list first saw it, so what you open after that still goes above it.
   const movedSeen = useRef(new Map<string, number>());
   useEffect(() => onOpened(() => setOpens(count => count + 1)), []);
   useEffect(() => {
     let live = true;
+    setFailure(null);
     const load = async () => {
       const days = await window.bridge.getAppPreferences().then(preferences => preferences.focusWindowDays, () => DEFAULT_FOCUS_DAYS);
       const to = isoDay(new Date());
@@ -61,9 +68,11 @@ export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDt
       for (const key of moved) if (!seen.has(key)) seen.set(key, Date.now());
       if (live) setRead({ workspaceId, rows, days, moved: new Map(seen) });
     };
-    // A failed read keeps the last rows; the Recent page reports read failures. Later refreshes wait while the window is hidden.
-    const refresh = () => { if (document.visibilityState === 'visible') void load().catch(() => {}); };
-    void load().catch(() => {});
+    const start = () => load().then(() => { if (live) setFailure(null); }, (reason: unknown) => { if (live) setFailure(errorMessage(reason)); });
+    // Later refreshes wait while the window is hidden, and one that fails keeps the last rows and is silent.
+    const refresh = () => { if (document.visibilityState === 'visible') void start(); };
+    again.current = start;
+    void start();
     const timer = window.setInterval(refresh, REFRESH_MS);
     window.addEventListener('focus', refresh);
     window.addEventListener('hashchange', refresh);
@@ -87,8 +96,8 @@ export function useFocusRows(workspaceId: string | null, hide: (row: RecentRowDt
       : [{ taskId, workspaceId: row.workspaceId, activeAt: Math.max(Date.parse(row.touchedAt), replies.get(taskId) ?? 0) }];
   }));
   const removed = useRemovedRows();
-  if (current === null) return null;
-  return focusRows({ rows: current.rows, opens, tasks, moved: current.moved, facts, removed, days: current.days, now, hide });
+  return { rows: current === null ? null : focusRows({ rows: current.rows, opens, tasks, moved: current.moved, facts, removed, days: current.days, now, hide }),
+    unread: current === null ? failure : null, read: again.current };
 }
 
 /** Pins what a Focus row names, keyed as the rest of the app keys it, so pinning the same thing twice keeps one pin. */

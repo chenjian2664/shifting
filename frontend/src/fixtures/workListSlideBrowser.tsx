@@ -15,6 +15,7 @@ import { flushSync } from 'react-dom';
 import { assert, button, changeInput, element, settle, showPage, until } from './harness';
 import type { ScenarioResult } from './browserFixture';
 import { openWorkListApp } from './workListApp';
+import type { RecentFilterQuery } from '../types';
 import '../index.css';
 
 declare global {
@@ -46,7 +47,7 @@ export async function run(): Promise<ScenarioResult[]> {
   const passed: ScenarioResult[] = [];
   let reads = 0;
   const { fetchRecent } = app.stubs;
-  Object.assign(app.stubs, { fetchRecent: async () => { reads++; return fetchRecent(); } });
+  Object.assign(app.stubs, { fetchRecent: async (query: RecentFilterQuery) => { reads++; return fetchRecent(query); } });
   const readAgain = async () => { window.dispatchEvent(new Event('focus')); await settle(); };
   try {
     await until(() => document.querySelector('section[aria-label="Pinned"]') !== null && document.querySelector('section[aria-label="Working"]') !== null, 'The list is read');
