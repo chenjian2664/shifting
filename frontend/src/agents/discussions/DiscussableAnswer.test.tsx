@@ -215,8 +215,10 @@ describe('the panel', () => {
       <DiscussionCard discussion={discussion()} siblings={[]} discussions={stub(null, true)} open onToggle={() => {}} />);
     expect(html).toContain('The answer was interrupted.');
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="The agent is answering another question on this task"[^>]*>(?:<[^>]*>)*Retry/);
-    expect(renderToStaticMarkup(<DiscussionCard discussion={discussion()} siblings={[]} discussions={stub(null)} open onToggle={() => {}} />))
-      .not.toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Retry/);
+    const free = renderToStaticMarkup(<DiscussionCard discussion={discussion()} siblings={[]} discussions={stub(null)} open onToggle={() => {}} />);
+    expect(free).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:<[^>]*>)*Retry/);
+    // It stands in a red note, and red words on a button say that it takes something away.
+    expect(free).toMatch(/<button[^>]*text-foreground[^>]*>(?:<[^>]*>)*Retry/);
   });
 
   it('says why instead, once the files are released', () => {

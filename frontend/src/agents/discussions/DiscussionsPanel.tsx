@@ -168,7 +168,7 @@ export function DiscussionCard({ discussion, repository, siblings, discussions, 
           {failure !== null && (
             <div className="agt-disc-fail" role="alert">
               <span>{failure.error ?? 'The answer was interrupted.'}</span>
-              <WaitButton variant="outline" size="sm" busy={busy} disabled={readOnly !== null || discussions.busy} title={blocked}
+              <WaitButton variant="outline" size="sm" className="text-foreground" busy={busy} disabled={readOnly !== null || discussions.busy} title={blocked}
                 onClick={() => run(() => discussions.retry(discussion.id, failure.id))}>Retry</WaitButton>
             </div>
           )}
