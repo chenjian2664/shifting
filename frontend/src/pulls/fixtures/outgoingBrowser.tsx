@@ -136,6 +136,13 @@ const wrote = () => github.calls.filter(each => !each.startsWith('remember'));
 const waits = async (ms: number) => { await new Promise(done => setTimeout(done, ms)); await settle(); };
 const hold = () => { gate = Promise.withResolvers<void>(); return gate; };
 const type = async (field: HTMLTextAreaElement, words: string) => { field.focus(); changeInput(field, words); await settle(); };
+/** A real press, which moves the caret as a made-up one does not: the test hands these lines on to Chromium. */
+async function point(target: HTMLElement): Promise<void> {
+  target.scrollIntoView({ block: 'nearest' });
+  const { left, top, width, height } = target.getBoundingClientRect();
+  for (const type of ['mouseDown', 'mouseUp']) console.log(`input:${JSON.stringify({ type, x: Math.round(left + width / 2), y: Math.round(top + height / 2), button: 'left', clickCount: 1 })}`);
+  await waits(80);
+}
 const editing = (field: HTMLTextAreaElement) => document.activeElement === field && !field.readOnly && !field.disabled;
 
 /** A line's box in Changes. */
@@ -419,6 +426,17 @@ export const run = () => runScenarios([
     await keys(textButton('Remove', need('.pr-review-sheet'))); is(need('textarea[aria-label="Review comment"]'), 'Without that comment the review itself is next');
     flushSync(() => page.root.render(<DiffViewer files={[]} agentReview={{ review: reviewFixture(), viewer: null, navigation: null, onReviewChange: () => {}, onOpenInReview: () => {} }} />)); await settle();
     await keys(textButton('Ask', need('.fc'))); await keys(textButton('Cancel', need('.fc'))); is(textButton('Ask', need('.fc')), 'A finding of the reviewer must keep it as well');
+  }],
+  ['A quote goes behind what is half written, and the caret behind the quote', async () => {
+    await open([comment(1, 'dana-park', 'Old words'), thread(50, 3, { remoteId: 51, actor: 'dana-park', body: 'Is this needed?' })]);
+    const quote = async (from: string, field: () => HTMLTextAreaElement, wanted: string) => {
+      await type(field(), 'Half');
+      await point(need(`${from} .pr-card-actions__trigger`)); await point(textButton('Quote reply', need(`${from} .pr-card-actions.is-open`)));
+      assert(field().value === wanted && document.activeElement === field() && field().selectionStart === wanted.length, `${JSON.stringify(field().value)}, caret at ${field().selectionStart}`);
+    };
+    await quote('.pr-comment-card', box, 'Half\n\n> Old words\n\n');
+    need<HTMLButtonElement>('.lrc__ask').click(); await settle();
+    await quote('.lrc-message', () => need('textarea[aria-label="Reply to review thread"]'), 'Half\n\n> Is this needed?\n\n');
   }],
   ['A reaction counts at once, and its button neither goes pale nor loses the keyboard', async () => {
     await open([timelineActivity({ actor: 'dana-park', eventType: 'commented', timestamp: AT, body: 'Done', remoteId: 1 }, { reactions: [{ content: '+1', count: 2, viewerHasReacted: false }] })]);

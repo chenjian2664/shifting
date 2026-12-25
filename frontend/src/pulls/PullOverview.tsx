@@ -1364,10 +1364,13 @@ function reviewVerdict({ state, authorCanPush }: PullTimelinePayloadDto): Review
   }
 }
 
-/** Puts the cursor in a composer once it is drawn, and brings it into view. */
+/** Puts the cursor in a composer once it is drawn, behind what is written there, and brings it into view. */
 function focusComposer(textarea: RefObject<HTMLTextAreaElement | null>): void {
   requestAnimationFrame(() => {
-    textarea.current?.focus();
-    textarea.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const box = textarea.current;
+    if (box === null) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 }

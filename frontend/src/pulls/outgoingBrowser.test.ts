@@ -15,9 +15,14 @@ import { testBrowserScenarios } from '../fixtures/browserScenarios';
 
 testBrowserScenarios([{
   name: 'shows how the words you send are doing, in Chromium',
-  expected: 25,
+  expected: 26,
   timeout: 40_000,
   fixture: { prefix: 'shifting-outgoing-', entry: 'src/pulls/fixtures/outgoingBrowser.tsx', global: 'OutgoingTests', styles: true, width: 1300, height: 760,
+    setup: `
+      window.webContents.on('console-message', details => {
+        if (details.message.startsWith('input:')) window.webContents.sendInputEvent(JSON.parse(details.message.slice('input:'.length)));
+      });
+    `,
     body: `
       window.webContents.debugger.attach('1.3');
       await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
