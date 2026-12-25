@@ -15,11 +15,15 @@ package io.github.shiftinglabs.shifting.core.domain;
 
 import com.google.common.collect.ImmutableList;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.collect.ImmutableList.toImmutableList;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 
@@ -102,11 +106,19 @@ public sealed interface StepAction
         public Email
         {
             checkText(from, "from", 320);
-            to = ImmutableList.copyOf(to);
-            cc = ImmutableList.copyOf(cc);
+            to = once(to, ImmutableList.of());
+            cc = once(cc, to);
             checkArgument(!to.isEmpty() && to.size() <= 100 && cc.size() <= 100, "An email goes to 1 to 100 addresses, and in copy to at most 100");
             checkText(subject, "subject", 1_000);
             checkText(body, "body", BODY);
+        }
+
+        /** Nobody gets it twice, however their address was written. */
+        private static List<String> once(List<String> addresses, List<String> already)
+        {
+            Set<String> given = new HashSet<>();
+            already.forEach(address -> given.add(address.toLowerCase(Locale.ROOT)));
+            return addresses.stream().filter(address -> given.add(address.toLowerCase(Locale.ROOT))).collect(toImmutableList());
         }
     }
 

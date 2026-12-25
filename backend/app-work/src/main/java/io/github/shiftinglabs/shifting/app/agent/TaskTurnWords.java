@@ -176,6 +176,12 @@ public class TaskTurnWords
         return messages(taskId, _ -> true).filter(message -> message.typed().isPresent()).map(message -> UserWords.own(message.words())).collect(toImmutableList());
     }
 
+    /** All that the task's messages hold, message by message, whoever wrote it. */
+    public List<String> sent(TaskId taskId)
+    {
+        return messages(taskId, _ -> true).map(AgentEventPayload.UserMessage::text).collect(toImmutableList());
+    }
+
     /** Whether the text is part of a message the user sent in that turn, as a reply they dictated is. */
     public boolean typed(TaskId taskId, TurnId turnId, String text)
     {

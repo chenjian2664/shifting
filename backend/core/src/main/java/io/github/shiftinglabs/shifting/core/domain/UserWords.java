@@ -95,6 +95,9 @@ public final class UserWords
     // An address, a file or a ref asks for nothing, even in a repository called push. A branch or another name is still looked for in one.
     private static final Pattern PLACE = Pattern.compile("\\S*(?:://|:\\S*/|#\\d|/\\S*\\.\\w)\\S*");
     private static final Pattern PLAIN = Pattern.compile("[a-z ]+");
+    private static final Pattern NOTHING = Pattern.compile("(?!)");
+    // Where words have no spaces between them, a name in our letters ends all the same: "把DEMO-7关掉" names DEMO-7, and so does "DEMO-7을".
+    private static final String SPACED_LETTER = "[\\p{L}&&[^\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHangul}\\p{IsThai}\\p{IsLao}\\p{IsKhmer}\\p{IsMyanmar}]]";
 
     private UserWords() {}
 
@@ -156,10 +159,19 @@ public final class UserWords
     private static Pattern named(String name)
     {
         String named = normal(name);
+        if (named.isEmpty()) {
+            return NOTHING;
+        }
         // All that stands right before an address is part of it: "ana.smith@demo.example" is not smith@demo.example.
-        String before = named.indexOf('@') > 0 ? "(?<![^\\s,;:<>()\\[\\]{}|*`\"“”„«»'])(?<!\\w')" : "(?<![\\w-])";
+        String before = named.indexOf('@') > 0 ? "(?<![^\\s,;:<>()\\[\\]{}|*`\"“”„«»'])(?<!\\w')" : "(?<!" + goesOn(named.charAt(0)) + ")";
         // A file is no repository: "owner/service.js".
-        return Pattern.compile(before + Pattern.quote(named) + "(?![\\w-]|\\.\\w)");
+        return Pattern.compile(before + Pattern.quote(named) + "(?!" + goesOn(named.charAt(named.length() - 1)) + "|\\.\\w)");
+    }
+
+    /** What goes on with a name past this end of it, so that it is another one: "#demo" is not "#démo", and "#上传" is not "#上传讨论". */
+    private static String goesOn(char end)
+    {
+        return end < 128 ? "[\\w-]|" + SPACED_LETTER : "[\\p{L}\\p{N}_-]";
     }
 
     /**

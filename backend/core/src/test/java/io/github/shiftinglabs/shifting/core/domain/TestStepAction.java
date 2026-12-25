@@ -53,9 +53,19 @@ class TestStepAction
     void anEmailGoesToAsManyPeopleAsTheMailboxTakes()
     {
         List<String> people = IntStream.range(0, 100).mapToObj(number -> "person" + number + "@demo.example").collect(toImmutableList());
-        assertThat(new Email("ana@demo.example", people, people, "Upload limits", "20 MB works now.").cc()).hasSize(100);
+        List<String> others = IntStream.range(100, 200).mapToObj(number -> "person" + number + "@demo.example").collect(toImmutableList());
+        assertThat(new Email("ana@demo.example", people, others, "Upload limits", "20 MB works now.").cc()).hasSize(100);
         List<String> more = ImmutableList.<String>builder().addAll(people).add("cleo@demo.example").build();
         assertThatThrownBy(() -> new Email("ana@demo.example", more, ImmutableList.of(), "Upload limits", "20 MB works now.")).hasMessageContaining("100");
         assertThatThrownBy(() -> new Email("ana@demo.example", ImmutableList.of(), people, "Upload limits", "20 MB works now.")).hasMessageContaining("100");
+    }
+
+    @Test
+    void anEmailGoesToNobodyTwice()
+    {
+        Email email = new Email("ana@demo.example", ImmutableList.of("cleo@demo.example", "Cleo@demo.example", "ben@demo.example"),
+                ImmutableList.of("BEN@demo.example", "dan@demo.example"), "Upload limits", "20 MB works now.");
+        assertThat(email.to()).containsExactly("cleo@demo.example", "ben@demo.example");
+        assertThat(email.cc()).containsExactly("dan@demo.example");
     }
 }

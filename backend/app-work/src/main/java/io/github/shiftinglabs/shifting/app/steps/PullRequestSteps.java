@@ -43,6 +43,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -53,6 +54,7 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
 import static java.util.Comparator.comparing;
 import static java.util.Comparator.reverseOrder;
@@ -389,9 +391,15 @@ public class PullRequestSteps
             case SlackMessage message -> other instanceof SlackMessage also && message.team().equals(also.team()) && message.channel().equals(also.channel())
                     && message.thread().equals(also.thread());
             case TicketComment comment -> other instanceof TicketComment also && comment.cloudId().equals(also.cloudId()) && comment.issueId().equals(also.issueId());
-            case Email email -> other instanceof Email also && email.to().equals(also.to());
+            case Email email -> other instanceof Email also && receivers(email).equals(receivers(also));
             case NewTicket _, NextTask _ -> false;
         };
+    }
+
+    /** Those a mail is written to, in one spelling. A copy to somebody else makes no other place of it. */
+    private static Set<String> receivers(Email email)
+    {
+        return email.to().stream().map(address -> address.toLowerCase(Locale.ROOT)).collect(toImmutableSet());
     }
 
     /**

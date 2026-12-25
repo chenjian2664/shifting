@@ -73,12 +73,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkState;
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.checkFields;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.require;
 import static io.github.shiftinglabs.shifting.agent.spi.ToolArguments.text;
@@ -173,10 +175,18 @@ public class StepTools
     // As UserWords.sentences writes them, in lower case.
     private static final Pattern KEY = Pattern.compile("(?<![\\w-])[a-z][a-z0-9_]*-\\d+(?![\\w-])");
     private static final Pattern ADDRESS = Pattern.compile("(?<![^\\s,;:<>()])[^\\s@,;:<>()]+@[^\\s@,;:<>()]*\\w");
-    /** Or a thread of one, by the link to it. */
-    private static final Pattern CHANNEL = Pattern.compile("(?<!\\S)#[a-z][\\w-]*|https://[^\\s/]+\\.slack\\.com/\\S+");
+    /**
+     * Or a thread of one, by the link to it. ponytail: a number alone is a pull request's, so a channel called #2026 counts as named only where the
+     * step goes there; to tell the two apart takes the list of channels.
+     */
+    private static final Pattern CHANNEL = Pattern.compile("(?<![\\p{L}\\p{N}_/#&-])#(?!\\d+(?![\\p{L}\\p{N}_-]))[\\p{L}\\p{N}][\\p{L}\\p{N}_-]*"
+            + "|https://[^\\s/]+\\.slack\\.com/\\S+");
     private static final Pattern TO_ME = Pattern.compile("\\b(?:tell|let|show|give|send|write|ping|remind|inform|notify|ask|answer) (?:me|us)\\b(?: know\\b)?");
     private static final Pattern TICKET_WORD = Pattern.compile("\\b(?:ticket|issue|jira)\\b");
+    private static final Pattern BY_MAIL = Pattern.compile("\\b(?:e-?)?mails?\\b|" + ADDRESS);
+    // Code has threads and channels, too, and a review has threads.
+    private static final Pattern IN_SLACK = Pattern.compile(CHANNEL + "|\\bslack\\b|\\b(?:the|this|that|her|his|their|our) (?:thread|channel)\\b");
+    private static final Pattern ON_A_TICKET = Pattern.compile("\\b(?:on|in|to|under) (?:(?:the|this|that|our|its) )?(?:jira )?(?:" + TICKET_WORD + "|" + KEY + ")");
 
     private final ObjectProvider<TaskPublicationService> publications;
     private final AgentTurnStore turns;
@@ -254,9 +264,16 @@ public class StepTools
         SLACK(ImmutableSet.of("text"), ImmutableSet.of("channel"), ImmutableSet.of("heads up", "heads-up"),
                 ImmutableSet.of("tell", "say", "write", "post", "send", "reply", "answer", "know", "inform", "notify", "announce", "share", "ping", "message", "update", "leave",
                         "drop"),
-                // Code has threads and channels, too, and a review has threads.
                 ImmutableSet.of("slack", "the thread", "this thread", "that thread", "her thread", "his thread", "their thread", "the channel", "this channel", "that channel",
-                        "her", "him", "them")),
+                        "her", "him", "them"))
+        {
+            /** "Write ana a mail" is none, also when she began the thread that the work came from. */
+            @Override
+            boolean saidIn(String sentence, List<String> about)
+            {
+                return super.saidIn(sentence, about) && (IN_SLACK.matcher(sentence).find() || !BY_MAIL.matcher(sentence).find());
+            }
+        },
         TICKET_COMMENT(ImmutableSet.of("ticket", "text"), ImmutableSet.of(), ImmutableSet.of("comment there"),
                 ImmutableSet.of("comment", "say", "tell", "write", "post", "mention", "note", "reply", "know", "update", "link"), ImmutableSet.of("ticket", "jira", "issue")),
         TICKET_DONE(ImmutableSet.of("ticket"), ImmutableSet.of("status", "comment"),
@@ -266,7 +283,16 @@ public class StepTools
                 ImmutableSet.of("ticket", "tickets", "issue", "issues", "story", "bug", "task", "follow-up", "follow-ups")),
         EMAIL(ImmutableSet.of("to", "subject", "text"), ImmutableSet.of("from", "cc"), ImmutableSet.of(),
                 ImmutableSet.of("email", "e-mail", "mail", "tell", "write", "send", "say", "know", "inform", "notify", "ask", "remind", "answer", "drop", "ping"),
-                ImmutableSet.of("her", "him", "them", "both")),
+                ImmutableSet.of())
+        {
+            /** "Tell ana" can be a mail to her, but not where the sentence names another place to tell her. */
+            @Override
+            boolean saidIn(String sentence, List<String> about)
+            {
+                return super.saidIn(sentence, about)
+                        && (BY_MAIL.matcher(sentence).find() || !IN_SLACK.matcher(sentence).find() && !ON_A_TICKET.matcher(sentence).find());
+            }
+        },
         NEXT_TASK(ImmutableSet.of("title", "text"), ImmutableSet.of(),
                 ImmutableSet.of("start on", "start with", "begin", "continue", "go on with", "go on to", "carry on", "kick off", "work on", "pick up", "move on"),
                 ImmutableSet.of("start", "create", "open", "make", "add", "run", "do", "want", "like", "need"), ImmutableSet.of("task", "tasks", "follow-up", "follow-ups"));
@@ -289,7 +315,7 @@ public class StepTools
         }
 
         /** Whether the sentence names the deed, with the names of what the step goes to. */
-        private boolean saidIn(String sentence, List<String> about)
+        boolean saidIn(String sentence, List<String> about)
         {
             return names(sentence, plain) || names(sentence, verbs) && (names(sentence, things) || names(sentence, about));
         }
@@ -307,14 +333,16 @@ public class StepTools
      *
      * @param name what the agent called it
      * @param names all by which the user can mean this one and no other
+     * @param called what their sentence may call it besides, once they have named it
+     * @param others how a sentence names another one of its kind; empty when this one counts also where they named it only before
      * @param word whether its name may be an ordinary word, as a project's DOCS is, so that it counts only in capitals
-     * @param earlier whether it counts when the user named it before, also when their sentence names another
      */
-    private record Target(String name, List<String> names, boolean word, boolean earlier)
+    private record Target(String name, List<String> names, List<String> called, Optional<Pattern> others, boolean word)
     {
-        private Target(String name, List<String> names, boolean word)
+        /** Whether the sentence speaks of it, and does not say to leave it out. */
+        private boolean isIn(String sentence)
         {
-            this(name, names, word, word);
+            return Stream.concat(names.stream(), called.stream()).anyMatch(name -> UserWords.brings(sentence, name));
         }
     }
 
@@ -325,12 +353,10 @@ public class StepTools
      */
     private record Plan(StepAction action, List<Target> targets, Optional<String> about)
     {
-        /** What the user may call those whom it goes to. An address goes by the name in front, too: mostly it is "cleo". One letter names nobody. */
+        /** All that the user may call what it goes to. */
         private List<String> called()
         {
-            Stream<String> people = action instanceof SlackMessage message ? Stream.of(message.to().split(" in ")) : targets.stream().map(Target::name)
-                    .filter(name -> name.contains("@")).map(name -> name.split("[@._+-]")[0]).filter(name -> name.length() > 1);
-            return Stream.concat(targets.stream().flatMap(target -> target.names().stream()), people).collect(toImmutableList());
+            return targets.stream().flatMap(target -> Stream.concat(target.names().stream(), target.called().stream())).collect(toImmutableList());
         }
 
         private Plan(StepAction action, List<Target> targets)
@@ -395,7 +421,7 @@ public class StepTools
         Plan plan = switch (kind) {
             case TICKET_COMMENT -> comment(task, input);
             case NEW_TICKET -> newTicket(task, input);
-            case EMAIL -> email(input);
+            case EMAIL -> email(task, input);
             case NEXT_TASK -> new Plan(new NextTask(text(input, "title", StepAction.TITLE), text(input, "text", StepAction.BODY), Optional.empty(), Optional.empty(),
                     Optional.empty()), ImmutableList.of());
             case SLACK -> slack(task, input);
@@ -411,7 +437,7 @@ public class StepTools
         // Work can be called anything, so at the merge the moment has to do for the next task.
         Predicate<String> deed = sentence -> kind == Kind.NEXT_TASK && when == When.MERGES || kind.saidIn(sentence, plan.called());
         Optional<String> doubt = how == How.ASK_FIRST ? Optional.empty() : notTheirs(task, turn, said)
-                .or(() -> goes.map(old -> unknown(task, plan.targets().stream().filter(target -> !goesTo(old, target))))
+                .or(() -> goes.map(old -> newcomer(task, turn, said.orElseThrow(), plan.targets().stream().filter(target -> !goesTo(old, target)).collect(toImmutableList())))
                         .orElseGet(() -> unmeant(task, turn, when, said.orElseThrow(), deed, plan.targets())))
                 .or(() -> before.filter(old -> isUnseen(old, task, turn, action)).map(_ -> "they wanted to see it first and have not seen these words"));
         boolean byItself = how == How.BY_ITSELF && doubt.isEmpty();
@@ -455,18 +481,19 @@ public class StepTools
         checkArgument(thread.isPresent() || asked.isPresent(), "This work did not come from a thread in Slack. Give channel as the user named it, or a message's link");
         // "#uploads in Demo" names the workspace, too.
         String[] channel = asked.map(name -> name.replaceFirst("^#", "").toLowerCase(Locale.ROOT)).orElse("").split(" in ", 2);
-        Target target = thread.map(address -> new Target("this thread in Slack", ImmutableList.of(address.link(), address.card(), WorkLink.slack(address.card())), false))
-                .orElseGet(() -> new Target("#" + channel[0], ImmutableList.of("#" + channel[0], channel[0] + " channel", "channel " + channel[0]), false));
+        String name = thread.map(_ -> "this thread in Slack").orElse("#" + channel[0]);
+        List<String> names = thread.<List<String>>map(address -> ImmutableList.of(address.link(), address.card(), WorkLink.slack(address.card())))
+                .orElseGet(() -> ImmutableList.of(name, channel[0] + " channel", "channel " + channel[0]));
         // What a thread is called tells who began it, and a channel's name that there is one.
-        List<String> names = thread.map(SlackPlaces::names).orElseGet(target::names);
-        privateItems.getObject().refusal(task, thread.map(SlackAddress::link).orElseGet(target::name), names).ifPresent(reason -> {
+        privateItems.getObject().refusal(task, thread.map(SlackAddress::link).orElse(name), thread.map(SlackPlaces::names).orElse(names)).ifPresent(reason -> {
             throw new IllegalStateException(reason);
         });
         Place place = thread.map(address -> places.getObject().thread(workspaceId, address))
                 .orElseGet(() -> places.getObject().channel(workspaceId, "#" + String.join(" in ", channel)));
-        ImmutableList.Builder<Target> targets = ImmutableList.<Target>builder().add(target);
+        ImmutableList.Builder<Target> targets = ImmutableList.<Target>builder()
+                .add(new Target(name, names, ImmutableList.copyOf(place.name().split(" in ")), Optional.of(CHANNEL), false));
         if (channel.length == 2) {
-            targets.add(new Target(channel[1], ImmutableList.of(channel[1]), false));
+            targets.add(new Target(channel[1], ImmutableList.of(channel[1]), ImmutableList.of(), Optional.empty(), false));
         }
         return new Plan(new SlackMessage(place.workspace().team(), place.channel(), place.thread(), place.name(), words), targets.build(), place.about());
     }
@@ -522,14 +549,14 @@ public class StepTools
         relates.map(this::target).ifPresent(targets::add);
         // Who means a ticket means its project, too.
         if (relates.filter(ticket -> JiraTicketReference.project(ticket.key()).equals(project)).isEmpty()) {
-            targets.add(new Target(project, ImmutableList.of(project), true));
+            targets.add(new Target(project, ImmutableList.of(project), ImmutableList.of(), Optional.empty(), true));
         }
         String type = text(input, "type", MAXIMUM_WORD);
         return new Plan(new NewTicket(place.connectionId(), place.cloudId(), project, type, text(input, "title", StepAction.TITLE), text(input, "text", StepAction.BODY),
                 relates.map(JiraIssue::key)), targets.build(), Optional.of(type));
     }
 
-    private Plan email(JsonNode input)
+    private Plan email(AgentTask task, JsonNode input)
     {
         List<String> accounts = google.status().accounts().stream().map(GoogleAccount::email).collect(toImmutableList());
         checkState(!accounts.isEmpty(), "No Google account is connected. The user adds one in Settings → Integrations → Google Workspace.");
@@ -537,9 +564,27 @@ public class StepTools
         String from = input.has("from") ? text(input, "from", MailTools.MAXIMUM_ADDRESS) : accounts.getFirst();
         Email email = new Email(from, MailTools.addresses(input.get("to")), input.has("cc") ? MailTools.addresses(input.get("cc")) : ImmutableList.of(),
                 text(input, "subject", MailTools.MAXIMUM_SUBJECT), text(input, "text", StepAction.BODY));
+        List<String> receivers = Stream.concat(email.to().stream(), email.cc().stream()).map(UserWords::normal).collect(toImmutableList());
+        // With two Cleos in all that was sent here, nobody knows whom "Cleo" means, and "her" is whom the user named when there is nobody else.
+        Set<String> anybody = addresses(words.sent(task.id()));
+        boolean everybody = addresses(words.said(task.id())).stream().allMatch(address -> receivers.contains(address) || accounts.stream().anyMatch(address::equalsIgnoreCase));
+        Stream<Target> people = Stream.concat(email.to().stream(), email.cc().stream()).map(address -> new Target(address, ImmutableList.of(address), Stream.concat(
+                Stream.of(first(address)).filter(name -> name.length() > 1 && anybody.stream().filter(other -> first(other).equals(name)).count() == 1),
+                everybody ? Stream.of("her", "him", "them", "both") : Stream.of()).collect(toImmutableList()), Optional.of(ADDRESS), false));
         // Which of several accounts it comes from is the user's to say, too.
-        return new Plan(email, Streams.concat(Stream.concat(email.to().stream(), email.cc().stream()).map(address -> new Target(address, ImmutableList.of(address), false)),
-                accounts.size() == 1 ? Stream.of() : Stream.of(new Target(from, ImmutableList.of(from), false, true))).collect(toImmutableList()));
+        return new Plan(email, Stream.concat(people, accounts.size() == 1 ? Stream.of()
+                : Stream.of(new Target(from, ImmutableList.of(from), ImmutableList.of(), Optional.empty(), false))).collect(toImmutableList()));
+    }
+
+    private static Set<String> addresses(List<String> texts)
+    {
+        return texts.stream().flatMap(text -> ADDRESS.matcher(UserWords.normal(text)).results()).map(MatchResult::group).collect(toImmutableSet());
+    }
+
+    /** The name in front of an address, by which the user mostly calls whose it is. */
+    private static String first(String address)
+    {
+        return UserWords.normal(address).split("[@._+-]", 2)[0];
     }
 
     /**
@@ -588,7 +633,7 @@ public class StepTools
         if (JiraTicketReference.keyIsEnough(connections, ticket.cloudId())) {
             names.add(ticket.key());
         }
-        return new Target(ticket.key(), names.build(), false);
+        return new Target(ticket.key(), names.build(), ImmutableList.of(), Optional.of(KEY), false);
     }
 
     /** Why these are not the user's words of now; empty when they are. */
@@ -634,9 +679,22 @@ public class StepTools
         if (sentences.stream().noneMatch(sentence -> when.named.matcher(sentence).find())) {
             return Optional.of("the user's words do not say that this is for when the pull request " + name(when));
         }
-        return unknown(task, targets.stream()).or(() -> targets.stream()
-                        .filter(target -> !target.earlier() && sentences.stream().allMatch(sentence -> meansAnother(task, sentence, target))).findFirst().map(StepTools::unnamed))
+        return unknown(task, targets.stream()).or(() -> targets.stream().filter(target -> !isMeant(task, sentences, target)).findFirst().map(StepTools::unnamed))
                 .or(() -> sentences.stream().anyMatch(deed) ? Optional.empty() : Optional.of("the user's words do not say in plain English that they want this done"));
+    }
+
+    /** Whether the user's words can mean it: they name a person, and of tickets and places in Slack no other one. */
+    private boolean isMeant(AgentTask task, List<String> sentences, Target target)
+    {
+        return target.others().isEmpty()
+                || sentences.stream().anyMatch(target.others().equals(Optional.of(ADDRESS)) ? target::isIn : sentence -> !meansAnother(task, sentence, target));
+    }
+
+    /** The first of those whom a planned step did not go to so far that the user's words do not bring in. */
+    private Optional<String> newcomer(AgentTask task, TurnId turn, String said, List<Target> added)
+    {
+        List<String> sentences = words.sentences(task.id(), turn, said);
+        return unknown(task, added.stream()).or(() -> added.stream().filter(target -> sentences.stream().noneMatch(target::isIn)).findFirst().map(StepTools::unnamed));
     }
 
     /** The first of these that the user has not named in this task, unless the work came from it. */
@@ -653,7 +711,7 @@ public class StepTools
     /** Whether a planned step goes there already. Only an email may get others beside those that make its place. */
     private static boolean goesTo(StepAction planned, Target target)
     {
-        return !(planned instanceof Email email) || Streams.concat(Stream.of(email.from()), email.to().stream(), email.cc().stream()).anyMatch(target.name()::equals);
+        return !(planned instanceof Email email) || Streams.concat(Stream.of(email.from()), email.to().stream(), email.cc().stream()).anyMatch(target.name()::equalsIgnoreCase);
     }
 
     /**
@@ -666,8 +724,7 @@ public class StepTools
                 || KEY.matcher(UserWords.normal(target.name())).matches() && cameFrom(task, target) && TICKET_WORD.matcher(sentence).find()) {
             return false;
         }
-        return Stream.of(KEY, ADDRESS, CHANNEL).filter(kind -> target.names().stream().anyMatch(name -> kind.matcher(UserWords.normal(name)).find()))
-                .anyMatch(kind -> kind.matcher(sentence).find());
+        return target.others().filter(others -> others.matcher(sentence).find()).isPresent();
     }
 
     /** Whether the user named it in this task. What they said of it last counts, so "leave DEMO-9 alone" takes it back. */

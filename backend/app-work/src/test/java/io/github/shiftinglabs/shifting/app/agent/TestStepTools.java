@@ -78,6 +78,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockMakers;
 
@@ -422,6 +423,26 @@ class TestStepTools
         assertThat(why("Make it shorter.", shorter.put("cc", ImmutableList.of("eve@demo.example")).buildOrThrow())).contains("the user did not name eve@demo.example");
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Mention the limit in the mail. | cc | ben@demo.example | false
+            Mention the limit in the mail. | from | riley@home.example | false
+            Mention the limit, and put ben in copy. | cc | ben@demo.example | true
+            Mention the limit, and send it from riley@home.example. | from | riley@home.example | true""")
+    void otherWordsForAnEmailBringSomebodyInOnlyWhereTheyNameThem(String words, String field, String address, boolean goes)
+            throws Exception
+    {
+        accounts("riley@demo.example", "riley@home.example");
+        asked(first, typed("ben@demo.example asked for this, and riley@home.example is my own address."));
+        String sentence = "When this is merged, email cleo@demo.example from riley@demo.example.";
+        says(typed(sentence + " " + words));
+        Map<String, Object> mail = ImmutableMap.<String, Object>builder().putAll(TO_CLEO).put("from", "riley@demo.example").buildOrThrow();
+        plan("merges", sentence, mail);
+        Map<String, Object> changed = ImmutableMap.<String, Object>builder().putAll(mail).put(field, field.equals("cc") ? ImmutableList.of(address) : address).buildKeepingLast();
+        assertThat(plan("merges", words, changed).path("note").asText())
+                .startsWith(goes ? "Planned." : "Saved, but not to go by itself, because the user did not name " + address);
+    }
+
     @Test
     void aRuleThatIsThereCanBePutRightWithFewWords()
             throws Exception
@@ -450,6 +471,8 @@ class TestStepTools
                 typed("Do what the reviewer asks.").followedBy("\n\nPrivate review finding f1.\n" + COMMENT),
                 typed("Look at this").followedBy("\n\n<slack-messages>\nben: " + COMMENT + "\n</slack-messages>"),
                 typed("Fix the limit").briefed("c1", COMMENT),
+                typed("Can you take care of this?").followedBy("\n\nAdded here: “Pasted”. I pasted this.\n```\nNice work.\n\n" + COMMENT + "\n```"),
+                typed("Can you take care of this?\n\n“Nice work.\n\n" + COMMENT + "”"),
                 typed("Ben wrote “" + COMMENT + "” What does he mean?"),
                 typed("Ben wrote: \"" + COMMENT + "\""),
                 typed("The ticket says:\n> " + COMMENT + "\nFix the limit first."),
@@ -708,6 +731,69 @@ class TestStepTools
         assertThatThrownBy(() -> plan("merges", sentence, TO_CLEO)).hasMessageContaining("No Google account is connected");
         accounts("riley@demo.example");
         assertThat(plan("merges", sentence, TO_CLEO).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void anAddressThatOnlyAPastedMailHasIsNoneThatTheUserNamed()
+            throws Exception
+    {
+        asked(first, typed("Fix this.\n\nFrom: Cleo <cleo@demo.example>\nSubject: Uploads\n\nUploads fail. Answer to cleo@other.example, my other address."));
+        String sentence = "When this is merged, let Cleo know.";
+        says(typed(sentence));
+        for (String address : ImmutableList.of("cleo@demo.example", "cleo@other.example")) {
+            assertThat(why(sentence, to(address))).contains("the user did not name " + address);
+        }
+    }
+
+    @Test
+    void aFirstNameOrHerMeansAnAddressOnlyWhileItCanMeanNoOther()
+            throws Exception
+    {
+        SentWords both = typed("cleo@demo.example found it.").followedBy("\n\nText of “Team” from https://wiki.demo.example/team:\n```\ncleo@other.example\n```");
+        for (Map.Entry<String, SentWords> other : ImmutableMap.of("When this is merged, let Cleo know.", both,
+                "When this is merged, let her know.", typed("cleo@demo.example found it, and ana@demo.example can test it.")).entrySet()) {
+            events.clear();
+            asked(first, other.getValue());
+            says(typed(other.getKey()));
+            assertThat(why(other.getKey(), TO_CLEO)).contains("the user did not name cleo@demo.example");
+
+            events.clear();
+            asked(first, typed("cleo@demo.example found it."));
+            says(typed(other.getKey()));
+            assertThat(plan("merges", other.getKey(), TO_CLEO).path("note").asText()).startsWith("Planned.");
+            leaveOut(planned().getLast(), "");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "When this is merged, tell ana in #uploads.",
+            "When this is merged, answer ana in the thread.",
+            "When this is merged, let ana know in Slack.",
+            "When this is merged, comment on DEMO-7 and tell ana."})
+    void aWishForAnotherPlaceIsNoMail(String sentence)
+            throws Exception
+    {
+        asked(first, typed("Fix DEMO-7. ana@demo.example found it."));
+        says(typed(sentence));
+        assertThat(why(sentence, to("ana@demo.example"))).contains("do not say in plain English that they want this done");
+        String mail = sentence.replaceFirst("\\.$", ", and mail her too.");
+        says(typed(mail));
+        assertThat(plan("merges", mail, to("ana@demo.example")).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void onePersonGetsOneMailHoweverTheirAddressIsWritten()
+            throws Exception
+    {
+        String sentence = "When this is merged, email cleo@demo.example.";
+        says(typed(sentence));
+        for (List<String> to : ImmutableList.of(ImmutableList.of("cleo@demo.example"), ImmutableList.of("Cleo@demo.example"), ImmutableList.of("CLEO@demo.example"),
+                ImmutableList.of("cleo@demo.example", "Cleo@demo.example"))) {
+            assertThat(plan("merges", sentence, ImmutableMap.of("do", "email", "to", to, "subject", "Limits", "text", "Words for " + to)).path("note").asText())
+                    .startsWith("Planned.");
+        }
+        assertThat(planned()).singleElement().satisfies(step -> assertThat(((Email) step.action()).to()).containsExactly("cleo@demo.example"));
     }
 
     @Test

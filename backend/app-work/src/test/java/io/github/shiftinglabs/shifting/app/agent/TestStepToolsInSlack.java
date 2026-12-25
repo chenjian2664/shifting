@@ -194,6 +194,41 @@ class TestStepToolsInSlack
                 .startsWith("Saved, but not to go by itself");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"#2026-launch", "#公告", "#émission"})
+    void whateverAChannelIsCalledTheSentenceHasToNameIt(String channel)
+            throws Exception
+    {
+        String other = "When this is merged, post it in Slack in #uploads.";
+        String own = "When this is merged, post it in Slack in " + channel + ".";
+        when(words.said(any())).thenReturn(ImmutableList.of("The numbers in " + channel + " are old.", other));
+        when(places.channel("workspace", channel)).thenReturn(new Place(DEMO, "C9", Optional.empty(), channel, Optional.empty()));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", channel, "words", other)).path("note").asText())
+                .startsWith("Saved, but not to go by itself, because the user did not name " + channel);
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", channel, "words", own)).path("note").asText()).startsWith("Planned.");
+    }
+
+    @Test
+    void aLongerNameInAnotherScriptIsAnotherChannel()
+            throws Exception
+    {
+        String sentence = "When this is merged, tell #上传讨论 that it works.";
+        when(words.said(any())).thenReturn(ImmutableList.of(sentence));
+        when(places.channel("workspace", "#上传")).thenReturn(new Place(DEMO, "C9", Optional.empty(), "#上传", Optional.empty()));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "#上传", "words", sentence)).path("note").asText())
+                .startsWith("Saved, but not to go by itself, because the user did not name #上传");
+    }
+
+    @Test
+    void aMailToWhoeverBeganTheThreadIsNoMessageInIt()
+            throws Exception
+    {
+        when(origins.of(WorkLink.task(id.toString()), Optional.empty())).thenReturn(ImmutableList.of(new WorkLink(WorkLink.task(id.toString()), WorkLink.Kind.CAME_FROM,
+                WorkLink.slack(CARD), "workspace", NOW, "Slack, #uploads", Optional.of(THREAD))));
+        assertThat(call("merges", ImmutableMap.of("text", ANSWER.text(), "words", "When this is merged, write ana a mail that it works.")).path("note").asText())
+                .startsWith("Saved, but not to go by itself, because the user's words do not say in plain English that they want this done");
+    }
+
     @Test
     void aSentenceAboutAnotherPlaceDoesNotMeanTheThread()
             throws Exception

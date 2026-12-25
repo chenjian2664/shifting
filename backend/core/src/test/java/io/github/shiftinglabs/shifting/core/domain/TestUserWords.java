@@ -231,6 +231,19 @@ class TestUserWords
     }
 
     @Test
+    void aNameIsNamedAsAWholeInEveryScript()
+    {
+        assertThat(UserWords.brings("Tell ana in #上传讨论", "#上传")).isFalse();
+        assertThat(UserWords.brings("Tell ana in #上传", "#上传")).isTrue();
+        assertThat(UserWords.brings("Post in #démo", "#d")).isFalse();
+        assertThat(UserWords.brings("Email cleo@demo.examplé", "cleo@demo.exampl")).isFalse();
+        // Where words have no spaces between them, a key still ends.
+        assertThat(UserWords.brings("把DEMO-7关掉", "DEMO-7")).isTrue();
+        assertThat(UserWords.brings("DEMO-7을 닫아줘", "DEMO-7")).isTrue();
+        assertThat(UserWords.brings("Anything", " ")).as("no name at all").isFalse();
+    }
+
+    @Test
     void leavingAThingAloneLeavesItOut()
     {
         assertThat(UserWords.brings("Leave DEMO-9 alone, fix DEMO-7", "DEMO-9")).isFalse();
