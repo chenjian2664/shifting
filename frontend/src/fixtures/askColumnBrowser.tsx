@@ -207,6 +207,14 @@ async function asksAboutPages() {
     browser.answer(item('REPLY', 'Yes, after [#123](pr:owner/repo#123) merges.', { targets: { 'pr:owner/repo#123': PR }, read: 'Read 2 pages · Checked owner/repo#123' }));
     await until(() => document.querySelector('.ask-read')?.textContent === 'Read 2 pages · Checked owner/repo#123', 'The answer says what it read');
     assert(button('Open owner/repo#123') !== null, 'An answer naming a pull request opens it');
+    const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent<string>).detail); };
+    window.addEventListener('shifting:said', hear);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new Error('Document is not focused.'); } } });
+    button('Copy').click();
+    await settle();
+    Reflect.deleteProperty(navigator, 'clipboard');
+    window.removeEventListener('shifting:said', hear);
+    assert(said.join() === 'Couldn’t copy. Document is not focused.', `An answer that can’t be copied says why: ${said.join()}`);
     const start = async () => {
       button('Start a task with this').click();
       await settle();

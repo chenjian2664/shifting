@@ -288,13 +288,13 @@ function InviteDialog({ start, people, invited, now, busy, act, onClose }: {
   start: { email: string; login: string; asked: Asked | null }; people?: RemotePeople; invited: RemoteServerStatus['invited']; now: number; busy: boolean;
   act: RemoteActions; onClose: () => void;
 }) {
-  const { Dialog, findGitHubUser } = useRemoteHost();
+  const { Dialog, copied, findGitHubUser } = useRemoteHost();
   const [email, setEmail] = useState(start.email);
   const [login, setLogin] = useState(start.login);
   const [asked, setAsked] = useState(start.asked);
   const [looking, setLooking] = useState(false);
   const [note, setNote] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [taken, setTaken] = useState(false);
   const made = asked !== null && invited !== undefined && same(invited.email, asked.email) && invited.code !== asked.before ? invited : null;
   const make = () => {
     const mail = email.trim();
@@ -320,7 +320,7 @@ function InviteDialog({ start, people, invited, now, busy, act, onClose }: {
       <label className="setw-field-label" htmlFor="remote-invite-link">Invite link</label>
       <div className="remote-invite-link">
         <input id="remote-invite-link" className="remote-mono" readOnly value={made.link} />
-        <Outline onClick={() => void navigator.clipboard.writeText(made.link).then(() => setCopied(true), () => setCopied(false))}>{copied ? 'Copied' : 'Copy'}</Outline>
+        <Outline onClick={() => copied(made.link, null).then(setTaken)}>{taken ? 'Copied' : 'Copy'}</Outline>
       </div>
       <p className="remote-text remote-quiet">Works once, for 7 days, for {made.email}. Send it however you like; Shifting sends no email.</p>
     </>}

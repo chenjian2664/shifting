@@ -30,6 +30,7 @@ import { onItsWay, useAssistant } from './assistant/useAssistant';
 import { useReading } from './assistant/useReading';
 import { caretAtEnd } from './home/ReplyBox';
 import { openTarget } from './home/TodayList';
+import { copied } from './said';
 import { settingsRoute } from './settings/routes';
 import { host } from './webAddress';
 import { signInAddress, withoutSecrets } from './webPageRules';
@@ -468,7 +469,7 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
   onRetry: () => unknown;
   onSettings: () => void;
 }) {
-  const [copied, setCopied] = useState<string | null>(null);
+  const [taken, setTaken] = useState<string | null>(null);
   const targets: Record<string, AgendaTargetDto> = {};
   for (const item of items) Object.assign(targets, item.targets);
   // Reply links carry refs, so they open where the item's work lives.
@@ -517,8 +518,8 @@ function Talk({ items, running, waiting, steps, log, conversation, tabs, onLeave
             }))}><Bot size={14} aria-hidden="true" />Start task for {ticket.key}</button>
             : <WaitButton variant="outline" size="sm" className="sh-button" busy={starting} onClick={() => onStartTask(draft, pages())}>
               <Bot size={14} aria-hidden="true" />Start a task with this</WaitButton>}
-          <button type="button" className="sh-button sh-button--ghost" onClick={() => void navigator.clipboard.writeText(item.text).then(() => setCopied(item.id), () => {})}>
-            {copied === item.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{copied === item.id ? 'Copied' : 'Copy'}</button>
+          <button type="button" className="sh-button sh-button--ghost" onClick={() => void copied(item.text, null).then(done => { if (done) setTaken(item.id); })}>
+            {taken === item.id ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}{taken === item.id ? 'Copied' : 'Copy'}</button>
         </div>
       </div>;
     }
