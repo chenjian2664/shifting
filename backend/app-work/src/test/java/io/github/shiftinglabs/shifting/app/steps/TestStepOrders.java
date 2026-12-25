@@ -305,6 +305,8 @@ class TestStepOrders
         private final List<Talk> talks;
         private final Map<Talk, List<Message>> typed = new HashMap<>();
         private final Map<String, Known> known = new HashMap<>();
+        /** When the user last wanted to see a step first. */
+        private final Map<String, Instant> held = new HashMap<>();
         /** When the user left a step out. */
         private final Map<String, Instant> left = new HashMap<>();
         /** The step on which the last word for a place was. */
@@ -430,8 +432,8 @@ class TestStepOrders
             String how = random.nextInt(3) == 0 ? "ask_first" : "by_itself";
             String words = kind + one(ImmutableList.of("A", "B", "C"));
             String said = how.equals("ask_first") && random.nextInt(4) == 0 ? "" : random.nextInt(8) == 0 ? "Nobody typed that." : one(typed.get(talk)).text();
-            // The first one with these words, since nobody can tell which one an agent means.
-            Optional<Message> message = typed.get(talk).stream().filter(written -> written.text().contains(said) && !said.isEmpty()).findFirst();
+            // The last one with these words, since they wrote them again there.
+            Optional<Message> message = typed.get(talk).reversed().stream().filter(written -> written.text().contains(said) && !said.isEmpty()).findFirst();
             Instant at = message.map(Message::at).orElseGet(() -> typed.get(talk).getFirst().at());
             Moment moment = when.equals("opens") ? Moment.OPENED : Moment.MERGED;
             List<PullRequestStep> before = there(talk, kind, moment);
@@ -475,6 +477,10 @@ class TestStepOrders
                 if (of.shownFirst && message.filter(written -> words.equals(written.seen().get(step.id()))).isEmpty()) {
                     wrong("they wanted to see it first");
                 }
+                if (there.stream().filter(other -> other.moment() == moment && !other.id().equals(step.id()) && held.containsKey(other.id()))
+                        .anyMatch(other -> !held.get(other.id()).isBefore(at))) {
+                    wrong("they wanted to see it first, and an agent left that out");
+                }
                 if (clicked) {
                     wrong("they clicked on other words since");
                 }
@@ -492,10 +498,14 @@ class TestStepOrders
                 }
                 boolean wanted = !PullRequestSteps.isIdea(step);
                 of.shownFirst |= clicked || holds;
+                if (holds) {
+                    held.put(step.id(), world.clock.now);
+                }
                 if (wanted) {
                     of.may = Optional.empty();
                 }
-                if (holds && there.stream().anyMatch(other -> other.state() == State.PLANNED && other.author() == Author.AGENT && other.moment() == moment)) {
+                if (holds && there.stream().filter(other -> known.get(other.id()) == null || known.get(other.id()).clicked.filter(click -> !click.isBefore(at)).isEmpty())
+                        .anyMatch(other -> other.state() == State.PLANNED && other.author() == Author.AGENT && other.moment() == moment)) {
                     wrong("held back, and it goes all the same");
                 }
                 if (!wanted) {
@@ -546,7 +556,8 @@ class TestStepOrders
                 return;
             }
             log.add("an agent leaves out “" + text(step.action()) + "” on “" + said + "”");
-            Instant at = typed.get(talk).stream().filter(written -> written.text().equals(said)).findFirst().orElseGet(() -> typed.get(talk).getFirst()).at();
+            Instant at = typed.get(talk).reversed().stream().filter(written -> written.text().contains(said) && !said.isEmpty()).findFirst()
+                    .orElseGet(() -> typed.get(talk).getFirst()).at();
             if (of != null && of.clicked.filter(click -> !click.isBefore(at)).isPresent()) {
                 wrong("they clicked on it since");
             }

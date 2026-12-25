@@ -119,8 +119,9 @@ public class TaskTurnWords
     }
 
     /**
-     * When the user wrote the words that an agent passes on in the task's active turn: the first of them, when they stand in several messages. For any
-     * others it is when they wrote what the turn began with. A message may have waited in the queue before the turn had it.
+     * When the user wrote the words that an agent passes on in the task's active turn: the first part of them, when they are from several messages, and
+     * the last time, when they wrote the same again. For any others it is when they wrote what the turn began with. A message may have waited in the queue
+     * before the turn had it.
      */
     public Instant wroteAt(TaskId taskId, TurnId turnId, Optional<String> words)
     {
@@ -129,15 +130,28 @@ public class TaskTurnWords
         List<AgentEventEnvelope> messages = events(taskId, event -> event.turnId().filter(turnId::equals).isPresent()).collect(toImmutableList());
         Predicate<String> isTheirs = said -> messages.stream().anyMatch(message -> holds(message, said));
         List<String> parts = words.map(SlackAddress::toThreads).map(said -> isTheirs.test(said) ? ImmutableList.of(said) : UserWords.split(said)).orElse(ImmutableList.of());
-        return messages.stream().filter(message -> parts.stream().anyMatch(said -> holds(message, said)))
+        return parts.stream().flatMap(said -> last(messages, said).stream())
                 .map(message -> inputs.stream().filter(input -> input.messageEventId().equals(Optional.of(message.eventId()))).map(QueuedAgentInput::createdAt).findFirst()
                         .orElseGet(() -> message.equals(messages.getFirst()) ? turn.createdAt() : message.occurredAt()))
                 .min(naturalOrder()).orElseGet(() -> queued(turn).map(QueuedAgentInput::createdAt).orElse(turn.createdAt()));
     }
 
+    /** The last message with the words. One that quotes them or says not to do it is only meant when there is no other. */
+    private static Optional<AgentEventEnvelope> last(List<AgentEventEnvelope> messages, String words)
+    {
+        List<AgentEventEnvelope> with = messages.stream().filter(message -> holds(message, words)).collect(toImmutableList()).reversed();
+        return with.stream().filter(message -> !UserWords.sentences(typed(message), words).isEmpty()).findFirst().or(() -> with.stream().findFirst());
+    }
+
     private static boolean holds(AgentEventEnvelope message, String words)
     {
-        return message.payload() instanceof AgentEventPayload.UserMessage sent && sent.typed().isPresent() && UserWords.inMessage(SlackAddress.toThreads(sent.words()), words);
+        return UserWords.inMessage(typed(message), words);
+    }
+
+    /** What the user typed in a message; empty in one from before messages said that. A link to any message of a thread in Slack is the one to the thread. */
+    private static String typed(AgentEventEnvelope message)
+    {
+        return message.payload() instanceof AgentEventPayload.UserMessage sent && sent.typed().isPresent() ? SlackAddress.toThreads(sent.words()) : "";
     }
 
     /** The key that the turn's message was sent under, which the queue replaces with its own. */

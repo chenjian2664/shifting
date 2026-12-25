@@ -16,7 +16,6 @@ package io.github.shiftinglabs.shifting.app.steps;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
-import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentUnitOfWork;
 import io.github.shiftinglabs.shifting.app.agent.IssueDevelopmentService;
 import io.github.shiftinglabs.shifting.app.items.PullRequestTickets;
@@ -27,6 +26,7 @@ import io.github.shiftinglabs.shifting.app.workitem.GoalReferenceReader;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemCloser;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemClosing;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService.InTurn;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.CloseRule;
@@ -222,11 +222,10 @@ public class TicketSteps
      * Sets what happens to a ticket once the work of a task merges: by its pull request, or by the task while that is still to come. As with the
      * user's own choice, a comment that the start of a task chose does not go out beside it.
      *
-     * @param turnId the turn in which the user asked for it
      * @return the work that has the ticket now
      * @throws IllegalArgumentException when no merge is to come any more
      */
-    public WorkItemView set(AgentTask task, TurnId turnId, JiraIssue ticket, CloseRule rule)
+    public WorkItemView set(AgentTask task, InTurn agent, JiraIssue ticket, CloseRule rule)
     {
         String workspaceId = task.workspaceId().orElseThrow();
         rule.status().ifPresent(status -> jira.requireDoneStatus(ticket, status));
@@ -236,24 +235,24 @@ public class TicketSteps
         return unitOfWork.execute(() -> {
             // One that closed without a merge may be followed by another one of the task.
             WorkItemView ruled = pull.filter(TaskPullRequestOwnership::isOpen)
-                    .map(open -> work.closeWith(workspaceId, link(ticket), GoalItemKind.PULL_REQUEST, key(workspaceId, open.number()), rule, Optional.of(turnId.toString())))
-                    .orElseGet(() -> work.closeWith(workspaceId, link(ticket), GoalItemKind.TASK, task.id().toString(), rule, Optional.of(turnId.toString())));
+                    .map(open -> work.closeWith(workspaceId, link(ticket), GoalItemKind.PULL_REQUEST, key(workspaceId, open.number()), rule, Optional.of(agent)))
+                    .orElseGet(() -> work.closeWith(workspaceId, link(ticket), GoalItemKind.TASK, task.id().toString(), rule, Optional.of(agent)));
             work.withoutEndComments(workspaceId, ruled.id());
             return ruled;
         });
     }
 
-    /** Whether what a merge does to a ticket was settled since the user wrote what an agent goes by, so that this rule does not follow from that any more. */
-    public boolean isSettled(JiraIssue ticket, CloseRule rule, Instant wrote)
+    /** Whether the user settled what a merge does to a ticket after they wrote what an agent goes by, so that this rule does not follow from that any more. */
+    public boolean isSettled(JiraIssue ticket, CloseRule rule, InTurn agent)
     {
         return work.with(WorkLink.jira(ticket.cloudId(), ticket.id()))
-                .filter(item -> WorkItemService.isSettled(item.history(), item.closeRule(), Optional.of(rule), wrote)).isPresent();
+                .filter(item -> WorkItemService.isSettled(item.history(), item.closeRule(), Optional.of(rule), agent)).isPresent();
     }
 
     /** The same for taking the rule of some work away. */
-    public static boolean isSettled(WorkItemView item, Instant wrote)
+    public static boolean isSettled(WorkItemView item, InTurn agent)
     {
-        return WorkItemService.isSettled(item.history(), item.closing().map(WorkItemClosing::rule), Optional.empty(), wrote);
+        return WorkItemService.isSettled(item.history(), item.closing().map(WorkItemClosing::rule), Optional.empty(), agent);
     }
 
     /** Why a merge may not get the ticket into a status, although it is a done one: Jira did not offer it when it was last read. */
@@ -306,14 +305,10 @@ public class TicketSteps
                 .filter(ticket -> ticket.closing().isPresent()).map(ticket -> new Ruled(turn.turnId(), ticket, turn.first(), pull)));
     }
 
-    /** Nothing happens to the issue or ticket of this work any more. */
-    public void drop(WorkItemView item)
+    /** An agent takes it back for the user, so nothing happens to the issue or ticket of this work any more. */
+    public void drop(WorkItemView item, InTurn agent)
     {
-        unitOfWork.execute(() -> {
-            work.setCloseRule(item.workspaceId(), item.id(), item.revision(), Optional.empty());
-            work.withoutEndComments(item.workspaceId(), item.id());
-            return null;
-        });
+        work.dropCloseRule(item, agent);
     }
 
     /** A ticket by the key that a work item has for it. One that this account has not read yet is read now. */

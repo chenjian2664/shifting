@@ -1290,10 +1290,10 @@ until the user adds it.
 What the merge does to a ticket's status is no step but the close rule of its work
 item, which the pull request's page shows and changes in the same place, for each
 ticket that `PullRequestTickets` finds behind it. What the user sets or takes away
-there, or has a task set, covers all of it: the comment that the start of a task chose
-does not go out beside it, also on the pull requests that are still to come. One that
-is there stays in the history. A change is refused when the work is not as it was
-shown any more.
+there, sets on the page of the work, or has a task set or take away, covers all of it:
+the comment that the start of a task chose does not go out beside it, also on the pull
+requests that are still to come. One that is there stays in the history. A change is
+refused when the work is not as it was shown any more.
 
 `StepRunner` looks for steps whose moment has come when a pull request is read again
 or ended here, after the lists, once a minute and at the start. It saves a step as
@@ -1800,9 +1800,11 @@ ticket it is refused.
 An agent goes by what the user wrote at some point, so what they did to a step after
 that counts more. Their click stands for the words that they saw: the same again
 changes nothing, and others ask. What they left out comes back only on a newer
-message, and what they settled for a ticket stays. What they want to see first goes by
-itself only in words that were there when they wrote, and other words ask again, also
-after they said yes to the first ones.
+message. What they want to see first goes by itself only in words that were there when
+they wrote, and other words ask again, also after they said yes to the first ones.
+Each word on a ticket's rule is kept with the time at which the user said it. Older
+words change nothing that they settled by hand or in a newer message, but they may
+always ask to be asked first, and only their hand or a newer message takes that back.
 
 The same tool writes in Slack and creates a ticket at once, each on a card of its own
 that has the place and the exact words. No sentence and no Assistant stands in for

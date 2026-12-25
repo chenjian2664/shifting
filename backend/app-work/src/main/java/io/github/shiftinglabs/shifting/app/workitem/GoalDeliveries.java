@@ -160,7 +160,7 @@ public class GoalDeliveries
                 if (!ended && !pullRequest.map(link.key()::equals).orElse(true)) {
                     continue;
                 }
-                if (ended && published(item, link) && !WorkItemService.endedBeforeRule(item, link)) {
+                if (ended && published(item, link)) {
                     try {
                         link.url().ifPresent(url -> development.getObject().pullRequestEnded(item.workspaceId(), item.id(), link.key(), url, link.state() == GoalItemState.MERGED));
                     }

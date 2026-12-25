@@ -62,6 +62,7 @@ import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static io.github.shiftinglabs.shifting.app.workspace.WorkspaceException.requireWorkspace;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkText;
 import static io.github.shiftinglabs.shifting.core.domain.StableIds.stableId;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 import static java.util.stream.Collectors.joining;
 
@@ -70,8 +71,10 @@ public class WorkItemService
 {
     /** History markers of the close rule: the rule set, and receipts of a close done, failed or put off. */
     static final String CLOSE_RULE = "CLOSE_RULE";
-    /** What the id of the event begins with when an agent set the rule on the user's words, before the turn. */
+    /** What the id of the event begins with when an agent settled it on the user's words, before the turn. The event has the time of those words. */
     public static final String IN_TURN = "turn:";
+    /** What follows the turn there when the user wants to be asked. */
+    private static final String ASKED = ":ask:";
     public static final String CLOSED = "closed:";
     /** How the word of a close ends that found a ticket done, so that Shifting did nothing to it. */
     public static final String ALREADY_DONE = " is already done";
@@ -597,17 +600,29 @@ public class WorkItemService
     }
 
     /**
-     * Whether what happens to the issue or ticket of some work was settled since the user wrote something, so that those words change nothing any more:
-     * they did it by hand, or they want to be asked, which a rule that acts by itself would take back.
+     * An agent settles for the user what happens to an issue or a ticket.
+     *
+     * @param wrote when the user wrote the words that it goes by
+     */
+    public record InTurn(String taskId, String turnId, Instant wrote) {}
+
+    /**
+     * Whether the user settled what happens to the issue or ticket of some work after they wrote the words that an agent goes by, so that those change
+     * nothing any more: by hand, or in a newer message. Only their hand keeps an agent from having them asked. With words of the same message the agent
+     * may put its own call right, but not one that asks. What its task was started with is from before all that was said in it.
      *
      * @param now the rule that it has
      * @param next the one that it is to get; empty to take that away
      */
-    public static boolean isSettled(List<WorkItemEvent> history, Optional<CloseRule> now, Optional<CloseRule> next, Instant wrote)
+    public static boolean isSettled(List<WorkItemEvent> history, Optional<CloseRule> now, Optional<CloseRule> next, InTurn agent)
     {
-        boolean undoes = now.filter(rule -> rule.mode() == CloseRule.Mode.ASK).isPresent() && next.filter(rule -> rule.mode() == CloseRule.Mode.AUTO).isPresent();
-        return !now.equals(next) && round(history).stream().filter(event -> event.action().equals(CLOSE_RULE)).findFirst().filter(last -> !last.at().isBefore(wrote))
-                .map(WorkItemEvent::operationId).filter(last -> last.startsWith(IN_TURN) ? undoes : !last.startsWith(START)).isPresent();
+        Optional<CloseRule.Mode> mode = next.map(CloseRule::mode);
+        return !now.equals(next) && history.stream().filter(event -> event.action().equals(CLOSE_RULE) && !event.operationId().equals(START + agent.taskId())).anyMatch(event -> {
+            boolean same = event.at().equals(agent.wrote());
+            boolean newer = event.at().isAfter(agent.wrote());
+            return !event.operationId().startsWith(IN_TURN) ? same || newer
+                    : newer && !mode.equals(Optional.of(CloseRule.Mode.ASK)) || same && event.operationId().contains(ASKED) && mode.equals(Optional.of(CloseRule.Mode.AUTO));
+        });
     }
 
     /** The last turn that set the rule in the round of a pull request, by its key, or in the newest one while there is none. */
@@ -1127,11 +1142,11 @@ public class WorkItemService
     {
         List<WorkItemEvent> round = round(item.history());
         // Work is delivered by a merge alone, also by one from before this round.
-        if (round.stream().anyMatch(event -> event.action().equals(DELIVERED))) {
+        if (isDelivered(round)) {
             return false;
         }
         List<GoalItemView> pulls = currentPulls(links, item.history());
-        Optional<Instant> said = round.stream().filter(event -> SAID_OF_THE_END.contains(event.action())).map(WorkItemEvent::at).findFirst();
+        Optional<Instant> said = round.stream().filter(event -> SAID_OF_THE_END.contains(event.action())).map(WorkItemEvent::at).max(naturalOrder());
         return pulls.stream().noneMatch(pull -> pull.state() == GoalItemState.MERGED) && pulls.stream().filter(pull -> pull.state() == GoalItemState.ENDED)
                 .flatMap(pull -> pull.activity().stream()).anyMatch(ended -> said.filter(ended.at()::isBefore).isEmpty());
     }
@@ -1139,25 +1154,19 @@ public class WorkItemService
     /** Whether a pull request can still change something here: open work, and finished work whose issue or ticket waits for a merge or for the user. */
     public static boolean isFollowed(WorkItemView item)
     {
-        return goesOn(item) || isDoneAnd(item, WorkItemClosing.Stage.READY);
+        return item.state().open() || item.state() == WorkItem.State.DONE
+                && item.closing().filter(closing -> closing.stage() == WorkItemClosing.Stage.WAITING || closing.stage() == WorkItemClosing.Stage.READY).isPresent();
     }
 
-    /** Whether the work takes what its tasks publish: open work, and finished work whose issue or ticket waits for a merge. */
+    /** Whether the work takes what its tasks publish. Once a merge delivered it, what they publish next is not for its issue or ticket. */
     private static boolean goesOn(WorkItemView item)
     {
-        return item.state().open() || isDoneAnd(item, WorkItemClosing.Stage.WAITING);
+        return isFollowed(item) && (item.state().open() || !isDelivered(round(item.history())));
     }
 
-    private static boolean isDoneAnd(WorkItemView item, WorkItemClosing.Stage stage)
+    private static boolean isDelivered(List<WorkItemEvent> round)
     {
-        return item.state() == WorkItem.State.DONE && item.closing().filter(closing -> closing.stage() == stage).isPresent();
-    }
-
-    /** Whether finished work got its rule only once this pull request had ended. What the start of its task chose to say of that end is not to come then. */
-    static boolean endedBeforeRule(WorkItemView item, GoalItemView pull)
-    {
-        Optional<Instant> ruled = round(item.history()).stream().filter(event -> event.action().equals(CLOSE_RULE)).map(WorkItemEvent::at).findFirst();
-        return item.state() == WorkItem.State.DONE && pull.activity().filter(end -> ruled.filter(end.at()::isBefore).isPresent()).isPresent();
+        return round.stream().anyMatch(event -> event.action().equals(DELIVERED));
     }
 
     /** Only a merge closes at once. Nothing tells that a linked task ended, so what waited for one goes with the next read of the lists. */
@@ -1220,9 +1229,9 @@ public class WorkItemService
      * open one; without any, new work takes both. Work that is over goes on for a merge that is still to come, in a round of its own.
      *
      * @param by a pull request or a task
-     * @param turnId the turn of a task in which an agent does it for the user
+     * @param agent when an agent does it for the user
      */
-    public WorkItemView closeWith(String workspaceId, WorkItemLink source, GoalItemKind by, String key, CloseRule rule, Optional<String> turnId)
+    public WorkItemView closeWith(String workspaceId, WorkItemLink source, GoalItemKind by, String key, CloseRule rule, Optional<InTurn> agent)
     {
         requireLinkable(by);
         WorkItemLink delivers = references.requireLink(workspaceId, by, key);
@@ -1243,7 +1252,7 @@ public class WorkItemService
                         .revised(now, new WorkItemEvent(UUID.randomUUID().toString(), "", REOPEN, "Opened again for " + linkName(delivers), now));
                 update(item, before);
             }
-            return view(setCloseRule(saveLinks(item, item.epicId(), ImmutableList.of(delivers), "Linked " + linkName(delivers)), Optional.of(rule), turnId));
+            return view(setCloseRule(saveLinks(item, item.epicId(), ImmutableList.of(delivers), "Linked " + linkName(delivers)), Optional.of(rule), agent));
         });
     }
 
@@ -1272,7 +1281,10 @@ public class WorkItemService
         return Stream.concat(before.stream().filter(link -> !link.key().equals(pullRequest)), Stream.of(references.view(workspaceId, pull))).collect(toImmutableList());
     }
 
-    /** Sets or removes what happens to the work's issue or ticket once the work is done. */
+    /**
+     * The user sets or removes what happens to the work's issue or ticket once the work is done. A rule covers all of it, so a comment that the start of a
+     * task chose does not go out beside it.
+     */
     public WorkItemView setCloseRule(String workspaceId, String id, long expectedRevision, Optional<CloseRule> rule)
     {
         return unitOfWork.execute(() -> {
@@ -1280,21 +1292,41 @@ public class WorkItemService
             if (!item.closeRule().equals(rule)) {
                 requireRevision(item, expectedRevision);
             }
-            return view(setCloseRule(item, rule, Optional.empty()));
+            setCloseRule(item, rule, Optional.empty());
+            if (rule.isPresent()) {
+                withoutEndComments(workspaceId, id);
+            }
+            return view(requireItem(workspaceId, id));
         });
     }
 
-    private WorkItem setCloseRule(WorkItem item, Optional<CloseRule> rule, Optional<String> turnId)
+    /** An agent takes away for the user what happens to the work's issue or ticket, with the comment that the start of a task chose. */
+    public void dropCloseRule(WorkItemView item, InTurn agent)
     {
-        if (item.closeRule().equals(rule)) {
+        unitOfWork.execute(() -> {
+            WorkItem current = requireItem(item.workspaceId(), item.id());
+            requireRevision(current, item.revision());
+            setCloseRule(current, Optional.empty(), Optional.of(agent));
+            withoutEndComments(item.workspaceId(), item.id());
+            return null;
+        });
+    }
+
+    private WorkItem setCloseRule(WorkItem item, Optional<CloseRule> rule, Optional<InTurn> agent)
+    {
+        boolean asks = rule.filter(value -> value.mode() == CloseRule.Mode.ASK).isPresent();
+        // That the user wants to be asked is kept each time they say so, or older words of theirs could take it back.
+        boolean again = agent.filter(turn -> asks && item.history().stream().noneMatch(event -> event.operationId().startsWith(IN_TURN + turn.turnId() + ASKED)
+                && !event.at().isBefore(turn.wrote()))).isPresent();
+        if (item.closeRule().equals(rule) && !again) {
             return item;
         }
         String label = source(item).orElseThrow(() -> new IllegalArgumentException("Only work with an issue or ticket can close it")).reference().label();
         String detail = rule.map(value -> value.mode() == CloseRule.Mode.AUTO ? "Closes " + label + " by itself once the work is done"
                 : "Asks before closing " + label + " once the work is done").orElse("No longer closes " + label);
         Instant now = clock.instant();
-        String operation = turnId.map(turn -> IN_TURN + turn + ":").orElse("") + UUID.randomUUID();
-        WorkItem next = item.withCloseRule(rule).revised(now, new WorkItemEvent(operation, "", CLOSE_RULE, detail, now));
+        String operation = agent.map(turn -> IN_TURN + turn.turnId() + (asks ? ASKED : ":")).orElse("") + UUID.randomUUID();
+        WorkItem next = item.withCloseRule(rule).revised(now, new WorkItemEvent(operation, "", CLOSE_RULE, detail, agent.map(InTurn::wrote).orElse(now)));
         update(next, item.revision());
         return next;
     }

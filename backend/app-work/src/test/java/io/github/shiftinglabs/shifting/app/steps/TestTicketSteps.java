@@ -46,6 +46,7 @@ import io.github.shiftinglabs.shifting.app.workitem.WorkItemCloser;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemClosing;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemCommand;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService.InTurn;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.app.workspace.WorkspaceIssueService;
@@ -96,7 +97,6 @@ import static io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures.pro
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -179,6 +179,7 @@ class TestTicketSteps
             "Uploads fail over 10 MB", "", NOW), NOW);
     private final AgentTask task = created(TaskId.valueOf(TASK), Optional.of("workspace"), true, "Read the limit", AgentLaneId.CODEX_CLI, RepositoryIdentity.valueOf("owner/repo"),
             Path.of("/tmp/task"), AgentPermissionPolicy.AUTO, NOW);
+    private GoalItemState taskState = GoalItemState.IDLE;
     /** How the pull requests stand, by their keys; one that is not here is open. */
     private final Map<String, GoalItemState> pulls = new HashMap<>();
     /** When each of them ended, as its host has it. */
@@ -326,13 +327,13 @@ class TestTicketSteps
         when(pull.number()).thenReturn(40);
         when(pull.state()).thenReturn("open");
         own(pull);
-        tickets.set(task, TURN, issue, WITHOUT_COMMENT);
+        tickets.set(task, said(TURN), issue, WITHOUT_COMMENT);
         assertThat(only().comment()).isEmpty();
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.first()).as("the start had chosen something").isFalse());
         assertThat(work.requireItem("workspace", id).links()).noneMatch(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isPresent());
 
         when(pull.state()).thenReturn("merged");
-        assertThatThrownBy(() -> tickets.set(task, TURN, issue, DONE)).hasMessageContaining("has merged already, so that is no moment to wait for");
+        assertThatThrownBy(() -> tickets.set(task, said(TURN), issue, DONE)).hasMessageContaining("has merged already, so that is no moment to wait for");
     }
 
     @Test
@@ -394,7 +395,7 @@ class TestTicketSteps
         assertThatThrownBy(() -> tickets.set("workspace", 40, GoalItemKind.JIRA, KEY, saved.revision(), Optional.of(mistyped))).hasMessageContaining("Done, Released");
         when(ownership.ownPullRequest(task)).thenReturn(Optional.empty());
         JiraIssue issue = issue("In Progress");
-        assertThatThrownBy(() -> tickets.set(task, TURN, issue, mistyped)).as("an agent names one as well").hasMessageContaining("Done, Released");
+        assertThatThrownBy(() -> tickets.set(task, said(TURN), issue, mistyped)).as("an agent names one as well").hasMessageContaining("Done, Released");
         assertThat(work.requireItem("workspace", id)).isEqualTo(saved);
 
         CloseRule released = new CloseRule(CloseRule.Mode.AUTO, Optional.of("released"), true);
@@ -484,7 +485,7 @@ class TestTicketSteps
     {
         PullRequest pull = pull(40, "open");
         own(pull);
-        tickets.set(task, TURN, issue("In Progress"), DONE);
+        tickets.set(task, said(TURN), issue("In Progress"), DONE);
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> assertThat(ruled.pull()).map(StepPull::stands).contains(StepPull.Stands.OPEN));
         when(pull.state()).thenReturn("merged");
         merges(40);
@@ -510,7 +511,7 @@ class TestTicketSteps
         assertThat(tickets.ruledInTurns(task)).as("also when they take that away again").singleElement().satisfies(stays);
 
         TurnId later = TurnId.random();
-        tickets.set(task, later, issue("In Progress"), WITHOUT_COMMENT);
+        tickets.set(task, said(later), issue("In Progress"), WITHOUT_COMMENT);
         assertThat(tickets.ruledInTurns(task)).hasSize(2).anySatisfy(stays).anySatisfy(ruled -> {
             assertThat(ruled.turnId()).isEqualTo(later.toString());
             assertThat(ruled.pull()).map(StepPull::number).contains(41);
@@ -524,7 +525,7 @@ class TestTicketSteps
         PullRequest pull = pull(40, "open");
         String id = started(Optional.empty());
         own(pull);
-        tickets.set(task, TURN, issue("In Progress"), WITHOUT_COMMENT);
+        tickets.set(task, said(TURN), issue("In Progress"), WITHOUT_COMMENT);
         when(pull.state()).thenReturn("closed");
         pulls.put("owner/repo#40", GoalItemState.ENDED);
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> {
@@ -662,7 +663,7 @@ class TestTicketSteps
     {
         JiraIssue issue = issue("In Progress");
         when(ownership.ownPullRequest(task)).thenReturn(Optional.empty());
-        assertThat(tickets.set(task, TURN, issue, DONE).links()).extracting(GoalItemView::key).containsExactly(KEY, TASK);
+        assertThat(tickets.set(task, said(TURN), issue, DONE).links()).extracting(GoalItemView::key).containsExactly(KEY, TASK);
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> {
             assertThat(ruled.ticket().says()).isEqualTo("The work is done:\n- {pull request}");
             assertThat(ruled.first()).isTrue();
@@ -673,7 +674,7 @@ class TestTicketSteps
         when(pull.state()).thenReturn("open");
         own(pull);
         assertThat(only().says()).as("its pull request joins the work").isEqualTo("The work is done:\n- owner/repo#40 merged: " + URL);
-        assertThat(tickets.set(task, TURN, issue, DONE).links()).extracting(GoalItemView::key).containsExactly(KEY, TASK, "owner/repo#40");
+        assertThat(tickets.set(task, said(TURN), issue, DONE).links()).extracting(GoalItemView::key).containsExactly(KEY, TASK, "owner/repo#40");
 
         assertThat(tickets.ruledInTurns(task)).singleElement().satisfies(ruled -> {
             assertThat(ruled.turnId()).isEqualTo(TURN.toString());
@@ -681,7 +682,7 @@ class TestTicketSteps
             assertThat(ruled.ticket().says()).isEqualTo("The work is done:\n- owner/repo#40 merged: " + URL);
         });
         assertThat(tickets.ruled(task)).as("the work of both is one").hasSize(1);
-        tickets.drop(tickets.ruled(task).getFirst());
+        tickets.drop(tickets.ruled(task).getFirst(), said(TURN));
         assertThat(tickets.ruled(task)).isEmpty();
         assertThat(tickets.ruledInTurns(task)).isEmpty();
     }
@@ -697,34 +698,54 @@ class TestTicketSteps
     }
 
     @Test
-    void whatTheUserSettledSinceTheyWroteStaysAsItIs()
+    void olderWordsDoNotChangeWhatTheUserSettledSince()
     {
         String id = started(Optional.empty());
+        own(pull(40, "open"));
         CloseRule asks = new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false);
         JiraIssue issue = issue("In Progress");
-        PullRequest open = pull(40, "open");
-        own(open);
-        Instant wrote = clock.instant();
-        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, wrote)).as("nobody said anything yet").isFalse();
-        tickets.set(task, TURN, issue, asks);
-        assertThat(tickets.isSettled(issue, asks, wrote)).as("the same again").isFalse();
-        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, wrote)).as("they want to be asked, whatever a second call says").isTrue();
-        assertThat(TicketSteps.isSettled(work.view(work.requireItem("workspace", id)), wrote)).as("they may take it back").isFalse();
-        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, clock.instant())).as("a new message").isFalse();
+        InTurn first = said(TURN);
+        InTurn newer = said(TurnId.random());
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, first)).as("nobody said anything yet").isFalse();
+        tickets.set(task, first, issue, asks);
+        assertThat(tickets.isSettled(issue, asks, first)).as("the same again").isFalse();
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, first)).as("they want to be asked, whatever a second call says").isTrue();
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, newer)).as("written before the agent acted on the first").isFalse();
+        tickets.set(task, newer, issue, WITHOUT_COMMENT);
+        assertThat(tickets.isSettled(issue, DONE, first)).isTrue();
+        assertThat(tickets.isSettled(issue, asks, first)).as("they may always be asked").isFalse();
 
+        InTurn back = said(TURN);
+        tickets.drop(tickets.ruled(task).getFirst(), back);
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, newer)).as("they took it back after that").isTrue();
+        assertThat(tickets.isSettled(issue, DONE, back)).as("an agent plans it anew on the same words").isFalse();
+        tickets.set(task, back, issue, asks);
+        tickets.drop(tickets.ruled(task).getFirst(), back);
+        assertThat(tickets.isSettled(issue, DONE, back)).as("but not past the wish to be asked").isTrue();
+
+        // By hand, which counts also behind what an agent put right on newer words, and in a later round.
+        InTurn before = said(TURN);
         work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.of(DONE));
-        assertThat(tickets.isSettled(issue, asks, wrote)).as("by hand").isTrue();
-        assertThat(TicketSteps.isSettled(work.view(work.requireItem("workspace", id)), wrote)).isTrue();
-        work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.empty());
-        assertThat(tickets.isSettled(issue, asks, wrote)).as("they took it away").isTrue();
+        assertThat(TicketSteps.isSettled(work.view(work.requireItem("workspace", id)), before)).isTrue();
+        tickets.set(task, said(TURN), issue, WITHOUT_COMMENT);
+        finish(id);
+        change(id, WorkItemCommand.Action.REOPEN, Optional.empty());
+        assertThat(tickets.isSettled(issue, DONE, before)).isTrue();
+        assertThat(tickets.isSettled(issue, asks, before)).as("not even to be asked").isTrue();
+        assertThat(tickets.isSettled(issue, DONE, said(TURN))).as("a new message").isFalse();
     }
 
     @Test
-    void aRuleFromTheStartOfATaskIsTheirWordFromBefore()
+    void whoSaysAgainThatTheyWantToBeAskedIsAsked()
     {
-        Instant wrote = clock.instant();
-        started(Optional.of(WITHOUT_COMMENT));
-        assertThat(tickets.isSettled(issue("In Progress"), new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false), wrote)).isFalse();
+        started(Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false)));
+        own(pull(40, "open"));
+        JiraIssue issue = issue("In Progress");
+        InTurn first = said(TURN);
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, new InTurn(TASK, TURN.toString(), NOW))).as("the start of their own task is from before").isFalse();
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, new InTurn(TaskId.random().toString(), TURN.toString(), NOW))).as("that of another task").isTrue();
+        tickets.set(task, said(TURN), issue, new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false));
+        assertThat(tickets.isSettled(issue, WITHOUT_COMMENT, first)).isTrue();
     }
 
     @Test
@@ -747,21 +768,44 @@ class TestTicketSteps
         String id = started(Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false)));
         merges(40);
         when(references.related(eq("workspace"), any())).thenReturn(ImmutableList.of(link(GoalItemKind.PULL_REQUEST, "owner/repo#41")));
-        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        for (GoalItemState state : ImmutableList.of(GoalItemState.WORKING, GoalItemState.IDLE)) {
+            taskState = state;
+            deliveries.listsRefreshed(new PullRequestsRefreshed());
+        }
         assertThat(closer.waiting()).extracting(WorkItemView::id).containsExactly(id);
     }
 
     @Test
-    void aRuleForFinishedWorkBringsNoCommentAboutAnEndFromBefore()
+    void finishedWorkWaitsForAPullRequestThatNobodyLinkedYet()
+    {
+        String id = started(Optional.of(WITHOUT_COMMENT));
+        finish(id);
+        pulls.put("owner/repo#40", GoalItemState.ENDED);
+        work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.of(DONE));
+        when(references.related(eq("workspace"), any())).thenReturn(ImmutableList.of(link(GoalItemKind.PULL_REQUEST, "owner/repo#41")));
+        deliveries.listsRefreshed(new PullRequestsRefreshed());
+        verify(jira, never()).closeWork(any(), any());
+        merges(41);
+        assertThat(work.view(work.requireItem("workspace", id)).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
+    }
+
+    @Test
+    void aRuleSetOnThePageOfTheWorkCoversTheCommentOfTheStart()
     {
         String id = started(Optional.empty());
         finish(id);
         merges(40);
         work.setCloseRule("workspace", id, work.requireItem("workspace", id).revision(), Optional.of(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), true)));
+        assertThat(work.requireItem("workspace", id).links()).noneMatch(link -> link.updates().filter(PullRequestUpdates::commentOnClose).isPresent());
         deliveries.listsRefreshed(new PullRequestsRefreshed());
         verify(jira, never()).closeWork(any(), any());
-        verify(development, never()).pullRequestEnded(any(), any(), any(), any(), anyBoolean());
         assertThat(closer.waiting()).extracting(WorkItemView::id).containsExactly(id);
+    }
+
+    /** What an agent goes by that acts on words of now. */
+    private InTurn said(TurnId turn)
+    {
+        return new InTurn(TASK, turn.toString(), clock.instant());
     }
 
     private Ticket only()
@@ -850,7 +894,7 @@ class TestTicketSteps
     {
         return switch (item.kind()) {
             case JIRA, ISSUE -> view(item, GoalItemState.WORKING, "In Progress", Optional.of("https://demo.example/browse/DEMO-7"));
-            case TASK -> view(item, GoalItemState.IDLE, "Idle", Optional.empty());
+            case TASK -> view(item, taskState, "Idle", Optional.empty());
             case PULL_REQUEST -> {
                 GoalItemState state = pulls.getOrDefault(item.key(), GoalItemState.WORKING);
                 GoalItemView view = view(item, state, state == GoalItemState.WORKING ? "Open" : state == GoalItemState.MERGED ? "Merged" : "Closed",

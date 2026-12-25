@@ -51,6 +51,7 @@ import io.github.shiftinglabs.shifting.app.steps.StepRunner;
 import io.github.shiftinglabs.shifting.app.steps.StepWork;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemClosing;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService.InTurn;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.CloseRule;
@@ -247,7 +248,7 @@ class TestStepTools
 
         assertThat(plan("merges", "ask_first", sentence, ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7")).path("note").asText())
                 .startsWith("Planned. Shifting asks the user whether to set DEMO-7 to its done status once this work is merged, without a comment.");
-        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false));
+        verify(rules).set(eq(task), eq(said()), eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false)));
     }
 
     @Test
@@ -259,6 +260,14 @@ class TestStepTools
         when(rules.isSettled(eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false)), any())).thenReturn(true);
         assertThatThrownBy(() -> done("DEMO-7", sentence)).hasMessageContaining("What a merge does to DEMO-7 stays as it is");
         verify(rules, never()).set(any(), any(), any(), any());
+
+        // A ticket that is done already needs no merge.
+        when(rules.isSettled(any(), any(), any())).thenReturn(false);
+        WorkItemView over = ruled("w1", new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
+        when(over.closing()).thenReturn(Optional.of(new WorkItemClosing(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false), "DEMO-7", WorkItemClosing.Stage.CLOSED,
+                "DEMO-7 is already done", false)));
+        when(rules.set(any(), any(), any(), any())).thenReturn(over);
+        assertThat(done("DEMO-7", sentence).path("note").asText()).startsWith("DEMO-7 is done already");
     }
 
     @Test
@@ -273,7 +282,7 @@ class TestStepTools
         WorkItemView work = ruled("w1", new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
         when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
         plan("merges", "ask_first", after, done);
-        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false));
+        verify(rules).set(eq(task), eq(said()), eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false)));
         WorkItemView asks = ruled("w1", new CloseRule(CloseRule.Mode.ASK, Optional.empty(), false));
         when(rules.ruled(task)).thenReturn(ImmutableList.of(asks));
         assertThatThrownBy(() -> done("DEMO-7", after)).as("to go by itself again takes a whole sentence").hasMessageContaining("The rule for DEMO-7 stays as it is");
@@ -463,9 +472,9 @@ class TestStepTools
         when(rules.ruled(task)).thenReturn(ImmutableList.of(work));
         says(typed("Set DEMO-7 to Released instead. And comment there, too."));
         plan("merges", "Set DEMO-7 to Released instead.", ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "status", "Released"));
-        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.AUTO, Optional.of("Released"), false));
+        verify(rules).set(eq(task), eq(said()), eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.AUTO, Optional.of("Released"), false)));
         plan("merges", "And comment there, too.", ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "comment", true));
-        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.AUTO, Optional.of("Done"), true));
+        verify(rules).set(eq(task), eq(said()), eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.AUTO, Optional.of("Done"), true)));
         assertThatThrownBy(() -> plan("merges", "And comment there, too.", ImmutableMap.of("do", "ticket_done", "ticket", "DEMO-7", "status", "Won't do")))
                 .hasMessageContaining("The rule for DEMO-7 stays as it is, because the user did not name the status Won't do");
     }
@@ -513,7 +522,7 @@ class TestStepTools
     {
         says(typed(sentence));
         assertThat(done("DEMO-7", sentence).path("note").asText()).startsWith("Planned. Shifting sets DEMO-7 to its done status");
-        verify(rules).set(task, turn.id(), issue("cloud", 7), new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false));
+        verify(rules).set(eq(task), eq(said()), eq(issue("cloud", 7)), eq(new CloseRule(CloseRule.Mode.AUTO, Optional.empty(), false)));
     }
 
     @ParameterizedTest
@@ -937,7 +946,7 @@ class TestStepTools
         assertThatThrownBy(() -> dropRule("leave DEMO-7 open")).as("they did not say so").hasMessageContaining("Only the user takes this back");
         says(typed("And leave DEMO-7 open."));
         dropRule("leave DEMO-7 open");
-        verify(rules).drop(work);
+        verify(rules).drop(eq(work), any());
     }
 
     @Test
@@ -1130,6 +1139,12 @@ class TestStepTools
     private List<PullRequestStep> planned()
     {
         return store.listByTask(id.toString());
+    }
+
+    /** The turn of now, by the words that it began with. */
+    private InTurn said()
+    {
+        return new InTurn(id.toString(), turn.id().toString(), turn.createdAt());
     }
 
     private AgentTurn begun(String key)

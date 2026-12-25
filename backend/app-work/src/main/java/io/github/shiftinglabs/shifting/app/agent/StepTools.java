@@ -46,6 +46,7 @@ import io.github.shiftinglabs.shifting.app.steps.StepRunner;
 import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemClosing;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService.InTurn;
 import io.github.shiftinglabs.shifting.app.workitem.WorkItemView;
 import io.github.shiftinglabs.shifting.core.domain.CloseRule;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
@@ -68,7 +69,6 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
-import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
@@ -615,14 +615,18 @@ public class StepTools
                 .or(() -> status.filter(_ -> !goes || !status.equals(before.flatMap(CloseRule::status)))
                         .filter(_ -> words.sentences(task.id(), turn, said.orElseThrow()).stream().noneMatch(deed)).map(name -> "the user did not name the status " + name))
                 .or(() -> goes ? Optional.empty() : unmeant(task, turn, when, said.orElseThrow(), deed, ImmutableList.of(target(ticket))));
-        checkState(!rules.getObject().isSettled(ticket, rule, words.wroteAt(task.id(), turn, said)), "What a merge does to %s stays as it is. The user settled that after they "
+        InTurn agent = new InTurn(task.id().toString(), turn.toString(), words.wroteAt(task.id(), turn, said));
+        checkState(!rules.getObject().isSettled(ticket, rule, agent), "What a merge does to %s stays as it is. The user settled that after they "
                 + "wrote this, so only a new message of theirs changes it. Tell them so", ticket.key());
         doubt.ifPresent(why -> {
             throw new IllegalStateException((before.isPresent() ? "The rule for " + ticket.key() + " stays as it is" : "Nothing is planned") + ", because " + why
                     + ". Only the user's own words set what a merge does to a ticket, such as “when this is merged, set " + ticket.key()
                     + " to Done”. They can also set it under “When it merges” on the pull request's page.");
         });
-        WorkItemView ruled = rules.getObject().set(task, turn, ticket, rule);
+        WorkItemView ruled = rules.getObject().set(task, agent, ticket, rule);
+        if (closed(ruled)) {
+            return told(task, ticket.key() + " is done already, so a merge has nothing left to do to it. Tell the user in one line.");
+        }
         Optional<String> warning = status.flatMap(name -> rules.getObject().notOffered(ticket, name));
         return told(task, "Planned. Shifting " + (how == How.BY_ITSELF ? "sets " : "asks the user whether to set ") + ticket.key() + " to "
                 + status.orElse("its done status") + " once this work is merged"
@@ -754,13 +758,13 @@ public class StepTools
         checkArgument(step.isPresent() || rule.isPresent(), "There is no such step. list shows those there are");
         checkState(step.filter(found -> !PullRequestSteps.isOpen(found)).isEmpty() && rule.filter(StepTools::closed).isEmpty(),
                 "This is done, under way or left out already, so it cannot be taken back. list shows how it stands");
-        Instant wrote = words.wroteAt(task.id(), turn, said);
-        checkState(step.filter(found -> PullRequestSteps.isNews(found, wrote)).isEmpty() && rule.filter(work -> TicketSteps.isSettled(work, wrote)).isEmpty(),
+        InTurn agent = new InTurn(task.id().toString(), turn.toString(), words.wroteAt(task.id(), turn, said));
+        checkState(step.filter(found -> PullRequestSteps.isNews(found, agent.wrote())).isEmpty() && rule.filter(work -> TicketSteps.isSettled(work, agent)).isEmpty(),
                 "The user settled this after they wrote what you go by, so only a new message of theirs takes it back. Tell them so");
         boolean own = step.filter(found -> own(found, task, turn)).isPresent();
         checkState(own || notTheirs(task, turn, said).isEmpty(), "Only the user takes this back. Pass their words in this turn that say so, or plan it anew with ask_first, "
                 + "so that it asks them, and tell them about Leave out on the pull request's page");
-        rule.ifPresent(rules.getObject()::drop);
+        rule.ifPresent(work -> rules.getObject().drop(work, agent));
         // What the agent put right itself needs no trace.
         step.ifPresent(found -> steps.getObject().leaveOut(id, found.revision(), own ? Optional.empty() : said.map(sentence -> "You said “" + sentence + "”")));
         return told(task, "Left out. Tell the user in one line.");

@@ -282,6 +282,9 @@ public class PullRequestSteps
         if (!wanted && same.isPresent()) {
             return same.orElseThrow();
         }
+        // An agent that leaves it out and plans it anew does not take back that they want to see it.
+        boolean shownFirst = wanted && (wish.way() == Way.SHOWN_FIRST || there.stream()
+                .anyMatch(step -> step.state() == State.LEFT_OUT && step.shownFirst() && !step.createdAt().isBefore(wish.at())));
         if (wanted) {
             Optional<PullRequestStep> agents = there.stream().filter(PullRequestSteps::isWordedByAgent).findFirst();
             Optional<PullRequestStep> others = there.stream().filter(step -> !isIdea(step) && !isWordedByAgent(step) && step.state() != State.LEFT_OUT)
@@ -296,8 +299,8 @@ public class PullRequestSteps
             }
             Optional<PullRequestStep> taken = agents.or(() -> same);
             if (taken.isPresent()) {
-                PullRequestStep taking = take(taken.orElseThrow(), task, wish, checked, due != moment);
-                same.filter(idea -> isIdea(idea) && !idea.id().equals(taking.id())).ifPresent(this::replaced);
+                PullRequestStep taking = take(taken.orElseThrow(), task, wish, checked, due != moment, shownFirst);
+                there.stream().filter(idea -> isIdea(idea) && isOpen(idea) && idea.action().equals(checked) && !idea.id().equals(taking.id())).forEach(this::replaced);
                 return taking;
             }
         }
@@ -310,8 +313,8 @@ public class PullRequestSteps
                 "%s ideas of this task already wait for the user or were left out, so leave no more", IDEAS);
         Instant now = clock.instant();
         String id = newId(taskId + "\n" + wish.turn() + "\n" + due + "\n" + checked, left, due, checked, key);
-        return plan(new PullRequestStep(id, workspaceId, key, Optional.of(taskId), inTurn, due, checked, Author.AGENT, wish.said(), wish.way() == Way.SHOWN_FIRST, Optional.empty(),
-                byItself && due == moment ? State.PLANNED : State.IDEA, Optional.empty(), 0, Optional.empty(), Optional.empty(), 0, now, now));
+        return plan(new PullRequestStep(id, workspaceId, key, Optional.of(taskId), inTurn, due, checked, Author.AGENT, wish.said(), shownFirst, Optional.empty(),
+                byItself && !shownFirst && due == moment ? State.PLANNED : State.IDEA, Optional.empty(), 0, Optional.empty(), Optional.empty(), 0, now, now));
     }
 
     /**
@@ -338,14 +341,14 @@ public class PullRequestSteps
      * Gives what an agent has there already the words and the way of now. A click of which the agent does not know is for the words that the user saw, so
      * the same again changes nothing, and others ask. What the user wants to see first goes by itself only in words that stood there when they wrote.
      */
-    private PullRequestStep take(PullRequestStep step, AgentTask task, Wish wish, StepAction action, boolean late)
+    private PullRequestStep take(PullRequestStep step, AgentTask task, Wish wish, StepAction action, boolean late, boolean held)
     {
         boolean same = step.action().equals(action);
         boolean news = isNews(step, wish.at());
         if (same && (news || step.state() == State.PLANNED && wish.way() == Way.BY_ITSELF)) {
             return step;
         }
-        boolean shownFirst = step.shownFirst() || news || wish.way() == Way.SHOWN_FIRST;
+        boolean shownFirst = step.shownFirst() || news || held;
         boolean goes = wish.way() == Way.BY_ITSELF && !late && (!shownFirst || same && step.createdAt().isBefore(wish.at()));
         if (same && !goes && step.state() == State.IDEA && isWanted(step) && step.shownFirst() == shownFirst) {
             return step;

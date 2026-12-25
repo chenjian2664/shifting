@@ -581,7 +581,8 @@ class TestWorkItemService
 
         // The ticket was opened again, and a task that did not start from it works on it.
         pull("org/repo#41", GoalItemState.WORKING);
-        WorkItemView again = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#41", rule, Optional.of("t1"));
+        WorkItemView again = service.closeWith("workspace", ticket, GoalItemKind.PULL_REQUEST, "org/repo#41", rule,
+                Optional.of(new WorkItemService.InTurn("task", "t1", Instant.EPOCH)));
         assertThat(again.id()).isEqualTo(id);
         assertThat(again.state()).isEqualTo(WorkItem.State.WORKING);
         assertThat(again.closing()).map(WorkItemClosing::detail).contains("Waiting on org/repo#41.");
