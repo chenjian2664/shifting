@@ -44,6 +44,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -70,6 +71,7 @@ import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.CAME_FRO
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.NAMED;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.READ;
 import static io.github.shiftinglabs.shifting.core.domain.WorkLink.Kind.WORKS_ON;
+import static java.util.Comparator.naturalOrder;
 import static java.util.Objects.requireNonNull;
 import static java.util.concurrent.TimeUnit.NANOSECONDS;
 import static java.util.stream.Collectors.joining;
@@ -77,7 +79,7 @@ import static java.util.stream.Collectors.joining;
 /**
  * What an agent reads before a message: what its work started from, with the text, what that links to, earlier work on it and what could not
  * be read. A conversation gets the list once, and again after it was shortened. In between, a message brings a line for the task's own pull
- * request and one for each thing the message names. None of it counts as the user's words.
+ * request, one for each of its tickets that has new comments, and one for each thing the message names. None of it counts as the user's words.
  */
 @Component
 public class StartList
@@ -168,9 +170,11 @@ public class StartList
             Viewer viewer = items.reaching(viewers.viewer(task.id()));
             Optional<SentWords> message = isSplit(turn) ? Optional.empty()
                     : said.stream().filter(request -> request.turnId().equals(turn.id().toString())).map(TaskRequests.Request::message).findFirst();
+            // Before this message brings along anything new to the task.
+            List<String> news = message.isEmpty() ? ImmutableList.of() : news(viewer, all, said);
             boolean held = task.sessionReference().isPresent()
                     && ReviewTurnInputResolver.stillInConversation(all, previous -> previous.start().isPresent()).isPresent();
-            return (held ? Optional.<Reference>empty() : list(viewer, all, said, message, steps)).orElseGet(() -> lines(viewer, message));
+            return (held ? Optional.<Reference>empty() : list(viewer, all, said, message, news, steps)).orElseGet(() -> lines(viewer, message, news));
         }
         catch (RuntimeException failure) {
             log.warn("What the work of task {} started from is not told", task.id(), failure);
@@ -185,7 +189,7 @@ public class StartList
     }
 
     /** The whole list; empty when the work began with the user's words alone. What a later message names is no reason for one: that gets a line. */
-    private Optional<Reference> list(Viewer viewer, List<AgentTurn> all, List<TaskRequests.Request> said, Optional<SentWords> message,
+    private Optional<Reference> list(Viewer viewer, List<AgentTurn> all, List<TaskRequests.Request> said, Optional<SentWords> message, List<String> news,
             BiConsumer<String, ToolActivity> steps)
     {
         // Once in the life of a task, what it starts with is read anew. After that no turn waits for anybody.
@@ -217,7 +221,7 @@ public class StartList
         }
         Set<String> seen = Sets.newHashSet(lower(AgendaRefs.task(viewer.task().id().toString())));
         Stream.concat(from.stream(), named.stream()).forEach(entry -> seen.add(lower(entry.ref().name())));
-        List<String> mine = Stream.concat(part(asking), mine(asking, seen).stream()).collect(toImmutableList());
+        List<String> mine = Stream.of(part(asking), mine(asking, seen).stream(), news.stream()).flatMap(each -> each).collect(toImmutableList());
         List<Item.Link> around = told.stream().flatMap(entry -> entry.opened().stream()).flatMap(opened -> opened.links().stream())
                 .filter(link -> !ASIDE.contains(link.how()) && seen.add(lower(link.name()))).collect(toImmutableList());
         List<Item.Link> linksTo = around.stream().filter(link -> AgendaRefs.kind(link.name()) != AgendaRefs.Kind.TASK).collect(toImmutableList());
@@ -277,8 +281,8 @@ public class StartList
         return ImmutableList.copyOf(told);
     }
 
-    /** What changed for the task's own work, and what this message names; nothing for a repair, whose brief says it. */
-    private Reference lines(Viewer viewer, Optional<SentWords> message)
+    /** What changed for the task's own work and on its tickets, and what this message names; nothing for a repair, whose brief says it. */
+    private Reference lines(Viewer viewer, Optional<SentWords> message, List<String> news)
     {
         if (!viewer.task().interactive()) {
             return Reference.NONE;
@@ -290,8 +294,45 @@ public class StartList
         List<Entry> named = message.stream().flatMap(sent -> named(asking, sent)).filter(name -> seen.add(lower(name))).limit(NAMES)
                 .map(name -> entry(asking.saved(), name)).filter(entry -> !entry.ref().title().isBlank()).collect(toImmutableList());
         named.stream().flatMap(entry -> entry.item().stream()).forEach(item -> items.save(asking, NAMED, item));
-        List<String> all = Stream.concat(mine.stream(), named.stream().map(entry -> "named in this message: " + StartText.line(entry.ref()))).collect(toImmutableList());
+        List<String> all = Stream.of(mine.stream(), news.stream(), named.stream().map(entry -> "named in this message: " + StartText.line(entry.ref())))
+                .flatMap(each -> each).collect(toImmutableList());
         return all.isEmpty() ? Reference.NONE : new Reference(Optional.empty(), StartText.lines(all, message));
+    }
+
+    /**
+     * The tickets that the task came from, read or was given by name, each with how many comments by others are new to it: those that Shifting first
+     * read after the user's last message that reached the agent, and after the task had the ticket. So each comment is told once, however late it
+     * was read.
+     */
+    private List<String> news(Viewer viewer, List<AgentTurn> all, List<TaskRequests.Request> said)
+    {
+        Optional<Instant> last = all.stream().filter(turn -> turn.providerTurnReference().isPresent() && startedByUser(turn, said)).map(AgentTurn::createdAt).max(naturalOrder());
+        if (last.isEmpty()) {
+            return ImmutableList.of();
+        }
+        String key = WorkLink.task(viewer.task().id().toString());
+        Map<String, WorkLink> tickets = new LinkedHashMap<>();
+        Stream.concat(origins.of(key, Optional.empty()).stream().filter(link -> link.workspaceId().equals(viewer.workspaceId())),
+                        links.from(key).stream().filter(link -> link.kind() == NAMED || link.kind() == READ))
+                .filter(link -> link.to().startsWith("JIRA:"))
+                .forEach(link -> tickets.merge(link.to(), link, (one, other) -> other.at().isBefore(one.at()) ? other : one));
+        ImmutableList.Builder<String> news = ImmutableList.builder();
+        tickets.values().forEach(link -> {
+            Instant since = Stream.of(last.orElseThrow(), link.at()).max(naturalOrder()).orElseThrow();
+            items.names(viewer, ImmutableList.of(link)).forEach(name -> {
+                int count = items.commentsSince(viewer, name, since);
+                if (count > 0) {
+                    news.add(name + " has " + StartText.count(count, "new comment"));
+                }
+            });
+        });
+        return news.build();
+    }
+
+    /** Whether a message of the user's started the turn. What they add to a running one brings no news with it. */
+    private static boolean startedByUser(AgentTurn turn, List<TaskRequests.Request> said)
+    {
+        return said.stream().anyMatch(request -> request.turnId().equals(turn.id().toString()) && turn.startedAt().filter(started -> !request.at().isAfter(started)).isPresent());
     }
 
     /** What a message names. The text of a page stands in the message. Of one that is an issue or a ticket, more is known. */

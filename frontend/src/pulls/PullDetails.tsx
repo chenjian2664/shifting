@@ -15,7 +15,8 @@ import { CircleCheck, CircleDot, CodeXml, Eye, ListChecks, Plus, X, type LucideI
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Button, WorkStatus, WORK_INPUT_ICONS, type WorkStatusValue } from '@shifting/ui/slate';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { taskInputs, type WorkInput } from '../agents/lineage';
+import { plural } from '@shifting/ui/displayText';
+import { taskInputs, ticketInput, type WorkInput } from '../agents/lineage';
 import { LinkPrInput, RELATION_LINES, sameRelated, type useRelatedPullRequests } from '../agents/RelatedPullRequests';
 import { errorMessage } from '../errorMessage';
 import { openGitHubReference, parseGitHubReference } from '../githubReference';
@@ -23,7 +24,7 @@ import { pullRequestAttentionKey } from '../home/attention';
 import { ChoiceMenu } from '../home/AttentionList';
 import type { MoreChoice } from '../home/MoreMenu';
 import { recordAttentionAction } from '../home/useAttentionVisit';
-import type { AgentTaskDto, PullRequestDetailDto, PullRequestDto, RelatedPullRequestDto } from '../types';
+import type { AgentTaskDto, PullRequestDetailDto, PullRequestDto, PullTicketDto, RelatedPullRequestDto } from '../types';
 import { summarize } from '../workitems/model';
 import { DetailNone, DetailSection, DetailTool } from './DetailSection';
 import { loadPreview } from './MarkdownBody';
@@ -36,6 +37,7 @@ import PullMessages from './PullMessages';
 import PullSteps from './PullSteps';
 import type { HeaderTab } from './PullRequestViews';
 import { usePullPeople } from './PullMetadata';
+import { useTicketNews } from './useTicketNews';
 import { useViewer } from './useViewer';
 import '../css/pull-details.css';
 
@@ -120,12 +122,13 @@ export default function PullDetails({ pr, detail, work, over, contributorsWorksp
   const authored = pr.origin === 'AUTHORED' || (viewerLogin !== undefined && detail.author?.toLowerCase() === viewerLogin.toLowerCase());
   const epic = usePullRequestEpic(authored ? workspaceId : undefined, detail.repo, detail.number);
   const progress = epic === null ? null : summarize({ items: epic.work });
+  const tickets = useTicketNews(workspaceId, detail.number);
   return <aside className={`pull-details${over ? ' is-over' : ''}`} aria-label="Details">
     {people.reviewers}
     <PullChecks key={`${detail.repo}#${detail.number}`} pr={pr} detail={detail} onRefresh={onRefresh} />
     <Tasks work={work} />
     {workspaceId !== undefined && <PullSteps key={`steps:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
-    <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}
+    <LinkedIssues key={`issues:${detail.repo}#${detail.number}`} detail={detail} url={detail.htmlUrl ?? pr.htmlUrl} task={work.task} tickets={tickets} workspaceId={workspaceId} canEdit={detail.viewerCanWrite || authored}
       onOpenInput={work.onOpenInput} onDetailUpdate={onDetailUpdate} />
     {workspaceId !== undefined && <PullMessages key={`messages:${detail.repo}#${detail.number}`} workspaceId={workspaceId} pr={pr} detail={detail} />}
     {people.labels}
@@ -184,15 +187,17 @@ export function Tasks({ work }: { work: Pick<PullWork, 'tasks' | 'start' | 'note
   </DetailSection>;
 }
 
-type LinkedIssue = WorkInput & { closed?: boolean };
+type LinkedIssue = WorkInput & { closed?: boolean; ticket?: PullTicketDto };
 
 /** Fixes #12, Closes #3: the issues a description says it closes, as GitHub reads them. */
 const CLOSES = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
 
 export const closedIssues = (body: string | null): number[] => [...new Set([...(body ?? '').matchAll(CLOSES)].map(match => Number(match[1])))];
 
-/** What the pull request is for: the issues its description says it closes, then what its task was started from. */
-function useLinkedIssues(detail: PullRequestDetailDto, url: string, task: AgentTaskDto | null, workspaceId: string | undefined): LinkedIssue[] {
+const NO_TICKETS: PullTicketDto[] = [];
+
+/** What the pull request is for: the issues its description says it closes, then what its task was started from and the other tickets behind it. */
+function useLinkedIssues(detail: PullRequestDetailDto, url: string, task: AgentTaskDto | null, tickets: PullTicketDto[], workspaceId: string | undefined): LinkedIssue[] {
   const started = task === null ? [] : taskInputs(task);
   const numbers = closedIssues(detail.body).filter(number => !started.some(input => input.label === `#${number}`));
   const key = numbers.join(' ');
@@ -216,32 +221,45 @@ function useLinkedIssues(detail: PullRequestDetailDto, url: string, task: AgentT
         const reference = parseGitHubReference(href(number));
         if (reference !== null) void openGitHubReference(reference);
       } })),
-    ...started,
+    ...started.map(input => ({ ...input, ticket: tickets.find(ticket => isTicket(input, ticket)) })),
+    ...tickets.filter(ticket => !started.some(input => isTicket(input, ticket))).map(ticket => ({ ...ticketInput(ticket), ticket })),
   ];
 }
 
+const isTicket = ({ target }: WorkInput, ticket: PullTicketDto) => target?.kind === 'jira' && target.cloudId === ticket.cloudId && target.issueId === ticket.issueId;
+
+/** Where a ticket stands and how much of it is new. */
+function TicketLine({ ticket: { key, status, count } }: { ticket: PullTicketDto }) {
+  return <small className="pull-details__ticket"><span>{key} · </span><span>{status}</span>{count > 0 && <span> · {plural(count, 'new comment')}</span>}</small>;
+}
+
 /** The issues the pull request closes, with a way to link another. `children` are links of another kind under the same `title`. */
-export function LinkedIssues({ detail, url, task, workspaceId, canEdit, onOpenInput, onDetailUpdate, title = 'Linked issues', children }: {
+export function LinkedIssues({ detail, url, task, tickets = NO_TICKETS, workspaceId, canEdit, onOpenInput, onDetailUpdate, title = 'Linked issues', children }: {
   workspaceId?: string;
   detail: PullRequestDetailDto;
   url: string;
   task: AgentTaskDto | null;
+  /** The Jira tickets behind the pull request, each with how much of it is new. */
+  tickets?: PullTicketDto[];
   canEdit: boolean;
   onOpenInput?: PullWork['onOpenInput'];
   onDetailUpdate: PullDetailUpdater;
   title?: string;
   children?: ReactNode;
 }) {
-  const issues = useLinkedIssues(detail, url, task, workspaceId);
+  const issues = useLinkedIssues(detail, url, task, tickets, workspaceId);
   const [adding, setAdding] = useState(false);
   const repository = detail.repo.slice(detail.repo.lastIndexOf('/') + 1);
   return <DetailSection title={title} tools={canEdit && <DetailTool label="Link an issue" icon={Plus} aria-expanded={adding} onClick={() => setAdding(value => !value)} />}>
     {issues.map(issue => {
       const Icon = issue.closed ? CircleCheck : WORK_INPUT_ICONS[issue.kind] ?? CircleDot;
-      return <button key={`${issue.kind}:${issue.label}`} type="button" className="pull-details__row is-tall" title={issue.title ?? issue.label}
+      // Two Jira sites can have the same key.
+      const id = issue.target?.kind === 'jira' ? `${issue.target.cloudId}/${issue.target.issueId}` : issue.label;
+      return <button key={`${issue.kind}:${id}`} type="button" className="pull-details__row is-tall" title={issue.title ?? issue.label}
         onClick={() => { if (onOpenInput === undefined || issue.target === undefined) issue.onOpen?.(); else onOpenInput({ ...issue, target: issue.target }); }}>
         <Icon className={`pull-details__state is-${issue.kind}${issue.closed ? ' is-closed' : ''}`} aria-hidden="true" />
-        <span className="pull-details__name">{issue.title ?? issue.label}<small>{issue.kind === 'issue' ? `${repository} ${issue.label}` : issue.label}</small></span>
+        <span className="pull-details__name">{issue.title ?? issue.label}{issue.ticket !== undefined ? <TicketLine ticket={issue.ticket} />
+          : <small>{issue.kind === 'issue' ? `${repository} ${issue.label}` : issue.label}</small>}</span>
       </button>;
     })}
     {children}

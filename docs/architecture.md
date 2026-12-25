@@ -291,6 +291,14 @@ before it holds the ticket; what is late is saved after the start. The list then
 the saved copy. The list never fails a turn. What was told is saved on the turn as
 `TurnStart`, which is how the next turn knows that the conversation still has it.
 
+With a message of the user's, the agent also hears of new comments on the tickets that
+the task came from, read or was given by name, one line for each: "DEMO-7 has 2 new
+comments". New is what others wrote and Shifting first read after the user's last
+message that reached the agent, and after the task had the ticket. `CommentArrivals`
+keeps when that was, since a comment can be read long after it was written, so each
+one is told once. Nobody is asked for this: only what is saved counts, and a ticket
+that the task may not open now is left out.
+
 The task's page shows the list in one line between the message and the turn, outside
 the turn's fold. What could not be read stands on that line, so the user sees it
 before the answer. A turn that got the list again shows it only when something could
@@ -944,6 +952,18 @@ open view of a ticket: a change shows there at once, waits its turn behind the
 ticket's earlier ones, and goes back with the reason if Jira refuses it. Each write
 carries the version the user saw. When only other fields moved meanwhile it is sent
 again over the new version; when the same field did, the user picks which value stays.
+
+`PullRequestTickets` knows the tickets behind a pull request: what its tasks came
+from, also through the ticket's web page, a question from Slack or an earlier pull
+request, what its work items are about, and what the user linked to those. It reads
+links and work items that are saved anyway and adds none. While a pull request is open
+and is the user's own, or one of their open tasks works on it, every refresh of the
+lists reads its tickets again, whoever they are assigned to: outside quiet hours, at
+most 20 at a time, the longest unread first. The page of an open pull request asks for
+its own tickets when their copy is older than two minutes. A site whose sign-in has
+ended is not asked. The page gets the tickets as they are saved, each with how many
+comments others wrote since the user last opened it or, when they never did, since the
+work began.
 
 The frontend is an npm workspace. `plugins/google` and `plugins/jira` expose
 separate contracts, renderer, preload, and Electron main entry points. Each

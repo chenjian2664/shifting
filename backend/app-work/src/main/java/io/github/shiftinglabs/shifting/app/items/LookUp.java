@@ -38,6 +38,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -395,6 +396,12 @@ public class LookUp
     Optional<WorkRef> line(Viewer viewer, String asked)
     {
         return found(viewer, asked).filter(_ -> closed(viewer, asked).isEmpty()).flatMap(found -> found.reader().line(viewer, found.name()));
+    }
+
+    /** How many comments by others Shifting first read after a time, by what is saved; none on a thing of which the task may know no more than its name. */
+    int commentsSince(Viewer viewer, String asked, Instant since)
+    {
+        return found(viewer, asked).filter(_ -> closed(viewer, asked).isEmpty()).map(found -> found.reader().commentsSince(viewer, found.name(), since)).orElse(0);
     }
 
     Optional<String> closed(Viewer viewer, String asked)

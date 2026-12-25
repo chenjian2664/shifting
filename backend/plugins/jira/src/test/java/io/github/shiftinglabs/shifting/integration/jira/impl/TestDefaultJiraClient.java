@@ -48,6 +48,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -1177,6 +1178,41 @@ class TestDefaultJiraClient
 
         assertThat(jira.detail("connection", "cloud", "1001", true).comments()).extracting(JiraDtos.Comment::parentId).containsExactly(Optional.empty(), Optional.of("1"));
         assertThat(jira.detail("connection", "cloud", "1001", false).comments()).extracting(JiraDtos.Comment::parentId).containsExactly(Optional.empty(), Optional.of("1"));
+    }
+
+    @Test
+    void aCommentCountsFromWhenItWasFirstReadAndNotFromWhenItWasWritten()
+            throws Exception
+    {
+        DefaultJiraNews news = new DefaultJiraNews(remote, cache, new JiraSiteFields(remote), Clock.systemUTC());
+        String first = "{\"id\":\"1\",\"created\":\"2026-09-26T00:10:00.000+0000\",\"author\":{\"accountId\":\"alice\"}}";
+        String late = "{\"id\":\"2\",\"created\":\"2026-09-26T00:20:00.000+0000\",\"author\":{\"accountId\":\"alice\"}}";
+        String mine = "{\"id\":\"3\",\"created\":\"2026-09-26T00:30:00.000+0000\",\"author\":{\"accountId\":\"me\"}}";
+        // It was only listed until now, so its first read tells nothing about when its comments came.
+        cache.write("connection.cloud.issue.1001", JiraMapping.issue("connection", "cloud", "https://example.atlassian.net", ticket()));
+        comments(first);
+        jira.detail("connection", "cloud", "1001", true);
+        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), Instant.parse("2026-09-26T00:15:00Z"))).isZero();
+        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), Instant.parse("2026-09-26T00:05:00Z"))).isEqualTo(1);
+
+        Instant before = Instant.now().minusMillis(1);
+        comments(first, late, mine);
+        jira.detail("connection", "cloud", "1001", true);
+        Instant after = Instant.now();
+        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), before)).as("the late one, and nothing of the user's own").isEqualTo(1);
+        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), after)).isZero();
+
+        comments(first.replace("\"author\"", "\"updated\":\"" + after + "\",\"author\""), late, mine);
+        jira.detail("connection", "cloud", "1001", true);
+        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), after)).as("an edited comment is no new one").isZero();
+        assertThat(news.commentsReadSince(jira.issue("connection", "cloud", "1001"), before)).isEqualTo(1);
+    }
+
+    private void comments(String... comments)
+            throws Exception
+    {
+        doReturn(json("{\"comments\":[" + String.join(",", comments) + "],\"total\":" + comments.length + "}")).when(remote)
+                .request(eq("connection"), eq("cloud"), startsWith("/rest/api/3/issue/1001/comment?"), eq("GET"), any());
     }
 
     @Test

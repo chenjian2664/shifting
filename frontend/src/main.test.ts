@@ -1123,6 +1123,17 @@ it('records a Jira visit without parsing the empty response and preserves HTTP e
   await expect(desktop.handlers.get('jira:issue:recent')?.({}, location, 20)).rejects.toThrow('Ticket unavailable');
 });
 
+it('asks for the tickets behind a pull request, and says when their page asks by itself', async () => {
+  await startMain();
+  const fetch = vi.fn(async () => new Response('[]'));
+  vi.stubGlobal('fetch', fetch);
+  const news = 'http://127.0.0.1:9527/api/workspaces/workspace%2Fone/pull-requests/40/ticket-news';
+  await expect(desktop.handlers.get('workspaces:pull-request:ticket-news')?.({}, 'workspace/one', 40, false)).resolves.toEqual([]);
+  expect(fetch).toHaveBeenLastCalledWith(news, expect.anything());
+  await desktop.handlers.get('workspaces:pull-request:ticket-news')?.({}, 'workspace/one', 40, true);
+  expect(fetch).toHaveBeenLastCalledWith(`${news}?automatic=true`, expect.anything());
+});
+
 it('returns an ordinary cache miss from the workspace issue lookup', async () => {
   await startMain();
   vi.stubGlobal('fetch', vi.fn(async () => new Response('null')));

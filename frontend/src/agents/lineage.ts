@@ -14,25 +14,29 @@
 import { useEffect, useState } from 'react';
 import type { WorkLineageNode } from '@shifting/ui/slate';
 import type { AgentTaskDto } from '../types';
+import type { JiraLocation } from '../jira/contracts';
 import { modelName } from './AgentConversation';
 import { zoomReference, type ZoomedReference } from '../githubReference';
 
 /** What started the work, and the page it has in the app. */
 export type WorkInput = WorkLineageNode & { target?: Extract<ZoomedReference, { kind: 'issue' | 'jira' }> };
 
+const opens = (target: NonNullable<WorkInput['target']>) => ({ target, onOpen: () => zoomReference(target) });
+
+/** A Jira ticket that is behind some work. */
+export const ticketInput = ({ key, title, connectionId, cloudId, issueId }: { key: string; title: string } & JiraLocation): WorkInput => ({ kind: 'jira', label: key, title,
+  ...opens({ kind: 'jira', connectionId, cloudId, issueId }), preview: { title, opens: 'Opens the ticket' } });
+
 /** What started a task, as Slate's lineage names it: the issue or Jira ticket it was started from, each opening over the page as it does elsewhere. */
 export function taskInputs(task: AgentTaskDto): WorkInput[] {
   const issue = task.issueSource;
   const jira = task.jiraSource;
   const workspaceId = task.workspaceId;
-  const opens = (target: NonNullable<WorkInput['target']>) => ({ target, onOpen: () => zoomReference(target) });
   return [
     ...issue == null ? [] : [{ kind: 'issue' as const, label: `#${issue.number}`, title: issue.title,
       ...opens({ kind: 'issue', workspaceId, repo: issue.repo, number: issue.number }),
       preview: { title: issue.title, meta: issue.repo, opens: 'Opens the issue' } }],
-    ...jira == null ? [] : [{ kind: 'jira' as const, label: jira.key, title: jira.title,
-      ...opens({ kind: 'jira', connectionId: jira.connectionId, cloudId: jira.cloudId, issueId: jira.issueId }),
-      preview: { title: jira.title, opens: 'Opens the ticket' } }],
+    ...jira == null ? [] : [ticketInput(jira)],
   ];
 }
 

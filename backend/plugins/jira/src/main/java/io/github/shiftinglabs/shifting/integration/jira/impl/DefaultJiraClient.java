@@ -84,6 +84,7 @@ public class DefaultJiraClient
     private final JiraActivityLog activity;
     private final JiraIssueContext context;
     private final JiraSiteFields fields;
+    private final CommentArrivals arrivals;
     private final ObjectMapper responses;
     private final ExecutorService reads = Executors.newVirtualThreadPerTaskExecutor();
     private final Map<Scope, FutureTask<JiraDtos.IssuePage>> refreshes = new ConcurrentHashMap<>();
@@ -97,6 +98,7 @@ public class DefaultJiraClient
         this.activity = requireNonNull(activity, "activity is null");
         this.context = requireNonNull(context, "context is null");
         this.fields = requireNonNull(fields, "fields is null");
+        this.arrivals = new CommentArrivals(cache);
         this.responses = requireNonNull(responses, "responses is null").copy().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
     }
 
@@ -1016,6 +1018,10 @@ public class DefaultJiraClient
                 }
             }
             activity.observe(previous, saved, includeComments);
+            // The first read of a ticket's comments does not tell when they came.
+            if (includeComments && previous.isPresent() && cache.read(key + ".detail", JsonNode.class).isPresent()) {
+                arrivals.keep(previous.get(), saved, Instant.now());
+            }
             cache.write(key, saved);
             add(rows.get(), saved, key);
             return metadata(saved);

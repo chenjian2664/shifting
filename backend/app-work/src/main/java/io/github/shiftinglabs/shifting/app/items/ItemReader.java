@@ -15,6 +15,7 @@ package io.github.shiftinglabs.shifting.app.items;
 
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -70,6 +71,12 @@ interface ItemReader
     default Optional<Item> accepted(Viewer viewer, String asked)
     {
         return Optional.empty();
+    }
+
+    /** How many comments by others are saved on it that Shifting first read after a time. */
+    default int commentsSince(Viewer viewer, String name, Instant since)
+    {
+        return 0;
     }
 
     /** One of its files as text. */

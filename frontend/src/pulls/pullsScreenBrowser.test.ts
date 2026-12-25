@@ -37,6 +37,8 @@ it.each([
     'runStartChosenCommits()', 'Start review covers the chosen commits', {}],
   ['names the Epic of a PR beside its page',
     'runPullRequestEpic()', 'Name the Epic of a PR beside its page', {}],
+  ['counts what others wrote on the tickets behind a PR until the user opens them',
+    'runTicketNews()', 'Count what others wrote on the tickets behind a PR', {}],
   ['allows watched PRs to open Tears of time before a review or task exists',
     'runMainScreen(false, true)', 'Watched PRs offer exploration', {}],
   ['keeps an even gap around the reactions of comments and review threads',

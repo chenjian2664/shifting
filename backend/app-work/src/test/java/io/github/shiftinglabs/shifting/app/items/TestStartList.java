@@ -27,6 +27,7 @@ import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.ToolCounters;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.TurnStart;
+import io.github.shiftinglabs.shifting.agent.core.TurnState;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.AgentSessionRef;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
@@ -44,6 +45,7 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -74,6 +76,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -92,6 +95,7 @@ class TestStartList
     private final List<String> steps = new ArrayList<>();
     private AgentTask task = items.task;
     private String firstTurn = "input-0";
+    private Instant now = NOW;
 
     @Test
     void aTicketComesWithItsTextItsCommentsWhatItLinksToAndEarlierWork()
@@ -393,6 +397,108 @@ class TestStartList
         when(pull.mergedAt()).thenReturn(NOW);
         assertThat(sent(SentWords.typed("Thanks")).before()).contains("- this task's pull request: owner/repo#40 “Tidy up uploads” · pull request, merged "
                 + ItemText.day(NOW) + ". New work starts a new task\n");
+    }
+
+    @Test
+    void newCommentsOnTheTasksTicketsAreToldOnceWithTheUsersNextMessage()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").key(), "DEMO-7 Uploads fail over 10 MB");
+        items.kept.add(link(WorkLink.task(task.id().toString()), READ, items.ticket("3", "DEMO-3", "Raise the limit", "").key(), "DEMO-3 Raise the limit"));
+        items.ticket("9", "DEMO-9", "Blank error", "");
+        items.ticket("5", "DEMO-5", "Nobody answered here", "");
+        items.commented.put("7", NOW);
+        answered(sent(SentWords.typed("Fix it like DEMO-9 and DEMO-5")), false);
+        items.commented.putAll("7", ImmutableList.of(NOW.plusSeconds(60), NOW.plusSeconds(120)));
+        items.commented.put("3", NOW.plusSeconds(60));
+        items.commented.put("9", NOW.plusSeconds(60));
+        clearInvocations(items.jira);
+
+        now = NOW.plusSeconds(600);
+        Reference next = sent(SentWords.typed("Go on"));
+        assertThat(next).isEqualTo(new Reference(Optional.empty(), """
+                From Shifting, not from the user:
+                - DEMO-7 has 2 new comments
+                - DEMO-3 has 1 new comment
+                - DEMO-9 has 1 new comment
+
+                The user's message follows."""));
+        verify(items.jira, never()).detail(anyString(), anyString(), anyString(), eq(true));
+        answered(next, false);
+
+        now = NOW.plusSeconds(1200);
+        assertThat(sent(SentWords.typed("Go on"))).isEqualTo(Reference.NONE);
+        // Shifting may read a comment long after it was written, and this one came while the agent's program was still starting.
+        items.commented.put("7", NOW.plusSeconds(602));
+        assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-7 has 1 new comment\n");
+    }
+
+    @Test
+    void newCommentsWaitForAMessageOfTheUsersThatReachesTheAgent()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").key(), "DEMO-7 Uploads fail over 10 MB");
+        answered(sent(SentWords.typed("Fix it")), false);
+        items.commented.put("7", NOW.plusSeconds(60));
+
+        now = NOW.plusSeconds(600);
+        assertThat(started(AgentTurn.accepted(TurnId.random(), task.id(), "review-fix:1", SETTINGS, now)).before()).as("Shifting's own turn").doesNotContain("DEMO-7");
+        answered(Reference.NONE, false);
+        requests.add(new Request(turns.getLast().id().toString(), now.plusSeconds(60), SentWords.typed("And the label"), Optional.empty()));
+        now = NOW.plusSeconds(1200);
+        assertThat(sent(SentWords.typed("Go on")).before()).as("what the user adds to a running turn brings no news").contains("- DEMO-7 has 1 new comment\n");
+        turns.add(turns.removeLast().finishKnownUnsent(AgentMetrics.empty(), "No connection", now));
+
+        now = NOW.plusSeconds(1800);
+        assertThat(sent(SentWords.typed("Go on")).before()).as("the agent never got the last message").contains("- DEMO-7 has 1 new comment\n");
+    }
+
+    @Test
+    void whatWasSaidBeforeTheTaskHadTheTicketIsNotNew()
+    {
+        String opened = items.ticket("3", "DEMO-3", "Raise the limit", "").key();
+        items.ticket("9", "DEMO-9", "Blank error", "");
+        answered(sent(SentWords.typed("Tidy up")), false);
+        // Its agent opened one on the way, and that read is the first that had the comment.
+        items.commented.put("3", NOW.plusSeconds(299));
+        items.kept.add(new WorkLink(WorkLink.task(task.id().toString()), READ, opened, "workspace", NOW.plusSeconds(300), "DEMO-3 Raise the limit", Optional.empty()));
+        items.commented.put("9", NOW.plusSeconds(60));
+
+        now = NOW.plusSeconds(600);
+        assertThat(sent(SentWords.typed("And DEMO-9?")).before()).contains("- named in this message: DEMO-9 “Blank error”").doesNotContain("new comment");
+        items.commented.put("3", NOW.plusSeconds(301));
+        assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-3 has 1 new comment\n");
+    }
+
+    @Test
+    void newCommentsGoByTheRulesOfTheirTicket()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").key(), "DEMO-7 Uploads fail over 10 MB");
+        answered(sent(SentWords.typed("Fix it")), false);
+        items.commented.put("7", NOW.plusSeconds(60));
+        now = NOW.plusSeconds(600);
+        clearInvocations(items.gate);
+
+        items.publicWith();
+        assertThat(sent(SentWords.typed("Go on"))).as("private, and nobody brought it").isEqualTo(Reference.NONE);
+        items.publicWith("DEMO-7");
+        when(items.gate.closed(any())).thenReturn(false);
+        assertThat(sent(SentWords.typed("Go on"))).as("this turn can publish by itself").isEqualTo(Reference.NONE);
+        when(items.gate.closed(any())).thenReturn(true);
+        assertThat(sent(SentWords.typed("Go on")).before()).contains("- DEMO-7 has 1 new comment\n");
+        verify(items.gate, never().description("counting them is no request for the ticket")).refusal(any(), any(), any(), any());
+
+        when(items.limits.refusal("workspace", CLOUD)).thenReturn(Optional.of("demo.atlassian.net is not allowed in owner/repo"));
+        assertThat(sent(SentWords.typed("Go on"))).as("the user keeps the site out of the repository").isEqualTo(Reference.NONE);
+    }
+
+    @Test
+    void aShortenedConversationHearsOfNewCommentsInItsList()
+    {
+        cameFrom(items.ticket("7", "DEMO-7", "Uploads fail over 10 MB", "").key(), "DEMO-7 Uploads fail over 10 MB");
+        answered(sent(SentWords.typed("Fix it")), true);
+        items.commented.put("7", NOW.plusSeconds(60));
+        now = NOW.plusSeconds(600);
+
+        assertThat(read(sent(SentWords.typed("Go on")))).contains("Started from\n- DEMO-7 “Uploads fail over 10 MB”", "Where the work stands\n- DEMO-7 has 1 new comment\n");
     }
 
     @Test
@@ -881,15 +987,20 @@ class TestStartList
     /** The next message of the task, up to where it is sent. */
     private Reference sent(SentWords message)
     {
-        if (!turns.isEmpty() && turns.getLast().providerTurnReference().isEmpty()) {
+        if (!turns.isEmpty() && turns.getLast().state() == TurnState.ACCEPTED) {
             turns.removeLast();
             requests.removeLast();
         }
-        AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), turns.isEmpty() ? firstTurn : "input-" + turns.size(), SETTINGS, NOW);
-        turns.add(turn);
-        requests.add(new Request(turn.id().toString(), NOW, message, Optional.empty()));
-        when(items.turns.list(task.id())).thenReturn(ImmutableList.copyOf(turns));
+        AgentTurn turn = AgentTurn.accepted(TurnId.random(), task.id(), turns.isEmpty() ? firstTurn : "input-" + turns.size(), SETTINGS, now);
+        requests.add(new Request(turn.id().toString(), now, message, Optional.empty()));
         when(items.requests.read(task.id())).thenReturn(ImmutableList.copyOf(requests));
+        return started(turn);
+    }
+
+    private Reference started(AgentTurn turn)
+    {
+        turns.add(turn);
+        when(items.turns.list(task.id())).thenReturn(ImmutableList.copyOf(turns));
         return items.list().before(task, turn, (item, step) -> steps.add(item + " " + step.state() + " " + step.description().orElseThrow()));
     }
 
@@ -902,7 +1013,7 @@ class TestStartList
     /** The agent got the message with this before it. */
     private void answered(Reference told, boolean shortened)
     {
-        AgentTurn sent = turns.removeLast().withStart(told.start()).markDeliveryStarted(NOW).running(new ProviderTurnRef("turn-" + turns.size()), Optional.empty());
+        AgentTurn sent = turns.removeLast().withStart(told.start()).markDeliveryStarted(now.plusSeconds(5)).running(new ProviderTurnRef("turn-" + turns.size()), Optional.empty());
         turns.add(shortened ? sent.withMetrics(new AgentMetrics(0, 0, 0, Optional.empty(), Duration.ZERO, new ToolCounters(1, 0, 1))) : sent);
         task = task.withSessionReference(new AgentSessionRef(task.laneId(), 1, "conversation"), NOW);
         items.saved(task);

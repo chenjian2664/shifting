@@ -1187,6 +1187,13 @@ every view while the page is wide enough. The panel icon in the header hides the
 until you leave the page, and opens them over a narrow one. **+** on a part adds
 to it, and a check shows its log and opens in the browser.
 
+**Linked issues** also shows the Jira tickets behind the pull request: those its tasks
+came from and those of its work items, with their status and how many comments others
+wrote since you last opened the ticket in Shifting. Click a ticket to read them.
+Shifting looks for new ones when you open the page of an open pull request. For your
+own, and for those that a task of yours works on, it also looks about every half hour,
+even on a ticket that is somebody else's.
+
 The button under the title says where the pull request stands. Click it to make
 it a **Draft**, **Open** or **Closed**; a merged one can't change.
 
@@ -2217,6 +2224,9 @@ itself, it reads tickets only as they are saved. It can also search open or merg
 PRs and find merged PRs containing a commit. These reads use the workspace's
 selected hosting account, including other repositories on that same server, so you
 can ask it to find the source PR for a backport.
+
+When others comment on a ticket that a task came from, read or was given by name, your
+next message tells the agent, once: “DEMO-7 has 2 new comments”.
 
 On your own open PR, the agent keeps the description, title and labels current
 without asking, such as adding a source PR link or a backport label. Shifting

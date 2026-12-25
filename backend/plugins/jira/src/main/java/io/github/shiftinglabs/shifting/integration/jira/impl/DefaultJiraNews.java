@@ -18,6 +18,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.domain.PrActivitySummary;
 import io.github.shiftinglabs.shifting.integration.jira.JiraChange;
+import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import io.github.shiftinglabs.shifting.integration.jira.JiraNews;
 
@@ -34,6 +35,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import static com.google.common.base.Preconditions.checkArgument;
@@ -55,6 +57,7 @@ public class DefaultJiraNews
     private final DefaultJiraConnections connections;
     private final JiraCache cache;
     private final JiraSiteFields fields;
+    private final CommentArrivals arrivals;
     private final Clock clock;
 
     public DefaultJiraNews(DefaultJiraConnections connections, JiraCache cache, JiraSiteFields fields, Clock clock)
@@ -62,6 +65,7 @@ public class DefaultJiraNews
         this.connections = requireNonNull(connections, "connections is null");
         this.cache = requireNonNull(cache, "cache is null");
         this.fields = requireNonNull(fields, "fields is null");
+        this.arrivals = new CommentArrivals(cache);
         this.clock = requireNonNull(clock, "clock is null");
     }
 
@@ -93,6 +97,27 @@ public class DefaultJiraNews
         tickets.forEach(ticket -> kept.put(ticket.id(), now));
         cache.write(looksKey(cloudId), new Looks(from, kept));
         return tickets.stream().map(ticket -> news(ticket, before)).collect(toImmutableList());
+    }
+
+    @Override
+    public int unseenComments(JiraIssue ticket, Instant began)
+    {
+        // An older look is not kept, so what is older may have been seen.
+        Instant earliest = Stream.of(began, clock.instant().minus(LOOKS_KEPT)).max(Comparator.naturalOrder()).orElseThrow();
+        Instant since = cache.read(looksKey(ticket.cloudId()), Looks.class).map(looks -> looks.tickets().get(ticket.id())).orElse(earliest);
+        return byOthers(ticket, comment -> JiraMapping.instant(comment.created()).isAfter(since));
+    }
+
+    @Override
+    public int commentsReadSince(JiraIssue ticket, Instant since)
+    {
+        Map<String, Instant> arrived = arrivals.of(ticket);
+        return byOthers(ticket, comment -> Optional.ofNullable(arrived.get(comment.id())).orElseGet(() -> JiraMapping.instant(comment.created())).isAfter(since));
+    }
+
+    private static int byOthers(JiraIssue ticket, Predicate<JiraDtos.Comment> counts)
+    {
+        return (int) ticket.comments().stream().filter(comment -> !comment.mine() && !comment.created().isBlank()).filter(counts).count();
     }
 
     private TicketNews news(JiraIssue ticket, Looks looks)

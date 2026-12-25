@@ -33,10 +33,12 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import io.github.shiftinglabs.shifting.integration.jira.JiraNews;
 import org.springframework.stereotype.Component;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -75,6 +77,7 @@ class Tickets
 
     private final JiraConnections connections;
     private final JiraClient jira;
+    private final JiraNews news;
     private final JiraService service;
     private final JiraContextReader reader;
     private final JiraIssueTaskStore starts;
@@ -83,11 +86,12 @@ class Tickets
     private final SourceAccess access;
     private final Clock clock;
 
-    Tickets(JiraConnections connections, JiraClient jira, JiraService service, JiraContextReader reader, JiraIssueTaskStore starts, PullRequestStore pullRequests,
-            HostingIdentityStore identities, SourceAccess access, Clock clock)
+    Tickets(JiraConnections connections, JiraClient jira, JiraNews news, JiraService service, JiraContextReader reader, JiraIssueTaskStore starts,
+            PullRequestStore pullRequests, HostingIdentityStore identities, SourceAccess access, Clock clock)
     {
         this.connections = requireNonNull(connections, "connections is null");
         this.jira = requireNonNull(jira, "jira is null");
+        this.news = requireNonNull(news, "news is null");
         this.service = requireNonNull(service, "service is null");
         this.reader = requireNonNull(reader, "reader is null");
         this.starts = requireNonNull(starts, "starts is null");
@@ -237,6 +241,12 @@ class Tickets
         }
         return known.map(issue -> copy(viewer, ticket, issue))
                 .orElseThrow(() -> new ItemUnavailableException("not saved yet, and Shifting asks Jira only in a turn the user starts"));
+    }
+
+    @Override
+    public int commentsSince(Viewer viewer, String name, Instant since)
+    {
+        return saved(ticket(name)).map(ticket -> news.commentsReadSince(ticket, since)).orElse(0);
     }
 
     @Override

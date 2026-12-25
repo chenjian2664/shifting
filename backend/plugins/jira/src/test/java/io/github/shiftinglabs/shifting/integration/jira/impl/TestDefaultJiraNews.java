@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import io.github.shiftinglabs.shifting.core.store.AppSettingsStore;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
+import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
 import io.github.shiftinglabs.shifting.integration.jira.JiraNews.TicketNews;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -139,6 +140,43 @@ class TestDefaultJiraNews
         news(month).looked("connection", "cloud", ImmutableList.of("2"));
         assertThat(looks(news(month).news("connection", "cloud", ImmutableList.of("1", "2"), false))).containsExactly(month.minus(Duration.ofDays(30)), month);
         assertThat(saved.get("jira.looks.cloud")).doesNotContain("\"1\"");
+    }
+
+    @Test
+    void countsWhatOthersWroteSinceTheUserLastOpenedTheTicket()
+    {
+        Instant began = NOW.minus(Duration.ofDays(2));
+        JiraIssue ticket = commented(comment("0", "ana", "2026-12-20T09:00:00.000+0000", false), comment("1", "ana", "2026-12-23T09:00:00.000+0000", false),
+                comment("2", "me", "2026-12-24T09:20:00.000+0000", true), comment("3", "ben", "2026-12-24T09:30:00.000+0000", false));
+        assertThat(news(NOW).unseenComments(ticket, began)).as("the work began after the first").isEqualTo(2);
+        assertThat(saved).as("asking is no first read of the site's news").doesNotContainKey("jira.looks.cloud");
+
+        news(NOW.minus(Duration.ofMinutes(45))).looked("connection", "cloud", ImmutableList.of("1"));
+        assertThat(news(NOW).unseenComments(ticket, began)).as("only Ben's: an edit makes no old comment a new one").isEqualTo(1);
+        news(NOW).looked("connection", "cloud", ImmutableList.of("2"));
+        assertThat(news(NOW).unseenComments(ticket, began)).as("another ticket was opened").isEqualTo(1);
+        news(NOW).looked("connection", "cloud", ImmutableList.of("1"));
+        assertThat(news(NOW).unseenComments(ticket, began)).isZero();
+    }
+
+    @Test
+    void withoutALookNothingIsNewThatALookNoLongerKeptMayHaveSeen()
+    {
+        JiraIssue ticket = commented(comment("1", "ana", "2026-11-10T09:00:00.000+0000", false), comment("2", "ana", "2026-12-20T09:00:00.000+0000", false));
+
+        assertThat(news(NOW).unseenComments(ticket, NOW.minus(Duration.ofDays(60)))).isEqualTo(1);
+    }
+
+    /** Each was edited just now. */
+    private static JiraDtos.Comment comment(String id, String author, String created, boolean mine)
+    {
+        return new JiraDtos.Comment(id, Optional.empty(), new JiraDtos.Person(author, author, Optional.empty()), "Words", created, "2026-12-24T09:59:00.000+0000", mine,
+                Optional.empty());
+    }
+
+    private JiraIssue commented(JiraDtos.Comment... comments)
+    {
+        return cache.read("connection.cloud.issue.1", JiraIssue.class).orElseThrow().withComments(ImmutableList.copyOf(comments), false);
     }
 
     private static List<Instant> looks(List<TicketNews> news)

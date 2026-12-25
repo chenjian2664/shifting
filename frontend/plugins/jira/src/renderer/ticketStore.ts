@@ -129,13 +129,16 @@ export class JiraTicketStore {
     finally { this.set(held, { loading: false }); }
   }
 
-  /** The viewer opened the ticket. Going from the list to its page is still the same look. */
+  /**
+   * The viewer opened the ticket, which counts every time. Going from the list to its page is still the same look, though: what was new when
+   * it began stays marked.
+   */
   async look(at: JiraLocation): Promise<void> {
     const held = this.held(at);
-    if (Date.now() - held.looked < SAME_LOOK_MS) return;
-    held.looked = Date.now();
+    const again = Date.now() - held.looked < SAME_LOOK_MS;
+    if (!again) held.looked = Date.now();
     const [before] = await this.bridge.markJiraSeen({ connectionId: at.connectionId, cloudId: at.cloudId }, [at.issueId]).catch(() => []);
-    this.set(held, { lookedAt: before?.lookedAt ?? null });
+    if (!again) this.set(held, { lookedAt: before?.lookedAt ?? null });
   }
 
   /** Changes made elsewhere, such as in a dialog that saves itself. */

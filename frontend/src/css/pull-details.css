@@ -40,6 +40,10 @@ button.pull-details__row:disabled { opacity: .5; cursor: default; }
 .pull-details__row small { flex: none; color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .pull-details__name { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pull-details__name > small { display: block; overflow: hidden; line-height: 16px; text-overflow: ellipsis; }
+/* A site names its own statuses, so a long one gives way to the new comments after it. */
+.pull-details__name > .pull-details__ticket { display: flex; white-space: pre; }
+.pull-details__ticket > span { flex: none; }
+.pull-details__ticket > :nth-child(2) { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 /* How an ended task ended: its pull request's small icon stands in the line of words. */
 .task-end { color: var(--muted-foreground); font-size: var(--font-size-sm); }
 .task-end > .agt-pr-icon { margin-right: var(--space-1); vertical-align: -2px; }

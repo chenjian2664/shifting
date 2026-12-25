@@ -33,6 +33,15 @@ public interface JiraNews
     /** The user has seen these tickets as they are now. Answers with what each said before. */
     List<TicketNews> looked(String connectionId, String cloudId, List<String> issueIds);
 
+    /** How many comments others wrote on a saved ticket since the user last opened it in Shifting or, when they never did, since {@code began}. */
+    int unseenComments(JiraIssue ticket, Instant began);
+
+    /**
+     * How many comments by others on a saved ticket Shifting first read after a time, which can be long after they were written. Those of the
+     * ticket's first read count from when they were written.
+     */
+    int commentsReadSince(JiraIssue ticket, Instant since);
+
     /**
      * What one ticket's news are.
      *

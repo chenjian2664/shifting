@@ -13,9 +13,11 @@
  */
 package io.github.shiftinglabs.shifting.app.items;
 
+import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.ListMultimap;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.RepositoryIdentity;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
@@ -84,6 +86,7 @@ import io.github.shiftinglabs.shifting.integration.jira.JiraClient;
 import io.github.shiftinglabs.shifting.integration.jira.JiraConnections;
 import io.github.shiftinglabs.shifting.integration.jira.JiraDtos;
 import io.github.shiftinglabs.shifting.integration.jira.JiraIssue;
+import io.github.shiftinglabs.shifting.integration.jira.JiraNews;
 import io.github.shiftinglabs.shifting.integration.jira.impl.JiraCache;
 import org.mockito.MockMakers;
 
@@ -109,6 +112,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
@@ -150,6 +154,8 @@ class ItemsFixture
     final PullRequestContentReader hostContents = mock(PullRequestContentReader.class);
     final JiraConnections sites = mock(JiraConnections.class);
     final JiraClient jira = mock(JiraClient.class);
+    /** When Shifting first read each comment by others on a ticket, by the ticket's id. */
+    final ListMultimap<String, Instant> commented = ArrayListMultimap.create();
     final JiraContextReader jiraFiles = mock(JiraContextReader.class);
     final JiraIssueTaskStore ticketStarts = mock(JiraIssueTaskStore.class);
     final PrivateItems gate = mock(PrivateItems.class);
@@ -203,6 +209,9 @@ class ItemsFixture
         JiraService tickets = new JiraService(jira, mock(JiraIssueContextImpl.class), ticketStarts, workspaces, mock(), workItems, mock(), mock(JiraCache.class), sites,
                 limits);
         when(jira.refreshIssueByKey(anyString(), anyString(), anyString())).thenThrow(new IllegalStateException("https://token@demo.atlassian.net failed"));
+        JiraNews news = mock(JiraNews.class);
+        when(news.commentsReadSince(any(), any())).thenAnswer(call -> (int) commented.get(call.<JiraIssue>getArgument(0).id()).stream()
+                .filter(at -> at.isAfter(call.<Instant>getArgument(1))).count());
         when(limits.limited(anyString())).thenReturn(true);
         when(gate.brought(any())).thenReturn(_ -> true);
         when(gate.closed(any())).thenReturn(true);
@@ -215,7 +224,7 @@ class ItemsFixture
         held = new HeldSources(origins, links, tasks, workItems, reviews, ownership, limits, clock);
         OwnItems own = new OwnItems(tasks, requests, workItems, epics, agenda, splits, ownership, issues, links, held);
         lookUp = new LookUp(ImmutableList.of(hosted, own, new Pages(links, tasks, requests, limits),
-                new Tickets(sites, jira, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, held, clock);
+                new Tickets(sites, jira, news, tickets, jiraFiles, ticketStarts, pullRequests, identities, limits, clock)), hosted, origins, links, identities, held, clock);
         doAnswer(call -> kept.stream().anyMatch(link -> sameFact(link, call.getArgument(0))) || kept.add(call.getArgument(0))).when(links).save(any());
         when(links.from(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.from().equals(call.getArgument(0))).collect(toImmutableList()));
         when(links.to(anyString())).thenAnswer(call -> kept.stream().filter(link -> link.to().equals(call.getArgument(0))).collect(toImmutableList()));
@@ -321,8 +330,14 @@ class ItemsFixture
     {
         List<String> brought = ImmutableList.copyOf(names).stream().map(name -> name.toLowerCase(Locale.ROOT)).collect(toImmutableList());
         when(identities.visibility(8)).thenReturn(RepositoryVisibility.PUBLIC);
-        when(gate.publicTask(task)).thenReturn(true);
-        when(gate.brought(task)).thenReturn((Collection<String> asked) -> asked.stream().anyMatch(name -> brought.contains(name.toLowerCase(Locale.ROOT))));
+        when(gate.publicTask(itself())).thenReturn(true);
+        when(gate.brought(itself())).thenReturn((Collection<String> asked) -> asked.stream().anyMatch(name -> brought.contains(name.toLowerCase(Locale.ROOT))));
+    }
+
+    /** The task that asks, also once it has a conversation. */
+    private AgentTask itself()
+    {
+        return argThat(asked -> asked != null && asked.id().equals(task.id()));
     }
 
     HostingRepository repository(long id, String path, RepositoryVisibility visibility)

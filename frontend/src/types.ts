@@ -1864,6 +1864,18 @@ export type RelatedPullRequestDto = {
   task: { workspaceId: string; taskId: string; title: string; state: string } | null;
 };
 
+/** A Jira ticket behind a pull request, as Shifting last read it. */
+export type PullTicketDto = {
+  key: string;
+  title: string;
+  status: string;
+  /** How many comments others wrote since the user last opened the ticket in Shifting or, when they never did, since the work began. */
+  count: number;
+  connectionId: string;
+  cloudId: string;
+  issueId: string;
+};
+
 /** A linked task's pull request as stored; checks and body stay null until its detail was read once. */
 export type LinkedPullRequestDto = {
   number: number; title: string; state: string; draft: boolean;
@@ -3192,6 +3204,8 @@ export type Bridge = WorkItemBridge & StepBridge & MessageBridge & JiraBridge & 
   /** Links a pull request to a task in Shifting only; nothing is written to GitHub. */
   linkTaskPullRequest: (workspaceId: string, taskId: string, repo: string, number: number) => Promise<RelatedPullRequestDto[]>;
   unlinkTaskPullRequest: (workspaceId: string, taskId: string, repo: string, number: number) => Promise<RelatedPullRequestDto[]>;
+  /** Answers at once with what is saved, and reads the tickets again behind the answer. `automatic` is a page that asks by itself. */
+  getPullTicketNews: (workspaceId: string, number: number, automatic: boolean) => Promise<PullTicketDto[]>;
   getWorkspaceRelationships: (workspaceId: string) => Promise<WorkspaceRelationshipsDto>;
   saveWorkspaceRelationship: (workspaceId: string, relationship: WorkspaceRelationshipDto) => Promise<WorkspaceRelationshipDto[]>;
   removeWorkspaceRelationship: (workspaceId: string, destinationId: string) => Promise<WorkspaceRelationshipDto[]>;

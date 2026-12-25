@@ -42,10 +42,12 @@ import { reviewDraftFixture, reviewFixture } from '../agent-review/fixtures/revi
 import '../../css/base.css';
 import '../../css/assistant.css';
 import '../../css/tailwind.css';
-import { assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, settle, textButton, until } from '../../fixtures/harness';
+import { assert, changeInput, closeMenu, controlTimers, element as fixtureElement, headerChoice, settle, showPage, textButton, until } from '../../fixtures/harness';
 import { loadHandled } from '../../home/attention';
 import { setCached } from '../../dataCache';
 import { ZOOM_REFERENCE } from '../../githubReference';
+import { LayerCovered } from '../../Zoom';
+import { READ_BEHIND_MS } from '../useTicketNews';
 import type { GoalItemDto, UnifiedWorkItem, WorkItemDto } from '../../workitems/contracts';
 
 
@@ -1910,6 +1912,59 @@ export async function runPullRequestEpic(): Promise<string> {
   finally {
     window.removeEventListener(ZOOM_REFERENCE, onZoom);
     dispose();
+    window.bridge = original;
+  }
+}
+
+export async function runTicketNews(): Promise<string> {
+  const { host, root, dispose } = createFixtureRoot();
+  const original = window.bridge;
+  const hide = showPage();
+  const timers = controlTimers(READ_BEHIND_MS);
+  const asked: boolean[] = [];
+  let count = 0;
+  window.bridge = { ...original,
+    listUnifiedWorkItems: async () => [],
+    findPullRequestTask: async () => null,
+    getPullTicketNews: async (_workspaceId, _number, automatic) => {
+      asked.push(automatic);
+      return [{ key: 'DEMO-7', title: 'Uploads fail over 10 MB', status: 'Selected for development', count, connectionId: 'account', cloudId: 'cloud', issueId: '7' }];
+    },
+  };
+  const zoomed: unknown[] = [];
+  const onZoom = (event: Event): void => { zoomed.push((event as CustomEvent).detail); };
+  window.addEventListener(ZOOM_REFERENCE, onZoom);
+  const render = (covered: boolean) => flushSync(() => root.render(<LayerCovered.Provider value={covered}>
+    <PullDetails pr={pr({ repo: 'owner/repo', number: 7, origin: 'AUTHORED' })} detail={prDetail({ repo: 'owner/repo', number: 7, author: 'viewer' })} workspaceId="workspace" over={false}
+      work={{ tasks: [], start: [], task: null, related: { items: [] }, onPick: () => {} }} onRefresh={async () => {}} onDetailUpdate={() => {}} />
+  </LayerCovered.Provider>));
+  const row = () => host.querySelector<HTMLButtonElement>('[aria-label="Linked issues"] .pull-details__row');
+  const says = (text: string) => () => row()?.textContent === `Uploads fail over 10 MBDEMO-7 · Selected for development${text}`;
+  try {
+    host.style.width = '320px';
+    render(false);
+    await until(says(''), 'What is saved shows at once');
+    count = 12;
+    assert(timers.tick() === 1, 'What the first ask had read behind it is asked for a moment later');
+    await until(says(' · 12 new comments'), `Others wrote there: ${row()?.textContent}`);
+    const [line, status] = ['small', 'small > :nth-child(2)'].map(part => fixtureElement(part, row() ?? host));
+    assert(line.scrollWidth <= line.clientWidth && status.scrollWidth > status.clientWidth,
+      `A long status is cut and the count is not: ${[line, status].map(each => `${each.scrollWidth} in ${each.clientWidth}`).join(', ')}`);
+    row()?.click();
+    assert(JSON.stringify(zoomed) === JSON.stringify([{ kind: 'jira', connectionId: 'account', cloudId: 'cloud', issueId: '7' }]), `The ticket opens over the page: ${JSON.stringify(zoomed)}`);
+    render(true);
+    assert(timers.tick() === 0, 'The page under the ticket asks nothing');
+    count = 0;
+    render(false);
+    await until(says(''), 'What the user read there is no news when they come back');
+    assert(JSON.stringify(asked) === '[false,true,false]', `Only the ask in between was the page's own: ${JSON.stringify(asked)}`);
+    return 'Count what others wrote on the tickets behind a PR';
+  }
+  finally {
+    window.removeEventListener(ZOOM_REFERENCE, onZoom);
+    dispose();
+    timers.restore();
+    hide();
     window.bridge = original;
   }
 }
