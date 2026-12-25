@@ -15,7 +15,7 @@ import { flushSync } from 'react-dom';
 import { SHOW_GROUP_PAGE } from '../../browserGroups';
 import { forgetCached } from '../../dataCache';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, controlTimers, element, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
+import { assert, button, controlTimers, element, press, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { waitingStep, waitingSteps } from '../../pulls/fixtures/waitingSteps';
 import { STEPS_CHANGED, type StepAction, type WaitingStep, type WaitingSteps } from '../../pulls/steps';
@@ -131,6 +131,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     let reads = 0;
     let slow: ((rows: WaitingSteps[]) => void) | undefined;
     let first: ((rows: WaitingSteps[]) => void) | undefined;
+    let noPage: ((why: Error) => void) | undefined;
     return await runScenarios([
       ['answers each step by its own buttons, five seconds later, and shows what waits then', onHome(both, async home => {
         await home.say('Send', LATE.question);
@@ -263,6 +264,19 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => home.host.textContent?.includes('It is there') === true, 'The user may have looked on their phone');
         assert(alert(home) === 'Add a Slack page to a group first.', `Why nothing opened: ${alert(home)}`);
       }, undefined, { openSlackInGroup: async () => { throw new Error('Add a Slack page to a group first.'); } })],
+      ['waits in Look with the other answers off, and takes a second press on it for no answer', onHome({ waiting: [waitingSteps(unsure({ id: 'slow-look' }))] }, async home => {
+        const look = button('Look', home.host), others = ['Send again', 'Leave out'].map(name => button(name, home.host));
+        press(look);
+        await until(() => look.getAttribute('aria-busy') === 'true', 'It waits in its place');
+        assert(!look.disabled && document.activeElement === look && others.every(other => other.disabled), 'It keeps the keyboard, and nothing else can be pressed');
+        noPage?.(new Error('Add a Slack page to a group first.'));
+        await until(() => home.host.textContent?.includes('It is there') === true, 'The user may have looked on their phone');
+        const there = button('It is there', home.host);
+        there.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }));
+        await settle();
+        assert(home.host.querySelector('.card-acting') === null, 'The second press of a double click was for Look');
+        assert(document.activeElement === there && others.every(other => !other.disabled), 'The keyboard goes on from there');
+      }, undefined, { openSlackInGroup: () => new Promise((_resolve, reject) => { noPage = reject; }) })],
       ['stays on the only card until its step has ended, also while the list is read again', onHome(alone, async home => {
         await home.say('Send');
         await home.pass();

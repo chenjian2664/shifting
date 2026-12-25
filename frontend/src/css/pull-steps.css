@@ -19,7 +19,7 @@
 .pull-step.is-asking { display: block; }
 .pull-step__act { margin: 5px 0 0 var(--space-3); }
 /* The button that leaves a step out stands over the end of its words, or before the button that acts. */
-.pull-step:has(> .pull-step__act) > .pull-details__again { position: static; margin: 5px calc(-1 * var(--space-2)) 0 var(--space-1); background: none; }
+.pull-step:has(> .pull-step__act) > .pull-details__again { position: relative; inset: auto; margin: 5px calc(-1 * var(--space-2)) 0 var(--space-1); background: none; }
 .pull-step > .pull-step__act { order: 1; }
 .pull-step__answers { display: flex; gap: var(--space-1); margin: 0 0 var(--space-1-5) 24px; }
 .pull-step__answers > .pull-step__act { margin: 0; }

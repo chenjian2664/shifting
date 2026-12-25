@@ -55,7 +55,7 @@ describe('StepsDecideCard', () => {
     const unsure = waitingStep({ state: 'UNSURE', detail: 'Slack did not answer, so it may be there already', button: 'Send again' });
     const html = body(card(waitingSteps(unsure)));
     expect(words(html)).toContain('Slack did not answer, so it may be there already Look Send again Leave out');
-    expect(html).toMatch(/data-variant="default"[^>]*>Look</);
+    expect(html).toMatch(/data-variant="default"[^>]*><span class="slate-wait__label">Look</);
     expect(html).toMatch(/data-variant="ghost"[^>]*>Send again</);
   });
 

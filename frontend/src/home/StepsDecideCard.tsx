@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 
-import { Button, TimelineQuote } from '@shifting/ui/slate';
+import { Button, TimelineQuote, WaitButton } from '@shifting/ui/slate';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { Check, CircleMinus, CircleQuestionMark, Clock, GitPullRequest, ListChecks, Send, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
@@ -145,11 +146,12 @@ function Step({ step, led, held, onAnswer }: StepAnswering & { step: WaitingStep
       {why !== failed && <p className="steps-decide__why">{why}</p>}
       <div ref={answer.ref} className="decision-answer">
         <AnswerButtons acting={held.acting} error={failed}>
+          {/* The same button goes on with other words, so it keeps the keyboard and must not take the rest of the press before. */}
           {place !== undefined && looked !== step.revision
-            ? <Button size="sm" type="button" {...main} disabled={busy} onClick={() => void run(async () => { try { await place(); } finally { setLooked(step.revision); } })}>Look</Button>
-            : unsure && <Button size="sm" type="button" {...main} title="It is done then, and nothing is sent" onClick={say('found', FOUND)}>It is there</Button>}
-          <Button size="sm" type="button" {...unsure ? other : main} onClick={say('send', { pending: step.doing, done: step.done, icon: Send, tone: 'link' })}>{step.button}</Button>
-          <Button size="sm" type="button" {...other} onClick={say('leave-out', LEFT_OUT)}>Leave out</Button>
+            ? <WaitButton size="sm" {...main} onClick={() => run(async () => { try { await place(); } finally { setLooked(step.revision); pressedAway(); } })}>Look</WaitButton>
+            : unsure && <WaitButton size="sm" {...main} title="It is done then, and nothing is sent" onClick={say('found', FOUND)}>It is there</WaitButton>}
+          <Button size="sm" type="button" {...unsure ? other : main} disabled={busy} onClick={say('send', { pending: step.doing, done: step.done, icon: Send, tone: 'link' })}>{step.button}</Button>
+          <Button size="sm" type="button" {...other} disabled={busy} onClick={say('leave-out', LEFT_OUT)}>Leave out</Button>
         </AnswerButtons>
       </div>
     </div>

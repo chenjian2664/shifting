@@ -12,7 +12,8 @@
  * limitations under the License.
  */
 import { plural } from '@shifting/ui/displayText';
-import { Button } from '@shifting/ui/slate';
+import { Button, WaitButton } from '@shifting/ui/slate';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { Clock, GitMerge, GitPullRequestArrow } from 'lucide-react';
 import { useEffect, type ReactNode } from 'react';
 import { once, setTicketRule, StepRow, TicketRow, useOpenRows } from '../pulls/StepRow';
@@ -83,15 +84,15 @@ function Planned({ workspaceId, about, icon, head, steps, ruled, onChanged }: Tu
     }
     finally { await onChanged(); }
   });
-  const row = (id: string) => ({ ...rows.row(id), onChanged, spelled: true });
+  const row = (id: string) => ({ ...rows.row(id), onChanged, spelled: true, off: busy });
   return <section className="planned-steps" aria-label={head}>
     <header>{icon}<span>{head}</span><small>{facts({ steps, ruled })}</small></header>
     {tickets.map(ticket => <TicketRow key={ticket.key} {...row(ticket.key)} workspaceId={workspaceId} pull={about} ticket={ticket} />)}
     {steps.map(step => <StepRow key={step.id} {...row(step.id)} pull={about} tickets={tickets} step={step} />)}
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
     {waits && !rows.any && <footer>
-      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => rows.row(ids[0]).onEdit(true)}>Change</Button>
-      {ruled.every(({ first }) => first) && <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={once(() => { void undo(); })}>Undo</Button>}
+      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { pressedAway(); rows.row(ids[0]).onEdit(true); }}>Change</Button>
+      {ruled.every(({ first }) => first) && <WaitButton variant="ghost" size="sm" busy={busy} onClickCapture={once} onClick={undo}>Undo</WaitButton>}
     </footer>}
   </section>;
 }

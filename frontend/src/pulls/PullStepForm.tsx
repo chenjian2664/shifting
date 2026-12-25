@@ -12,6 +12,7 @@
  * limitations under the License.
  */
 import { Button, SegmentedControl, Textarea } from '@shifting/ui/slate';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import ComposerModelControls from '../agents/ComposerModelControls';
 import { itemStartProviders, launchReady, useLaunchChoice } from '../agents/StartDevelopmentDialog';
@@ -157,22 +158,25 @@ export function StepForm({ workspaceId, pull, tickets, step, first = 'MERGED', a
   const wrong = error ?? refused ?? (step?.state === 'FAILED' ? step.detail : null);
   const fields = { action, busy, onRefused: setRefused };
   const save = () => {
-    if (!busy && ready(action)) void run(async () => { await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision); typed.delete(key); onClose(); });
+    if (busy || !ready(action)) return;
+    // What stands here next hears neither the rest of a double click nor the key that is held on.
+    pressedAway();
+    void run(async () => { await onSave(moment, step === null ? action : kept(initial, action, pull.address), revision); typed.delete(key); onClose(); });
   };
   return <form ref={form} className="pull-step__form" aria-label={NAMES[action.kind]} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => {
     onEscape(event, onClose);
     // What goes out cannot be taken back, so only the button sends it.
-    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) event.preventDefault();
+    if (event.key === 'Enter' && (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)) event.preventDefault();
   }}>
     {action.kind === 'SLACK' && <SlackFields {...fields} action={action} workspaceId={workspaceId} number={pull.number} onChange={setAction} />}
     {action.kind === 'TICKET_COMMENT' && <CommentFields {...fields} action={action} tickets={jiraTickets(tickets)} onChange={setAction} />}
     {action.kind === 'NEW_TICKET' && <TicketFields {...fields} action={action} workspaceId={workspaceId} tickets={jiraTickets(tickets)} onChange={setAction} />}
     {action.kind === 'EMAIL' && <MailFields {...fields} action={action} onChange={setAction} />}
     {action.kind === 'TASK' && <TaskFields {...fields} action={action} workspaceId={workspaceId} onChange={setAction} />}
-    {moments.length > 1 && <SegmentedControl aria-label="When" className="pull-step__when" options={moments.map(value => ({ value, label: MOMENTS[value] }))} value={moment} onValueChange={chooseMoment} />}
+    {moments.length > 1 && <SegmentedControl aria-label="When" className="pull-step__when" options={moments.map(value => ({ value, label: MOMENTS[value], disabled: busy }))} value={moment} onValueChange={chooseMoment} />}
     {wrong !== null && <div className="pull-details__error" role="alert">{wrong}</div>}
-    <footer><Button size="sm" type="submit" disabled={busy || !ready(action)}>{does}</Button>
-      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { typed.delete(key); onClose(); }}>Cancel</Button>
+    <footer><Button size="sm" type="submit" pending={busy} disabled={!ready(action)}>{does}</Button>
+      <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { pressedAway(); typed.delete(key); onClose(); }}>Cancel</Button>
       {AS_YOU[action.kind] !== undefined && <small>{AS_YOU[action.kind]}</small>}</footer>
   </form>;
 }
@@ -390,14 +394,16 @@ export function TicketRuleForm({ ticket, onSave, onClose }: { ticket: StepTicket
   const form = useFormFocus();
   useEffect(() => { if (error !== null) setRevision(ticket.revision); }, [error, ticket.revision]);
   const save = () => {
-    if (!busy) void run(async () => { await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision); onClose(); });
+    if (busy) return;
+    pressedAway();
+    void run(async () => { await onSave({ mode, status: blank(status) ? null : status.trim(), comment, includeUnmerged: rule?.includeUnmerged ?? false }, revision); onClose(); });
   };
   return <form ref={form} className="pull-step__form" aria-label={`When it merges: ${ticket.label}`} onSubmit={event => { event.preventDefault(); save(); }} onKeyDown={event => onEscape(event, onClose)}>
-    {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" disabled={busy} onChange={event => setStatus(event.target.value)} /></Field>}
+    {ticket.kind === 'JIRA' && <Field label={`Set ${ticket.label} to`}><input value={status} maxLength={100} placeholder="Done" readOnly={busy} onChange={event => setStatus(event.target.value)} /></Field>}
     <label className="pull-step__check"><input type="checkbox" checked={comment} disabled={busy} onChange={event => setComment(event.target.checked)} />With a comment</label>
     {comment && <p className="pull-step__says">“{ticket.ruleSays}”</p>}
-    <SegmentedControl aria-label="How" className="pull-step__when" options={[{ value: 'AUTO', label: 'By itself' }, { value: 'ASK', label: 'Ask me first' }]} value={mode} onValueChange={setMode} />
+    <SegmentedControl aria-label="How" className="pull-step__when" options={[{ value: 'AUTO', label: 'By itself', disabled: busy }, { value: 'ASK', label: 'Ask me first', disabled: busy }]} value={mode} onValueChange={setMode} />
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
-    <footer><Button size="sm" type="submit" disabled={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={onClose}>Cancel</Button></footer>
+    <footer><Button size="sm" type="submit" pending={busy}>{rule === undefined ? 'Add' : 'Save'}</Button><Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => { pressedAway(); onClose(); }}>Cancel</Button></footer>
   </form>;
 }

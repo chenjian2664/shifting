@@ -11,10 +11,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { TWICE_MS } from '@shifting/ui/usePopoverDismiss';
 import { flushSync } from 'react-dom';
 import { useState } from 'react';
 import { PlannedSteps, usePlannedSteps } from '../../agents/PlannedSteps';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, press, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE } from '../../githubReference';
 import { HISTORY_CHANGED } from '../../home/timelineEvent';
@@ -355,10 +356,17 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       changeInput(to, 'cleo@demo.example');
       await settle();
       assert(!button('Send', form).disabled, 'It could go out');
-      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
-      to.dispatchEvent(enter);
-      assert(enter.defaultPrevented && shown.calls.length === 0, 'Enter in a field sends nothing');
+      const entered = (field: Element) => {
+        const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+        field.dispatchEvent(enter);
+        assert(enter.defaultPrevented && shown.calls.length === 0, 'Enter in a field or a list sends nothing');
+      };
+      entered(to);
       button('Cancel', form).click();
+      await until(() => shown.host.querySelector('.pull-step__form') === null, 'The form closes');
+      const slack = await choose(shown, 'Tell someone in Slack');
+      entered(element('select', slack));
+      button('Cancel', slack).click();
     }, { state: 'merged' })],
     ['a pull request that closed is never called merged', () => each({ ...none, steps: [step(SLACK, { state: 'LEFT_OUT', since: DAYS_AGO })] }, async shown => {
       const words = element<HTMLTextAreaElement>('textarea', await choose(shown, 'Tell someone in Slack')).value;
@@ -644,6 +652,89 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['a step under way turns like every other wait', () => each({ ...none, steps: [step(NEXT, { state: 'STARTED' }), step(SLACK)] }, async ({ host, rows }) => {
       assert(rows()[0] === 'Start “Limit by plan” | Doing it now' && host.querySelectorAll('.pull-step .slate-spinner').length === 1, `It has the spinner, and no other: ${rows().join(', ')}`);
     }, { state: 'merged' })],
+    ['a pressed button waits where it is with the others off, and a refusal gives all of them back', async () => {
+      let end = (_refusal?: Error) => {};
+      const slow = () => new Promise<never>((resolve, reject) => { end = refusal => refusal === undefined ? resolve(undefined as never) : reject(refusal); });
+      const waits = async (host: ParentNode, name: string, others: string[]) => {
+        const one = button(name, host), { width, height } = one.getBoundingClientRect();
+        press(one);
+        await until(() => one.querySelector('.slate-spinner') !== null, `${name} shows that it waits`);
+        const now = one.getBoundingClientRect();
+        assert(one.isConnected && one.getAttribute('aria-busy') === 'true' && !one.disabled && document.activeElement === one && now.width === width && now.height === height,
+          `${name} keeps its size and the keyboard: ${width} x ${height}, then ${now.width} x ${now.height}`);
+        assert(others.every(other => button(other, host).matches(':disabled')), `Its neighbours are off: ${others.filter(other => !button(other, host).matches(':disabled')).join()}`);
+        end(new Error('It gave no answer'));
+        await until(() => host.querySelector('[role="alert"]')?.textContent === 'It gave no answer', 'Why nothing happened shows');
+        assert(one.isConnected && one.getAttribute('aria-busy') === null && document.activeElement === one && others.every(other => !button(other, host).matches(':disabled')), `${name} can be pressed again`);
+      };
+      await each({ ...none, steps: [step(MAIL, { state: 'IDEA' })] }, async ({ host }) => {
+        await waits(host, 'Add', ['Leave out']);
+        await waits(host, 'Leave out', ['Add']);
+      }, {}, { answerPullStep: slow });
+      await each({ ...none, steps: [step(SLACK, { state: 'FAILED', detail: 'Slack gave no answer' })] }, async ({ host }) => {
+        await waits(host, 'Try again', ['Leave out: Not sent to ana in #uploads']);
+        await waits(host, 'Leave out: Not sent to ana in #uploads', ['Try again']);
+      }, { state: 'merged' }, { answerPullStep: slow });
+      await each({ ...none, steps: [step(NEXT)] }, async shown => {
+        const { host } = shown;
+        element<HTMLButtonElement>('.pull-step .pull-details__row', host).click();
+        await settle();
+        const text = element<HTMLTextAreaElement>('textarea', host);
+        changeInput(text, 'Go on with the limit of each plan.');
+        await settle();
+        await waits(element('.pull-step__form', host), 'Save', ['Cancel']);
+        assert(text.value === 'Go on with the limit of each plan.' && !text.disabled, 'The words are still there');
+        button('Cancel', host).click();
+      }, {}, { changePullStep: slow });
+      const turn = showTurn([step(SLACK), step(MAIL)], [], { answerPullStep: slow });
+      try {
+        await until(() => turn.rows().length === 2, 'The steps show');
+        await waits(turn.host, 'Undo', ['Change', 'Leave out: Tell ana in #uploads', 'Leave out: Email cleo']);
+      }
+      finally { turn.dispose(); }
+    }],
+    ['the keyboard stays with a step once the button that had it did its work', () => each({ ...none, steps: [step(MAIL, { state: 'IDEA' })] }, async ({ host, rows }) => {
+      press(button('Add', host), 'keys');
+      await until(() => rows()[0]?.startsWith('Email cleo | '), 'It is planned');
+      await until(() => document.activeElement === element('.pull-step .pull-details__row', host), 'The next key goes to its row');
+    })],
+    ['a key held on a form’s button, or the second click of a double click, does nothing to what is there next', async () => {
+      // Nothing is left of the presses before.
+      await new Promise(done => setTimeout(done, TWICE_MS));
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+      const twice = controlTimers(TWICE_MS);
+      const goesOn = (): boolean => {
+        const next = document.activeElement ?? document.body;
+        const heard = [new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }), new MouseEvent('click', { detail: 2, bubbles: true, cancelable: true })].filter(event => next.dispatchEvent(event));
+        // The key is let go, and the time for a second click is over.
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', bubbles: true }));
+        twice.tick();
+        return heard.length > 0;
+      };
+      try {
+        for (const kept of [{ ...none, steps: [step(NEXT)] }, { ...none, tickets: [ticket()] }]) {
+          await each(kept, async ({ host }) => {
+            for (const name of ['Cancel', 'Save']) {
+              press(element<HTMLButtonElement>('.pull-step .pull-details__row', host), 'keys');
+              await until(() => host.querySelector('.pull-step__form') !== null, 'The form opens');
+              assert(!goesOn(), 'What opened it writes nothing in it');
+              press(button(name, element('.pull-step__form', host)), 'keys');
+              await until(() => host.querySelector('.pull-step__form') === null, `${name} closes it`);
+              assert(!goesOn(), `${name} opens nothing again`);
+            }
+          });
+        }
+        const turn = showTurn([step(MAIL, { state: 'IDEA' }), step(NEXT)]);
+        try {
+          await until(() => turn.rows().length === 2, 'What a turn planned shows');
+          press(button('Change', turn.host), 'keys');
+          await until(() => turn.host.querySelector('.pull-step__form') !== null, 'Change opens the first step');
+          assert(!goesOn() && turn.calls.length === 0, 'And says nothing to it');
+        }
+        finally { turn.dispose(); }
+      }
+      finally { twice.restore(); }
+    }],
     ['a closed pull request with nothing planned shows nothing, and long words never widen the panel', async () => {
       const shown = showSteps(none, { state: 'closed' });
       try {

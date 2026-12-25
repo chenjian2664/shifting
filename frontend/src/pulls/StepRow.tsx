@@ -13,7 +13,8 @@
  */
 import { JiraIcon } from '@shifting/jira/renderer';
 import { relativeTime } from '@shifting/ui/relativeTime';
-import { Button, RowLink, Spinner, TimelineQuote } from '@shifting/ui/slate';
+import { RowLink, Spinner, TimelineQuote, WaitButton } from '@shifting/ui/slate';
+import { pressedAway } from '@shifting/ui/usePopoverDismiss';
 import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import BotFace from '../BotFace';
@@ -84,11 +85,11 @@ type LineProps = {
   /** Its name alone does, such as everybody who gets an email. */
   whole?: boolean;
   onOpen?: () => void;
-  /** The one thing that it waits for. */
-  act?: { label: string; run: () => void };
-  onLeaveOut?: () => void;
+  /** The one thing that it waits for. A button waits in its place for the promise its answer gives. */
+  act?: { label: string; run: () => unknown };
+  onLeaveOut?: () => unknown;
   /** The other answer, when both show under it. */
-  other?: { label: string; run: () => void };
+  other?: { label: string; run: () => unknown };
   busy?: boolean;
   /** Why the last answer did nothing. */
   error?: string | null;
@@ -98,11 +99,11 @@ type LineProps = {
 /** Longer words fold here, behind a line that shows them all. */
 const WORDS = 8;
 
-/** The row under a button moves up once it is answered, so the second click of a double click must not answer the next one. */
-export const once = (run: () => void) => ({ detail }: MouseEvent): void => { if (detail < 2) run(); };
+/** For a button's `onClickCapture`: the row under it moves up once it is answered, so the second click of a double click must not answer the next one. */
+export const once = (press: MouseEvent): void => { if (press.detail > 1) { press.preventDefault(); press.stopPropagation(); } };
 
 export function StepLine({ icon, name, says, words, title, tone, wraps = tone !== undefined, whole = false, onOpen, act, other, onLeaveOut, busy = false, error = null, line }: LineProps) {
-  const button = act !== undefined && <Button variant="outline" size="xs" type="button" className="pull-step__act" disabled={busy} onClick={once(act.run)}>{act.label}</Button>;
+  const button = act !== undefined && <WaitButton variant="outline" size="xs" className="pull-step__act" busy={busy} onClickCapture={once} onClick={act.run}>{act.label}</WaitButton>;
   const all = words !== undefined && <TimelineQuote boxed={false} lines={WORDS} more="Show all that it writes" className="pull-step__words">{words}</TimelineQuote>;
   return <>
     <div ref={line} className={`pull-details__linked pull-step${other === undefined ? '' : ' is-asking'}${wraps ? ' is-told' : ''}${whole ? ' is-whole' : ''}`}>
@@ -110,9 +111,9 @@ export function StepLine({ icon, name, says, words, title, tone, wraps = tone !=
         <span className={`pull-details__state${tone === undefined ? '' : ` is-${tone}`}`}>{icon}</span>
         <span className="pull-details__name">{name}{says !== null && <small>{says}</small>}</span>
       </RowLink>
-      {other === undefined ? button : <>{all}<div className="pull-step__answers">{button}<Button variant="ghost" size="xs" type="button" disabled={busy} onClick={once(other.run)}>{other.label}</Button></div></>}
-      {onLeaveOut !== undefined && <button type="button" className="pull-details__again" title="Leave this out" aria-label={`Leave out: ${name}`} disabled={busy} onClick={once(onLeaveOut)}>
-        <X aria-hidden="true" /></button>}
+      {other === undefined ? button : <>{all}<div className="pull-step__answers">{button}<WaitButton variant="ghost" size="xs" busy={busy} onClickCapture={once} onClick={other.run}>{other.label}</WaitButton></div></>}
+      {onLeaveOut !== undefined && <WaitButton variant="ghost" size="icon-xs" className="pull-details__again disabled:opacity-0" title="Leave this out" aria-label={`Leave out: ${name}`} busy={busy}
+        onClickCapture={once} onClick={onLeaveOut}><X className="size-3.5" aria-hidden="true" /></WaitButton>}
     </div>
     {other === undefined && all}
     {error !== null && <div className="pull-details__error" role="alert">{error}</div>}
@@ -138,6 +139,8 @@ export type Changeable = {
   onChanged: () => Promise<void>;
   /** Under an answer: shows all that a step writes. */
   spelled?: boolean;
+  /** Something is done to the whole list, so a row takes no answer of its own. */
+  off?: boolean;
 };
 
 /** Which rows of a list are open. Several can be, so no row folds what stands in another one. */
@@ -150,36 +153,49 @@ export function useOpenRows(): { any: boolean; row: (id: string) => Pick<Changea
   return { any: open.size > 0, row };
 }
 
-/** Once a form has closed and nothing else has the focus, the keyboard goes on where it left the list: at `button`. */
-export function useFocusBack(open: boolean, button: () => HTMLElement | null | undefined): void {
+/** Once a form has closed, or a button did its work, and nothing else has the focus, the keyboard goes on where it left the list: at `button`. */
+export function useFocusBack(open: boolean, button: () => HTMLElement | null | undefined, preventScroll = false): void {
   const was = useRef(open);
   useEffect(() => {
-    if (was.current && !open && document.activeElement === document.body) button()?.focus();
+    if (was.current && !open && document.activeElement === document.body) button()?.focus({ preventScroll });
     was.current = open;
   });
 }
 
 /** One answer at a time, after which how things stand is read again, also when it was refused because they had moved on. */
-function useAnswers({ editing, onEdit, onChanged }: Changeable) {
+function useAnswers({ editing, onEdit, onChanged, off = false }: Changeable) {
   const { busy, error, setError, run } = useAsyncAction();
   const line = useRef<HTMLDivElement>(null);
-  useFocusBack(editing, () => line.current?.querySelector('button'));
+  const back = () => line.current?.querySelector('button');
+  useFocusBack(editing, back);
+  // The answer may take a while, and the user reads on somewhere else: after a press there, the keyboard is there too.
+  const elsewhere = useRef(false);
+  useEffect(() => {
+    if (!busy) return undefined;
+    elsewhere.current = false;
+    const away = ({ target }: PointerEvent) => { if (!line.current?.contains(target as Node)) elsewhere.current = true; };
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [busy]);
+  useFocusBack(busy, () => elsewhere.current ? null : back(), true);
   const changing = useCallback(async (work: () => Promise<unknown>) => {
     try { await work(); }
     finally { await onChanged(); }
   }, [onChanged]);
+  // What the key that pressed a button does while it stays down is not for the row that has the keyboard next.
+  const press = (work: () => Promise<unknown> | void) => () => { pressedAway(); return run(work); };
   return {
-    shared: { busy, error, line },
+    shared: { busy: busy || off, error, line },
     changing,
-    edit: () => { setError(null); onEdit(true); },
+    edit: () => { pressedAway(); setError(null); onEdit(true); },
     close: () => onEdit(false),
-    open: (work: () => Promise<unknown> | void) => () => { void run(async () => { await work(); }); },
-    answer: (work: () => Promise<unknown>) => () => { void run(() => changing(work)); },
+    open: press,
+    answer: (work: () => Promise<unknown>) => press(() => changing(work)),
   };
 }
 
 /** What nobody knows is looked at first. Then the user says that it is there, or has it done again. */
-function useLook(about: string, place: (() => Promise<unknown> | void) | undefined, { open, found, again }: { open: (work: () => Promise<unknown> | void) => () => void; found: () => void; again: () => void }): Pick<LineProps, 'act' | 'other'> {
+function useLook(about: string, place: (() => Promise<unknown> | void) | undefined, { open, found, again }: { open: (work: () => Promise<unknown> | void) => () => unknown; found: () => unknown; again: () => unknown }): Pick<LineProps, 'act' | 'other'> {
   const [looked, setLooked] = useState('');
   // Where Shifting cannot open the place, the user may still have looked there.
   if (place !== undefined && looked !== about) return { act: { label: 'Look', run: open(async () => { try { await place(); } finally { setLooked(about); } }) } };
