@@ -418,7 +418,7 @@ public class StepTools
         // Nobody has to prove that they want to be asked. The words that asked for a step stay with it when others only put it right.
         Optional<String> asked = said.filter(words -> how == How.ASK_FIRST && before.isPresent() || wrote(task, turn, words))
                 .map(words -> byItself && goes.isEmpty() ? words : before.flatMap(PullRequestStep::said).orElse(words));
-        PullRequestStep step = steps.getObject().add(task, turn, when.moment, action, asked, byItself);
+        PullRequestStep step = steps.getObject().add(task, turn, when.moment, plan.action(), asked, byItself);
         String replaces = before.filter(old -> asked.isPresent() && !old.action().equals(step.action()))
                 .map(_ -> "It takes the place of the words that were planned there. ").orElse("");
         if (step.state() == State.IDEA) {

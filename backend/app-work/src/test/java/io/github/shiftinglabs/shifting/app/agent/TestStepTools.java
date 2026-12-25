@@ -195,7 +195,7 @@ class TestStepTools
         }).extracting(PullRequestStep::action).containsExactly(
                 new TicketComment("connection", "cloud", "7", "DEMO-7", "Uploads say why they fail now: {pull request}"),
                 new Email("riley@demo.example", ImmutableList.of("cleo@demo.example"), ImmutableList.of(), "Upload limits", "20 MB work now."),
-                new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.empty(), Optional.empty(), Optional.empty()));
+                new NextTask("Limit by plan", "Let each plan have its own limit.", Optional.of("claude"), Optional.of("opus"), Optional.empty()));
         assertThat(all.path("steps")).hasSize(3);
         assertThat(all.at("/steps/0").toString()).isEqualTo("{\"step\":\"" + planned().getFirst().id() + "\",\"when\":\"merges\",\"do\":\"ticket_comment\",\"ticket\":\"DEMO-7\","
                 + "\"text\":\"Uploads say why they fail now: {pull request}\",\"state\":\"planned\"}");
@@ -399,6 +399,11 @@ class TestStepTools
         assertThat(done("DEMO-7", "When this is merged, comment on DEMO-7. Close it, too.").path("note").asText()).startsWith("Planned.");
         assertThatThrownBy(() -> done("DEMO-7", "When this is merged, comment on DEMO-7. Close it at once.")).as("one of them is not theirs")
                 .hasMessageContaining("not the user's own words");
+
+        says(typed("When this is merged, don't close DEMO-9."));
+        for (String pieces : ImmutableList.of("When this is merged\nclose DEMO-9.", "When this is merged\nclose\nDEMO-9")) {
+            assertThatThrownBy(() -> done("DEMO-9", pieces)).as("a refusal in pieces is still one").hasMessageContaining("they say not to do it");
+        }
     }
 
     @Test
@@ -1089,10 +1094,15 @@ class TestStepTools
     private record Work(Class<? extends StepAction> kind)
             implements StepWork
     {
+        /** As the real one, a next task gets the model of now. One that names a model is looked up in a list, which may not be there yet. */
         @Override
         public StepAction check(String workspaceId, StepAction action)
         {
-            return action;
+            if (!(action instanceof NextTask next)) {
+                return action;
+            }
+            assertThat(next.model()).as("a model that nobody chose is not looked up").isEmpty();
+            return new NextTask(next.title(), next.text(), Optional.of("claude"), Optional.of("opus"), Optional.empty());
         }
 
         @Override
