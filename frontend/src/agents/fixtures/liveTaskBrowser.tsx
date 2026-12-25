@@ -486,6 +486,71 @@ async function everyPageHasTheSameWords(): Promise<void> {
   finally { dispose(); task.dispose(); }
 }
 
+async function lostAnswerIsNoSecondMessage(): Promise<void> {
+  const task = await atRest(), words = 'Then measure them';
+  try {
+    await task.open();
+    const start = task.hold('startAgentTurn'), send = async () => { button('Send message', task.host).click(); await settle(); };
+    const checking = () => task.host.querySelector('.agt-notice')?.textContent?.includes('Checking whether') === true;
+    await task.write(words);
+    await send();
+    await start.refuse(UNCONFIRMED_REQUEST);
+    assert(task.box().value === words && checking(), 'Nobody can say what became of it, so its words come back');
+    // It never got there. What the log shows next is another message, such as one from the phone.
+    task.begin(running(), 'Wait a moment');
+    await task.tell();
+    await until(() => bubbles(task.host, 'Wait a moment').length === 1, 'The other message should come');
+    await settle();
+    assert(task.box().value === words, 'Another message must not take the words with it');
+    task.record({ state: 'COMPLETED', endedAt: ENDED });
+    task.append('lifecycle', { phase: 'TURN_COMPLETED', message: 'Turn completed' });
+    await task.tell();
+
+    // Closed and opened again, it is still the same message.
+    task.close();
+    await task.open();
+    await until(() => !button('Send message', task.host).disabled, 'The words should be sendable again');
+    await send();
+    const [first, second] = start.calls.map(([request]) => (request as { idempotencyKey: string }).idempotencyKey);
+    assert(first === second, 'It should go out under the key it had, so that it cannot run twice');
+    await start.refuse(UNCONFIRMED_REQUEST);
+
+    // This time it did arrive, which only the log of the next page tells.
+    task.close();
+    task.begin(running('next'), words);
+    await task.open();
+    await until(() => bubbles(task.host, words).length === 1 && task.box().value === '', `What the log shows should not wait in the box as well: ${task.box().value}`);
+    task.record({ state: 'COMPLETED', endedAt: ENDED });
+    task.append('lifecycle', { phase: 'TURN_COMPLETED', message: 'Turn completed' });
+    await task.tell();
+
+    // The log has it before its request runs out of time.
+    await task.write('And write it down');
+    await send();
+    task.begin(running('last'), 'And write it down');
+    await task.tell();
+    await until(() => task.host.querySelector('[data-history-anchor="pending-message"]') === null, 'The log should have it');
+    await start.refuse(UNCONFIRMED_REQUEST);
+    assert(task.box().value === '' && !checking(), `Then nothing comes back, and nothing is checked: ${task.box().value}`);
+
+    // So does a message for the queue, whose turn came meanwhile. It waits there no longer.
+    const queue = task.hold('queueAgentInput'), waits = () => task.host.querySelector('.agt-queue__row:not([data-leaving])') !== null;
+    changeInput(task.box(), 'And the guide');
+    await until(() => !button('Run next', task.host).disabled, 'A running turn should take a message to run next');
+    button('Run next', task.host).click();
+    await settle();
+    assert(waits(), 'It should stand in the queue at the click');
+    task.record({ state: 'COMPLETED', endedAt: ENDED });
+    task.append('lifecycle', { phase: 'TURN_COMPLETED', message: 'Turn completed' });
+    task.begin(running('queued'), 'And the guide');
+    await task.tell();
+    await until(() => bubbles(task.host, 'And the guide').length > 0, 'The log should have it');
+    await queue.refuse(UNCONFIRMED_REQUEST);
+    assert(!waits() && task.box().value === '' && !checking(), `What runs already should not wait as well: ${task.host.querySelector('.agt-queue__row')?.textContent}`);
+  }
+  finally { task.dispose(); }
+}
+
 async function hiccupsStaySilent(): Promise<void> {
   const task = await liveTask(), now = performance.now.bind(performance), sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   try {
@@ -1153,6 +1218,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['takes a queued message away at the click and brings it back', removedMessageComesBack],
     ['lets each removal answer for itself, and keeps what Undo brings back for the next page', removalsStandAlone],
     ['has the same words in every page of a task, and sends them once', everyPageHasTheSameWords],
+    ['makes no second message of one whose answer was lost, and loses no words over it', lostAnswerIsNoSecondMessage],
     ['stays silent over a hiccup and offers a way on once it has given up', hiccupsStaySilent],
     ['closes the room under a sent message at once under Reduce Motion', sendClosesItsRoomAtOnceUnderReduceMotion],
     ['starts the next turn without an alarm between the two', nextTurnStartsWithoutAnAlarm],

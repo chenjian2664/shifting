@@ -146,7 +146,7 @@ export default function AgentTaskScreen({
   onOpenSettings,
   headerAction,
 }: AgentTaskScreenProps): React.JSX.Element {
-  const composer = draftOf(taskId), { submissions, ciRequest } = composer;
+  const composer = draftOf(taskId), { submissions, uncertain, ciRequest } = composer;
   const attachments = useSyncExternalStore(composer.subscribe, composer.files, composer.files);
   const [progress, dispatch] = useReducer(agentTaskReducer, undefined, initialAgentTaskState);
   const state = useMemo(() => ({ ...progress, attachments }), [progress, attachments]);
@@ -260,19 +260,18 @@ export default function AgentTaskScreen({
     takesKeyboard.current = taskId;
   };
   usePreparedAgentInput(taskId, addInput);
-  // An uncertain message can turn up in the log after all. Then nothing is being checked any more, and its words leave the box they came
-  // back to, so they are not sent twice. Words that were changed meanwhile are another message.
-  const uncertain = useRef<PendingMessage | null>(null);
+  // An uncertain message can turn up in the log after all, also in a page that opened since. Then nothing is being checked any more, and its
+  // words leave the box they came back to, so they are not sent twice. Words that were changed meanwhile are another message.
   useEffect(() => {
     const message = uncertain.current;
-    uncertain.current = state.pendingMessage?.unconfirmed === true ? state.pendingMessage : null;
-    if (message === null || state.pendingMessage !== null || !wordsArrived(message, state.events)) return;
+    if (message === null || !wordsArrived(message, state.events)) return;
+    uncertain.current = null;
     if (stateRef.current.notice === CHECKING_ACCEPTANCE) dispatch({ type: 'notice/changed', notice: null });
     const rest = behindMessage(composer.read(), message.text);
     if (rest === null) return;
     composer.write(rest);
     composer.detach(message.attachments);
-  }, [composer, state.events, state.pendingMessage]);
+  }, [composer, state.events, uncertain]);
   const inlineSending = useRef(false);
   const ciSending = useRef(false);
 
@@ -804,7 +803,9 @@ export default function AgentTaskScreen({
     submit: (message: string, idempotencyKey: string, attachments: string[], current: () => boolean) => Promise<void>): Promise<void> => runSend(async current => {
     const message = composer.read().trim(), attachments = composer.files(), ids = attachments.map(attachment => attachment.id);
     const idempotencyKey = submissions.keyFor('send', taskId, taskId, message, ids);
+    const sent: PendingMessage = { text: message, attachments, after: stateRef.current.lastSequence, delivery };
     const restore = takeDraft();
+    uncertain.current = null;
     dispatch({ type: 'message/sent', text: message, attachments, delivery });
     dispatch({ type: 'composer/sending', sending: true, starting: delivery === 'TURN' });
     try {
@@ -813,10 +814,17 @@ export default function AgentTaskScreen({
     }
     catch (failure) {
       const unconfirmed = unconfirmedRequest(failure);
+      // The log had it before its request ran out of time. It takes no message away that waited for a turn, so this does.
+      if (unconfirmed && wordsArrived(sent, stateRef.current.events)) {
+        submissions.settled(idempotencyKey);
+        if (current()) dispatch({ type: 'message/cleared' });
+        return;
+      }
       // Sent before under this key, such as a Send whose answer was lost, so the draft is done; the notice says why nothing new was sent.
       if (alreadySent(failure)) submissions.settled(idempotencyKey);
       // A draft that comes back unchanged keeps its key for a retry, also from a page that opens later.
       else restore();
+      if (unconfirmed) uncertain.current = sent;
       if (current()) dispatch({ type: unconfirmed && delivery !== 'QUEUE' ? 'message/unconfirmed' : 'message/cleared' });
       throw failure;
     }

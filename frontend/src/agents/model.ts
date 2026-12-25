@@ -748,6 +748,8 @@ export function createTaskDraft(initial = '') {
     },
     subscribe,
     submissions: createDraftSubmissionTracker(),
+    /** The message whose answer was lost, until the log shows it or its words are sent again. */
+    uncertain: { current: null as PendingMessage | null },
     /** The last message to CI Autofix, whose retry keeps its key and its target. */
     ciRequest: { current: null as { runId: string; message: string; key: string; expectedTurnId?: string } | null },
   };
