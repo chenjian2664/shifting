@@ -11,27 +11,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { DragEdge } from './DragEdge';
+import { DragEdge, keptWidth } from './DragEdge';
 
 const USUAL = 360, MIN = 240, MAX = 520;
 const WIDTH_KEY = 'shifting.work-list-width';
 
 /** The work list's width as last dragged. */
 export function readWorkListWidth(): number {
-  try {
-    const stored = Number(window.localStorage.getItem(WIDTH_KEY));
-    return stored >= MIN && stored <= MAX ? stored : USUAL;
-  }
-  catch { return USUAL; }
-}
-
-function saveWorkListWidth(width: number): void {
-  try { window.localStorage.setItem(WIDTH_KEY, String(width)); }
-  catch { /* the width still holds while Shifting runs */ }
+  const kept = keptWidth(WIDTH_KEY) ?? USUAL;
+  return kept >= MIN && kept <= MAX ? kept : USUAL;
 }
 
 /** The edge between the work list and the page. While the list is hidden it stays, out of sight, so the drag that put the list away can bring it back. */
 export function WorkListEdge({ width, hidden, onWidth, onHide }: { width: number; hidden: boolean; onWidth: (width: number) => void; onHide: (hide: boolean) => void }) {
   return <DragEdge label="Resize the work list" className={`beside-edge is-list${hidden ? ' is-hidden' : ''}`} column="left" width={width} min={MIN} max={MAX} usual={USUAL}
-    onWidth={onWidth} onDone={saveWorkListWidth} onAway={onHide} />;
+    onWidth={onWidth} keptAs={WIDTH_KEY} onAway={onHide} />;
 }

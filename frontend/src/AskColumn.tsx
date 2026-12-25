@@ -37,7 +37,7 @@ import { signInAddress, withoutSecrets } from './webPageRules';
 import RoleModel from './agents/RoleModel';
 import Composer, { StopButton } from './Composer';
 import { ContextChip } from './ContextChip';
-import { DragEdge } from './DragEdge';
+import { DragEdge, keptWidth } from './DragEdge';
 import type { AgendaTargetDto, AssistantAskDto, AssistantItemDto, AssistantLogLineDto, AssistantPageDto, AssistantSummaryDto, BrowserSpace, InAppBrowserTab,
   MarkedText, WebPageRead } from './types';
 
@@ -53,18 +53,7 @@ const MAX_PAGES = 5;
 export const clampAskWidth = (width: number) => Math.round(Math.max(ASK_MIN_WIDTH, Math.min(ASK_MAX_WIDTH, width)));
 
 /** The width Ask was last dragged to on this Mac. */
-export function readAskWidth(): number {
-  try {
-    const stored = Number(window.localStorage.getItem(WIDTH_KEY));
-    return Number.isFinite(stored) && stored > 0 ? clampAskWidth(stored) : ASK_WIDTH;
-  }
-  catch { return ASK_WIDTH; }
-}
-
-function saveAskWidth(width: number) {
-  try { window.localStorage.setItem(WIDTH_KEY, String(width)); }
-  catch { /* the width still holds while Shifting runs */ }
-}
+export const readAskWidth = () => clampAskWidth(keptWidth(WIDTH_KEY) ?? ASK_WIDTH);
 
 // Each page goes on in its own conversation while Shifting runs, since another page's talk means nothing beside it;
 // New starts another for the page, and history picks an earlier one.
@@ -309,7 +298,7 @@ export default function AskColumn({ tab, tabs, spaces, width, onWidth, takeover,
   return (
     <aside className={`ask${takeover ? ' is-takeover' : ''}`} style={takeover ? undefined : { flexBasis: width }} aria-label="Ask about this page" onKeyDown={columnKey}
       onMouseEnter={() => void readSelection(true)} onFocus={() => void readSelection(true)}>
-      {!takeover && <DragEdge label="Resize Ask" className="ask-handle" width={width} min={ASK_MIN_WIDTH} max={ASK_MAX_WIDTH} onWidth={onWidth} onDone={saveAskWidth} />}
+      {!takeover && <DragEdge label="Resize Ask" className="ask-handle" width={width} min={ASK_MIN_WIDTH} max={ASK_MAX_WIDTH} onWidth={onWidth} keptAs={WIDTH_KEY} />}
       <div className="ask-head">
         {takeover && <button type="button" className="ask-backpage" onClick={onClose}><ArrowLeft size={14} aria-hidden="true" />Back to page</button>}
         {history && <button type="button" className="ask-icon" aria-label="Back to the conversation" title="Back to the conversation" onClick={() => setHistory(false)}>

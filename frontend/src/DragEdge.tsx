@@ -16,18 +16,28 @@ import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type Pointe
 /** How far past its smallest width a column is dragged before it goes away. */
 const AWAY = 60;
 
+/** The width that the edge which keeps it as `key` was last left on; null before that. */
+export function keptWidth(key: string): number | null {
+  try {
+    const stored = Number(window.localStorage.getItem(key));
+    return Number.isFinite(stored) && stored > 0 ? stored : null;
+  }
+  catch { return null; }
+}
+
 /**
- * The edge of a column: dragging it away from the column widens it, and ← and → move it 10 px. The width stays between min and max; onDone gets
- * the width the drag or key ended on, to keep it.
+ * The edge of a column: dragging it away from the column widens it, and ← and → move it 10 px. The width stays between min and max, and the one
+ * a drag or a key ended on is kept on this Mac.
  */
-export function DragEdge({ label, className, width, min, max, onWidth, onDone, column = 'right', usual, onAway }: {
+export function DragEdge({ label, className, width, min, max, onWidth, keptAs, column = 'right', usual, onAway }: {
   label: string;
   className: string;
   width: number;
   min: number;
   max: number;
   onWidth: (width: number) => void;
-  onDone: (width: number) => void;
+  /** What this Mac keeps the width under. */
+  keptAs: string;
   /** The side of the edge its column is on. */
   column?: 'left' | 'right';
   /** The width a double click goes back to. */
@@ -41,6 +51,10 @@ export function DragEdge({ label, className, width, min, max, onWidth, onDone, c
   putAway.current = onAway;
   const wider = column === 'left' ? 1 : -1;
   const clamp = (value: number) => Math.round(Math.max(min, Math.min(max, value)));
+  const keep = (value: number) => {
+    try { window.localStorage.setItem(keptAs, String(value)); }
+    catch { /* the width still holds while Shifting runs */ }
+  };
   const start = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -66,13 +80,13 @@ export function DragEdge({ label, className, width, min, max, onWidth, onDone, c
       edge.removeEventListener('pointerup', end);
       edge.removeEventListener('pointercancel', end);
       setDragging(false);
-      if (!away) onDone(last);
+      if (!away) keep(last);
     };
     edge.addEventListener('pointermove', move);
     edge.addEventListener('pointerup', end);
     edge.addEventListener('pointercancel', end);
   };
-  const go = (next: number) => { onWidth(next); onDone(next); };
+  const go = (next: number) => { onWidth(next); keep(next); };
   const key = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();

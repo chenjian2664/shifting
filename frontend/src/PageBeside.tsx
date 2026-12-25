@@ -13,7 +13,7 @@
  */
 import { useEffect, useState, type RefObject } from 'react';
 import { PAGE_MIN_WIDTH } from './AskColumn';
-import { DragEdge } from './DragEdge';
+import { DragEdge, keptWidth } from './DragEdge';
 import { overlaps } from './nativeViews';
 
 /** The app side keeps this much beside a page; a narrower window shows the page over the app. */
@@ -33,18 +33,7 @@ export function saveBeside(beside: boolean): void {
 }
 
 /** The page side's width as last dragged, or null for half of the room. */
-export function readBesideWidth(): number | null {
-  try {
-    const stored = Number(window.localStorage.getItem(WIDTH_KEY));
-    return Number.isFinite(stored) && stored > 0 ? stored : null;
-  }
-  catch { return null; }
-}
-
-function saveBesideWidth(width: number): void {
-  try { window.localStorage.setItem(WIDTH_KEY, String(width)); }
-  catch { /* the width still holds while Shifting runs */ }
-}
+export const readBesideWidth = () => keptWidth(WIDTH_KEY);
 
 /** Both sides fit in the room right of the rail and work list. */
 export function besideFits(room: number): boolean {
@@ -69,7 +58,7 @@ export function useWindowWidth(): number {
 /** The edge between the app and a page beside it. */
 export function BesideEdge({ width, room, onWidth }: { width: number; room: number; onWidth: (width: number) => void }) {
   return <DragEdge label="Resize the page beside the app" className="beside-edge" width={width} min={PAGE_MIN_WIDTH} max={room - APP_MIN_WIDTH}
-    onWidth={onWidth} onDone={saveBesideWidth} />;
+    onWidth={onWidth} keptAs={WIDTH_KEY} />;
 }
 
 /**
