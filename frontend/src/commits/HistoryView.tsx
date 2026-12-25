@@ -220,12 +220,15 @@ export default function HistoryView({
   };
 
   // The toolbar's range picker changes `checked` from outside; drop drafts so
-  // an edit typed for one commit never applies to a newly selected one.
-  useEffect(() => {
+  // an edit typed for one commit never applies to a newly selected one. An
+  // effect would drop them also when a page that was kept shows again.
+  const [draftsOf, setDraftsOf] = useState(checked);
+  if (draftsOf !== checked) {
+    setDraftsOf(checked);
     setEditTitle(null);
     setEditBody(null);
     setSquashDraft(null);
-  }, [checked]);
+  }
 
   /** The whole day, not just the rows rendered so far under the scroll limit. */
   const dayShas = (label: string) =>

@@ -12,9 +12,10 @@
  * limitations under the License.
  */
 import { flushSync } from 'react-dom';
-import { assert, element, settle, textButton, until } from '../../fixtures/harness';
+import { assert, changeInput, element, settle, textButton, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { Bridge, GitCommitDto, GitDiffFileDto } from '../../types';
+import { KeptPage } from '../../Zoom';
 import HistoryView from '../HistoryView';
 
 export async function run(): Promise<string> {
@@ -76,6 +77,18 @@ export async function run(): Promise<string> {
       'A successful retry must clear the error and display only the selected commit’s files');
     assert(reads.length === 4 && reads.slice(1).every(([, base, head]) => base === 'older^' && head === 'older'),
       'Selection and retry must request the same selected commit');
+
+    const chosen = new Set(['newer']);
+    const draw = (shown: boolean, checked = chosen) => flushSync(() => root.render(<KeptPage shown={shown}><HistoryView workspaceId="workspace" branch="main" logRef="main" isUpstream={false}
+      canRewrite commits={commits} loading={false} failure={null} onReadAgain={async () => {}} checked={checked}
+      onChangeChecked={() => {}} onHistoryRewritten={() => {}} onOpenPullRequest={() => {}} /></KeptPage>));
+    const message = () => element<HTMLInputElement>('.cmt-editor-title', host);
+    draw(true); await settle();
+    changeInput(message(), 'Say what it does'); await settle();
+    draw(false); await settle(); draw(true); await settle();
+    assert(message().value === 'Say what it does', `A message being written must be there when its page comes back: ${message().value}`);
+    draw(true, new Set(['older'])); await settle();
+    assert(message().value === 'older commit', `But never stand at another commit: ${message().value}`);
     return 'Failed commit reads never show another commit’s files and refresh retries the selected commit';
   }
   finally {
