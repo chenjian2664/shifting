@@ -327,7 +327,8 @@ public class PrivateItems
 
     /**
      * Whether something private that goes by any of these names was brought to the task: the user named it there or in a task this one came from,
-     * the work came from it, or the task's agent opened the ticket or the thread before. Always true for a task whose repository is not public.
+     * the work came from it, or the task's agent opened the ticket or the thread before. What they quote or pasted names nothing for them. Always
+     * true for a task whose repository is not public.
      */
     public Predicate<Collection<String>> brought(AgentTask task)
     {
@@ -339,7 +340,7 @@ public class PrivateItems
         List<String> words = new ArrayList<>();
         List<String> downstream = new ArrayList<>();
         for (AgentTask each : line.tasks()) {
-            List<String> own = words(each, messages(each).orElse(ImmutableList.of()));
+            List<String> own = own(each);
             words.addAll(own);
             // The projects downstream of the repository in which the user said it, as told() asks too.
             backports(each, own).map(this::repository).forEach(downstream::add);
@@ -356,10 +357,10 @@ public class PrivateItems
         return names -> names.stream().anyMatch(name -> known.contains(name.toLowerCase(Locale.ROOT)) || words.stream().anyMatch(said -> UserWords.brings(said, name)));
     }
 
-    /** Whether the user named it in a message of this very task, or in an answer on one of its cards. */
+    /** Whether the user named it in a message of this very task, and not only in what they quote or pasted there, or in an answer on one of its cards. */
     boolean named(AgentTask task, String name)
     {
-        return words(task, messages(task).orElse(ImmutableList.of())).stream().anyMatch(said -> UserWords.brings(said, name));
+        return own(task).stream().anyMatch(said -> UserWords.brings(said, name));
     }
 
     /** The other workspaces a task's message may tell about: in a public repository only public ones, and those that were brought in. */
@@ -556,6 +557,12 @@ public class PrivateItems
         return Stream.concat(messages.stream().map(message -> message.message().words()),
                 approvals.listResolved(task.id()).stream().flatMap(approval -> approval.decision().stream()).flatMap(decision -> decision.answers().values().stream()))
                 .map(SlackAddress::toThreads).collect(toImmutableList());
+    }
+
+    /** All of the task's words without what the user quotes there or may have pasted, so that nobody else's text names anything for them. */
+    private List<String> own(AgentTask task)
+    {
+        return words(task, messages(task).orElse(ImmutableList.of())).stream().map(UserWords::own).collect(toImmutableList());
     }
 
     /** Whether the task's messages bring something private. What a task without a log was told can no longer be known. */

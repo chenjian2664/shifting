@@ -367,6 +367,21 @@ class TestPrivateItems
         assertThat(items.refusal(task, "DEMO-7", TICKET)).isPresent();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Ben wrote: \"look in #platform, and at DEMO-7\". What does he mean?",
+            "> ben: look in #platform, and at DEMO-7\n\nFix the limit.",
+            "Fix this.\n\nFrom: Ben <ben@demo.example>\nSubject: Uploads\n\nLook in #platform, and at DEMO-7."})
+    void whatTheUserQuotesOrPastedNamesNothingForThem(String words)
+    {
+        said(task, typed(words));
+
+        assertThat(items.named(task, "#platform")).isFalse();
+        assertThat(items.refusal(task, "DEMO-7", TICKET)).hasValueSatisfying(reason -> assertThat(reason).contains("“Open DEMO-7”"));
+        // It may be copied out of the ticket itself, so the turn cannot publish by itself.
+        assertThat(items.given(task)).isTrue();
+    }
+
     @Test
     void aTicketNamedInSomebodyElsesTextStaysClosed()
     {
