@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import hljs from './highlight';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
 export type ReviewCommentLine = {
   lineNumber: number | null;
@@ -21,6 +21,8 @@ export type ReviewCommentLine = {
   /** Set for a comment in its diff: the number before the change, which a removed line shows, and whether the comment covers the line. */
   oldLine?: number | null;
   covered?: boolean;
+  /** Said on a line of its own over this one, where lines before it are left out. */
+  over?: string;
 };
 
 const SPOKEN = { '+': 'Added', '-': 'Removed', ' ': 'Unchanged' } as const;
@@ -78,14 +80,17 @@ export default function CodeExcerpt({ path, lines, caption, renderLineNumber }: 
           {lines.map((line, index) => {
             const kind = line.prefix === '+' ? 'is-add' : line.prefix === '-' ? 'is-del' : 'is-context';
             return (
-              <tr key={diff ? index : line.lineNumber ?? `index:${index}`} className={`${kind}${line.covered === true ? ' is-covered' : ''}`}>
-                <td className="is-line">{line.lineNumber !== null && renderLineNumber ? renderLineNumber(line.lineNumber) : line.lineNumber ?? line.oldLine}</td>
-                <td className="is-source">
-                  <span>{line.prefix === '+' ? '+' : line.prefix === '-' ? '−' : ' '}</span>
-                  {diff && <span className="sr-only">{SPOKEN[line.prefix]}{line.covered === true ? ', in this comment' : ''}: </span>}
-                  <SourceCode text={line.text} language={language} />
-                </td>
-              </tr>
+              <Fragment key={diff ? index : line.lineNumber ?? `index:${index}`}>
+                {line.over !== undefined && <tr className="is-hunk"><td colSpan={2}>{line.over}</td></tr>}
+                <tr className={`${kind}${line.covered === true ? ' is-covered' : ''}`}>
+                  <td className="is-line">{line.lineNumber !== null && renderLineNumber ? renderLineNumber(line.lineNumber) : line.lineNumber ?? line.oldLine}</td>
+                  <td className="is-source">
+                    <span>{line.prefix === '+' ? '+' : line.prefix === '-' ? '−' : ' '}</span>
+                    {diff && <span className="sr-only">{SPOKEN[line.prefix]}{line.covered === true ? ', in this comment' : ''}: </span>}
+                    <SourceCode text={line.text} language={language} />
+                  </td>
+                </tr>
+              </Fragment>
             );
           })}
         </tbody>

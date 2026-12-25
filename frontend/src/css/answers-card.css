@@ -34,6 +34,7 @@ button.answer-row__head:focus-visible { outline: 2px solid var(--ring); outline-
 .answer-row__words { display: flex; min-width: 0; flex-direction: column; }
 .answer-row__comment { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .answer-row.is-open .answer-row__comment { color: var(--foreground); overflow-wrap: anywhere; white-space: normal; }
+.answer-row__more > .slate-tl-quote > .slate-tl-quote-box { background: var(--card); }
 .answer-row__reply { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); color: var(--foreground); }
 .answer-row__reply > svg { flex: none; color: var(--muted-foreground); }
 .answer-row__reply > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -45,6 +46,7 @@ button.answer-row__head:focus-visible { outline: 2px solid var(--ring); outline-
 .answer-row__code { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: var(--space-1-5); }
 .answer-row__code > .slate-coderef { background: var(--card); }
 .answer-row__code > .comment-excerpt { width: 100%; min-height: 0; max-height: 320px; background: var(--card); }
+.answer-row__code > .comment-excerpt .pull-diff-code > tbody > tr.is-hunk > td { padding: 2px var(--space-3); }
 .answer-row__note { display: flex; min-width: 0; align-items: center; gap: var(--space-1-5); margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .answer-row__note > svg { flex: none; }
 .answer-row__note > code { min-width: 0; font-family: var(--font-mono); font-size: var(--font-size-sm); overflow-wrap: anywhere; }

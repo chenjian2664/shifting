@@ -2500,8 +2500,8 @@ One card then waits for you, in **Decide** on Home and at the top of the pull
 request:
 
 - It lists each comment with your reply and the size of the change. Click one to
-  see the code and to edit the reply. A line at the end lists the files the
-  commits change besides.
+  read the whole comment, see what the agent changed and edit the reply. A line
+  at the end lists the files the commits change besides.
 - **Push and reply** pushes the commits, posts the replies and resolves the
   threads they settle. It waits five seconds, with **Undo**.
 - When a comment asks for something only you can decide, it comes first, with two

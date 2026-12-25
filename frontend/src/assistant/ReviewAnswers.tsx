@@ -11,13 +11,13 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowUp, ArrowUpRight, ChevronDown, ChevronUp, CircleAlert, CircleCheck, CircleQuestionMark, CircleX, CornerDownRight, EyeOff, Files, GitBranch, GitCommitHorizontal,
   GitPullRequest, Loader, Lock, MessageSquareReply, Pencil, RefreshCw, Send, TriangleAlert, Upload, Wrench, X, type LucideIcon } from 'lucide-react';
-import { Button, Choice, ChoiceGroup, CodeRef, DiffStat } from '@shifting/ui/slate';
+import { Button, Choice, ChoiceGroup, CodeRef, DiffStat, TimelineQuote } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { ago } from '@shifting/ui/relativeTime';
-import { plainLine } from '../agents/markdown';
+import { plainLine, renderMarkdown } from '../agents/markdown';
 import { parseUnifiedDiff } from '../diffParse';
 import { errorMessage } from '../errorMessage';
 import { AnswerField, headWords, withPeople } from '../home/HomeCard';
@@ -87,19 +87,42 @@ function about({ fix, answers }: ReviewAnswersDto): string {
     answers.length > 0 && `${names(authors(answers))} left ${plural(answers.length, 'comment')}${newest === undefined ? '' : ` ${ago(newest)}`}`].filter(Boolean).join(', and ');
 }
 
-/** The lines of a change, as Changes draws them. */
-function diffLines(patch: string): ReviewCommentLine[] {
-  return parseUnifiedDiff(patch).flatMap(hunk => hunk.rows)
-    .map(row => ({ lineNumber: row.newLine, oldLine: row.oldLine, prefix: row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' ', text: row.content }));
+const FENCED = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))/gm;
+
+/** A comment on one line: its words, without the code it brings. */
+function commentLine(comment: string): string {
+  const text = comment.replace(/\r\n?/g, '\n');
+  const words = plainLine(text.replace(FENCED, ' ')).replace(/\s+/g, ' ').trim();
+  return words !== '' ? words : text.trim() === '' ? 'A comment without words' : 'Suggested code';
 }
 
-/** One file's part of the change; its name opens the comment it answers on the pull request. */
-function ChangedCode({ change, href }: { change: AnswerChangeDto; href?: string }) {
+/** The lines of a change, as Changes draws them. Each of several parts says which lines it is. */
+function diffLines(patch: string): ReviewCommentLine[] {
+  const hunks = parseUnifiedDiff(patch);
+  return hunks.flatMap(({ rows, newStart, newCount }) => rows.map((row, index) => ({ lineNumber: row.newLine, oldLine: row.oldLine,
+    prefix: row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' ', text: row.content,
+    over: hunks.length < 2 || index > 0 ? undefined : newCount < 2 ? `Line ${newStart}` : `Lines ${newStart}–${newStart + newCount - 1}` })));
+}
+
+/** Which part of a change is nearest to a line of the file as it was. */
+function nearestPart(patch: string, line: number): number {
+  const away = parseUnifiedDiff(patch).map(({ oldStart, oldCount }) => Math.max(oldStart - line, line - (oldStart + oldCount), 0));
+  return away.indexOf(Math.min(...away));
+}
+
+/** One file's part of the change; its name opens the comment it answers on the pull request. It starts at the part nearest to `line`, not at the file's imports. */
+function ChangedCode({ change, href, line = null }: { change: AnswerChangeDto; href?: string; line?: number | null }) {
   const lines = diffLines(change.patch);
+  const box = useRef<HTMLDivElement>(null);
+  const part = line === null ? 0 : nearestPart(change.patch, line);
+  useLayoutEffect(() => {
+    const start = box.current?.querySelectorAll('tr.is-hunk')[part];
+    if (box.current !== null && start !== undefined && part > 0) box.current.scrollTop += start.getBoundingClientRect().top - box.current.getBoundingClientRect().top;
+  }, [part, change.patch]);
   return <div className="answer-row__code">
     <CodeRef path={change.path} href={href} />
     {lines.length === 0 ? <p className="answer-row__note">No lines to show</p>
-      : <div className="comment-excerpt" role="group" aria-label={`Changes to ${change.path}`} tabIndex={0}><CodeExcerpt path={change.path} lines={lines} /></div>}
+      : <div ref={box} className="comment-excerpt" role="group" aria-label={`Changes to ${change.path}`} tabIndex={0}><CodeExcerpt path={change.path} lines={lines} /></div>}
     {change.cut && <p className="answer-row__note">Only the start of a long change. The task shows all of it.</p>}
   </div>;
 }
@@ -115,8 +138,9 @@ const FilesStat = ({ files }: { files: readonly AnswerChangeDto[] }) =>
   <DiffStat additions={files.reduce((sum, file) => sum + file.additions, 0)} deletions={files.reduce((sum, file) => sum + file.deletions, 0)} bar={false} />;
 
 /** One line that opens to more, with where it is at its end. */
-function Row({ icon, tip, tone, text, under, aside, children }: {
-  icon: LucideIcon; tip: string; tone?: 'good' | 'running'; text: ReactNode; under?: ReactNode; aside?: ReactNode;
+function Row({ icon, tip, tone, text, opened = text, under, aside, children }: {
+  icon: LucideIcon; tip: string; tone?: 'good' | 'running'; text: ReactNode; /** What it says while open, when what it opens to has `text` in full. */ opened?: ReactNode;
+  under?: ReactNode; aside?: ReactNode;
   /** Without it, the row opens to nothing. */
   children?: ReactNode;
 }) {
@@ -125,7 +149,7 @@ function Row({ icon, tip, tone, text, under, aside, children }: {
   const Chevron = open ? ChevronUp : ChevronDown;
   const body = <>
     <span className={`answer-row__icon${tone === undefined ? '' : ` is-${tone}`}`} role="img" aria-label={tip} title={tip}><Icon size={16} aria-hidden="true" /></span>
-    <span className="answer-row__words"><span className="answer-row__comment">{text}</span>{!open && under}</span>
+    <span className="answer-row__words"><span className="answer-row__comment">{open ? opened : text}</span>{!open && under}</span>
     {aside !== undefined && <span className="answer-row__place">{aside}</span>}
   </>;
   return <li className={`answer-row${open ? ' is-open' : ''}`}>
@@ -159,9 +183,10 @@ function FixRow({ fix, files, busy, disabled, onAsk }: { fix: AnswerFixDto; file
   </Row>;
 }
 
-/** One reviewer's comment and its answer: the comment and the reply, then the change, the reply's field and a way to ask for another change. */
-function AnswerRow({ answer, passed, several, busy, reply, disabled, onReply, onAsk }: {
+/** One reviewer's comment and its answer on two lines, which open to the whole comment, what the agent changed for it, the reply's field and a way to ask for another change. */
+function AnswerRow({ answer, repo, passed, several, busy, reply, disabled, onReply, onAsk }: {
   answer: ReviewAnswerDto;
+  repo: string;
   /** The tests of the change passed. */
   passed: boolean;
   /** More than one person wrote, so each row names its own. */
@@ -174,15 +199,18 @@ function AnswerRow({ answer, passed, several, busy, reply, disabled, onReply, on
   onAsk: (said: string) => void;
 }) {
   const where = place(answer);
-  const comment = plainLine(answer.comment).replace(/\s+/g, ' ').trim() || 'A comment without words';
-  const text = <>{several && <>{withPeople(answer.author, [answer.author])}: </>}{headWords(comment)}</>;
+  const who = withPeople(answer.author, [answer.author]);
+  const text = <>{several && <>{who}: </>}{headWords(commentLine(answer.comment))}</>;
   const aside = <>{where !== null && <code>{where}</code>}{answer.change !== null && <DiffStat additions={answer.change.additions} deletions={answer.change.deletions} bar={false} />}</>;
   if (!answer.ready) {
     return <Row icon={Loader} tip="Being answered" tone="running" text={text} aside={aside} under={<span className="answer-row__note">Being answered, ready in a few minutes</span>} />;
   }
   return <Row icon={answer.changed ? CircleCheck : MessageSquareReply} tip={answer.changed ? 'Changed' : 'Answered without a change'} tone={answer.changed ? 'good' : undefined} text={text} aside={aside}
+    opened={<>{who} commented{answer.at !== null && ` ${ago(answer.at)}`}</>}
     under={<span className="answer-row__reply"><CornerDownRight size={14} aria-hidden="true" /><span>{reply}</span></span>}>
-    {answer.change !== null ? <ChangedCode change={answer.change} href={answer.url ?? undefined} />
+    {answer.comment.trim() !== '' && <TimelineQuote lines={6} more="Show the whole comment">{renderMarkdown(answer.comment, repo)}</TimelineQuote>}
+    {(answer.change !== null || answer.path !== null) && <p className="answer-row__note">{answer.change !== null ? 'What the agent changed' : 'The code it is about'}</p>}
+    {answer.change !== null ? <ChangedCode change={answer.change} href={answer.url ?? undefined} line={answer.line} />
       : answer.path !== null && <div className="answer-row__code"><CodeRef path={answer.path} lines={answer.line === null ? undefined : String(answer.line)} href={answer.url ?? undefined} />
         {answer.code !== null && <div className="comment-excerpt"><CodeExcerpt path={answer.path} lines={[{ lineNumber: answer.line, prefix: ' ', text: answer.code }]} /></div>}</div>}
     {answer.test !== null && <p className="answer-row__note">{passed ? <CircleCheck className="is-good" size={14} aria-hidden="true" /> : <CircleAlert size={14} aria-hidden="true" />}
@@ -347,7 +375,7 @@ export function useReviewAnswers(notice: AppNotice, { onOpen, onClear }: { onOpe
       {(deciding.length === 0 || others > 0) && <Facts view={view} lead={deciding.length > 0 && <span className="answers__more">{others} more {others === 1 ? 'is' : 'are'} ready</span>} />}
       {(fix !== null || rows.length + rest.length > 0) && <ul className="answers__rows">
         {fix !== null && <FixRow fix={fix} files={view.otherFiles} busy={answering} disabled={off} onAsk={askForChange(fix.id)} />}
-        {rows.map(answer => <AnswerRow key={answer.commentId} answer={answer} passed={view.tests?.result === 'PASSED'} several={people.length > 1} busy={answering} reply={replyOf(answer)} disabled={off}
+        {rows.map(answer => <AnswerRow key={answer.commentId} answer={answer} repo={view.repo} passed={view.tests?.result === 'PASSED'} several={people.length > 1} busy={answering} reply={replyOf(answer)} disabled={off}
           onReply={onReply(answer)} onAsk={askForChange(answer.commentId, answer)} />)}
         {rest.length > 0 && <Row icon={Files} tip="Sent with the changes above" text={`${plural(rest.length, 'more file')} in this ${view.commits === 1 ? 'commit' : 'push'}`} aside={<FilesStat files={rest} />}>
           {rest.map(file => <ChangedCode key={file.path} change={file} />)}</Row>}

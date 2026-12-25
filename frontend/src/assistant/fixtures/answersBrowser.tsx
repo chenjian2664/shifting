@@ -31,6 +31,14 @@ const answer = (commentId: number, comment: string, reply: string, fields: Parti
 
 const CHANGED = answer(11, 'Can the wait stop at 30 seconds?', 'done', { changed: true, test: 'stopsAtThirtySeconds', change: { path: 'src/main/java/mirror/Backoff.java', additions: 1, deletions: 1, cut: false,
   patch: '@@ -41,1 +41,1 @@\n-    return base.multipliedBy(1L << attempt);\n+    return LIMIT;' } });
+/** A comment as reviewers write them: a paragraph, then the code they ask for; its change starts at the imports, far from its line. */
+const LONG = answer(15, ['Add a test for a refused reservation, like `TestMirrorClient.stopsAtTheLimit`, and one for closing before the end of the file. The current test still passes with the '
+  + '`LimitException` branch of `MirrorPageSource.handleException` removed, and also without the `reader.close()` call. Each test below catches one of these.', '', '```java', '@Test',
+'void testLimitDuringRead()', '        throws IOException', '{', '    LimitException exceeded = new LimitException("Test limit exceeded");',
+'    try (PageSource pageSource = createPageSource(bytes -> { throw exceeded; })) {', '        assertThatThrownBy(() -> pageSource.next().getBlock(0)).isSameAs(exceeded);', '    }', '}', '```'].join('\r\n'),
+'done', { line: 99, path: 'src/test/java/mirror/TestMirrorPageSource.java', changed: true, test: 'testLimitDuringRead', change: { path: 'src/test/java/mirror/TestMirrorPageSource.java', additions: 26, deletions: 1, cut: false,
+  patch: ['@@ -24,12 +24,13 @@', ...Array.from({ length: 6 }, (_, index) => ` import mirror.spi.Part${index};`), '+import mirror.LimitException;', ...Array.from({ length: 6 }, (_, index) => ` import mirror.spi.Later${index};`),
+    '@@ -96,4 +97,28 @@ void testMemory()', '     {', '-        read(source);', ...Array.from({ length: 25 }, (_, index) => `+        assertThat(source.next(${index})).isSameAs(exceeded);`), '     }', ' '].join('\n') } });
 const ANSWERED = answer(12, 'Why not use the client’s own retry?', 'it can’t cap the wait');
 const ASKS = answer(13, 'Should we retry a 404 too?', 'no, a 404 means the file is gone', { decision: { question: 'should we retry a 404 too?', choices: [
   { label: 'No, only reply', reason: 'A 404 means the file is gone.', reply: 'no, a 404 means the file is gone', change: false },
@@ -105,6 +113,26 @@ async function sendsWhatTheCardShows(): Promise<void> {
     assert(JSON.stringify(shown.clicks) === JSON.stringify([{ head: 'abc1234', replies: { 11: 'done, 30 seconds', 12: 'it can’t cap the wait' }, picked: {} }]),
       `A click sends the commit the card showed and each reply as it stands: ${JSON.stringify(shown.clicks)}`);
     assert(shown.cleared() === 1, 'The card goes with its answers');
+  }
+  finally { shown.dispose(); }
+}
+
+/** Closed, a comment is one line of its words; open, it reads as the reviewer wrote it, and its change starts at its line. */
+async function readsAsTheReviewerWroteIt(): Promise<void> {
+  const shown = await card('task-long', view('task-long', { answers: [LONG], otherFiles: [] }));
+  try {
+    const line = element('.answer-row__comment', shown.host).textContent ?? '';
+    assert(line.startsWith('Add a test for a refused reservation') && line.endsWith('catches one of these.'), `The line has the words and not the code: ${line}`);
+    const row = await shown.open('Add a test');
+    assert(element('.answer-row__comment', row).textContent?.startsWith('riley commented') === true, `An open row says who wrote: ${element('.answer-row__comment', row).textContent}`);
+    const code = element('.slate-tl-quote pre', row, 'The code of the comment is code').textContent ?? '';
+    assert(code.includes('void testLimitDuringRead()\n        throws IOException\n{') && !row.textContent?.includes('``'), `It keeps its lines: ${code}`);
+    assert(row.textContent?.includes('What the agent changed') === true, 'What the agent did is told from what the reviewer wrote');
+    const box = element('.comment-excerpt', row);
+    const parts = [...box.querySelectorAll('tr.is-hunk')];
+    assert(parts.map(part => part.textContent).join('|') === 'Lines 24–36|Lines 97–124', `Each part says its lines: ${parts.map(part => part.textContent).join('|')}`);
+    const away = parts[1].getBoundingClientRect().top - box.getBoundingClientRect().top;
+    assert(Math.abs(away) < 3, `The change starts at the comment’s line and not at the imports: ${away}`);
   }
   finally { shown.dispose(); }
 }
@@ -337,6 +365,7 @@ async function holdsTheClickOnThePage(): Promise<void> {
 
 const SCENARIOS: Parameters<typeof runScenarios>[0] = [
   ['a click sends the commit the card showed and each reply as the user left it', sendsWhatTheCardShows],
+  ['a long comment is one line of words, and opens as its reviewer wrote it', readsAsTheReviewerWroteIt],
   ['an empty reply is held back', holdsAnEmptyReplyBack],
   ['a question only the user can answer leads, and its answers each have their own reply', asksWhatOnlyTheUserCanAnswer],
   ['another change goes to the agent in the user’s words', asksForAnotherChange],
@@ -357,10 +386,10 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
 }
 
 /** One card on a page of its own, for a picture; `opened` unfolds its first row. */
-export async function showPreview(which: 'fix' | 'both' | 'moved', opened = false): Promise<void> {
+export async function showPreview(which: 'fix' | 'both' | 'moved' | 'comment', opened = false): Promise<void> {
   document.body.replaceChildren();
   const both = { fix: { ...FIX, chore: 'CONFLICT' as const, said: 'Main named the same target. I kept your name.' }, onto: 'main', commits: 5, additions: 19, otherFiles: MENDED };
-  const read = which === 'fix' ? mended('task-look') : which === 'both' ? view('task-look', both)
+  const read = which === 'fix' ? mended('task-look') : which === 'both' ? view('task-look', both) : which === 'comment' ? view('task-look', { answers: [LONG], otherFiles: [], additions: 26 })
     : mended('task-look', { state: 'MOVED', head: null, commits: 0, moved: { by: 'ana', commits: 1 }, otherFiles: [] });
   stub(() => read, [notice('task-look', read.state)]);
   const shown = await render(<SmallCards><NoticesOnPage repo="acme/warehouse" number={482} updatedAt={null} /></SmallCards>);
