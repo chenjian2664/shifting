@@ -25,10 +25,10 @@ import { usePolled } from '../usePolled';
 const NONE: TaskSteps = { steps: [], tickets: [] };
 
 /** What a task planned for its pull request, read again as soon as a turn ends. */
-export function usePlannedSteps(task: AgentTaskDto | null, running: boolean): { planned: TaskSteps; reload: () => Promise<void> } {
-  const { value, reload } = usePolled(`${task?.workspaceId} ${task?.id}`, async () => task?.workspaceId == null ? NONE : window.bridge.getTaskSteps(task.workspaceId, task.id));
+export function usePlannedSteps(task: AgentTaskDto | null, running: boolean): { planned: TaskSteps; changed: () => Promise<void> } {
+  const { value, reload, changed } = usePolled(`${task?.workspaceId} ${task?.id}`, async () => task?.workspaceId == null ? NONE : window.bridge.getTaskSteps(task.workspaceId, task.id));
   useEffect(() => { if (!running) void reload(); }, [running, reload]);
-  return { planned: value ?? NONE, reload };
+  return { planned: value ?? NONE, changed };
 }
 
 const SERVICES: Partial<Record<StepAction['kind'], string>> = { SLACK: 'Slack', TICKET_COMMENT: 'Jira', NEW_TICKET: 'Jira', EMAIL: 'email' };

@@ -18,7 +18,7 @@ import { agentTurn } from '../agents/fixtures/previewBridge';
 import type { TranscriptTurn } from '../agents/transcript';
 import { ZOOM_REFERENCE } from '../githubReference';
 import { HISTORY_CHANGED } from '../home/timelineEvent';
-import { STORY, STORY_NOW, STORY_PULL } from '../pulls/fixtures/pullStory';
+import { STORY, STORY_NOW, STORY_PULL, STORY_WITH_STEPS } from '../pulls/fixtures/pullStory';
 import { reviewFixture } from '../pulls/agent-review/fixtures/review';
 import { remotePullRequest } from '../pulls/model';
 import PullOverview from '../pulls/PullOverview';
@@ -222,6 +222,26 @@ const scenarios: [string, () => Promise<void>][] = [
     assert(fold().getAttribute('aria-expanded') === 'true', 'It is open again when the page comes back');
     flushSync(() => fold().click());
   }],
+  ['says what went out for it, and opens each thing', async () => {
+    answer = async () => STORY_WITH_STEPS;
+    await showPull(396);
+    flushSync(() => fold().click());
+    looksRight();
+    const sent = ['You let Codex comment on DEMO-7 · 3d ago Ready to test.', 'Shifting told ana in #uploads · yesterday An upload over the limit says why now.',
+      'Shifting emailed cleo and 2 more · yesterday Upload limits 20 MB works now.', 'Shifting set DEMO-7 to Done · yesterday', 'Shifting started Limit by plan · yesterday'];
+    assert(sent.every(event => events().includes(event)), events().join('\n'));
+    for (const [index, name, place] of [[0, 'DEMO-7', 'https://demo.atlassian.net/browse/DEMO-7'], [1, 'ana in #uploads', 'https://demo.slack.com/archives/C1/p1'], [3, 'DEMO-7', 'https://demo.atlassian.net/browse/DEMO-7']] as const) {
+      const row = [...strip().querySelectorAll('.slate-tl-item')].find(event => words(event).startsWith(sent[index].split(' · ')[0]));
+      const link = element('a', row);
+      assert(link.textContent === name && getComputedStyle(link).color === getComputedStyle(element('.slate-tl-actor', row)).color, `“${link.textContent}” stands out like who did it`);
+      opened.length = 0;
+      link.click();
+      await until(() => opened.length > 0, `“${name}” opens`);
+      assert(opened[0] === place, `“${name}” opens ${JSON.stringify(opened)}`);
+    }
+    flushSync(() => fold().click());
+    answer = async () => STORY;
+  }],
   ['reads its history again once the pull request has ended', async () => {
     reads = [];
     await showPull(848, { ...STORY_PULL, state: 'open', mergedAt: null, recentActivity: [] });
@@ -248,8 +268,9 @@ const scenarios: [string, () => Promise<void>][] = [
 export const run = () => runScenarios(scenarios);
 
 /** For a picture: one of the lines closed, open, or with the preview of its last chip in sight. */
-export async function draw(which: 'task' | 'long' | 'pull', width: number, how: 'closed' | 'open' | 'preview'): Promise<void> {
-  if (which === 'pull') await showPull(width);
+export async function draw(which: 'task' | 'long' | 'pull' | 'steps', width: number, how: 'closed' | 'open' | 'preview'): Promise<void> {
+  answer = async () => which === 'steps' ? STORY_WITH_STEPS : STORY;
+  if (which === 'pull' || which === 'steps') await showPull(width);
   else showTask(width, which === 'long' ? LONG_START : TURN_START);
   if ((fold().getAttribute('aria-expanded') === 'true') !== (how === 'open')) flushSync(() => fold().click());
   if (how === 'preview') {

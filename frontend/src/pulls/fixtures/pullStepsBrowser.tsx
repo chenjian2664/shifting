@@ -17,10 +17,12 @@ import { PlannedSteps, usePlannedSteps } from '../../agents/PlannedSteps';
 import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { ZOOM_REFERENCE } from '../../githubReference';
+import { HISTORY_CHANGED } from '../../home/timelineEvent';
 import type { AgentTaskDto, Bridge, PullRequestDetailDto, PullRequestDto } from '../../types';
 import type { CloseRule } from '../../workitems/contracts';
 import type { PullMessage } from '../messages';
 import PullDetails from '../PullDetails';
+import { STEPS_CHANGED } from '../stepContracts';
 import type { PullStep, PullSteps, StepAction, StepMoment, StepTicket } from '../steps';
 import { pr, prDetail } from './pullRequest';
 import '../../index.css';
@@ -35,8 +37,10 @@ export const TICKET: Of<'NEW_TICKET'> = { kind: 'NEW_TICKET', connectionId: 'jir
 let ids = 0;
 export const step = (action: StepAction, extra: Partial<PullStep> = {}): PullStep => ({
   id: `step-${++ids}`, turnId: null, moment: 'MERGED', action, state: 'PLANNED', detail: null, result: null, revision: 0, updatedAt: new Date(Date.now() - 86_400_000).toISOString(),
-  waitsFor: null, agent: null, ...extra,
+  waitsFor: null, since: null, agent: null, ...extra,
 });
+/** Three days before now. */
+const DAYS_AGO = new Date(Date.now() - 3 * 86_400_000).toISOString();
 export const rule = (extra: Partial<CloseRule> = {}): Required<CloseRule> => ({ mode: 'AUTO', status: null, comment: true, includeUnmerged: false, ...extra });
 export const ticket = (extra: Partial<StepTicket> = {}): StepTicket => ({
   kind: 'JIRA', key: 'jira:cloud:10042', label: 'DEMO-7', title: 'Uploads fail over 10 MB', url: 'https://demo.example/browse/DEMO-7', status: 'In Progress', workItemId: 'work-1', revision: 3,
@@ -127,8 +131,8 @@ export function showSteps(kept: PullSteps, detail: Partial<PullRequestDetailDto>
 
 function Turn({ pull }: { pull: PullRequestDto | null }) {
   const [task] = useState(() => ({ id: 'task-1', workspaceId: 'workspace', title: 'Read the upload limit' }) as AgentTaskDto);
-  const { planned, reload } = usePlannedSteps(task, false);
-  return <PlannedSteps task={task} pull={pull} planned={planned} turnId="turn-1" onChanged={reload} />;
+  const { planned, changed } = usePlannedSteps(task, false);
+  return <PlannedSteps task={task} pull={pull} planned={planned} turnId="turn-1" onChanged={changed} />;
 }
 
 /** What a turn of a task shows under its answer. */
@@ -196,8 +200,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await each({
           tickets: [ticket({ closing: { rule: rule(), source: 'DEMO-7', stage: 'CLOSED', detail: 'Moved DEMO-7 to Done.', dismissed: false }, closedAt: new Date(Date.now() - 86_400_000).toISOString() })],
           steps: [step(SLACK, { state: 'DONE', result: 'https://demo.slack.com/archives/C1/p1766600000000200' }), step(MAIL, { state: 'FAILED', detail: 'Google sign-in ended' }),
-            step(NEXT, { state: 'DONE', result: 'task:task-3' }), step(SLACK, { state: 'UNSURE', detail: 'No answer from Slack' }), step(SLACK, { state: 'ASKS', detail: 'Merged 3 days ago' }),
-            step(MAIL, { state: 'LEFT_OUT', detail: 'Closed yesterday' }), step(TICKET, { state: 'DONE', result: 'https://demo.example/browse/DEMO-12' })],
+            step(NEXT, { state: 'DONE', result: 'task:task-3' }), step(SLACK, { state: 'UNSURE', detail: 'No answer from Slack' }), step(SLACK, { state: 'ASKS', since: DAYS_AGO }),
+            step(MAIL, { state: 'LEFT_OUT', since: new Date(Date.now() - 86_400_000).toISOString() }), step(TICKET, { state: 'DONE', result: 'https://demo.example/browse/DEMO-12' })],
           waiting: [],
         }, async ({ rows, section, calls, host }) => {
           assert(JSON.stringify(rows()) === JSON.stringify(['Set DEMO-7 to Done, with a comment | yesterday', 'Told ana in #uploads | yesterday', 'Not sent to cleo | Google sign-in ended',
@@ -297,11 +301,23 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       await until(() => shown.rows().length === 0, 'The rule is gone');
       assert(JSON.stringify(shown.calls[2]) === JSON.stringify(['rule', 'jira:cloud:10042', null]), 'No rule is left');
     })],
-    ['what changed meanwhile is told and shown again', () => each({ ...none, steps: [step(SLACK, { id: 'late', state: 'ASKS', detail: 'Merged 3 days ago' })] }, async ({ host, put, rows }) => {
+    ['what changed meanwhile is told and shown again', () => each({ ...none, steps: [step(SLACK, { id: 'late', state: 'ASKS', since: DAYS_AGO })] }, async ({ host, put, rows }) => {
       put({ ...none, steps: [step(SLACK, { id: 'late', state: 'DONE', revision: 2 })] });
       button('Send', host).click();
       await until(() => rows()[0]?.startsWith('Told ana'), 'How it stands now shows');
       assert(host.querySelector('[role="alert"]')?.textContent === 'This step changed meanwhile. Look at it again.', 'Why nothing was sent shows');
+    }, { state: 'merged' })],
+    ['an answer given elsewhere shows here at once, and the history hears of what is done', () => each({ ...none, steps: [step(SLACK)] }, async ({ put, rows }) => {
+      let told = 0;
+      const heard = () => { told += 1; };
+      window.addEventListener(HISTORY_CHANGED, heard);
+      try {
+        put({ ...none, steps: [step(SLACK, { state: 'DONE' })] });
+        window.dispatchEvent(new Event(STEPS_CHANGED));
+        await until(() => rows()[0]?.startsWith('Told ana'), 'How it stands now shows');
+        await until(() => told === 1, `The history hears of it once: ${told}`);
+      }
+      finally { window.removeEventListener(HISTORY_CHANGED, heard); }
     }, { state: 'merged' })],
     ['the messages open where they are, and what is new in them is new once', async () => {
       window.localStorage.removeItem('shifting.messagesOpened');

@@ -14,17 +14,21 @@
 package io.github.shiftinglabs.shifting.app.steps;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static java.util.Objects.requireNonNull;
@@ -33,6 +37,8 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class StepsReader
 {
+    private static final Set<State> WAITS_FOR_MERGE = ImmutableSet.of(State.IDEA, State.PLANNED);
+
     /**
      * @param steps in the order they were planned
      * @param waiting the tasks that go on by themselves once it merges
@@ -43,9 +49,10 @@ public class StepsReader
      * A step as it stands now.
      *
      * @param waitsFor what holds it back although its moment has come
+     * @param since when its moment was, while it asks the user because that is too long ago, or when the pull request closed without it
      * @param agent the agent account whose task planned it
      */
-    public record Planned(PullRequestStep step, Optional<String> waitsFor, Optional<String> agent) {}
+    public record Planned(PullRequestStep step, Optional<String> waitsFor, Optional<Instant> since, Optional<String> agent) {}
 
     public record Waiting(String workspaceId, String taskId, String title) {}
 
@@ -73,7 +80,11 @@ public class StepsReader
 
     public View read(String workspaceId, int number)
     {
-        return new View(tickets.list(workspaceId, number), steps.list(workspaceId, number).stream().map(this::read).collect(toImmutableList()), waiting(workspaceId, number));
+        Optional<Instant> closed = steps.closed(workspaceId, number);
+        return new View(tickets.list(workspaceId, number), steps.list(workspaceId, number).stream()
+                .map(step -> closed.isPresent() && WAITS_FOR_MERGE.contains(step.state()) && step.moment() == Moment.MERGED
+                        ? new Planned(step.in(State.LEFT_OUT, Optional.empty(), step.updatedAt()), Optional.empty(), closed, Optional.empty()) : read(step))
+                .collect(toImmutableList()), waiting(workspaceId, number));
     }
 
     public InTask ofTask(String taskId)
@@ -85,6 +96,7 @@ public class StepsReader
     public Planned read(PullRequestStep step)
     {
         return new Planned(step, step.state() == State.PLANNED ? steps.work(step.action()).waitsFor(step.action()) : Optional.empty(),
+                step.state() == State.ASKS ? PullRequestSteps.moment(step, steps.pullRequest(step)) : Optional.empty(),
                 step.taskId().flatMap(task -> tasks.find(TaskId.valueOf(task))).map(task -> task.laneId().value()));
     }
 

@@ -34,7 +34,11 @@ public interface GoogleMailbox
     /** Saves an attachment into Shifting's private temporary folder and returns the file. */
     Path attachment(String profile, String messageId, String attachmentId);
 
-    /** Sends a new message, a reply in its thread, or a forward that carries the original's attachments. */
+    /**
+     * Sends a new message, a reply in its thread, or a forward that carries the original's attachments.
+     *
+     * @throws UnconfirmedMailException when it may have gone out; after any other failure it did not
+     */
     GoogleSentMail send(String profile, GoogleOutgoingMail mail);
 
     void archive(String profile, String messageId);

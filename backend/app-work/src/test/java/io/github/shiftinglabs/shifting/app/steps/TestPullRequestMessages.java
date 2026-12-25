@@ -110,7 +110,8 @@ class TestPullRequestMessages
                 post("1766220000.000300", "ana", "U2", "Thanks"), post("1766230000.000400", "cleo", "U3", "Any news?"));
 
         assertThat(only()).isEqualTo(new Message("SLACK:slack:C1:" + FIRST, "slack", "Uploads over 10 MB fail for a customer", "ana in #uploads", How.ASKED, at(FIRST),
-                Optional.of(THREAD), Optional.of(new Place("T1", "C1", Optional.of(FIRST), "ana in #uploads")), ImmutableList.of(at("1766220000.000300"), at("1766230000.000400"))));
+                Optional.of(THREAD), Optional.of(new Place("T1", "C1", Optional.of(FIRST), "ana in #uploads")),
+                ImmutableList.of(at("1766220000.000300"), at("1766230000.000400"))));
     }
 
     @Test

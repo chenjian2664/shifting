@@ -12,12 +12,15 @@
  * limitations under the License.
  */
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleQuestionMark, CircleX, ListChecks, Lock, MessageSquare, ShieldCheck, SquareTerminal } from 'lucide-react';
-import { TimelineCode, TimelineDecision, TimelineItem, TimelineQuote } from '@shifting/ui/slate';
+import { ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleQuestionMark, CircleX, CornerDownRight, ListChecks, Lock, Mail, MessageSquare, ShieldCheck, SquareTerminal } from 'lucide-react';
+import { JiraIcon } from '@shifting/jira/renderer';
+import { RowLink, TimelineCode, TimelineDecision, TimelineItem, TimelineQuote } from '@shifting/ui/slate';
 import { plural } from '@shifting/ui/displayText';
 import { renderMarkdown } from '../agents/markdown';
 import BotFace from '../BotFace';
+import { SlackMark } from '../slack/SlackMark';
 import type { TimelineEntry } from '../types';
+import { workRefNode, type RefPage } from '../workRef';
 import { eventTime } from './HomeCard';
 import { ReviewComments } from './PrivateComments';
 import { isPrivate, timelineEvent, type EventAttachment, type EventIcon, type TimelineEventView } from './timelineEvent';
@@ -26,11 +29,13 @@ import '../css/decision-timeline.css';
 const ICONS: Record<EventIcon, ReactNode> = {
   ask: <MessageSquare />, agent: <BotFace who="dev" size={16} />, reviewer: <BotFace who="reviewer" size={16} />, assistant: <BotFace who="assistant" size={16} />, question: <CircleQuestionMark />, approval: <ShieldCheck />, decided: <CircleCheck />,
   denied: <CircleX />, stopped: <CircleX />, review: <BotFace who="reviewer" size={16} />, commands: <SquareTerminal />, plan: <ListChecks />, notice: <CircleDot />,
+  slack: <SlackMark />, ticket: <JiraIcon size={16} />, mail: <Mail />, started: <CornerDownRight />,
 };
 
 /** What the pill that opens clamped words whole calls them in its tooltip, by the event's kind; anything else's are a comment. */
 const WHOLE: Partial<Record<EventIcon, string>> = {
   review: 'Show the whole review', plan: 'Show the whole plan', agent: 'Show the whole message', reviewer: 'Show the whole message', assistant: 'Show the whole message', ask: 'Show the whole message',
+  slack: 'Show the whole message', mail: 'Show the whole message', approval: 'Show the whole text',
 };
 
 function Attachment({ value, icon, repo }: { value: EventAttachment; icon: EventIcon; repo?: string }) {
@@ -42,9 +47,20 @@ function Attachment({ value, icon, repo }: { value: EventAttachment; icon: Event
   }
 }
 
-/** One of Shifting's own events on the rail; a run of steps, or a review's comments, folds behind its link. `mixed` with the pull request's, what only the user sees has a lock. */
-export function EventRow({ row, view = timelineEvent(row), repo, current = false, mixed = false }: {
-  row: TimelineEntry; view?: TimelineEventView; repo?: string; current?: boolean; mixed?: boolean;
+/** The sentence with the thing it names at its end, or nearly, as a link that opens it. */
+function sentence(action: string, { links }: TimelineEntry, page?: RefPage): ReactNode {
+  const { label = '', href, onOpen } = links?.[0] === undefined ? {} : workRefNode(links[0], page);
+  const at = action.lastIndexOf(label);
+  if (label === '' || at < 0) return action;
+  return <>{action.slice(0, at)}{href === undefined ? <strong>{label}</strong> : <RowLink href={href} onSelect={onOpen} className="">{label}</RowLink>}{action.slice(at + label.length)}</>;
+}
+
+/**
+ * One of Shifting's own events on the rail; a run of steps, or a review's comments, folds behind its link. `mixed` with the pull request's, what
+ * only the user sees has a lock. `page` is where it names things.
+ */
+export function EventRow({ row, view = timelineEvent(row), repo, page, current = false, mixed = false }: {
+  row: TimelineEntry; view?: TimelineEventView; repo?: string; page?: RefPage; current?: boolean; mixed?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { attachment } = view;
@@ -52,7 +68,7 @@ export function EventRow({ row, view = timelineEvent(row), repo, current = false
   const review = view.icon === 'review' ? row.reviewId ?? null : null;
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
-    <TimelineItem icon={ICONS[view.icon]} tone={view.tone} actor={view.actor} action={view.action} time={eventTime(row.at)} dateTime={row.at} current={current}
+    <TimelineItem icon={ICONS[view.icon]} tone={view.tone} actor={view.actor} action={sentence(view.action, row, page)} time={eventTime(row.at)} dateTime={row.at} current={current}
       aside={mixed && isPrivate(row) ? <span className="only-you" title="Only you see this; it is not on the pull request"><Lock size={14} aria-label="Only you see this" /></span> : undefined}
       link={<>
         {steps !== null && <button type="button" className="slate-tl-link" aria-expanded={open} onClick={() => setOpen(!open)}>

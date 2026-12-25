@@ -34,8 +34,8 @@ import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.agent.spi.UserWrite;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
-import io.github.shiftinglabs.shifting.app.items.SlackPlaces.Place;
 import io.github.shiftinglabs.shifting.app.items.SlackPlaces;
+import io.github.shiftinglabs.shifting.app.items.SlackPlaces.Place;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
@@ -351,15 +351,18 @@ public class StepTools
     {
         String workspaceId = task.workspaceId().orElseThrow();
         String words = text(input, "text", StepAction.WORDS);
-        Optional<String> channel = input.has("channel") ? Optional.of(text(input, "channel", MAXIMUM_NAME)) : Optional.empty();
-        Optional<SlackAddress> thread = channel.isPresent() ? channel.flatMap(SlackAddress::of) : origins.getObject().of(WorkLink.task(task.id().toString()), Optional.empty())
+        Optional<String> asked = input.has("channel") ? Optional.of(text(input, "channel", MAXIMUM_NAME)) : Optional.empty();
+        Optional<SlackAddress> thread = asked.isPresent() ? asked.flatMap(SlackAddress::of) : origins.getObject().of(WorkLink.task(task.id().toString()), Optional.empty())
                 .stream().filter(link -> WorkLink.isSlack(link.to())).flatMap(link -> link.address().flatMap(SlackAddress::of).stream()).findFirst();
-        checkArgument(thread.isPresent() || channel.isPresent(), "This work did not come from a thread in Slack. Give channel as the user named it, or a message's link");
-        Place place = thread.map(address -> places.getObject().thread(workspaceId, address))
-                .orElseGet(() -> places.getObject().channel(workspaceId, "#" + channel.orElseThrow().replaceFirst("^#", "").toLowerCase(Locale.ROOT)));
-        String name = place.name().replaceFirst("^#", "");
-        Target target = thread.map(address -> new Target("this thread in Slack", ImmutableList.of(address.link(), WorkLink.slack(address.card())), false))
-                .orElseGet(() -> new Target(place.name(), ImmutableList.of(place.name(), name + " channel", "channel " + name), false));
+        checkArgument(thread.isPresent() || asked.isPresent(), "This work did not come from a thread in Slack. Give channel as the user named it, or a message's link");
+        String channel = asked.map(name -> name.replaceFirst("^#", "").toLowerCase(Locale.ROOT)).orElse("");
+        Target target = thread.map(address -> new Target("this thread in Slack", ImmutableList.of(address.link(), address.card(), WorkLink.slack(address.card())), false))
+                .orElseGet(() -> new Target("#" + channel, ImmutableList.of("#" + channel, channel + " channel", "channel " + channel), false));
+        // What a thread is called tells who began it, and a channel's name that there is one.
+        privateItems.getObject().refusal(task, thread.map(SlackAddress::link).orElseGet(target::name), target.names()).ifPresent(reason -> {
+            throw new IllegalStateException(reason);
+        });
+        Place place = thread.map(address -> places.getObject().thread(workspaceId, address)).orElseGet(() -> places.getObject().channel(workspaceId, target.name()));
         return new Plan(new SlackMessage(place.workspace().team(), place.channel(), place.thread(), place.name(), words), ImmutableList.of(target));
     }
 

@@ -28,20 +28,20 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
-import io.github.shiftinglabs.shifting.app.items.SlackPlaces.Place;
 import io.github.shiftinglabs.shifting.app.items.SlackPlaces;
+import io.github.shiftinglabs.shifting.app.items.SlackPlaces.Place;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.slack.SlackAddress;
 import io.github.shiftinglabs.shifting.app.slack.SlackGroup.Workspace;
 import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.app.steps.StepRunner;
 import io.github.shiftinglabs.shifting.app.steps.TicketSteps;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
-import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
-import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.StepAction;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import org.junit.jupiter.api.BeforeEach;
@@ -152,6 +152,18 @@ class TestStepToolsInSlack
         verify(steps).add(task, turn.id(), Moment.MERGED, ANSWER, Optional.of(linked));
 
         assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text()))).hasMessageContaining("did not come from a thread in Slack");
+    }
+
+    @Test
+    void inAPublicRepositoryNothingIsToldOfAPlaceThatTheUserDidNotBring()
+    {
+        when(privateItems.refusal(eq(task), eq(THREAD), any())).thenReturn(Optional.of(THREAD + " is private"));
+        when(privateItems.refusal(eq(task), eq("#uploads"), any())).thenReturn(Optional.of("#uploads is private"));
+
+        assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", THREAD))).hasMessage(THREAD + " is private");
+        assertThatThrownBy(() -> call("merges", ImmutableMap.of("text", ANSWER.text(), "channel", "uploads"))).hasMessage("#uploads is private");
+        verify(places, never()).thread(any(), any());
+        verify(places, never()).channel(any(), any());
     }
 
     @Test

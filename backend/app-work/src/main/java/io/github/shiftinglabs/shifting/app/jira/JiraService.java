@@ -113,6 +113,18 @@ public class JiraService
         });
     }
 
+    /**
+     * Stops here when nothing can be written to the site through this account now.
+     *
+     * @throws IllegalArgumentException with what the user can do about it
+     */
+    public void requireSignedIn(String connectionId, String cloudId)
+    {
+        checkArgument(connections.list().stream().filter(connection -> connection.id().equals(connectionId) && connection.state().equals("connected"))
+                .flatMap(connection -> connection.sites().stream()).anyMatch(site -> site.id().equals(cloudId)),
+                "The sign-in to this Jira site ended. Reconnect it in Settings → Integrations → Jira.");
+    }
+
     /** The sites whose tickets the repository may use, by cloud id. */
     public Predicate<String> allowedSites(String workspaceId)
     {

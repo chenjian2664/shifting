@@ -124,8 +124,7 @@ public class WorkItemPublicationService
         Workspace workspace = requireWorkspace(workspaces, workspaceId);
         WorkItem item = work.requireItem(workspaceId, id);
         checkArgument(item.revision() == request.expectedRevision(), "Work changed; refresh before linking");
-        Optional<WorkItemEvent> pending = item.history().stream().filter(event -> event.action().equals("PUBLISH_STARTED")
-                && item.history().stream().noneMatch(done -> done.operationId().equals(event.operationId() + ":settled"))).findFirst();
+        Optional<WorkItemEvent> pending = WorkItemService.pendingPublication(item);
         pending.ifPresent(event -> checkArgument(event.detail().equals(destination(workspace, request)),
                 "Choose the same destination as the pending publication: " + event.detail()));
         WorkItemLink source;

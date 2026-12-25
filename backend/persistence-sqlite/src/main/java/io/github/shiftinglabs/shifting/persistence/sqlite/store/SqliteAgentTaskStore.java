@@ -260,6 +260,8 @@ public class SqliteAgentTaskStore
                 .setParameter("worked", DecisionEvent.workedOn(id)).getSingleResult() > 0;
         if (!kept) {
             entities.createQuery("DELETE FROM DecisionEventEntity row WHERE row.taskId = :taskId").setParameter("taskId", id).executeUpdate();
+            // A step belongs to its pull request. What was planned for one that never came goes, and so do the words that the task sent meanwhile.
+            entities.createQuery("DELETE FROM PullRequestStepEntity row WHERE row.taskId = :taskId AND row.pullRequest IS NULL").setParameter("taskId", id).executeUpdate();
         }
         boolean remembered = entities.createQuery("SELECT COUNT(row) FROM MemoryEntity row WHERE row.originTaskId = :taskId", Long.class)
                 .setParameter("taskId", id).getSingleResult() > 0;

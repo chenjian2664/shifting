@@ -75,7 +75,9 @@ import io.github.shiftinglabs.shifting.agent.spi.DevelopmentResultReport;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderTurnRef;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestRef;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
 import io.github.shiftinglabs.shifting.core.domain.PullRequestTask;
+import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.memory.Memory;
@@ -133,6 +135,9 @@ class TestSqliteAgentStores
 
     @Autowired
     private SqliteDecisionEventStore decisionEvents;
+
+    @Autowired
+    private SqlitePullRequestStepStore steps;
 
     @Autowired
     private SqliteMemoryStore memories;
@@ -1075,6 +1080,8 @@ class TestSqliteAgentStores
                     + " values (:id, 'READY', '', :id, 'question:1', 0, '{}')").setParameter("id", id).executeUpdate();
             entityManager.createQuery("insert into HomeTaskStartEntity (taskId, prompt, createdAt) values (:id, 'Raise the limit', :at)")
                     .setParameter("id", id).setParameter("at", now).executeUpdate();
+            steps.insertIfAbsent(sent("before-" + id, id, Optional.empty(), now));
+            steps.insertIfAbsent(sent("of-its-pull-request-" + id, id, Optional.of(pull), now));
         }
         DecisionEvent worked = new DecisionEvent("pr:workspace:owner/repo#7", Optional.of("workspace"), Optional.of(kept.id().toString()), Optional.empty(),
                 DecisionEvent.workedOn(kept.id().toString()), "Task", "Worked on", "codex", now);
@@ -1093,6 +1100,16 @@ class TestSqliteAgentStores
         for (String entity : ImmutableList.of("TaskDiscussionEntity", "TalkShareEntity", "AssistantAssessmentEntity", "HomeTaskStartEntity")) {
             assertThat(entityManager.createQuery("select count(*) from " + entity, Long.class).getSingleResult()).as(entity).isZero();
         }
+        assertThat(steps.listByTask(kept.id().toString())).hasSize(2);
+        // Nothing shows the words of this one any more.
+        assertThat(steps.listByTask(other.id().toString())).extracting(PullRequestStep::id).containsExactly("of-its-pull-request-" + other.id());
+    }
+
+    private static PullRequestStep sent(String id, String taskId, Optional<String> pull, Instant now)
+    {
+        return new PullRequestStep(id, "workspace", pull, Optional.of(taskId), Optional.of("turn"), PullRequestStep.Moment.NOW,
+                new StepAction.TicketComment("connection", "cloud", "10042", "DEMO-7", "Ready to test."), PullRequestStep.Author.AGENT, Optional.empty(),
+                PullRequestStep.State.DONE, Optional.empty(), 1, Optional.empty(), Optional.empty(), 0, now, now);
     }
 
     @Test

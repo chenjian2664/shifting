@@ -34,8 +34,8 @@ import static java.util.Objects.requireNonNull;
  * @param said the user's own sentence that asked for it; empty for an agent's idea and for a step the user made by hand
  * @param released when the user sent it by a click after all, so that nothing holds it back any more
  * @param attempt how often it was begun. After an outcome nobody knows, the next one is another attempt
- * @param detail why it waits for the user, failed or was left out
- * @param result the address of what it made
+ * @param detail why it waits for the user, failed or was left out, or what a done one lacks
+ * @param result the address of what it made, or where to look while nobody knows whether it did
  * @param updatedAt when it last changed, which for a done step is when it was done
  */
 @Builder(toBuilder = true)

@@ -50,7 +50,6 @@ import java.util.Optional;
 import java.util.Set;
 
 import static com.google.common.collect.ImmutableSet.toImmutableSet;
-import static io.github.shiftinglabs.shifting.core.domain.Failures.message;
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -199,16 +198,17 @@ public class StepRunner
 
     private Outcome run(StepWork work, PullRequestStep step, Optional<PullRequest> pull)
     {
-        StepAction action = PullRequestSteps.addressed(step, pull);
-        if (!action.equals(action.withPullRequest(""))) {
-            return Outcome.failed("Its words name the pull request, and there is none yet");
+        StepAction action = PullRequestSteps.addressed(step.action(), pull);
+        Optional<String> lacks = PullRequestSteps.unaddressed(action, pull);
+        if (lacks.isPresent()) {
+            return Outcome.failed(lacks.orElseThrow());
         }
         try {
             return work.run(step.toBuilder().action(action).build(), pull);
         }
         catch (RuntimeException failure) {
             log.warn("A planned step ended with an error", failure);
-            return work.repeatable() ? Outcome.failed(message(failure)) : Outcome.unsure("Shifting did not hear whether it went out. " + message(failure));
+            return work.repeatable() ? Outcome.failed(failure) : Outcome.unsure("Shifting did not hear whether it went out. " + Outcome.reason(failure));
         }
     }
 

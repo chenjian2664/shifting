@@ -89,20 +89,20 @@ class TestSqliteWorkItemStore
     }
 
     @Test
-    void findsOpenWorkByPullRequestWithinItsWorkspace()
+    void findsWorkByPullRequestWithinItsWorkspace()
     {
         String workspace = UUID.randomUUID().toString();
         WorkItem planned = linked("a", workspace, WorkItem.State.PLANNED, GoalItemKind.PULL_REQUEST, "Org/Repo#7");
         WorkItem working = linked("b", workspace, WorkItem.State.WORKING, GoalItemKind.PULL_REQUEST, "org/repo#7");
         store.insert(working);
         store.insert(planned);
-        store.insert(linked("done", workspace, WorkItem.State.DONE, GoalItemKind.PULL_REQUEST, "org/repo#7"));
-        store.insert(linked("dropped", workspace, WorkItem.State.DROPPED, GoalItemKind.PULL_REQUEST, "org/repo#7"));
+        WorkItem done = linked("done", workspace, WorkItem.State.DONE, GoalItemKind.PULL_REQUEST, "org/repo#7");
+        store.insert(done);
         store.insert(linked("issue", workspace, WorkItem.State.PLANNED, GoalItemKind.ISSUE, "org/repo#7"));
         store.insert(linked("unrelated", workspace, WorkItem.State.PLANNED, GoalItemKind.PULL_REQUEST, "org/repo#17"));
         store.insert(linked("elsewhere", workspace + "-other", WorkItem.State.PLANNED, GoalItemKind.PULL_REQUEST, "org/repo#7"));
 
-        assertThat(store.forPullRequest(workspace, "org/repo#7")).containsExactly(planned, working);
+        assertThat(store.forPullRequest(workspace, "org/repo#7")).containsExactly(planned, working, done);
     }
 
     @Test

@@ -181,19 +181,32 @@ the pull request and what each one started from, back to the first thing.
 Asked for the story of a pull request, as that pull request's own page does, the
 answer adds what only local records know: each task with its agent and its turns, what
 its agent read and could not read, the checks an agent repaired, how the pull request
-ended and what it took, and the task or pull request that goes on from it.
-`PullRequestStory` puts these rows together from saved links, turns, CI runs and the
-stored pull request each time they are asked for. Without that request the answer has
-none of them, so Home shows only what was said and decided.
+ended and what it took, what Shifting then sent and did for it, and the task or pull
+request that goes on from it. `PullRequestStory` puts these rows together from saved
+links, turns, CI runs, steps, work items and the stored pull request each time they
+are asked for. Without that request the answer has none of them, so Home shows only
+what was said and decided.
+
+Each step that was done has a row with its words and the thing it wrote on or made.
+The comment that the start of a task chose for the pull request's end has one too, and
+so has the close of a ticket or an issue by its rule; both come from the history of
+the work item. What a task's agent did at once with the user's yes is a step as well,
+so it stays with the pull request when the task is deleted. While the task is there,
+that yes is its row, found by the task and the words, and takes the address from the
+step. That answer says what was asked, such as "You let Codex comment on DEMO-7", on
+Home as well. `Write` has these sentences, for a step and for the cards of Shifting's
+own tools, whose first lines it reads. A card for a command keeps the command, and one
+that a rule answered or nobody did says that.
 
 The pull request's page reads that story once when it shows, and again when a window
 event says that this history changed or when the pull request closes, merges or
-reopens; no timer reads it. A pull request without a task, a known origin or a private
-review shows nothing, and neither does one whose story cannot be read. The page
-decides what the user sees at once: how each task began, what its agent read and could
-not read, the last answer, the reviews, the repairs, the end and what came next. Every
-other event waits behind one pill. Private talks stay out, because the page has them
-beside their comment.
+reopens; no timer reads it. A pull request without a task, a known origin, a private
+review or a step that was done shows nothing, and neither does one whose story cannot
+be read. The page decides what the user sees at once: how each task began, what its
+agent read and could not read, what the user let it write, the last answer, the
+reviews, the repairs, the end, what Shifting did then and what came next. Every other
+event waits behind one pill. Private talks stay out, because the page has them beside
+their comment.
 
 What work touches crosses to the screen as `WorkRef`: a kind, a name that opens it
 again, what other people called it, and its state. One function, `workRefNode`, turns
@@ -240,16 +253,17 @@ anything is gone, under the task's id, which no other task gets then. The rest o
 Home saved of the task goes in the last step, together with the task, so a delete that
 fails before that takes nothing away. The links that say what the task came from and
 what it worked on stay with them, also for a start that is otherwise kept in a table
-of its own. So a task that goes on from the deleted one, and `look_up` on the pull
-request, still lead back to the first thing. What its agent read goes; only the sites
-it had something of stay, so that nothing in its words goes further than they may,
-also not a memory. Nothing offers to open the task. The attempt before a deleted one
-is the issue's or ticket's last task again, unless the user had unlinked it. A start
-the user stopped leaves nothing, and the work it was for stands as it did before, with
-its own revision, so the words that came back can be sent again. A work item that the
-start made is gone, and so is the repository it gave a ticket. When something else was
-saved meanwhile, only what the start changed is undone. Deleting a workspace removes
-these rows and links with the rest.
+of its own. The steps of a pull request stay with it, too; those of a task that has
+none go with the task. So a task that goes on from the deleted one, and `look_up` on
+the pull request, still lead back to the first thing. What its agent read goes; only
+the sites it had something of stay, so that nothing in its words goes further than
+they may, also not a memory. Nothing offers to open the task. The attempt before a
+deleted one is the issue's or ticket's last task again, unless the user had unlinked
+it. A start the user stopped leaves nothing, and the work it was for stands as it did
+before, with its own revision, so the words that came back can be sent again. A work
+item that the start made is gone, and so is the repository it gave a ticket. When
+something else was saved meanwhile, only what the start changed is undone. Deleting a
+workspace removes these rows and links with the rest.
 
 `look_up` is the one tool that opens what a task's work touches and shows what that
 links to. `LookUp` asks its readers: `HostedItems` for issues and requests on the
@@ -1248,13 +1262,13 @@ item, which the pull request's page shows and changes in the same place.
 or ended here, after the lists, once a minute and at the start. It saves a step as
 begun before it runs it, and only one caller wins that write. So a step runs once, also
 with two workspaces on one repository. What was begun when Shifting stopped may have
-happened, and nobody knows; only a task starts again, since its id comes from the
-step. A refusal keeps its reason, and a lost answer is kept as not sure. Neither is
-tried again without a click. A message to people goes by itself for one day after its
-moment, and later it waits for a click; tickets and tasks go on at any time. A pull
-request that closes without a merge leaves its steps out, and one that takes another's
-place takes them along. Steps outlive the task they were planned in, and go when
-their repository does.
+happened, and nobody knows; only a task and a new ticket are begun again, since each
+has an id that comes from the step. A refusal keeps its reason, and a lost answer is
+kept as not sure. Neither is tried again without a click. A message to people goes by
+itself for one day after its moment, and later it waits for a click; tickets and tasks
+go on at any time. While a pull request is closed without a merge, what waits for its
+merge is left out, and one that takes another's place takes its steps along. Steps
+outlive the task they were planned in, and go when their repository does.
 
 A planned step of a pull request (`PullRequestStep`) that did not go by itself waits
 for the user's click: words to people more than a day after their moment, a step that
@@ -1543,8 +1557,8 @@ the desktop or through a task's issue tool, binds a previewed revision to an exp
 provider destination before sending it. Its durable receipt links the remote identity
 to the existing item. A refusal, such as a repository with issues turned off, leaves
 the item local; an uncertain outcome blocks another create until the user reconciles
-the existing issue or ticket. Only the desktop publishes a Jira ticket at once; a step
-of a pull request creates one when its moment comes.
+the existing issue or ticket. A Jira ticket is created by the user, by a step of a pull
+request, or by a task's agent once the user allows it on a card.
 
 Ask reads the ticket on its page live, with its comments and attachments, through the
 original connection; a development task reads tickets with `look_up`. Each read checks
@@ -1574,6 +1588,24 @@ site are connected. Other moves and all comments need the same one-time
 approval, which binds the account and ticket to the full text or the exact
 move. Each write rechecks the task, turn, account and ticket revision. A
 retired Jira task cannot use this path.
+
+The steps of a pull request write in the same ways as the user does. What cannot work
+is refused when the step is planned: a site that the user's limits close, a sign-in
+that ended, a ticket that Jira does not show, a work type that the project lacks, or
+an email address that is not one. The limits are asked again before anything is
+written. A comment is recorded under its step and attempt, so one attempt posts once.
+A new ticket is published from a work item of its own, whose id comes from the step,
+so what that work item knows decides whether there is a ticket, also when Shifting
+stopped in the middle and the step runs again. The ticket is then linked to the one it
+relates to; without that link the step is done and says what it lacks. An email goes
+out once.
+
+Such a step counts as failed only when surely nothing went out: the service refused
+it, the sign-in ended, or the request never left. After a lost answer it is not sure
+and names the place to look first: the ticket, Sent in Gmail, or the work item of a
+new ticket, on which the user links the ticket they find. Google's connector tells of
+a broken connection as it does of a refusal, so `DefaultGoogleMailbox` goes by the
+words.
 
 The backend keeps the user's MCP servers: each one's definition, its repository
 grants, and the secrets an agent cannot hold for itself. SQLite encrypts a

@@ -17,6 +17,7 @@ import com.google.common.collect.ImmutableList;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
 
 import static com.google.common.base.Preconditions.checkArgument;
 import static io.github.shiftinglabs.shifting.core.domain.Checks.checkOptionalText;
@@ -52,12 +53,6 @@ public sealed interface StepAction
             checkText(to, "to", TITLE);
             checkText(text, "text", WORDS);
         }
-
-        @Override
-        public StepAction withPullRequest(String address)
-        {
-            return new SlackMessage(team, channel, thread, to, text.replace(PULL_REQUEST, address));
-        }
     }
 
     /** A comment on a Jira ticket, as the user. */
@@ -71,12 +66,6 @@ public sealed interface StepAction
             checkText(issueId, "issueId", 100);
             checkText(key, "key", 100);
             checkText(text, "text", BODY);
-        }
-
-        @Override
-        public StepAction withPullRequest(String address)
-        {
-            return new TicketComment(connectionId, cloudId, issueId, key, text.replace(PULL_REQUEST, address));
         }
     }
 
@@ -100,12 +89,6 @@ public sealed interface StepAction
             checkArgument(body.length() <= BODY, "body is too long");
             checkOptionalText(relates, "relates", 100);
         }
-
-        @Override
-        public StepAction withPullRequest(String address)
-        {
-            return new NewTicket(connectionId, cloudId, project, type, title, body.replace(PULL_REQUEST, address), relates);
-        }
     }
 
     /**
@@ -121,15 +104,9 @@ public sealed interface StepAction
             checkText(from, "from", 320);
             to = ImmutableList.copyOf(to);
             cc = ImmutableList.copyOf(cc);
-            checkArgument(!to.isEmpty() && to.size() + cc.size() <= 100, "An email goes to 1 to 100 addresses");
+            checkArgument(!to.isEmpty() && to.size() <= 100 && cc.size() <= 100, "An email goes to 1 to 100 addresses, and in copy to at most 100");
             checkText(subject, "subject", 1_000);
             checkText(body, "body", BODY);
-        }
-
-        @Override
-        public StepAction withPullRequest(String address)
-        {
-            return new Email(from, to, cc, subject, body.replace(PULL_REQUEST, address));
         }
     }
 
@@ -152,16 +129,26 @@ public sealed interface StepAction
             checkOptionalText(effort, "effort", 100);
             checkArgument(model.isPresent() || effort.isEmpty(), "effort requires a model");
         }
-
-        @Override
-        public StepAction withPullRequest(String address)
-        {
-            return new NextTask(title, text.replace(PULL_REQUEST, address), agent, model, effort);
-        }
     }
 
-    /** The same with the pull request's address in its words. */
-    StepAction withPullRequest(String address);
+    /** The same with the pull request's address in its words, or as it is when they would be too long with it. */
+    default StepAction withPullRequest(String address)
+    {
+        UnaryOperator<String> said = words -> words.replace(PULL_REQUEST, address);
+        try {
+            return switch (this) {
+                case SlackMessage message -> new SlackMessage(message.team(), message.channel(), message.thread(), message.to(), said.apply(message.text()));
+                case TicketComment comment -> new TicketComment(comment.connectionId(), comment.cloudId(), comment.issueId(), comment.key(), said.apply(comment.text()));
+                case NewTicket ticket -> new NewTicket(ticket.connectionId(), ticket.cloudId(), ticket.project(), ticket.type(), said.apply(ticket.title()),
+                        said.apply(ticket.body()), ticket.relates());
+                case Email email -> new Email(email.from(), email.to(), email.cc(), said.apply(email.subject()), said.apply(email.body()));
+                case NextTask task -> new NextTask(task.title(), said.apply(task.text()), task.agent(), task.model(), task.effort());
+            };
+        }
+        catch (IllegalArgumentException tooLong) {
+            return this;
+        }
+    }
 
     /** Whether it says something to people in the user's name. Said long after its moment, it needs their click. */
     default boolean speaks()

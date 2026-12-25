@@ -26,7 +26,7 @@ import java.util.Optional;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 
-final class InMemoryWorkItemStore
+public final class InMemoryWorkItemStore
         implements WorkItemStore
 {
     private final Map<String, WorkItem> items = new LinkedHashMap<>();

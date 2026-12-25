@@ -1212,10 +1212,12 @@ When one of your tasks worked on a pull request, or your reviewer read it, a
 line under the title says where it came from: the page, email, ticket or issue
 it started from, the agent, how it stands, and the task that came next. Click a
 name to open it. **History** opens the line in place: what you asked, what the
-agent read and what it could not, its last answer, each review with **Show its
-comments**, the checks that were repaired, and how it ended with the lines,
-turns and reviews it took. **9 more events** shows the rest, such as the
-commands you allowed. Only you see this; none of it is on GitHub or GitLab.
+agent read and what it could not, what you let it write on a ticket or in an
+email, its last answer, each review with **Show its comments**, the checks that
+were repaired, how it ended with the lines, turns and reviews it took, and what
+Shifting did for it then, such as a message to ana in #uploads or DEMO-7 set to
+Done. **9 more events** shows the rest, such as the commands you allowed. Only
+you see this; none of it is on GitHub or GitLab.
 
 To update **Reviewers** or **Assignees**, search and select each person (or
 reviewer team), then choose **Save changes** to apply the selection together.

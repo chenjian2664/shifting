@@ -194,7 +194,13 @@ public class HeldSources
     /** What the task wrote in a work item may retell all that it had by then, also once the task is deleted. */
     public void wrote(AgentTask task, String workItem)
     {
-        task.workspaceId().ifPresent(workspaceId -> tell(WorkLink.work(workItem), workspaceId, sources(task)));
+        task.workspaceId().ifPresent(workspaceId -> wrote(task.id().toString(), workspaceId, workItem));
+    }
+
+    /** The same, for a task that may be deleted by now. */
+    public void wrote(String taskId, String workspaceId, String workItem)
+    {
+        tell(WorkLink.work(workItem), workspaceId, sources(AgendaRefs.task(taskId)));
     }
 
     private void tell(String key, String workspaceId, Collection<Source> sources)

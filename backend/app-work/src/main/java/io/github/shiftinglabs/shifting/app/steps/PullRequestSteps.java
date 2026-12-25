@@ -13,6 +13,7 @@
  */
 package io.github.shiftinglabs.shifting.app.steps;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
@@ -26,6 +27,8 @@ import io.github.shiftinglabs.shifting.core.domain.StepAction;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -55,6 +58,7 @@ import static java.util.Objects.requireNonNull;
 @Service
 public class PullRequestSteps
 {
+    private static final Logger log = LoggerFactory.getLogger(PullRequestSteps.class);
     private static final int MOST = 30;
     private static final int IDEAS = 5;
     private static final Set<State> OPEN = ImmutableSet.of(State.IDEA, State.PLANNED, State.ASKS, State.FAILED, State.UNSURE);
@@ -96,9 +100,17 @@ public class PullRequestSteps
     }
 
     /** What a step does, with the address of its pull request in the words. What the user is shown before they send it is what goes out. */
-    static StepAction addressed(PullRequestStep step, Optional<PullRequest> pullRequest)
+    static StepAction addressed(StepAction action, Optional<PullRequest> pullRequest)
     {
-        return pullRequest.map(PullRequest::htmlUrl).map(step.action()::withPullRequest).orElse(step.action());
+        return pullRequest.map(PullRequest::htmlUrl).map(action::withPullRequest).orElse(action);
+    }
+
+    /** Why the words of an {@link #addressed} step still lack the address of its pull request, when they do. */
+    static Optional<String> unaddressed(StepAction action, Optional<PullRequest> pullRequest)
+    {
+        // Any address tells whether they still wait for theirs.
+        return action.equals(action.withPullRequest("#")) ? Optional.empty()
+                : Optional.of(pullRequest.isEmpty() ? "Its words name the pull request, and there is none yet" : "Its words are too long with the address of the pull request");
     }
 
     StepWork work(StepAction action)
@@ -114,6 +126,13 @@ public class PullRequestSteps
                         ownership.makers(workspaceId, number).stream().flatMap(task -> steps.listByTask(task).stream()).filter(step -> step.pullRequest().isEmpty()))
                 .filter(step -> step.state() != State.LEFT_OUT || step.detail().isPresent())
                 .sorted(comparing(PullRequestStep::createdAt).thenComparing(PullRequestStep::id)).collect(toImmutableList());
+    }
+
+    /** When the pull request closed without a merge, as long as nobody opens it again. What waits for its merge does nothing then. */
+    Optional<Instant> closed(String workspaceId, int number)
+    {
+        return ownership.key(workspaceId, number).flatMap(this::find).filter(pull -> !merged(pull))
+                .flatMap(pull -> TaskPullRequestOwnership.allEnded(ImmutableList.of(pull)));
     }
 
     /** The steps of a task's pull request, or those planned in the task while it has none. */
@@ -188,9 +207,9 @@ public class PullRequestSteps
     public StepAction ready(AgentTask task, StepAction action)
     {
         StepAction checked = work(action).check(task.workspaceId().orElseThrow(), action);
-        StepAction ready = ownership.linkedPullRequest(task).map(PullRequest::htmlUrl).map(checked::withPullRequest).orElse(checked);
-        checkArgument(ready.equals(ready.withPullRequest("")), "There is no pull request yet whose address could stand in these words");
-        work(ready).waitsFor(ready).ifPresent(reason -> {
+        Optional<PullRequest> pull = ownership.linkedPullRequest(task);
+        StepAction ready = addressed(checked, pull);
+        unaddressed(ready, pull).or(() -> work(ready).waitsFor(ready)).ifPresent(reason -> {
             throw new IllegalStateException(reason);
         });
         return ready;
@@ -209,13 +228,21 @@ public class PullRequestSteps
         return require(id);
     }
 
-    /** Keeps what a task's agent sent at once, with the user's yes on its card, beside what the pull request's steps sent. */
+    /**
+     * Keeps what a task's agent sent at once, with the user's yes on its card, beside what the pull request's steps sent. It is out by then, so
+     * the agent must not hear of a failure here: it would take it for one of the send.
+     */
     public void sent(AgentTask task, TurnId turn, StepAction action, Optional<String> result)
     {
-        String workspaceId = task.workspaceId().orElseThrow();
-        Instant now = clock.instant();
-        steps.insertIfAbsent(new PullRequestStep(UUID.randomUUID().toString(), workspaceId, key(task, workspaceId), Optional.of(task.id().toString()), Optional.of(turn.toString()),
-                Moment.NOW, action, Author.AGENT, Optional.empty(), State.DONE, Optional.empty(), 1, Optional.empty(), result, 0, now, now));
+        try {
+            String workspaceId = task.workspaceId().orElseThrow();
+            Instant now = clock.instant();
+            steps.insertIfAbsent(new PullRequestStep(UUID.randomUUID().toString(), workspaceId, key(task, workspaceId), Optional.of(task.id().toString()),
+                    Optional.of(turn.toString()), Moment.NOW, action, Author.AGENT, Optional.empty(), State.DONE, Optional.empty(), 1, Optional.empty(), result, 0, now, now));
+        }
+        catch (RuntimeException failure) {
+            log.warn("What task {} sent was not kept", task.id(), failure);
+        }
     }
 
     private Optional<String> key(AgentTask task, String workspaceId)

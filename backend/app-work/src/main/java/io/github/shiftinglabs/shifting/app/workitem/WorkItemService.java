@@ -78,6 +78,7 @@ public class WorkItemService
     private static final String AGAIN = "again:";
     private static final String START = "start:";
     private static final String MERGED = "merged:";
+    private static final String UNMERGED = "unmerged:";
     /** What became of an {@link #update}. */
     public static final String POSTED = ":posted";
     public static final String NOT_POSTED = ":failed";
@@ -430,7 +431,7 @@ public class WorkItemService
     {
         Set<String> earlier = history.stream().limit(history.size() - sinceAttempt(history).size()).map(WorkItemEvent::operationId).collect(toImmutableSet());
         return links.stream().filter(link -> link.kind() == GoalItemKind.PULL_REQUEST)
-                .filter(link -> !earlier.contains((link.state() == GoalItemState.MERGED ? MERGED : "unmerged:") + link.key())).collect(toImmutableList());
+                .filter(link -> !earlier.contains((link.state() == GoalItemState.MERGED ? MERGED : UNMERGED) + link.key())).collect(toImmutableList());
     }
 
     /**
@@ -510,12 +511,17 @@ public class WorkItemService
         return unitOfWork.execute(() -> {
             WorkItem item = requireItem(workspaceId, id);
             requireRevision(item, revision);
-            checkArgument(item.history().stream().noneMatch(event -> event.action().equals("PUBLISH_STARTED")
-                    && item.history().stream().noneMatch(done -> done.operationId().equals(event.operationId() + ":settled"))),
-                    "A publication may already have succeeded. Link the existing issue or ticket before publishing again.");
+            checkArgument(pendingPublication(item).isEmpty(), "A publication may already have succeeded. Link the existing issue or ticket before publishing again.");
             record(workspaceId, id, operationId, "PUBLISH_STARTED", destination);
             return item;
         });
+    }
+
+    /** A publication that may have succeeded, though nobody heard of it. */
+    public static Optional<WorkItemEvent> pendingPublication(WorkItem item)
+    {
+        return item.history().stream().filter(event -> event.action().equals("PUBLISH_STARTED")
+                && item.history().stream().noneMatch(done -> done.operationId().equals(event.operationId() + ":settled"))).findFirst();
     }
 
     public void publicationRejected(String workspaceId, String id, String operationId)
@@ -976,8 +982,35 @@ public class WorkItemService
         return parts.size() == 1 ? parts.getFirst() : String.join(", ", parts.subList(0, parts.size() - 1)) + " and " + parts.getLast();
     }
 
+    /**
+     * The close of the work's issue or ticket that the end of a pull request, by its key, led to: the first one after that end, before the work
+     * was started again. Work that was finished by hand has no word of that end, and then it is the newest attempt's.
+     */
+    public static Optional<WorkItemEvent> closedAfter(WorkItem item, String pullRequest)
+    {
+        Optional<WorkItemEvent> closed = Optional.empty();
+        boolean ended = false;
+        for (WorkItemEvent event : item.history()) {
+            String operation = event.operationId();
+            if (operation.equals(MERGED + pullRequest) || operation.equals(UNMERGED + pullRequest)) {
+                ended = true;
+                closed = Optional.empty();
+            }
+            else if (operation.startsWith(ATTEMPT)) {
+                if (ended) {
+                    return closed;
+                }
+                closed = Optional.empty();
+            }
+            else if (closed.isEmpty() && operation.startsWith(CLOSED)) {
+                closed = Optional.of(event);
+            }
+        }
+        return closed;
+    }
+
     /** The issue or ticket the work comes from, if it has one. */
-    static Optional<WorkItemLink> source(WorkItem item)
+    public static Optional<WorkItemLink> source(WorkItem item)
     {
         return item.links().stream().filter(link -> link.reference().kind() == GoalItemKind.ISSUE || link.reference().kind() == GoalItemKind.JIRA).findFirst();
     }

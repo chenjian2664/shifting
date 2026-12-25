@@ -30,6 +30,7 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMessage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
+import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -68,6 +69,9 @@ public class DefaultGoogleMailbox
     // What a mail program puts before the subject of an answer or a forward, in whatever language.
     private static final Pattern ANSWERED = Pattern.compile("^(?:\\s*\\p{L}{1,5}(?:\\[\\d+])?\\s*[:\uff1a])+");
     private static final Set<String> AWAY = ImmutableSet.of("DRAFT", "SPAM", "TRASH");
+    // The connector tells a broken connection and an error of Google's own in the same way as a refusal.
+    private static final Pattern LOST = Pattern.compile("(?i)socket hang up|ECONNRESET|EPIPE|ETIMEDOUT|timed? ?out|aborted|fetch failed|premature close"
+            + "|status code 5\\d\\d|internal error|backend error|unavailable");
     private final DefaultGoogleWorkspace accounts;
     private final Path files;
 
@@ -270,11 +274,14 @@ public class DefaultGoogleMailbox
                 return sent(session.call("gmail_send", args.buildOrThrow()));
             }
             catch (GoogleCallException failure) {
+                if (LOST.matcher(failure.google()).find()) {
+                    throw new UnconfirmedMailException();
+                }
                 // Google answered with a refusal, so nothing was sent; its words say why.
                 throw failure;
             }
             catch (RuntimeException failure) {
-                throw new IllegalStateException("Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.");
+                throw new UnconfirmedMailException();
             }
         });
     }

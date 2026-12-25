@@ -12,9 +12,11 @@
  * limitations under the License.
  */
 import { describe, expect, it } from 'vitest';
-import { isPrivate, timelineEvent } from './timelineEvent';
+import { TICKET, workRef } from '../fixtures/workRefs';
+import type { WorkRefDto } from '../types';
+import { isPrivate, isSent, timelineEvent } from './timelineEvent';
 
-const row = (id: string, label: string, text = '') => ({ id, at: '2026-12-18T09:00:00Z', label, text });
+const row = (id: string, label: string, text = '', ...links: WorkRefDto[]) => ({ id, at: '2026-12-18T09:00:00Z', label, text, links });
 
 describe('timelineEvent', () => {
   it('writes requests and answers as actor, verb and a quote', () => {
@@ -33,6 +35,27 @@ describe('timelineEvent', () => {
     expect(timelineEvent(row('resolved:a1', 'Allowed by CI fixes', 'mvn verify'))).toMatchObject(
       { tone: 'neutral', action: 'Your rule CI fixes allowed a command automatically' });
     expect(timelineEvent(row('resolved:a1', 'Denied', 'rm -rf build'))).toMatchObject({ icon: 'denied', action: 'denied a command' });
+  });
+
+  it('says what an agent asked to write as the user, and what they answered', () => {
+    expect(timelineEvent(row('approval:a1', 'Wants to comment on DEMO-7', '', TICKET))).toEqual({ icon: 'approval', tone: 'neutral', actor: 'Dev agent', action: 'wants to comment on DEMO-7' });
+    const allowed = row('resolved:a1', 'You let the dev agent comment on DEMO-7', 'Ready to test.', TICKET);
+    expect(timelineEvent(allowed)).toEqual(
+      { icon: 'approval', tone: 'decision', actor: 'You', action: 'let Dev agent comment on DEMO-7', attachment: { kind: 'quote', text: 'Ready to test.' } });
+    const denied = row('resolved:a1', 'You did not let the dev agent email cleo', 'Upload limits', workRef('link', 'cleo'));
+    expect(timelineEvent(denied)).toMatchObject({ icon: 'denied', tone: 'decision', actor: 'You', action: 'did not let Dev agent email cleo' });
+    expect([allowed, denied, row('resolved:a1', 'You let the dev agent push the task’s branch'), row('resolved:a1', 'Allowed once', 'ls')].map(isSent)).toEqual([true, false, false, false]);
+  });
+
+  it('says what a step of a pull request did', () => {
+    const told = row('step:s1', 'Told ana in #uploads', 'An upload over the limit says why now.', workRef('slack', 'ana in #uploads'));
+    expect(timelineEvent(told)).toEqual(
+      { icon: 'slack', tone: 'neutral', actor: 'Shifting', action: 'told ana in #uploads', attachment: { kind: 'quote', text: 'An upload over the limit says why now.' } });
+    expect([isPrivate(told), isSent(told)]).toEqual([true, true]);
+    const icon = (kind: string) => timelineEvent(row('step:s1', 'Emailed cleo', '', workRef(kind, 'cleo'))).icon;
+    expect(['jira', 'link', 'task', 'issue'].map(icon)).toEqual(['ticket', 'mail', 'started', 'notice']);
+    // An agent sent it, and its task and the card are gone.
+    expect(timelineEvent(row('step:s1', 'You let the dev agent email cleo', 'Upload limits', workRef('link', 'cleo')))).toMatchObject({ icon: 'approval', actor: 'You', action: 'let Dev agent email cleo' });
   });
 
   it('names whom a private question went to', () => {

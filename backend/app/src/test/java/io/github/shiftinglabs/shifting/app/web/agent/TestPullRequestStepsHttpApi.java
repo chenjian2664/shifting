@@ -38,6 +38,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -48,6 +49,7 @@ import java.util.UUID;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.doThrow;
 
 class TestPullRequestStepsHttpApi
         extends AbstractTestAgentHttpApi
@@ -96,6 +98,36 @@ class TestPullRequestStepsHttpApi
                 .containsExactly(WorkLink.pullRequest(repositoryId, 40));
         assertThat(turnRows.list(next.id())).extracting(AgentTurn::idempotencyKey).contains("step:" + id(planned));
         assertThat(tasksOfWorkspace()).hasSize(1);
+
+        URI history = URI.create(url("/api/home/timeline?story=true&work=pr:" + workspaceId + ":" + REPOSITORY + "%2340"));
+        JsonNode rows = rest.exchange(history, HttpMethod.GET, new HttpEntity<>(headers()), JsonNode.class).getBody();
+        assertThat(rows).filteredOn(row -> row.path("label").asText().equals("Started")).singleElement().satisfies(row -> {
+            assertThat(row.path("id").asText()).isEqualTo("went:TASK:" + next.id());
+            assertThat(row.at("/links/0/name").asText()).isEqualTo("task:" + next.id());
+        });
+    }
+
+    @Test
+    void aStepThroughAnAccountThatIsNotSignedInIsRefusedWithWhatHelps()
+            throws Exception
+    {
+        saveListed(REPOSITORY, ImmutableList.of(pull("open", null)));
+        doThrow(new IllegalArgumentException("The sign-in to this Jira site ended.")).when(jira).requireSignedIn("c", "demo");
+        refused(ImmutableMap.of("kind", "TICKET_COMMENT", "connectionId", "c", "cloudId", "demo", "issueId", "7", "key", "DEMO-7", "text", "Merged."),
+                "The sign-in to this Jira site ended.");
+        refused(ImmutableMap.of("kind", "NEW_TICKET", "connectionId", "c", "cloudId", "demo", "project", "DEMO", "type", "Task", "title", "Name the limit", "body", ""),
+                "The sign-in to this Jira site ended.");
+        refused(ImmutableMap.of("kind", "EMAIL", "from", "ana@demo.example", "to", ImmutableList.of("cleo@demo.example"), "cc", ImmutableList.of(), "subject", "Upload limits",
+                "body", "20 MB works now."), "ana@demo.example is not connected. Add it in Settings → Integrations → Google Workspace.");
+        assertThat(read().getBody().path("steps")).isEmpty();
+    }
+
+    private void refused(Map<String, Object> action, String reason)
+            throws Exception
+    {
+        ResponseEntity<JsonNode> answer = send(HttpMethod.POST, "/pull-requests/40/steps", ImmutableMap.of("moment", "MERGED", "action", action));
+        assertThat(answer.getStatusCode()).as("%s", answer.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(answer.getBody().toString()).contains(reason);
     }
 
     @Test

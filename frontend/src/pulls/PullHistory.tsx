@@ -20,7 +20,7 @@ import BotFace from '../BotFace';
 import { EventRow } from '../home/EventRow';
 import { useFold } from '../home/foldState';
 import { eventTime } from '../home/HomeCard';
-import { HISTORY_CHANGED } from '../home/timelineEvent';
+import { HISTORY_CHANGED, pullWork } from '../home/timelineEvent';
 import type { PullRequestDetailDto, PullRequestDto, TimelineEntry, WorkRefDto } from '../types';
 import { workRefNode, type RefPage } from '../workRef';
 import { linkIssueNumbers } from './MarkdownBody';
@@ -62,7 +62,7 @@ const listed = (items: ReactNode[]): ReactNode => items.map((item, index) => <Fr
  */
 export default function PullHistory({ workspaceId, pr, detail, viewerLogin }: { workspaceId: string; pr: PullRequestDto; detail: PullRequestDetailDto; viewerLogin?: string }) {
   const { repo, number } = detail;
-  const work = `pr:${workspaceId}:${repo.toLowerCase()}#${number}`;
+  const work = pullWork(workspaceId, repo, number);
   const state = displayState(pr, detail);
   const ended = state === 'Merged' ? 'merged' : state === 'Closed' ? 'closed' : null;
   const end = ended === null ? null : pullEnd(detail, ended === 'merged');
@@ -122,11 +122,12 @@ function Row({ row, page, detail, by }: { row: StoryRow; page: RefPage; detail: 
       <Facts additions={detail.additions} deletions={detail.deletions} facts={row.facts} />
     </TimelineItem>;
     case 'went': {
-      // Another pull request may have taken its place by itself; a task is one the user started.
+      if (row.planned) return <TimelineItem icon={<CornerDownRight />} actor="Shifting" {...when} action={<>started <Refs items={row.on} page={page} /></>} />;
+      // Another pull request may have taken its place by itself; any other task is one the user started.
       const you = row.on[0].kind === 'task';
       return <TimelineItem icon={<CornerDownRight />} actor={you ? 'You' : undefined} {...when} action={<>{you ? 'went' : 'Went'} on in <Refs items={row.on} page={page} /></>} />;
     }
-    case 'event': return <EventRow row={row.row} view={row.view} repo={detail.repo} />;
+    case 'event': return <EventRow row={row.row} view={row.view} repo={detail.repo} page={page} />;
   }
 }
 

@@ -408,6 +408,31 @@ class TestWorkItemService
         assertThat(closer.close("workspace", id).closing()).map(WorkItemClosing::stage).contains(WorkItemClosing.Stage.CLOSED);
     }
 
+    @Test
+    void aCloseBelongsToThePullRequestWhoseEndLedToIt()
+    {
+        WorkItemLink ticket = ticket();
+        String id = attempted(ticket, task());
+        ended(id, 40, GoalItemState.MERGED);
+        assertThat(closedAfter(id, 40)).isEmpty();
+        service.receipt("workspace", id, WorkItemService.CLOSED + "first", "Moved DEMO-412 to Done");
+        assertThat(closedAfter(id, 40)).contains("closed:first");
+
+        attempted(ticket, task());
+        assertThat(closedAfter(id, 41)).as("the earlier close was not of this attempt").isEmpty();
+        ended(id, 41, GoalItemState.ENDED);
+        assertThat(closedAfter(id, 41)).isEmpty();
+        service.receipt("workspace", id, WorkItemService.CLOSED + "second", "Moved DEMO-412 to Done");
+        assertThat(closedAfter(id, 40)).contains("closed:first");
+        assertThat(closedAfter(id, 41)).contains("closed:second");
+        assertThat(closedAfter(id, 42)).as("one that merged after the work was finished by hand").contains("closed:second");
+    }
+
+    private Optional<String> closedAfter(String id, int number)
+    {
+        return WorkItemService.closedAfter(store.find(id).orElseThrow(), "org/repo#" + number).map(WorkItemEvent::operationId);
+    }
+
     /** Starts {@code task} for the source and returns the work it is an attempt of. */
     private String attempted(WorkItemLink source, AgentTask task)
     {

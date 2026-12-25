@@ -23,6 +23,7 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.spi.AgentLaneId;
 import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
+import io.github.shiftinglabs.shifting.app.agent.RelatedWorkspaceWork;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestRefreshService;
 import io.github.shiftinglabs.shifting.app.service.pr.PullRequestsRefreshed;
 import io.github.shiftinglabs.shifting.app.steps.StepWork.Outcome;
@@ -43,6 +44,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockMakers;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.nio.file.Path;
@@ -89,6 +91,7 @@ class TestPullRequestSteps
     private final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
     private final StepRunner runner = new StepRunner(store, steps, ownership, pullRequests, tasks, beans.getBeanProvider(PullRequestRefreshService.class), clock,
             new BackgroundWorker(Runnable::run, LoggerFactory.getLogger(TestPullRequestSteps.class)));
+    private final StepsReader reader = new StepsReader(mock(TicketSteps.class), steps, mock(RelatedWorkspaceWork.class), ownership, tasks);
     private final PullRequest pull = mock(PullRequest.class, withSettings().mockMaker(MockMakers.INLINE));
 
     @BeforeEach
@@ -148,11 +151,20 @@ class TestPullRequestSteps
     {
         steps.add("workspace", 40, Moment.MERGED, COMMENT);
         when(pull.state()).thenReturn("closed");
+        when(pull.closedAt()).thenReturn(NOW.minusSeconds(60));
         look();
         assertThat(ticket.ran).isEmpty();
+        assertThat(reader.read("workspace", 40).steps()).singleElement().satisfies(planned -> {
+            assertThat(planned.step().state()).isEqualTo(State.LEFT_OUT);
+            assertThat(planned.since()).contains(NOW.minusSeconds(60));
+        });
+
+        when(pull.state()).thenReturn("open");
+        assertThat(reader.read("workspace", 40).steps()).singleElement().satisfies(planned -> assertThat(planned.step().state()).isEqualTo(State.PLANNED));
         merge(NOW);
         look();
         assertThat(ticket.ran).hasSize(1);
+        assertThat(only().state()).isEqualTo(State.DONE);
     }
 
     @Test
@@ -216,6 +228,98 @@ class TestPullRequestSteps
         look();
         assertThat(slack.ran).extracting(PullRequestStep::attempt).containsExactly(1, 2);
         assertThat(only().state()).isEqualTo(State.DONE);
+    }
+
+    @Test
+    void aRemoteFailureReadsAsAPersonWouldSayIt()
+    {
+        steps.add("workspace", 40, Moment.NOW, COMMENT);
+        ticket.answer = _ -> {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Jira could not be reached.");
+        };
+        look();
+        assertThat(only().state()).isEqualTo(State.UNSURE);
+        assertThat(only().detail()).contains("Shifting did not hear whether it went out. Jira could not be reached.");
+        ticket.repeatable = true;
+        steps.send(only().id(), only().revision());
+        look();
+        assertThat(only().state()).isEqualTo(State.FAILED);
+        assertThat(only().detail()).contains("Jira could not be reached.");
+    }
+
+    @Test
+    void wordsThatCannotHoldTheAddressFailInsteadOfWaitingForEver()
+    {
+        when(pull.htmlUrl()).thenReturn("https://github.com/owner/repo/pull/40");
+        PullRequestStep tooLong = steps.add("workspace", 40, Moment.NOW, new SlackMessage("T1", "C1", Optional.empty(), "ana in #uploads", "{pull request}" + "x".repeat(4980)));
+        PullRequestStep nothingElse = steps.add(task(Optional.empty()), TurnId.random(), Moment.NOW,
+                new SlackMessage("T1", "C1", Optional.empty(), "ana in #uploads", "{pull request}"), Optional.of("tell ana now"));
+        look();
+        assertThat(slack.ran).isEmpty();
+        assertThat(steps.require(tooLong.id())).extracting(PullRequestStep::state, PullRequestStep::detail)
+                .containsExactly(State.FAILED, Optional.of("Its words are too long with the address of the pull request"));
+        assertThat(steps.require(nothingElse.id())).extracting(PullRequestStep::state, PullRequestStep::detail)
+                .containsExactly(State.FAILED, Optional.of("Its words name the pull request, and there is none yet"));
+    }
+
+    @Test
+    void whatAnAgentSentAtOnceIsKeptAsDoneAndARecordThatCannotBeSavedIsNoFailure()
+    {
+        AgentTask task = task(Optional.of(pull));
+        TurnId turn = TurnId.random();
+        steps.sent(task, turn, COMMENT, Optional.of("https://demo.example/browse/DEMO-7"));
+        look();
+        assertThat(ticket.ran).isEmpty();
+        assertThat(only()).satisfies(sent -> {
+            assertThat(sent.state()).isEqualTo(State.DONE);
+            assertThat(sent.pullRequest()).contains(PULL);
+            assertThat(sent.turnId()).contains(turn.toString());
+            assertThat(sent.result()).contains("https://demo.example/browse/DEMO-7");
+            assertThat(sent.revision()).as("nothing planned it").isZero();
+        });
+
+        when(ownership.linkedPullRequest(any())).thenThrow(new IllegalStateException("The database is closed"));
+        steps.sent(task, turn, COMMENT, Optional.empty());
+        assertThat(steps.list("workspace", 40)).hasSize(1);
+    }
+
+    @Test
+    void whatTheUserAllowsNowIsDoneOnceWithTheAddressTheySaw()
+    {
+        when(pull.htmlUrl()).thenReturn("https://github.com/owner/repo/pull/40");
+        AgentTask task = task(Optional.of(pull));
+        TurnId turn = TurnId.random();
+        StepAction shown = steps.ready(task, new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "It works now: {pull request}"));
+        assertThat(shown).isEqualTo(new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "It works now: https://github.com/owner/repo/pull/40"));
+        assertThat(slack.ran).isEmpty();
+
+        PullRequestStep done = runner.now(task, turn, shown);
+        assertThat(done.state()).isEqualTo(State.DONE);
+        assertThat(done.result()).contains("https://demo.slack.com/archives/C1/p1");
+        assertThat(slack.ran).singleElement().satisfies(ran -> assertThat(ran.action()).isEqualTo(shown));
+        assertThatThrownBy(() -> runner.now(task, turn, shown)).hasMessageContaining("done in this turn already");
+        look();
+        assertThat(slack.ran).hasSize(1);
+        assertThat(only().moment()).isEqualTo(Moment.NOW);
+
+        slack.answer = _ -> {
+            throw new IllegalStateException("socket closed");
+        };
+        PullRequestStep lost = runner.now(task, TurnId.random(), shown);
+        assertThat(lost.state()).isEqualTo(State.UNSURE);
+        look();
+        assertThat(slack.ran).hasSize(2);
+    }
+
+    @Test
+    void whatCannotBeDoneNowIsRefusedBeforeTheUserIsAsked()
+    {
+        AgentTask task = task(Optional.empty());
+        SlackMessage tell = new SlackMessage("T1", "C1", Optional.empty(), "#uploads", "It works now: {pull request}");
+        assertThatThrownBy(() -> steps.ready(task, tell)).hasMessage("Its words name the pull request, and there is none yet");
+        slack.waitsFor = Optional.of("Waits until Shifting’s window is open");
+        assertThatThrownBy(() -> steps.ready(task, TELL_ANA)).hasMessage("Waits until Shifting’s window is open");
+        assertThat(store.listByTask(task.id().toString())).isEmpty();
     }
 
     @Test

@@ -29,12 +29,16 @@ import io.github.shiftinglabs.shifting.agent.spi.AgentPermissionPolicy;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalDecision;
 import io.github.shiftinglabs.shifting.agent.spi.ProviderApprovalRequest;
 import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
+import io.github.shiftinglabs.shifting.app.items.PrivateItemsFixtures;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
+import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -56,6 +60,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -78,7 +83,8 @@ class TestMailTools
     private final AgentTurnStore turns = mock(AgentTurnStore.class);
     private final GoogleWorkspace google = mock(GoogleWorkspace.class);
     private final GoogleMailbox mailbox = mock(GoogleMailbox.class);
-    private final MailTools feature = new MailTools(provider, turns, google, mailbox);
+    private final PullRequestSteps steps = mock(PullRequestSteps.class);
+    private final MailTools feature = new MailTools(provider, turns, google, mailbox, PrivateItemsFixtures.provider(steps));
     private final List<ProviderApprovalRequest> cards = new ArrayList<>();
 
     @BeforeEach
@@ -100,10 +106,12 @@ class TestMailTools
                 {"to":["dev@lists.example.org"],"cc":["sam@example.com"],"subject":"[DISCUSS] Statistics","body":"Hi all,\\n\\nReason: a question."}""";
         assertThat(send(email, ProviderApprovalDecision.deny())).isEqualTo("Not approved. Nothing was sent. Do not retry without a new user request.");
         assertThat(send(email, ProviderApprovalDecision.expired())).isEqualTo("Approval expired. Nothing was sent. Do not retry without a new user request.");
-        verifyNoInteractions(mailbox);
+        verifyNoInteractions(mailbox, steps);
 
         assertThat(send(email, ProviderApprovalDecision.allow())).isEqualTo("Sent from riley@example.com to dev@lists.example.org. The user opens it at "
                 + "https://mail.google.com/mail/?authuser=riley%40example.com#all/t1");
+        verify(steps).sent(task, turn.id(), new Email("riley@example.com", ImmutableList.of("dev@lists.example.org"), ImmutableList.of("sam@example.com"),
+                "[DISCUSS] Statistics", "Hi all,\n\nReason: a question."), Optional.of("https://mail.google.com/mail/?authuser=riley%40example.com#all/t1"));
         verify(mailbox).send("p1", new GoogleOutgoingMail(ImmutableList.of("dev@lists.example.org"), ImmutableList.of("sam@example.com"), "[DISCUSS] Statistics",
                 "Hi all,\n\nReason: a question.", Optional.empty(), Optional.empty()));
         verifyNoMoreInteractions(mailbox);
@@ -170,6 +178,14 @@ class TestMailTools
                 .hasMessage("The user turn ended");
         assertThat(cards).hasSize(2);
         verifyNoInteractions(mailbox);
+    }
+
+    @Test
+    void keepsNothingOfAnEmailThatMayNotHaveGoneOut()
+    {
+        doThrow(new UnconfirmedMailException()).when(mailbox).send(anyString(), any());
+        assertThatThrownBy(() -> send(mail("dev@example.net"), ProviderApprovalDecision.allow())).hasMessageContaining("could not be confirmed");
+        verifyNoInteractions(steps);
     }
 
     @ParameterizedTest

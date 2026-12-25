@@ -12,9 +12,10 @@
  * limitations under the License.
  */
 import { CircleCheck, ListChecks, Plus } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { zoomReference } from '../githubReference';
 import { ChoiceMenu } from '../home/AttentionList';
+import { HISTORY_CHANGED, pullWork } from '../home/timelineEvent';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { usePolled } from '../usePolled';
@@ -36,7 +37,16 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const { number } = detail;
   const state = displayState(pr, detail);
   const pull = { title: detail.title ?? pr.title ?? '', address: detail.htmlUrl ?? pr.htmlUrl ?? '', ended: state === 'Merged' || state === 'Closed', number };
-  const { value, reload } = usePolled(`${workspaceId} ${number} ${state}`, () => window.bridge.getPullSteps(workspaceId, number));
+  const { value, changed } = usePolled(`${workspaceId} ${number} ${state}`, () => window.bridge.getPullSteps(workspaceId, number));
+  // What ended by itself while the page is open stands in its history, too.
+  const ended = value === null ? null : value.tickets.filter(ticketDone).length + value.steps.filter(step => step.state === 'DONE').length;
+  const before = useRef(ended);
+  useEffect(() => {
+    if (before.current !== null && ended !== null && ended > before.current) {
+      window.dispatchEvent(new CustomEvent(HISTORY_CHANGED, { detail: new Set([pullWork(workspaceId, detail.repo, number)]) }));
+    }
+    before.current = ended;
+  }, [ended, workspaceId, detail.repo, number]);
   const [menu, setMenu] = useState<{ anchor: DOMRect; choices: Choice[] } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const { busy, error, setError, run } = useAsyncAction();
@@ -45,7 +55,7 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
   const steps = value.steps.filter(step => step.moment !== 'NOW' || step.state !== 'DONE' || (detail.mergedAt !== null && Date.parse(step.updatedAt) >= Date.parse(detail.mergedAt)));
   const { waiting } = value;
   const change = (next: Open | null) => { setError(null); setOpen(next); };
-  const row = (id: string) => ({ workspaceId, onChanged: reload, editing: open !== null && 'id' in open && open.id === id, onEdit: (editing: boolean) => change(editing ? { id } : null) });
+  const row = (id: string) => ({ workspaceId, onChanged: changed, editing: open !== null && 'id' in open && open.id === id, onEdit: (editing: boolean) => change(editing ? { id } : null) });
   const tickets = value.tickets.filter(ticket => hasTicketStep(ticket) || row(ticket.key).editing);
   const count = tickets.length + steps.length + waiting.length;
   if (state === 'Closed' && count === 0) return null;
@@ -63,7 +73,7 @@ export default function PullSteps({ workspaceId, pr, detail }: { workspaceId: st
       onOpen={() => zoomReference({ kind: 'task', workspaceId: task.workspaceId, taskId: task.taskId })} />)}
     {count === 0 && open === null && <DetailNone />}
     {open !== null && 'step' in open && <StepForm key={open.step.kind} workspaceId={workspaceId} pull={pull} tickets={value.tickets} step={null} action={open.step} busy={busy} error={error} onCancel={() => change(null)}
-      onSave={(moment, action) => { void run(async () => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await reload(); change(null); }); }} />}
+      onSave={(moment, action) => { void run(async () => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await changed(); change(null); }); }} />}
     {menu !== null && <ChoiceMenu anchor={menu.anchor} label="Add a step" options={menu.choices} onPick={({ opens }) => { setMenu(null); change(opens); }} onClose={() => setMenu(null)} />}
   </DetailSection>;
 }

@@ -22,6 +22,7 @@ import { openWebLink } from '../githubReference';
 import { ChoiceMenu } from '../home/AttentionList';
 import { eventTime } from '../home/HomeCard';
 import { keptMap } from '../home/keptMap';
+import { showInSlack } from '../slack/showInSlack';
 import { SlackMark } from '../slack/SlackMark';
 import type { PullRequestDetailDto, PullRequestDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
@@ -30,7 +31,7 @@ import { DetailNone, DetailSection, DetailTool } from './DetailSection';
 import type { PullMessage } from './messages';
 import { displayState } from './PullRequestHeader';
 import { newStep, StepForm } from './PullStepForm';
-import { openSlack, StepLine } from './StepRow';
+import { StepLine } from './StepRow';
 import { sendChoices, type SendChoice } from './sendChoices';
 
 /** When the user last opened each conversation from here. */
@@ -47,7 +48,7 @@ function says({ who, at, how, answers }: PullMessage, since: string | undefined)
 async function open({ key, address, place }: PullMessage): Promise<void> {
   looked.set(key, new Date().toISOString());
   // Its own thread in the signed-in page; the address alone leads there only where Slack is signed in.
-  if (place !== null && await openSlack(place.team, place.channel, place.thread).then(() => true, () => false)) return;
+  if (place !== null && await showInSlack(place.team, place.channel, place.thread).then(() => true, () => false)) return;
   if (address?.startsWith('#') === true) window.location.hash = address;
   else if (address !== null) await openWebLink(address);
 }
@@ -56,7 +57,7 @@ async function open({ key, address, place }: PullMessage): Promise<void> {
 export default function PullMessages({ workspaceId, pr, detail }: { workspaceId: string; pr: PullRequestDto; detail: PullRequestDetailDto }) {
   const { repo, number } = detail;
   const state = displayState(pr, detail);
-  const { value, reload } = usePolled(`${workspaceId} ${number}`, () => window.bridge.getPullMessages(workspaceId, number));
+  const { value, reload, changed } = usePolled(`${workspaceId} ${number}`, () => window.bridge.getPullMessages(workspaceId, number));
   const chat = useChat(state => state);
   const topics = useMemo(() => {
     const about = `${repo}#${number}`.toLowerCase();
@@ -88,7 +89,7 @@ export default function PullMessages({ workspaceId, pr, detail }: { workspaceId:
     {count === 0 && writing === null && <DetailNone />}
     {writing !== null && <StepForm key={writing} workspaceId={workspaceId} pull={{ title: detail.title ?? pr.title ?? '', address: detail.htmlUrl ?? pr.htmlUrl ?? '', ended: state === 'Merged' || state === 'Closed', number }}
       tickets={[]} step={null} first="NOW" action={newStep(writing, [])} busy={busy} error={error} onCancel={close}
-      onSave={(moment, action) => { void run(async () => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await reload(); close(); }); }} />}
+      onSave={(moment, action) => { void run(async () => { await window.bridge.addPullStep(workspaceId, number, { moment, action }); await changed(); close(); }); }} />}
     {error !== null && writing === null && <div className="pull-details__error" role="alert">{error}</div>}
     {menu !== null && <ChoiceMenu anchor={menu.anchor} label="Send a message" options={menu.choices} onPick={({ kind }) => { setMenu(null); setError(null); setWriting(kind); }} onClose={() => setMenu(null)} />}
   </DetailSection>;

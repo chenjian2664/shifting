@@ -36,8 +36,10 @@ import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.jira.JiraTicketReference;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.UserWords;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
@@ -135,11 +137,12 @@ public class JiraTools
     private final TaskTurnWords words;
     private final ObjectProvider<PrivateItems> privateItems;
     private final ObjectProvider<HeldSources> held;
+    private final ObjectProvider<PullRequestSteps> steps;
     private final ObjectMapper mapper;
 
     public JiraTools(ObjectProvider<TaskPublicationService> publications, AgentTurnStore turns, JiraIssueTaskStore sources,
             JiraClient jira, JiraConnections connections, SourceAccess access, TaskTurnWords words,
-            ObjectProvider<PrivateItems> privateItems, ObjectProvider<HeldSources> held, ObjectMapper mapper)
+            ObjectProvider<PrivateItems> privateItems, ObjectProvider<HeldSources> held, ObjectProvider<PullRequestSteps> steps, ObjectMapper mapper)
     {
         this.publications = requireNonNull(publications, "publications is null");
         this.turns = requireNonNull(turns, "turns is null");
@@ -150,6 +153,7 @@ public class JiraTools
         this.words = requireNonNull(words, "words is null");
         this.privateItems = requireNonNull(privateItems, "privateItems is null");
         this.held = requireNonNull(held, "held is null");
+        this.steps = requireNonNull(steps, "steps is null");
         this.mapper = requireNonNull(mapper, "mapper is null");
     }
 
@@ -173,7 +177,7 @@ public class JiraTools
         Optional<JiraIssueTask> source = sources.findByTaskId(task.id().toString());
         if (source.isPresent()) {
             return source.filter(link -> link.workspaceId().equals(workspace) && current(link)).map(link -> {
-                Ticket ticket = linked(task.id(), turn, link);
+                Ticket ticket = linked(task, turn, link);
                 return new SessionTools(ImmutableList.of(
                         read("Read this task's Jira", object(ImmutableMap.of()), ImmutableSet.of(), _ -> ticket),
                         transition(session, "Change this task's Jira", object(MOVE, "transitionId", "updatedAt"), ImmutableList.of(), _ -> ticket),
@@ -253,7 +257,7 @@ public class JiraTools
         };
         requireCurrent.run();
         JiraIssue issue = ticket(task, reference);
-        return new Ticket(task.id(), turn, issue.connectionId(), issue.cloudId(), issue.id(), Optional.of(issue), requireCurrent);
+        return new Ticket(task, turn, issue.connectionId(), issue.cloudId(), issue.id(), Optional.of(issue), requireCurrent);
     }
 
     /** The ticket by its key or link as Jira has it now; refused when the user's limits, or a public repository, keep it from the task. */
@@ -270,11 +274,11 @@ public class JiraTools
         return issue;
     }
 
-    private Ticket linked(TaskId task, TurnId turn, JiraIssueTask link)
+    private Ticket linked(AgentTask task, TurnId turn, JiraIssueTask link)
     {
         JiraIssueSource source = link.source();
         Runnable requireCurrent = () -> {
-            AgentTask active = publications.getObject().requireTask(task, turn);
+            AgentTask active = publications.getObject().requireTask(task.id(), turn);
             checkState(active.workspaceId().filter(link.workspaceId()::equals).isPresent() && current(link), "This task is no longer linked to the Jira ticket");
             requireAllowed(link.workspaceId(), source.cloudId());
         };
@@ -298,7 +302,7 @@ public class JiraTools
 
     private final class Ticket
     {
-        private final TaskId task;
+        private final AgentTask task;
         private final TurnId turn;
         private final String connectionId;
         private final String cloudId;
@@ -307,7 +311,7 @@ public class JiraTools
         private final Optional<JiraIssue> named;
         private final Runnable requireCurrent;
 
-        private Ticket(TaskId task, TurnId turn, String connectionId, String cloudId, String issueId, Optional<JiraIssue> named, Runnable requireCurrent)
+        private Ticket(AgentTask task, TurnId turn, String connectionId, String cloudId, String issueId, Optional<JiraIssue> named, Runnable requireCurrent)
         {
             this.task = task;
             this.turn = turn;
@@ -363,7 +367,7 @@ public class JiraTools
             // A linked task has one ticket to mean. Elsewhere the user's own message must name the key, and the key must name one ticket.
             Optional<String> authorization = request.choices().isEmpty() && uniqueDestination(detail.transitions(), selected)
                     && (named.isEmpty() || JiraTicketReference.keyIsEnough(connections))
-                    ? words.authorize(task, turn, said, selected.to().name(), message -> asksFor(message, issue.key(), selected.to().name(), named.isEmpty()))
+                    ? words.authorize(task.id(), turn, said, selected.to().name(), message -> asksFor(message, issue.key(), selected.to().name(), named.isEmpty()))
                     : Optional.empty();
             return new PreparedWrite(preview, () -> {
                 requireCurrent.run();
@@ -384,7 +388,7 @@ public class JiraTools
         private PreparedWrite comment(String body)
         {
             JiraIssue issue = named.orElseGet(this::refreshed);
-            String operation = stableId(task + "\n" + turn + "\n" + body).toString();
+            String operation = stableId(task.id() + "\n" + turn + "\n" + body).toString();
             JiraDtos.Account author = account(issue);
             return new PreparedWrite(where(issue, author) + "\n\n" + body, () -> {
                 requireCurrent.run();
@@ -394,6 +398,7 @@ public class JiraTools
                                 && author.accountId().equals(account(latest).accountId()),
                         "The ticket or Jira account changed while awaiting approval. Check it again before commenting.");
                 JiraDtos.Detail posted = write(() -> jira.comment(connectionId, cloudId, issueId, body, ImmutableMap.of(), operation, Optional.empty(), requireCurrent));
+                steps.getObject().sent(task, turn, new TicketComment(connectionId, cloudId, issueId, issue.key(), body), Optional.of(issue.url()));
                 return "Comment posted on " + issue.key() + "." + posted.error().map(error -> " " + error).orElse("");
             }, Optional.empty());
         }
@@ -413,6 +418,7 @@ public class JiraTools
         return connection.account().filter(_ -> connection.state().equals("connected")).orElseThrow(() -> new IllegalStateException("Check your Jira sign-in"));
     }
 
+    /** What a card begins with. The history of a pull request reads it to say what was allowed. */
     private static String where(JiraIssue issue, JiraDtos.Account account)
     {
         return issue.key() + " · " + issue.url() + " as " + account.displayName();

@@ -54,8 +54,19 @@ describe('pullStory', () => {
     expect(told(STORY).rows.slice(-3)).toEqual([
       { kind: 'repaired', id: 'repair:run', at: '2026-12-22T09:00:00Z', agent: 'CI Autofix', what: '1 failed check', task: REPAIR_TASK },
       { kind: 'ended', id: 'result:PULL:8:40', at: '2026-12-23T12:00:00Z', merged: true, after: 'after 2 days', facts: { turns: 5, reviews: 1, repairs: 1 } },
-      { kind: 'went', id: 'went:TASK:next', at: '2026-12-24T12:00:00Z', on: [NEXT_TASK] },
+      { kind: 'went', id: 'went:TASK:next', at: '2026-12-24T12:00:00Z', on: [NEXT_TASK], planned: false },
     ]);
+  });
+
+  it('shows what went out for it in its place, also when nobody of the user’s worked on it', () => {
+    const steps = [entry('step:closed', '23T12:02', 'Set DEMO-7 to Done', '', { taskId: null, links: [TICKET] }), entry('went:TASK:next', '23T12:03', 'Started', 'Limit by plan', { taskId: 'next', links: [NEXT_TASK] })];
+    const allowed = entry('resolved:mail', '21T08:30', 'You let the dev agent email cleo', 'Upload limits', { links: [workRef('link', 'cleo')] });
+    const asked = entry('approval:mail', '21T08:29', 'Wants to email cleo', '', { links: [workRef('link', 'cleo')] });
+    expect(outline([...steps, allowed, asked, ...STORY.filter(row => !row.id.startsWith('went:'))]).slice(-9)).toEqual(['[You denied a command]', '[Codex wants to email cleo]',
+      'You let Codex email cleo', 'Codex answered', 'Reviewer found 1 problem', 'repaired', 'ended', 'Shifting set DEMO-7 to Done', 'went']);
+    expect(told(steps)).toMatchObject({ agents: [], tasks: 0, next: [NEXT_TASK], rows: [{ kind: 'event', folds: false }, { kind: 'went', planned: true }] });
+    // A task that the user started from somebody else's pull request is no history of that one.
+    expect(pullStory(STORY.filter(row => row.id.startsWith('went:')))).toBeNull();
   });
 
   it('names every agent once and counts their tasks, without the repairs', () => {

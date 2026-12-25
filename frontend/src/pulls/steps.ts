@@ -44,6 +44,8 @@ export type PullStep = {
   updatedAt: string;
   /** What holds it back although its moment has come. */
   waitsFor: string | null;
+  /** When its moment was, while it asks the user because that is too long ago, or when the pull request closed without it. */
+  since: string | null;
   /** The account of the agent that planned it. */
   agent: string | null;
 };
@@ -107,7 +109,7 @@ export function parsePullStep(value: unknown): PullStep {
     id: text(step.id, 'step'), turnId: optionalText(step.turnId, 'step turn'), moment: oneOf(step.moment, MOMENTS, 'step moment'), action: parseAction(step.action),
     state: oneOf(step.state, STATES, 'step state'), detail: optionalText(step.detail, 'step detail'), result: optionalText(step.result, 'step result'),
     revision: count(step.revision, 'step revision'), updatedAt: text(step.updatedAt, 'step time'), waitsFor: optionalText(planned.waitsFor, 'step wait'),
-    agent: optionalText(planned.agent, 'step agent'),
+    since: optionalText(planned.since, 'step moment'), agent: optionalText(planned.agent, 'step agent'),
   };
 }
 

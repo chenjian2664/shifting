@@ -19,6 +19,7 @@ import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.hosting.HostingInstance;
@@ -121,6 +122,14 @@ public class WorkRefs
     public static WorkRef deletedTask(String id, String title)
     {
         return new WorkRef(WorkRef.TASK, AgendaRefs.task(id), title, "deleted", "", Optional.empty(), Optional.empty());
+    }
+
+    /** The ticket or the issue that a work item has, as it was when the work took it. */
+    public static WorkRef source(WorkItemLink source)
+    {
+        return source.jiraSource().map(ticket -> new WorkRef(WorkRef.TICKET, ticket.key(), ticket.title(), "", "", Optional.of(ticket.url()), Optional.empty()))
+                .or(() -> source.issueSource().map(issue -> new WorkRef(WorkRef.ISSUE, issue.repo() + "#" + issue.number(), issue.title(), "", "", Optional.of(issue.url()),
+                        Optional.empty()))).orElseGet(() -> WorkRef.of(WorkRef.LINK, source.reference().label(), source.reference().title()));
     }
 
     /**

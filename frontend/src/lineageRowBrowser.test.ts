@@ -29,7 +29,7 @@ it('shows what a task got and what a pull request came from, each in one line th
       await window.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
       const results = await window.webContents.executeJavaScript('LineageRows.run()');
       if (process.env.SHIFTING_THEME_CAPTURE) {
-        for (const theme of ['dark', 'light']) for (const which of ['task', 'long', 'pull']) for (const width of [396, 552, 848]) for (const how of ['closed', 'open', 'preview']) {
+        for (const theme of ['dark', 'light']) for (const which of ['task', 'long', 'pull', 'steps']) for (const width of [396, 552, 848]) for (const how of ['closed', 'open', 'preview']) {
           nativeTheme.themeSource = theme;
           await window.webContents.executeJavaScript('LineageRows.draw("' + which + '", ' + width + ', "' + how + '")');
           await new Promise(shown => setTimeout(shown, 200));
@@ -38,5 +38,5 @@ it('shows what a task got and what a pull request came from, each in one line th
       }`,
   });
   expect(results.filter(result => result.error !== undefined)).toEqual([]);
-  expect(results).toHaveLength(11);
+  expect(results).toHaveLength(12);
 }, deadline(90_000));

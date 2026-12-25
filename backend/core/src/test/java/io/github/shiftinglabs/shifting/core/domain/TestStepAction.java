@@ -1,0 +1,61 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.github.shiftinglabs.shifting.core.domain;
+
+import com.google.common.collect.ImmutableList;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NewTicket;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.SlackMessage;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.stream.IntStream;
+
+import static com.google.common.collect.ImmutableList.toImmutableList;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class TestStepAction
+{
+    private static final String URL = "https://github.com/owner/repo/pull/40";
+
+    @Test
+    void theAddressStandsWhereverTheWordsNameThePullRequest()
+    {
+        assertThat(new NewTicket("connection", "cloud", "DEMO", "10001", "After {pull request}", "See {pull request}", Optional.empty()).withPullRequest(URL))
+                .isEqualTo(new NewTicket("connection", "cloud", "DEMO", "10001", "After " + URL, "See " + URL, Optional.empty()));
+        List<String> cleo = ImmutableList.of("cleo@demo.example");
+        assertThat(new Email("ana@demo.example", cleo, ImmutableList.of(), "Merged: {pull request}", "See {pull request}").withPullRequest(URL))
+                .isEqualTo(new Email("ana@demo.example", cleo, ImmutableList.of(), "Merged: " + URL, "See " + URL));
+    }
+
+    @Test
+    void wordsThatWouldBeTooLongWithItStayAsTheyAre()
+    {
+        SlackMessage message = new SlackMessage("T1", "C1", Optional.empty(), "ana in #uploads", "{pull request}" + "x".repeat(4980));
+        assertThat(message.withPullRequest(URL)).isEqualTo(message);
+        assertThat(message.withPullRequest("#")).isNotEqualTo(message);
+    }
+
+    @Test
+    void anEmailGoesToAsManyPeopleAsTheMailboxTakes()
+    {
+        List<String> people = IntStream.range(0, 100).mapToObj(number -> "person" + number + "@demo.example").collect(toImmutableList());
+        assertThat(new Email("ana@demo.example", people, people, "Upload limits", "20 MB works now.").cc()).hasSize(100);
+        List<String> more = ImmutableList.<String>builder().addAll(people).add("cleo@demo.example").build();
+        assertThatThrownBy(() -> new Email("ana@demo.example", more, ImmutableList.of(), "Upload limits", "20 MB works now.")).hasMessageContaining("100");
+        assertThatThrownBy(() -> new Email("ana@demo.example", ImmutableList.of(), people, "Upload limits", "20 MB works now.")).hasMessageContaining("100");
+    }
+}

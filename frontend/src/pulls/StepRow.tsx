@@ -12,14 +12,15 @@
  * limitations under the License.
  */
 import { JiraIcon } from '@shifting/jira/renderer';
+import { relativeTime } from '@shifting/ui/relativeTime';
 import { Button, RowLink } from '@shifting/ui/slate';
 import { CircleDot, CircleQuestionMark, CircleSlash, Clock, ListChecks, LoaderCircle, Mail, Ticket, TriangleAlert, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import BotFace from '../BotFace';
-import { SHOW_GROUP_PAGE } from '../browserGroups';
 import { openWebLink, zoomReference } from '../githubReference';
 import { eventTime } from '../home/HomeCard';
 import { laneLabel } from '../settings/model';
+import { showInSlack } from '../slack/showInSlack';
 import { SlackMark } from '../slack/SlackMark';
 import { useAsyncAction } from '../useAsyncAction';
 import type { CloseRule } from '../workitems/contracts';
@@ -29,18 +30,12 @@ import { stepSays, stepWords, ticketWords, type PullStep, type StepAction, type 
 import '../css/pull-details.css';
 import '../css/pull-steps.css';
 
-/** Opens a conversation in the Slack page beside the app. */
-export async function openSlack(team: string, channel: string, thread: string | null): Promise<void> {
-  const tabId = await window.bridge.openSlackInGroup(team, channel, thread);
-  window.dispatchEvent(new CustomEvent(SHOW_GROUP_PAGE, { detail: tabId }));
-}
-
 /** Where a step went, for a look whether it arrived. */
-function placeOf(action: StepAction): (() => Promise<void> | void) | undefined {
+function placeOf(action: StepAction): (() => Promise<unknown> | void) | undefined {
   switch (action.kind) {
-    case 'SLACK': return () => openSlack(action.team, action.channel, action.thread);
+    case 'SLACK': return () => showInSlack(action.team, action.channel, action.thread);
     case 'TICKET_COMMENT': return async () => zoomReference({ kind: 'jira', connectionId: action.connectionId, cloudId: action.cloudId, issueId: action.issueId });
-    case 'EMAIL': return () => window.bridge.openInAppBrowser(`https://mail.google.com/mail/?authuser=${encodeURIComponent(action.from)}#sent`).then(() => undefined);
+    case 'EMAIL': return () => window.bridge.openInAppBrowser(`https://mail.google.com/mail/?authuser=${encodeURIComponent(action.from)}#sent`);
     default: return undefined;
   }
 }
@@ -90,6 +85,12 @@ export function StepLine({ icon, name, says, title, tone, onOpen, act, other, on
   </>;
 }
 
+const CAME: Record<StepMoment, string> = { MERGED: 'Merged', OPENED: 'Opened', NOW: 'Planned' };
+
+/** Why a step did not go by itself: what went wrong, or how long ago its moment was. */
+export const whyItAsks = ({ detail, moment, since, updatedAt }: Pick<PullStep, 'detail' | 'moment' | 'since' | 'updatedAt'>): string =>
+  detail ?? `${CAME[moment]} ${relativeTime(since ?? updatedAt, { style: 'long' })}`;
+
 const done = <Verdict passed label="Done" />;
 const warning = { icon: <TriangleAlert aria-hidden="true" />, tone: 'warning' as const };
 const working = <span className="sh-spinner is-spinning"><LoaderCircle size={16} aria-hidden="true" /></span>;
@@ -99,7 +100,7 @@ export type Changeable = {
   workspaceId: string;
   editing: boolean;
   onEdit: (editing: boolean) => void;
-  /** Reads again how things stand. */
+  /** Has everything that shows steps read again how things stand. */
   onChanged: () => Promise<void>;
 };
 
@@ -110,7 +111,7 @@ function useAnswers({ onEdit, onChanged }: Changeable) {
     busy, error,
     edit: () => { setError(null); onEdit(true); },
     cancel: () => { setError(null); onEdit(false); },
-    open: (work: () => Promise<void> | void) => () => { void run(work); },
+    open: (work: () => Promise<unknown> | void) => () => { void run(async () => { await work(); }); },
     answer: (work: () => Promise<unknown>) => () => {
       void run(async () => {
         try { await work(); onEdit(false); }
@@ -145,7 +146,7 @@ export function StepRow({ pull, tickets, step, spelled, ...row }: Changeable & {
       act={{ label: 'Add', run: answer(() => say('accept')) }} other={{ label: 'Leave out', run: change.onLeaveOut }} />;
     case 'PLANNED': return <StepLine {...change} icon={STEP_ICONS[action.kind]} name={words.will} says={step.waitsFor ?? says} />;
     case 'STARTED': return <StepLine {...shared} icon={working} name={words.will} says="Doing it now" />;
-    case 'ASKS': return <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${words.will}?`} says={detail} act={send('Send')} />;
+    case 'ASKS': return <StepLine {...change} icon={<Clock aria-hidden="true" />} name={`${words.will}?`} says={whyItAsks(step)} act={send('Send')} />;
     case 'DONE': return <StepLine {...shared} icon={done} name={words.done} says={[detail, eventTime(step.updatedAt)].filter(Boolean).join(' · ')}
       onOpen={result === null ? undefined : open(() => openResult(result, workspaceId))} />;
     case 'FAILED': return <StepLine {...change} {...warning} name={words.not} says={detail} act={send('Try again')} />;
@@ -155,7 +156,7 @@ export function StepRow({ pull, tickets, step, spelled, ...row }: Changeable & {
       if (place !== undefined && looked !== step.revision) return <StepLine {...maybe} act={{ label: 'Look', run: open(async () => { await place(); setLooked(step.revision); }) }} />;
       return <StepLine {...maybe} act={{ label: 'It is there', run: answer(() => say('found')) }} other={{ label: 'Try again', run: answer(() => say('send')) }} />;
     }
-    case 'LEFT_OUT': return <StepLine {...shared} icon={<CircleSlash aria-hidden="true" />} name={`Left out: ${words.will}`} says={detail} />;
+    case 'LEFT_OUT': return <StepLine {...shared} icon={<CircleSlash aria-hidden="true" />} name={`Left out: ${words.will}`} says={step.since === null ? detail : `Closed ${eventTime(step.since)}`} />;
   }
 }
 

@@ -147,9 +147,10 @@ class TestStepTools
             ImmutableList.of(new Work(TicketComment.class), new Work(NewTicket.class), new Work(Email.class), new Work(NextTask.class)), _ -> {}, Clock.fixed(NOW, ZoneOffset.UTC));
     private final TaskTurnWords words = new TaskTurnWords(turns, mock(QueuedInputStore.class), logs, mock(IssueDevelopmentStore.class), sources, mock(PullRequestTaskStore.class));
     private final ObjectMapper mapper = new ObjectMapper();
-    private final StepTools feature = new StepTools(provider(publications), turns, words, new JiraTools(provider(publications), turns, sources, jira, connections, access, words,
-            provider(privateItems), provider(mock(HeldSources.class)), mapper), connections, google, provider(steps), provider(rules), provider(origins), provider(privateItems),
-            provider(mock(SlackPlaces.class)), provider(mock(StepRunner.class)), mapper);
+    private final JiraTools tickets = new JiraTools(provider(publications), turns, sources, jira, connections, access, words, provider(privateItems),
+            provider(mock(HeldSources.class)), provider(steps), mapper);
+    private final StepTools feature = new StepTools(provider(publications), turns, words, tickets, connections, google, provider(steps), provider(rules), provider(origins),
+            provider(privateItems), provider(mock(SlackPlaces.class)), provider(mock(StepRunner.class)), mapper);
     private final List<AgentEventEnvelope> events = new ArrayList<>();
 
     @BeforeEach
@@ -401,7 +402,8 @@ class TestStepTools
         String sentence = "When this is merged, comment on https://demo.example/browse/DEMO-7";
         says(typed(sentence));
         assertThatThrownBy(() -> plan("merges", sentence, ON_DEMO_7)).hasMessageContaining("Several Jira sites");
-        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "https://other.example/browse/DEMO-7", "text", "Merged."))).contains("the user did not name DEMO-7");
+        assertThat(why(sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "https://other.example/browse/DEMO-7", "text", "Merged.")))
+                .contains("the user did not name DEMO-7");
         assertThat(plan("merges", sentence, ImmutableMap.of("do", "ticket_comment", "ticket", "https://demo.example/browse/DEMO-7", "text", "Merged.")).path("note").asText())
                 .startsWith("Planned.");
     }

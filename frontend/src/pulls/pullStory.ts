@@ -14,7 +14,7 @@
 import { plural } from '@shifting/ui/displayText';
 import { localDay } from '../assistant/model';
 import { DEV, REVIEWER } from '../home/askInCard';
-import { isPrivate, timelineEvent, timelineRows, type TimelineEventView } from '../home/timelineEvent';
+import { isPrivate, isSent, timelineEvent, timelineRows, type TimelineEventView } from '../home/timelineEvent';
 import { laneLabel } from '../settings/model';
 import type { PullRequestDetailDto, TimelineEntry, WorkRefDto } from '../types';
 
@@ -24,7 +24,8 @@ export type StoryRow = { id: string; at: string } & (
   | { kind: 'read'; agent: string; read: WorkRefDto[]; unread: WorkRefDto[] }
   | { kind: 'repaired'; agent: string; what: string; task: WorkRefDto | null }
   | { kind: 'ended'; merged: boolean; after: string; facts: NonNullable<TimelineEntry['facts']> | null }
-  | { kind: 'went'; on: WorkRefDto[] }
+  /** `planned` when a step of the pull request started it, not the user. */
+  | { kind: 'went'; on: WorkRefDto[]; planned: boolean }
   /** One that is drawn as on Home. `folds` says it stands behind the pill. */
   | { kind: 'event'; row: TimelineEntry; view: TimelineEventView; folds: boolean });
 
@@ -46,6 +47,9 @@ const APART = /^(?:started|agent|read|unread|repair|result|went|discussion|revie
 const isReview = ({ id, label }: TimelineEntry): boolean => id.startsWith('review-result:') || (id.startsWith('finished:') && label === 'Review finished');
 /** The notice Home kept of a finished review; the review's own row is `review-result:` and its run alone. */
 const isReviewNotice = ({ id }: TimelineEntry): boolean => /^review-result:[^:]+:/.test(id);
+
+/** Whether a step of the pull request started what goes on from it. */
+const isPlanned = ({ label }: TimelineEntry): boolean => label === 'Started';
 
 const time = ({ at }: { at: string }): number => Date.parse(at);
 /** What a row is about: a task's id in "agent:<id>". */
@@ -73,7 +77,7 @@ function reviewView(row: TimelineEntry): TimelineEventView {
 const named = (view: TimelineEventView, agent: string): TimelineEventView =>
   ({ ...view, actor: view.actor === DEV.name ? agent : view.actor, action: view.action.replace(DEV.name, agent) });
 
-/** Null when the user's agents neither worked on the pull request nor reviewed it, and nothing it came from is known. */
+/** Null when the user's agents neither worked on the pull request nor reviewed it, nothing it came from is known and none of its steps was done. */
 export function pullStory(answer: TimelineEntry[]): PullStory | null {
   const entries = timelineRows(answer).reverse();
   const of = (prefix: string): TimelineEntry[] => entries.filter(({ id }) => id.startsWith(`${prefix}:`));
@@ -101,7 +105,8 @@ export function pullStory(answer: TimelineEntry[]): PullStory | null {
   const reviews = new Set(entries.filter(entry => isReview(entry) && !isReviewNotice(entry)).map(entry => entry.reviewId));
   const events = entries.filter(entry => isPrivate(entry) && !APART.test(entry.id) && !(isReviewNotice(entry) && reviews.has(entry.reviewId)));
   const reviewed = events.some(entry => isReview(entry) || entry.id.startsWith('review-stopped:'));
-  if (tasks.length === 0 && from.length === 0 && !reviewed) return null;
+  const went = of('went');
+  if (tasks.length === 0 && from.length === 0 && !reviewed && !events.some(isSent) && !went.some(isPlanned)) return null;
 
   const rows: StoryRow[] = [];
   const told = new Set<TimelineEntry | undefined>();
@@ -128,12 +133,11 @@ export function pullStory(answer: TimelineEntry[]): PullStory | null {
     if (told.has(row)) continue;
     // An answer Home kept of a task that is gone says how it was delivered in place of who gave it.
     const view = isReview(row) ? reviewView(row) : named(timelineEvent(row.id.startsWith('finished:') ? { ...row, label: DEV.name } : row), agentOf(row));
-    rows.push({ kind: 'event', id: row.id, at: row.at, row, view, folds: !isReview(row) && row !== answered });
+    rows.push({ kind: 'event', id: row.id, at: row.at, row, view, folds: !isReview(row) && !isSent(row) && row !== answered });
   }
   for (const { id, at, taskId, text, links } of repairs) rows.push({ kind: 'repaired', id, at, agent: lane(taskId ?? '') ?? 'CI Autofix', what: text, task: links?.[0] ?? null });
   for (const { id, at, label, text, facts } of of('result')) rows.push({ kind: 'ended', id, at, merged: label === 'Merged', after: text, facts: facts ?? null });
-  const went = of('went');
-  for (const { id, at, links = [] } of went) if (links.length > 0) rows.push({ kind: 'went', id, at, on: links });
+  for (const next of went) if (next.links !== undefined && next.links.length > 0) rows.push({ kind: 'went', id: next.id, at: next.at, on: next.links, planned: isPlanned(next) });
   rows.sort((left, right) => time(left) - time(right));
   // With nothing else to show there is nothing to fold it behind.
   const folds = rows.some(row => row.kind !== 'event' || !row.folds);

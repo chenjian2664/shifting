@@ -53,6 +53,17 @@ export const STORY: TimelineEntry[] = [
   entry('decision:pr:1', '23T12:01', 'Merged', 'Merged'),
 ];
 
+/** The same once its steps were done, one of them already before the merge by the agent, with the user's yes. */
+export const STORY_WITH_STEPS: TimelineEntry[] = [
+  entry('went:TASK:next', '23T12:04', 'Started', 'Limit by plan', { taskId: 'next', links: [NEXT_TASK] }),
+  entry('step:closed', '23T12:03', 'Set DEMO-7 to Done', '', { taskId: null, links: [TICKET] }),
+  entry('step:mail', '23T12:02', 'Emailed cleo and 2 more', 'Upload limits\n\n20 MB works now.', { links: [workRef('link', 'cleo and 2 more')] }),
+  entry('step:slack', '23T12:01', 'Told ana in #uploads', 'An upload over the limit says why now.', { links: [workRef('slack', 'ana in #uploads', '', { address: 'https://demo.slack.com/archives/C1/p1' })] }),
+  entry('resolved:comment', '21T08:40', 'You let the dev agent comment on DEMO-7', 'Ready to test.', { links: [TICKET] }),
+  entry('approval:comment', '21T08:39', 'Wants to comment on DEMO-7', '', { links: [TICKET] }),
+  ...STORY.filter(({ id }) => !id.startsWith('went:')),
+];
+
 export const STORY_PULL: PullRequestDetailDto = prDetail({
   repo: 'owner/repo', number: 40, title: 'Read the upload limit from the settings', htmlUrl: 'https://github.com/owner/repo/pull/40', state: 'merged', author: 'ana', additions: 214, deletions: 106, changedFiles: 9,
   createdAt: '2026-12-21T12:00:00Z', updatedAt: '2026-12-23T12:00:00Z', mergedAt: '2026-12-23T12:00:00Z', headRef: 'ana/upload-limit', viewerCanWrite: false,

@@ -68,6 +68,9 @@ public class DecisionHistory
     /** What the ids of a request to a task and of its answer begin with. */
     static final String ASKED = "request:";
     static final String ANSWERED = "finished:";
+    /** How the answer to a card of Shifting's own tools begins. The page puts the agent's name there. */
+    static final String LET = "You let the dev agent ";
+    private static final String DID_NOT_LET = "You did not let the dev agent ";
     private static final String YOU_ASKED = "You asked the dev agent";
     private static final String SHIFTING_ASKED = "Shifting asked the dev agent";
 
@@ -335,10 +338,20 @@ public class DecisionHistory
             }
         }
         Optional<String> task = Optional.of(approval.request().taskId().toString());
-        entries.add(new Entry("approval:" + decision.approvalId(), approval.request().requestedAt(), question ? "Question" : "Approval requested", prompt, task));
         String answer = decision.answers().isEmpty() ? prompt : decision.answers().entrySet().stream()
                 .map(entry -> entry.getKey() + " " + entry.getValue()).collect(joining("\n"));
-        entries.add(new Entry("resolved:" + decision.approvalId(), decision.resolvedAt(), label, answer, task));
+        Optional<Write> write = Write.of(request);
+        // The user's own yes or no to a write. A rule's yes and a card that nobody answered read like those of a command.
+        Optional<String> decided = write.filter(_ -> decision.authorization().isEmpty()).flatMap(asked -> switch (approval.outcome().orElseThrow()) {
+            case ALLOWED -> Optional.of(LET + asked.asked());
+            case DENIED -> Optional.of(DID_NOT_LET + asked.asked());
+            case CANCELLED, EXPIRED -> Optional.empty();
+        });
+        List<WorkRef> links = write.flatMap(Write::thing).stream().collect(toImmutableList());
+        entries.add(new Entry("approval:" + decision.approvalId(), approval.request().requestedAt(),
+                write.map(asked -> "Wants to " + asked.asked()).orElse(question ? "Question" : "Approval requested"), write.isPresent() ? "" : prompt, task).withLinks(links));
+        entries.add(new Entry("resolved:" + decision.approvalId(), decision.resolvedAt(), decided.orElse(label),
+                decided.flatMap(_ -> write).map(Write::words).orElse(answer), task).withLinks(links));
     }
 
     private static String questionText(QuestionToolInput.Question question)

@@ -19,6 +19,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Streams;
 import io.github.shiftinglabs.codej.Tool;
+import io.github.shiftinglabs.shifting.agent.core.AgentTask;
 import io.github.shiftinglabs.shifting.agent.core.TaskId;
 import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
@@ -27,10 +28,11 @@ import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.agent.spi.TaskTools;
 import io.github.shiftinglabs.shifting.agent.spi.ToolGroup;
 import io.github.shiftinglabs.shifting.agent.spi.UserWrite;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.Email;
 import io.github.shiftinglabs.shifting.integration.google.GoogleAccount;
 import io.github.shiftinglabs.shifting.integration.google.GoogleMailbox;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
-import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleWorkspace;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -84,13 +86,16 @@ public class MailTools
     private final AgentTurnStore turns;
     private final GoogleWorkspace google;
     private final GoogleMailbox mailbox;
+    private final ObjectProvider<PullRequestSteps> steps;
 
-    public MailTools(ObjectProvider<TaskPublicationService> publications, AgentTurnStore turns, GoogleWorkspace google, GoogleMailbox mailbox)
+    public MailTools(ObjectProvider<TaskPublicationService> publications, AgentTurnStore turns, GoogleWorkspace google, GoogleMailbox mailbox,
+            ObjectProvider<PullRequestSteps> steps)
     {
         this.publications = requireNonNull(publications, "publications is null");
         this.turns = requireNonNull(turns, "turns is null");
         this.google = requireNonNull(google, "google is null");
         this.mailbox = requireNonNull(mailbox, "mailbox is null");
+        this.steps = requireNonNull(steps, "steps is null");
     }
 
     @Override
@@ -136,16 +141,18 @@ public class MailTools
         publications.getObject().requireTask(task, turn);
         GoogleAccount account = sender(from);
         outgoing.check();
+        // The history of a pull request reads these lines to say whom the user let it email.
         String preview = "From: " + account.email() + "\nTo: " + String.join(", ", outgoing.to())
                 + (outgoing.cc().isEmpty() ? "" : "\nCc: " + String.join(", ", outgoing.cc()))
                 + "\nSubject: " + outgoing.subject() + "\n\n" + outgoing.body();
         // Never authorized by the user's words: they asked before this text existed, and a sent email can't be taken back.
         return new PreparedWrite(preview, () -> {
-            publications.getObject().requireTask(task, turn);
+            AgentTask active = publications.getObject().requireTask(task, turn);
             GoogleAccount current = sender(Optional.of(account.email()));
             checkState(current.profile().equals(account.profile()) && current.accountId().equals(account.accountId()), "The Google account changed. Nothing was sent.");
-            GoogleSentMail sent = mailbox.send(account.profile(), outgoing);
-            return "Sent from " + account.email() + " to " + String.join(", ", outgoing.to()) + ". The user opens it at " + account.threadPage(sent.threadId());
+            String address = account.threadPage(mailbox.send(account.profile(), outgoing).threadId());
+            steps.getObject().sent(active, turn, new Email(account.email(), outgoing.to(), outgoing.cc(), outgoing.subject(), outgoing.body()), Optional.of(address));
+            return "Sent from " + account.email() + " to " + String.join(", ", outgoing.to()) + ". The user opens it at " + address;
         }, Optional.empty());
     }
 

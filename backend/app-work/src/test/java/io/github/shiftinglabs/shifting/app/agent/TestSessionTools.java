@@ -216,7 +216,7 @@ class TestSessionTools
         Tool context = Tool.withSchema("review_get_context", "Read the review", "{}", _ -> "").forSubagents();
         Tool finish = Tool.withSchema("review_finish", "Finish the review", "{}", _ -> "");
         JiraTools jira = new JiraTools(provider(publications), turns, tickets, mock(JiraClient.class), mock(JiraConnections.class), mock(SourceAccess.class),
-                mock(TaskTurnWords.class), nothingClosed(), mock(), mapper);
+                mock(TaskTurnWords.class), nothingClosed(), mock(), mock(), mapper);
         return TaskToolCatalog.builder()
                 .reviews(_ -> Optional.of(new ReviewBridge(ImmutableList.of(context, finish), "Review privately")))
                 .issueBound(_ -> false)
@@ -235,7 +235,7 @@ class TestSessionTools
                         new DevelopmentTools(tasks, turns, reviews, provider(naming), mock()),
                         new RelatedWorkTools(provider(related), tasks, turns, mapper, mock(), nothingClosed(), mock()),
                         jira,
-                        new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class)),
+                        new MailTools(provider(publications), turns, google, mock(GoogleMailbox.class), mock()),
                         new StepTools(provider(publications), turns, mock(TaskTurnWords.class), jira, mock(JiraConnections.class), google, mock(), mock(), mock(), nothingClosed(),
                                 mock(), mock(), mapper),
                         new ReplacementTools(provider(replacements), turns),

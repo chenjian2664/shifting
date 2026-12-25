@@ -103,7 +103,7 @@ public class WaitingSteps
 
     private static Asked asked(PullRequestStep step, Optional<PullRequest> pull)
     {
-        return new Asked(step, question(step), words(PullRequestSteps.addressed(step, pull)), button(step), PullRequestSteps.moment(step, pull));
+        return new Asked(step, question(step), words(PullRequestSteps.addressed(step.action(), pull)), button(step), PullRequestSteps.moment(step, pull));
     }
 
     private static String question(PullRequestStep step)

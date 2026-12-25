@@ -17,7 +17,8 @@ import type { TimelineEntry } from '../types';
 import { DEV, REVIEWER, askedWords } from './askInCard';
 
 /** Which Lucide icon a node draws. */
-export type EventIcon = 'ask' | 'agent' | 'reviewer' | 'assistant' | 'question' | 'approval' | 'decided' | 'denied' | 'stopped' | 'review' | 'commands' | 'plan' | 'notice';
+export type EventIcon = 'ask' | 'agent' | 'reviewer' | 'assistant' | 'question' | 'approval' | 'decided' | 'denied' | 'stopped' | 'review' | 'commands' | 'plan' | 'notice'
+  | 'slack' | 'ticket' | 'mail' | 'started';
 
 export type EventAttachment =
   | { kind: 'quote'; text: string }
@@ -39,6 +40,8 @@ const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 /** Says which work's history changed, in a set of its keys as `detail`. */
 export const HISTORY_CHANGED = 'shifting:decision-history';
+/** What a pull request's history goes by. */
+export const pullWork = (workspaceId: string, repo: string, number: number): string => `pr:${workspaceId}:${repo.toLowerCase()}#${number}`;
 
 /** Each row once, newest first. */
 export function timelineRows(entries: TimelineEntry[]): TimelineEntry[] {
@@ -55,14 +58,22 @@ export function timelineRows(entries: TimelineEntry[]): TimelineEntry[] {
 }
 
 /** What passed between the user and their agents: nobody else sees it. What the user did on a card may have reached the host. */
-const PRIVATE = /^(started|request|finished|report|question|failed|approval|resolved|discussion|review-message|talk|review-stopped|review-result|activity):/;
+const PRIVATE = /^(started|request|finished|report|question|failed|approval|resolved|step|discussion|review-message|talk|review-stopped|review-result|activity):/;
 export const isPrivate = ({ id, label }: TimelineEntry): boolean => PRIVATE.test(id) || (id.startsWith('decision:') && label === 'You answered');
+
+/** The user's answer to a card on which an agent asked to write as them, such as "You let the dev agent comment on DEMO-7". */
+const ANSWERED = /^You (let|did not let) the dev agent (.+)$/;
+/** Whether something went out as the user: a step of a pull request, or what they let an agent write on a ticket or to people. */
+export const isSent = ({ id, label, links = [] }: TimelineEntry): boolean => id.startsWith('step:') || (id.startsWith('resolved:') && ANSWERED.exec(label)?.[1] === 'let' && links.length > 0);
+
+/** A step goes by what it wrote on or made. The people an email went to have no kind of their own. */
+const STEP_ICONS: Partial<Record<string, EventIcon>> = { slack: 'slack', jira: 'ticket', link: 'mail', task: 'started' };
 
 /**
  * Rows keep their kind in the id's prefix and their actor in the label; the backend stores label and text. Rows this does not know
  * read as their label with the text quoted, as before.
  */
-export function timelineEvent({ id, label, text }: TimelineEntry): TimelineEventView {
+export function timelineEvent({ id, label, text, links }: TimelineEntry): TimelineEventView {
   const prefix = id.slice(0, id.indexOf(':') + 1);
   switch (prefix) {
     case 'request:': return { icon: 'ask', tone: 'neutral', actor: label.startsWith('Shifting') ? 'Shifting' : 'You', action: 'asked Dev agent', attachment: quote(text) };
@@ -74,10 +85,11 @@ export function timelineEvent({ id, label, text }: TimelineEntry): TimelineEvent
     case 'question:': return { icon: 'question', tone: 'neutral', actor: 'Dev agent', action: 'asked a question', attachment: quote(text) };
     case 'failed:': return { icon: 'stopped', tone: 'destructive', actor: 'Dev agent', action: 'stopped', attachment: quote(text) };
     case 'approval:':
-      return label === 'Question'
-        ? { icon: 'question', tone: 'neutral', actor: 'Dev agent', action: 'asked a question', attachment: quote(text) }
+      if (label === 'Question') return { icon: 'question', tone: 'neutral', actor: 'Dev agent', action: 'asked a question', attachment: quote(text) };
+      return label.startsWith('Wants to ') ? { icon: 'approval', tone: 'neutral', actor: DEV.name, action: lower(label) }
         : { icon: 'approval', tone: 'neutral', actor: 'Dev agent', action: 'wants to run a command', attachment: { kind: 'code', text: firstLine(text) } };
     case 'resolved:': return resolved(label, text);
+    case 'step:': return answered(label, text) ?? { icon: STEP_ICONS[links?.[0]?.kind ?? ''] ?? 'notice', tone: 'neutral', actor: 'Shifting', action: lower(label), attachment: quote(text) };
     case 'decision:': return receipt(label, text);
     case 'discussion:':
     case 'review-message:':
@@ -93,7 +105,15 @@ function firstLine(text: string): string {
   return text.split('\n').find(line => line.trim() !== '')?.trim() ?? text;
 }
 
+/** What the user let an agent write or not, with its words. */
+function answered(label: string, text: string): TimelineEventView | undefined {
+  const [, answer, write] = ANSWERED.exec(label) ?? [];
+  return write === undefined ? undefined : { icon: answer === 'let' ? 'approval' : 'denied', tone: 'decision', actor: 'You', action: `${answer} ${DEV.name} ${write}`, attachment: quote(text) };
+}
+
 function resolved(label: string, text: string): TimelineEventView {
+  const written = answered(label, text);
+  if (written !== undefined) return written;
   if (label === 'You answered') return { icon: 'decided', tone: 'decision', actor: 'You', action: 'decided', attachment: { kind: 'decision', answer: text } };
   if (label === 'Denied') return { icon: 'denied', tone: 'decision', actor: 'You', action: 'denied a command', attachment: { kind: 'code', text: firstLine(text) } };
   if (label === 'Allowed once') return { icon: 'approval', tone: 'decision', actor: 'You', action: 'allowed a command once', attachment: { kind: 'code', text: firstLine(text) } };

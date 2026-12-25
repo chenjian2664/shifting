@@ -275,6 +275,18 @@ class TestHeldSources
     }
 
     @Test
+    void whatADeletedTaskPlannedToWriteKeepsWhatThatHadToo()
+    {
+        when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));
+        String gone = TaskId.random().toString();
+        items.kept.add(link(WorkLink.task(gone), TOLD, WorkLink.site("cloud"), "SITE:cloud"));
+        WorkItem made = work("w9", ImmutableList.of(), Optional.empty());
+        when(items.workItems.find("w9")).thenReturn(Optional.of(made));
+        held.wrote(gone, "workspace", "w9");
+        assertThat(held.refusal("ws2", "work:w9")).contains("closed");
+    }
+
+    @Test
     void aWorkItemHasNothingOfATaskOfAnotherRepositoryThatOnlyAskedForTheWork()
     {
         when(access.refusal("ws2", "cloud")).thenReturn(Optional.of("closed"));

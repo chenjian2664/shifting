@@ -42,8 +42,10 @@ import io.github.shiftinglabs.shifting.agent.spi.SessionTools;
 import io.github.shiftinglabs.shifting.app.items.HeldSources;
 import io.github.shiftinglabs.shifting.app.items.PrivateItems;
 import io.github.shiftinglabs.shifting.app.service.settings.SourceAccess;
+import io.github.shiftinglabs.shifting.app.steps.PullRequestSteps;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueSource;
 import io.github.shiftinglabs.shifting.core.domain.JiraIssueTask;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.TicketComment;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.store.IssueDevelopmentStore;
 import io.github.shiftinglabs.shifting.core.store.JiraIssueTaskStore;
@@ -123,7 +125,8 @@ class TestJiraTools
     private final PrivateItems privateItems = mock(PrivateItems.class);
     private final SourceAccess access = mock(SourceAccess.class);
     private final HeldSources held = mock(HeldSources.class);
-    private final JiraTools feature = new JiraTools(provider, turns, sources, jira, connections, access, words, provider(privateItems), provider(held), mapper);
+    private final PullRequestSteps steps = mock(PullRequestSteps.class);
+    private final JiraTools feature = new JiraTools(provider, turns, sources, jira, connections, access, words, provider(privateItems), provider(held), provider(steps), mapper);
     private final List<ProviderApprovalRequest> cards = new ArrayList<>();
 
     @BeforeEach
@@ -205,9 +208,11 @@ class TestJiraTools
         assertThat(call(COMMENT, comment, ProviderApprovalDecision.deny())).isEqualTo("Not approved. Nothing was posted. Do not retry without a new user request.");
         assertThat(call(COMMENT, comment, ProviderApprovalDecision.expired())).startsWith("Approval expired. Nothing was posted.");
         verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(steps);
         clearInvocations(publications);
 
         assertThat(allowed(COMMENT, comment)).isEqualTo("Comment posted on DEMO-7.");
+        verify(steps).sent(task, turn.id(), new TicketComment("connection", "cloud", "1001", "DEMO-7", "Ready to test."), Optional.of(SOURCE.url()));
         assertThat(cards).hasSize(3).allSatisfy(card -> {
             assertThat(card.title()).isEqualTo("Comment on Jira ticket");
             assertThat(card.requestedPermissions()).containsExactly("comment_task_jira");
@@ -277,6 +282,7 @@ class TestJiraTools
         assertThatThrownBy(() -> allowedAfter(COMMENT, comment, () -> when(sources.findByTaskId(id.toString())).thenReturn(Optional.of(link))))
                 .hasMessageContaining("context changed");
         verify(jira, never()).comment(any(), any(), any(), any(), any(), any(), any(), any());
+        verifyNoInteractions(steps);
     }
 
     @Test

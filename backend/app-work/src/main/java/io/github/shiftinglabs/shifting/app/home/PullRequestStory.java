@@ -22,10 +22,12 @@ import io.github.shiftinglabs.shifting.agent.core.TurnId;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTaskStore;
 import io.github.shiftinglabs.shifting.agent.core.store.AgentTurnStore;
 import io.github.shiftinglabs.shifting.app.activity.Effort;
+import io.github.shiftinglabs.shifting.app.agenda.AgendaRefs;
 import io.github.shiftinglabs.shifting.app.home.DecisionHistory.Entry;
 import io.github.shiftinglabs.shifting.app.home.DecisionHistory.Facts;
 import io.github.shiftinglabs.shifting.app.items.WorkOrigins;
 import io.github.shiftinglabs.shifting.app.items.WorkRefs;
+import io.github.shiftinglabs.shifting.app.workitem.WorkItemService;
 import io.github.shiftinglabs.shifting.app.workspace.TaskPullRequestOwnership;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixAttempt.FailureEvidence;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun;
@@ -33,13 +35,23 @@ import io.github.shiftinglabs.shifting.core.ci.CiAutofixRun.FinishReason;
 import io.github.shiftinglabs.shifting.core.ci.CiAutofixStore;
 import io.github.shiftinglabs.shifting.core.domain.DecisionEvent;
 import io.github.shiftinglabs.shifting.core.domain.Gain;
+import io.github.shiftinglabs.shifting.core.domain.GoalItem;
 import io.github.shiftinglabs.shifting.core.domain.PullRequest;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Author;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.Moment;
+import io.github.shiftinglabs.shifting.core.domain.PullRequestStep.State;
+import io.github.shiftinglabs.shifting.core.domain.StepAction.NextTask;
 import io.github.shiftinglabs.shifting.core.domain.StoredPrDetail;
+import io.github.shiftinglabs.shifting.core.domain.WorkItem;
+import io.github.shiftinglabs.shifting.core.domain.WorkItemLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
 import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.domain.Workspace;
 import io.github.shiftinglabs.shifting.core.store.PrDetailStore;
+import io.github.shiftinglabs.shifting.core.store.PullRequestStepStore;
 import io.github.shiftinglabs.shifting.core.store.PullRequestStore;
+import io.github.shiftinglabs.shifting.core.store.WorkItemStore;
 import io.github.shiftinglabs.shifting.core.store.WorkLinkStore;
 import io.github.shiftinglabs.shifting.core.store.WorkspaceStore;
 import org.springframework.stereotype.Component;
@@ -66,12 +78,14 @@ import static java.util.stream.Collectors.joining;
 
 /**
  * What a pull request's own page tells besides the rows that Home shows: who worked on it, what they read and could not read, how its checks
- * were repaired, how it ended and what came next.
+ * were repaired, how it ended, what Shifting then sent and did for it, and what came next.
  */
 @Component
 class PullRequestStory
 {
     static final String STARTED = "started:";
+    private static final String STEP = "step:";
+    private static final String WENT = "went:";
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
 
     private final TaskPullRequestOwnership ownership;
@@ -84,9 +98,11 @@ class PullRequestStory
     private final WorkspaceStore workspaces;
     private final PullRequestStore pullRequests;
     private final PrDetailStore details;
+    private final PullRequestStepStore steps;
+    private final WorkItemStore workItems;
 
     PullRequestStory(TaskPullRequestOwnership ownership, WorkOrigins origins, WorkRefs refs, WorkLinkStore links, AgentTaskStore tasks, AgentTurnStore turns,
-            CiAutofixStore repairs, WorkspaceStore workspaces, PullRequestStore pullRequests, PrDetailStore details)
+            CiAutofixStore repairs, WorkspaceStore workspaces, PullRequestStore pullRequests, PrDetailStore details, PullRequestStepStore steps, WorkItemStore workItems)
     {
         this.ownership = requireNonNull(ownership, "ownership is null");
         this.origins = requireNonNull(origins, "origins is null");
@@ -98,6 +114,8 @@ class PullRequestStory
         this.workspaces = requireNonNull(workspaces, "workspaces is null");
         this.pullRequests = requireNonNull(pullRequests, "pullRequests is null");
         this.details = requireNonNull(details, "details is null");
+        this.steps = requireNonNull(steps, "steps is null");
+        this.workItems = requireNonNull(workItems, "workItems is null");
     }
 
     /**
@@ -138,6 +156,11 @@ class PullRequestStory
         // A task that was started from the pull request and worked on it is one of its own.
         links.to(pull).stream().filter(link -> link.kind() == CAME_FROM && WorkLink.taskId(link.from()).map(TaskId::valueOf).filter(ids::contains).isEmpty())
                 .forEach(link -> addNext(link.from(), rows));
+        Optional<PullRequest> stored = pullRequests.findByHostingRepository(WorkLink.repositoryId(pull).orElseThrow(), number);
+        Stream.concat(steps.listByPullRequest(pull).stream(),
+                        ids.stream().flatMap(id -> steps.listByTask(id.toString()).stream()).filter(step -> step.pullRequest().isEmpty()))
+                .filter(step -> step.state() == State.DONE).forEach(step -> addStep(step, stored.map(PullRequest::htmlUrl), rows));
+        stored.filter(TaskPullRequestOwnership::isEnded).ifPresent(pr -> workItems.forPullRequest(workspaceId, key(pr)).forEach(item -> addTicket(item, pr, rows)));
         rows.replaceAll((id, row) -> id.startsWith(STARTED) ? row.withLinks(started(id.substring(STARTED.length()), pull)) : row);
     }
 
@@ -258,6 +281,59 @@ class PullRequestStory
 
     private static Entry next(String key, Instant began, Optional<String> taskId, WorkRef thing)
     {
-        return new Entry("went:" + key, began, "Went on in", thing.title(), taskId).withLinks(ImmutableList.of(thing));
+        return new Entry(WENT + key, began, "Went on in", thing.title(), taskId).withLinks(ImmutableList.of(thing));
+    }
+
+    /** What a step of the pull request did, or what an agent sent at once with the user's yes. */
+    private void addStep(PullRequestStep step, Optional<String> address, Map<String, Entry> rows)
+    {
+        if (step.action() instanceof NextTask next && step.result().isPresent()) {
+            addStarted(step, next, AgendaRefs.id(step.result().orElseThrow()), rows);
+            return;
+        }
+        // An agent wanted it at once and the user said yes to its card, which has a row of its own while the task is there.
+        boolean allowed = step.author() == Author.AGENT && step.moment() == Moment.NOW && step.said().isEmpty() && step.released().isEmpty();
+        Write write = Write.of(allowed ? step.action() : address.map(step.action()::withPullRequest).orElse(step.action()), step.result());
+        Optional<Entry> yes = rows.values().stream().filter(_ -> allowed)
+                .filter(row -> row.label().startsWith(DecisionHistory.LET) && row.taskId().equals(step.taskId()) && row.text().equals(write.words())).findFirst();
+        put(new Entry(yes.map(Entry::id).orElse(STEP + step.id()), yes.map(Entry::at).orElse(step.updatedAt()), allowed ? DecisionHistory.LET + write.asked() : write.done(),
+                write.words(), step.taskId()).withLinks(write.thing().stream().collect(toImmutableList())), rows);
+    }
+
+    /** The task goes on from the pull request, so it has a row already unless it was deleted. */
+    private void addStarted(PullRequestStep step, NextTask planned, String id, Map<String, Entry> rows)
+    {
+        Entry went = rows.get(WENT + WorkLink.task(id));
+        if (went != null) {
+            put(new Entry(went.id(), went.at(), "Started", went.text(), went.taskId()).withLinks(went.links()), rows);
+            return;
+        }
+        WorkRef task = DecisionHistory.taskId(id).flatMap(tasks::find).map(found -> WorkRefs.task(found, "")).orElseGet(() -> WorkRefs.deletedTask(id, planned.title()));
+        put(new Entry(STEP + step.id(), step.updatedAt(), "Started " + task.title(), "", Optional.of(id)).withLinks(ImmutableList.of(task)), rows);
+    }
+
+    private static String key(PullRequest pull)
+    {
+        return GoalItem.numberedKey(pull.repo(), pull.number());
+    }
+
+    /**
+     * What Shifting wrote on the ticket or the issue of the work that has the pull request once that ended: the comment that the start of a task
+     * chose, and the close by its rule.
+     */
+    private static void addTicket(WorkItem item, PullRequest pull, Map<String, Entry> rows)
+    {
+        Optional<WorkItemLink> source = WorkItemService.source(item);
+        if (source.isEmpty()) {
+            return;
+        }
+        List<WorkRef> thing = ImmutableList.of(WorkRefs.source(source.orElseThrow()));
+        Set<String> comments = item.links().stream().filter(link -> link.updates().isPresent()).map(link -> link.reference().key())
+                .flatMap(task -> Stream.of("merged", "closed without merging").map(end -> WorkItemService.update(task, end, pull.htmlUrl()) + WorkItemService.POSTED))
+                .collect(toImmutableSet());
+        item.history().stream().filter(event -> comments.contains(event.operationId())).forEach(event -> put(new Entry(STEP + event.operationId(), event.at(),
+                "Commented on " + source.orElseThrow().reference().label(), event.detail().replaceFirst("^Posted an update\\. ", ""), Optional.empty()).withLinks(thing), rows));
+        WorkItemService.closedAfter(item, key(pull)).ifPresent(event -> put(new Entry(STEP + item.id() + ":closed", event.at(),
+                event.detail().replaceFirst("^Moved ", "Set "), "", Optional.empty()).withLinks(thing), rows));
     }
 }

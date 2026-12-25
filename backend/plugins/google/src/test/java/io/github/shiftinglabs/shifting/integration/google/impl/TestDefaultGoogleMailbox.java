@@ -26,10 +26,13 @@ import io.github.shiftinglabs.shifting.integration.google.GoogleMessage;
 import io.github.shiftinglabs.shifting.integration.google.GoogleOutgoingMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleSentMail;
 import io.github.shiftinglabs.shifting.integration.google.GoogleStatus;
+import io.github.shiftinglabs.shifting.integration.google.UnconfirmedMailException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -345,7 +348,27 @@ class TestDefaultGoogleMailbox
         assertThatThrownBy(() -> mailbox.send(profile, mail)).hasMessage("Google: Daily user sending limit exceeded.");
 
         when(session.call(eq("gmail_send"), anyMap())).thenThrow(new IllegalStateException("Google did not respond in time."));
-        assertThatThrownBy(() -> mailbox.send(profile, mail)).hasMessage("Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.");
+        assertThatThrownBy(() -> mailbox.send(profile, mail)).isInstanceOf(UnconfirmedMailException.class)
+                .hasMessage("Sending could not be confirmed. Check Sent mail and Drafts in Gmail before trying again.");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"request to https://gmail.googleapis.com/gmail/v1/users/me/messages/send failed, reason: socket hang up", "read ECONNRESET", "network timeout at: https://gmail.googleapis.com",
+            "Request failed with status code 502", "Internal error encountered.", "The service is currently unavailable."})
+    void aBrokenConnectionIsNoRefusal(String words)
+    {
+        GoogleOutgoingMail mail = new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of(), "Hello", "Hi.", Optional.empty(), Optional.empty());
+        when(session.call(eq("gmail_send"), anyMap())).thenThrow(new GoogleCallException("gmail_send", words));
+        assertThatThrownBy(() -> mailbox.send(profile, mail)).isInstanceOf(UnconfirmedMailException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Invalid To header", "Recipient address required", "request to https://gmail.googleapis.com failed, reason: getaddrinfo ENOTFOUND gmail.googleapis.com"})
+    void afterARefusalNothingWasSent(String words)
+    {
+        GoogleOutgoingMail mail = new GoogleOutgoingMail(ImmutableList.of("riley@example.com"), ImmutableList.of(), "Hello", "Hi.", Optional.empty(), Optional.empty());
+        when(session.call(eq("gmail_send"), anyMap())).thenThrow(new GoogleCallException("gmail_send", words));
+        assertThatThrownBy(() -> mailbox.send(profile, mail)).isNotInstanceOf(UnconfirmedMailException.class).hasMessage("Google: " + words);
     }
 
     @Test

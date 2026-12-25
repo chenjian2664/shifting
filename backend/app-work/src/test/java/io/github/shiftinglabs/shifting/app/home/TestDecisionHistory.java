@@ -47,7 +47,9 @@ import io.github.shiftinglabs.shifting.core.discussion.DiscussionMessage;
 import io.github.shiftinglabs.shifting.core.discussion.ReviewCommentAnchor;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussion;
 import io.github.shiftinglabs.shifting.core.discussion.TaskDiscussionStore;
+import io.github.shiftinglabs.shifting.core.domain.RuleAuthorization;
 import io.github.shiftinglabs.shifting.core.domain.WorkLink;
+import io.github.shiftinglabs.shifting.core.domain.WorkRef;
 import io.github.shiftinglabs.shifting.core.review.AgentReview;
 import io.github.shiftinglabs.shifting.core.review.AgentReviewStore;
 import io.github.shiftinglabs.shifting.core.review.ReviewMessage;
@@ -68,6 +70,7 @@ import static io.github.shiftinglabs.shifting.agent.core.SentWords.untyped;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.openReview;
 import static io.github.shiftinglabs.shifting.app.review.ReviewTestData.pullRequestReview;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -158,6 +161,74 @@ class TestDecisionHistory
                 new Entry("finished:verdict", NOW.plusSeconds(4), "Review finished", "No new findings.", reviewer, Optional.of(review.id())),
                 new Entry("review-message:q", NOW.plusSeconds(5), "You asked privately", "Safe?", reviewer),
                 new Entry("review-message:a", NOW.plusSeconds(6), "Reviewer", "Yes.", reviewer));
+    }
+
+    @Test
+    void anAllowedWriteSaysWhatItWas()
+    {
+        // As JiraTools, MailTools and StepTools write their cards.
+        String where = "DEMO-7 · https://demo.atlassian.net/browse/DEMO-7 as Ana";
+        String mail = "From: ana@demo.example\nTo: %s\nSubject: Upload limits\n\n20 MB works now.\n\nana";
+        List<Entry> told = told(ApprovalDecision.Decision.ALLOW, AgentEventPayload.ApprovalOutcome.ALLOWED, Optional.empty(),
+                card("Comment on Jira ticket", where + "\n\nReady to test.\n\nThe limit is a setting."),
+                card("Change Jira status", where + "\nIn Progress → Done (Finish (all))\nResolution → Fixed (as asked)"),
+                card("Send email", mail.formatted("cleo@demo.example")),
+                card("Send email", mail.formatted("dev@lists.example.org, ben@demo.example\nCc: cleo@demo.example")),
+                card("Write in Slack", "ana in #uploads · Demo\n\nAn upload over the limit says why now.\n\nTry it."),
+                card("Create Jira ticket", "DEMO · relates to DEMO-7\n\nName the limit in the API docs\n\nThey say 10 MB."),
+                card("Push task branch", "Push abc1234 to owner/repo:upload-limit as a new branch"),
+                card("Create issue", "Create an issue in https://github.com/owner/repo as ana:\n\nBlank error\n\nOn a large upload."));
+
+        WorkRef ticket = new WorkRef(WorkRef.TICKET, "DEMO-7", "", "", "", Optional.of("https://demo.atlassian.net/browse/DEMO-7"), Optional.empty());
+        assertThat(told).filteredOn(entry -> entry.id().startsWith("resolved:")).extracting(Entry::label, Entry::text, Entry::links).containsExactly(
+                tuple("You let the dev agent comment on DEMO-7", "Ready to test.\n\nThe limit is a setting.", ImmutableList.of(ticket)),
+                tuple("You let the dev agent set DEMO-7 to Done", "", ImmutableList.of(ticket)),
+                tuple("You let the dev agent email cleo", "Upload limits\n\n20 MB works now.\n\nana", ImmutableList.of(WorkRef.of(WorkRef.LINK, "cleo", ""))),
+                tuple("You let the dev agent email dev@lists.example.org and 2 more", "Upload limits\n\n20 MB works now.\n\nana",
+                        ImmutableList.of(WorkRef.of(WorkRef.LINK, "dev@lists.example.org and 2 more", ""))),
+                tuple("You let the dev agent tell ana in #uploads", "An upload over the limit says why now.\n\nTry it.",
+                        ImmutableList.of(WorkRef.of(WorkRef.SLACK, "ana in #uploads", ""))),
+                tuple("You let the dev agent create a ticket", "Name the limit in the API docs", ImmutableList.of()),
+                tuple("You let the dev agent push the task’s branch", "", ImmutableList.of()),
+                tuple("You let the dev agent create an issue", "", ImmutableList.of()));
+        assertThat(told).filteredOn(entry -> entry.id().startsWith("approval:")).extracting(Entry::label).startsWith("Wants to comment on DEMO-7", "Wants to set DEMO-7 to Done");
+    }
+
+    @Test
+    void onlyTheUsersOwnAnswerIsToldAsTheirs()
+    {
+        ProviderApprovalRequest comment = card("Comment on Jira ticket", "DEMO-7 · https://demo.atlassian.net/browse/DEMO-7 as Ana\n\nReady to test.");
+        assertThat(told(ApprovalDecision.Decision.DENY, AgentEventPayload.ApprovalOutcome.DENIED, Optional.empty(), comment)).last()
+                .extracting(Entry::label, Entry::text).containsExactly("You did not let the dev agent comment on DEMO-7", "Ready to test.");
+        assertThat(told(ApprovalDecision.Decision.DENY, AgentEventPayload.ApprovalOutcome.CANCELLED, Optional.empty(), comment)).last()
+                .extracting(Entry::label, Entry::text).containsExactly("Cancelled", "Comment on Jira ticket");
+        assertThat(told(ApprovalDecision.Decision.ALLOW, AgentEventPayload.ApprovalOutcome.ALLOWED, Optional.of(new RuleAuthorization("rule", "Pushes", 1)),
+                card("Push task branch", "Push abc1234 to owner/repo:upload-limit"))).last()
+                .extracting(Entry::label, Entry::text).containsExactly("Allowed by Pushes", "Push task branch");
+        // A tool of the provider's own has its arguments on the card.
+        assertThat(told(ApprovalDecision.Decision.ALLOW, AgentEventPayload.ApprovalOutcome.ALLOWED, Optional.empty(), card("Fetch a page", "{\"url\":\"https://demo.example\"}")))
+                .extracting(Entry::label, Entry::text).containsExactly(tuple("Approval requested", "Fetch a page"), tuple("Allowed once", "Fetch a page"));
+    }
+
+    private static ProviderApprovalRequest card(String title, String detail)
+    {
+        return new ProviderApprovalRequest(ProviderApprovalRequest.Kind.TOOL, title, detail, ImmutableList.of("tool"),
+                ImmutableList.of(ProviderApprovalRequest.Decision.ALLOW_ONCE, ProviderApprovalRequest.Decision.DENY), false, ProviderAgentEventSource.root(), NOW);
+    }
+
+    /** The rows of a task whose cards all got this answer, a second after each other. */
+    private List<Entry> told(ApprovalDecision.Decision decision, AgentEventPayload.ApprovalOutcome outcome, Optional<RuleAuthorization> rule, ProviderApprovalRequest... cards)
+    {
+        when(tasks.find(task.id())).thenReturn(Optional.of(task));
+        ImmutableList.Builder<AgentApproval> resolved = ImmutableList.builder();
+        for (int i = 0; i < cards.length; i++) {
+            ApprovalId id = ApprovalId.random();
+            Instant at = NOW.plusSeconds(i);
+            resolved.add(AgentApproval.pending(new ApprovalRequest(id, task.id(), TurnId.random(), cards[i], at))
+                    .resolve(new ApprovalDecision(id, decision, false, ImmutableMap.of(), at.plusMillis(500), false, rule), outcome));
+        }
+        when(approvals.listResolved(task.id())).thenReturn(resolved.build());
+        return history.read("task:" + task.id(), WORKSPACE, ImmutableSet.of(), ImmutableSet.of());
     }
 
     @Test
