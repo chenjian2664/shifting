@@ -1245,7 +1245,7 @@ function DiffFileCard({
     setContentLoading(null);
     setContentError(null);
   }
-  const words = useLineWords(file.filename, file.patch, headSha ?? null);
+  const words = useLineWords(file.filename, file.patch, headSha ?? null, open);
   const { selection, selecting: selectingRange, adrift, dispatch: dispatchRange, body: reviewBody } = words;
   /** The lines the comment is about: some of these files', or of the older one it was written on. */
   const about = selection ?? adrift?.selection ?? null;

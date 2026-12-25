@@ -307,6 +307,14 @@ export const run = () => runScenarios([
     beside(details[1]); await settle();
     assert(page.host.querySelector('.pr-review-sheet') === null && reads.join() === `save ${details[0].number} More about it.`, `So must they beside a task: ${reads.join() || 'nothing saved'}`);
   }],
+  ['A file folded and opened again brings its comment box back, and leaves the keyboard on its header', async () => {
+    await openPage(); await show('Changes'); await until(() => page.host.querySelectorAll('.pull-diff-file').length === 3, 'The files must show');
+    button('Add a comment on new line 50', element('[data-file-card="src/Second.ts"]', page.host)).click(); await settle();
+    changeInput(shown<HTMLTextAreaElement>('.is-review-composer textarea'), 'Half a comment'); await settle();
+    const header = element<HTMLButtonElement>('[data-file-card="src/Second.ts"] .pull-diff-file__toggle', page.host);
+    header.focus(); header.click(); await settle(); header.click(); await settle();
+    assert(shown<HTMLTextAreaElement>('.is-review-composer textarea').value === 'Half a comment' && document.activeElement === header, `What is pressed next is not for a box further down: ${document.activeElement?.className}`);
+  }],
   ['Lines chosen with the button still down when another view comes stay chosen, and no longer follow the pointer', async () => {
     await openPage();
     await show('Changes');

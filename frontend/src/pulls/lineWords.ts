@@ -118,12 +118,13 @@ export const writtenFiles = (storage: DraftStorage): [path: string, body: string
 
 /**
  * The comment being written on lines of a file. It is about those lines, not about their numbers: when newer files take the place of these
- * it goes along with them, and once they changed it is `adrift`, still about the file it was written on.
+ * it goes along with them, and once they changed it is `adrift`, still about the file it was written on. A file that is not `unfolded` has put it away.
  */
-export function useLineWords(path: string, patch: string | null, headSha: string | null) {
+export function useLineWords(path: string, patch: string | null, headSha: string | null, unfolded: boolean) {
   const [kept, keep] = useReviewDraft<LineWords | null>(wordsKey(path), null);
   // Opened here, the box takes the keyboard and may stand empty. One that comes back from where its words were kept does neither.
   const [opened, setOpened] = useState(false);
+  if (opened && !unfolded) setOpened(false);
   const words = kept !== null && (opened || kept.body.trim() !== '') ? kept : null;
   const chosen = words?.range.selection ?? null;
   const from = words?.patch ?? null;
