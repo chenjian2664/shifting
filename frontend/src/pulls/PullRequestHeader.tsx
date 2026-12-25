@@ -39,6 +39,7 @@ import { CheckCounts, CheckState } from './PrChips';
 import type { PullDetailUpdater } from './pullDetail';
 import { useProviderName, usePullRequestBridge } from './PullRequestWorkspace';
 import { PullRequestStateIcon } from './PullRequestStateIcon';
+import { useReviewDraft, wordsOf } from './ReviewDrafts';
 import { useViewer } from './useViewer';
 
 export const STATUSES: Record<DisplayState, StatusChoice> = {
@@ -218,7 +219,8 @@ export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto | 
   const { id, repo, number } = detail ?? pr;
   const title = detail?.title ?? pr.title;
   const canEdit = detail !== null && (detail.viewerCanWrite || pr.origin === 'AUTHORED');
-  const [edit, setEdit] = useState<{ base: string; draft: string } | null>(null);
+  const [edit, setEdit] = useReviewDraft<{ base: string; draft: string } | null>('title', null, wordsOf({ id, number }));
+  const [opened, setOpened] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const writeInFlight = useRef(false);
@@ -242,7 +244,8 @@ export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto | 
       await bridge.updatePrTitle(repo, number, nextTitle);
       onDetailUpdate(repo, number, current => ({ ...current, title: nextTitle }));
       recordAttentionAction(pullRequestAttentionKey({ id }), 'update');
-      setEdit(null);
+      // What was written since goes on from the title there is now.
+      setEdit(current => current === null || current.draft === edit.draft ? null : { ...current, base: nextTitle });
     }
     catch (failure) {
       setError(`Could not update title. ${errorMessage(failure)}`);
@@ -256,11 +259,12 @@ export function usePullTitle(pr: PullRequestDto, detail: PullRequestDetailDto | 
   return {
     editing: edit !== null,
     choice: canEdit ? { id: 'title', label: 'Edit title', icon: <Pencil aria-hidden="true" />, hint: '', disabled: edit !== null, run: () => {
+      setOpened(true);
       setEdit({ base: title, draft: title });
       setError(null);
     } } : null,
     node: edit === null ? <PullHeading title={title} repo={repo} number={number} /> : <form className="pr-title-editor" onSubmit={event => { event.preventDefault(); void save(); }}>
-      <textarea aria-label="Pull request title" value={edit.draft} readOnly={saving} autoFocus required rows={3}
+      <textarea aria-label="Pull request title" value={edit.draft} readOnly={saving} autoFocus={opened} required rows={3}
         onChange={event => setEdit({ ...edit, draft: event.target.value.replace(/[\r\n]+/g, ' ') })}
         onKeyDown={event => {
           if (event.key === 'Escape') { event.preventDefault(); cancel(); }

@@ -2286,11 +2286,22 @@ export async function runTitleEdit(): Promise<string> {
     button('Save').click(); await settle();
     assert(Number(writes.length) === 2 && host.querySelector('[role="alert"]')?.textContent?.includes('changed while you were editing') === true,
       'A refreshed title must not be overwritten by a stale edit');
+    flushSync(() => root.render(null)); render(); await settle();
+    assert(input().value === 'Stale draft' && document.activeElement !== input(), 'What is not saved is there again after another page, and leaves the keyboard where it is');
     button('Cancel').click(); await settle();
+    await edit();
+    await type('Saved first'); button('Save').click(); await settle();
+    flushSync(() => root.render(null)); render(); await settle();
+    await type('Saved first, and written on');
+    writes[2].answer.resolve(); await settle();
+    assert(detail.title === 'Saved first' && host.querySelector('textarea') !== null && input().value === 'Saved first, and written on', 'What is written on while a title is saved must outlive that save');
+    button('Save').click(); await settle();
+    assert(writes[3]?.title === 'Saved first, and written on', `And be saved in its turn: ${host.querySelector('[role="alert"]')?.textContent}`);
+    writes[3].answer.resolve(); await settle();
     await edit();
     await type('Late save'); button('Save').click(); await settle();
     detail = { ...detail, number: detail.number + 1, title: 'Another PR' }; render();
-    writes[2].answer.resolve(); await settle();
+    writes[4].answer.resolve(); await settle();
     assert(host.querySelector('.work-head__title > span')?.textContent === 'Another PR' && host.querySelector('.pr-title-editor') === null,
       'A late save must not affect another PR');
     detail = { ...detail, viewerCanWrite: false }; render();
