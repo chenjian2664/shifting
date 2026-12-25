@@ -14,7 +14,7 @@
 import { Fragment, type MouseEvent, type ReactNode, type RefObject, useId, useRef, useState } from 'react';
 import { AtSign, Bold, Code, Eye, FileDiff, Heading, Italic, Link, List, ListOrdered, ListTodo, Lock, TextQuote, Type, type LucideIcon } from 'lucide-react';
 import Avatar from '../Avatar';
-import { TO_AGENT } from '../agents/pasted';
+import { TO_AGENT, textOf } from '../agents/pasted';
 import { ThinComposer } from '../Composer';
 import { focusTab } from '../tabNavigation';
 import type { PullRequestViewer } from '../types';
@@ -281,6 +281,7 @@ export default function MarkdownEditor({
   textareaRef,
   header,
   isPrivate = false,
+  onPasted,
   destination,
   statusMessage = null,
   error = null,
@@ -308,6 +309,8 @@ export default function MarkdownEditor({
   header?: ReactNode;
   /** Every action here keeps the text between the user and the agent. */
   isPrivate?: boolean;
+  /** Hears of each paste where the words can go to people or to the agent, which gets it in quotation marks. */
+  onPasted?: (text: string) => void;
   /** Where the words post, when the page around the editor doesn't say. */
   destination?: ReactNode;
   /** Explains disabled actions; the live region stays mounted so a changed reason is announced. */
@@ -351,7 +354,7 @@ export default function MarkdownEditor({
         aria-label={ariaLabel}
         aria-describedby={statusId}
         placeholder={placeholder}
-        {...(isPrivate ? TO_AGENT : {})}
+        {...(isPrivate ? TO_AGENT : onPasted ? { onPaste: event => onPasted(textOf(event)), onDrop: event => onPasted(textOf(event)) } : {})}
         {...(mentions.open ? mentions.inputProps : {})}
         onBlur={mentions.dismiss}
         onChange={event => {

@@ -166,9 +166,9 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
     item.replyToCommentId == null && item.side === 'RIGHT' && item.commitId === context.sourceHead && committedPatch
       ? captureReviewCodeLines(context.prPatch, item) : [];
 
-  const comment = (commitId: string | null, captureCode = false): InlineReviewCommentDto | null => {
+  const comment = (commitId: string | null, captureCode = false, words = body): InlineReviewCommentDto | null => {
     if (active === null) return null;
-    const value = inlineReviewComment(path, body, active, commitId);
+    const value = inlineReviewComment(path, words, active, commitId);
     if (value === null || !captureCode || !clean) return value;
     const codeLines = matchingPatchLines(value);
     return codeLines.length > 0 && codeLines.every(line => lines[line.lineNumber - 1]?.replace(/\r$/, '') === line.text)
@@ -263,9 +263,9 @@ export function useCodeComments(options: CodeCommentsOptions | undefined, contex
         askAgent={options.onAskAgent === undefined ? undefined : {
           sending,
           disabledReason: askReason,
-          onSend: () => {
+          onSend: words => {
             // Local edits have no committed anchor, so they are never placed on the wrong lines.
-            const value = comment(clean ? context.sourceHead : null);
+            const value = comment(clean ? context.sourceHead : null, false, words);
             if (value === null || options.onAskAgent === undefined || askReason !== null) return;
             setSending(true);
             setError(null);

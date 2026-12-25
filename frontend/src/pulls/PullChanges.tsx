@@ -17,6 +17,7 @@ import { shortSha } from '@shifting/ui/displayText';
 import { Bot, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheck, FileDiff, Folder, GitCommitHorizontal, Lock, MessageSquare, PanelLeft } from 'lucide-react';
 import { Fragment, useEffect, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
+import { quotePastes } from '../agents/pasted';
 import Avatar from '../Avatar';
 import CopyLinkButton from '@shifting/ui/CopyLinkButton';
 import { FIND_TEXT } from '../FindBar';
@@ -893,7 +894,8 @@ export type ReviewLineComposerProps = {
   suggestion?: SuggestionBase;
   submitting: boolean;
   posting: boolean;
-  askAgent?: { sending: boolean; disabledReason?: string | null; onSend: () => void };
+  /** Gets the words for the agent, which are not those for people where some of them were pasted. */
+  askAgent?: { sending: boolean; disabledReason?: string | null; onSend: (words: string) => void };
   onCancel: () => void;
   onAddPending: () => void | Promise<void>;
   onPostNow: () => void;
@@ -924,6 +926,9 @@ export function ReviewLineComposer({
   const staging = useAsyncAction();
   const submitting = parentSubmitting || staging.busy;
   const error = parentError ?? staging.error;
+  // Nobody knows any more what of a comment that was kept is pasted.
+  const pastes = useRef<string[]>(body.trim() === '' ? [] : [body]);
+  const ask = () => askAgent?.onSend(canReview ? quotePastes(body, pastes.current) : body);
   if (askAgent?.sending) return <p className="pr-local-review__note" role="status">Sending…</p>;
 
   return (
@@ -940,6 +945,7 @@ export function ReviewLineComposer({
       textareaRef={bodyRef}
       header={<CommentHeading viewer={viewer}>{heading}</CommentHeading>}
       isPrivate={askAgent !== undefined && !canReview}
+      onPasted={askAgent === undefined ? undefined : text => { pastes.current.push(text); }}
       statusMessage={[askAgent?.disabledReason, canReview ? reviewDisabledReason : null].filter(Boolean).join(' ')}
       error={error}
       busy={submitting}
@@ -949,7 +955,7 @@ export function ReviewLineComposer({
         if (canReview) {
           if (reviewDisabledReason === null) onPostNow();
         }
-        else if (askAgent && !askAgent.disabledReason) askAgent.onSend();
+        else if (askAgent && !askAgent.disabledReason) ask();
       }}
       // Escape must not throw away a half-written comment.
       onCancel={() => { if (!body.trim()) onCancel(); }}
@@ -960,14 +966,14 @@ export function ReviewLineComposer({
       {canReview ? <>
         <Button variant="outline" type="button" disabled={submitting} onClick={onCancel}>Cancel</Button>
         {askAgent && <Button variant="outline" type="button" disabled={!body.trim() || submitting || Boolean(askAgent.disabledReason)}
-          title={askAgent.disabledReason ?? 'Ask the agent privately'} onClick={askAgent.onSend}><Bot aria-hidden="true" />Send to agent</Button>}
+          title={askAgent.disabledReason ?? 'Ask the agent privately'} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
         <Button variant="outline" type="button" disabled={!body.trim() || submitting || reviewDisabledReason !== null} title={reviewDisabledReason ?? undefined}
           onClick={() => { void staging.run(async () => { await onAddPending(); }); }}>Add to review</Button>
         <Button type="button" disabled={!body.trim() || submitting || reviewDisabledReason !== null} aria-keyshortcuts="Meta+Enter Control+Enter"
           title={reviewDisabledReason ?? 'Publish this comment immediately (⌘Enter)'} onClick={onPostNow}>{posting ? 'Posting…' : 'Comment now'}</Button>
       </> : <>
         {askAgent && <Button size="sm" type="button" disabled={!body.trim() || submitting || Boolean(askAgent.disabledReason)} aria-keyshortcuts="Meta+Enter Control+Enter"
-          title={askAgent.disabledReason ?? 'Ask the agent privately (⌘Enter)'} onClick={askAgent.onSend}><Bot aria-hidden="true" />Send to agent</Button>}
+          title={askAgent.disabledReason ?? 'Ask the agent privately (⌘Enter)'} onClick={ask}><Bot aria-hidden="true" />Send to agent</Button>}
         <Button variant="ghost" size="sm" type="button" disabled={submitting} onClick={onCancel}>Cancel</Button>
       </>}
     </MarkdownEditor>
@@ -1259,7 +1265,7 @@ function DiffFileCard({
     dispatchRange({ type: 'start', side, line, extend: press.shiftKey && multiLine, oldLine, newLine, row });
   };
 
-  const comment = () => selection === null ? null : inlineReviewComment(file.filename, reviewBody, selection, headSha ?? null);
+  const comment = (words = reviewBody) => selection === null ? null : inlineReviewComment(file.filename, words, selection, headSha ?? null);
   // Revealed unchanged lines can still go to the agent, but the host would refuse them as review comments.
   const reviewBlocker = selection === null ? null : lineCommentBlocker(hunks, selection.side, selection.start, selection.end);
 
@@ -1302,8 +1308,8 @@ function DiffFileCard({
     }
   };
 
-  const askAgent = async () => {
-    const value = comment();
+  const askAgent = async (words: string) => {
+    const value = comment(words);
     if (value === null || onAskAgent === undefined || onAskAgentDisabled || submissionInFlight.current) return;
     submissionInFlight.current = true;
     const lines = sideLines(value.side, value.startLine ?? value.line, value.line);
@@ -1457,7 +1463,7 @@ function DiffFileCard({
               askAgent={onAskAgent === undefined ? undefined : {
                 sending: sendingToAgent,
                 disabledReason: onAskAgentDisabled,
-                onSend: () => { void askAgent(); },
+                onSend: words => { void askAgent(words); },
               }}
               onCancel={closeComposer}
               onAddPending={addPending}

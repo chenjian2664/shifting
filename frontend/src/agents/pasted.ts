@@ -31,8 +31,20 @@ export function pasted(text: string): string {
   return words < SENTENCE ? text : `“${text.trim().replace(/[“”„‟]/g, '"')}”`;
 }
 
+/**
+ * The same for a box whose words can go to people, too, where a paste stands as it is: the text for the agent. Once the user changed a paste, nobody
+ * can tell any more which words are whose, so all of it is in quotation marks.
+ */
+export function quotePastes(text: string, pastes: readonly string[]): string {
+  // The longest first, so that one inside another opens no second quotation.
+  const others = pastes.map(paste => paste.trim()).filter(paste => pasted(paste) !== paste).sort((one, other) => other.length - one.length);
+  if (others.length === 0) return text;
+  if (!others.every(paste => text.includes(paste))) return pasted(text);
+  return text.replace(new RegExp(others.map(paste => paste.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g'), pasted);
+}
+
 type Moved = ClipboardEvent<HTMLTextAreaElement> | DragEvent<HTMLTextAreaElement>;
-const textOf = (event: Moved): string => ('dataTransfer' in event ? event.dataTransfer : event.clipboardData).getData('text/plain');
+export const textOf = (event: Moved): string => ('dataTransfer' in event ? event.dataTransfer : event.clipboardData).getData('text/plain');
 
 /** What was last copied, cut or dragged out of one of these boxes. The user's own words stay theirs when they move. */
 let own = '';

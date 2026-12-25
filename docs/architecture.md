@@ -2149,7 +2149,8 @@ without its head, and nobody can tell it from the user's own then. So the box ma
 on the Mac and on the phone, a paste of four words or more, or a text dropped there,
 stands in quotation marks, with none inside. Fewer words are a name, an address or a
 link that the user picked out. Text that they copied from such a box stays as it is.
-Boxes whose words go to people leave a paste alone.
+Boxes whose words go to people leave a paste alone. A comment on a line can go to
+either, so it shows a paste as it is, and only the agent gets it with the marks.
 A message without that mark counts whole, except for what its agent reads first,
 and not at all in the first turn of a task for an issue, a ticket or a pull
 request. On GitLab, an agent's description, comment, reply or issue goes out with
