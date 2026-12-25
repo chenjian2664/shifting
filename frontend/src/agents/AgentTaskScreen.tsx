@@ -289,16 +289,16 @@ export default function AgentTaskScreen({
   useEffect(() => {
     mountedRef.current = true;
     setHistoryLoading(false);
-    // A hidden page comes back here keeping its state: a send the cleanup below orphaned no longer owns the composer,
-    // and the reloaded history shows whatever it delivered.
-    if (stateRef.current.sending) dispatch({ type: 'composer/sending', sending: false });
-    if (stateRef.current.pendingMessage !== null) dispatch({ type: 'message/cleared' });
+    // A hidden page comes back here keeping its state. A message that is still on its way stays in sight; one that ended meanwhile no longer
+    // owns the composer, and the reloaded history shows whatever it delivered.
+    if (sendRequestRef.current === null) {
+      if (stateRef.current.sending) dispatch({ type: 'composer/sending', sending: false });
+      if (stateRef.current.pendingMessage !== null) dispatch({ type: 'message/cleared' });
+    }
     const projectionRevision = projectionRevisionRef;
     return () => {
       mountedRef.current = false;
       historyRequestRef.current = null;
-      actionRequestRef.current = null;
-      sendRequestRef.current = null;
       projectionRevision.current++;
     };
   }, [taskId, workspaceId]);
@@ -647,14 +647,16 @@ export default function AgentTaskScreen({
     const request = Symbol();
     requestRef.current = request;
     projectionRevisionRef.current++;
-    const current = () => mountedRef.current && currentTaskId.current === taskId && requestRef.current === request;
+    const owns = () => currentTaskId.current === taskId && requestRef.current === request;
     dispatch({ type: 'notice/changed', notice: null });
     try {
-      await action(current);
+      await action(() => mountedRef.current && owns());
     }
     catch (failure) {
-      if (!current()) return;
+      if (!owns()) return;
+      // A hidden page tells it once it is back, and then reads everything again anyway.
       dispatch({ type: 'notice/changed', notice: unconfirmedRequest(failure) ? CHECKING_ACCEPTANCE : failureText(failure) });
+      if (!mountedRef.current) return;
       // Another window or a background worktree operation can change durable task facts. Re-read them while
       // keeping the draft and its retry identity intact, so the next deliberate action can use
       // the newly observed version instead of conflicting forever.

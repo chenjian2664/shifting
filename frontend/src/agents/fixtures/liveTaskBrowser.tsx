@@ -551,6 +551,43 @@ async function lostAnswerIsNoSecondMessage(): Promise<void> {
   finally { task.dispose(); }
 }
 
+async function leftWhileItIsSent(): Promise<void> {
+  const task = await atRest(), words = 'Then measure them';
+  try {
+    await task.open();
+    const start = task.hold('startAgentTurn');
+    await task.write(words);
+    button('Send message', task.host).click();
+    await settle();
+    task.render(false);
+    await settle();
+    task.render();
+    await settle();
+    assert(bubbles(task.host, words).length === 1 && task.box().value === '', 'A message still on its way should be in sight when its page is back');
+    task.render(false);
+    await start.refuse('The task did not reply in time');
+    task.render();
+    await settle();
+    assert(bubbles(task.host, words).length === 0 && task.box().value === words, `One that was refused meanwhile should be back in the box: ${task.box().value}`);
+    const said = () => task.host.querySelector('.agt-notice')?.textContent;
+    assert(said() === 'The task did not reply in time', 'With the reason');
+
+    // A Stop that fails meanwhile comes back the same way.
+    task.begin(running(), 'Go on');
+    await task.tell();
+    await until(() => button('Stop this turn', task.host).disabled === false, 'The turn should run');
+    const stop = task.hold('cancelAgentTurn');
+    button('Stop this turn', task.host).click();
+    await settle();
+    task.render(false);
+    await stop.refuse('The turn could not be stopped');
+    task.render();
+    await settle();
+    assert(said() === 'The turn could not be stopped' && !button('Stop this turn', task.host).disabled, `So should a Stop, which can be pressed again: ${said()}`);
+  }
+  finally { task.dispose(); }
+}
+
 async function hiccupsStaySilent(): Promise<void> {
   const task = await liveTask(), now = performance.now.bind(performance), sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   try {
@@ -1219,6 +1256,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     ['lets each removal answer for itself, and keeps what Undo brings back for the next page', removalsStandAlone],
     ['has the same words in every page of a task, and sends them once', everyPageHasTheSameWords],
     ['makes no second message of one whose answer was lost, and loses no words over it', lostAnswerIsNoSecondMessage],
+    ['keeps a message on its way in sight when its page was left', leftWhileItIsSent],
     ['stays silent over a hiccup and offers a way on once it has given up', hiccupsStaySilent],
     ['closes the room under a sent message at once under Reduce Motion', sendClosesItsRoomAtOnceUnderReduceMotion],
     ['starts the next turn without an alarm between the two', nextTurnStartsWithoutAnAlarm],
