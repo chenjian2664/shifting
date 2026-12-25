@@ -13,12 +13,14 @@
  */
 import { flushSync } from 'react-dom';
 import { composerReads } from '../../fixtures/composerReads';
-import { assert, button, changeInput, controlTimers, element, press as pressOn, runScenarios, settle, showPage, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, press as pressOn, runScenarios, settle, showPage, takeBack, until } from '../../fixtures/harness';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import type { AssistantSummaryDto, Bridge } from '../../types';
 import { refreshRunningTasks } from '../../agents/RunningTasks';
 import type { RunningTask } from '../../agents/runningTaskModel';
-import { HOLD_MS } from '../../home/hold';
+import { Send } from 'lucide-react';
+import { HOLD_MS, again, hold, useShowsHold } from '../../home/hold';
+import HoldToasts from '../../home/HoldToasts';
 import type { AppNotice } from '../../notices/contracts';
 import AskBar, { focusAskBar } from '../AskBar';
 import { SmallCards } from '../SmallCard';
@@ -298,7 +300,7 @@ async function openPills() {
   } as unknown as Bridge;
   const { root, host, dispose } = createFixtureRoot();
   const draw = (notices: AppNotice[]) => flushSync(() => root.render(<SmallCards><input aria-label="Page" /><div className="browser-workspace"><div className="ask-dock">
-    <TaskPills notices={notices} onActive={() => {}} /></div></div></SmallCards>));
+    <TaskPills notices={notices} onActive={() => {}} /></div></div><HoldToasts onPage={() => {}} /></SmallCards>));
   const show = showPage();
   draw([]);
   const card = () => host.querySelector<HTMLElement>('.task-pop:not(.is-list)');
@@ -445,8 +447,7 @@ async function followsTheAnswer(): Promise<void> {
     await answer('Keep it');
     assert(!count().classList.contains('is-waiting') && count().title === 'Cap the retry delay: Your answer goes in 5s', `Answered, it asks for nothing: ${count().title}`);
     assert(document.activeElement === view.card(), `The keyboard stays in the card without its box: ${document.activeElement?.className}`);
-    button('Undo · 5s').click();
-    await settle();
+    await takeBack(button('Undo'));
     assert(count().classList.contains('is-waiting') && view.sent.length === 0, 'Undo brings the question back');
 
     enter(view.boxes()[0]);
@@ -481,6 +482,41 @@ async function followsTheAnswer(): Promise<void> {
     assert(count().title === 'Cap the retry delay: Working', `Which it does, also while its question went and the tasks are still read: ${count().title}`);
   }
   finally { Date.now = clock; timers.restore(); view.dispose(); }
+}
+
+/** The pill follows an answer given on Home too. One that failed opens the task's card only while nothing else says it, and no toast says it as well. */
+async function followsAnAnswerFromElsewhere(): Promise<void> {
+  const timers = controlTimers(HOLD_MS);
+  const clock = Date.now;
+  const at = clock();
+  Date.now = () => at;
+  const view = await openPills(), elsewhere = createFixtureRoot(), id = 'question:turn-7';
+  const Shows = () => { useShowsHold(id); return null; };
+  const title = () => element('.task-pill', view.host).title;
+  // Longer than the window's toast waits for something else to say it.
+  const quiet = async () => { await new Promise(done => setTimeout(done, 120)); await settle(); return document.querySelector('.hold-toast') === null; };
+  try {
+    await view.now([{ ...TASK, status: 'WAITING' }], [{ ...QUESTION, id }]);
+    hold(id, { pending: 'Sending: Keep it', done: 'Sent: Keep it', icon: Send }, { verdict: 'Keep the old name?', itemKey: 'repo#1', by: 'Dev agent' }, async () => { throw new Error('The task is being moved'); });
+    await settle();
+    assert(title() === 'Cap the retry delay: Your answer goes in 5s', `The pill says that it was answered: ${title()}`);
+    await until(() => document.querySelector('.hold-toast') !== null, 'With no card in sight, a toast has its Undo');
+    let toasted = false;
+    const watch = new MutationObserver(() => { toasted ||= document.querySelector('.hold-toast[role="alert"]') !== null; });
+    watch.observe(document.body, { childList: true, subtree: true });
+    timers.tick();
+    await until(() => view.card()?.querySelector('[role="alert"]')?.textContent === 'The task is being moved', 'Where nothing else says why it failed, its card does');
+    assert(await quiet() && !toasted, 'And no toast says it too, not even for a moment');
+    watch.disconnect();
+    press(element('.task-pop', view.host), 'Escape');
+    flushSync(() => elsewhere.root.render(<Shows />));
+    again(id);
+    await settle();
+    timers.tick();
+    await settle();
+    assert(await quiet() && view.card() === null, 'With its own card in sight, that one says it alone');
+  }
+  finally { Date.now = clock; timers.restore(); elsewhere.dispose(); view.dispose(); }
 }
 
 async function sendsAReportsWordsAgain(): Promise<void> {
@@ -530,6 +566,9 @@ async function saysEachFailure(): Promise<void> {
       press(element('.task-pop', view.host), 'Escape');
       await settle();
     }
+    await until(() => document.querySelectorAll('.hold-toast').length === 2, 'With their cards closed, each waits in a toast');
+    const named = [...document.querySelectorAll('.hold-toast .hold-sign__item')].map(each => each.textContent).join();
+    assert(named === 'repo,repo', `Which says where it is about, in words: ${named}`);
     view.net.refusal = 'The task is being moved';
     assert(timers.tick() === 2, 'Both go at once');
     await until(() => view.card()?.querySelector('[role="alert"]') != null, 'Neither could');
@@ -571,6 +610,7 @@ export const run = () => runScenarios([
   ['A task’s card stays until it is closed, with its words', keepsATasksCard],
   ['Words for a task go on in its report, never in a question', handsTheWordsOver],
   ['A pill asks for nothing once its card is answered', followsTheAnswer],
+  ['A pill follows an answer from elsewhere, and a failure is told once', followsAnAnswerFromElsewhere],
   ['A report’s words that could not go are sent again as the same ones', sendsAReportsWordsAgain],
   ['Two answers that could not go each say so', saysEachFailure],
   ['The list of tasks never opens by itself', opensNoListByItself],

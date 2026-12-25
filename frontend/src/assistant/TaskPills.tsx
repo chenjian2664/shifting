@@ -21,7 +21,7 @@ import { TaskTypeIcon } from '../agents/TaskListCards';
 import { TASK_TYPES, type TaskType } from '../agents/taskList';
 import { IconButton } from '../cards/Card';
 import { zoomReference } from '../githubReference';
-import { undoSeconds, type Held } from '../home/hold';
+import { undoSeconds, unsaid, type Held } from '../home/hold';
 import { openTarget } from '../home/TodayList';
 import { repoName } from '../home/work';
 import { APPROVAL_NOTICE, type AppNotice } from '../notices/contracts';
@@ -72,9 +72,6 @@ function heldWord(notice: AppNotice, held: Held, now: number): string {
   return held.phase === 'running' ? answer ? 'Sending your answer' : held.pending : `${answer ? 'Your answer goes' : held.pending.replace('…', '')} in ${undoSeconds(held, now)}s`;
 }
 
-/** The failed actions that opened their card, so each stays closed once the user closed it, also when Settings took the pills away. */
-const told = new Set<string>();
-
 const subscribeWide = (changed: () => void) => {
   const query = window.matchMedia(WIDE);
   query.addEventListener('change', changed);
@@ -104,7 +101,7 @@ export default function TaskPills({ notices, onActive }: {
   // A list that ran empty is closed, so the next task to start does not open it again.
   if (opened === 'more' && rest.length === 0) setOpened(null);
   const showing = opened !== null;
-  const { heldFor, beside } = useActions();
+  const heldFor = useActions();
   const now = useNow(pills.some(pill => heldFor(pill.notice)?.phase === 'held'));
   // One whose card the user acted on asks for nothing, until the action fails or the next read says where its task stands.
   const look = ({ state, notice }: TaskPill): { state: PillState; word: string; unread: boolean } => {
@@ -114,21 +111,14 @@ export default function TaskPills({ notices, onActive }: {
   };
   // Whether the user opened the card, so it takes the keyboard: one that opens or changes by itself must not catch what is typed elsewhere.
   const taken = useRef(false);
-  // An action that failed opens its card with the reason, once no other card is open, unless the details beside My work say it.
+  // An action that failed opens its card with the reason, once no other card is open and unless something else has said it.
   useEffect(() => {
-    for (const { task: its, notice } of pills) {
-      const held = heldFor(notice);
-      const failure = `${held?.key} ${held?.doneAt}`;
-      if (held?.phase !== 'failed' || told.has(failure)) continue;
-      const said = beside === notice?.id || its.id === task?.id;
-      if (!said && opened !== null) continue;
-      told.add(failure);
-      if (said) continue;
-      taken.current = false;
-      setOpened(its);
-      return;
-    }
-  }, [beside, heldFor, opened, pills, task]);
+    if (opened !== null) return;
+    const failed = pills.find(({ notice }) => { const held = heldFor(notice); return held?.phase === 'failed' && unsaid(held.key); });
+    if (failed === undefined) return;
+    taken.current = false;
+    setOpened(failed.task);
+  }, [heldFor, opened, pills]);
   const root = useRef<HTMLDivElement>(null);
 
   // Page top bars leave the pills their room beside the bar's.

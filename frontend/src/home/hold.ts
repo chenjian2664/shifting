@@ -209,6 +209,9 @@ export function again(key: string): void {
   if (held?.phase === 'failed' && did !== undefined) hold(key, held, held, did.run);
 }
 
+/** Whether nothing has said yet how an action ended, read once everything on screen has drawn. */
+export const unsaid = (key: string): boolean => list.some(held => held.key === key && held.told !== true);
+
 /** The user has closed the window's word of how an action ended. */
 export const close = (key: string): void => patch(key, { told: true });
 
@@ -262,12 +265,13 @@ const DRAWN_MS = 50;
 /** What waits, runs or has just ended while nothing on screen shows it, for the window to say. */
 export function useAwayHolds(): readonly Held[] {
   const holds = useHolds(), shown = useSyncExternalStore(subscribe, readPlaces, readPlaces);
-  const [away, setAway] = useState<readonly string[]>([]);
+  const [away, setAway] = useState<readonly Held[]>([]);
   useEffect(() => {
-    const timer = setTimeout(() => setAway(holds.filter(held => held.told !== true && !isShown(held)).map(({ key }) => key)), DRAWN_MS);
+    const timer = setTimeout(() => setAway(holds.filter(held => held.told !== true && !isShown(held))), DRAWN_MS);
     return () => clearTimeout(timer);
   }, [holds, shown]);
-  return holds.filter(({ key, told }) => told !== true && away.includes(key));
+  // One taken back, or said elsewhere, goes at once. Why one failed waits like a new one, since its own card may say it by then.
+  return away.filter(({ key }) => holds.some(held => held.key === key && held.told !== true));
 }
 
 /** An action on one part of a card, such as posting one of its comments. It waits with Undo like any other, and its card stays. */

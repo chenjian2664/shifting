@@ -16,6 +16,7 @@ import { Check, CircleCheck, CircleQuestionMark, TriangleAlert, type LucideIcon 
 import { WaitingEdge, beyondAsk, headWords, type DecisionAsk } from '../home/HomeCard';
 import { HoldSign, answerWords } from '../home/HoldSign';
 import { HoldContext, actingOf, hold, holdOver, useHoldScope, useHolds, useShowsHold, type Held, type HoldScope } from '../home/hold';
+import { repoName } from '../home/work';
 import type { AppNotice } from '../notices/contracts';
 import { inDecision } from './results';
 import '../css/small-card.css';
@@ -44,10 +45,10 @@ function useSmallCards(): Shared {
 const heldFor = (holds: readonly Held[], { id, occurredAt }: AppNotice): Held | undefined =>
   holds.find(each => (each.key === id || each.covers?.includes(id) === true) && !holdOver(each, occurredAt));
 
-/** For what else shows that a notice waits: the action taken on it, and the notice the details beside My work show. */
-export function useActions(): { heldFor: (notice: AppNotice | null) => Held | undefined; beside: string | null } {
-  const holds = useHolds(), { beside } = useSmallCards();
-  return { heldFor: notice => notice === null ? undefined : heldFor(holds, notice), beside };
+/** For what else shows that a notice waits: the action taken on it, on whichever page. */
+export function useActions(): (notice: AppNotice | null) => Held | undefined {
+  const holds = useHolds();
+  return notice => notice === null ? undefined : heldFor(holds, notice);
 }
 
 /** A notice's own action off Home, and the scope its card's buttons act in: what the user clicks waits five seconds with Undo, as on Home. */
@@ -58,7 +59,7 @@ export function useNoticeHold(notice: AppNotice): { held: Held | undefined; scop
   return { held, scope: {
     acting, fyi: !inDecision(notice), failed: held?.phase === 'failed' ? held.error ?? undefined : undefined,
     clear: () => void window.bridge.removeAppNotice(notice.id, true),
-    hold: (words, run, subject) => hold(notice.id, words, { verdict: notice.title, itemKey: notice.id, by: '', ...subject }, run),
+    hold: (words, run, subject) => hold(notice.id, words, { verdict: notice.title, itemKey: repoName(notice.pullRequest ?? notice.repository), by: '', ...subject }, run),
   } };
 }
 
