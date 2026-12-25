@@ -32,7 +32,7 @@ import { usePullCommentThreads } from '../pulls/usePullCommentThreads';
 import type { AgendaTargetDto, AgentTaskDto, PullTimelineCommentDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 import { AskPeople, DEV, REVIEWER, TALK_AGENTS, namedFirst, useAsk, withoutName, type Answerer, type CardAgent, type ThreadMessage } from './askInCard';
-import { keepDraft, returnWords, showThreadDesk, useAskDraft, useDeskPlace } from './askTarget';
+import { askDraft, keepDraft, returnWords, showThreadDesk, useAskDraft, useDeskPlace } from './askTarget';
 import { pickedWording, withWordsNow, type CommentWords } from './commentWords';
 import type { HoldWords, PartHold } from './hold';
 import { HoldSign } from './HoldSign';
@@ -200,11 +200,12 @@ export function ThreadDesk({ id, target, tip, thread, head, answered, mine, how,
   const question = (asked: string) => {
     const wanted = (talk.both ? withoutName(asked) : asked).trim();
     if (wanted === '' || !ready) return;
-    const { alone } = draft;
+    const { alone } = draft, typed = asked === draft.text;
     setSharing(false);
-    keepDraft(id, { alone: false, ...asked === draft.text ? { text: '' } : {} });
+    keepDraft(id, { alone: false, ...typed ? { text: '' } : {} });
     void run(() => talk.ask(withWordsNow(wanted, text, talk.messages.map(message => message.text)), to, alone ? [] : sharedIds(offer)).catch((cause: unknown) => {
-      returnWords(id, asked, '', alone);
+      // An offered question is offered still, so it takes an empty box only, never words of the user's own.
+      if (typed || askDraft(id).text === '') returnWords(id, asked, '', alone);
       throw cause;
     }));
   };

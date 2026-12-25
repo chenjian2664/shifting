@@ -112,7 +112,8 @@ function AskBox({ target, caret }: {
     const asks = askText(words, picked?.mention ?? null, line);
     // The line is someone's comment or a check's name, so it stays outside the user's own words.
     void target.onSend(asks, line === '' ? asks : withoutName(words).trim(), shared, added).then(sent => {
-      if (sent || !returnWords(id, words, line, alone, added)) dropFiles(added);
+      if (sent) dropFiles(added);
+      else returnWords(id, words, line, alone, added);
     });
   };
   const stop = draft.text.trim() === '' ? target.onStop : undefined;

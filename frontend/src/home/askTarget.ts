@@ -14,6 +14,7 @@
 import { useLayoutEffect, useSyncExternalStore, type ReactNode } from 'react';
 import type { TalkOfferDto } from '../agents/discussions/contracts';
 import type { MessageFile } from '../assistant/MessageFiles';
+import { comeBack } from '../assistant/model';
 import type { Answerer, CardAgent } from './askInCard';
 import { createListeners } from '../listeners';
 
@@ -84,12 +85,10 @@ export function keepDraft(id: string, change: Partial<AskDraft>): void {
   changed();
 }
 
-/** Puts back words that were not taken, where they were typed, unless something new was typed there meanwhile; whether it did. */
-export function returnWords(id: string, text: string, line = '', alone = false, files: readonly MessageFile[] = []): boolean {
+/** Puts back words that were not taken, where they were typed, above what was begun there since. They share nothing if either was to go alone. */
+export function returnWords(id: string, text: string, line = '', alone = false, files: readonly MessageFile[] = []): void {
   const now = askDraft(id);
-  if (now.text !== '' || now.line !== '' || now.files.length > 0) return false;
-  keepDraft(id, { text, line, alone, files });
-  return true;
+  keepDraft(id, { text: comeBack(text, now.text), line: now.line || line, alone: alone || now.alone, files: [...files, ...now.files] });
 }
 
 /** Puts the caret in Home's composer once its box for what is now on screen is there. */

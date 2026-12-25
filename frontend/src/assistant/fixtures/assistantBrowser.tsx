@@ -2709,6 +2709,7 @@ function askBridge(deliver: (text: string) => Promise<string | null> = async () 
 async function keepsEachCardsWords(): Promise<void> {
   const review = { ...QUEUE_REVIEW, item: { ...QUEUE_REVIEW.item, ref: 'pr:owner/repository#5101', title: 'Words one', target: target('PULL', { repo: 'owner/repository', number: 5101 }) } };
   const merge = { ...QUEUE_MERGE, item: { ...QUEUE_MERGE.item, ref: 'pr:owner/repository#5102', title: 'Words two', target: target('PULL', { repo: 'owner/repository', number: 5102 }) } };
+  const hide = showPage();
   const view = upFrontFixture({ question: false, waiting: [review, merge] });
   let fail: (reason: string) => void = () => {};
   const { sent } = askBridge(text => text.includes('fails') ? new Promise<string>(resolve => { fail = resolve; }) : Promise.resolve(null));
@@ -2744,6 +2745,8 @@ async function keepsEachCardsWords(): Promise<void> {
     await settle();
     box.remove();
     assert(view.host.querySelector('.card-thread') !== null, 'Escape in a box over Home does not leave the conversation behind it');
+    changeInput(askInput(view.host), 'And one more thing');
+    await settle();
     await step('Next card');
     assert(shown() === 'Words two' && askInput(view.host).value === 'Words for two', `The second card keeps its words during the send: "${askInput(view.host).value}"`);
     fail('The reviewer is busy');
@@ -2757,10 +2760,24 @@ async function keepsEachCardsWords(): Promise<void> {
       ['pr:owner/repository#5102', 'Words for two', ['wait:pr:owner/repository#5102'], 'pr:owner/repository#5102']]),
       `Each card's words went about that card, to who was picked there: ${JSON.stringify(sent)}`);
     await step('Previous card');
-    assert(shown() === 'Words one' && askInput(view.host).value === 'This one fails' && view.host.querySelector('.card-thread') === null,
-      `The words that were not taken are back on their own card: "${askInput(view.host).value}"`);
+    assert(shown() === 'Words one' && askInput(view.host).value === 'This one fails\n\nAnd one more thing' && view.host.querySelector('.card-thread') === null,
+      `The words that were not taken are back on their own card, above what was begun there since: "${askInput(view.host).value}"`);
+
+    // Taken, a question is asked once, also when the conversation can't be read right after it.
+    const { getAssistantConversation } = window.bridge;
+    window.bridge.getAssistantConversation = async () => { throw new Error('The helper did not answer.'); };
+    changeInput(askInput(view.host), 'Is it safe?');
+    enter(askInput(view.host));
+    changeInput(askInput(view.host), 'And then');
+    await until(() => sent.length === 3, 'It is taken');
+    await settle();
+    assert(askInput(view.host).value === 'And then' && view.host.querySelector('.assistant-home [role="alert"]') === null, `The box has only the words written since: "${askInput(view.host).value}"`);
+    window.bridge.getAssistantConversation = getAssistantConversation;
+    const again = performance.now();
+    await until(() => view.host.querySelector('.card-thread')?.textContent?.includes('Answer to: @reviewer Is it safe?') === true, 'The conversation shows it as soon as it can be read');
+    assert(performance.now() - again < 2_000, `Which is asked for every second: ${performance.now() - again}`);
   }
-  finally { view.dispose(); }
+  finally { view.dispose(); hide(); }
 }
 
 /**
@@ -3797,6 +3814,22 @@ async function talksAThreadOver(): Promise<void> {
     assert(deskInput(view.host).placeholder === 'Ask the reviewer about this thread' && desk()?.querySelector('.home-ask__private') !== null && view.host.querySelector('.home-ask__people') === null
       && buttonIn(view.host, 'Fix') === undefined, 'Someone else’s pull request has only its reviewer, and no fix');
     assert(askWho(view.host) === 'Assistant' && askInput(view.host).getAttribute('aria-label')?.startsWith('Ask the Assistant about') === true, `Home's composer stays the Assistant's: ${askWho(view.host)}`);
+
+    // Refused, a question comes back above what was begun since. One that is offered is offered still, so it leaves those words alone.
+    const { askReviewCommentThread } = window.bridge;
+    let refuse: (() => void) | null = null;
+    window.bridge.askReviewCommentThread = () => new Promise((_, reject) => { refuse = () => reject(new Error('The reviewer is busy')); });
+    for (const press of [() => { changeInput(deskInput(view.host), 'Does every read that waits fail?'); enter(deskInput(view.host)); }, () => starter(view.host)?.click()]) {
+      refuse = null;
+      press();
+      await until(() => refuse !== null, 'The question is on its way');
+      if (deskInput(view.host).value === '') changeInput(deskInput(view.host), 'And the next one?');
+      await settle();
+      (refuse as (() => void) | null)?.();
+      await until(() => desk()?.querySelector('.thread-desk__error')?.textContent === 'The reviewer is busy' && starter(view.host)?.disabled === false, 'It was refused');
+      assert(deskInput(view.host).value === 'Does every read that waits fail?\n\nAnd the next one?', `Nothing that was written is lost: ${deskInput(view.host).value}`);
+    }
+    window.bridge.askReviewCommentThread = askReviewCommentThread;
 
     changeInput(deskInput(view.host), 'Send this reply now: put that in my words');
     await settle();

@@ -257,13 +257,18 @@ export function useCardThread(key: string, active: boolean) {
   // The words on their way, shown in the thread until the conversation holds them.
   const [sending, setSending] = useState<{ text: string; at: string; files: readonly MessageFile[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Words were taken that no read has shown yet. */
+  const [behind, setBehind] = useState(false);
   const load = useCallback(async () => {
     if (id === null) return;
-    try { setView(await window.bridge.getAssistantConversation(id)); }
+    try {
+      setView(await window.bridge.getAssistantConversation(id));
+      setBehind(false);
+    }
     catch { /* The thread on screen stays until the next read. */ }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
-  const running = view?.running === true;
+  const running = view?.running === true || behind;
   useEffect(() => id !== null && (running || active) ? pollVisible(load, running ? 1000 : 5000) : undefined, [id, load, running, active]);
   // A card put away leaves with its thread, so only once the answer is whole.
   usePutAway(running || view === null ? [] : view.items);
@@ -280,7 +285,8 @@ export function useCardThread(key: string, active: boolean) {
       if (id === null) setId(conversation);
       await window.bridge.sendAssistantMessage(conversation, text, visible, onScreen, crypto.randomUUID(), shared.length === 0 ? undefined : shared, undefined, undefined, undefined,
         files.length === 0 ? undefined : files.map(({ id, title }) => ({ id, title })), typed);
-      setView(await window.bridge.getAssistantConversation(conversation));
+      // The words are taken by now. A read that fails here must not give them back to be asked twice, so the thread is read until it has them.
+      await window.bridge.getAssistantConversation(conversation).then(setView, () => setBehind(true));
       return true;
     }
     catch (cause) {
