@@ -52,17 +52,22 @@ function release(version: string, parts: Partial<Record<PartName, Uint8Array<Arr
 
 const inStore = (name: PartName) => path.join(state.userData, 'Parts', BUNDLES[name], 'Contents', 'Resources', FILES[name]);
 
-/** A full build: it carries the part's bundle from this zip, and the zip's size and SHA-256 in its parts.json. */
-function carry(name: PartName, bytes: Uint8Array<ArrayBuffer>): void {
+/** The app names this zip as its own release's part. */
+function own(name: PartName, bytes: Uint8Array<ArrayBuffer>): void {
   const resources = path.join(root, 'Resources');
   fs.mkdirSync(resources, { recursive: true });
+  const list = path.join(resources, 'parts.json');
+  const named = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) as Record<string, unknown> : {};
+  named[name] = { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength };
+  fs.writeFileSync(list, JSON.stringify(named));
+}
+
+/** A full build: it carries the part's bundle from this zip, which it names. */
+function carry(name: PartName, bytes: Uint8Array<ArrayBuffer>): void {
+  own(name, bytes);
   const file = path.join(root, `carried-${name}.zip`);
   fs.writeFileSync(file, bytes);
-  execFileSync('/usr/bin/ditto', ['-x', '-k', file, resources]);
-  const list = path.join(resources, 'parts.json');
-  const carried = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) as Record<string, unknown> : {};
-  carried[name] = { sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength };
-  fs.writeFileSync(list, JSON.stringify(carried));
+  execFileSync('/usr/bin/ditto', ['-x', '-k', file, path.join(root, 'Resources')]);
 }
 
 beforeEach(() => {
@@ -129,6 +134,29 @@ describe('what work on this Mac needs beyond the app', () => {
     await expect(parts.fetchPart('engine')).rejects.toThrow('The download stopped. Check your connection, then try again.');
     expect(seen.at(-1)).toMatchObject({ state: 'failed', error: 'The download stopped. Check your connection, then try again.' });
     expect([parts.needsPart('engine'), fs.readdirSync(path.join(state.userData, 'Parts'))]).toEqual([true, []]);
+  });
+
+  it('takes no other part than the one it names itself, though an older one is signed all the same', async () => {
+    let parts = await import('./parts');
+    const [older, current, newer] = [zip('engine', 'java 17'), zip('engine', 'java 21'), zip('engine', 'java 25')];
+    own('engine', current);
+    release('0.5.5', { engine: current });
+    await parts.fetchPart('engine');
+    // Its own list is enough: nobody is asked for another.
+    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter(url => url.endsWith('.json'))).toEqual([]);
+    // Whoever answers for GitHub names an older one for the next release, before the update and after it.
+    const forged = release('0.6.0', { engine: older });
+    await parts.stageParts('0.6.0', forged, new AbortController().signal, () => undefined);
+    state.version = '0.6.0';
+    own('engine', newer);
+    vi.resetModules();
+    parts = await import('./parts');
+    parts.settleParts();
+    expect([parts.needsPart('engine'), fs.readFileSync(inStore('engine'), 'utf8')]).toEqual([true, 'java 21']);
+    await expect(parts.fetchPart('engine')).rejects.toBeInstanceOf(parts.DamagedDownload);
+    release('0.6.0', { engine: newer });
+    await parts.fetchPart('engine');
+    expect([parts.needsPart('engine'), fs.readFileSync(inStore('engine'), 'utf8')]).toEqual([false, 'java 25']);
   });
 
   it('brings only the parts that changed with an update, put in place by the new release’s first start', async () => {

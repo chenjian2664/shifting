@@ -39,10 +39,10 @@ const LICENSES = join(__dirname, 'licenses');
 const CLIENT_LINK = join(__dirname, 'vendor', 'client-link');
 // What work on a Mac needs beyond the app: the engine (the JAR and its Java runtime), the editor and Codex, as signed bundles that
 // releases publish beside the app (scripts/part-bundles.mjs). The last full release carries them too, so an update from it copies
-// the ones the next release didn't change; the releases after it leave them out.
+// the ones the next release didn't change; the releases after it leave them out. Every one carries the list of its own parts, so that no
+// other ones are taken for them.
 const PARTS = join(__dirname, 'vendor', 'parts');
-const CARRIED_PARTS = process.env.SHIFTING_CARRY_PARTS === '1'
-  ? ['Engine.bundle', 'Editor.bundle', 'Codex.bundle', 'parts.json'].map(name => join(PARTS, name)) : [];
+const CARRIED_PARTS = [...process.env.SHIFTING_CARRY_PARTS === '1' ? ['Engine.bundle', 'Editor.bundle', 'Codex.bundle'] : [], 'parts.json'].map(name => join(PARTS, name));
 // A client of your account and nothing more, as Linux's app is: the link helper, no Mac helpers, parts or terminal.
 const CLIENT_ONLY = process.env.SHIFTING_CLIENT_ONLY === '1';
 

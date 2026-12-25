@@ -24,10 +24,10 @@ import { isLater, RELEASES_URL } from './updates/contracts';
 
 declare const __SHIFTING_SIGNED_RELEASE__: boolean;
 
-// What work on this Mac needs beyond the app. Each is a signed bundle of its own in every release, and the release's update manifest
-// names its zip's size and SHA-256. Each downloads into the data folder the first time it's needed, and an update brings the new
-// version of each this Mac has before it restarts. A full build carries the same bundles, with their zips' sizes and SHA-256s in its
-// Resources' parts.json, so an update from it copies the ones the next release didn't change rather than downloading them.
+// What work on this Mac needs beyond the app. Each is a signed bundle of its own in every release. The app's own parts.json, signed with it,
+// names the size and SHA-256 of each one's zip, and so does the release's update manifest for the version before it. Each downloads into the data
+// folder the first time it's needed, and an update brings the new version of each this Mac has before it restarts. A full build carries the same
+// bundles, so an update from it copies the ones the next release didn't change rather than downloading them.
 
 const PARTS: Record<PartName, { bundle: string; file: string; label: string }> = {
   engine: { bundle: 'Engine.bundle', file: path.join('jre', 'bin', 'java'), label: 'the engine' },
@@ -63,17 +63,23 @@ export function partHome(name: PartName): string {
   return path.join(bundleIn(carried(name) ? process.resourcesPath : store(), name), 'Contents', 'Resources');
 }
 
-/** The part this Mac has, as its release named it: what a full build carries, or what was downloaded. */
-function had(name: PartName, kept: Records): Released | Kept | undefined {
-  if (!carried(name)) return kept[name];
+/** This release's part as the app itself names it, which whoever answers for GitHub can't change; undefined in a build that came without the list. */
+function named(name: PartName): Released | undefined {
   try { return (JSON.parse(readFileSync(path.join(process.resourcesPath, 'parts.json'), 'utf8')) as Partial<Record<PartName, Released>>)[name]; }
   catch { return undefined; }
 }
 
-/** Packaged work on this Mac needs the part at this app's version and doesn't have it; development runs its own backend. */
+/** The part this Mac has, as its release named it: what a full build carries, or what was downloaded. */
+const had = (name: PartName, kept: Records): Released | Kept | undefined => carried(name) ? named(name) : kept[name];
+
+/**
+ * Packaged work on this Mac needs the part at this app's version and doesn't have it, or has another one than this app names: an older one is signed
+ * all the same. Development runs its own backend.
+ */
 export function needsPart(name: PartName): boolean {
   if (!app.isPackaged || carried(name)) return false;
-  return records()[name]?.version !== app.getVersion() || !existsSync(path.join(partHome(name), PARTS[name].file));
+  const kept = records()[name];
+  return kept?.version !== app.getVersion() || kept.sha256 !== (named(name) ?? kept).sha256 || !existsSync(path.join(partHome(name), PARTS[name].file));
 }
 
 /** Where releases are: GitHub's, or for an unsigned local build, a local copy of one that SHIFTING_RELEASES_URL names. */
@@ -163,6 +169,13 @@ function publish(next: PartProgress): void {
   report(next);
 }
 
+async function manifestOf(version: string): Promise<unknown> {
+  const manifest = await net.fetch(`${releases()}/download/v${version}/update-darwin-${process.arch}.json`,
+    { credentials: 'omit', signal: AbortSignal.timeout(20_000), cache: 'no-store' });
+  if (!manifest.ok) throw new Error(`The release’s list of parts returned ${manifest.status}.`);
+  return await manifest.json();
+}
+
 const fetching = new Map<PartName, Promise<void>>();
 /** Downloads the part at this app's version, checks it and puts it in place; a call while one runs waits for the same download. */
 export function fetchPart(name: PartName): Promise<void> {
@@ -174,10 +187,8 @@ export function fetchPart(name: PartName): Promise<void> {
     await mkdir(store(), { recursive: true });
     const folder = await mkdtemp(path.join(store(), '.download-'));
     try {
-      const manifest = await net.fetch(`${releases()}/download/v${version}/update-darwin-${process.arch}.json`,
-        { credentials: 'omit', signal: AbortSignal.timeout(20_000), cache: 'no-store' });
-      if (!manifest.ok) throw new Error(`The release’s list of parts returned ${manifest.status}.`);
-      const entry = releasedPart(await manifest.json(), name);
+      const own = named(name);
+      const entry = releasedPart(own === undefined ? await manifestOf(version) : { parts: { [name]: own } }, name);
       let shown = -1;
       await downloadChecked(partUrl(name, version), path.join(folder, 'part.zip'), entry, received => {
         // Whole percents only, so a large download sends at most a hundred updates.
@@ -301,8 +312,8 @@ export function settleParts(): void {
     const kept = records();
     for (const name of PART_NAMES) {
       const record = staged.parts?.[name];
-      // A release that carries the part runs its own.
-      if (record === undefined || carried(name)) continue;
+      // A release that carries the part runs its own, and none runs another one than it names.
+      if (record === undefined || carried(name) || record.sha256 !== (named(name) ?? record).sha256) continue;
       if (existsSync(bundleIn(next, name))) {
         rmSync(bundleIn(store(), name), { recursive: true, force: true });
         renameSync(bundleIn(next, name), bundleIn(store(), name));

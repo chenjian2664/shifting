@@ -461,7 +461,8 @@ beyond it comes as three parts, each a signed bundle a release publishes beside
 the app: the engine (the backend's JAR and its Java runtime), the editor and
 Codex. Packaging builds them into `frontend/vendor/parts` with
 `scripts/part-bundles.mjs` and zips them into `frontend/out/parts`; its
-`parts.json` names each zip's size and SHA-256. A package leaves them out unless
+`parts.json` names each zip's size and SHA-256. Every package carries that list,
+and takes no part it doesn't name; it leaves the parts themselves out unless
 `SHIFTING_CARRY_PARTS=1`, as the last full release sets. An unsigned package
 fetches its parts from a folder laid out like a release when
 `SHIFTING_RELEASES_URL` names it, such as `http://127.0.0.1:8791` serving

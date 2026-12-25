@@ -113,10 +113,12 @@ servers can pull them without signing in.
 
 ### Manual fallback
 
-If a tag run fails for a flaky reason, use **Actions → Release → Run
-workflow** with the tag, which overwrites assets of the same name. A
-run on a branch keeps verified installers as an Actions artifact
-without publishing.
+If a tag run fails for a flaky reason, open it under **Actions →
+Release** and choose **Re-run failed jobs**. The Mac job stops when the
+release has its Mac files already: the app names its parts by their
+SHA-256, so other ones under the same names would leave whoever has
+that version without them. A run on a branch keeps verified installers
+as an Actions artifact without publishing.
 
 Don't publish a DMG built locally with `npm run make`. It is unsigned,
 so users would hit Gatekeeper's block, and it has no update manifest.

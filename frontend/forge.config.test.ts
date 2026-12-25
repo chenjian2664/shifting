@@ -70,10 +70,10 @@ it('puts the recorded Codex, from a local install when one is named, in a part o
   expect(execFileSync).toHaveBeenCalledWith(...script('scripts/part-bundles.mjs', 'darwin-arm64'));
   expect(calls.indexOf('scripts/part-bundles.mjs')).toBeGreaterThan(calls.indexOf('scripts/codex-bundle.mjs'));
   expect(calls.indexOf('scripts/part-bundles.mjs')).toBeGreaterThan(calls.indexOf('scripts/java-runtime.mjs'));
-  // The small app leaves the parts out, and carries the link helper a client of your account runs.
+  // The small app leaves the parts out but for their list, and carries the link helper a client of your account runs.
   expect(execFileSync).toHaveBeenCalledWith(...script('scripts/client-link.mjs', 'darwin-arm64'));
   expect(config.packagerConfig?.extraResource).toContain(join(__dirname, 'vendor', 'client-link'));
-  expect((config.packagerConfig?.extraResource as string[]).filter(path => /vendor\/(parts|codex|jre|ide)/.test(path))).toEqual([]);
+  expect((config.packagerConfig?.extraResource as string[]).filter(path => /vendor\/(parts|codex|jre|ide)/.test(path))).toEqual([join(__dirname, 'vendor', 'parts', 'parts.json')]);
 });
 
 it('carries the parts in the last full release, and keeps the latest release’s zip of each part that didn’t change', async () => {
