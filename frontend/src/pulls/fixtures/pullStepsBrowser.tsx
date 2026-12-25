@@ -879,6 +879,30 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { shown.dispose(); }
     }],
+    ['a form that opens at the foot of the panel comes into view with its buttons, also as it grows by what it reads', () => each({ ...none, steps: [step(NEXT), step(SLACK), step(MAIL)] }, async ({ host }) => {
+      const panel = element('.pull-details', host);
+      panel.style.height = '420px';
+      const goesOn: [string, (box: HTMLElement) => void][] = [
+        ['wrote in it', box => changeInput(element<HTMLTextAreaElement>('textarea', box), 'The demo works with 20 MB now.\n')],
+        ['scrolled on', () => { panel.dispatchEvent(new WheelEvent('wheel', { bubbles: true })); }],
+      ];
+      for (const [what, goOn] of goesOn) {
+        const row = [...host.querySelectorAll<HTMLButtonElement>('.pull-step .pull-details__row')].at(-1);
+        row?.scrollIntoView({ block: 'end' });
+        row?.click();
+        await until(() => host.querySelectorAll('.pull-step__form option').length === 2, 'The accounts are read');
+        await settle();
+        const box = element('.pull-step__form', host), form = box.getBoundingClientRect(), view = panel.getBoundingClientRect();
+        assert(form.top >= view.top - 1 && form.bottom <= view.bottom + 1 && host.contains(document.activeElement), `From ${form.top} to ${form.bottom} in a view from ${view.top} to ${view.bottom}`);
+        goOn(box);
+        panel.scrollTop = 0;
+        box.style.minHeight = '600px';
+        await settle();
+        assert(panel.scrollTop === 0, `Once the user ${what}, the page stays where they have it`);
+        button('Cancel', box).click();
+        await settle();
+      }
+    }, {}, { getGoogleStatus: async () => ({ accounts: [{ email: 'dan@demo.example' }, { email: 'dan@other.example' }] }) as never })],
     ['a form that is open takes no keyboard when its page is back', () => each(none, async shown => {
       const form = await choose(shown, 'Tell someone in Slack');
       changeInput(element<HTMLTextAreaElement>('textarea', form), 'The limit is read from the settings.');

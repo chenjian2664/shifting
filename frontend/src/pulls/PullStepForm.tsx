@@ -93,15 +93,25 @@ const typed = new Map<string, { moment: StepMoment; action: StepAction; revision
 /** Whether words that the user typed for the merge of a pull request wait in a form that they folded away. */
 export const keepsWords = (workspaceId: string, number: number): boolean => [...typed.keys()].some(key => key.startsWith(`${workspaceId} ${number} MERGED `));
 
-/** The focus goes into a form as it opens. Escape then folds the form away, and not the page around it. */
+/** The focus goes into a form as it opens, and all of it into view. Escape then folds the form away, and not the page around it. */
 function useFormFocus(): RefObject<HTMLFormElement | null> {
   const form = useRef<HTMLFormElement>(null);
   // A page that was put away and is back has its forms as they were left.
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current) return;
+    const host = form.current;
+    if (opened.current || host === null) return undefined;
     opened.current = true;
-    (form.current?.querySelector<HTMLElement>('select, textarea, input:not([type="checkbox"])') ?? form.current)?.focus();
+    (host.querySelector<HTMLElement>('select, textarea, input:not([type="checkbox"])') ?? host).focus({ preventScroll: true });
+    // It grows by what it still reads. Once the user does something, there or anywhere else, nothing moves under their hands.
+    const height = new ResizeObserver(() => host.scrollIntoView({ block: 'nearest' })), acts = ['keydown', 'input', 'mousedown', 'wheel'];
+    height.observe(host);
+    const stop = () => {
+      height.disconnect();
+      for (const type of acts) window.removeEventListener(type, stop, true);
+    };
+    for (const type of acts) window.addEventListener(type, stop, { capture: true, passive: true });
+    return stop;
   }, []);
   return form;
 }
