@@ -12,7 +12,6 @@
  * limitations under the License.
  */
 
-import { useRef } from 'react';
 import { OfferForm } from './Cards';
 import { useOffered } from './unsent';
 import { SlackMark } from '../slack/SlackMark';
@@ -22,6 +21,9 @@ import { useAsyncAction } from '../useAsyncAction';
 
 // Twin of AssistantSlack.TEXT.
 const MAXIMUM = 5000;
+
+/** What was posted for an offer, or is on its way. After a failed answer, or with its card closed and opened again meanwhile, the message never goes twice. */
+const posts = new Map<string, Promise<unknown>>();
 
 /**
  * A Slack message the assistant offered, with where it goes. The user may change the words in place; Send posts them as the user through
@@ -38,8 +40,6 @@ export default function SlackSendCard({ item, answered, onAnswered }: {
   const workspaces = useSlackWorkspaceNames();
   const view = useSlackView();
   const groups = useSlackGroupWorkspaces();
-  // Once posted, a failed answer is only told again: the message never goes twice.
-  const posted = useRef(false);
   if (item.slack == null || answered) return null;
   const { serverId, channelId, threadTs } = item.slack;
   // @Slack reads through a Settings → Slack sign-in; the same workspace's Slack page, matched by its name, posts.
@@ -48,10 +48,11 @@ export default function SlackSendCard({ item, answered, onAnswered }: {
   const to = [item.slack.to, workspaces.get(item.slack.serverId), item.slack.threadTs != null ? 'in its thread' : undefined]
     .filter(part => part !== undefined).join(' · ');
   const answer = (words: string | null) => run(async () => {
-    if (words !== null && !posted.current) {
+    if (words !== null) {
       if (team === null) throw new Error('Open this workspace as a Slack page to send from here.');
-      await window.bridge.sendSlack({ team, channelId, threadTs, text: words });
-      posted.current = true;
+      const post = posts.get(item.id) ?? window.bridge.sendSlack({ team, channelId, threadTs, text: words });
+      posts.set(item.id, post);
+      await post.catch((failure: unknown) => { posts.delete(item.id); throw failure; });
     }
     await window.bridge.answerAssistantSlack(item.conversationId, item.id, words !== null);
     onAnswered();

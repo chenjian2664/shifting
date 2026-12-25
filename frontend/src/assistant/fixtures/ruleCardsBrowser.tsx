@@ -307,12 +307,16 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       }
       finally { fixture.dispose(); window.bridge = previous; }
     }],
-    ['keeps what was changed in an offer while its card is away', async () => {
+    ['keeps what was changed in an offer while its card is away, and posts it once', async () => {
       const previous = window.bridge;
+      const posts: string[] = [];
+      const posted = Promise.withResolvers<void>();
       window.bridge = { ...previous, getAssistantSuggestion: async () => null,
         getSlack: async () => ({ laneId: 'claude', laneLabel: 'Claude', claude: true, workspaces: [{ serverId: 'slack-1', profile: { userId: 'U0SAM', name: 'Sam Rivera', workspace: 'Platform Co' }, agent: { state: 'CONNECTED' }, codex: false }] }),
         getSlackGroupSettings: async () => [{ team: 'T0PLAT', name: 'Platform Co', url: 'https://platform-co.slack.com/', userId: 'U0SAM', live: true, mentions: [], everyMinutes: 15, dms: 'EVERY_MESSAGE', mpims: 'MENTIONS',
           channels: {}, checkedAt: null }],
+        sendSlack: async ({ text }: { text: string }) => { posts.push(text); await posted.promise; return { permalink: '', ts: '1' }; },
+        answerAssistantSlack: async () => {},
       } as unknown as Bridge;
       const offer = (item: AssistantItemDto, id: string): AssistantItemDto => ({ ...item, id });
       const draft = { workspaceId: 'ws1', workItemId: 'w1', repository: 'acme/warehouse', body: 'It fails.' };
@@ -341,6 +345,33 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
           await edit();
           assert(boxes().map(box => box.value).join() === written.join(), `Back with its card: ${written.join()}, not ${boxes().map(box => box.value).join()}`);
         }
+        await show(<CalendarOfferCard item={offer(INVITE, 'away-8')} answered={false} onAnswered={() => {}} />);
+        const times = () => [...host.querySelectorAll('.assistant-cal-chip')].map(each => each.getAttribute('aria-pressed')).join(), remind = () => element<HTMLInputElement>('[role="switch"]', host);
+        element<HTMLButtonElement>('.assistant-cal-chip:last-child', host).click(); await settle();
+        remind().click(); await settle();
+        await show(null);
+        await show(<CalendarOfferCard item={offer(INVITE, 'away-8')} answered={false} onAnswered={() => {}} />);
+        assert(times() === 'false,true' && !remind().checked, `So is the time that was picked, or guests would be invited for another one: ${times()}, ${remind().checked}`);
+        window.bridge = { ...window.bridge, listWorkItems: async () => [], createWorkItem: async () => ({ id: 'w1', links: [], revision: 1 }), setLocalWorkItemEpic: async () => {},
+          publishWorkItem: async () => { throw new Error('GitHub is not reachable'); } } as unknown as Bridge;
+        await show(cards[3](false));
+        button('Create issue', host).click();
+        await until(() => boxes().every(box => box.disabled), 'An issue that was made but not published takes no other words');
+        await show(null);
+        await show(cards[3](false));
+        assert(boxes().every(box => box.disabled), 'nor does its card when it is back, since they would not reach it');
+        await show(cards[6](false));
+        await until(() => !button('Send', host).disabled, 'It can be posted');
+        button('Send', host).click();
+        await settle();
+        await show(null);
+        await show(cards[6](false));
+        await until(() => !button('Send', host).disabled, 'Its card is there again before Slack has it');
+        button('Send', host).click();
+        await settle();
+        posted.resolve();
+        await settle();
+        assert(posts.join() === 'Mine 0', `It goes once, however often it is pressed: ${posts.join()}`);
         for (const card of cards) { await show(card(true)); await show(null); await show(card(false)); await edit(); assert(boxes().every(box => !box.value.startsWith('Mine')), 'Once answered, nothing of it is kept'); }
       }
       finally { dispose(); window.bridge = previous; }
