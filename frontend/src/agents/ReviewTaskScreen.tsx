@@ -22,6 +22,7 @@ import CodeTestsTab from '../pulls/code-tests/CodeTestsTab';
 import WorktreeChanges from '../pulls/code-tests/WorktreeChanges';
 import TaskPaneDivider, { useTaskPane } from './TaskPaneDivider';
 import TaskHeader from './TaskHeader';
+import { LostMark } from './TaskTopBar';
 import RelatedPrView from './RelatedPrView';
 import { useRelatedPullRequests } from './RelatedPullRequests';
 import { ConfirmDialog } from '../ConfirmDialog';
@@ -91,6 +92,7 @@ function LocalReviewWorkspace({ review, onReviewChange, onBack, headerAction }: 
   headerAction?: ReactNode;
 }): React.JSX.Element {
   const pane = useTaskPane();
+  const [lost, setLost] = useState(false);
   // A local review's Changes is its worktree's. A review of a development task's working copy shows that task's pull request
   // once it has one, and opens on it until the person picks another view.
   const related = useRelatedPullRequests(review.sourceTaskId == null ? undefined : review.workspaceId, review.sourceTaskId ?? undefined);
@@ -118,11 +120,11 @@ function LocalReviewWorkspace({ review, onReviewChange, onBack, headerAction }: 
   const navigateToChanges = (target: ReviewNavigationTarget): void => { setNavigation(target); setTab('changes'); };
   return <div className="pulls-page pulls-page--review-workspace">
     <section className="agr-workspace-conversation" aria-label="Review agent conversation">
-      <TaskHeader topbar onBack={() => leave(onBack)} actions={headerAction}
+      <TaskHeader topbar onBack={() => leave(onBack)} actions={headerAction} status={<LostMark lost={lost} />}
         title={`${review.repo} · ${review.replay === undefined ? 'Local review'
           : `Replay of #${review.replay.number} · ${review.replay.memory ? 'with' : 'without'} memory`}`} />
       <AgentReviewTab workspaceId={review.workspaceId} viewer={null} review={review} onReviewChange={onReviewChange}
-        mode="conversation" focusFindingId={null} onNavigateToChanges={navigateToChanges}
+        mode="conversation" focusFindingId={null} onNavigateToChanges={navigateToChanges} onLost={setLost}
         conversationPanel={{ tabTarget: agentTabTarget, bodyTarget: agentBodyTarget, active: tab === 'agents' || tab === 'discussions' ? tab : null,
           onSelect: setTab, onClose: closed => { if (tab === closed) setTab(coveredAgentTab.current); } }}
         onOpenReview={target => { setReviewFocus(current => ({ target, token: (current?.token ?? 0) + 1 })); setTab('review'); }} />

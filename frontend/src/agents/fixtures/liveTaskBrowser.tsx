@@ -438,14 +438,20 @@ async function hiccupsStaySilent(): Promise<void> {
   const task = await liveTask(), now = performance.now.bind(performance), sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
   try {
     task.begin(running(), 'Compare the two plans');
-    const { getAgentTask: open } = task.bridge;
+    const { getAgentTask: open, getModelSettings: models } = task.bridge;
     task.bridge.getAgentTask = async () => { throw new Error('The backend is not there yet'); };
+    task.bridge.getModelSettings = async () => { throw new Error('The backend is not there yet'); };
     task.render();
     await until(() => task.host.querySelector('.agt-transcript [role="alert"]')?.textContent?.includes('Couldn’t open this task') === true, 'A task that could not be opened should say so in its place');
     assert(task.host.textContent?.includes('No activity yet.') === false, 'It should not claim that there is nothing');
     task.bridge.getAgentTask = open;
     button('Try again', task.host).click();
     await until(() => task.host.textContent?.includes('Reading the first plan.') === true, 'Try again should open it');
+    const picker = () => element<HTMLButtonElement>('.agt-picker__chip', task.host);
+    assert(picker().disabled, 'Its models have not come');
+    task.bridge.getModelSettings = models;
+    await sleep(1500);
+    await until(() => !picker().disabled, 'They should come by themselves');
 
     const alert = () => task.host.querySelector('[role="alert"]'), mark = () => task.host.querySelector('.task-bar [aria-label="Reconnecting"]');
     const log = element('.agt-transcript', task.host), top = log.getBoundingClientRect().top;

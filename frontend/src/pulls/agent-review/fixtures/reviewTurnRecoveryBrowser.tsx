@@ -19,6 +19,7 @@ import { CHECKING_ACCEPTANCE, parseAgentTurn, UNCONFIRMED_REQUEST } from '../../
 import { parseAgentEventSequence, type AgentEventEnvelope } from '../../../agents/events';
 import contracts from '../../../agents/fixtures/agent-contracts-v1.json';
 import eventFixture from '../../../agents/fixtures/agent-events-v2.json';
+import { PREVIEW_CATALOG } from '../../../agents/fixtures/previewBridge';
 import { element as fixtureElement, assert, changeInput, settle, until } from '../../../fixtures/harness';
 import AgentReviewTab from '../AgentReviewTab';
 import type { AgentReviewDto, ReviewMessageDto } from '../contracts';
@@ -33,6 +34,8 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
   /** As the app does with a page it keeps while another is on screen. */
   let show = (_shown: boolean): void => {};
   let changedReviews: AgentReviewDto[] = [];
+  let lost = false;
+  const tellLost = (value: boolean): void => { lost = value; };
   const running = runningReviewFixture();
   const completed = reviewFixture({ messages: [], shiftingTurnIds: ['turn-1'] });
   const inputEvents = parseAgentEventSequence(eventFixture.events).slice(0, 2).map(event => ({ ...event, turnId: 'turn-1' }));
@@ -49,7 +52,7 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
     finally { flushSync(() => root.render(null)); }
   };
   const mount = async (initial: AgentReviewDto, saved: () => AgentReviewDto, message: Bridge['messageAgentReview'],
-    overrides: Partial<Pick<Bridge, 'getAgentReview' | 'getAgentTurn' | 'readAgentReviewHistory' | 'subscribeAgentReview' | 'resumeAgentReview'>> = {}) => {
+    overrides: Partial<Pick<Bridge, 'askAgentReview' | 'endAgentReview' | 'fetchPrDiffCommits' | 'getModelSettings' | 'getAgentReview' | 'getAgentTurn' | 'readAgentReviewHistory' | 'subscribeAgentReview' | 'resumeAgentReview'>> = {}, mode: 'conversation' | 'cards' = 'conversation') => {
     const bridge = {
       getModelSettings: async () => ({ providers: [], agents: [], apiKeys: [], keyProviders: [] }),
       getAgentReview: async () => saved(),
@@ -76,11 +79,12 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       show = setShown;
       const change = useCallback((updated: AgentReviewDto) => { changedReviews.push(updated); setReview(updated); }, []);
       return <Activity mode={shown ? 'visible' : 'hidden'}><AgentReviewTab workspaceId={review.workspaceId} viewer={null} review={review} onReviewChange={change}
-        mode="conversation" focusFindingId={null} onNavigateToChanges={() => {}} /></Activity>;
+        mode={mode} focusFindingId={null} onNavigateToChanges={() => {}} onLost={tellLost} /></Activity>;
     }
     flushSync(() => root.render(<Surface />));
     await settle(); await settle();
-    changeInput(input(), 'what are you doing?'); await settle();
+    if (mode === 'conversation') changeInput(input(), 'what are you doing?');
+    await settle();
   };
   try {
     for (const ambiguous of [false, true]) await scenario(`A ${ambiguous ? 'lost response keeps the review request identity' : 'rejected review send shows its error before reconciliation'}`, async () => {
@@ -517,6 +521,139 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
       flushSync(() => show(true)); await settle(); await settle();
       assert(input().value.includes('what are you doing?') && input().value.includes('Then check the tests'), `The words should wait in the box: ${input().value}`);
       assert(host.querySelector('[data-history-anchor="pending-message"]') === null, 'Nothing is on its way any more');
+    });
+    await scenario('A background read that fails is tried again in silence, and tells once it is given up', async () => {
+      let saved = running, broken = false, reads = 0;
+      let listener: Parameters<Bridge['subscribeAgentReview']>[2] = () => {};
+      const now = performance.now.bind(performance), told = () => host.querySelector('[role="alert"]')?.textContent;
+      const answer = async <T,>(value: T): Promise<T> => { reads++; if (broken) throw new Error('The database is busy'); return value; };
+      const change = (sequence: number) => listener({ kind: 'changed', taskId: running.task.id, subscriptionId: 'review-busy', sequence, turnId: 'turn-1' });
+      try {
+        await mount(running, () => saved, async () => saved, {
+          getAgentReview: () => answer(saved),
+          subscribeAgentReview: async (id, _after, callback) => {
+            listener = callback;
+            listener({ kind: 'state', state: 'open', subscriptionId: 'review-busy', taskId: id });
+            return () => {};
+          },
+        });
+        broken = true;
+        saved = completed;
+        const before = reads;
+        change(3);
+        await until(() => reads > before + 1, 'A read that failed is tried again');
+        assert(told() === undefined && button('Steer') !== undefined, `What shows stays, and nothing is said: ${told()}`);
+        broken = false;
+        await until(() => button('Steer') === undefined, 'A later try brings the review up to date');
+        assert(told() === undefined, 'And nothing was ever said');
+
+        broken = true;
+        change(4);
+        await settle();
+        performance.now = () => now() + 20_000;
+        await until(() => told() === 'Couldn’t refresh this reviewThe database is busyTry again', `What was given up says so in one line: ${told()}`);
+        assert(host.querySelector('.agr-error') === null && input().value === 'what are you doing?', 'It is no error of the user’s, and the draft stays');
+        performance.now = now;
+        broken = false;
+        button('Try again')?.click();
+        await until(() => told() === undefined, 'The line goes once a read works');
+      }
+      finally { performance.now = now; }
+    });
+    await scenario('A question that cannot be read is asked for again, and so is a conversation that could not open', async () => {
+      const now = performance.now.bind(performance), told = () => host.querySelector('[role="alert"]')?.textContent;
+      let asks = 0, broken = true;
+      const read = async () => ({ events: inputEvents, firstSequence: 1, lastSequence: 2, beforeCursor: null, afterCursor: null, latestSequence: 2 });
+      try {
+        await mount(running, () => running, async () => running, { readAgentReviewHistory: async () => { if (broken) throw new Error('The backend is not there yet'); return read(); } });
+        assert(host.querySelector('.agt-transcript [role="alert"]')?.textContent === 'Couldn’t open this conversationThe backend is not there yetTry again'
+          && !host.textContent?.includes('No activity yet.'), `Its place says what is missing, not that there is nothing: ${told()}`);
+        Object.assign(window.bridge, { readAgentReviewApprovals: async () => { asks++; throw new Error('The database is busy'); } });
+        broken = false;
+        button('Try again')?.click();
+        await until(() => host.querySelector('.agt-user__bubble, .agt-instruction') !== null && asks > 0, 'Try again opens it');
+        assert(told() === undefined, `The first failure to read the question says nothing: ${told()}`);
+        performance.now = () => now() + 20_000;
+        await until(() => told() === 'Couldn’t check whether the reviewer asks you somethingThe database is busyTry again', `A question that may wait unseen is told: ${told()}`);
+        assert(asks > 1, 'After more than one try');
+        performance.now = now;
+        Object.assign(window.bridge, { readAgentReviewApprovals: async () => [] });
+        button('Try again')?.click();
+        await until(() => told() === undefined, 'The line goes once it was read');
+      }
+      finally { performance.now = now; }
+    });
+    await scenario('A conversation that can’t be read any more says so, and goes on by itself', async () => {
+      const read = async () => ({ events: inputEvents, firstSequence: 1, lastSequence: 2, beforeCursor: null, afterCursor: null, latestSequence: 2 });
+      const live = () => host.querySelector('.agt-live')?.textContent, sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+      let broken = false, listener: Parameters<Bridge['subscribeAgentReview']>[2] = () => {};
+      await mount(running, () => running, async () => running, {
+        readAgentReviewHistory: async () => { if (broken) throw new Error('The database is busy'); return read(); },
+        subscribeAgentReview: async (id, _after, callback) => { listener = callback; listener({ kind: 'state', state: 'open', subscriptionId: 'review-gap', taskId: id }); return () => {}; },
+      });
+      broken = true;
+      listener({ kind: 'changed', taskId: running.task.id, subscriptionId: 'review-gap', sequence: 3, turnId: 'turn-1' });
+      await until(() => lost, 'Its page is told, for the mark beside the name');
+      assert(live() !== 'Reconnecting…', `A short hiccup says nothing: ${live()}`);
+      await sleep(2000);
+      await until(() => live() === 'Reconnecting…', `Then the log does not claim that the reviewer works: ${live()}`);
+      broken = false;
+      await sleep(2000);
+      await until(() => !lost && live() !== 'Reconnecting…', `It is followed again: ${live()}`);
+    });
+    await scenario('Cards that are not followed any more say so', async () => {
+      let follows = 0, listener: Parameters<Bridge['subscribeAgentReview']>[2] = () => {};
+      const told = () => host.querySelector('[role="alert"]')?.textContent;
+      const connection = async (state: 'open' | 'reconnecting' | 'failed', detail?: string) => { listener({ kind: 'state', state, detail, subscriptionId: 'cards', taskId: completed.task.id }); await settle(); };
+      await mount(completed, () => completed, async () => completed, { subscribeAgentReview: async (_id, _after, callback) => { follows++; listener = callback; return () => {}; } }, 'cards');
+      await connection('open');
+      await connection('reconnecting');
+      assert(told() === undefined, `A short hiccup says nothing: ${told()}`);
+      await connection('failed', 'stream refused with status 404');
+      assert(told() === 'Lost the connection to this reviewstream refused with status 404Try again', `One line says it, with a way back: ${told()}`);
+      button('Try again')?.click();
+      await until(() => follows === 2, 'It is followed again');
+      await connection('open');
+      assert(told() === undefined, `and the line goes: ${told()}`);
+    });
+    await scenario('What is written while a question is on its way stays', async () => {
+      const answer = Promise.withResolvers<AgentReviewDto>();
+      await mount(completed, () => completed, async () => completed, { askAgentReview: () => answer.promise, fetchPrDiffCommits: async () => [] }, 'cards');
+      host.querySelector<HTMLButtonElement>('[aria-label="Ask the reviewer"]')?.click(); await settle();
+      const box = host.querySelector<HTMLTextAreaElement>('[aria-label="Ask the reviewer about the whole review"]');
+      assert(box !== null, 'The panel to ask in opens');
+      changeInput(box, 'Is the lock needed?'); await settle();
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, bubbles: true })); await settle();
+      changeInput(box, 'Is the lock needed? And the cache?'); await settle();
+      answer.resolve(completed); await settle();
+      assert(box.value === 'And the cache?', `Only the question that was asked leaves the box: ${box.value}`);
+    });
+    await scenario('The question whether to end a review stays until it has ended', async () => {
+      let answer = Promise.withResolvers<AgentReviewDto>();
+      const question = () => host.querySelector('dialog[open]'), confirm = () => [...question()?.querySelectorAll('button') ?? []].find(each => each.textContent === 'End review');
+      await mount(completed, () => completed, async () => completed, { endAgentReview: () => answer.promise, fetchPrDiffCommits: async () => [] }, 'cards');
+      host.querySelector<HTMLButtonElement>('[aria-label="More review actions"]')?.click(); await settle();
+      [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(each => each.textContent === 'End review')?.click();
+      await until(() => question() !== null, 'It asks first');
+      confirm()?.click(); await settle();
+      assert(confirm()?.getAttribute('aria-busy') === 'true', 'The question waits for the answer');
+      answer.reject(new Error('Its worktree is in use'));
+      await until(() => question()?.querySelector('[role="alert"]')?.textContent === 'Its worktree is in use', `It says why it failed: ${question()?.textContent}`);
+      answer = Promise.withResolvers();
+      confirm()?.click();
+      answer.resolve({ ...completed, state: 'CLOSED', closedAt: '2026-09-06T16:30:00Z' });
+      await until(() => question() === null && changedReviews.at(-1)?.state === 'CLOSED', 'Once it has ended, the question is gone');
+    });
+    await scenario('Models that could not be read come by themselves', async () => {
+      const [provider] = PREVIEW_CATALOG.providers, model = () => host.querySelector('.agt-picker__chip')?.textContent;
+      let broken = true;
+      await mount(running, () => running, async () => running, { getModelSettings: async () => {
+        if (broken) throw new Error('The backend is not there yet');
+        return { ...PREVIEW_CATALOG, providers: [{ ...provider, id: running.task.laneId, models: [{ ...provider.models[0], id: running.task.model ?? '', name: 'Its model' }] }] };
+      } });
+      assert(model() === 'Select model', `They are not there yet: ${model()}`);
+      broken = false;
+      await until(() => model()?.startsWith('Its model') === true, `Once they can be read the box names its model: ${model()}`);
     });
     await scenario('A missed completion update is recovered without a failed user action', async () => {
       let saved = running;

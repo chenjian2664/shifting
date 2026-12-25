@@ -26,11 +26,13 @@ export function useRestart(): [{ settled: () => void }, () => Promise<void>] {
   return [run, again];
 }
 
+type BackgroundRead = { failure: string | null; again: () => Promise<void> };
+
 /**
  * Runs a read nobody asked for, and once more whenever `subject` changes. A failure stays silent while it is tried again, after 1, 2, 4 and
  * 8 s; `failure` says why once it is given up, until a later read works. `again` tries once more by hand.
  */
-export function useBackgroundRead(enabled: boolean, subject: string, read: (current: () => boolean) => Promise<unknown>): { failure: string | null; again: () => Promise<void> } {
+export function useBackgroundRead(enabled: boolean, subject: string, read: (current: () => boolean) => Promise<unknown>): BackgroundRead {
   const [failure, setFailure] = useState<string | null>(null);
   const failing = useRef<number | null>(null);
   const latest = useRef(read);
@@ -52,4 +54,13 @@ export function useBackgroundRead(enabled: boolean, subject: string, read: (curr
     return () => { current = false; clearTimeout(timer); run.settled(); };
   }, [enabled, run, subject]);
   return { failure, again };
+}
+
+/** What a page has given up on, as `Failure` tells it. */
+export type GaveUp = { title: string; why: string | null; onRetry: () => Promise<unknown> };
+
+/** Several reads as one: why the first of those that were given up, and a way to try them all again. */
+export function gaveUpOn(...reads: BackgroundRead[]): Omit<GaveUp, 'title'> {
+  const failed = reads.filter(read => read.failure !== null);
+  return { why: failed[0]?.failure ?? null, onRetry: () => Promise.all(failed.map(read => read.again())) };
 }

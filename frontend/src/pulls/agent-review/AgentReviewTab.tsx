@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { Button, Loading, Spinner } from '@shifting/ui/slate';
+import { Button, Failure, Loading, Spinner } from '@shifting/ui/slate';
 import {
   ArrowUpRight, Check, ChevronDown, ChevronRight, ChevronUp, CircleAlert, CircleHelp, Clock, Eye, GitCommitHorizontal, MessageSquare, PanelLeft, Pause, Pencil, Play, RefreshCw, Search, Square, X,
   type LucideIcon,
@@ -39,6 +39,7 @@ import { addToDraft } from '../../agents/pageBlocks';
 import { TO_AGENT } from '../../agents/pasted';
 import { prepareAgentInput, usePreparedAgentInput } from '../../agents/preparedInput';
 import { useReviewCardFocus } from '../../agents/reviewCardNavigation';
+import { gaveUpOn, useBackgroundRead, useRestart } from '../../agents/useBackgroundRead';
 import { useNoticeSource } from '../../notices/useNoticeSource';
 import type {
   AgentPendingApprovalDto,
@@ -120,6 +121,7 @@ export default function AgentReviewTab({
   conversationPanel,
   brief,
   pending,
+  onLost,
 }: {
   detail?: PullRequestDetailDto | null;
   /** The workspace whose managed clone the review runs in; without one there is nothing to check out. */
@@ -148,6 +150,8 @@ export default function AgentReviewTab({
   onOpenWorkspace?: () => void;
   onRepositoryWatched?: () => void;
   localReview?: LocalReviewThreads;
+  /** Whether its conversation can't be followed at the moment, for the mark beside its name. */
+  onLost?: (lost: boolean) => void;
 }) {
   useNoticeSource(mode === 'conversation' ? review?.task.id ?? null : null);
   const [watchRepositoryId, setWatchRepositoryId] = useState<number | null>(null);
@@ -167,6 +171,10 @@ export default function AgentReviewTab({
   const followingHistory = useRef(true);
   const historyRequestRef = useRef<symbol | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
+  /** The part of the log that could not be read. The end heals with the next live read; an older or a newer part waits for its reader. */
+  const [historyFailure, setHistoryFailure] = useState<{ why: string; direction: 'older' | 'newer' | 'latest' } | null>(null);
+  /** The last read of the review failed, so what shows may be old. */
+  const [stale, setStale] = useState(false);
   const currentReviewId = useRef(review?.id ?? null);
   currentReviewId.current = review?.id ?? null;
   const currentTaskId = useRef(review?.task.id ?? null);
@@ -177,6 +185,8 @@ export default function AgentReviewTab({
   const [submissions] = useState(createDraftSubmissionTracker);
   const pendingSend = useRef<{ key: string; after: number } | null>(null);
   const { events, turns } = conversation;
+  const lost = conversation.connection === 'reconnecting' || conversation.gap;
+  useEffect(() => { onLost?.(lost); }, [lost, onLost]);
   const [approvals, setApprovals] = useState<AgentPendingApprovalDto[]>([]);
   const [composer, setComposer] = useState('');
   usePreparedAgentInput(mode === 'conversation' ? review?.task.id ?? null : null, text => setComposer(current => addToDraft(current, text)));
@@ -236,16 +246,10 @@ export default function AgentReviewTab({
 
   // The catalog names the model each turn ran with; the transcript shows a name, never a raw slug.
   const laneId = review?.task.laneId ?? null;
-  useEffect(() => {
-    if (laneId === null || mode !== 'conversation') return;
-    let live = true;
-    void window.bridge.getModelSettings(workspaceId)
-      .then(catalog => {
-        if (live) setProviders(catalog.providers);
-      })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [laneId, mode, workspaceId]);
+  const modelsRead = useBackgroundRead(laneId !== null && mode === 'conversation', `${workspaceId} ${laneId}`, async current => {
+    const catalog = await window.bridge.getModelSettings(workspaceId);
+    if (current()) setProviders(catalog.providers);
+  });
 
   const dispatchConversation = useCallback((action: AgentTaskAction) => {
     setConversation(current => {
@@ -268,25 +272,32 @@ export default function AgentReviewTab({
   const refresh = useCallback(async (reviewId: string, turnId: string | null = null, reloadHistory = false, sequence = 0) => {
     const taskId = currentTaskId.current;
     const revision = ++projectionRevision.current;
-    const history = !reloadHistory || mode !== 'conversation' || taskId === null || historyAfter(conversationRef.current) !== null
-      ? null : await readRecentAgentHistory({ readAgentHistory: (id, before, after) => window.bridge.readAgentReviewHistory(reviewId, id, before, after) }, taskId);
-    const observedSequence = Math.max(sequence, history?.page.latestSequence ?? conversationRef.current.lastSequence);
-    // Read the review after history so every exposed input has its saved presentation available.
     const current = () => mounted.current && currentReviewId.current === reviewId && currentTaskId.current === taskId && projectionRevision.current === revision;
-    const [updated, turn] = await Promise.all([
-      window.bridge.getAgentReview(reviewId).then(updated => {
-        if (!current()) return null;
-        if (history !== null && historyAfter(conversationRef.current) === null) dispatchConversation({ type: 'history/loaded', ...history, direction: 'latest' });
-        // Turn details can wait for provider startup; the request card must not.
-        onReviewChange(updated);
-        setReviewSequence(previous => Math.max(previous, observedSequence));
-        return updated;
-      }),
-      turnId === null || mode !== 'conversation' ? Promise.resolve(null) : window.bridge.getAgentTurn(turnId),
-    ]);
-    if (!current()) return null;
-    if (turn !== null) dispatchConversation({ type: 'turn/changed', turn });
-    return updated;
+    try {
+      const history = !reloadHistory || mode !== 'conversation' || taskId === null || historyAfter(conversationRef.current) !== null
+        ? null : await readRecentAgentHistory({ readAgentHistory: (id, before, after) => window.bridge.readAgentReviewHistory(reviewId, id, before, after) }, taskId);
+      const observedSequence = Math.max(sequence, history?.page.latestSequence ?? conversationRef.current.lastSequence);
+      // Read the review after history so every exposed input has its saved presentation available.
+      const [updated, turn] = await Promise.all([
+        window.bridge.getAgentReview(reviewId).then(updated => {
+          if (!current()) return null;
+          if (history !== null && historyAfter(conversationRef.current) === null) dispatchConversation({ type: 'history/loaded', ...history, direction: 'latest' });
+          // Turn details can wait for provider startup; the request card must not.
+          onReviewChange(updated);
+          setReviewSequence(previous => Math.max(previous, observedSequence));
+          return updated;
+        }),
+        turnId === null || mode !== 'conversation' ? Promise.resolve(null) : window.bridge.getAgentTurn(turnId),
+      ]);
+      if (!current()) return null;
+      if (turn !== null) dispatchConversation({ type: 'turn/changed', turn });
+      setStale(false);
+      return updated;
+    }
+    catch (failure) {
+      if (current()) setStale(true);
+      throw failure;
+    }
   }, [dispatchConversation, mode, onReviewChange]);
 
   const run_ = useCallback(async (action: (current: () => boolean) => Promise<void>, pending: PendingAction = 'other', propagate = false) => {
@@ -330,6 +341,7 @@ export default function AgentReviewTab({
     pendingSend.current = null;
     setPendingAction(null);
     setError(null);
+    setStale(false);
     return () => {
       mounted.current = false;
       actionRequest.current = null;
@@ -374,10 +386,12 @@ export default function AgentReviewTab({
   }), [reviewId]);
 
   // Review ownership stays at the bridge; history, follow mode and replay use the task conversation session.
+  const [stream, reconnect] = useRestart();
   useEffect(() => {
     const historyRequests = historyRequestRef;
     historyRequests.current = null;
     setHistoryLoading(false);
+    setHistoryFailure(null);
     if (reviewId === null || taskId === null || conversationBridge === null) return;
     let live = true;
     const revisions = projectionRevision;
@@ -406,9 +420,7 @@ export default function AgentReviewTab({
             settlingRefresh = setTimeout(() => { if (live) void refresh(reviewId, next.turnId).catch(() => {}); }, 200);
           }
         }
-        catch (failure) {
-          if (live) setError(errorMessage(failure));
-        }
+        catch { /* It is stale now, and read again in the background. */ }
       }
       reloading = false;
     };
@@ -417,11 +429,15 @@ export default function AgentReviewTab({
         if (!live) return;
         if (message.kind === 'changed') void reload(message.turnId);
         else if (message.kind === 'events') void reload(message.events.at(-1)?.turnId ?? null);
-        else if (message.state === 'open') void reload(null);
+        else {
+          dispatchConversation({ type: 'connection/changed', state: message.state, detail: message.detail });
+          if (message.state === 'open') void reload(null);
+        }
       }, true) : Promise.resolve(() => {})
       : startAgentConversationSession(conversationBridge, taskId, action => {
       if (!live) return;
       dispatchConversation(action);
+      if (action.type === 'history/loaded') setHistoryFailure(current => current?.direction === 'latest' ? null : current);
       // The shared session coalesces stream notifications into history reads.
       if (action.type === 'history/loaded') void reload(action.page.events.at(-1)?.turnId ?? null, action.page.latestSequence);
       else if (historyAfter(conversationRef.current) !== null) {
@@ -429,15 +445,17 @@ export default function AgentReviewTab({
         if (action.type === 'events/observed') void reload(action.events.at(-1)?.turnId ?? null, action.events.at(-1)?.sequence ?? 0);
       }
     }, () => live, () => historyAfter(conversationRef.current) === null, reviewOpen);
-    session.catch(failure => { if (live) setError(errorMessage(failure)); });
+    // A conversation that could not start says so in its own state.
+    void session.then(stream.settled, stream.settled);
     return () => {
       live = false;
+      stream.settled();
       revisions.current++;
       historyRequests.current = null;
       if (settlingRefresh !== undefined) clearTimeout(settlingRefresh);
       void session.then(stop => stop(), () => {});
     };
-  }, [conversationBridge, dispatchConversation, mode, ownStream, refresh, reviewId, reviewOpen, taskId]);
+  }, [conversationBridge, dispatchConversation, mode, ownStream, refresh, reviewId, reviewOpen, stream, taskId]);
 
   const loadHistory = useCallback(async (direction: 'older' | 'newer' | 'latest') => {
     if (conversationBridge === null || taskId === null || (historyRequestRef.current !== null && direction !== 'latest')) return;
@@ -448,16 +466,17 @@ export default function AgentReviewTab({
     historyRequestRef.current = request;
     const current = () => historyRequestRef.current === request && currentReviewId.current === reviewId && currentTaskId.current === taskId;
     setHistoryLoading(true);
+    setHistoryFailure(null);
     followingHistory.current = direction === 'latest';
     try {
       const history = direction === 'latest'
         ? await readRecentAgentHistory(conversationBridge, taskId)
         : { page: await conversationBridge.readAgentHistory(taskId, before ?? undefined, after ?? undefined) };
       if (current()) dispatchConversation({ type: 'history/loaded', ...history, direction });
-      if (current() && reviewId !== null) await refresh(reviewId, history.page.events.at(-1)?.turnId ?? null, false, history.page.latestSequence);
+      if (current() && reviewId !== null) await refresh(reviewId, history.page.events.at(-1)?.turnId ?? null, false, history.page.latestSequence).catch(() => {});
     }
     catch (failure) {
-      if (current()) setError(errorMessage(failure));
+      if (current()) setHistoryFailure({ why: errorMessage(failure), direction });
     }
     finally {
       if (current()) {
@@ -472,17 +491,13 @@ export default function AgentReviewTab({
     () => [...new Set(events.map(event => event.turnId).filter((id): id is string => id !== null))],
     [events]);
   const unloaded = turnIds.filter(id => turns[id] === undefined).join(',');
-  useEffect(() => {
-    if (unloaded === '') return;
-    let live = true;
-    void Promise.all(unloaded.split(',').map(id => window.bridge.getAgentTurn(id)))
-      .then(loaded => {
-        if (!live) return;
-        loaded.forEach(turn => dispatchConversation({ type: 'turn/loaded', turn }));
-      })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [dispatchConversation, unloaded]);
+  const turnsRead = useBackgroundRead(unloaded !== '', unloaded, async current => {
+    const loaded = await Promise.all(unloaded.split(',').map(id => window.bridge.getAgentTurn(id)));
+    if (current()) loaded.forEach(turn => dispatchConversation({ type: 'turn/loaded', turn }));
+  });
+  const reviewRead = useBackgroundRead(stale, reviewId ?? '', async () => {
+    if (reviewId !== null && await refresh(reviewId, conversationRef.current.latestTurnId, true) === null) throw new Error('It changed while it was read.');
+  });
 
   const activeTurnId = review?.activeTurn?.id ?? null;
   const pendingApprovals = review?.pendingApprovals ?? 0;
@@ -493,25 +508,32 @@ export default function AgentReviewTab({
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try { await refresh(reviewId, activeTurnId, true); }
-      catch { /* Stream and action errors already surface failures; the next status check can retry. */ }
+      catch { /* It is stale now, and read again before the next check. */ }
       finally { if (live) timer = setTimeout(() => { void poll(); }, 5000); }
     };
     timer = setTimeout(() => { void poll(); }, 5000);
     return () => { live = false; clearTimeout(timer); };
   }, [activeTurnId, busy, mode, ownStream, recovery, refresh, reviewId, reviewOpen, running]);
 
-  useEffect(() => {
-    // The cards answer a waiting reviewer in place, so they read its question too.
-    if (reviewId === null || taskId === null || activeTurnId === null || (mode !== 'conversation' && pendingApprovals === 0)) {
-      setApprovals([]);
-      return;
-    }
-    let live = true;
-    void window.bridge.readAgentReviewApprovals(reviewId, taskId, activeTurnId)
-      // What was open stays open while it can't be read again.
-      .then(pending => { if (live) setApprovals(pending); }, () => {});
-    return () => { live = false; };
-  }, [reviewId, taskId, activeTurnId, conversation.lastSequence, mode, pendingApprovals]);
+  // The cards answer a waiting reviewer in place, so they read its question too.
+  const mayAsk = reviewId !== null && taskId !== null && activeTurnId !== null && (mode === 'conversation' || pendingApprovals > 0);
+  useEffect(() => { if (!mayAsk) setApprovals([]); }, [mayAsk]);
+  // What was open stays open while it can't be read again.
+  const approvalsRead = useBackgroundRead(mayAsk, `${taskId} ${activeTurnId} ${conversation.lastSequence} ${pendingApprovals}`, async current => {
+    if (reviewId === null || taskId === null || activeTurnId === null) return;
+    const pending = await window.bridge.readAgentReviewApprovals(reviewId, taskId, activeTurnId);
+    if (current()) setApprovals(pending);
+  });
+  /** What the page has given up on. Everything else it still tries by itself, and says nothing. */
+  const gaveUp = [
+    { title: mode === 'cards' ? 'Lost the connection to this review' : conversation.historyPages.length === 0 ? 'Couldn’t open this conversation' : 'Lost the connection to this conversation',
+      // Nobody follows the cards of a closed review.
+      why: conversation.connection === 'failed' && (mode === 'conversation' || reviewOpen) ? conversation.connectionDetail ?? '' : null, onRetry: reconnect },
+    { title: 'Couldn’t load more activity', why: historyFailure?.why ?? null, onRetry: async () => historyFailure === null ? undefined : loadHistory(historyFailure.direction) },
+    { title: pendingApprovals > 0 ? 'Couldn’t load what the reviewer asks' : 'Couldn’t check whether the reviewer asks you something', ...gaveUpOn(approvalsRead) },
+    { title: 'Couldn’t load the models', ...gaveUpOn(modelsRead) },
+    { title: 'Couldn’t refresh this review', ...gaveUpOn(reviewRead, turnsRead) },
+  ].find(({ why }) => why !== null) ?? null;
 
   useEffect(() => {
     if (focusFindingId === null) return;
@@ -888,6 +910,7 @@ export default function AgentReviewTab({
   </div>;
   const notices = <>
     {error !== null && notice('bad', CircleAlert, error, undefined, 'alert')}
+    {gaveUp !== null && <div className="sm-rows"><Failure line {...gaveUp} /></div>}
     {findingActions.error !== null && notice('bad', CircleAlert, findingActions.error, undefined, 'alert')}
     {updateNotice?.reviewId === review.id && updateNotice.runId === currentRun?.id && (kind === 'ready' || kind === 'nofindings')
       && notice('neutral', Check, updateNotice.reused ? 'The code and commit messages are unchanged. The previous review still applies.'
@@ -921,7 +944,9 @@ export default function AgentReviewTab({
             onReviewChange(updated);
           }); }}
           pendingApprovals={approvals}
+          failure={gaveUp}
           connection={conversation.connection}
+          gap={conversation.gap}
           lastSequence={conversation.lastSequence}
           reviewSequence={reviewSequence}
           history={{
@@ -932,6 +957,8 @@ export default function AgentReviewTab({
             onFollow: (following: boolean) => {
               const resumed = following && !followingHistory.current;
               followingHistory.current = following;
+              // At the end no other part is missed.
+              if (following) setHistoryFailure(null);
               if (resumed && conversationRef.current.lastSequence > (conversationRef.current.events.at(-1)?.sequence ?? 0)) void loadHistory('latest');
             },
           }}

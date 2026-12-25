@@ -85,7 +85,7 @@ import {
 import { prepareAgentInput, usePreparedAgentInput } from './preparedInput';
 import { addToDraft, behindMessage, messageDraft, splitPages } from './pageBlocks';
 import { commentFixInstructions, commentFixPrompt, requestTaskFix, type FixableComment } from './taskFix';
-import { useBackgroundRead, useRestart } from './useBackgroundRead';
+import { gaveUpOn, useBackgroundRead, useRestart } from './useBackgroundRead';
 import { turnKey } from './transcript';
 
 interface AgentTaskScreenProps {
@@ -414,30 +414,26 @@ export default function AgentTaskScreen({
     setProviderStatusTurnId(null);
   }, [authenticationTurnId, taskLaneId]);
 
-  useEffect(() => {
-    let active = true;
-    void (async () => {
-      const catalog = await live().getModelSettings(workspaceId);
-      if (!active) return;
-      const lane = catalog.providers.find((candidate) => candidate.id === taskLaneId);
-      setModels(lane?.models ?? []);
-      setProvider(lane?.label ?? (taskKeyLane ? 'DeepSeek' : ''));
-      setKeyRemoved(lane === undefined && taskKeyLane);
-      if (lane !== undefined) {
-        dispatch({ type: 'capabilities/loaded', capabilities: lane.capabilities });
-        setProviderStatus({
-          laneId: lane.id,
-          readiness: lane.readiness,
-          version: lane.version,
-          diagnostic: lane.diagnostic,
-          capabilities: lane.capabilities,
-          signInCommand: lane.signInCommand,
-        });
-      }
-      else setProviderStatus(null);
-    })().catch(() => { /* the composer then shows no catalog, which the list already explains */ });
-    return () => { active = false; };
-  }, [live, taskId, taskKeyLane, taskLaneId, workspaceId]);
+  const modelsRead = useBackgroundRead(online, `${taskId} ${taskLaneId}`, async current => {
+    const catalog = await live().getModelSettings(workspaceId);
+    if (!current()) return;
+    const lane = catalog.providers.find((candidate) => candidate.id === taskLaneId);
+    setModels(lane?.models ?? []);
+    setProvider(lane?.label ?? (taskKeyLane ? 'DeepSeek' : ''));
+    setKeyRemoved(lane === undefined && taskKeyLane);
+    if (lane !== undefined) {
+      dispatch({ type: 'capabilities/loaded', capabilities: lane.capabilities });
+      setProviderStatus({
+        laneId: lane.id,
+        readiness: lane.readiness,
+        version: lane.version,
+        diagnostic: lane.diagnostic,
+        capabilities: lane.capabilities,
+        signInCommand: lane.signInCommand,
+      });
+    }
+    else setProviderStatus(null);
+  });
 
   // Each message shows the settings its turn ran with, which only the durable turn records.
   const unloaded = unloadedTurnIds(state).join(',');
@@ -1326,16 +1322,15 @@ export default function AgentTaskScreen({
   }, [answered, pendingApprovals, currentCiApprovals?.approvals]);
 
   /** What the page has given up on. Everything else it still tries by itself, and says nothing. */
-  const again = (...reads: ReturnType<typeof useBackgroundRead>[]) => ({ why: reads.find(read => read.failure !== null)?.failure ?? null,
-    onRetry: () => Promise.all(reads.filter(read => read.failure !== null).map(read => read.again())) });
   const gaveUp = [
     { title: state.historyPages.length === 0 ? 'Couldn’t open this task' : 'Lost the connection to this task',
       why: state.connection === 'failed' ? state.connectionDetail ?? '' : null, onRetry: reconnect },
     { title: 'Couldn’t load more activity', why: historyFailure?.why ?? null, onRetry: async () => historyFailure === null ? undefined : loadHistory(historyFailure.direction) },
-    { title: 'Couldn’t check whether the agent asks you something', ...again(approvalsRead) },
+    { title: 'Couldn’t check whether the agent asks you something', ...gaveUpOn(approvalsRead) },
     { title: ciFailure?.title ?? '', why: ciFailure?.why ?? null, onRetry: () => readCi.current() },
-    { title: 'Couldn’t load your automation settings', ...again(defaultsRead) },
-    { title: 'Couldn’t refresh this task', ...again(projectionRead, turnsRead) },
+    { title: 'Couldn’t load your automation settings', ...gaveUpOn(defaultsRead) },
+    { title: 'Couldn’t load the models', ...gaveUpOn(modelsRead) },
+    { title: 'Couldn’t refresh this task', ...gaveUpOn(projectionRead, turnsRead) },
   ].find(({ why }) => why !== null) ?? null;
 
   // Stop shows at the press. The reply, and then the end of the turn, only confirm it.

@@ -11,6 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+import { Failure } from '@shifting/ui/slate';
 import { laneDefaults } from '../../settings/model';
 import { useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -27,6 +28,7 @@ import { PlanButton } from '../../agents/PlanButton';
 import { currentPlan, projectAgents, projectTranscript, withApprovalAuthority } from '../../agents/transcript';
 import type { AgentEventEnvelope } from '../../agents/events';
 import type { PendingMessage } from '../../agents/model';
+import type { GaveUp } from '../../agents/useBackgroundRead';
 import type { AgentPendingApprovalDto, AgentStreamConnectionState, AgentTurnDto, ModelOptionDto, ModelProviderDto } from '../../types';
 import type { AgentReviewDto, ReviewFindingDto, ReviewModelSelection } from './contracts';
 import type { LocalReviewThreads } from '../local-review/types';
@@ -46,8 +48,8 @@ export type ReviewConversationPanel = {
 /** Review owns its scoped actions; Tasks owns the shared conversation presentation. */
 export default function ReviewActivity({
   review, events, turns, models, providers, onSelectModel, pendingApprovals, now, composer, busy,
-  localReview, findingCard, onOpenReview, conversationPanel, pendingMessage = null,
-  connection = 'open', history = EMPTY_HISTORY, lastSequence = events.at(-1)?.sequence ?? 0,
+  localReview, findingCard, onOpenReview, conversationPanel, pendingMessage = null, failure = null,
+  connection = 'open', gap = false, history = EMPTY_HISTORY, lastSequence = events.at(-1)?.sequence ?? 0,
   reviewSequence = lastSequence,
   onCompose, onSend, onSteer, onQueue, onStop, onDecide, onRemoveQueued, onSteerQueued, onResumeQueue,
 }: {
@@ -68,7 +70,11 @@ export default function ReviewActivity({
   now: number;
   composer: string;
   busy: boolean;
+  /** What the page has given up on; what it still tries by itself it doesn't tell. */
+  failure?: GaveUp | null;
   connection?: AgentStreamConnectionState;
+  /** Something came that the log does not hold yet. */
+  gap?: boolean;
   history?: ConversationHistory;
   lastSequence?: number;
   /** User inputs beyond this point still need their saved review-card identity. */
@@ -135,6 +141,8 @@ export default function ReviewActivity({
   const waiting = review.pendingApprovals > 0 || pendingApprovals.length > 0;
   const plan = review.state !== 'CLOSED' && history.after === null ? currentPlan(projected)?.steps ?? [] : [];
   const planTurnId = plan.length > 0 ? projected.at(-1)?.turnId ?? null : null;
+  /** Nothing of the conversation could be read, so its log has nothing else to show. */
+  const unread = failure !== null && connection === 'failed' && events.length === 0;
   const ready = composer.trim() !== '' && !busy && !recovery && review.state !== 'CLOSED' && connection === 'open';
   const send = (): void => { scroll.followSend(); onSend(); };
   const steer = (): void => { scroll.followSend(); onSteer(); };
@@ -172,13 +180,14 @@ export default function ReviewActivity({
         const finding = target?.kind === 'finding' ? review.findings.find(item => item.id === target.findingId) : undefined;
         return finding === undefined ? request : { ...request, card: findingCard(finding) };
       })} onOpenReview={onOpenReview}
-      connection={connection} running={running} activeTurn={review.activeTurn} waiting={waiting} pendingMessage={visiblePendingMessage}
+      connection={connection} gap={gap} running={running} activeTurn={review.activeTurn} waiting={waiting} pendingMessage={visiblePendingMessage}
       activityChoice={activityChoice} turnChoice={turnChoice} pendingApprovals={pendingApprovals}
       generatedTurnIds={new Set(review.shiftingTurnIds)} label="Review agent conversation" planTurnId={planTurnId}
       onToggleTurn={(id, open) => setTurnChoice(choices => ({ ...choices, [id]: open }))}
       agentLabels={agentLabels} onOpenAgent={conversationPanel !== undefined && review.task.nestedAgents ? openSubagent : undefined}
       onToggleActivity={toggleActivity}
-      onDecide={onDecide}>
+      onDecide={onDecide} empty={unread ? <Failure {...failure} /> : undefined}>
+      {failure !== null && !unread && <Failure line {...failure} />}
       <ConversationQueue
         queue={review.queuedInputIds.map((id): ConversationQueuedInput => {
           const message = review.messages.find(message => message.queuedInputId === id);

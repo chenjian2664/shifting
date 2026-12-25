@@ -87,6 +87,7 @@ import {
 } from './model';
 import type { FixableComment } from './taskFix';
 import { taskArchived } from './taskStatus';
+import type { GaveUp } from './useBackgroundRead';
 import { activeAgents, currentPlan, projectAgents, projectTranscript, settleFinalTurn, withApprovalAuthority, type PlanStep, type TranscriptTurn } from './transcript';
 import { contextLine, taskLog } from '../home/taskActivity';
 
@@ -229,7 +230,7 @@ export function AgentTaskBody({
   automation?: DevelopmentAutomationDto | null;
   headerAction?: React.ReactNode;
   /** What the page has given up on; what it still tries by itself it doesn't tell. */
-  failure?: { title: string; why: string | null; onRetry: () => Promise<unknown> } | null;
+  failure?: GaveUp | null;
   attentionStatus?: string;
   submissionBlocked?: boolean;
   onAskAgent?: (comment: DiffAgentComment) => Promise<void>;
