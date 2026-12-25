@@ -290,7 +290,8 @@ export function LinkedPullRequests({ issue, repository, workspaceId, standing, o
   const named = (own?.work?.links ?? []).filter(link => link.kind === 'PULL_REQUEST' && !closing.some(pull => `${pull.repository}#${pull.number}`.toLowerCase() === link.key.toLowerCase()));
   const open = (repo: string, number: number) => zoomReference({ kind: 'pull', repo, number, ...repo.toLowerCase() === repository.toLowerCase() ? { workspaceId } : {} });
   const link = async (number: number) => {
-    const { body } = await bridge.fetchPullRequestDetailByRef(repository, number);
+    // Read from its host, since this writes the whole description back: what is stored can be from before its author changed it.
+    const { body } = await bridge.refreshAllPullRequestDetailByRef(repository, number);
     await bridge.updatePrDescription(repository, number, closesLine(body, issue.number));
     setAdding(false);
     onLinked();

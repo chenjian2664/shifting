@@ -83,8 +83,9 @@ export async function run() {
       finally { later.dispose(); }
     }],
     ['Read its details again', async () => {
-      const offline = new Set(['detail', 'work', 'people']);
-      const view = page(offline);
+      const offline = new Set(['detail', 'work', 'people']), written: string[] = [];
+      const view = page(offline, { fetchPullRequestDetailByRef: async () => ({ body: 'As it was stored days ago.' }), refreshAllPullRequestDetailByRef: async () => ({ body: 'As its author has it now.' }),
+        updatePrDescription: async (_repo: string, number: number, body: string) => { written.push(`${number}: ${body}`); } } as unknown as Partial<Bridge>);
       try {
         await until(() => failures().length === 2, 'The details and the linked work each say that they could not be read');
         assert(failures().join() === `Couldn’t load the issue’s details${REFUSED}Try again,Couldn’t load linked work${REFUSED}Try again`, `What and why: ${failures().join()}`);
@@ -106,6 +107,11 @@ export async function run() {
         assert(part('Linked pull requests').textContent?.includes('None') === true && part('Properties').textContent?.includes('MilestoneNone') === true, 'and now None means none');
         press(button('Try again')); await until(() => failures().length === 0, 'The linked work is read');
         assert(part('Linked work items').textContent?.includes('None') === true, 'and there is none');
+
+        press(button('Link a pull request')); await settle();
+        changeInput(element<HTMLInputElement>('[aria-label="Pull request number"]'), '12'); await settle();
+        press(button('Link', part('Linked pull requests'))); await until(() => written.length === 1, 'A pull request is linked by a line in its description');
+        assert(written[0] === '12: As its author has it now.\n\nCloses #7', `which keeps what is written there by now: ${written[0]}`);
 
         // What was read stays when a later read fails, and only a refresh that was asked for says so.
         offline.add('detail');
