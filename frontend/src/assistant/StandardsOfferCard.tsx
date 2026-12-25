@@ -12,9 +12,9 @@
  * limitations under the License.
  */
 import { Button, Item, ItemActions, ItemContent, ItemGroup, ItemTitle } from '@shifting/ui/slate';
-import { useState } from 'react';
 import { ListChecks, X } from 'lucide-react';
 import { OfferForm } from './Cards';
+import { useOffered } from './unsent';
 import type { AssistantItemDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 
@@ -28,7 +28,7 @@ export default function StandardsOfferCard({ item, answered, onAnswered }: {
   answered: boolean;
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const [rules, setRules] = useState(() => item.text.split('\n').map(line => line.trim()).filter(line => line !== ''));
+  const [rules, setRules] = useOffered(item.id, answered, 'rules', item.text.split('\n').map(line => line.trim()).filter(line => line !== ''));
   const { busy, error, run } = useAsyncAction();
   if (answered) return null;
   const answer = (kept: string[] | null) => run(async () => {
@@ -48,7 +48,7 @@ export default function StandardsOfferCard({ item, answered, onAnswered }: {
           <ItemContent><ItemTitle>{rule}</ItemTitle></ItemContent>
           <ItemActions>
             <Button variant="ghost" size="icon-xs" type="button" aria-label={`Remove ${rule}`} disabled={busy}
-              onClick={() => setRules(list => list.filter(each => each !== rule))}><X aria-hidden="true" /></Button>
+              onClick={() => setRules(rules.filter(each => each !== rule))}><X aria-hidden="true" /></Button>
           </ItemActions>
         </Item>)}
       </ItemGroup>

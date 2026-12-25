@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useState } from 'react';
 import { SquareLibrary } from 'lucide-react';
 import { OfferForm } from './Cards';
+import { useOffered } from './unsent';
 import type { AssistantItemDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 
@@ -30,7 +30,7 @@ export default function PreferenceOfferCard({ item, answered, onAnswered }: {
   answered: boolean;
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const [text, setText] = useState(item.text);
+  const [text, setText] = useOffered(item.id, answered, 'text', item.text);
   const { busy, error, run } = useAsyncAction();
   if (answered) return null;
   const answer = (preference: string | null) => run(async () => {

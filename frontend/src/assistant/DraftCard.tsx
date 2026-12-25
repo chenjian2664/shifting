@@ -13,12 +13,12 @@
  */
 import { Button } from '@shifting/ui/slate';
 import { useAsyncAction } from '../useAsyncAction';
-import { useState } from 'react';
 import { ArrowUpRight, Lock, Play } from 'lucide-react';
 import { TO_AGENT } from '../agents/pasted';
 import { SourceIcon } from '../cards/Card';
 import { OfferForm } from './Cards';
 import { FileChips, sentFiles } from './MessageFiles';
+import { useOffered } from './unsent';
 import type { AgendaTargetDto, AssistantItemDto } from '../types';
 
 /**
@@ -32,10 +32,10 @@ export default function DraftCard({ item, created, onCreated, onOpen }: {
   onCreated: () => void;
   onOpen: (target: AgendaTargetDto) => void;
 }): React.JSX.Element | null {
-  const [title, setTitle] = useState(item.text);
-  const [body, setBody] = useState(item.draft?.body ?? '');
+  const [title, setTitle] = useOffered(item.id, created, 'title', item.text);
+  const [body, setBody] = useOffered(item.id, created, 'body', item.draft?.body ?? '');
   const { busy, error, run } = useAsyncAction();
-  const [made, setMade] = useState(false);
+  const [made, setMade] = useOffered(item.id, created, 'made', false);
   const draft = item.draft;
   if (draft === null || created) return null;
   const create = () => run(async () => {
@@ -90,8 +90,8 @@ const NOTES = 4000;
  * the only words that can ask for a push or a comment; the notes are context. Start starts it once, however often it is clicked.
  */
 export function TaskDraftCard({ item, started, onStarted }: { item: AssistantItemDto; started: boolean; onStarted: () => void }): React.JSX.Element | null {
-  const [words, setWords] = useState(item.text);
-  const [notes, setNotes] = useState(item.taskDraft?.notes ?? '');
+  const [words, setWords] = useOffered(item.id, started, 'words', item.text);
+  const [notes, setNotes] = useOffered(item.id, started, 'notes', item.taskDraft?.notes ?? '');
   const { busy, error, run } = useAsyncAction();
   const draft = item.taskDraft;
   if (draft == null || started) return null;

@@ -11,9 +11,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useState } from 'react';
 import { Eye, ScrollText } from 'lucide-react';
 import { OfferForm } from './Cards';
+import { useOffered } from './unsent';
 import type { AssistantItemDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 
@@ -29,7 +29,7 @@ export default function RuleOfferCard({ item, answered, onAnswered }: {
   answered: boolean;
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const [text, setText] = useState(item.rule ?? '');
+  const [text, setText] = useOffered(item.id, answered, 'text', item.rule ?? '');
   const { busy, error, run } = useAsyncAction();
   if (item.rule == null || answered) return null;
   const answer = (rule: string | null) => run(async () => {

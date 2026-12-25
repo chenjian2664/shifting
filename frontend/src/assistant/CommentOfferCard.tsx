@@ -12,12 +12,13 @@
  * limitations under the License.
  */
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import BetterWordsButton from '../pulls/BetterWordsButton';
 import MarkdownEditor from '../pulls/MarkdownEditor';
 import { OfferForm } from './Cards';
+import { useOffered } from './unsent';
 import type { AssistantItemDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 
@@ -33,7 +34,7 @@ export default function CommentOfferCard({ item, answered, onAnswered }: {
   answered: boolean;
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const [text, setText] = useState(item.text);
+  const [text, setText] = useOffered(item.id, answered, 'text', item.text);
   const { busy, error, setError, run } = useAsyncAction();
   const box = useRef<HTMLTextAreaElement>(null);
   const pr = Object.values(item.targets)[0];

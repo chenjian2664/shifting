@@ -11,7 +11,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { forgetKept, useKept } from '../home/hold';
 import { keptMap } from '../home/keptMap';
 import { createListeners } from '../listeners';
 import type { MessageFile } from './MessageFiles';
@@ -66,4 +67,10 @@ export function keepUnsentFiles(conversation: string, change: (now: readonly Mes
 export function giveBack(id: string, text: string, added: readonly MessageFile[] = []): void {
   keepUnsentWords(id, comeBack(text, words.get(id) ?? ''));
   if (added.length > 0) keepUnsentFiles(id, now => [...added, ...now]);
+}
+
+/** What the user may change in an offer, as they left it: its card goes with the bar or the page it stands on, and comes back with it until it is `answered`. */
+export function useOffered<T>(offer: string, answered: boolean, name: string, offered: T): [T, (value: T) => void] {
+  useEffect(() => { if (answered) forgetKept(offer); }, [answered, offer]);
+  return useKept(offer, name, offered);
 }

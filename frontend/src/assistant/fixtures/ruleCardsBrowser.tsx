@@ -20,6 +20,7 @@ import { BUILT_IN, foundIn, ruleNotice, ruleOf, startNotice } from '../../rules/
 import { NoticeCard } from '../Cards';
 import { DurableReportCard, ResultCard } from '../ResultCards';
 import { laneOf } from '../results';
+import DraftCard, { TaskDraftCard } from '../DraftCard';
 import PreferenceOfferCard from '../PreferenceOfferCard';
 import RuleOfferCard from '../RuleOfferCard';
 import SlackSendCard from '../SlackSendCard';
@@ -305,6 +306,44 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         assert(fixture.host.querySelector('form') === null, 'An answered offer leaves only its receipt');
       }
       finally { fixture.dispose(); window.bridge = previous; }
+    }],
+    ['keeps what was changed in an offer while its card is away', async () => {
+      const previous = window.bridge;
+      window.bridge = { ...previous, getAssistantSuggestion: async () => null,
+        getSlack: async () => ({ laneId: 'claude', laneLabel: 'Claude', claude: true, workspaces: [{ serverId: 'slack-1', profile: { userId: 'U0SAM', name: 'Sam Rivera', workspace: 'Platform Co' }, agent: { state: 'CONNECTED' }, codex: false }] }),
+        getSlackGroupSettings: async () => [{ team: 'T0PLAT', name: 'Platform Co', url: 'https://platform-co.slack.com/', userId: 'U0SAM', live: true, mentions: [], everyMinutes: 15, dms: 'EVERY_MESSAGE', mpims: 'MENTIONS',
+          channels: {}, checkedAt: null }],
+      } as unknown as Bridge;
+      const offer = (item: AssistantItemDto, id: string): AssistantItemDto => ({ ...item, id });
+      const draft = { workspaceId: 'ws1', workItemId: 'w1', repository: 'acme/warehouse', body: 'It fails.' };
+      const cards: ((answered: boolean) => React.JSX.Element)[] = [
+        answered => <RuleOfferCard item={offer(OFFER, 'away-1')} answered={answered} onAnswered={() => {}} />,
+        answered => <PreferenceOfferCard item={offer(PREFERENCE, 'away-2')} answered={answered} onAnswered={() => {}} />,
+        answered => <CommentOfferCard item={offer(COMMENT, 'away-3')} answered={answered} onAnswered={() => {}} />,
+        answered => <DraftCard item={{ ...offer(OFFER, 'away-4'), kind: 'DRAFT', rule: null, draft } as AssistantItemDto} created={answered} onCreated={() => {}} onOpen={() => {}} />,
+        answered => <TaskDraftCard item={{ ...offer(OFFER, 'away-5'), kind: 'TASK_DRAFT', rule: null, taskDraft: { taskId: 't1', workspaceId: 'ws1', repository: 'acme/warehouse', notes: 'Read it first.' } } as AssistantItemDto} started={answered} onStarted={() => {}} />,
+        answered => <CalendarOfferCard item={offer(MOVE, 'away-6')} answered={answered} onAnswered={() => {}} />,
+        answered => <SlackSendCard item={offer(SLACK, 'away-7')} answered={answered} onAnswered={() => {}} />,
+      ];
+      const { host, root, dispose } = createFixtureRoot();
+      const show = async (card: React.JSX.Element | null) => { flushSync(() => root.render(card)); await settle(); };
+      const boxes = () => [...host.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input:not([type="checkbox"]), textarea')];
+      const edit = async () => { if (boxes().length === 0) { button('Edit', host).click(); await settle(); } };
+      try {
+        for (const card of cards) {
+          await show(card(false));
+          await edit();
+          const written = boxes().map((_, index) => `Mine ${index}`);
+          for (const [index, words] of written.entries()) { changeInput(boxes()[index], words); await settle(); }
+          // Such as by a press beside the Assistant's bar.
+          await show(null);
+          await show(card(false));
+          await edit();
+          assert(boxes().map(box => box.value).join() === written.join(), `Back with its card: ${written.join()}, not ${boxes().map(box => box.value).join()}`);
+        }
+        for (const card of cards) { await show(card(true)); await show(null); await show(card(false)); await edit(); assert(boxes().every(box => !box.value.startsWith('Mine')), 'Once answered, nothing of it is kept'); }
+      }
+      finally { dispose(); window.bridge = previous; }
     }],
     ['keeps a box on while its words go, with them and the caret once they could not', async () => {
       const previous = window.bridge;

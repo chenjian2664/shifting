@@ -20,6 +20,7 @@ import { showGhost, useEventEditor } from '../calendar/offers';
 import { openTarget } from '../home/TodayList';
 import type { AssistantCalendarAnswer, AssistantCalendarOfferDto, AssistantItemDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
+import { useOffered } from './unsent';
 
 type Time = AssistantCalendarOfferDto['times'][number];
 type Guest = AssistantCalendarOfferDto['guests'][number];
@@ -69,11 +70,11 @@ const aboutTarget = (about: string) => {
  */
 export default function CalendarOfferCard({ item, answered, onAnswered }: { item: AssistantItemDto; answered: boolean; onAnswered: () => void }): React.JSX.Element | null {
   const offer = item.calendar ?? null;
-  const [time, setTime] = useState(0);
-  const [remind, setRemind] = useState(true);
+  const [time, setTime] = useOffered(item.id, answered, 'time', 0);
+  const [remind, setRemind] = useOffered(item.id, answered, 'remind', true);
   const [editing, setEditing] = useState(false);
-  const [subject, setSubject] = useState(offer?.mail?.subject ?? '');
-  const [body, setBody] = useState(offer?.mail?.body ?? '');
+  const [subject, setSubject] = useOffered(item.id, answered, 'subject', offer?.mail?.subject ?? '');
+  const [body, setBody] = useOffered(item.id, answered, 'body', offer?.mail?.body ?? '');
   const { busy, error, run } = useAsyncAction();
   const editor = useEventEditor();
   const open = offer !== null && !answered;

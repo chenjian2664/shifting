@@ -12,8 +12,9 @@
  * limitations under the License.
  */
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { OfferForm } from './Cards';
+import { useOffered } from './unsent';
 import { SlackMark } from '../slack/SlackMark';
 import { useSlackGroupWorkspaces, useSlackView, useSlackWorkspaceNames } from '../slack/slackWorkspaces';
 import type { AssistantItemDto } from '../types';
@@ -32,7 +33,7 @@ export default function SlackSendCard({ item, answered, onAnswered }: {
   answered: boolean;
   onAnswered: () => void;
 }): React.JSX.Element | null {
-  const [text, setText] = useState(item.text);
+  const [text, setText] = useOffered(item.id, answered, 'text', item.text);
   const { busy, error, run } = useAsyncAction();
   const workspaces = useSlackWorkspaceNames();
   const view = useSlackView();
