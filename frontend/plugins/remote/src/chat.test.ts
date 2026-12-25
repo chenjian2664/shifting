@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
-import { applyChat, checkedChatAction, filesKey, NO_CHAT, receivedChat, type ChatEvent, type ChatMessage, type ChatPeople, type ChatState } from './chat';
+import { applied, applyChat, checkedChatAction, filesKey, NO_CHAT, receivedChat, type ChatEvent, type ChatMessage, type ChatPeople, type ChatState } from './chat';
 
 const TALK = '3f2504e0-4f89-41d3-9a0c-0305e82c3310';
 const JANE = { id: 1002, login: 'jane-example' };
@@ -26,7 +26,15 @@ const talk = (more: object = {}): ChatEvent => ({ kind: 'conversation', id: TALK
 const page = (messages: ChatMessage[], gap = false): ChatEvent => ({ kind: 'messages', conversation: TALK, messages, gap });
 const asked = (messages: ChatMessage[], before: number, thread?: string): ChatEvent => ({ kind: 'messages', conversation: TALK, thread, messages, gap: false, before });
 const run = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => message(from + index));
-const apply = (state: ChatState, ...events: ChatEvent[]) => events.reduce(applyChat, state);
+/** At once or one by one, the same comes of it, and what was there before stays as it was. */
+const apply = (state: ChatState, ...events: ChatEvent[]) => {
+  const before = structuredClone([state, NO_CHAT]);
+  const own = new WeakSet<object>();
+  const all = events.reduce((now, event) => applied(now, event, own), state);
+  expect(all).toEqual(events.reduce(applyChat, state));
+  expect([state, NO_CHAT]).toEqual(before);
+  return all;
+};
 const numbers = (state: ChatState) => state.conversations[TALK].messages.map(each => each.number);
 /** Caught up with messages 11 to 60, of a longer conversation. */
 const started = apply(NO_CHAT, { kind: 'link', link: 'connected' }, { kind: 'run' }, talk(), page(run(11, 60), true), { kind: 'caughtUp' });
@@ -259,3 +267,19 @@ it('says how far each file is, and lists files a page at a time', () => {
   // Nothing came after them, though the server counts more: a page asked for again and again wouldn't bring it.
   expect(apply(listed, list(2)).files[filesKey({ which: 'pictures', in: TALK })]).toMatchObject({ page: 2, count: 3 });
 });
+
+it('takes what a server sends without end, one copy for all that comes at once', () => {
+  const many = (count: number, event: (number: number) => object) => Array.from({ length: count }, (_, number) => event(number) as ChatEvent);
+  const chats = many(20_000, number => ({ ...talk(), id: id(number) }));
+  const own = new WeakSet<object>();
+  const started = performance.now();
+  const full = [...chats, ...many(20_000, number => ({ ...page([message(number + 1)]), conversation: id(7) })), ...many(5_000, number => ({ ...page([message(1, number + 2)]), conversation: id(7) })),
+    ...many(20_000, number => ({ kind: 'group', id: id(number), name: 'example/harbor' })), ...many(20_000, number => ({ kind: 'listedFiles', which: 'pictures', in: id(number), page: 0, count: 0, files: [] })),
+    ...many(5_000, () => ({ kind: 'caughtUp' })), ...many(5_000, number => ({ kind: 'gone', group: id(30_000 + number) }))].reduce((state, event) => applied(state, event, own), NO_CHAT);
+  // Minutes, with a copy for each.
+  expect(performance.now() - started).toBeLessThan(20_000);
+  expect([full.conversations, full.groups, full.files, full.conversations[id(7)].messages].map(each => Object.keys(each).length)).toEqual([20_000, 20_000, 20_000, 20_000]);
+  expect(full.conversations[id(7)].messages[0].change).toBe(5_001);
+  // Whatever came along with the end of it is gone with it.
+  expect(Object.keys(apply(full, { kind: 'link', link: 'off' }, chats[1]).conversations)).toEqual([id(1)]);
+}, 60_000);

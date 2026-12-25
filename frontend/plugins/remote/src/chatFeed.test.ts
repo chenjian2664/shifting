@@ -29,7 +29,7 @@ const messages = (number: number, from = SAM, more: object = {}) => ({ kind: 'me
   messages: [{ id: `3f2504e0-4f89-41d3-9a0c-${String(number).padStart(12, '0')}`, number, change: number, from, text: `Message ${number} 👋`, reaches: [], sentAt: 1, deleted: false, reactions: [], ...more }] });
 
 /** A helper that hands chat over as the real one does: what waits as bytes, a few at a time, so frames and characters are cut anywhere. */
-function connect() {
+function connect(most = 37) {
   let waiting = Buffer.alloc(0);
   let state = 'connecting';
   let run: string | undefined;
@@ -44,8 +44,8 @@ function connect() {
       else sent.push(frame);
       return {};
     }
-    const frames = waiting.subarray(0, 37);
-    waiting = waiting.subarray(37);
+    const frames = waiting.subarray(0, most);
+    waiting = waiting.subarray(most);
     return { chat: { state, run, frames: frames.toString('base64'), memo }, moreChanges: waiting.length > 0 };
   });
   const updates: ChatUpdate[] = [];
@@ -62,7 +62,7 @@ function connect() {
   return { feed, helper, fetchFile, sent, updates, notify, says, connected, drop: () => { state = 'connecting'; }, setMemo: (next: typeof memo) => { memo = next; } };
 }
 
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] }); });
 afterEach(() => { vi.useRealTimers(); });
 
 it('says what this Mac works in and holds on each connection, and sends again what never came back', async () => {
@@ -94,6 +94,25 @@ it('says what this Mac works in and holds on each connection, and sends again wh
   expect(updates.map(update => update.number)).toEqual(updates.map((_, index) => index + 1));
   const window = updates.flatMap(update => update.events).reduce<ChatState>(applyChat, { ...feed.snapshot().state, link: 'unknown', people: null, conversations: {}, outbox: [] });
   expect(window).toEqual(feed.snapshot().state);
+  feed.close();
+});
+
+it('lets everything else go on in between, however much a server sends at once', async () => {
+  const { feed, updates, says, connected } = connect(1_000_000);
+  await connected('one');
+  const before = updates.length;
+  // The clock goes on as if each frame took a while.
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now += 10);
+  const said = says(people, ...Array.from({ length: 40 }, (_, number) => ({ ...talk(), id: `3f2504e0-4f89-41d3-9a0c-${String(number).padStart(12, '0')}` })), { kind: 'caughtUp' });
+  const seen: number[] = [];
+  const look = setInterval(() => { seen.push(Object.keys(feed.snapshot().state.conversations).length); }, 10);
+  await vi.advanceTimersByTimeAsync(5_000);
+  await said;
+  clearInterval(look);
+  clock.mockRestore();
+  expect([seen[0] < 10, new Set(seen).size > 5, seen.at(-1)]).toEqual([true, true, 40]);
+  expect(updates.slice(before).flatMap(update => update.events.map(event => event.kind))).toEqual(['state', ...Array<string>(40).fill('conversation'), 'caughtUp']);
   feed.close();
 });
 

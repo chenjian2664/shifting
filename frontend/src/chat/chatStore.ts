@@ -12,7 +12,7 @@
  * limitations under the License.
  */
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import { applyChat, NO_CHAT, type ChatAction, type ChatMessage, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
+import { applied, NO_CHAT, type ChatAction, type ChatMessage, type ChatState, type ChatUpdate, type ChatWho } from '@shifting/remote/contracts';
 import { errorMessage } from '../errorMessage';
 import { createListeners } from '../listeners';
 
@@ -28,7 +28,8 @@ function take(update: ChatUpdate): void {
   if (held === null) early.push(update);
   else if (update.number > held) {
     held = update.number;
-    state = update.events.reduce(applyChat, state);
+    const own = new WeakSet<object>();
+    for (const event of update.events) state = applied(state, event, own);
     notify();
   }
 }

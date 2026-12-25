@@ -11,7 +11,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-import { applyChat, CHAT_REPOSITORY, checkedChatAction, hiddenBy, MOST_FILE, NO_CHAT, receivedChat, SEAL_BYTES, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink,
+import { applied, CHAT_REPOSITORY, checkedChatAction, hiddenBy, MOST_FILE, NO_CHAT, receivedChat, SEAL_BYTES, type ChatAction, type ChatConversation, type ChatEvent, type ChatFile, type ChatFrame, type ChatLink,
   type ChatMemoDevice, type ChatMessage, type ChatOutgoing, type ChatSnapshot, type ChatState, type ChatUpdate } from './chat';
 import { ChatFiles, refusal, type ChatFilesHost } from './chatFiles';
 import { Memo, sealedFile } from './memo';
@@ -35,6 +35,8 @@ export type ChatFeedHost = {
 const LOOK_MS = 30_000;
 /** A message the server hasn't sent back by now, while connected, didn't go: it gives no answer to one it won't take. */
 const ECHO_MS = 20_000;
+/** Whoever runs a server could send what takes minutes to apply, here and once more in the window. After so long both answer their person first. */
+const TURN_MS = 50;
 /** How often the window hears how far a file is. */
 const PROGRESS_MS = 200;
 const MOST_REPOSITORIES = 1000;
@@ -105,12 +107,12 @@ export class ChatFeed {
           return;
         }
         more = reply.moreChanges === true;
-        this.take(reply.chat);
+        await this.take(reply.chat);
       }
     }
   }
 
-  private take(value: unknown): void {
+  private async take(value: unknown): Promise<void> {
     const chat = (value ?? {}) as { state?: unknown; run?: unknown; frames?: unknown; memo?: { keys: string[]; devices: ChatMemoDevice[] } };
     if (!LINKS.includes(chat.state)) return;
     const link = chat.state as ChatLink;
@@ -135,17 +137,27 @@ export class ChatFeed {
       else if (frame !== null) events.push(this.memo.opened(frame));
     }
     const unnamed = this.state.people === null;
-    this.apply(events);
+    for (let rest = events; rest.length > 0;) {
+      const started = performance.now();
+      rest = this.apply(rest, started + TURN_MS);
+      // As long again for everything else.
+      if (rest.length > 0) await new Promise(resolve => { setTimeout(resolve, performance.now() - started); });
+    }
     // The server passes over someone it has no GitHub name for, so they ask again once an admin gives it.
     if (starts || unnamed && this.state.people !== null) void this.begin();
   }
 
-  private apply(events: ChatEvent[]): void {
+  /** Applies events until this moment, one at least, and gives back the rest. */
+  private apply(events: ChatEvent[], until = Infinity): ChatEvent[] {
     const changes = events.filter(event => event.kind !== 'link' || event.link !== this.state.link);
-    for (const event of changes) {
+    const own = new WeakSet<object>();
+    let done = 0;
+    while (done < changes.length && (done === 0 || performance.now() < until)) {
+      const event = changes[done++];
       const before = this.state;
-      this.state = applyChat(before, event);
-      if (event.kind === 'messages') this.announce(before, event.conversation, event.messages);
+      const latest = event.kind === 'messages' ? before.conversations[event.conversation]?.latest ?? 0 : 0;
+      this.state = applied(before, event, own);
+      if (event.kind === 'messages') this.announce(latest, event.conversation, event.messages);
       if (event.kind === 'state') this.takesFiles = event.room !== undefined;
       if (event.kind === 'link' && event.link === 'off') {
         this.caughtUp = false;
@@ -162,7 +174,8 @@ export class ChatFeed {
         for (const waiting of this.state.outbox) if (!waiting.unsent) void this.deliver(waiting.id);
       }
     }
-    if (changes.length > 0) this.host.changed({ number: ++this.number, events: changes });
+    if (done > 0) this.host.changed({ number: ++this.number, events: changes.slice(0, done) });
+    return changes.slice(done);
   }
 
   /**
@@ -170,7 +183,7 @@ export class ChatFeed {
    * in a group, one that reaches this person, muted or not, or any other outside its threads when they asked for every message, but none of
    * someone they blocked. What waited before this Mac first caught up only counts as unread.
    */
-  private announce(before: ChatState, id: string, messages: ChatMessage[]): void {
+  private announce(latest: number, id: string, messages: ChatMessage[]): void {
     const { people, conversations } = this.state;
     const conversation = conversations[id];
     if (!this.caughtUp || conversation === undefined || people === null || conversation.status !== 'open') return;
@@ -178,7 +191,7 @@ export class ChatFeed {
     const { direct, mentions, groups } = people.notifications;
     const wanted = (each: ChatMessage) => (each.event === undefined || each.event === 'joined' && conversation.topic === undefined) && hiddenBy(people, conversation, each) !== 'blocked' && (conversation.topic === undefined ? direct && !conversation.muted
       : me !== undefined && each.reaches.includes(me.github.id) ? mentions : groups && !conversation.muted && each.thread === undefined);
-    const seen = Math.max(before.conversations[id]?.latest ?? 0, me?.read ?? 0);
+    const seen = Math.max(latest, me?.read ?? 0);
     const message = messages.findLast(each => each.number > seen && !each.deleted && each.from.id !== me?.github.id && wanted(each));
     if (message !== undefined) this.host.notify(message, conversation, people.notifications.showText && hiddenBy(people, conversation, message) === null, this.state.groups[conversation.topic?.group ?? '']?.name);
   }

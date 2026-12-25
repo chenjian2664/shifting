@@ -344,7 +344,13 @@ export function pictureType(bytes: Uint8Array): 'image/png' | 'image/jpeg' | 'im
   return start.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png' : start.startsWith('\xff\xd8\xff') ? 'image/jpeg' : /^GIF8[79]a/.test(start) ? 'image/gif' : /^RIFF[^]{4}WEBP/.test(start) ? 'image/webp' : null;
 }
 
-export function applyChat(state: ChatState, event: ChatEvent): ChatState {
+export const applyChat = (state: ChatState, event: ChatEvent): ChatState => applied(state, event, new WeakSet());
+
+/**
+ * One of the events that come at once. `own` holds the records only they have seen, each copied when the first of them changes it: with a copy
+ * for every event, thousands take minutes.
+ */
+export function applied(state: ChatState, event: ChatEvent, own: WeakSet<object>): ChatState {
   switch (event.kind) {
     case 'link':
       return event.link === 'off' ? { ...NO_CHAT, link: 'off' } : { ...state, link: event.link };
@@ -359,28 +365,29 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
       // What came in it before it was named wasn't sealed, so it isn't theirs.
       const held = state.conversations[memo.conversation];
       return put({ ...state, people }, { ...(held?.memo === true ? held : EMPTY), id: memo.conversation, memo: true, status: 'open',
-        members: [{ github: memo.github }], unread: 0, mentions: 0, muted: false, pinned: false, listed: true });
+        members: [{ github: memo.github }], unread: 0, mentions: 0, muted: false, pinned: false, listed: true }, own);
     }
     case 'found':
       return { ...state, found: { query: event.query, people: event.people } };
     case 'conversation': {
       const { kind: _kind, ...stands } = event;
       if (stands.status === 'hidden') {
-        const { [stands.id]: _hidden, ...others } = state.conversations;
+        const conversations = owned(state.conversations, own);
+        delete conversations[stands.id];
         // Without members it's over: who left the server isn't to be found there any more either.
-        return { ...state, conversations: others, found: stands.members.length === 0 ? null : state.found };
+        return { ...state, conversations, found: stands.members.length === 0 ? null : state.found };
       }
-      return put(state, { ...(state.conversations[stands.id] ?? EMPTY), ...stands, listed: true });
+      return put(state, { ...(state.conversations[stands.id] ?? EMPTY), ...stands, listed: true }, own);
     }
     case 'messages': {
       const held = state.conversations[event.conversation];
       const outbox = state.outbox.filter(waiting => !event.messages.some(message => message.id === waiting.id));
       const next = outbox.length === state.outbox.length ? state : { ...state, outbox };
-      return held === undefined ? next : put(next, received(held, event, state.catching));
+      return held === undefined ? next : put(next, received(held, event, state.catching), own);
     }
     case 'pins': {
       const held = state.conversations[event.conversation];
-      return held === undefined ? state : put(state, { ...held, pins: event.pins });
+      return held === undefined ? state : put(state, { ...held, pins: event.pins }, own);
     }
     case 'searched': {
       const { kind: _kind, ...page } = event;
@@ -401,19 +408,28 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
       const known = new Set(page.page === 0 ? [] : held.files.map(each => each.file.id));
       const files = [...page.page === 0 ? [] : held.files, ...page.files.filter(each => !known.has(each.file.id))];
       // Past the last page there's no more to ask for, whatever came or went meanwhile.
-      return { ...state, files: { ...state.files, [key]: { ...page, count: page.files.length === 0 ? files.length : page.count, files } } };
+      const lists = owned(state.files, own);
+      lists[key] = { ...page, count: page.files.length === 0 ? files.length : page.count, files };
+      return { ...state, files: lists };
     }
     case 'caughtUp':
+      if (!state.catching) return state;
       return { ...state, catching: false, groups: each(state.groups, group => group.listed ? group : null), conversations: each(state.conversations, held =>
         // One that nothing came of has nothing: the server doesn't say so.
         held.listed ? { ...held, whole: held.whole || held.messages.length === 0, change: held.heard, latest: Math.max(held.latest, held.topic?.last ?? 0) } : null) };
     case 'group': {
       const { kind: _kind, ...group } = event;
-      return { ...state, groups: { ...state.groups, [group.id]: { ...group, listed: true } } };
+      const groups = owned(state.groups, own);
+      groups[group.id] = { ...group, listed: true };
+      return { ...state, groups };
     }
     case 'gone': {
-      const { [event.group]: _gone, ...groups } = state.groups;
-      return { ...state, groups, conversations: each(state.conversations, held => held.topic?.group === event.group ? null : held) };
+      // Once caught up, the group of each topic here is here too.
+      if (!state.catching && !Object.hasOwn(state.groups, event.group)) return state;
+      const [groups, conversations] = [owned(state.groups, own), owned(state.conversations, own)];
+      delete groups[event.group];
+      for (const { id, topic } of Object.values(conversations)) if (topic?.group === event.group) delete conversations[id];
+      return { ...state, groups, conversations };
     }
     case 'linked':
       return { ...state, linked: { group: event.group, code: event.code } };
@@ -422,8 +438,8 @@ export function applyChat(state: ChatState, event: ChatEvent): ChatState {
     case 'loading': {
       const held = state.conversations[event.conversation];
       if (held === undefined) return state;
-      if (event.thread === undefined) return put(state, { ...held, loading: true });
-      return put(state, { ...held, threads: { ...held.threads, [event.thread]: { ...(held.threads[event.thread] ?? { messages: [], whole: false }), loading: true } } });
+      if (event.thread === undefined) return put(state, { ...held, loading: true }, own);
+      return put(state, { ...held, threads: { ...held.threads, [event.thread]: { ...(held.threads[event.thread] ?? { messages: [], whole: false }), loading: true } } }, own);
     }
     case 'sending':
       return { ...state, outbox: [...state.outbox.filter(waiting => waiting.id !== event.message.id), { ...event.message, unsent: false }] };
@@ -464,8 +480,17 @@ function each<T extends { id: string }>(all: Record<string, T>, change: (held: T
   }));
 }
 
-function put(state: ChatState, conversation: ChatConversation): ChatState {
-  return { ...state, conversations: { ...state.conversations, [conversation.id]: conversation } };
+function owned<T extends object>(record: T, own: WeakSet<object>): T {
+  if (own.has(record)) return record;
+  const copy = { ...record };
+  own.add(copy);
+  return copy;
+}
+
+function put(state: ChatState, conversation: ChatConversation, own: WeakSet<object>): ChatState {
+  const conversations = owned(state.conversations, own);
+  conversations[conversation.id] = conversation;
+  return { ...state, conversations };
 }
 
 /**
@@ -514,13 +539,20 @@ function threaded(held: ChatConversation['threads'], messages: ChatMessage[]): C
   }));
 }
 
-/** Each message once, as its latest change left it, by its number; numbers may skip. */
+/** Each message once, as its latest change left it, by its number, which it keeps; numbers may skip. */
 function merged(held: ChatMessage[], messages: ChatMessage[]): ChatMessage[] {
-  const byID = new Map(held.map(message => [message.id, message]));
+  const all = [...held];
   for (const message of messages) {
-    if ((byID.get(message.id)?.change ?? 0) <= message.change) byID.set(message.id, message);
+    let [at, end] = [0, all.length];
+    while (at < end) {
+      const middle = Math.floor((at + end) / 2);
+      if (all[middle].number < message.number) at = middle + 1;
+      else end = middle;
+    }
+    if (all[at]?.id !== message.id) all.splice(at, 0, message);
+    else if (all[at].change <= message.change) all[at] = message;
   }
-  return [...byID.values()].sort((one, other) => one.number - other.number);
+  return all;
 }
 
 // The server closes a device that says anything else, so what the window sends is checked by the same rules first; what the server
