@@ -517,7 +517,7 @@ function CommentCard({ activity, viewerLogin, privateThreads, pr, onDetailUpdate
         {editDraft !== null && commentId !== null
           ? <CommentEditor pr={pr} target={activity.eventType === 'reviewed' ? 'review' : 'issue_comment'} commentId={commentId}
             body={body} draft={editDraft} onDraftChange={setEditDraft} onDetailUpdate={onDetailUpdate} onClose={() => setEditDraft(null)} />
-          : <Words><MarkdownBody body={body} repository={pr.repo} /></Words>}
+          : <Words><MarkdownBody posted body={body} repository={pr.repo} /></Words>}
         {privateThreads !== undefined && threadKey !== null && <PrivateThreadTab threads={privateThreads} threadKey={threadKey} />}
       </div>
       <Reactions reactions={reaction?.reactions ?? activity.payload.reactions} reaction={reaction} />
@@ -784,7 +784,7 @@ export function ReviewThread({ activity, viewerLogin, privateThreads, pr, worksp
       {pendingReplies.map((comment, index) => (
         <ReviewThreadMessage key={index} timestamp={null}
           author={viewerLogin ? <UserAvatar login={viewerLogin} size={20} showLogin /> : <strong>You</strong>}>
-          <Prose><MarkdownBody body={comment.body} repository={pr.repo} /></Prose>
+          <Prose><MarkdownBody posted body={comment.body} repository={pr.repo} /></Prose>
         </ReviewThreadMessage>
       ))}
       {notes}
@@ -846,7 +846,7 @@ function ThreadComment({ comment, fallbackUrl, suggestion, viewerLogin, pr, onDe
         ? <CommentEditor pr={pr} target="review_comment" commentId={commentId} body={comment.body} suggestion={suggestion}
           draft={editDraft} onDraftChange={draft => onEditChange({ commentId, draft })}
           onDetailUpdate={onDetailUpdate} onClose={() => onEditChange(null)} />
-        : <Words><MarkdownBody body={comment.body} repository={pr.repo} suggestion={suggestion} /></Words>)}
+        : <Words><MarkdownBody posted body={comment.body} repository={pr.repo} suggestion={suggestion} /></Words>)}
       {privateThreads !== undefined && threadKey !== null && <PrivateThreadTab threads={privateThreads} threadKey={threadKey} />}
     </ReviewThreadMessage>
   );

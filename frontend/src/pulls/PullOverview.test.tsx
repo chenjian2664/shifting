@@ -1137,7 +1137,7 @@ describe('PullOverview', () => {
   });
 
   it('renders nested details, linked image badges, and underscore emphasis', () => {
-    const html = renderToStaticMarkup(<MarkdownBody body={'[![Review Change Stack](https://example.com/badge.svg)](https://example.com/review)\n\n<details><summary>Recent review info</summary><details><summary>Commits</summary>hidden commit</details>hidden availability</details>\n\n**Merge Risk:** _⚪ Minimal_'} />);
+    const html = renderToStaticMarkup(<MarkdownBody posted body={'[![Review Change Stack](https://example.com/badge.svg)](https://example.com/review)\n\n<details><summary>Recent review info</summary><details><summary>Commits</summary>hidden commit</details>hidden availability</details>\n\n**Merge Risk:** _⚪ Minimal_'} />);
 
     expect(html).toContain('<a class="md-image-link" href="https://example.com/review"><img src="https://example.com/badge.svg" alt="Review Change Stack"/></a>');
     expect(html).toContain('<summary>Recent review info</summary><div class="markdown-body"><details class="md-details"><summary>Commits</summary>');
@@ -1145,7 +1145,7 @@ describe('PullOverview', () => {
   });
 
   it('renders HTML image anchors as image links and drops dark-mode-only assets', () => {
-    const html = renderToStaticMarkup(<MarkdownBody body={'<a href="https://app.coderabbit.ai/stack#gh-light-mode-only"><img src="https://example.com/light.svg" alt="Review Change Stack" width="202"></a><a href="https://app.coderabbit.ai/stack#gh-dark-mode-only"><img src="https://example.com/dark.svg" alt="Review Change Stack"></a>\n\n<img src="https://example.com/shot.png" alt="Screenshot">'} />);
+    const html = renderToStaticMarkup(<MarkdownBody posted body={'<a href="https://app.coderabbit.ai/stack#gh-light-mode-only"><img src="https://example.com/light.svg" alt="Review Change Stack" width="202"></a><a href="https://app.coderabbit.ai/stack#gh-dark-mode-only"><img src="https://example.com/dark.svg" alt="Review Change Stack"></a>\n\n<img src="https://example.com/shot.png" alt="Screenshot">'} />);
 
     expect(html).toContain('<a class="md-image-link" href="https://app.coderabbit.ai/stack#gh-light-mode-only"><img src="https://example.com/light.svg" alt="Review Change Stack"/></a>');
     expect(html).toContain('<img class="md-image" src="https://example.com/shot.png" alt="Screenshot"/>');

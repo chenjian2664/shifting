@@ -82,7 +82,7 @@ export default function ReviewComments({ cards, selectedPath, repository, unavai
           </button></footer>}>
           {card.messages.map((message, index) => <ReviewThreadMessage key={index} author={<strong>{message.author}</strong>} timestamp={message.timestamp}>
             {index === 0 && card.title && <strong>{card.title}</strong>}
-            <MarkdownBody body={message.body} repository={repository} />
+            <MarkdownBody posted={card.kind === 'Posted'} body={message.body} repository={repository} />
           </ReviewThreadMessage>)}
         </ReviewThreadCard>;
       })}

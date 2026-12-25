@@ -173,7 +173,7 @@ function Parts({ repo, number, workspaceId, viewer, links, listed, onSent, issue
   return <>
     <div className="pull-details is-inline">
       <DetailSection title="About">
-        {issue.body.trim() === '' ? <DetailNone>No description</DetailNone> : <AboutText><MarkdownBody body={issue.body} repository={repo} /></AboutText>}
+        {issue.body.trim() === '' ? <DetailNone>No description</DetailNone> : <AboutText><MarkdownBody posted body={issue.body} repository={repo} /></AboutText>}
       </DetailSection>
       {workspaceId !== null && !readOnly && <Comment {...{ repo, number, workspaceId, viewer, issue, activities }} onPosted={event => {
         // Words that only gave a command leave no comment.

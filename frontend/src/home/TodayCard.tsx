@@ -350,7 +350,7 @@ function IssueWork({ item, target, talk }: { item: string; target: AgendaTargetD
   return (
     <div className="home-today__work"><Folds>
       {body !== '' && <Fold item={item} name="description" icon={BookOpen} label="Description" hint={describe(body)}>
-        {() => <div className="home-fold__description"><MarkdownBody body={body} repository={repo ?? undefined} /></div>}
+        {() => <div className="home-fold__description"><MarkdownBody posted body={body} repository={repo ?? undefined} /></div>}
       </Fold>}
       <TalkFold item={item} talk={talk} />
     </Folds></div>

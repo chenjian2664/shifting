@@ -150,7 +150,7 @@ function Opened({ event, link, ...drawing }: { event: PullEvent; link?: ReactNod
     </>}>
       {(body !== '' || listed) && <div className="activity-cards__list">
         {listed && <div id={id}><Files item={`pr:${repo}#${number}`} where={{ repo, number, workspaceId, accountId }} /></div>}
-        {body !== '' && <TimelineQuote lines={DESCRIPTION_LINES} more="Show the whole description"><MarkdownBody body={body} repository={repo} /></TimelineQuote>}
+        {body !== '' && <TimelineQuote lines={DESCRIPTION_LINES} more="Show the whole description"><MarkdownBody posted body={body} repository={repo} /></TimelineQuote>}
       </div>}
     </TimelineItem>
   );

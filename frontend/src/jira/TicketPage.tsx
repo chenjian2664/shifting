@@ -165,8 +165,8 @@ export default function TicketPage({ location, start = false, draft, replaces, s
           <article className="pr-card" aria-label="Description">
             <header className="pr-card__header">{detail === null ? <span>Description</span> : <><JiraAvatar person={detail.reporter} /><strong>{detail.reporter?.displayName ?? 'Unknown'}</strong><Created detail={detail} /></>}
               <Button variant="ghost" size="icon-sm" type="button" aria-label="Edit the description in Jira" title="Edit in Jira" onClick={() => { void window.bridge.openInAppBrowser(issue.url); }}><Pencil aria-hidden="true" /></Button></header>
-            <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody body={issue.body || 'No description.'} />
-              {detail?.richTextFields.map(field => <section key={field.id} aria-label={field.name}><h3 className="ticket-page__field">{field.name}</h3><MarkdownBody body={field.body} /></section>)}</Prose>
+            <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={issue.body || 'No description.'} />
+              {detail?.richTextFields.map(field => <section key={field.id} aria-label={field.name}><h3 className="ticket-page__field">{field.name}</h3><MarkdownBody posted body={field.body} /></section>)}</Prose>
           </article>
           {detail !== null && <JiraSubtasks detail={detail} at={at} />}
           <WorkOnIt link={link} ended={task?.ended === true} onOpen={openTask} />

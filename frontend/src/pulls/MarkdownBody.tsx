@@ -1056,6 +1056,10 @@ function useReadEarly(key: string, wanted: boolean): boolean {
 /** A text can nest thousands of quotes or details, too deep for a page to draw: past this many the rest is words. */
 const DEEPEST = 10;
 
+/** The code one text shows, in its colors. Finding out which language some is in tries them all, so that's done for the first few only: a text can have thousands. */
+const Colored = createContext<Map<string, string>>(new Map());
+const MOST_GUESSED = 10;
+
 /** In a group's chat, the usernames there, in lowercase, and the reader's own: an `@` before one of them names that person. */
 export const PeopleInChat = createContext<{ names: ReadonlySet<string>; you: string } | null>(null);
 
@@ -1067,15 +1071,28 @@ function Named({ text, inWord }: { text: string; inWord: boolean }) {
   return people === null ? <span className="md-link">{text}</span> : <>{text}</>;
 }
 
-/** `to` is where the link it stands in goes. */
+/** Somebody posted the words where others read them, so they hold nothing that only this Mac knows. */
+const Posted = createContext(false);
+const GITHUB_PICTURE = /^(?:https:\/\/(?:[\w-]+\.)*(?:github\.com|githubusercontent\.com|githubassets\.com)\/|data:image\/)/;
+
+/**
+ * `to` is where the link it stands in goes. The hosting server's own pictures and GitHub's are drawn. Loading another site's tells it whatever
+ * stands in the address, and an agent could be talked into writing there what it knows, so those are drawn in posted words only, and are links
+ * in all others. One at a plain `http` address always is: this Mac would ask its own network, or itself.
+ */
 function Picture({ src, alt, to }: { src: string; alt: string; to?: string }) {
-  if (!useContext(FromChat)) return <img className={to === undefined ? 'md-image' : undefined} src={src} alt={to === undefined ? alt : linkWords(alt, to)} />;
+  const { server } = useHostingPresentation();
+  const isPosted = useContext(Posted);
+  // As the browser reads it, which passes over spaces and line breaks.
+  const address = URL.parse(src)?.href ?? '';
+  const isDrawn = GITHUB_PICTURE.test(address) || server && address.startsWith(`${server.webBaseUrl}/`) || isPosted && address.startsWith('https:');
+  if (!useContext(FromChat) && isDrawn) return <img className={to === undefined ? 'md-image' : undefined} src={src} alt={to === undefined ? alt : linkWords(alt, to)} />;
   const words = linkWords(alt || src, to ?? src);
-  if (to !== undefined) return <>{words}</>;
+  if (to !== undefined || address === '') return <>{words}</>;
   return <a href={src} onClick={event => { event.preventDefault(); void openMarkdownLink(src); }}>{words}</a>;
 }
 
-export default function MarkdownBody({ body, className = '', repository, resolveWebLink, suggestion, onTaskToggle, tasksDisabled = false, typed = false }: {
+export default function MarkdownBody({ body, className = '', repository, resolveWebLink, suggestion, onTaskToggle, tasksDisabled = false, typed = false, posted = false }: {
   body: string;
   className?: string;
   repository?: string;
@@ -1090,6 +1107,8 @@ export default function MarkdownBody({ body, className = '', repository, resolve
    * links work for any repository.
    */
   typed?: boolean;
+  /** Words that somebody posted on GitHub or Jira, whose pictures load from any site. */
+  posted?: boolean;
 }) {
   const { server, repository: workspaceRepository } = useHostingPresentation();
   const hostingLink = useMemo<WebLinkResolver | undefined>(() => server?.provider !== 'GITLAB' ? undefined : href => {
@@ -1114,14 +1133,16 @@ export default function MarkdownBody({ body, className = '', repository, resolve
   // Parsing and highlighting cost far more than the render, and a long thread re-renders on every keystroke and poll.
   const blocks = useMemo(() => {
     const document = extractHttpLinkDefinitions(fenceIndentedCode(body));
-    return <ReadEarly.Provider value={new Set()}><MarkdownBlocks markdown={typed ? document.body : htmlToMarkdown(document.body)} definitions={document.definitions} repository={referenceRepository} resolveWebLink={resolveWebLink}
-      suggestion={suggestionKey === undefined ? undefined : JSON.parse(suggestionKey) as SuggestionBase}
-      tasksInteractive={tasksInteractive} tasksDisabled={tasksDisabled} /></ReadEarly.Provider>;
+    return <ReadEarly.Provider value={new Set()}><Colored.Provider value={new Map()}>
+      <MarkdownBlocks markdown={typed ? document.body : htmlToMarkdown(document.body)} definitions={document.definitions} repository={referenceRepository} resolveWebLink={resolveWebLink}
+        suggestion={suggestionKey === undefined ? undefined : JSON.parse(suggestionKey) as SuggestionBase}
+        tasksInteractive={tasksInteractive} tasksDisabled={tasksDisabled} />
+    </Colored.Provider></ReadEarly.Provider>;
   }, [body, typed, referenceRepository, resolveWebLink, suggestionKey, tasksInteractive, tasksDisabled]);
   const inChat = useContext(FromChat);
   return (
     <div className={`markdown-body ${className}`.trim()} onChange={toggleTask}>
-      <FromChat.Provider value={typed || inChat}>{blocks}</FromChat.Provider>
+      <FromChat.Provider value={typed || inChat}><Posted.Provider value={posted}>{blocks}</Posted.Provider></FromChat.Provider>
     </div>
   );
 }
@@ -1138,6 +1159,7 @@ function MarkdownBlocks({ markdown, definitions, repository, resolveWebLink, sug
   depth?: number;
 }) {
   const inChat = useContext(FromChat);
+  const colored = useContext(Colored);
   const blocks: Block[] = depth < DEEPEST ? markdownBlocks(markdown, repository) : [{ kind: 'paragraph', text: markdown }];
   return <>
       {blocks.map((block, index) => {
@@ -1157,11 +1179,15 @@ function MarkdownBlocks({ markdown, definitions, repository, resolveWebLink, sug
           if (!inChat && block.language.toLowerCase() === 'mermaid') return <MermaidDiagram source={block.text} key={key} />;
           if (suggestion && block.language.toLowerCase() === 'suggestion') return <SuggestedChange base={suggestion} text={block.text} key={key} />;
           const isMarkdown = /^(?:md|markdown)$/i.test(block.language);
+          const language = block.language.toLowerCase();
+          const code = `${language}\n${block.text}`;
+          const html = colored.get(code) ?? coloredCode(block.text, language, !inChat && colored.size < MOST_GUESSED);
+          colored.set(code, html);
           return (
             <div className="md-code-block" key={key}>
               {!isMarkdown && <span>{block.language || 'Plain text'}</span>}
               <pre><code className="hljs" data-language={block.language}
-                dangerouslySetInnerHTML={{ __html: coloredCode(block.text, block.language.toLowerCase(), !inChat) }} /></pre>
+                dangerouslySetInnerHTML={{ __html: html }} /></pre>
             </div>
           );
         }

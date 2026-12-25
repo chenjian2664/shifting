@@ -47,7 +47,7 @@ export function PullFolds({ item, target, talk }: { item: string; target: Agenda
     <Folds>
       {body !== '' && (
         <Fold item={item} name="description" icon={BookOpen} label="Description" hint={describe(body)}>
-          {() => <div className="home-fold__description"><Scoped where={where}><MarkdownBody body={body} repository={where.repo} /></Scoped></div>}
+          {() => <div className="home-fold__description"><Scoped where={where}><MarkdownBody posted body={body} repository={where.repo} /></Scoped></div>}
         </Fold>
       )}
       {pull !== null && said !== null && (

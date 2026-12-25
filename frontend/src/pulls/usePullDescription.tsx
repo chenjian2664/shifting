@@ -96,7 +96,7 @@ export function usePullDescription(pr: Pick<PullRequestDto, 'origin'>, detail: P
 
   return {
     body,
-    text: <MarkdownBody body={body || 'No description provided.'} repository={detail.repo} tasksDisabled={saving}
+    text: <MarkdownBody posted body={body || 'No description provided.'} repository={detail.repo} tasksDisabled={saving}
       onTaskToggle={canEdit ? (taskIndex, checked) => {
         const nextBody = toggleMarkdownTask(body, taskIndex, checked);
         if (nextBody !== body) void persistBody(nextBody);

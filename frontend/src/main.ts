@@ -14,6 +14,7 @@
 // First: a window onto a Cloud host sets its own data folder before anything reads it.
 import { chooseWork, clientBackend, clientHost, clientLink as clientLinkHelper, firstStart, guardClientCalls, isClient, signInServer, workRuns } from './clientMode';
 import { fetchPart, listParts, needsPart, onPartProgress, PART_NAMES, removePart, settleParts } from './parts';
+import { stopPlainPictures } from './plainPictures';
 import { backendJson, backendJsonIfChanged, sharedRead } from './backendJson';
 import { BackendHttpError } from './backendHttpError';
 import type { JiraLocation } from './jira/contracts';
@@ -3259,6 +3260,7 @@ app.on('ready', async () => {
   powerMonitor.on('resume', () => companion.refreshHint());
   session.defaultSession.webRequest.onHeadersReceived({ urls: ['https://avatars.githubusercontent.com/*', 'https://github.com/*'] },
     (details, callback) => callback(avatarCacheHeaders(details)));
+  stopPlainPictures(session.defaultSession);
   nativeTheme.on('updated', () => {
     for (const window of BrowserWindow.getAllWindows()) window.setBackgroundColor(windowBackground());
   });

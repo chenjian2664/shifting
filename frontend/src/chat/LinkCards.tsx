@@ -86,7 +86,7 @@ function CommentCard({ link, detail, payload, comment, onOpen }: { link: ItemLin
       <button type="button" className="lrc__action" onClick={() => void window.bridge.openInAppBrowser(link.href, undefined, true)}>Open on GitHub</button>
     </footer>}>
     <ReviewThreadMessage timestamp={comment.timestamp} author={<UserAvatar login={comment.actor ?? 'github'} avatarUrl={comment.actorAvatarUrl} size={20} showLogin />}>
-      <MarkdownBody body={comment.body ?? ''} repository={`${link.reference.owner}/${link.reference.repo}`} suggestion={reviewThreadSuggestion(payload)} />
+      <MarkdownBody posted body={comment.body ?? ''} repository={`${link.reference.owner}/${link.reference.repo}`} suggestion={reviewThreadSuggestion(payload)} />
     </ReviewThreadMessage>
   </ReviewThreadCard>;
 }

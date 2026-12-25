@@ -64,7 +64,7 @@ export async function run(): Promise<boolean> {
     assert(opened.at(-1) === link.href, 'Opening the reference must use the issue URL');
 
     const discussion = 'https://github.com/owner/repository/pull/42#discussion_r7';
-    flushSync(() => root.render(<MarkdownBody body={`[![Minor](https://example.com/minor.svg) Check the missing value.](${discussion})`} />));
+    flushSync(() => root.render(<MarkdownBody posted body={`[![Minor](https://example.com/minor.svg) Check the missing value.](${discussion})`} />));
     const badge = element<HTMLImageElement>('a img', host, 'Missing linked finding badge');
     badge.click();
     await settle();

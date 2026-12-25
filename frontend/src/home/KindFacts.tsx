@@ -109,7 +109,7 @@ export function TicketFolds({ item, target }: { item: string; target: AgendaTarg
     <Folds>
       {issue.body.trim() !== '' && (
         <Fold item={item} name="description" label="Description">
-          {() => <div className="home-fold__description"><MarkdownBody body={issue.body} /><FoldEnd item={item} name="description" label="Fold description" /></div>}
+          {() => <div className="home-fold__description"><MarkdownBody posted body={issue.body} /><FoldEnd item={item} name="description" label="Fold description" /></div>}
         </Fold>
       )}
       <Fold item={item} name="linked" label="Linked" count={links.length} hint={links.slice(0, 2).map(link => link.issue.key).join(', ')}>

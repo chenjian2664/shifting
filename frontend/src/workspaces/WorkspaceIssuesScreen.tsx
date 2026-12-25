@@ -636,7 +636,7 @@ export function IssueOverview({ issue, readOnly = false, metadata, timeline, par
           <article className="pr-card pr-description">
             <CardHeader actor={issue.author} avatarUrl={issue.authorAvatarUrl} timestamp={issue.createdAt}
               actions={{ link: issue.htmlUrl, markdown: description, onQuote: () => quote(description) }} />
-            <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody body={description} repository={repository} /></Prose>
+            <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={description} repository={repository} /></Prose>
           </article>
           <IssueEvents groups={groupTimelineActivities(issueActivities(timeline, metadata))} issue={issue} repository={repository} onQuote={quote} />
           {timelineLoading && (timeline.length === 0
@@ -668,7 +668,7 @@ function IssueComment({ event, fallbackUrl, repository, onQuote }: {
           markdown: body,
           onQuote: onQuote && (() => onQuote(body)),
         }} />
-      <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody body={body} repository={repository} /></Prose>
+      <Prose className="px-4 py-(--card-pad-y)"><MarkdownBody posted body={body} repository={repository} /></Prose>
       <ReactionCounts reactions={event.payload.reactions} />
     </article>
   );
