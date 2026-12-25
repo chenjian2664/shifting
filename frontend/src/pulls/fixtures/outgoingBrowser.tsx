@@ -102,6 +102,7 @@ async function open(activity: Entry[] = [], over: Partial<typeof github> = {}, n
       return reviewDraftFixture({ repo, number: wanted, ...review });
     },
     editReviewDraftComment: async (repo, wanted, version, id, body) => {
+      await gate?.promise;
       if (version !== review.version) throw new Error('Your pending review changed in another window; reload it');
       review = { ...review, version: version + 1, items: review.items.map(each => each.id === id ? { ...each, body } : each) };
       return reviewDraftFixture({ repo, number: wanted, ...review });
@@ -688,6 +689,42 @@ export const run = () => runScenarios([
     await draw(false); await draw(true);
     textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
     assert(review.items[0].body === 'Not needed' && shown('.pr-review-sheet .dialog-error') === undefined, `It must still be saved: ${review.items[0].body} | ${says(shown('.pr-review-sheet .dialog-error'))}`);
+    // Left for good, it is there again with the review.
+    const change = () => shown<HTMLTextAreaElement>('textarea[aria-label="Edit pending review comment"]');
+    need<HTMLButtonElement>('.pr-review-sheet__edit').click(); await settle();
+    await type(change() ?? field(), 'Not needed at all');
+    flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
+    await draw(true); await until(() => shown('.submit-review') !== undefined, 'The page must show');
+    need<HTMLButtonElement>('.submit-review').click(); await waits(20);
+    assert(change()?.value === 'Not needed at all', `A change that was not saved must not be lost: ${change()?.value ?? 'no box'}`);
+    textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
+    assert(String(review.items[0].body) === 'Not needed at all' && change() === undefined, `And be saved then: ${review.items[0].body}`);
+    // One that is written on while it is saved outlives that save.
+    const edit = (index: number) => [...need('.pr-review-sheet').querySelectorAll<HTMLButtonElement>('.pr-review-sheet__edit')][index].click();
+    const again = async () => {
+      flushSync(() => page.root.render(<p>Elsewhere</p>)); await settle();
+      await draw(true); await until(() => shown('.submit-review') !== undefined, 'The page must show');
+      need<HTMLButtonElement>('.submit-review').click(); await waits(20);
+    };
+    edit(0); await settle();
+    await type(change() ?? field(), 'Needed');
+    let answer = hold();
+    textButton('Save', need('.pr-review-sheet')).click(); await settle();
+    await again();
+    await type(change() ?? field(), 'Needed after all');
+    answer.resolve(); await waits(20);
+    assert(String(review.items[0].body) === 'Needed' && change()?.value === 'Needed after all', `What was written since must stay: ${change()?.value ?? 'no box'}`);
+    textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
+    assert(String(review.items[0].body) === 'Needed after all' && change() === undefined, `And be saved in its turn: ${review.items[0].body} | ${says(shown('.pr-review-sheet .dialog-error'))}`);
+    // So does a change to another comment that was begun meanwhile.
+    review = { ...review, items: [...review.items, { ...WAITS, id: 'other', line: 10 }] };
+    await again(); edit(0); await settle();
+    await type(change() ?? field(), 'Needed'); answer = hold();
+    textButton('Save', need('.pr-review-sheet')).click(); await settle();
+    await again(); textButton('Cancel', need('.pr-review-sheet')).click(); await settle(); edit(1); await settle();
+    await type(change() ?? field(), 'The other one'); answer.resolve(); await waits(20);
+    textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
+    assert(review.items.map(each => each.body).join() === 'Needed,The other one' && change() === undefined, `Each must keep its own: ${review.items.map(each => each.body).join()} | ${says(shown('.pr-review-sheet .dialog-error'))}`);
   }],
   ['A review waits for a change to one of its comments that is still being written', async () => {
     await open();

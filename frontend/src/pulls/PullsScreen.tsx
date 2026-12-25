@@ -100,7 +100,7 @@ import { CopyDetails, inShort } from '../ErrorDetails';
 import PullRequestHeader, { LineDelta, type PrivateThreadsChoice } from './PullRequestHeader';
 import { usePullRequestTaskActions } from './PullRequestTaskActions';
 import PullRowItem from './PullRowItem';
-import { changeTo, PendingReviewComments, settleChange, type PendingReviewCommentChange } from './ReviewDrafts';
+import { changeTo, PendingReviewComments, settleChange, useReviewDraft as useUnsentWords, wordsOf, type PendingReviewCommentChange } from './ReviewDrafts';
 import { usePendingReviewComments, useReviewDraft } from './usePendingReviewComments';
 import { ReviewThreadCard, ReviewThreadCodeTitle, ReviewThreadMessage } from './ReviewThreadCard';
 import { useKeptKeyboard } from './useKeptKeyboard';
@@ -1603,8 +1603,6 @@ export function ReviewDialog({
   /** What is being saved, for the button that waits for it. */
   const [saving, setSaving] = useState<string | null>(null);
   const [unsavedClose, setUnsavedClose] = useState(false);
-  /** `from` is what the comment said when Edit was chosen, and `change` what its own card was changing it to. */
-  const [commentEdit, setCommentEdit] = useState<{ key: string; body: string; from: string; change: string | null } | null>(null);
   const busy = submitting || saving !== null || command.loading;
   const [actionError, setActionError] = useState<string | null>(null);
   /** The error is why the review was not sent. */
@@ -1612,6 +1610,9 @@ export function ReviewDialog({
   const setError = useCallback((text: string | null) => { setActionError(text); setNotSent(false); }, []);
   const error = actionError ?? draftError;
   const draftComments = draft?.items.filter(item => !item.published && (item.included || item.publication !== null)) ?? [];
+  /** `from` is what the comment said when Edit was chosen, and `change` what its own card was changing it to. It is there again when the page was left, as long as its comment is. */
+  const [unsavedEdit, setCommentEdit] = useUnsentWords<{ key: string; body: string; from: string; change: string | null } | null>('review:edit', null, wordsOf(detail));
+  const commentEdit = draftComments.some(item => item.id === unsavedEdit?.key) ? unsavedEdit : null;
   // Review text stays as sent until delivery is settled.
   const reviewSend = draft?.reviewPublication?.state ?? null;
   const sending = reviewSend === 'RESERVED' || draft?.items.some(item => item.publication?.state === 'RESERVED');
@@ -1661,7 +1662,7 @@ export function ReviewDialog({
   }, [draft, authored]);
 
   /** Closes it once its words are saved, sent, or let go on purpose. */
-  const finish = useCallback(() => { savedDraft.current = null; onClose(); }, [onClose]);
+  const finish = useCallback(() => { savedDraft.current = null; setCommentEdit(null); onClose(); }, [onClose, setCommentEdit]);
   // The window's own keys can leave its page while it is open. What is written is saved then as Close saves it.
   const leave = useRef(() => {});
   leave.current = () => {
@@ -1802,9 +1803,11 @@ export function ReviewDialog({
     await writeDraft('edit', async loaded => {
       // The draft may have been saved in the meantime, but not another text of this comment.
       if (loaded.items.find(item => item.id === commentEdit.key)?.body !== commentEdit.from) throw new Error('This pending comment changed. Cancel to edit what it says now.');
-      await save(commentEdit.body.trim(), savedDraft.current?.version ?? loaded.version);
+      const body = commentEdit.body.trim();
+      await save(body, savedDraft.current?.version ?? loaded.version);
       settleCard();
-      setCommentEdit(null);
+      // What was written since goes on from what the comment says now, and a change to another one is none of this.
+      setCommentEdit(current => current?.key !== commentEdit.key ? current : current.body === commentEdit.body ? null : { ...current, from: body });
     });
   };
   const hasOutgoing = outgoing.length > 0;
