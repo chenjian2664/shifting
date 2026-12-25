@@ -16,7 +16,7 @@ import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
 import { assert, button, changeInput, controlTimers, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { AssistantViewDto, Bridge, SlackCardDto, SlackHandoffDto, SlackSendInput } from '../../types';
-import { HOLD_MS, actingOf, forgetHolds, hold, useHolds } from '../hold';
+import { HOLD_MS, actingOf, forgetHolds, forgetKept, hold, useHolds } from '../hold';
 import { SlackDecideCard } from '../SlackDecideCard';
 import '../../index.css';
 import '../../css/home-cards.css';
@@ -399,6 +399,63 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => box.value === 'on it, polished' && fixture.host.querySelector('.slack-drafted') !== null, 'Polish puts better words in the composer, marked');
         changeInput(box, ''); await settle();
         assert(button('Draft reply', fixture.host) !== null, 'An empty composer offers Draft reply again');
+      }
+      finally { fixture.dispose(); }
+    }],
+    ['keeps a drafted ticket as the user left it, until it is created or discarded', async () => {
+      stub({ asked: [], sent: [] });
+      const card = { ...CARD, key: 'slack:C0ESC:1796720012.000100', handoff: { ...HANDOFF, status: 'ANSWERED' as const, answer: ANSWER, endedAt: '2026-12-09T10:24:00Z' } };
+      let fixture = show(card);
+      const fields = () => [...fixture.host.querySelectorAll<HTMLInputElement>('form[aria-label="New Jira ticket, not created yet"] :is(input, select, textarea)')];
+      const values = () => fields().map(field => field.value).join(' | ');
+      const { draftSlackTicket } = window.bridge;
+      let drafted = () => {};
+      window.bridge.draftSlackTicket = async key => { await new Promise<void>(done => { drafted = done; }); return draftSlackTicket(key); };
+      try {
+        await settle();
+        conversations(fixture.host)?.click(); await settle();
+        button('Draft Jira ticket', fixture.host).click(); await settle();
+        // A look at another card stops nothing, and drafts it no second time.
+        fixture.dispose();
+        fixture = show(card); await settle();
+        assert(button('Draft Jira ticket', fixture.host).ariaDisabled === 'true', 'It is still being drafted');
+        drafted();
+        await until(() => values().startsWith('DEMO | 10004 | hive, s3 | '), `The draft shows: ${values()}`);
+        const [project, , labels, title, description] = fields();
+        project.focus();
+        changeInput(project, 'eng'); await settle();
+        project.blur();
+        await until(() => values().startsWith('ENG | 10004'), 'The types of the other project are read');
+        fields()[1].value = '10001';
+        fields()[1].dispatchEvent(new Event('change', { bubbles: true }));
+        changeInput(labels, 'retry, ');
+        changeInput(title, 'Stop at the first 403');
+        changeInput(description, 'In my own words.'); await settle();
+        // The user looks at another card and comes back, and once more after the card's reply went or it was put off.
+        for (const gone of [() => {}, () => forgetKept(card.key)]) {
+          fixture.dispose();
+          gone();
+          fixture = show(card); await settle(); await settle();
+          assert(values() === 'ENG | 10001 | retry,  | Stop at the first 403 | In my own words.', `It is there as they left it: ${values()}`);
+        }
+        button('Discard', fixture.host).click(); await settle();
+        button('Draft Jira ticket', fixture.host).click(); await settle();
+        drafted();
+        await until(() => fields().length === 5, 'Discarded, it can be drafted once more');
+        assert(values().includes('S3 list calls retry 403 until the query times out'), `And starts from the answer again: ${values()}`);
+
+        // Back on the card while Jira still answers, Create is not there to be pressed twice.
+        const { createSlackTicket } = window.bridge;
+        let made = 0, answer = () => {};
+        window.bridge.createSlackTicket = async (...args) => { made++; await new Promise<void>(done => { answer = done; }); return createSlackTicket(...args); };
+        await until(() => values().startsWith('DEMO | 10004'), 'Its types are read');
+        button('Create in Jira', fixture.host).click(); await settle();
+        fixture.dispose();
+        fixture = show(card); await settle(); await settle();
+        button('Create in Jira', fixture.host).click(); await settle();
+        assert(made === 1 && fields().every(field => field.disabled), `It is created once: ${made}`);
+        answer(); await settle(); await settle();
+        assert(fields().length === 0, 'Created, its form is gone');
       }
       finally { fixture.dispose(); }
     }],

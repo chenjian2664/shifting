@@ -19,6 +19,7 @@ import { SourceIcon } from '../cards/Card';
 import { errorMessage } from '../errorMessage';
 import { useLoaded } from '../settings/saves';
 import { zoomReference } from '../githubReference';
+import { useKept } from './hold';
 import type { SlackTicketCreatedDto, SlackTicketDraftDto, SlackTicketDto } from '../types';
 import { useAsyncAction } from '../useAsyncAction';
 
@@ -26,12 +27,20 @@ import { useAsyncAction } from '../useAsyncAction';
 const ticketLabels = (typed: string): string[] => [...new Set(typed.split(/[\s,]+/).map(label => label.trim()).filter(label => label !== ''))];
 
 /**
+ * What the ticket of a card is kept under until it is created or discarded. It has a name of its own, since what a card keeps is let go once the
+ * card's action ran, and a reply, Later or Done is not the end of the ticket.
+ */
+export const ticketOf = (card: string): string => `${card}:ticket`;
+
+/**
  * A Jira ticket drafted from the agent's answer, word for word and editable: the site, project and work type start where the user's last
  * ticket from Slack went, and the ticket is theirs. Nothing is created until Create in Jira; the description gets the Slack thread's link.
  */
-export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
+export function SlackTicketForm({ card, draft, onChange, onCreated, onDiscard }: {
   card: string;
+  /** What the fields start from; from then on they say through `onChange` what they hold. */
   draft: SlackTicketDraftDto;
+  onChange: (draft: SlackTicketDraftDto) => void;
   onCreated: (created: SlackTicketCreatedDto) => void;
   onDiscard: () => void;
 }) {
@@ -42,7 +51,9 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
   const [labels, setLabels] = useState(draft.labels.join(', '));
   const [title, setTitle] = useState(draft.title);
   const [description, setDescription] = useState(draft.description);
-  const { busy, error, run } = useAsyncAction();
+  const { error, run } = useAsyncAction();
+  // Kept too, so back on the card while Jira still answers it is not created a second time.
+  const [busy, setBusy] = useKept(ticketOf(card), 'creating', false);
   // Why the sites, or the work types of the project, could not be read.
   const { value: connections, error: noSites, read: readSites } = useLoaded(async () => {
     const connected = (await window.bridge.listJiraConnections()).filter(connection => connection.state === 'connected');
@@ -69,12 +80,16 @@ export function SlackTicketForm({ card, draft, onCreated, onDiscard }: {
     catch (cause) { if (wanted.current === typesFor) setNoTypes(errorMessage(cause)); }
   }, [typesFor]);
   useEffect(() => { void readTypes(); }, [readTypes]);
+  useEffect(() => onChange({ title, description, labels: [labels], last: site === '' ? null : { connectionId, cloudId, project, typeId: type } }),
+    [onChange, title, description, labels, site, connectionId, cloudId, project, type]);
   const me = connections?.find(connection => connection.id === connectionId)?.account?.displayName ?? null;
   const ready = connectionId !== undefined && cloudId !== undefined && project !== '' && type !== '' && title.trim() !== '';
   const create = async () => {
     if (!ready || busy) return;
+    setBusy(true);
     await run(async () => onCreated(await window.bridge.createSlackTicket(card, { destination: { connectionId, cloudId, project, typeId: type }, title: title.trim(),
       description, labels: ticketLabels(labels) })));
+    setBusy(false);
   };
   return (
     <form className="slack-task slack-ticket" aria-label="New Jira ticket, not created yet" onSubmit={event => { event.preventDefault(); void create(); }}>

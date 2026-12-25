@@ -31,9 +31,9 @@ import { comeBack } from '../assistant/model';
 import { SnoozeMenu } from './AttentionList';
 import { markHandled, snoozeUntil, type HandledEntry } from './attention';
 import { useFold } from './foldState';
-import { retryOf, usePageHolds, type Acting, type HoldSubject, type HoldWords } from './hold';
+import { retryOf, useKept, usePageHolds, type Acting, type HoldSubject, type HoldWords } from './hold';
 import { handoffLive, SlackHandoffTalk } from './SlackHandoffTalk';
-import { SlackTicketForm, SlackTicketRow } from './SlackTicket';
+import { SlackTicketForm, SlackTicketRow, ticketOf } from './SlackTicket';
 import { mentionAt, mentionPeople, offersAssistant, peopleIn, typedToAssistant, withMentions, type SlackPerson } from './slackMention';
 import { clockTime, stepTime } from './today';
 import { SLACK_CARDS_CHANGED } from './useSlackCards';
@@ -164,8 +164,8 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const drafted = drafts.has(card.key);
   const [drafting, setDrafting] = useState(false);
   const [sentReply, setSentReply] = useState<{ words: string; permalink: string } | null>(null);
-  const [ticketDraft, setTicketDraft] = useState<SlackTicketDraftDto | null>(null);
-  const [draftingTicket, setDraftingTicket] = useState(false);
+  const [ticketDraft, setTicketDraft] = useKept<SlackTicketDraftDto | null>(ticketOf(card.key), 'draft', null);
+  const [draftingTicket, setDraftingTicket] = useKept(ticketOf(card.key), 'drafting', false);
   const [created, setCreated] = useState<SlackTicketCreatedDto | null>(null);
   const [synced, setSynced] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -497,7 +497,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
               <Button variant="ghost" size="sm" type="button" className="upfront-button" onClick={followUp}>Ask a follow-up</Button>
             </>}
             ticket={handoff?.ticket != null ? <SlackTicketRow ticket={handoff.ticket} warning={created?.warning ?? null} />
-              : ticketDraft !== null ? <SlackTicketForm card={card.key} draft={ticketDraft} onDiscard={() => setTicketDraft(null)} onCreated={done => {
+              : ticketDraft !== null ? <SlackTicketForm card={card.key} draft={ticketDraft} onChange={setTicketDraft} onDiscard={() => setTicketDraft(null)} onCreated={done => {
                 setCreated(done);
                 setTicketDraft(null);
                 window.dispatchEvent(new Event(SLACK_CARDS_CHANGED));
