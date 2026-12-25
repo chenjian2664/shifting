@@ -5299,6 +5299,16 @@ async function listsUpdates(): Promise<void> {
     rows()[2].dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     await until(() => JSON.stringify(texts()) === JSON.stringify(all.slice(2)), 'Once it has left, they go');
 
+    window.bridge = { ...window.bridge, changeAttentionMarks: async () => { throw new Error('no connection'); } };
+    markIn(0).click();
+    await settle();
+    now += HOLD_MS;
+    assert(timers.tick() === 1, 'One more runs');
+    await until(() => toasts()[0]?.textContent === 'Marking as read failed · repository #44no connectionTry again', 'One that could not be saved says why');
+    assert(marked().length === 0 && markIn(0) !== null && JSON.stringify(texts()) === JSON.stringify(all.slice(2)), `And its row is as it was: ${JSON.stringify(texts())}`);
+    element<HTMLButtonElement>('[aria-label="Close"]', toasts()[0]).click();
+    window.bridge = { ...window.bridge, changeAttentionMarks: async () => {} };
+
     buttonIn(card, 'Mark all read')?.click();
     await settle();
     const head = () => card.querySelector('.home-head .card-acting')?.textContent;

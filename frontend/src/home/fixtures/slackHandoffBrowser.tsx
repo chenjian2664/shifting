@@ -14,8 +14,9 @@
 
 import { flushSync } from 'react-dom';
 import { createFixtureRoot } from '../../fixtures/reactFixture';
-import { assert, button, changeInput, element, runScenarios, settle, until } from '../../fixtures/harness';
+import { assert, button, changeInput, controlTimers, element, runScenarios, settle, until } from '../../fixtures/harness';
 import type { AssistantViewDto, Bridge, SlackCardDto, SlackHandoffDto, SlackSendInput } from '../../types';
+import { HOLD_MS, actingOf, forgetHolds, hold, useHolds } from '../hold';
 import { SlackDecideCard } from '../SlackDecideCard';
 import '../../index.css';
 import '../../css/home-cards.css';
@@ -103,6 +104,12 @@ function show(card: SlackCardDto, failed?: string) {
   flushSync(() => fixture.root.render(
     <SlackDecideCard card={card} now={NOW} hold={(key, _words, _subject, run) => { heldKeys.push(key); void run(); }} more={() => null} failed={failed} />));
   return fixture;
+}
+
+/** The card with the window's own list of what waits, as Decide gives it. */
+function Waiting() {
+  const card = { ...CARD, key: 'slack:C0ESC:waiting' }, held = useHolds().find(({ key }) => key === card.key);
+  return <SlackDecideCard card={card} now={NOW} hold={hold} more={() => null} acting={held && actingOf(held)} failed={held?.phase === 'failed' ? held.error ?? undefined : undefined} />;
 }
 
 const key = (target: HTMLElement, name: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
@@ -399,6 +406,36 @@ export async function run(): Promise<{ name: string; error?: string }[]> {
         await until(() => text(fixture.host).includes('Two people talked about the release.'), 'And with it');
       }
       finally { fixture.dispose(); }
+    }],
+    ['tries again what failed, and posts no reply for a Done', async () => {
+      const calls: Calls = { asked: [], sent: [] };
+      stub(calls);
+      forgetHolds();
+      let marks = 0;
+      window.bridge = { ...window.bridge, changeAttentionMarks: async () => { marks++; throw new Error('no connection'); }, sendSlack: async (send: SlackSendInput) => { calls.sent.push(send); throw new Error('Slack did not answer.'); } };
+      const timers = controlTimers(HOLD_MS), fixture = createFixtureRoot(), { host } = fixture;
+      const why = () => host.querySelector('.home-fail p')?.textContent;
+      const run = async (press: string, reason: string) => {
+        button(press, host).click();
+        await settle();
+        assert(why() === undefined && timers.tick() === 1, `${press} waits`);
+        await until(() => why() === reason, `It fails: ${why()}`);
+      };
+      try {
+        flushSync(() => fixture.root.render(<Waiting />));
+        await settle();
+        changeInput(element<HTMLTextAreaElement>('textarea', host), 'Not ready to be sent');
+        await settle();
+        await run('Done', 'no connection');
+        await run('Try again', 'no connection');
+        assert(marks === 2 && calls.sent.length === 0, `Done was tried twice, and the words stay in the box: ${marks} ${calls.sent.length}`);
+        await run('Send', 'Slack did not answer.');
+        changeInput(element<HTMLTextAreaElement>('textarea', host), 'Now it is');
+        await settle();
+        await run('Try again', 'Slack did not answer.');
+        assert(calls.sent.map(each => each.text).join() === 'Not ready to be sent,Now it is', `A reply goes as it stands in the box by then: ${calls.sent.map(each => each.text).join()}`);
+      }
+      finally { fixture.dispose(); timers.restore(); forgetHolds(); }
     }],
   ]);
 }

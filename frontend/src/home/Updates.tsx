@@ -31,7 +31,7 @@ import { StepNow } from './WorkStep';
 import { useHandled, useSnoozeClock } from './useHandled';
 import { useSnoozedAttention } from './useSnoozedAttention';
 import {
-  approvedPullRequestCards, attentionCards, attentionIsNew, attentionRank, attentionSource, attentionSummary, attentionTime, handledEntry, loadHandled, saveHandled,
+  approvedPullRequestCards, attentionCards, attentionIsNew, attentionRank, attentionSource, attentionSummary, attentionTime, handledEntry, markHandled,
   snoozeUntil, startsDevelopment, visibleAttention, type AttentionItem, type AttentionSummary, type HandledEntry, type SnoozeId,
 } from './attention';
 
@@ -188,9 +188,8 @@ export default function UpdatesCard({ attention, missing, skip, viewerLogin, mar
     </Button>
   );
   const asked = (text: string) => ask.quote === undefined ? null : <AskLine label="Ask about this update" onAsk={() => ask.quote?.(text)} />;
-  // The marks as they are when the hold ends, so another mark made meanwhile is kept.
   const mark = (marked: readonly AttentionItem[], words: HoldWords, entryOf: (item: AttentionItem) => HandledEntry) =>
-    onMark(marked, words, async () => saveHandled({ ...loadHandled(), ...Object.fromEntries(marked.map(item => [item.key, entryOf(item)])) }));
+    onMark(marked, words, () => markHandled(Object.fromEntries(marked.map(item => [item.key, entryOf(item)]))));
   const markRead = (marked: readonly AttentionItem[]) => {
     const many = marked.length === 1 ? '' : `${marked.length} `;
     mark(marked, { pending: `Marking ${many}as read`, done: `Marked ${many}as read`, icon: CheckCheck, tone: 'muted' }, item => handledEntry(item, 'ack', null, 'acknowledged'));

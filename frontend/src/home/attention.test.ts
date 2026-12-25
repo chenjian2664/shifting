@@ -30,6 +30,7 @@ import {
   handledEntry,
   handledSummary,
   loadHandled,
+  markHandled,
   myPullRequestCards,
   pullRequestItem,
   reloadHandled,
@@ -718,6 +719,18 @@ describe('marks kept in the backend', () => {
       { saved: [mark('owner/repository#1', 'acknowledged'), mark('task:t1', 'Viewed')], removed: [] },
       { saved: [mark('jira:c1:10', 'Posted 1 comment')], removed: ['task:t1'] },
     ]);
+  });
+
+  it('lets go of a mark that could not be saved, and says why', async () => {
+    const [seen, other] = [entry('Viewed'), entry('done')];
+    backend([], null);
+    saveHandled({ 'task:t1': seen });
+    backend([], null, true);
+    const saving = markHandled({ 'task:t1': entry('acknowledged'), 'slack:C1:1.0': entry('done') });
+    expect(Object.keys(loadHandled())).toEqual(['task:t1', 'slack:C1:1.0']);
+    saveHandled({ ...loadHandled(), 'jira:c1:10': other });
+    await expect(saving).rejects.toThrow('The backend is busy');
+    expect(loadHandled()).toEqual({ 'task:t1': seen, 'jira:c1:10': other });
   });
 
   it('tells the lists again once the backend holds a change', async () => {

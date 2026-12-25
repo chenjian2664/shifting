@@ -26,7 +26,7 @@ import { SourceIcon } from '../cards/Card';
 import { AiSummary, DecisionHead, FailTile, PersonName, waited, type CardKind } from './HomeCard';
 import { AnswerButtons, useAnswer } from '../assistant/Cards';
 import { SnoozeMenu } from './AttentionList';
-import { loadHandled, saveHandled, snoozeUntil, type HandledEntry } from './attention';
+import { markHandled, snoozeUntil, type HandledEntry } from './attention';
 import { useFold } from './foldState';
 import { retryOf, usePageHolds, type Acting, type HoldSubject, type HoldWords } from './hold';
 import { handoffLive, SlackHandoffTalk } from './SlackHandoffTalk';
@@ -230,7 +230,7 @@ export function SlackDecideCard({ card, now, hold, more, failed, acting }: {
   const root = flat || ordered[0]?.ts !== card.threadTs ? undefined : ordered[0];
   const runs = slackReplyRuns(card, root === undefined ? ordered : ordered.slice(1));
   const subject: HoldSubject = { verdict: slackVerdict(card), itemKey: where, by: `Slack · ${kind.label}` };
-  const mark = (entry: HandledEntry) => async () => { saveHandled({ ...loadHandled(), [card.key]: entry }); };
+  const mark = (entry: HandledEntry) => () => markHandled({ [card.key]: entry });
   const done = () => hold(card.key, { pending: 'Marking done', done: 'Done', icon: Check, tone: 'muted' }, subject,
     mark({ kind: 'ack', until: null, seenUpdatedAt: new Date().toISOString(), label: 'done' }));
   const place = dm ? `Reply to ${where}` : catchUp ? `Message ${where}` : 'Reply in thread';

@@ -540,17 +540,36 @@ export function loadHandled(): Handled {
   return handledNow;
 }
 
+const handledChanged = () => { window.dispatchEvent(new CustomEvent(HANDLED_CHANGED)); };
+
+/** Shows the marks in every list and tells the notifier of them. */
+function showHandled(handled: Handled): void {
+  handledNow = handled;
+  void window.bridge?.setPrAttentionHandled?.(handled).catch(() => {});
+  handledChanged();
+}
+
 /** Keeps the lists' marks, sending the backend only the entries that changed and the keys that went. */
-export function saveHandled(handled: Handled): void {
+async function keepHandled(handled: Handled): Promise<void> {
   const saved = Object.entries(handled).filter(([key, entry]) => handledNow[key] !== entry).map(([key, entry]) => markOf(key, entry));
   const removed = Object.keys(handledNow).filter(key => handled[key] === undefined);
-  handledNow = handled;
-  const changed = () => { window.dispatchEvent(new CustomEvent(HANDLED_CHANGED)); };
-  // A mark that fails to save comes back on the next read, as one did when browser storage was full. Lists the backend filters, as the
-  // Slack page's are, read again once it holds the marks: read at once, they still showed a card marked done.
-  if (saved.length > 0 || removed.length > 0) void window.bridge?.changeAttentionMarks?.({ saved, removed }).then(changed, () => {});
-  void window.bridge?.setPrAttentionHandled?.(handled).catch(() => {});
-  changed();
+  const saving = saved.length > 0 || removed.length > 0 ? window.bridge?.changeAttentionMarks?.({ saved, removed }) : undefined;
+  showHandled(handled);
+  // Lists the backend filters, as the Slack page's are, read again once it holds the marks: read at once, they still showed a card marked done.
+  if (saving !== undefined) await saving.then(handledChanged);
+}
+
+/** Keeps the lists' marks. One that fails to save comes back on the next read, as one did when browser storage was full. */
+export const saveHandled = (handled: Handled): void => { void keepHandled(handled).catch(() => {}); };
+
+/** Adds marks for an action that says what came of it: one that could not be saved is let go at once, and throws why. */
+export async function markHandled(marks: Handled): Promise<void> {
+  const before = handledNow;
+  try { await keepHandled({ ...before, ...marks }); }
+  catch (cause) {
+    showHandled(Object.fromEntries(Object.entries(handledNow).flatMap(([key, entry]) => entry !== marks[key] ? [[key, entry]] : key in before ? [[key, before[key]]] : [])));
+    throw cause;
+  }
 }
 
 /**
