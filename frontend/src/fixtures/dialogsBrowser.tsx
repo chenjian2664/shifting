@@ -65,7 +65,9 @@ function Rename({ label = 'Rename', shared = ConfirmDialog as typeof Dialog }: {
 }
 
 /** One that waits closed while something else, such as the Assistant, lies over it. */
-function Covered({ under = false }) { return <dialog ref={useModalDialog(undefined, !under)} data-soft="dialog" className="sh-confirm-dialog"><button type="button">Inside</button></dialog>; }
+function Covered({ under = false }) {
+  return <dialog ref={useModalDialog(undefined, !under)} data-soft="dialog" className="sh-confirm-dialog"><input aria-label="Title" defaultValue="Call the bank" /><textarea aria-label="Words" defaultValue="about the card" /></dialog>;
+}
 
 /** A sheet over the whole window, as a review's is. */
 function Sheet() { return <dialog ref={useModalDialog()} closedby="any" data-soft="sheet" className="pr-sheet-overlay"><section className="pr-review-sheet"><button type="button">Close</button></section></dialog>; }
@@ -84,11 +86,15 @@ const scenarios: Record<string, () => Promise<void>> = {
       await until(() => pictures().length === 0, 'Its picture goes');
     }
     await open(<Covered />);
+    element('[aria-label="Words"]').focus();
+    element<HTMLTextAreaElement>('[aria-label="Words"]').setSelectionRange(5, 5);
     show(<Covered under />);
     await until(() => shown() === null, 'Under something else it is closed');
     button('Open').blur();
     show(<Covered />);
     await until(() => shown() !== null, 'and back when that is gone');
+    const words = element<HTMLTextAreaElement>('[aria-label="Words"]');
+    assert(document.activeElement === words && words.selectionStart === 5 && words.selectionEnd === 5, `with the caret where it was, so nothing written is typed over: ${document.activeElement?.ariaLabel}`);
     await gone();
     assert(document.activeElement === button('Open'), 'It still knows what opened it');
     await open(question('Stop it?'));

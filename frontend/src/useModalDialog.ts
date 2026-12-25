@@ -26,16 +26,17 @@ function firstWords(dialog: HTMLElement): HTMLElement | undefined {
 
 /**
  * Opens a dialog over the window, with the keyboard in the field it asks for first, else on `start`, else where the browser puts it, and gives
- * the keyboard back to what opened it. `open` keeps one closed while something else lies over it.
+ * the keyboard back to what opened it. `open` keeps one closed while something else lies over it; back from there, the keyboard is where it was.
  */
 export function useModalDialog(start?: RefObject<HTMLElement | null>, open = true) {
-  const dialogRef = useRef<HTMLDialogElement>(null), opener = useRef<Element | null>(null), toastsOut = useRef(() => {});
+  const dialogRef = useRef<HTMLDialogElement>(null), opener = useRef<Element | null>(null), left = useRef<HTMLElement | null>(null), toastsOut = useRef(() => {});
   // Before the dialog is taken off the page, or the toasts would go with it.
   useLayoutEffect(() => () => toastsOut.current(), []);
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!open || dialog === null) return undefined;
     // Back from under something else, it is still the same part that opened it.
+    const again = opener.current !== null;
     opener.current ??= document.activeElement;
     // One in another opens after it when both come back, or it would lie under it.
     const outer = dialog.parentElement?.closest('dialog');
@@ -43,9 +44,9 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     dialog.showModal();
     toastsOut.current = toastsIn(dialog);
     const words = firstWords(dialog);
-    (words ?? start?.current)?.focus();
-    // What is there already is replaced by typing.
-    if (words instanceof HTMLInputElement) words.select();
+    (left.current?.isConnected ? left.current : words ?? start?.current)?.focus();
+    // What is there already is replaced by typing, but not what was written here before.
+    if (!again && words instanceof HTMLInputElement) words.select();
     // Its owner alone takes a dialog away. On an Escape soon after another the browser would, whatever the owner answers, so just then it may not.
     // Held down, it answers this dialog alone, not the card behind it too. Heard first, since the owner may take the dialog away at once.
     const closedBy = dialog.getAttribute('closedby');
@@ -58,6 +59,7 @@ export function useModalDialog(start?: RefObject<HTMLElement | null>, open = tru
     return () => {
       dialog.removeEventListener('cancel', keep, true);
       toastsOut.current();
+      left.current = document.activeElement instanceof HTMLElement && dialog.contains(document.activeElement) ? document.activeElement : null;
       dialog.close();
       if (opener.current instanceof HTMLElement && opener.current.isConnected) giveTo(opener.current, dialog);
     };

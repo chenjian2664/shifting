@@ -281,12 +281,13 @@ async function keepsTheWordsOfAReminder(): Promise<void> {
     await page.key('Escape');
     assert(page.host.querySelector('#cal-rem-time-list') === null && page.form() !== null && page.said() === null, 'Escape closes the list alone');
 
+    await page.press(note());
     page.cover(true);
     await settle();
     assert(document.querySelector(':modal') === null, 'The form gives way to what is drawn above its page');
     page.cover(false);
     await settle();
-    assert(page.form()?.matches(':modal') === true && title().value === 'Call the bank', 'and comes back with its words');
+    assert(page.form()?.matches(':modal') === true && title().value === 'Call the bank' && document.activeElement === note(), 'and comes back with its words, and the caret where it was');
     const go = page.hold();
     await page.press(button('Save reminder', page.host));
     const save = button('Save reminder', page.host);
