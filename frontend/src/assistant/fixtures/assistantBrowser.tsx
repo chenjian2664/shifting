@@ -2979,6 +2979,27 @@ async function neverMovesWordsToAnotherCard(): Promise<void> {
 
   }
   finally { view.dispose(); }
+
+  // On a card that stays, the reply being written keeps the caret while others write in the same thread. Once the card asks about another thread, it leaves too.
+  const asks = { ...QUEUE_MENTION, item: { ...QUEUE_MENTION.item, ref: 'pr:owner/repository#5203', title: 'Two ask', target: target('PULL', { repo: 'owner/repository', number: 5203 }) } };
+  const drafted = (thread: number, minute: number, text: string): EventReadDto => ({ ...MENTION_READ, subject: asks.item.ref, newest: `2026-10-15T08:${minute}:00Z`, actions: [{ kind: 'REPLY', text, thread }] });
+  const reads = { [asks.item.ref]: drafted(11, 10, 'Yes, for sam.') };
+  const card = upFrontFixture({ question: false, waiting: [asks], reads });
+  const box = () => element<HTMLTextAreaElement>('.comment-box textarea', card.host);
+  const reread = async (read: EventReadDto) => { reads[asks.item.ref] = read; card.queue([asks]); await settle(); await settle(); };
+  try {
+    await until(() => card.host.querySelector('.comment-box') !== null, 'The reply waits, drafted');
+    const sams = box();
+    sams.focus();
+    changeInput(sams, 'Yes, for sam, and I tes');
+    await reread(drafted(11, 20, 'Yes, for sam.'));
+    assert(box() === sams && document.activeElement === sams && sams.value === 'Yes, for sam, and I tes', `The caret stays in the reply: ${document.activeElement?.tagName}, ${box().value}`);
+    await reread(drafted(22, 20, 'No, for kim.'));
+    assert(box().value === 'No, for kim.' && document.activeElement !== box(), `It is not in a reply to someone else: ${document.activeElement?.tagName}, ${box().value}`);
+    await reread(drafted(11, 20, 'Yes, for sam.'));
+    assert(box().value === 'Yes, for sam, and I tes', `The words wait for their own thread: ${box().value}`);
+  }
+  finally { card.dispose(); }
 }
 
 /** Someone else's pull request offers only its reviewer. A name typed anyway is sent as it is, for the backend to refuse, never on to another agent. */

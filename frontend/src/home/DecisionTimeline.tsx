@@ -106,8 +106,9 @@ export function DecisionTimeline({ selected, events, messages, now, request, tal
   const talk = conversation(selected, messages);
   const failed = useSaveEvents(talk);
   const history = useHistory(selected);
+  // Keyed by the work, not by its newest event: others writing on it must not take the box from the user who answers there.
   return <>
-    <Timeline key={selected.id} event={selected} current={[...events, ...(talking ? [] : talk)]} now={now} request={request} talking={talking}
+    <Timeline key={selected.work} event={selected} current={[...events, ...(talking ? [] : talk)]} now={now} request={request} talking={talking}
       {...history} />
     {failed && <p role="status" className="home-fold__note">Couldn’t save the conversation to this timeline.</p>}
   </>;

@@ -1640,7 +1640,7 @@ function QueueItemCard({ card, today, now, hold, onPart, failed: refused, acting
           {step.refusal !== null && <span className="upfront-pick__refusal" role="alert">{step.refusal}</span>}
           {/* What Send reply posts sits over the buttons. */}
           {draft !== null && (
-            <ReplyBox label="Your reply; it posts only when you send it" placeholder="Your reply…" target={item.target} words={words} onWords={next => keepWords(replyKey, next)}
+            <ReplyBox key={replyKey} label="Your reply; it posts only when you send it" placeholder="Your reply…" target={item.target} words={words} onWords={next => keepWords(replyKey, next)}
               busy={busy} inputRef={ownReply} onSubmit={sendReply} />
           )}
           {field !== null && <AnswerField toAgent value={typed} label={field} placeholder={field} maxLength={4000} disabled={busy} onChange={setTyped}
