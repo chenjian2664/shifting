@@ -120,6 +120,12 @@ private struct Devices: Decodable {
   let chosen = ServerAddress(macID: mac.id, host: "shifting.example.com", pin: nil, flow: AccountFlow(server: true, chosenAt: 1500), issuedAt: 1000,
                              expiresAt: 2000)
   #expect(try ServerAddress.open(chosen.signed(by: mac), macPublicKey: macKey).flow == AccountFlow(server: true, chosenAt: 1500))
+  // iPhones that are out refuse a note with any field but these, and would lose their Mac's server.
+  let all = ServerAddress(macID: mac.id, host: "10.0.4.20", pin: String(repeating: "A", count: 64), root: .init(id: mac.id, publicKey: macKey), flow: AccountFlow(server: true, chosenAt: 1500),
+                          issuedAt: 1000, expiresAt: 2000)
+  let fields = try #require(JSONSerialization.jsonObject(with: PairingCodec.encode(all)) as? [String: Any])
+  #expect(Set(fields.keys) == ["version", "macID", "host", "pin", "root", "flow", "issuedAt", "expiresAt"])
+  #expect(Set((fields["root"] as? [String: Any] ?? [:]).keys) == ["id", "publicKey"] && Set((fields["flow"] as? [String: Any] ?? [:]).keys) == ["server", "chosenAt"])
   let good = ServerAddress(macID: mac.id, host: "shifting.example.com", pin: nil, issuedAt: 1000, expiresAt: 2000)
   #expect(throws: (any Error).self) { try ServerAddress.open(good.signed(by: DeviceIdentity()), macPublicKey: macKey) }
   // A member note never passes for an address.

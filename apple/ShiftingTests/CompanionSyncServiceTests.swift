@@ -1567,7 +1567,7 @@ struct CompanionSyncServiceTests {
     let store = fixture.store()
     try await fixture.publish(claim: fixture.pair(service, store: store))
     await service.refresh(store: store)
-    let host = try fixture.addHost()
+    let host = try fixture.addHost(first: true)
     let again = fixture.service()
     await again.refresh(store: store)
     #expect(again.activeGrant(fixture.mac.id) != nil && again.activeGrant(host.id) != nil)
@@ -1575,7 +1575,7 @@ struct CompanionSyncServiceTests {
     #expect(again.activeGrant(fixture.mac.id) != nil && again.message == nil)
     // One that's in another account by now stays paired, and that's said for as long as it's so.
     again.note(moved: [fixture.mac.id])
-    #expect(again.message.map(SyncNotice.init) == .moved(mac: "Test Mac") && SyncNotice.moved(mac: "Test Mac").title == "Test Mac is in another account")
+    #expect(again.message.map(SyncNotice.init) == .moved(mac: "Test Mac") && SyncNotice.moved(mac: "Test Mac").title == "Pair Test Mac again")
     await again.refresh(store: store)
     #expect(again.message.map(SyncNotice.init) == .moved(mac: "Test Mac") && again.activeGrant(fixture.mac.id) != nil)
     // Put away it stays so, also when the app opens again, for as long as nothing changes.
@@ -1597,7 +1597,7 @@ struct CompanionSyncServiceTests {
     #expect(again.message == CompanionSyncService.missed)
     again.note(moved: [])
     #expect(again.message == nil)
-    // One that's put away keeps no other back, whichever was paired first.
+    // One that's put away keeps no other back, and the one that said something last comes first, whichever was paired first.
     again.note(moved: [fixture.mac.id, host.id])
     for name in ["Test Mac", "Cloud host"] {
       #expect(again.message.map(SyncNotice.init) == .moved(mac: name))
@@ -2970,14 +2970,15 @@ private struct SyncFixture {
   }
 
   /// Saves a Cloud host's grant beside the Mac, as pairing through the server leaves it; a service made after sees it.
-  func addHost() throws -> DeviceIdentity {
+  func addHost(first: Bool = false) throws -> DeviceIdentity {
     let host = DeviceIdentity()
     let grant = try PairingGrant(grantID: UUID(), claimID: UUID(), macID: host.id, accountScope: PairingAccount.scope(hostID: host.id), macName: "Cloud host",
                                  macPublicKey: host.publicIdentity.publicKey, phoneID: phone.id, phoneName: "Test iPhone",
                                  phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now, expiresAt: now + 86_400_000, revision: 1, status: .active)
     let data = try #require(defaults.data(forKey: "companionPairings"))
     var saved = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    saved["paired"] = try #require(saved["paired"] as? [Any]) + [JSONSerialization.jsonObject(with: JSONEncoder().encode(["grant": grant]))]
+    let paired = try #require(saved["paired"] as? [Any]), added = try [JSONSerialization.jsonObject(with: JSONEncoder().encode(["grant": grant]))]
+    saved["paired"] = first ? added + paired : paired + added
     try defaults.set(JSONSerialization.data(withJSONObject: saved), forKey: "companionPairings")
     return host
   }

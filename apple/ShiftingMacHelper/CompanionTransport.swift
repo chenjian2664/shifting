@@ -613,12 +613,12 @@ actor CompanionTransport {
     }
     let now = milliseconds()
     if let wanted {
-      if case let .address(shared) = sharedServer, shared.host == wanted.host, shared.pin == wanted.pin, shared.root == wanted.root, shared.account == wanted.account,
-         shared.flow == flow, shared.expiresAt - now > ServerAddress.maximumLifetime / 2
+      if case let .address(shared) = sharedServer, shared.host == wanted.host, shared.pin == wanted.pin, shared.root == wanted.root, shared.flow == flow,
+         shared.expiresAt - now > ServerAddress.maximumLifetime / 2
       {
         return
       }
-      let note = ServerAddress(macID: identity.id, host: wanted.host, pin: wanted.pin, root: wanted.root, account: wanted.account, flow: flow, issuedAt: now,
+      let note = ServerAddress(macID: identity.id, host: wanted.host, pin: wanted.pin, root: wanted.root, flow: flow, issuedAt: now,
                                expiresAt: now + ServerAddress.maximumLifetime)
       try await put(note)
       sharedServer = .address(note)

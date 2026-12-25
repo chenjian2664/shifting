@@ -147,7 +147,8 @@ public struct SealingKey: Codable, Equatable, Sendable {
 /// A Mac's note telling its phones which Remote server it's on: the address, for a private address the server's TLS key hash to
 /// pin, so a phone needs no typing, its account's first device, which every entry in the account's list leads back to, and the newest
 /// choice of how the account's phones read and write. A Mac shares it once the server has let it in, renews it, and takes it back when
-/// it leaves.
+/// it leaves. An app refuses a note with a field that it doesn't know, so iPhones with an older one would lose their Mac's server: whatever
+/// else a phone has to hear goes into a document of its own.
 public struct ServerAddress: Codable, Equatable, Sendable {
   public static let maximumLifetime: Int64 = 30 * 86_400_000
   public let version: Int
@@ -157,19 +158,16 @@ public struct ServerAddress: Codable, Equatable, Sendable {
   public let pin: String?
   /// Known once the Mac joined; a phone trusts a task host of the account only through it.
   public let root: ServerLink.Root?
-  /// Which account the Mac is in there, by the server's own ID; none from an app or a server that doesn't say.
-  public let account: UUID?
   public let flow: AccountFlow?
   public let issuedAt: Int64
   public let expiresAt: Int64
 
-  public init(macID: UUID, host: String, pin: String?, root: ServerLink.Root? = nil, account: UUID? = nil, flow: AccountFlow? = nil, issuedAt: Int64, expiresAt: Int64) {
+  public init(macID: UUID, host: String, pin: String?, root: ServerLink.Root? = nil, flow: AccountFlow? = nil, issuedAt: Int64, expiresAt: Int64) {
     version = 1
     self.macID = macID
     self.host = host
     self.pin = pin
     self.root = root
-    self.account = account
     self.flow = flow
     self.issuedAt = issuedAt
     self.expiresAt = expiresAt

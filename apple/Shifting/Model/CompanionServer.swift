@@ -371,13 +371,12 @@ final class CompanionServer {
     }
   }
 
-  /// Whether a Mac is in another account than this phone: it names another server; or this very one in another way, once this phone can't get there by its
-  /// own; or another account there, which its server has to say too, as the Mac may just have said so before it came. Nil while that one says nothing.
+  /// Whether a Mac isn't in this phone's own account: it names another server; or this very one in another way, once this phone can't get there by its own;
+  /// or that server doesn't have it there, or has it in another one, where the phone is just now. Nil while that one says nothing.
   private func isAway(_ mac: UUID, at address: ServerAddress, from home: MemoRing.Home, account: ServerAccount?) -> Bool? {
     let own = Self.address(of: home)
     guard Self.isSame(address, own), !isFailing || (address.pin == nil) == (own.pin == nil) else { return true }
-    guard address.account ?? home.account != home.account else { return false }
-    return account.map { $0.id != home.account || !$0.devices.contains { $0.deviceID == mac } }
+    return account.map { ($0.id == home.account) != $0.devices.contains { $0.deviceID == mac } }
   }
 
   private static func address(of home: MemoRing.Home) -> ServerAddress {

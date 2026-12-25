@@ -919,7 +919,7 @@ final class CompanionSyncService {
     server.start(serverAddresses, grants: paired.map(\.grant), phone: phone, sealing: keys, memo: memo)
   }
 
-  /// These Macs were in this iPhone's account and are in another one by now. It goes along only once its person pairs it with one again: whoever has a
+  /// These Macs were in this iPhone's account and aren't by now. It goes along to another only once its person pairs it with one again: whoever has a
   /// stolen Mac could lead it into an account of theirs otherwise. Or it has to be paired again with any of them, as it missed too much of its account.
   func note(moved macs: Set<UUID>, needsPairing: Bool = false) {
     let before = movedNote
@@ -936,10 +936,11 @@ final class CompanionSyncService {
     needsPairing ? Self.missed : movedMac.map { $0.grant.macName + Self.moved }
   }
 
-  /// The first of those that its person hasn't put away.
+  /// Of those that its person hasn't put away the one that said something last: another may be in a drawer.
   private var movedMac: PairedMac? {
     let closed = movedClosed
-    return paired.first { $0.grant.status == .active && movedMacs.contains($0.id) && !closed.contains($0.id) }
+    return paired.filter { $0.grant.status == .active && movedMacs.contains($0.id) && !closed.contains($0.id) }
+      .max { ($0.lastPublishedAt ?? 0) < ($1.lastPublishedAt ?? 0) }
   }
 
   private var movedClosed: Set<UUID> {
@@ -2545,7 +2546,7 @@ final class CompanionSyncService {
   /// How a note about a Mac that another device took off this person's account ends, after its name, which titles its notice.
   nonisolated static let takenOff = " was taken off your account. Create a pairing code on it to pair again."
 
-  /// How a note about a Mac that's in another account than this iPhone ends, after its name, which titles its notice.
+  /// How a note about a Mac that isn't in this iPhone's account ends, after its name, which titles its notice.
   nonisolated static let moved = " isn't in this iPhone's account. If it's still yours, create a pairing code on it to pair again. Until then its chats aren't on this iPhone."
 
   /// The note while this iPhone doesn't know who's in its account any more.

@@ -383,7 +383,7 @@ enum SyncNotice: Equatable {
     case let .update(mac): mac.map { String(localized: "Update Shifting on \($0)") } ?? String(localized: "Shifting needs an update")
     case let .pairing(mac): mac.map { String(localized: "\($0) doesn’t recognize this iPhone") } ?? String(localized: "Your Mac doesn’t recognize this iPhone")
     case let .takenOff(mac): String(localized: "No longer paired with \(mac)")
-    case let .moved(mac): String(localized: "\(mac) is in another account")
+    case let .moved(mac): String(localized: "Pair \(mac) again")
     case .missed: String(localized: "Pair this iPhone again")
     case .clock: String(localized: "Your iPhone’s date and time are off")
     case .locked: String(localized: "Unlock to load new updates")

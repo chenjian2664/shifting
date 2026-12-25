@@ -457,8 +457,8 @@ struct CompanionServerTests {
     }
   }
 
-  /// A Mac says in which account it is on this phone's own server. The server has to say so too, as this phone may have gone along before it read that; and
-  /// while that says nothing, all stays as it was.
+  /// A Mac on this phone's own server that isn't in this phone's account is named, also where the phone is in that Mac's just now. While the server says
+  /// nothing, all stays as it was.
   @Test func aMacInAnotherAccountOnTheSameServerIsNamed() async throws {
     let (phone, studio, travel) = (DeviceIdentity(), DeviceIdentity(), DeviceIdentity())
     let now = Int64(Date.now.timeIntervalSince1970 * 1000), account = UUID()
@@ -470,8 +470,8 @@ struct CompanionServerTests {
     for (key, kind, by) in [(travel, ServerAccount.Device.Kind.mac, studio), (phone, .phone, travel)] {
       try book.follow(book.change(.letIn(.init(id: key.id, name: "Device", publicKey: key.publicIdentity.publicKey, kind: kind)), by: by))
     }
-    // Which account Studio says it's in, whether the server lists it in this one, and whether it's named.
-    for (says, isListed, isNamed) in [(UUID(), false, true), (UUID(), true, false), (account, false, false), (nil, false, false)] as [(UUID?, Bool, Bool)] {
+    // Whether the phone is in its own account, the Macs that the server lists in the one it's in, and who's named.
+    for (isOwn, listed, named) in [(true, [travel], [studio.id]), (true, [travel, studio], []), (false, [studio], [studio.id]), (false, [travel], [travel.id])] as [(Bool, [DeviceIdentity], Set<UUID>)] {
       let memo = MemoKeeper(), servers = Servers()
       memo.change { ring in
         ring.own = phone.id
@@ -481,20 +481,22 @@ struct CompanionServerTests {
       let companion = CompanionServer(socket: { _, _ in servers.make() })
       var moved: Set<UUID> = []
       companion.onMoved = { macs, _ in moved = macs }
-      companion.start([studio.id: .init(macID: studio.id, host: "cloud.example.com", pin: nil, account: says, issuedAt: now, expiresAt: now + 86_400_000),
+      companion.start([studio.id: .init(macID: studio.id, host: "cloud.example.com", pin: nil, issuedAt: now, expiresAt: now + 86_400_000),
                        travel.id: .init(macID: travel.id, host: "cloud.example.com", pin: nil, issuedAt: now, expiresAt: now + 86_400_000)],
                       grants: grants, phone: phone, sealing: [SealingKeyPair(key: .init(), createdAt: .now)], memo: memo)
       #expect(moved.isEmpty)
       try await eventually { servers.all.count == 1 }
       try servers.all[0].deliver(.challenge(nonce: Data(repeating: 7, count: 32)))
       try servers.all[0].deliver(.welcome(protocolVersion: 1, features: [], run: UUID(), keys: [], peers: [], admin: false))
+      // In another account it's by a note of that one's Mac.
+      let note = try ServerMember(macID: listed[0].id, phoneID: phone.id, phoneName: "Test iPhone", phonePublicKey: phone.publicIdentity.publicKey, issuedAt: now, expiresAt: now + 86_400_000)
       try servers.all[0].deliver(.account(ServerAccount(email: "jane@example.com", admin: false, rootID: studio.id, waiting: [],
-                                                        devices: ([travel.id] + (isListed ? [studio.id] : [])).map { .init(deviceID: $0, name: "Mac", kind: .mac, joinedAt: 1) },
-                                                        entries: [], removed: [], id: account)))
-      try await eventually { companion.chatAccount != nil && moved == (isNamed ? [studio.id] : []) }
+                                                        devices: listed.map { .init(deviceID: $0.id, name: "Mac", kind: .mac, joinedAt: 1) },
+                                                        entries: isOwn ? [] : [note.signed(by: listed[0])], removed: [], id: isOwn ? account : UUID())))
+      try await eventually { companion.chatAccount != nil && moved == named }
       servers.all[0].end(1006)
       try await eventually { servers.all.count == 2 }
-      #expect(moved == (isNamed ? [studio.id] : []), "\(says == account) \(isListed)")
+      #expect(moved == named, "\(isOwn) \(listed.count)")
       companion.stop()
     }
   }

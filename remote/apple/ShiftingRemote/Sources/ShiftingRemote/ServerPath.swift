@@ -31,8 +31,6 @@ public final class ServerPath {
     public var join: ServerLink.Join?
     public var asked: [ServerLink.Comparing]?
     public var root: ServerLink.Root?
-    /// Which account this computer is in there, by the server's own ID; none from a server that doesn't say.
-    public var account: UUID?
     /// Chat is on with this server.
     public var chat: Bool?
   }
@@ -199,7 +197,7 @@ public final class ServerPath {
     settings.pin = link.currentPin
     settings.root = link.currentRoot
     if let account = link.currentAccount {
-      (settings.email, settings.account) = (account.email, account.id)
+      settings.email = account.email
     }
     if settings != before {
       save(settings)
