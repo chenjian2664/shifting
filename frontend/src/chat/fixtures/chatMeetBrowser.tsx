@@ -82,7 +82,7 @@ export async function turned(): Promise<void> {
   same([did.splice(0), window.location.hash], [['chat on'], `#/chats/${JANE.id}`], 'It turns on and goes to the chat with whoever invited them');
   // As it comes in: the connection, who may write to them, then their chats. Nobody’s missing meanwhile.
   const [link, asks, people, ...rest] = meets(SAM, JANE);
-  for (const each of [link, asks, { ...people, friends: [] } as ChatEvent]) { await tell(each); assert(!text().includes('isn’t on your server'), `Nobody’s missing after ${each.kind}`); }
+  for (const each of [link, asks, { ...people, friends: [] } as ChatEvent]) { await tell(each); assert(!text().includes('isn’t on this server'), `Nobody’s missing after ${each.kind}`); }
   await tell(people, ...rest);
   assert(text().includes('You joined with jane-example’s code') && element('.chat-list .slate-convo-preview').textContent === 'You joined with jane-example’s code', `Their first line: ${text()}`);
   same(did.splice(0).filter(each => each !== 'read'), ['messages friends'], 'Who else may write is said once the server answers');

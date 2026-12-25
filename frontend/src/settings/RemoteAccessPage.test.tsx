@@ -74,7 +74,7 @@ it('shows each phone on the Wi-Fi link, on the server or when it last reached th
   ];
   const html = render({ enabled: true, phones }, now);
   expect(html).toContain('Connected over Wi-Fi now');
-  expect(html.match(/Connected through your server now/g)).toHaveLength(1);
+  expect(html.match(/Connected over the internet now/g)).toHaveLength(1);
   expect(html).toContain('Paired Nov 2');
   expect(html).toContain('Last reached 3 min ago · iCloud');
   expect(html).toContain('iPhones on the same Wi-Fi connect directly; elsewhere they use iCloud');

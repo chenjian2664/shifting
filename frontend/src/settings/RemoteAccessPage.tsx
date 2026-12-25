@@ -39,7 +39,7 @@ function PhoneRoute({ phone, now }: { phone: CompanionView['phones'][number]; no
   return <div className="setw-route-line">
     <span className={`setw-route${direct ? ' is-link' : ''}`}>
       {phone.linked ? <Wifi size={12} aria-hidden /> : phone.onServer ? <Server size={12} aria-hidden /> : <Cloud size={12} aria-hidden />}
-      {phone.linked ? 'Connected over Wi-Fi now' : phone.onServer ? 'Connected through your server now'
+      {phone.linked ? 'Connected over Wi-Fi now' : phone.onServer ? 'Connected over the internet now'
         : phone.reachedAt === null ? 'iCloud' : `Last reached ${reachedAgo(phone.reachedAt, now)} · iCloud`}
     </span>
     {phone.pairedAt !== null && <span>Paired {new Date(phone.pairedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>}

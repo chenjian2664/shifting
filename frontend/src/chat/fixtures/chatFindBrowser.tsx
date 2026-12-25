@@ -280,7 +280,7 @@ export async function gone(): Promise<void> {
   assert(texts('.chat-pane .slate-msg').at(-1)?.includes('Did it run?') === true, 'On its way');
   await tell({ kind: 'conversation', id: LEOS, status: 'hidden', members: [], unread: 0, mentions: 0, muted: false, pinned: false },
     { ...STATE.groups[GROUP], kind: 'group', people: PEOPLE.filter(each => each !== LEO).map(github => ({ github, admin: github === DANA })) });
-  assert(element('.chat-pane').textContent === 'This person isn’t on your server.', `What's left: ${element('.chat-pane').textContent}`);
+  assert(element('.chat-pane').textContent === 'This person isn’t on this server.', `What's left: ${element('.chat-pane').textContent}`);
   assert(!texts('.chat-list .slate-convo-name').includes('leo-brandt'), 'Nor in the list');
 }
 

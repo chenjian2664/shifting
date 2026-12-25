@@ -40,7 +40,7 @@ export default function DirectChat({ githubID }: { githubID: number }) {
   const { act, error } = useChatAct();
   useFindHere(() => { if (conversation !== undefined) setSide('search'); });
 
-  if (who === null) return <ChatPane label="Chat">{!state.catching && state.people !== null && <p className="chat-none">This person isn’t on your server.</p>}</ChatPane>;
+  if (who === null) return <ChatPane label="Chat">{!state.catching && state.people !== null && <p className="chat-none">This person isn’t on this server.</p>}</ChatPane>;
   const { login } = who.github;
   const friend = state.people?.friends.some(each => each.github.id === githubID) === true;
   const blocked = state.people?.blocked.some(each => each.github.id === githubID) === true;
