@@ -678,6 +678,16 @@ export const run = () => runScenarios([
     [...need('.pr-review-sheet').querySelectorAll<HTMLInputElement>('input[type="radio"]')][2].click(); await settle();
     textButton('Request changes', need('.pr-review-sheet')).click(); await waits(20);
     assert(wrote().join() === 'review REQUEST_CHANGES Two things first:' && !said.some(each => each.startsWith('Couldn’t')), `And go out: ${wrote().join() || 'nothing sent'} | ${said.join()}`);
+    // So does a change to one of its comments, although the draft was saved in the middle of it.
+    page.dispose(); await open(); review = { ...review, items: [WAITS] };
+    await draw(true); await until(() => shown('.submit-review') !== undefined, 'The page must show');
+    need<HTMLButtonElement>('.submit-review').click(); await settle();
+    await type(field(), 'Two things first:');
+    need<HTMLButtonElement>('.pr-review-sheet__edit').click(); await settle();
+    await type(need('textarea[aria-label="Edit pending review comment"]'), 'Not needed');
+    await draw(false); await draw(true);
+    textButton('Save', need('.pr-review-sheet')).click(); await waits(20);
+    assert(review.items[0].body === 'Not needed' && shown('.pr-review-sheet .dialog-error') === undefined, `It must still be saved: ${review.items[0].body} | ${says(shown('.pr-review-sheet .dialog-error'))}`);
   }],
   ['A review waits for a change to one of its comments that is still being written', async () => {
     await open();
