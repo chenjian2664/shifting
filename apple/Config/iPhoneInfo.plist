@@ -36,6 +36,8 @@
 	<string>$(SHIFTING_CLOUDKIT_ENVIRONMENT)</string>
 	<key>ShiftingPushEnvironment</key>
 	<string>$(SHIFTING_APS_ENVIRONMENT)</string>
+	<key>ShiftingService</key>
+	<string>$(SHIFTING_REMOTE_SIGN_IN)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSBonjourServices</key>

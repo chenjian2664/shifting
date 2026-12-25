@@ -41,6 +41,11 @@
         link = PreviewLink(routes: [:], isDenied: true, found: [])
       case "looking": link.routes = [SampleData.studio: .looking]
       case "reconnecting": link.routes = [SampleData.studio: .reconnecting]
+      case "service", "service-home":
+        store.previewServers = [SampleData.studio: (CompanionServer.serviceName, true)]
+        if state == "service" {
+          link = PreviewLink(routes: [SampleData.studio: .server], isOnWiFi: false, found: [])
+        }
       case "explainer": PairPage.fixtureExplainer = "Studio Mac"
       default: break
       }

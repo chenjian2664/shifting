@@ -88,7 +88,7 @@ struct MacConnection: View {
       case .online(.link):
         row(String(localized: "Wi-Fi link"), String(localized: "Connected now · taps show right away"), tile: ("wifi", Slate.successText))
       case .online(.server):
-        row(String(localized: "On your server"), String(localized: "Connected now · taps show right away"), tile: ("server", Slate.successText))
+        row(service ?? String(localized: "On your server"), String(localized: "Connected now · taps show right away"), tile: ("server", Slate.successText))
       case .online(.looking):
         row(String(localized: "Looking for the Wi-Fi link"), String(localized: "Online · last reached \(last)"), tile: ("loader", Slate.mutedForeground), spinning: true)
       case .online(.reconnecting):
@@ -96,10 +96,11 @@ struct MacConnection: View {
       case .needsUpdate, .online(.iCloud):
         row(String(localized: "iCloud"), String(localized: "Last reached \(last) · taps take 5–15 s"), tile: ("cloud", Slate.foreground))
       }
-      // The server this Mac names, which carries taps when the Wi-Fi link can't.
-      if let server {
-        row(server.address, server.connected ? String(localized: "Remote server · connected") : String(localized: "Remote server · not connected"),
-            tile: ("server", server.connected ? Slate.successText : Slate.foreground))
+      // The server this Mac names, which carries taps when the Wi-Fi link can't. The row above says the service's name already while it's in use.
+      if let server, service == nil || reach != .online(.server) {
+        let ofService = server.connected ? String(localized: "Connected · used away from home") : String(localized: "Can’t reach it")
+        let ofTheirOwn = server.connected ? String(localized: "Remote server · connected") : String(localized: "Remote server · not connected")
+        row(server.address, service == nil ? ofTheirOwn : ofService, tile: ("server", server.connected ? Slate.successText : Slate.foreground))
       }
     }
     if showsChecks {
@@ -130,6 +131,10 @@ struct MacConnection: View {
 
   private var server: (address: String, connected: Bool)? {
     link.server(mac.id)
+  }
+
+  private var service: String? {
+    link.service(mac.id)
   }
 
   private var showsChecks: Bool {

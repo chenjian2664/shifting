@@ -59,7 +59,7 @@ struct ChatsHome: View {
               .slateText(.muted).foregroundStyle(Slate.mutedForeground).multilineTextAlignment(.center)
           }
         } else if !chats.isOn {
-          TurnOnChat(host: chats.host ?? sync.serverAddresses.values.map(\.host).min() ?? "")
+          TurnOnChat(host: chats.host ?? sync.serverAddresses.values.map(\.host).min().map { CompanionServer.name($0) } ?? "")
         } else if state.link == .unsupported {
           SlateEmpty(icon: "server", title: String(localized: "Your server is too old for chat")) {
             Text("Its admin updates it to the latest version.").slateText(.muted).foregroundStyle(Slate.mutedForeground)
@@ -294,7 +294,7 @@ private struct TurnOnChat: View {
         if let login = chats.me?.login {
           GroupedRow(title: login, subtitle: String(localized: "Your GitHub username")) { Avatar(repository: "", login: login, size: 32) }
         }
-        GroupedRow(title: host, subtitle: String(localized: "Your server")) { IconTile(icon: "server") }
+        GroupedRow(title: host, subtitle: String(localized: "The server your Mac is on")) { IconTile(icon: "server") }
       }
       VStack(alignment: .leading, spacing: 8) {
         Text(from == nil ? String(localized: "Who can message you") : String(localized: "Who else can message you")).slateText(.caption).foregroundStyle(Slate.mutedForeground)

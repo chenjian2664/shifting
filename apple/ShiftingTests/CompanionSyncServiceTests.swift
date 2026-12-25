@@ -2287,7 +2287,7 @@ struct CompanionSyncServiceTests {
   }
 
   /// To a Mac asleep on its server, a request goes to the server, which keeps it for the Mac, and to iCloud at once; it shows
-  /// "On your server" until the Mac's receipt.
+  /// "On the server" until the Mac's receipt.
   @Test func aRequestForAnAsleepMacWaitsOnItsServerAndInICloud() async throws {
     let fixture = try SyncFixture()
     defer { fixture.clean() }
@@ -2338,7 +2338,7 @@ struct CompanionSyncServiceTests {
     // It's the request, sealed for the Mac alone.
     let opened = try Sealing.open(envelope.sealed, with: macSealing, info: Sealing.envelopeInfo(from: fixture.phone.id, to: fixture.mac.id, id: envelope.id))
     #expect(try LinkMessage.decode(opened) == .request(entry.signedRequest))
-    #expect(RequestPresentation(entry: entry).title == "On your server · Waiting for Mac")
+    #expect(RequestPresentation(entry: entry).title == "On the server · Waiting for Mac")
     #expect(TaskDelivery(entry, linked: false, turns: [])?.stage == .onServer)
     service.server.stop()
   }

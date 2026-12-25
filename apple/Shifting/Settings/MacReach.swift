@@ -55,7 +55,7 @@ struct LinkFacts {
       }
       let addresses = sync.serverAddresses
       servers = { macID in
-        addresses[macID].map { (CompanionServer.name($0), server.isConnected(to: macID)) }
+        addresses[macID].map { (CompanionServer.name($0.host, pin: $0.pin), server.isConnected(to: macID)) }
       }
     }
   }
@@ -63,6 +63,11 @@ struct LinkFacts {
   /// The Remote server a Mac names, and whether this iPhone is connected to it now.
   func server(_ macID: UUID) -> (address: String, connected: Bool)? {
     servers(macID)
+  }
+
+  /// The service's name for a Mac that's on it; nil for one on a server of its person's own, or on none.
+  func service(_ macID: UUID) -> String? {
+    servers(macID).flatMap { $0.address == CompanionServer.serviceName ? $0.address : nil }
   }
 
   func route(_ macID: UUID) -> LinkRoute {
@@ -104,15 +109,15 @@ enum MacReach: Equatable {
     return .online(route)
   }
 
-  /// The line under a Mac's name, with the tone of its words.
-  func line(denied: Bool, now: Date = .now) -> (icon: String?, text: String, tone: Tone) {
+  /// The line under a Mac's name, with the tone of its words. `service` is what its server goes by if it's the service.
+  func line(denied: Bool, service: String? = nil, now: Date = .now) -> (icon: String?, text: String, tone: Tone) {
     switch self {
     case .needsUpdate: ("triangle-alert", String(localized: "Update Shifting on this Mac"), .warn)
     case .asleep: ("moon", String(localized: "Asleep · iCloud"), .warn)
     case let .offline(lastSeen): ("wifi-off", String(localized: "Offline · last seen \(Feed.ago(lastSeen, now: now))"), .neutral)
     case .online(.looking): (nil, String(localized: "Online"), .neutral)
     case .online(.link): ("wifi", String(localized: "Wi-Fi link"), .ok)
-    case .online(.server): ("server", String(localized: "On your server"), .ok)
+    case .online(.server): ("server", service ?? String(localized: "On your server"), .ok)
     case .online(.reconnecting), .online(.iCloud):
       ("cloud", denied ? String(localized: "iCloud · Local Network off") : String(localized: "iCloud"), .neutral)
     }
@@ -123,9 +128,10 @@ enum MacReach: Equatable {
 struct ReachLine: View {
   let reach: MacReach
   let denied: Bool
+  let service: String?
 
   var body: some View {
-    let line = reach.line(denied: denied)
+    let line = reach.line(denied: denied, service: service)
     HStack(spacing: 4) {
       if let icon = line.icon {
         DesignIcon(icon, size: 12)

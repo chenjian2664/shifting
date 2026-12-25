@@ -25,6 +25,10 @@ struct ConnectionTests {
     let link = ConnectionMark.of(.online(.link), unreachable: false)
     #expect(link.icon == "wifi" && link.tone == .ok && link.route == "Wi-Fi link")
     #expect(ConnectionMark.of(.online(.server), unreachable: false) == ConnectionMark(icon: "server", tone: .ok, route: "Your server"))
+    let service = CompanionServer.serviceName
+    #expect(ConnectionMark.of(.online(.server), service: service, unreachable: false).route == service)
+    #expect(MacReach.online(.server).line(denied: false, service: service).text == service && MacReach.online(.server).line(denied: false).text == "On your server")
+    #expect(MacReach.online(.link).line(denied: false, service: service).text == "Wi-Fi link")
     #expect(ConnectionMark.of(.online(.iCloud), unreachable: false) == ConnectionMark(icon: "cloud", tone: .neutral, route: "iCloud"))
     #expect(ConnectionMark.of(.online(.iCloud), unreachable: true) == ConnectionMark(icon: "cloud-off", tone: .bad, route: "Can’t reach"))
     #expect(ConnectionMark.of(.online(.looking), unreachable: false).motion == .turning)
@@ -48,7 +52,9 @@ struct ConnectionTests {
     #expect(cellular.map(\.inUse) == [false, false, true])
     #expect(cellular[0].detail == "iPhone is on cellular" && cellular[1].failing && cellular[2].detail == "Answers in about 30 s")
     let served = ways(.online(.server), onWiFi: false, server: ("relay.example.com", true))
-    #expect(served.map(\.inUse) == [false, true, false])
+    #expect(served.map(\.inUse) == [false, true, false] && served[1].title == "Your server")
+    #expect(ConnectionWay.all(reach: .online(.link), denied: false, asked: true, onWiFi: true, found: true, server: (CompanionServer.serviceName, true), service: CompanionServer.serviceName,
+                              unreachable: false).map(\.title) == ["Wi-Fi link", CompanionServer.serviceName, "iCloud"])
     #expect(ways(.online(.iCloud), denied: true)[0].failing)
     #expect(ways(.asleep(since: now))[1] == ConnectionWay(kind: .iCloud, detail: "Taps wait here until it wakes", inUse: true))
     #expect(ways(.offline(lastSeen: now)).allSatisfy { !$0.inUse })

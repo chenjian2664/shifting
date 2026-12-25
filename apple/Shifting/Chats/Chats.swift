@@ -102,9 +102,9 @@ final class Chats {
     server.update(chat: isOn)
   }
 
-  /// The server chat runs on, as its address; nil when no paired Mac names one.
+  /// The server chat runs on, as it goes by in the app; nil when no paired Mac names one.
   var host: String? {
-    isSample ? "chat.example.com" : server.chatHost
+    isSample ? "chat.example.com" : server.chatHost.map { CompanionServer.name($0) }
   }
 
   /// Who the server says you are: your GitHub username there, once an admin gave it.

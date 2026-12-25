@@ -137,7 +137,7 @@ struct AnswerCard: View {
     case .sending(iCloud: false): String(localized: "Sending to \(macName)")
     case .sending(iCloud: true): String(localized: "Sending through iCloud")
     case .inICloud: String(localized: "In iCloud · waiting for \(macName)")
-    case .onServer: String(localized: "On your server · waiting for \(macName)")
+    case .onServer: String(localized: "On the server · waiting for \(macName)")
     case .received: String(localized: "\(macName) has it")
     case .working: String(localized: "Agent is on it")
     }

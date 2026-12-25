@@ -304,7 +304,7 @@ struct SendToSheet: View {
             DesignIcon(mac.icon, size: 16).foregroundStyle(Slate.foreground).slateTile(32)
             VStack(alignment: .leading, spacing: 0) {
               Text(mac.name).slateText(.ui).foregroundStyle(Slate.foreground)
-              ReachLine(reach: .of(mac, store: store, facts: facts), denied: facts.isDenied)
+              ReachLine(reach: .of(mac, store: store, facts: facts), denied: facts.isDenied, service: facts.service(mac.id))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if mac.id == selected {

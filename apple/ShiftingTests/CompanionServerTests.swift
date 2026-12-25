@@ -553,7 +553,11 @@ struct CompanionServerTests {
       #expect(companion.connected.count == count, "\(host) \(pins)")
       companion.stop()
     }
-    #expect(CompanionServer.name(.init(macID: studio.id, host: "cloud.example.com", pin: whole, issuedAt: now, expiresAt: now + 1)) == "cloud.example.com · 0000-0000")
+    #expect(CompanionServer.name("cloud.example.com", pin: whole) == "cloud.example.com · 0000-0000")
+    // Only a build that has the service's address says its name, and only for that address.
+    #expect(CompanionServer.name("cloud.example.com", service: "cloud.example.com") == CompanionServer.serviceName)
+    #expect(CompanionServer.name("cloud.example.com", pin: whole, service: "cloud.example.com") == "cloud.example.com · 0000-0000")
+    #expect(CompanionServer.name("cloud.example.com", service: "") == "cloud.example.com" && CompanionServer.name("shifting.example.com", service: "cloud.example.com") == "shifting.example.com")
   }
 
   @Test func anActivitysTokenGoesToItsMacsServerAndItsMacHearsWhichTaskItFollows() async throws {

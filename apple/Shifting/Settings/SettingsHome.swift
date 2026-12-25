@@ -110,7 +110,7 @@ struct SettingsHome: View {
                   CloudMark(size: 40)
                   VStack(alignment: .leading, spacing: 0) {
                     Text(host.name).slateText(.ui).foregroundStyle(Slate.foreground)
-                    ReachLine(reach: .of(host, store: store, facts: facts), denied: facts.isDenied)
+                    ReachLine(reach: .of(host, store: store, facts: facts), denied: facts.isDenied, service: facts.service(host.id))
                   }
                   .frame(maxWidth: .infinity, alignment: .leading)
                   DesignIcon("chevron-right", size: 16).foregroundStyle(Slate.mutedForeground)
@@ -128,7 +128,7 @@ struct SettingsHome: View {
                   MacTile(icon: mac.icon)
                   VStack(alignment: .leading, spacing: 0) {
                     Text(mac.name).slateText(.ui).foregroundStyle(Slate.foreground)
-                    ReachLine(reach: .of(mac, store: store, facts: facts), denied: facts.isDenied)
+                    ReachLine(reach: .of(mac, store: store, facts: facts), denied: facts.isDenied, service: facts.service(mac.id))
                   }
                   .frame(maxWidth: .infinity, alignment: .leading)
                   DesignIcon("chevron-right", size: 16).foregroundStyle(Slate.mutedForeground)

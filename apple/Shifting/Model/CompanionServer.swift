@@ -642,9 +642,14 @@ final class CompanionServer {
     return pin.hasPrefix(otherPin) || otherPin.hasPrefix(pin)
   }
 
-  /// The address as people share it.
-  static func name(_ address: ServerAddress) -> String {
-    address.pin.map { "\(address.host) · \($0.prefix(4))-\($0.dropFirst(4).prefix(4))" } ?? address.host
+  /// What the service goes by in the app.
+  static let serviceName = "Shifting Cloud"
+  /// The service's address, where this build has it. Without one no screen names the service.
+  static let service = (Bundle.main.object(forInfoDictionaryKey: "ShiftingService") as? String)?.lowercased()
+
+  /// What a server goes by: the service by its name, any other by its address as people share it.
+  static func name(_ host: String, pin: String? = nil, service: String? = service) -> String {
+    pin.map { "\(host) · \($0.prefix(4))-\($0.dropFirst(4).prefix(4))" } ?? (host == service ? serviceName : host)
   }
 
   /// A server connection's events arrive on its own queue; they're handled on the main actor, in order.

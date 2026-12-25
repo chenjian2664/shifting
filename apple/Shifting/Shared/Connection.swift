@@ -25,13 +25,14 @@ struct ConnectionMark: Equatable {
   var motion = Motion.still
 
   /// Green ways answer in under a second, iCloud is grey, asleep amber, and a phone with no network can't reach iCloud.
-  static func of(_ reach: MacReach, unreachable: Bool, now: Date = .now) -> ConnectionMark {
+  /// `service` is what the Mac's server goes by if it's the service.
+  static func of(_ reach: MacReach, service: String? = nil, unreachable: Bool, now: Date = .now) -> ConnectionMark {
     switch reach {
     case .needsUpdate: ConnectionMark(icon: "triangle-alert", tone: .warn, route: String(localized: "Update Shifting"))
     case .asleep: ConnectionMark(icon: "moon", tone: .warn, route: String(localized: "Asleep"))
     case let .offline(lastSeen): ConnectionMark(icon: "wifi-off", tone: .neutral, route: String(localized: "Offline · \(Feed.span(now.timeIntervalSince(lastSeen)))"))
     case .online(.link): ConnectionMark(icon: "wifi", tone: .ok, route: String(localized: "Wi-Fi link"))
-    case .online(.server): ConnectionMark(icon: "server", tone: .ok, route: String(localized: "Your server"))
+    case .online(.server): ConnectionMark(icon: "server", tone: .ok, route: service ?? String(localized: "Your server"))
     case .online(.looking): ConnectionMark(icon: "loader", tone: .neutral, route: String(localized: "Connecting"), motion: .turning)
     case .online(.reconnecting): ConnectionMark(icon: "wifi", tone: .neutral, route: String(localized: "Reconnecting"), motion: .pulsing)
     case .online(.iCloud):
@@ -56,7 +57,7 @@ struct ConnectionLine: View {
     if !macs.isEmpty {
       let facts = LinkFacts(store: store, sync: sync)
       let unreachable = !store.isPreview && sync.isOffline
-      let marks = macs.map { (mac: $0, mark: ConnectionMark.of(.of($0, store: store, facts: facts), unreachable: unreachable)) }
+      let marks = macs.map { (mac: $0, mark: ConnectionMark.of(.of($0, store: store, facts: facts), service: facts.service($0.id), unreachable: unreachable)) }
       Button {
         // A task's line on the Cloud host opens the host's page, its repositories and what it keeps.
         if compact, macs.count == 1, let host = macs.first, host.isHost {
@@ -120,6 +121,8 @@ struct ConnectionWay: Identifiable, Equatable {
   var inUse = false
   /// The detail is a fault the user may want to fix.
   var failing = false
+  /// What the server goes by if it's the service.
+  var service: String?
   var id: Kind {
     kind
   }
@@ -135,7 +138,7 @@ struct ConnectionWay: Identifiable, Equatable {
   var title: String {
     switch kind {
     case .link: String(localized: "Wi-Fi link")
-    case .server: String(localized: "Your server")
+    case .server: service ?? String(localized: "Your server")
     case .iCloud: String(localized: "iCloud")
     }
   }
@@ -143,7 +146,7 @@ struct ConnectionWay: Identifiable, Equatable {
   /// The Wi-Fi link, then the Mac's server if it names one, then iCloud, fastest first. Taps to an asleep Mac wait in iCloud; an
   /// offline one has no way in use.
   static func all(reach: MacReach, denied: Bool, asked: Bool, onWiFi: Bool, found: Bool, server: (address: String, connected: Bool)?,
-                  unreachable: Bool) -> [ConnectionWay]
+                  service: String? = nil, unreachable: Bool) -> [ConnectionWay]
   {
     var route: LinkRoute?
     if case let .online(online) = reach {
@@ -171,11 +174,11 @@ struct ConnectionWay: Identifiable, Equatable {
     }
     let serverWay: ConnectionWay? = server.map { server in
       if route == .server {
-        ConnectionWay(kind: .server, detail: String(localized: "Away from home · answers in under a second"), inUse: true)
+        ConnectionWay(kind: .server, detail: String(localized: "Away from home · answers in under a second"), inUse: true, service: service)
       } else if server.connected {
-        ConnectionWay(kind: .server, detail: String(localized: "Connected · used away from home"))
+        ConnectionWay(kind: .server, detail: String(localized: "Connected · used away from home"), service: service)
       } else {
-        ConnectionWay(kind: .server, detail: String(localized: "Can’t reach it"), failing: true)
+        ConnectionWay(kind: .server, detail: String(localized: "Can’t reach it"), failing: true, service: service)
       }
     }
     let inICloud = !link.inUse && serverWay?.inUse != true && !offline
@@ -228,15 +231,16 @@ struct ConnectionSheet: View {
           .buttonStyle(.plain)
           .accessibilityHint(String(localized: "Opens the Mac’s page"))
           ForEach(ConnectionWay.all(reach: reach, denied: facts.isDenied, asked: facts.isAsked, onWiFi: facts.isOnWiFi, found: facts.found.contains(mac.id),
-                                    server: facts.server(mac.id), unreachable: unreachable))
+                                    server: facts.server(mac.id), service: facts.service(mac.id), unreachable: unreachable))
           { way in
             row(way)
           }
         }
       }
     }
-    Text(macs.contains { facts.server($0.id) != nil } ? String(localized: "This iPhone uses the fastest way to each Mac: the Wi-Fi link, then its server, then iCloud.")
-      : String(localized: "This iPhone uses the fastest way to each Mac: the Wi-Fi link, then iCloud.")).slateCaption()
+    let servers = Set(macs.compactMap { mac in facts.server(mac.id).map { _ in facts.service(mac.id) ?? String(localized: "its server") } })
+    Text(servers.isEmpty ? String(localized: "This iPhone uses the fastest way to each Mac: the Wi-Fi link, then iCloud.")
+      : String(localized: "This iPhone uses the fastest way to each Mac: the Wi-Fi link, then \(servers.sorted().joined(separator: " or ")), then iCloud.")).slateCaption()
   }
 
   private func row(_ way: ConnectionWay) -> some View {
