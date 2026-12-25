@@ -1624,8 +1624,8 @@ export async function runCheckLogs(): Promise<string> {
     assert(requests.length === 0, 'Displaying failed checks must not download logs');
     click('Open in browser');
     assert(opened[0] === detail.checkRuns[0].detailsUrl, 'The browser action must open the selected check URL');
-    click('Show log');
-    assert(button('Loading…').disabled && host.querySelector('[role="status"]')?.textContent === 'Loading log…', 'Loading must be visible and prevent duplicate requests');
+    click('Show log'); click('Show log');
+    assert(Number(requests.length) === 1 && button('Show log').ariaBusy === 'true' && host.querySelector('[role="status"]')?.textContent === 'Loading log…', 'Loading must be visible and prevent duplicate requests');
     const log = '<script>untrusted log</script>\r\n[ERROR] Assertion failed\r\n'
       + 'Caused by: java.io.IOException: connection closed\r\n    at Worker.call(Worker.java:42)\r\n'
       + '    Suppressed: TimeoutException: timed out\r\n[error] cannot find symbol\r\n'
@@ -1657,7 +1657,7 @@ export async function runCheckLogs(): Promise<string> {
       && host.querySelector('.merge-check__log [role="alert"]')?.textContent === 'Log expired',
     'Missing logs must preserve failure annotations beside the unavailable reason');
     click('Retry log');
-    assert(Number(requests.length) === 4 && button('Loading…').disabled && host.querySelector('.merge-check__log pre')?.textContent === annotation,
+    assert(Number(requests.length) === 4 && button('Show log').ariaBusy === 'true' && host.querySelector('.merge-check__log pre')?.textContent === annotation,
       'Annotations must remain visible while retrying the unavailable log');
     requests[3].reject(new Error('Network timeout'));
     await settle();
@@ -1679,8 +1679,8 @@ export async function runCheckLogs(): Promise<string> {
     click('Show log');
     assert(Number(requests.length) === 6, 'A successfully retried log must be reused when reopened');
     detail.checkRuns = [{ ...detail.checkRuns[0], completedAt: '2026-01-01T00:00:00Z' }];
-    render();
-    click('Show log');
+    render(); await settle();
+    assert(Number(requests.length) === 7, 'An open log must be read once more when its check has ended anew');
     requests[6].resolve({ text: annotation, unavailableReason: 'Log expired' });
     await settle();
     detail.number++;
@@ -1690,8 +1690,7 @@ export async function runCheckLogs(): Promise<string> {
     detail.checkRuns = [{ ...detail.checkRuns[0], remoteId: 302, detailsUrl: 'https://github.com/owner/repo/actions/runs/101/job/302' }];
     render();
     requests[7].resolve({ text: annotation, unavailableReason: 'Late response for the previous attempt' });
-    await settle();
-    assert(host.querySelector('.merge-check__log') === null, 'A previous attempt must not populate the replacement row');
+    await until(() => host.querySelectorAll('.merge-check').length === 1 && host.querySelector('.merge-check__log') === null, 'A previous attempt must not populate the replacement row');
     return 'Open failed CI in the browser, load and retry inline logs, and discard stale attempts';
   }
   finally {

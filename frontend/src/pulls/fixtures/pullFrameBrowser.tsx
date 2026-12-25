@@ -34,9 +34,9 @@ const detailOf = (number: number, title: string, over: Partial<PullRequestDetail
   ...over,
 });
 
-type Call = 'list' | 'more' | 'sync' | 'stored' | 'poll' | 'refresh' | 'workspaces' | 'merge';
+type Call = 'list' | 'more' | 'sync' | 'stored' | 'poll' | 'refresh' | 'workspaces' | 'merge' | 'log';
 /** What GitHub knows, what was asked of it, and what it keeps waiting or refuses. */
-let world: { details: PullRequestDetailDto[]; monitored: number[]; hasMore: boolean; synced: () => void; calls: string[]; held: Partial<Record<Call, PromiseWithResolvers<void>>>; fails: Partial<Record<Call, string>> };
+let world: { details: PullRequestDetailDto[]; monitored: number[]; logs: Record<number, string>; hasMore: boolean; synced: () => void; calls: string[]; held: Partial<Record<Call, PromiseWithResolvers<void>>>; fails: Partial<Record<Call, string>> };
 const NO_ANSWER = 'GitHub did not answer in time';
 let page: ReturnType<typeof createFixtureRoot>;
 
@@ -51,7 +51,7 @@ const hold = (call: Call) => { const held = Promise.withResolvers<void>(); world
 const asked = (call: Call) => world.calls.filter(each => each.startsWith(`${call} `)).length;
 
 function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), detailOf(3, 'Third one')]): void {
-  world = { details, monitored: [], hasMore: false, synced: () => {}, calls: [], held: {}, fails: {} };
+  world = { details, monitored: [], logs: {}, hasMore: false, synced: () => {}, calls: [], held: {}, fails: {} };
   forgetCached('viewer:');
   setCached(ATTENTION_SEED.prs, undefined);
   const found = (number: number) => world.details.find(detail => detail.number === number) ?? world.details[0];
@@ -76,6 +76,7 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
       world.monitored = monitored ? [...world.monitored, id] : world.monitored.filter(each => each !== id);
       return rowOf(found(id));
     },
+    getPrCheckLog: (_repo, _number, job) => ask('log', job, () => job in world.logs ? { text: world.logs[job], unavailableReason: null } : { text: '', unavailableReason: 'There is no log before the job ends' }),
     fetchMergeMode: async () => ({ mergeQueue: false }),
     fetchLocalMerge: async () => null,
     mergePr: (_id, _repo, number) => ask('merge', number, () => {
@@ -91,9 +92,11 @@ function start(details = [detailOf(1, 'First one'), detailOf(2, 'Second one'), d
 /** GitHub forgets whether a merged one could be merged. */
 const mergeOnGitHub = (number: number) => { world.details = world.details.map(detail => detail.number === number ? { ...detail, state: 'merged', mergedAt: AT, mergeable: null, recentActivity: [] } : detail); };
 
+let events = 0;
 /** Something new on a pull request, which My work hears of. */
 const happens = (number: number, change: Partial<PullRequestDetailDto>) => {
-  world.details = world.details.map(detail => detail.number === number ? { ...detail, updatedAt: '2026-11-01T00:00:00Z', ...change } : detail);
+  const updatedAt = new Date(Date.parse('2026-11-01T00:00:00Z') + ++events * 1_000).toISOString();
+  world.details = world.details.map(detail => detail.number === number ? { ...detail, updatedAt, ...change } : detail);
   window.dispatchEvent(new CustomEvent('shifting:pr-attention-updated', { detail: world.details.filter(detail => detail.number === number).map(detail => remotePullRequest(detail, 'jordan')) }));
 };
 
@@ -598,5 +601,38 @@ export const listing = () => runScenarios([
       assert(order().startsWith('9 1 2') && measured > 0, `News does move one: ${order()}`);
     }
     finally { if (measure !== undefined) Object.defineProperty(Element.prototype, 'getBoundingClientRect', measure); }
+  }],
+], () => page.dispose());
+
+type Check = PullRequestDetailDto['checkRuns'][number];
+const job = (id: number, name: string, category: Check['category']): Check => ({ remoteId: id, name, status: category === 'pending' ? 'in_progress' : 'completed', conclusion: null, detailsUrl: null, source: 'job',
+  startedAt: AT, completedAt: category === 'pending' ? null : AT, category });
+const checks = () => [...page.host.querySelectorAll<HTMLElement>('.merge-check[data-row]')];
+const check = (name: string) => { const found = checks().find(each => each.querySelector('.merge-check__name')?.textContent === name); assert(found !== undefined, `Missing check ${name}`); return found; };
+const names = () => checks().map(each => each.querySelector('.merge-check__name')?.textContent).join(' ');
+const toggleDetails = () => element<HTMLButtonElement>('.work-head__details button', page.host);
+
+export const details = () => runScenarios([
+  ['A check whose log is open keeps it when it ends, and goes to its place once it is closed', async () => {
+    const run = [job(1, 'lint', 'successful'), job(2, 'build', 'pending'), job(3, 'docs', 'pending'), job(4, 'unit', 'pending'), job(5, 'style', 'successful'), job(6, 'pack', 'successful'), job(7, 'e2e', 'pending')];
+    const ends = (id: number, category: Check['category']) => happens(1, { checkRuns: world.details[0].checkRuns.map(each => each.remoteId === id ? job(id, each.name ?? '', category) : each) });
+    start([detailOf(1, 'First one', { checkRuns: run })]); await openList();
+    press(toggleDetails()); await until(() => checks().length === 5, 'The checks stand beside the page');
+    assert(names() === 'build docs unit e2e lint', `Running ones first: ${names()}`);
+    element<HTMLButtonElement>('[aria-label="Show log"]', check('unit')).click();
+    await until(() => check('unit').querySelector('[role="alert"]')?.textContent === 'There is no log before the job ends', 'While it runs there is none');
+    const row = check('unit'), top = Math.round(row.getBoundingClientRect().top);
+    world.logs[4] = '[ERROR] expected 3 but was 4';
+    const answer = hold('log'); ends(4, 'successful');
+    await until(() => row.classList.contains('is-successful'), 'It ends');
+    assert(row.isConnected && names() === 'build docs unit e2e lint' && Math.round(row.getBoundingClientRect().top) === top && asked('log') === 2, `and stays where it is, while its log is read once more: ${names()}`);
+    assert(row.querySelector('.pull-details__mark')?.getAnimations().length === 1, 'Its ring gives way to how it ended');
+    answer(); await until(() => row.querySelector('pre')?.textContent === world.logs[4], 'The log is there');
+    ends(2, 'failing'); await until(() => check('build').classList.contains('is-failing'), 'Another one ends');
+    assert(asked('log') === 2 && names() === 'build docs unit e2e lint', 'for which nothing is read or moved');
+    element<HTMLButtonElement>('[aria-label="Hide log"]', row).click();
+    await until(() => names() === 'build docs e2e lint unit', `Closed, it goes to its place: ${names()}`);
+    element<HTMLButtonElement>('[aria-label="Show log"]', check('unit')).click(); await settle();
+    assert(asked('log') === 2 && check('unit').querySelector('pre') !== null, 'Its log is not read again for that');
   }],
 ], () => page.dispose());

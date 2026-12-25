@@ -25,4 +25,5 @@ testBrowserScenarios([
   frame('says how a refresh went without moving the page, in Chromium', 'refreshing', 5),
   frame('merges a pull request from the click to its end, in Chromium', 'merging', 6),
   frame('holds the list still under a hand, in Chromium', 'listing', 7),
+  frame('keeps what is read beside a pull request in its place, in Chromium', 'details', 1),
 ]);

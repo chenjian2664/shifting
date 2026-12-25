@@ -44,6 +44,8 @@
 
 .merge-check__row { display: flex; min-width: 0; height: 30px; align-items: center; gap: var(--space-2); padding: 0 var(--space-1-5) 0 var(--space-3); font-size: var(--font-size-sm); }
 .merge-check__icon { flex: none; width: 16px; height: 16px; }
+/* How one ended takes the place of its ring. */
+.merge-check.has-ended > .merge-check__row > :first-child { animation: appear var(--fade-in); }
 .merge-check__icon.is-pending { color: var(--warning-text); }
 .merge-check__icon.is-skipped { color: var(--muted-foreground); }
 .merge-check__name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

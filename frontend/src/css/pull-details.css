@@ -83,6 +83,7 @@ button.pull-details__row:disabled { opacity: .5; cursor: default; }
 .pull-details__track > i { background: var(--success); }
 .pull-details__track > i.is-pending { background: var(--warning); }
 .pull-details__track > i.is-failed { background: var(--destructive); }
+.pull-details__checks { position: relative; }
 .pull-details .merge-check__row { position: relative; height: 32px; margin: 0 calc(-1 * var(--space-2)); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--ui-font-size); }
 .pull-details .merge-check__row:hover { background: var(--hover); }
 .pull-details .merge-check__row > .host-mark { flex: none; }

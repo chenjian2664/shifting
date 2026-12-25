@@ -17,6 +17,7 @@ import { Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleSlash
 import { usePopoverDismiss } from '@shifting/ui/usePopoverDismiss';
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { clock, plural } from '@shifting/ui/displayText';
+import { useListMotion, useStillRows } from '@shifting/ui/lists';
 import { relativeTime } from '@shifting/ui/relativeTime';
 import { pullRequestAttentionKey } from '../home/attention';
 import { recordAttentionAction } from '../home/useAttentionVisit';
@@ -404,8 +405,14 @@ export default function MergeButton({ pr, detail: current, onRefresh, onDetailUp
 
 /** How many checks show before the rest are asked for. */
 const CHECKS_SHOWN = 5;
+/** The same from its start to its end. A status has no id, and one name on a commit. */
+const checkKey = (check: CheckRun) => `${check.source}:${check.remoteId ?? check.name}`;
+const isQuiet = (check: CheckRun) => ['successful', 'skipped', 'neutral'].includes(check.category);
 
-/** The checks beside a pull request: failed and running ones first, each with its log, and a way to run the failed ones again. */
+/**
+ * The checks beside a pull request: failed and running ones first, each with its log, and a way to run the failed ones again. One that ends goes to
+ * its new place once no log is open and the pointer has left.
+ */
 export function PullChecks({ pr, detail, onRefresh, brief = false, tools, children }: {
   pr: PullRequestDto;
   detail: PullRequestDetailDto;
@@ -420,7 +427,14 @@ export function PullChecks({ pr, detail, onRefresh, brief = false, tools, childr
   const [all, setAll] = useState(false);
   const [rerun, setRerun] = useState<'sending' | 'requested' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [openLogs, setOpenLogs] = useState(0);
+  const logOpened = useCallback(() => { setOpenLogs(count => count + 1); return () => setOpenLogs(count => count - 1); }, []);
   const checks = detail.checkRuns;
+  const ordered = [...checks].sort((left, right) => CHECK_ORDER.indexOf(left.category) - CHECK_ORDER.indexOf(right.category));
+  const list = useRef<HTMLDivElement>(null), view = `${pr.repo}#${pr.number} ${detail.headSha} ${all}`;
+  const [{ items }] = useStillRows(list, [{ id: 'checks', items: all ? ordered : ordered.filter(check => !brief || !isQuiet(check)).slice(0, CHECKS_SHOWN) }],
+    { keyOf: checkKey, view, hold: openLogs > 0 || (rerun === null ? undefined : false) });
+  useListMotion(list, view);
   // A rerun gives its jobs new ids, so it is offered again once the failed jobs it was asked for are gone.
   const failedJobs = checks.flatMap(check => check.category === 'failing' ? checkJobId(check) ?? [] : []).join();
   useEffect(() => { setRerun(null); }, [failedJobs]);
@@ -439,23 +453,24 @@ export function PullChecks({ pr, detail, onRefresh, brief = false, tools, childr
     }
     catch (failure) { setRerun(null); setError(errorMessage(failure)); }
   };
-  const ordered = [...checks].sort((left, right) => CHECK_ORDER.indexOf(left.category) - CHECK_ORDER.indexOf(right.category));
-  const quiet = brief ? checks.filter(check => ['successful', 'skipped', 'neutral'].includes(check.category)) : [];
-  const shown = all ? ordered : ordered.filter(check => !quiet.includes(check)).slice(0, CHECKS_SHOWN);
-  const more = checks.length - shown.length;
+  // One that keeps its place says how it stands now, also when it no longer belongs among the first. Another run of it is another check: the one before
+  // stays as it ended for as long as it is held, so a log that is read does not go.
+  const shown = items.map(item => checks.find(check => checkKey(check) === checkKey(item)) ?? item);
+  const rest = checks.filter(check => !shown.includes(check));
+  const quiet = checkTotals(rest);
   // One line says it all once nothing else is left to say.
-  const settled = checks.length === quiet.length;
+  const settled = brief && checks.every(isQuiet) && (all || shown.length === 0);
   return <DetailSection title="Checks" count={settled ? undefined : `${passed + skipped}/${checks.length}`}
-    tools={(canRerun || tools) && <>{canRerun && <DetailTool label={rerun === 'requested' ? 'Rerun requested' : 'Run the failed checks again'} icon={rerun === 'requested' ? Check : RotateCw}
-      disabled={rerun !== null} onClick={() => { void runAgain(); }} />}{tools}</>}>
+    tools={(canRerun || tools) && <>{canRerun && <DetailTool label={rerun === 'requested' ? 'Rerun requested' : 'Run the failed checks again'} icon={RotateCw}
+      pending={rerun === 'sending'} done={rerun === 'requested'} onClick={() => { void runAgain(); }} />}{tools}</>}>
     {!settled && <div className="pull-details__track" aria-hidden="true">
       {failed + cancelled > 0 && <i className="is-failed" style={{ flex: failed + cancelled }} />}{pending > 0 && <i className="is-pending" style={{ flex: pending }} />}{passed + skipped > 0 && <i style={{ flex: passed + skipped }} />}
     </div>}
-    {shown.map((check, index) => <CheckRow key={`${pr.repo}:${pr.number}:${pr.headPushedAt}:${check.source}:${check.remoteId ?? index}:${check.detailsUrl}:${check.startedAt}:${check.completedAt}:${check.category}`} pr={pr} check={check} />)}
-    {!all && quiet.length > 0 && more === quiet.length ? <button type="button" className="pull-details__row" aria-expanded={false} onClick={() => setAll(true)}>
-      {passed > 0 ? <Verdict passed label="Passed" /> : <CircleSlash className="merge-check__icon is-skipped" aria-hidden="true" />}
-      <span className="pull-details__name">{[passed > 0 && `${passed} passed`, quiet.length > passed && `${quiet.length - passed} skipped`].filter(Boolean).join(', ')}</span></button>
-      : (all ? brief || checks.length > CHECKS_SHOWN : more > 0) && <button type="button" className="pull-details__more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show fewer' : `${more} more`}</button>}
+    <div ref={list} className="pull-details__checks">{shown.map(check => <CheckRow key={`${pr.repo}#${pr.number}:${checkKey(check)}`} pr={pr} check={check} replaced={!checks.includes(check)} onLogOpen={logOpened} />)}</div>
+    {brief && !all && rest.length > 0 && rest.every(isQuiet) ? <button type="button" className="pull-details__row" aria-expanded={false} onClick={() => setAll(true)}>
+      {quiet.passed > 0 ? <Verdict passed label="Passed" /> : <CircleSlash className="merge-check__icon is-skipped" aria-hidden="true" />}
+      <span className="pull-details__name">{[quiet.passed > 0 && `${quiet.passed} passed`, quiet.skipped > 0 && `${quiet.skipped} skipped`].filter(Boolean).join(', ')}</span></button>
+      : (all ? brief || checks.length > CHECKS_SHOWN : rest.length > 0) && <button type="button" className="pull-details__more" aria-expanded={all} onClick={() => setAll(value => !value)}>{all ? 'Show fewer' : `${rest.length} more`}</button>}
     {children}
     {error !== null && <div role="alert" className="pull-details__error">{error}</div>}
   </DetailSection>;
@@ -540,57 +555,85 @@ function CiLogText({ text }: { text: string }) {
 
 const WORDS: Record<string, string> = { failing: 'Failed', skipped: 'Skipped', cancelled: 'Cancelled', neutral: 'Neutral' };
 
-function CheckRow({ pr, check }: { pr: PullRequestDto; check: CheckRun }) {
+function CheckRow({ pr, check, replaced, onLogOpen }: {
+  pr: PullRequestDto;
+  check: CheckRun;
+  /** Another run of it has its place by now. */
+  replaced: boolean;
+  /** Hears that a log is read here; what it answers says that it no longer is. */
+  onLogOpen: () => () => void;
+}) {
   const bridge = usePullRequestBridge();
   const provider = useProviderName();
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(false);
   const [log, setLog] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  /** Why there is no log, and how the check had ended when it was asked for. */
+  const [unread, setUnread] = useState<{ why: string; end: string | null } | null>(null);
+  const error = unread?.why ?? null;
   const logId = useId();
   const jobId = checkJobId(check);
   const browserUrl = check.detailsUrl && /^https?:\/\//i.test(check.detailsUrl) ? check.detailsUrl : null;
   const running = isRunning(check);
+  /** How and when it ended; null while it runs. */
+  const end = check.category === 'pending' ? null : `${check.category} ${check.completedAt}`;
+  const [began] = useState(end);
   const word = check.category === 'pending' ? running ? 'Running' : 'Queued' : WORDS[check.category];
   const time = check.completedAt && check.startedAt ? duration(check.startedAt, check.completedAt)
     // GitHub stamps started_at when a run is created, so only in_progress has really started.
     : running && check.startedAt ? `started ${relativeTime(check.startedAt)}` : null;
   const name = check.name ?? 'Check';
-  const logLabel = loading ? 'Loading…' : error ? 'Retry log' : expanded ? 'Hide log' : 'Show log';
-  const toggleLog = async () => {
+  const logLabel = error ? 'Retry log' : expanded && !loading ? 'Hide log' : 'Show log';
+  const slow = useWaiting(loading);
+  const reads = useRef(0);
+  const read = async (at = end) => {
+    if (jobId === null) return;
+    const request = ++reads.current;
+    setLoading(true);
+    setUnread(null);
+    const answer = await bridge.getPrCheckLog(pr.repo, pr.number, jobId).catch((failure): { text: string; unavailableReason: string | null } => ({ text: '', unavailableReason: errorMessage(failure) }));
+    if (request !== reads.current) return;
+    setLog(previous => answer.unavailableReason === null ? answer.text : answer.text || previous);
+    setUnread(answer.unavailableReason === null ? null : { why: answer.unavailableReason, end: at });
+    setLoading(false);
+  };
+  const toggleLog = () => {
+    if (loading) return;
     if (expanded && error === null) { setExpanded(false); return; }
     setExpanded(true);
-    if ((log !== null && error === null) || jobId === null) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await bridge.getPrCheckLog(pr.repo, pr.number, jobId);
-      setLog(previous => result.unavailableReason === null ? result.text : result.text || previous);
-      setError(result.unavailableReason);
-    }
-    catch (failure) { setError(errorMessage(failure)); }
-    finally { setLoading(false); }
+    if (log === null || error !== null) void read();
   };
+  // Without a log there is something to wait for only until the check ends, which one that was run again never does.
+  const reading = expanded && (unread === null || !replaced && (unread.end === null || unread.end !== end));
+  useEffect(() => reading ? onLogOpen() : undefined, [reading, onLogOpen]);
+  // What the log said before is not how the check ended: an open one is read once more at that moment, a closed one when it is opened.
+  const latest = useRef({ expanded, read, end });
+  useEffect(() => {
+    const { expanded, read, end: before } = latest.current;
+    if (end === null || end === before) return;
+    if (expanded) void read(end);
+    else { setLog(null); setUnread(null); }
+  }, [end]);
+  useEffect(() => { latest.current = { expanded, read, end }; });
   const openBrowser = async () => {
     if (browserUrl === null) return;
     try { await bridge.openInAppBrowser(browserUrl); }
-    catch (failure) { setError(errorMessage(failure)); setExpanded(true); }
+    catch (failure) { setUnread({ why: errorMessage(failure), end }); setExpanded(true); }
   };
   // The bar can point at a failing check, with the end of its log once it is shown.
   const row = useRef<HTMLDivElement>(null);
   usePointTarget(row, check.category !== 'failing' ? null : { kind: 'check', ref: pullRef(pr.repo, pr.number), label: `${name} · failing`,
     excerpt: log === null ? undefined : log.slice(-MAXIMUM_EXCERPT) });
-  return <div ref={row} className={`merge-check is-${check.category}${expanded ? ' is-open' : ''}`}>
+  return <div ref={row} className={`merge-check is-${check.category}${expanded ? ' is-open' : ''}${end !== null && began === null ? ' has-ended' : ''}`} data-row={checkKey(check)}>
     <div className="merge-check__row" title={[name, word ?? 'Passed', time].filter(Boolean).join(' · ')}>
       <CheckIcon category={check.category} running={running} />
       <HostMark gitlab={provider === 'GitLab'} size={18} />
       <span className="merge-check__name">{name}</span>
       {time !== null && <span className="merge-check__time">{time}</span>}
       <span className="merge-check__actions">
-        <button type="button" aria-expanded={expanded} aria-controls={logId} disabled={loading || jobId === null}
-          title={jobId === null ? 'Inline logs are available for jobs' : logLabel} aria-label={logLabel}
-          onClick={() => { void toggleLog(); }}>
-          {loading ? <Spinner /> : error ? <RotateCw aria-hidden="true" /> : <FileText aria-hidden="true" />}
+        <button type="button" aria-expanded={expanded} aria-controls={logId} disabled={jobId === null} aria-disabled={loading || undefined} aria-busy={loading || undefined}
+          title={jobId === null ? 'Inline logs are available for jobs' : logLabel} aria-label={logLabel} onClick={toggleLog}>
+          {slow ? <Spinner /> : error ? <RotateCw aria-hidden="true" /> : <FileText aria-hidden="true" />}
         </button>
         <button type="button" disabled={browserUrl === null} title="Open in browser" aria-label="Open in browser" onClick={() => { void openBrowser(); }}>
           <ExternalLink aria-hidden="true" />
